@@ -10,9 +10,9 @@ Limit: a squash merge writes one new patch id, so `git cherry` still prints `+`.
 
 ## An only-copy branch with no worktree
 
-With `--archive-branches`, the sweep pushes such a branch to `archive/<branch>` on its origin, reads the ref back, and only then deletes it, with its tombstone and restore log line. This rests on the rule `shared-trees-archive-then-delete` and on the owner's words of 14:45 CST Dec 23 2026, "mechanize the rule in code then so that it's not just prose?". It does not rest on his acceptance of 2026-11-29, which speaks of worktrees.
+The sweep pushes such a branch to `archive/<branch>` on its origin, reads the ref back, and only then deletes it, with its tombstone and restore log line. This rests on the rule `shared-trees-archive-then-delete` and on the owner's words of 14:45 CST Dec 23 2026, "mechanize the rule in code then so that it's not just prose?". It does not rest on his acceptance of 2026-11-29, which speaks of worktrees.
 
-It ships off: the daily job does not pass the flag. Before a change turns it on, a session previews it with the secret scan in every repository the daily job covers, and tells the owner first of any client's personal data bound for a public repository.
+It is on by default: the daily job already installed on a machine runs a fixed `sweep.py --confirm`, and loading a changed job is a separate act, so the default carries the switch. `--no-archive-branches` turns it off. Before the change that turns it on merges, a session previews it with the secret scan in every repository the daily job covers, and tells the owner first of any client's personal data bound for a public repository.
 
 A full run with no deadline only: not `--session-end`, `--fast`, `--branches` or `--tier1`. A preview judges, scans and prints, and pushes nothing.
 
@@ -30,7 +30,7 @@ A branch stays `only-copy: <why>` when any of these holds:
 
 At most 50 branches are archived in one repository in one run (`ARCHIVE_BRANCH_CAP`), longest idle first; the report counts the rest and those the secret checks kept. The 24 hours and the 50 are lane picks. A secret that the checks miss goes to origin.
 
-Cost, per full run with the flag: at most one `ls-remote` for each repository with a candidate. For each branch the checks reach: a few local reads, one `ls-tree` and at most three `git log` runs. For each archived branch: the push, its read-back and the cut. The time of the scan and of the push is unmeasured.
+Cost, per full run that archives: at most one `ls-remote` for each repository with a candidate. For each branch the checks reach: a few local reads, one `ls-tree` and at most three `git log` runs. For each archived branch: the push, its read-back and the cut. The time of the scan and of the push is unmeasured.
 
 Checked by `ArchiveOnlyCopyBranchTests` in `janitor/test_sweep.py`.
 
