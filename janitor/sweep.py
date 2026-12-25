@@ -594,9 +594,10 @@ def own_agent_lock_verdict(reason: str):
             return True
         if current <= 1:
             return False
-        current = _parent_pid(current)
-        if current is None:
-            return None
+        parent = _parent_pid(current)
+        if parent is None:  # Windows still names a parent that has ended: the ancestry ends there, and nothing was unread
+            return None if pid_alive(current) else False
+        current = parent
     return None
 
 
