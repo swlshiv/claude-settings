@@ -5199,6 +5199,19 @@ def case_system_source_frozen_path_grant_opens_nothing():
           '"permissionDecision":"deny"' in stdout.replace(" ", ""), "stdout %r" % stdout[-300:])
 
 
+def case_override_ask_that_names_a_rule_grants_that_rule_alone():
+    """`override frozen-path 15m please` grants frozen-path for 15 minutes, never a blanket override, which opens no frozen path"""
+    for name, prompt in (("the rule, a length and more words", "override frozen-path 15m please"),
+                         ("the rule inside a sentence", "please override frozen-path for 15 minutes")):
+        cfg = ask_grants(name, prompt, "timed-rule", timedelta(minutes=15))
+        path, held = os.path.join(cfg, "state", "override", OV_SESSION + ".json"), {}
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as handle:
+                held = json.load(handle)
+        check("override ask: %s: the grant is for frozen-path alone" % name, held.get("rule") == "frozen-path",
+              "got %r" % (held,))
+
+
 def case_override_ask_judge_yes_grants():
     for name, prompt, kind, length in OV_ASK_GRANTS:
         ask_grants(name, prompt, kind, length)
@@ -6633,6 +6646,7 @@ def suite_cases():
         case_opus_model_ask_plain_lists_still_grant_both,
         case_opus_scope_cloud_seed_record_is_not_context,
         case_opus_scope_seed_record_names_reviewer_outside_a_cloud_session,
+        case_override_ask_that_names_a_rule_grants_that_rule_alone,
         case_override_ask_judge_yes_grants,
         case_relay_quote_grants_a_timed_override,
         case_relay_old_time_still_grants,

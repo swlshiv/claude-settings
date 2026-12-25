@@ -1089,7 +1089,8 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
 # `override`, `override <n>[m|h]`, `override off`, or `override: <reason>`.
 FENCED = re.compile(r"```.*?```|```.*|~~~.*?~~~|~~~.*", re.S)
 INDENTED = re.compile(r"(?: {4}|\t)")  # markdown's code block: a line that starts with 4 spaces or a tab
-KEYWORD_LINE = re.compile(r"override(?:\s*:\s*(\S.*)|\s+(off|\d+[mh]?))?", re.I)
+KEYWORD_LINE = re.compile(r"override(?:\s*:\s*(\S.*)|\s+(off|\d+[mh]?)|\s+[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+(?:\s+\d+[mh]?)?)?", re.I)
+NAMED_ASK = re.compile(r"\boverride\s+([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)(?![\w-])", re.I)  # the rule a plain ask names
 
 
 def _keyword_line(prompt, pattern=KEYWORD_LINE):
@@ -1255,6 +1256,11 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
         said_yes = False
     if not said_yes or (length is None and keyword):
         return main()
+    named = NAMED_ASK.search(_outside_code(gated[0]))
+    rule = named and (_recent_refusal(session_id, at, named.group(1), None) or _known_rule(named.group(1)))
+    if rule:  # the words name one rule, so the grant is for that rule alone and never a blanket one
+        return _write_override(session_id, path, "once" if length is None else "timed",
+                               at + ONCE_WINDOW if length is None else _length_end(at, *length), rule)
     if length is None:
         done = _write_once(session_id, path, at)
         _log_reason(session_id, " ".join(gated[0].split()), at)  # the keyword once logs its reason the same way

@@ -213,14 +213,15 @@ def is_frozen(path: str, cwd: str) -> bool:
 # "The frozen paths an override opens"). Everything else in the frozen set stays shut to every override.
 OVERRIDE_OPENS_FILES = tuple(os.path.normcase(name) for name in ("settings.json", "CLAUDE.md"))
 OVERRIDE_OPENS_DIRS = tuple(os.path.normcase(name) for name in ("hooks", "lint", "agents", "janitor", "state"))
-# The stores of the owner's grants, under `state`. A session that could write one could grant itself an override, and a
-# grant comes only from words the owner typed, so no override opens these.
-GRANT_STORES = (("state", "override"), ("state", "relay"))
+# The stores of the owner's grants, under `state`, and the load brake's mode that he types (override.brake_mode_path). A
+# session that could write one could grant itself an override, and a grant comes only from words the owner typed, so no
+# override opens these.
+GRANT_STORES = (("state", "override"), ("state", "relay"), ("state", "brake-mode.json"))
 
 
 # A spelling the shell still expands or unescapes. The guard cannot tell which path it names, so no override opens it.
 _UNREAD_SPELLING = re.compile(r"[*?\[{$`]" + ("" if os.sep == "\\" else r"|\\"))
-FROZEN_LINK_HINT = " This name is a link, and the edit tools refuse a link. Write the file it points at: the owner's override opens that one."
+FROZEN_LINK_HINT = " This name is a link, and the edit tools refuse a link, so no override opens the name. The owner's override opens the file it points at, which `readlink -f` prints."
 
 
 def _config_rel(target: str) -> str:
@@ -284,6 +285,11 @@ def is_never_opened(path: str, cwd: str) -> bool:
         return True
 
 
+def left_to_frozen(path: str, cwd: str) -> bool:
+    """True when the path is frozen and an override opens it, so a rule that runs before frozen-path leaves it to that rule."""
+    return is_frozen(path, cwd) and not is_never_opened(path, cwd)
+
+
 def is_opened_link(path: str, cwd: str) -> bool:
     """True when the path is an installed link that an override would open, but for the edit tools' refusal of a link."""
     try:
@@ -310,6 +316,10 @@ _MAKES_LINK = re.compile(r"\bln\b|\bmklink\b|\bSymbolicLink\b|\bJunction\b|(?-i:
 
 _COPIES = ("cp", "mv", "rsync", "install")
 _REMOVES = ("rm", "rmdir", "shred", "mv")
+# Endings no installed file has: a `find` that removes only such names removes none of them.
+_LEFTOVER = re.compile(r"(?:.*[^\w])?(?:pyc|pyo|tmp|swp|bak|orig|DS_Store|__pycache__)")
+# The words of an inline script that copy, move or remove a whole folder.
+_WHOLE_FOLDER = re.compile(r"\b(?:copytree|rmtree|move|rename|renames|replace|cp|cpSync|rm|rmSync|rmdir|rmdirSync|renameSync)\b")
 _FIND_REMOVES = ("rm", "rmdir", "shred", "mv", "truncate", "sed", "perl", "tee")
 
 
@@ -323,6 +333,9 @@ def _folder_write(verb: str, words, where: str, named, shut_folder) -> str:
     if verb == "find":
         runs = [words[at + 1] for at, word in enumerate(words[:-1]) if word in ("-exec", "-execdir", "-ok", "-okdir")]
         if "-delete" not in words and not any(basename(run) in _FIND_REMOVES for run in runs):
+            return ""
+        names = [words[at + 1] for at, word in enumerate(words[:-1]) if word in ("-name", "-iname")]
+        if names and not {"-o", "-or", "!", "-not", ","}.intersection(words) and any(map(_LEFTOVER.fullmatch, names)):
             return ""
         walked = itertools.takewhile(lambda word: not word.startswith("-"), words)
         return next((word for word in walked if _folder_counts(word, where, shut_folder)), "")
@@ -400,9 +413,14 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
             return predicate(path, where)
         return is_frozen(path, where) and _opened_link_target(_resolved(path, where)) and predicate(path, where)
 
-    def in_script(path, where):   # a script's `rmtree` or copy names a folder, with no command to read
+    def in_script(path, where, script):   # a script's `rmtree` or copy names a folder, with no command to read
         try:
-            return bool(_opened_folder(path, where)) and _folder_counts(path, where, shut_folder) or named(path, where)
+            folder = _opened_folder(path, where) if path else None
+            # The config folder itself counts for a whole-folder call, or when the script says an opened name.
+            if folder == "" and not (_WHOLE_FOLDER.search(script)
+                                     or any(name in script for name in OVERRIDE_OPENS_FILES + OVERRIDE_OPENS_DIRS)):
+                folder = None
+            return folder is not None and shut_folder(folder) or named(path, where)
         except Exception:
             return False
     hit = _shell_write_hit(shell_text, cwd, named, lambda path, where: False, follow_cd=True, command_position=True,
@@ -421,8 +439,10 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
                 if hit:
                     return hit
         for kind, script, where in interpreter_scripts(raw, cwd, follow_cd=True):
-            hit = (_py_hit(script, where, in_script, protected=True) if kind == "py"
-                   else _js_hit(_js_with_home(script), where, in_script))
+            def judged(path, at, script=script):
+                return in_script(path, at, script)
+            hit = (_py_hit(script, where, judged, protected=True) if kind == "py"
+                   else _js_hit(_js_with_home(script), where, judged))
             if hit:
                 return hit
     except Exception:

@@ -771,7 +771,7 @@ while True:
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
         from guard_frozen import (
-            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, FROZEN_LINK_HINT, frozen_write_hit, interpreter_write_hit, is_frozen, is_never_opened, is_opened_link, is_project_config, project_config_shell_hit, shell_write_hit,
+            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, FROZEN_LINK_HINT, frozen_write_hit, interpreter_write_hit, is_frozen, is_never_opened, left_to_frozen, is_opened_link, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
@@ -2355,7 +2355,7 @@ def judge(payload) -> None:
     # pointer file is not liftable. On a computer the install's links lead into the pointer checkout, the live pin. A file
     # there that the owner's override opens is left to frozen-path, which refuses it and takes the override.
     pointer_hit = pointer_edit_hit([target for target in write_targets(tool_input)
-                                    if not is_frozen(target, cwd) or is_never_opened(target, cwd)], cwd) if tool in WRITE_TOOLS else ""
+                                    if not left_to_frozen(target, cwd)], cwd) if tool in WRITE_TOOLS else ""
     if pointer_hit:
         refuse(tool, "deny", "pointer-edit", POINTER_EDIT_REASON, "write target in the pointer checkout: " + pointer_hit)
 
