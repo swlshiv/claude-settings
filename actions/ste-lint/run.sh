@@ -5,6 +5,7 @@ set -euo pipefail
 # Needs actions/checkout with fetch-depth 0: scope 'changed' diffs against the
 # base branch, and a shallow clone would not carry that history.
 LINTER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lint/ste_lint.py"
+SCREEN_FILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lint/ui_suffixes.py"
 STALE_CITES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lint/stale_cites.py"
 
 cd "$(git rev-parse --show-toplevel)"  # git diff prints root-relative paths; match them from any subdirectory
@@ -141,11 +142,21 @@ else
     # read (a pathspec outside the repository, say) would look like "no markdown changed". Any failed read is unknown.
     READ_DIR="$(new_temp -d)"
     READ_FAILED=""
-    git ls-files -z --others --exclude-standard -- "$CHANGED_PATHS_GLOB" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/untracked" || READ_FAILED="the list of untracked files"
-    git diff -z --name-only --diff-filter=AMR "$FROM" "$WORK" -- "$CHANGED_PATHS_GLOB" > "$READ_DIR/raw_diff" || READ_FAILED="the list of changed files"
-    git ls-files -z --others --exclude-standard -- "$CHANGED_PATHS_GLOB" > "$READ_DIR/raw_untracked" || READ_FAILED="the list of untracked files"
-    git diff -z --name-only --diff-filter=AMR "$FROM" "$WORK" -- "$CHANGED_PATHS_GLOB" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/diff" || READ_FAILED="the list of changed files"
-    if [ -n "$READ_FAILED" ]; then
+    # No changed_paths input: git lists every changed file, and ui_suffixes.py cuts each list to the Markdown and the
+    # app screen files. A caller's changed_paths is the whole selection.
+    PATHSPEC="${CHANGED_PATHS_GLOB:-.}"
+    git ls-files -z --others --exclude-standard -- "$PATHSPEC" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/untracked" || READ_FAILED="the list of untracked files"
+    git diff -z --name-only --diff-filter=AMR "$FROM" "$WORK" -- "$PATHSPEC" > "$READ_DIR/raw_diff" || READ_FAILED="the list of changed files"
+    git ls-files -z --others --exclude-standard -- "$PATHSPEC" > "$READ_DIR/raw_untracked" || READ_FAILED="the list of untracked files"
+    git diff -z --name-only --diff-filter=AMR "$FROM" "$WORK" -- "$PATHSPEC" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/diff" || READ_FAILED="the list of changed files"
+    SORT_FAILED=""
+    if [ -z "$READ_FAILED" ] && [ -z "${CHANGED_PATHS_GLOB:-}" ]; then
+      python3 "$SCREEN_FILES" . "$READ_DIR/untracked" "$READ_DIR/raw_diff" "$READ_DIR/raw_untracked" "$READ_DIR/diff" || SORT_FAILED=1
+    fi
+    if [ -n "$SORT_FAILED" ]; then
+      STALE_RANGE=""
+      UNKNOWN="the changed files could not be sorted into Markdown and app screen files, so no changed file was read. Nothing was checked. See the error above."
+    elif [ -n "$READ_FAILED" ]; then
       # Nothing was read, so stale-cites over the committed range alone would be a false PASS: it is skipped too.
       STALE_RANGE=""
       UNKNOWN="git could not read $READ_FAILED, so no changed file was read. Nothing was checked. Check the .ste-lint-exclude and EXCLUDE pathspecs, then run again."
@@ -299,8 +310,13 @@ case "${DECISIONS_DIR:-}" in
   *) DECISIONS=(--decisions-dir "$DECISIONS_DIR") ;;
 esac
 JSON_OUT="$(new_temp)"
+LINT_EXIT=0
 python3 "$LINTER" --no-color --format json --fail-on never \
-  ${DECISIONS[@]+"${DECISIONS[@]}"} ${FILES[@]+"${FILES[@]}"} > "$JSON_OUT"
+  ${DECISIONS[@]+"${DECISIONS[@]}"} ${FILES[@]+"${FILES[@]}"} > "$JSON_OUT" || LINT_EXIT=$?
+if [ "$LINT_EXIT" -ne 0 ]; then
+  echo "ste-lint: unknown, the linter stopped (exit $LINT_EXIT), so the files were not checked. See the error above."
+  finish "$LINT_EXIT"
+fi
 
 if [ "$SCOPE" = "all" ]; then
   # Report-mode audit: whole-file findings, never fails the build.
@@ -366,7 +382,8 @@ print("\n".join(out))
 PYEOF
 
 HUNKS="$(new_temp)"
-git -c core.quotepath=off diff -U0 "$FROM" "$WORK" -- ${FILES[@]+"${FILES[@]}"} | python3 "$HUNK_MAP_PY" ${UNTRACKED[@]+"${UNTRACKED[@]}"} > "$HUNKS"
+# --text: a UTF-16 .strings file is binary to git, and a binary diff names no added line.
+git -c core.quotepath=off diff --text -U0 "$FROM" "$WORK" -- ${FILES[@]+"${FILES[@]}"} | python3 "$HUNK_MAP_PY" ${UNTRACKED[@]+"${UNTRACKED[@]}"} > "$HUNKS"
 
 # Split findings into in-hunk (can fail the job) and out-of-hunk (pre-existing, report only).
 # A finding without a line number counts as in-hunk.
