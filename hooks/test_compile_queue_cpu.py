@@ -51,6 +51,7 @@ GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refu
 CALLER_VARS = ("CI", "GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_CPUS",
                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU",
                "COMPILE_QUEUE_PLATFORM")
+GENTLE_VARS = ("COMPILE_QUEUE_TASKPOLICY", "COMPILE_QUEUE_GENTLE")  # the gentle run's stand-in, and its mark on a nested run
 QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no case reads the hardware id
 QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 4.0, so no case waits on this host's load
 QUIET_PLATFORM = "darwin"  # the platform whose row judges the stand-in
@@ -60,7 +61,7 @@ NUMBER = r"^[0-9]+(\.[0-9]+)?$"
 def clean_env(config, **extra):
     """The caller's environment with the queue's own variables stripped, CLAUDE_CONFIG_DIR at `config`, the CPU stand-ins pinned
     quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 4.0 per CPU would hang to HANG_S."""
-    env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
+    env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS + GENTLE_VARS}
     env.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_HOST=QUEUE_HOST,
                COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
     env.update(extra)
@@ -1898,6 +1899,217 @@ class ModeWaitTest(CpuWaitHarness):
         self.assertGreater(len(run.reads), 1, "scope: the wait polled %d time(s), so one read per poll is not counted" % len(run.reads))
         self.assertEqual(len(MODE_OPENS), len(run.reads),
                          "the wait opened the mode file %d time(s) for %d polls: want one open per poll" % (len(MODE_OPENS), len(run.reads)))
+
+
+# The taskpolicy words of each brake mode, pinned against compile_queue.BUILD_PRIORITY. Turbo has none: CMD starts as given.
+WORDS = {"light": ("-b",), "normal": ("-c", "utility"), "turbo": ()}
+# The stand-in for /usr/sbin/taskpolicy: it appends its argv to <its own path>.calls, then becomes CMD, as the real tool does, so
+# the exit code, a signal and the CPU are CMD's own.
+TASKPOLICY_SRC = """import json, os, sys
+with open(__file__ + ".calls", "a", encoding="utf-8") as handle:
+    handle.write(json.dumps(sys.argv[1:]) + "\\n")
+rest = sys.argv[{"-b": 2, "-c": 3}.get(sys.argv[1], 1):]
+os.execvp(rest[0], rest)
+"""
+# A brake fault, loaded as sitecustomize in the queue's own process: the brake that cannot load, and the brake that raises.
+NO_BRAKE_SRC = "import sys\nsys.modules['guard_load_brake'] = None\n"
+RAISING_BRAKE_SRC = ("import sys\nsys.path.append(%r)\nimport guard_load_brake\n"
+                     "def fault(*args, **kwargs):\n    raise RuntimeError('brake fault')\n"
+                     "guard_load_brake.brake_mode = fault\n" % HERE)
+MARKER_SRC = "import os; print('marker=' + os.environ.get('COMPILE_QUEUE_GENTLE', '-'))"
+PRI_SRC = "import os, subprocess\nprint(subprocess.check_output(['ps', '-o', 'pri=', '-p', str(os.getpid())], text=True).strip())\n"
+
+
+class GentleCase(CompileCpuCase):
+    """A mode file and a stub taskpolicy in the case's own config folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.tool = self.stub("taskpolicy", TASKPOLICY_SRC)
+
+    def stub(self, name, src):
+        path = os.path.join(self.config, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("#!%s\n%s" % (sys.executable, src))
+        os.chmod(path, 0o755)
+        return path
+
+    def mode_path(self):
+        return os.path.join(self.config, "state", "brake-mode.json")
+
+    def write_mode(self, mode, until=None, raw=None):
+        """The mode file for MODE, or RAW as its text; with both None there is no file."""
+        os.makedirs(os.path.dirname(self.mode_path()), exist_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(self.mode_path())
+        if mode is not None or raw is not None:
+            with open(self.mode_path(), "w", encoding="utf-8") as handle:
+                handle.write(raw if raw is not None else json.dumps({"mode": mode, "until": until}))
+
+    def calls(self):
+        """The argv of each stub call since the last read."""
+        try:
+            with open(self.tool + ".calls", encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+            os.remove(self.tool + ".calls")
+        except FileNotFoundError:
+            return []
+        return [json.loads(line) for line in lines]
+
+    def gentle_run(self, cmd, args=(), **extra):
+        extra.setdefault("COMPILE_QUEUE_TASKPOLICY", self.tool)
+        extra.setdefault("PATH", self.config + os.pathsep + os.environ.get("PATH", ""))
+        return self.run_queue(list(args), cmd, **extra)
+
+    def assert_wrapped(self, proc, mode, cmd, what):
+        calls = self.calls()
+        self.assertEqual(calls, [[*WORDS[mode], *cmd]], "%s: taskpolicy was called with %s, want one `%s CMD` call: %s"
+                         % (what, calls, " ".join(WORDS[mode]), proc.stderr.strip()))
+
+    def assert_no_call(self, what):
+        calls = self.calls()
+        self.assertEqual(calls, [], "%s: the run went through taskpolicy: %s" % (what, calls))
+
+
+@unittest.skipIf(os.name == "nt", "Windows cannot start the stub script, and the build priority is a Mac's")
+class GentleRunTest(GentleCase):
+    """The brake mode sets how hard a Mac build runs (decision machine-load-brake, the modes): light and normal start CMD through
+    `taskpolicy` with the mode's words, and turbo, a brake fault and each other host start CMD as given."""
+
+    def assert_plain(self, proc, what):
+        self.assert_exit(proc)
+        self.assert_no_call(what)
+        self.assertIn("marker=-", proc.stdout, "%s: CMD carries the gentle marker: %s" % (what, proc.stdout))
+
+    def marker_cmd(self):
+        return [sys.executable, "-c", MARKER_SRC]
+
+    def test_the_priority_table_holds_the_three_modes(self):
+        table = getattr(load_queue_module(), "BUILD_PRIORITY", None)
+        self.assertEqual(table, WORDS, "compile_queue.BUILD_PRIORITY does not hold the three rows")
+
+    def test_light_and_normal_run_cmd_through_taskpolicy_with_their_words(self):
+        cmd = self.marker_cmd()
+        for what, mode, until, raw, want in (
+                ("light", "light", None, None, "light"), ("light that ends in 2999", "light", "2999-01-01T00:00:00+00:00", None, "light"),
+                ("normal", "normal", None, None, "normal"), ("no mode file", None, None, None, "normal"),
+                ("an expired light", "light", "2000-01-01T00:00:00+00:00", None, "normal"),
+                ("a corrupt mode file", None, None, "{", "normal")):
+            with self.subTest(what):
+                self.write_mode(mode, until, raw)
+                proc = self.gentle_run(cmd)
+                self.assert_exit(proc)
+                self.assert_wrapped(proc, want, cmd, what)
+                self.assertIn("marker=%s" % want, proc.stdout, "%s: CMD's COMPILE_QUEUE_GENTLE is not %s" % (what, want))
+                said = [line for line in proc.stderr.splitlines() if want in line]
+                self.assertEqual(len(said), 1, "%s: want one stderr line that names %s: %r" % (what, want, proc.stderr))
+
+    def test_turbo_and_every_other_host_run_cmd_as_given(self):
+        cmd = self.marker_cmd()
+        self.write_mode("normal")
+        self.assert_wrapped(self.gentle_run(cmd), "normal", cmd, "scope: normal on darwin")
+        silent = self.gentle_run(cmd, COMPILE_QUEUE_TASKPOLICY=self.tool + "-gone")
+        self.assert_plain(silent, "a missing taskpolicy")
+        for what, mode, extra in (("turbo", "turbo", {}), ("linux", "light", {"COMPILE_QUEUE_PLATFORM": "linux"}),
+                                  ("win32", "normal", {"COMPILE_QUEUE_PLATFORM": "win32"}),
+                                  ("a cloud session", "light", {"CLAUDE_CODE_REMOTE": "true"}), ("CI", "light", {"CI": "true"})):
+            with self.subTest(what):
+                self.write_mode(mode)
+                proc = self.gentle_run(cmd, **extra)
+                self.assert_plain(proc, what)
+                self.assertEqual(proc.stderr, silent.stderr, "%s: the run says a priority line" % what)
+                self.assertNotIn("gentle=", self.last_line(what), "%s: the log line is marked" % what)
+
+    def test_a_brake_fault_runs_cmd_as_given(self):
+        cmd = self.marker_cmd()
+        self.write_mode("light")
+        self.assert_wrapped(self.gentle_run(cmd), "light", cmd, "scope: light with a sound brake")
+        for what, src in (("a brake that cannot load", NO_BRAKE_SRC), ("a brake that raises", RAISING_BRAKE_SRC)):
+            with self.subTest(what):
+                folder = tempfile.mkdtemp(prefix="fault-", dir=self.config)
+                with open(os.path.join(folder, "sitecustomize.py"), "w", encoding="utf-8") as handle:
+                    handle.write(src)
+                self.assert_plain(self.gentle_run(cmd, PYTHONPATH=folder), what)
+
+    def test_only_a_command_that_is_no_simulator_test_is_wrapped(self):
+        for name in ("xcodebuild", "swift", "make", "sim-test"):
+            self.stub(name, "")
+        self.stub("verdict", VERDICT_SRC)
+        sim = {"COMPILE_QUEUE_FROM_SIM_TEST": "1"}  # the queue refuses a simulator boot from any other caller
+        for cmd in (["xcodebuild", "build"], ["xcodebuild", "build-for-testing"], ["xcodebuild", "archive"], ["swift", "test"],
+                    ["make", "x"], ["xcodebuild", "-scheme", "test", "build"]):
+            with self.subTest(" ".join(cmd)):
+                proc = self.gentle_run(cmd, **sim)
+                self.assert_exit(proc)
+                self.assert_wrapped(proc, "normal", cmd, " ".join(cmd))
+        for cmd in (["xcodebuild", "test"], ["xcodebuild", "-scheme", "x", "test-without-building"],
+                    ["verdict", "xcodebuild", "test"], ["env", "A=1", "xcodebuild", "test"],
+                    [os.path.join(self.config, "xcodebuild"), "test"], ["sim-test"], ["verdict", "sim-test"],
+                    ["env", "A=1", "sim-test"], [os.path.join(self.config, "sim-test")]):
+            with self.subTest(" ".join(cmd)):
+                proc = self.gentle_run(cmd, **sim)
+                self.assert_exit(proc)
+                self.assert_no_call("%s, a simulator test" % " ".join(cmd))
+
+    def test_a_gentle_child_keeps_its_exit_code_its_signal_and_its_cpu(self):
+        self.write_mode("light")
+        for what, src, want in (("a busy child", BUSY_SRC, 0), ("exit 3", "import sys; sys.exit(3)", 3),
+                                ("a child that SIGTERM ends", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)", 128 + 15)):
+            with self.subTest(what):
+                cmd = [sys.executable, "-c", src]
+                proc = self.gentle_run(cmd)
+                self.assert_wrapped(proc, "light", cmd, what)
+                self.assert_exit(proc, want)
+                if src == BUSY_SRC:
+                    self.assert_cpu_logged(self.last_run(what), "the busy loop of a gentle run")
+
+    def test_a_nested_run_in_a_gentle_run_adds_no_second_wrapper(self):
+        cmd = [sys.executable, QUEUE_CMD, "run", "--", *self.marker_cmd()]
+        for mode in ("light", "normal"):
+            with self.subTest(mode):
+                self.write_mode(mode)
+                proc = self.gentle_run(cmd)
+                self.assert_exit(proc)
+                self.assert_wrapped(proc, mode, cmd, "a run nested in a %s run" % mode)
+
+    def test_a_run_that_takes_no_slot_is_never_wrapped(self):
+        cmd = self.marker_cmd()
+        self.assert_wrapped(self.gentle_run(cmd), "normal", cmd, "scope: a run that is a compile")
+        lint = [sys.executable, self.stub("cheap-lints", ""), "--diff", "main"]
+        hold = [sys.executable, self.stub("sim-test", ""), "--hold"]
+        for what, free in (("a lint", lint), ("a hold", hold)):
+            with self.subTest(what):
+                self.assert_exit(self.gentle_run(free))
+                self.assert_no_call(what)
+
+    def test_the_log_marks_each_gentle_run_and_waits_counts_them(self):
+        # CMD removes the mode file while it runs: the mode is read once, at the start, so the mark is the start's.
+        cmd = [sys.executable, "-c", "import os, sys\nif os.path.exists(sys.argv[1]): os.remove(sys.argv[1])", self.mode_path()]
+        for mode in ("light", "light", "normal", "turbo"):
+            self.write_mode(mode)
+            self.assert_exit(self.gentle_run(cmd, ["--work", "lint"]))
+            line = self.last_line(mode)
+            self.assertEqual(self.last_run(mode).get("gentle"), None if mode == "turbo" else mode,
+                             "%s: the log line's gentle= field is wrong: %s" % (mode, line))
+            self.assert_prog_logged(line, PROG_PYTHON, "the command of a %s run, not taskpolicy" % mode)
+        waits = subprocess.run([sys.executable, QUEUE_CMD, "waits"], env=clean_env(self.config), stdin=subprocess.DEVNULL,
+                               capture_output=True, encoding="utf-8", timeout=HANG_S)
+        counts = [line for line in waits.stdout.splitlines() if re.search(r"light\D*2\b.*normal\D*1\b", line)]
+        self.assertEqual(len(counts), 1, "waits prints no one line with light 2 and normal 1: %s" % waits.stdout)
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/sbin/taskpolicy"), "the real taskpolicy is a Mac's")
+class GentleMacTest(GentleCase):
+    @unittest.skipIf("COMPILE_QUEUE_GENTLE" in os.environ, "this run is gentle itself, so its plain child is low too")
+    def test_the_real_taskpolicy_starts_each_modes_child_below_a_turbo_childs_priority(self):
+        def priority(mode):
+            self.write_mode(mode)
+            proc = self.run_queue([], [sys.executable, "-c", PRI_SRC])
+            self.assert_exit(proc)
+            return int(proc.stdout.split()[-1])
+        turbo, normal, light = priority("turbo"), priority("normal"), priority("light")
+        self.assertLess(light, turbo, "the light child reads priority %d, not below the turbo child's %d" % (light, turbo))
+        self.assertLess(normal, turbo, "the normal child reads priority %d, not below the turbo child's %d" % (normal, turbo))
 
 
 if __name__ == "__main__":

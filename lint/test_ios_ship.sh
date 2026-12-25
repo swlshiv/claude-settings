@@ -671,6 +671,18 @@ need "exit 0, want non-zero" test "$rc" -ne 0
 need "took ${took}s, want under 10s: a child held stdout open" test "$took" -lt 10
 need "no notice naming the build step" grep -q '^osascript .*AdBlock failed at step: build\.' "$calls"
 need "stamp written after a timed-out build" not test -e "$(stamp_of "$home" AdBlock)"
+# The total-time cap of the build step: the seconds the tool's timer gets, read by a perl stub. With no compile queue beside the
+# script the cap stays. With one, the queue stops a hung command itself, so the step has no cap (no timer, or 0 s).
+printf '#!/usr/bin/env bash\ncase ${2:-} in *setpgrp*) echo "${*:3}" >> "$CALL_LOG.caps" ;; esac\nexec %q "$@"\n' "$(command -v perl)" > "$stubs/perl"; chmod +x "$stubs/perl"
+: > "$calls.caps"; home=$work/i2; install_run "$home" --no-install
+need "exit $rc with no queue" test "$rc" -eq 0
+need "no queue: the build step lost its 1800 s cap: $(grep xcodebuild "$calls.caps")" grep -q '^1800 xcodebuild ' "$calls.caps"
+printf '#!/usr/bin/env bash\necho compile-queue >> "$CALL_LOG.queue"\nshift 2\nexec "$@"\n' > "$work/toolrepo/bin/compile-queue"; chmod +x "$work/toolrepo/bin/compile-queue"
+: > "$calls.caps"; : > "$calls.queue"; home=$work/i3; install_run "$home" --no-install
+need "exit $rc with a queue" test "$rc" -eq 0
+need "scope: the build did not run under the queue" grep -q compile-queue "$calls.queue"
+need "queue: the build step still has a total-time cap: $(grep xcodebuild "$calls.caps" | cut -c1-60)" not grep -qE '^[1-9][0-9]* .*xcodebuild ' "$calls.caps"
+rm -f "$stubs/perl" "$work/toolrepo/bin/compile-queue"
 end_case "install: step-timeout"
 home=$work/j; LAUNCH_FAIL="ERROR: launch failed" install_run "$home"
 need "exit $rc, want 0" test "$rc" -eq 0
