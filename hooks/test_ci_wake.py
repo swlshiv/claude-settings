@@ -5290,6 +5290,8 @@ def folder_case(command):
     PR 5 is green in the clone's
     and red in the twin's. So each wake names the folder gh read. -> (the result, the fake verdict's env)."""
     base = cd_base()
+    # {native} is that folder as the platform writes it, for a case that quotes it, so a backslash stays.
+    command = command.replace("{native}", base)
     prs = [pr(12, sha=SHA_B, repo=REPO_SESSION), pr(12, repo=REPO_CLONE),
            pr(4399, repo=REPO_SESSION), pr(4399, repo=REPO_CLONE, merge_commit=MERGE_SHA),
            pr(4399, repo=REPO_TWIN, merge_commit=TWIN_SHA),
@@ -5299,9 +5301,7 @@ def folder_case(command):
     green = merge_tool_outcome("RUN_GREEN")
     env = verdict_env(green, merge_line(green))
     # Forward slashes in the command: Bash drops each unquoted backslash of a native Windows path. cwd stays native.
-    # {native} is the same folder as the platform writes it, for a case that quotes it, so a backslash stays.
-    text = command.replace("{base}", base.replace(os.sep, "/")).replace("{native}", base)
-    payload = dict(bash(text), cwd=os.path.join(base, "session"))
+    payload = dict(bash(command.replace("{base}", base.replace(os.sep, "/"))), cwd=os.path.join(base, "session"))
     res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env,
                    launcher=VERDICT_LAUNCHER if "4399" in command else None)
     return res, env
