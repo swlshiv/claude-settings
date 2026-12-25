@@ -105,7 +105,7 @@ Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict
 | `<path>:<line>` | a tracked file of the child, not the scorecard. The quote, 12 characters or more, is on the first cited line. Each other cited line exists |
 | `ran <command>` | the command and the quote are not empty. Strict never runs the command |
 | `commit <sha>` | each commit resolves in the child. Strict does not compare the subject |
-| `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN` |
+| `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN`. On the `ci-longest-job` row, the quote also names one job, and that job ends last in each run |
 | `n/a: <reason>` | the row's marker ends in `n/a` |
 
 The `waiter-loops` reading cites every line with `sleep` in the child's files that `WAITER_FILES` names

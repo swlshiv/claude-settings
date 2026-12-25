@@ -224,6 +224,7 @@ import argparse
 import ast
 import bisect
 import contextlib
+import datetime
 import difflib
 import functools
 import http.client
@@ -259,6 +260,7 @@ from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy c
 from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the rollup job's name (hooks/required_check.py)
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -3616,6 +3618,47 @@ def run_fault(repo, ids):
     return None
 
 
+def longest_job_check(repo, ids, quote):
+    """(why the runs `ids` do not show that the job `quote` names ends last in each, or None, the lines that give its
+    seconds and its lead over the next job). The rollup ends after every job it needs, so it is no candidate. run_fault
+    has read each run first, so the token and the repo exist."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip() or os.environ.get("GH_TOKEN", "").strip()
+    runs = []  # (run id, {job name: (start, end)}) of the jobs that ran
+    for number in ids:
+        try:
+            status, body = facts_api(repo, token, "actions/runs/%s/jobs?per_page=100" % number)
+            jobs = body["jobs"] if status == 200 else None
+            if jobs is None or body["total_count"] > len(jobs):
+                return "the jobs list of run %s cannot be read whole" % number, []
+            times = {job["name"]: tuple(datetime.datetime.strptime(job[key], "%Y-%m-%dT%H:%M:%SZ")
+                                        for key in ("started_at", "completed_at"))
+                     for job in jobs if job["conclusion"] != "skipped" and job["name"] != REQUIRED_CHECK}
+        except CannotRun as err:
+            return str(err), []
+        except (KeyError, TypeError, ValueError):
+            return "the jobs list of run %s cannot be read" % number, []
+        if not times:
+            return "run %s has no job to time" % number, []
+        runs.append((number, times))
+    # Longest name first, so `suite (1)` is not also read as a job named `suite`.
+    names = sorted({name for _, times in runs for name in times}, key=len, reverse=True)
+    named = set(re.findall(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(map(re.escape, names)), quote))
+    lines = []
+    for number, times in runs:
+        end = max(done for _, done in times.values())
+        last = sorted(name for name, (_, done) in times.items() if done == end)
+        if len(named) != 1:
+            return ("the quote names %d jobs of the runs, not one; run %s ends on %s"
+                    % (len(named), number, ", ".join(last))), []
+        job = next(iter(named))
+        if job not in last:
+            return "run %s ends on %s, not on %s" % (number, ", ".join(last), job), []
+        others = [done for name, (_, done) in times.items() if name != job]
+        lead = ("ended %d s after the next job" % (end - max(others)).total_seconds()) if others else "was the only job"
+        lines.append("run %s: %s ran %d s and %s" % (number, job, (end - times[job][0]).total_seconds(), lead))
+    return None, lines
+
+
 def proof_fault(root, repo, card, files, finding, source):
     """(why a `pass` reading is not proven or None, the {(path, line)} it cites). A `ran` command is never run."""
     if source == "none cited":
@@ -3748,6 +3791,10 @@ def strict_hand(root, repo):
                     missing = ["%s:%d" % hit for hit in sleep_hits(root, card) if hit not in cited]
                     if missing:
                         fault = "sleep hits not among the cited lines: %s" % cut_list.joined(missing, 10)
+                if not fault and rid == "ci-longest-job" and source.startswith("runs "):
+                    ids = [i.strip() for i in source[len("runs "):].split(",")]
+                    fault, timed = longest_job_check(repo, ids, finding[1:-1])
+                    notes += [one_line("hand: %s: %s" % (rid, line)) for line in timed]
                 if not fault and source.startswith("ran "):
                     notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
         if fault:

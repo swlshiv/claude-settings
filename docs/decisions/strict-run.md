@@ -56,6 +56,8 @@ Session picks, 2026-12-23 12:00 CST. Not owner rulings.
 - The row `hand:silent-undo` asks for no unjudged hit, not for no hit: nothing can remove a hit of an old merge. Session pick, 2026-12-24 01:29 CST, after a refuter's read.
 - A reading is stale, and unknown, when the child changed a file but the scorecard since the commit it names, or the row's text changed since the parent commit it names. An unrelated parent commit keeps it fresh.
 
+On a `runs` source, `hand:ci-longest-job` also reads each cited run's jobs, one page of 100 per run. The quote names one job, which ends last in each run, the `all-jobs-passed` rollup aside. Strict prints its seconds and its lead over the next job. A job list past one page is unknown. Session pick, 2026-12-24, by a refuter's smaller route; ruling `own-skills-ensure-tests-mapped`. Cost: one GitHub read per cited run, on a strict run only, no file.
+
 The tool cannot check:
 
 - that a quote answers its row's question;
