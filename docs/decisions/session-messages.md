@@ -199,13 +199,13 @@ Design:
   when the sha moved does it fetch, then run `git grep` for `^Msg ` under the session's folders and
   `git log` for the ages. Unread = a file still under `mail/<addr>/`. It keeps no log. On a move it
   writes one listing file to the cache, `listing-<hash>.json`. It prints one line per open message: id,
-  from, kind, re, age, and the `mail read --addr` and `mail take --addr` commands. The four git bounds sum
-  to 10 s: ls-remote 3 s, fetch 4 s, grep 2 s, log 1 s. A timeout prints `mail unknown: timeout in <step>`, naming the git step that timed out. A failed
+  from, kind, re, age, and the `mail read --addr` and `mail take --addr` commands. The four git bounds are the owner's rows in `hooks/limits.json`:
+  mail-remote-seconds 10 s, mail-fetch-seconds 10 s, mail-grep-seconds 5 s, mail-log-seconds 5 s, 30 s in all. A timeout prints `mail unknown: timeout in <step>`, naming the git step that timed out. A failed
   age lookup prints "age unknown" and keeps the line. No prompt can open: GIT_TERMINAL_PROMPT=0,
   GCM_INTERACTIVE=never, and ssh in BatchMode with a 3 s ConnectTimeout, unless the caller set its own
   ssh command. A failure prints "mail unknown: <reason>", never "no mail". Cost per turn: one git start
   and one network call when the sha is unchanged (not pinned). When it moved, at most four git starts. Files are
-  written only in the cache, and only on a move. Test: a process-start stand-in and a files-written
+  written only in the cache, and only on a move. The same grep also reads the repo's page address, `repo/<owner>-<repo>`, and prints one line for page mail there past 30 min (`page-mail-overdue-seconds`); its cost is in "Missed answers" of `page-moves-off-claude-artifacts`. Test: a process-start stand-in and a files-written
   snapshot, as in `hooks/test_daily_note.py`.
 - Take and reply. `mail take [--addr <addr>] <id>` makes one commit that moves the file to
   `done/<addr>/<id>.md` and appends `Taken-by: <addr> <time> <token>`. It exits 0 and prints `taken <id>`
