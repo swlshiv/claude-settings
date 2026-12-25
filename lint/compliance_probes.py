@@ -2867,12 +2867,12 @@ def ci_dropped(step, room):
     expr = step_key(step, "if") or ""
     inner = unwrap(expr) or ""
     scope = re.search(r"\bneeds\.([\w-]+)\.outputs\.", inner)
-    gate = re.search(r"\bsteps\.([\w-]+)\.outputs\.", inner)
+    step_ref = re.search(r"\bsteps\.([\w-]+)\.outputs\.", inner)
     edit = ""
     if scope:
         edit = "; let job %s use the queue-scope action, or a base set on merge_group" % scope.group(1)
-    elif gate:
-        edit = "; in step %s write `github.event_name == 'merge_group' || (...)`" % gate.group(1)
+    elif step_ref:
+        edit = "; in step %s write `github.event_name == 'merge_group' || (...)`" % step_ref.group(1)
     head, mid = "step %s may not run on merge_group" % ci_label(step)[:40], " (if: %s)"
     left = max(room - len(head) - len(mid % "") - len(edit), 20)
     return (head + mid % (expr if len(expr) <= left else expr[:left - 3] + "...") + edit)[:room]
