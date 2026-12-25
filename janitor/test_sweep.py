@@ -12881,19 +12881,23 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.change(self.repo, files)
         self.vcs(self.repo, "push", "-q", "origin", "main")
 
-    def conflicted(self, name, theirs=None, ours=None, pushed=False, args=(), clean=False):
+    def conflicted(self, name, theirs=None, ours=None, pushed=False, args=(), clean=False,
+                   unrelated=False):
         """A pushed agent tree left with an open merge of branch `rival-<name>`. THEIRS and OURS are the files each
         side commits (`change`); by default both add `<name>.txt`, which conflicts. PUSHED puts the rival branch on
-        origin. CLEAN: the merge ARGS stop it before its commit with no conflict; else it must conflict."""
+        origin. CLEAN: the merge ARGS stop it before its commit with no conflict; else it must conflict. UNRELATED:
+        the rival branch shares no history with the tree."""
         tree = self.agent(name)
         if ours:
             self.change(tree, ours)
             self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
-        self.vcs(self.repo, "checkout", "-q", "-b", "rival-" + name)
+        self.vcs(self.repo, "checkout", "-q", "--orphan" if unrelated else "-b", "rival-" + name)
         self.change(self.repo, theirs or {name + ".txt": "rival\n"})
         if pushed:
             self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
         self.vcs(self.repo, "checkout", "-q", "main")
+        if unrelated:
+            args += ("--allow-unrelated-histories",)
         merged = run_vcs(tree, *IDENT, "merge", "-q", *args, "rival-" + name)
         require((merged.returncode == 0) == clean and bool(run_vcs(tree, "ls-files", "-u").stdout.strip()) != clean
                 and run_vcs(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0,
@@ -12917,8 +12921,9 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
 
     def test_an_unmerged_path_is_archived_with_its_merge_parent_then_removed(self):
         """A content conflict in f.txt and a modify/delete conflict in g.txt. The merged commit is on origin,
-        below the tip of its branch there."""
-        self.on_main({"g.txt": "base\n"})
+        below the tip of its branch there. In two more trees a.txt and b.txt conflict and the user then removed
+        b.txt, with `git rm` and by a plain delete. In the last the two histories are unrelated."""
+        self.on_main({"g.txt": "base\n", "a.txt": "base\n", "b.txt": "base\n"})
         tree = self.conflicted("conflict", ours={"f.txt": "ours\n", "g.txt": "ours g\n"},
                                theirs={"f.txt": "theirs\n", "g.txt": None, "from-rival.txt": "clean\n"}, pushed=True)
         head, merged = self.head(tree), self.vcs(tree, "rev-parse", "MERGE_HEAD")
@@ -12934,6 +12939,15 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         disk, stages = self.disk_files(tree), self.vcs(tree, "ls-files", "-u")
         require(b"<<<<<<<" in disk["f.txt"], "f.txt holds no conflict markers")
 
+        both = dict(ours={"a.txt": "ours a\n", "b.txt": "ours b\n"},
+                    theirs={"a.txt": "theirs a\n", "b.txt": "theirs b\n"}, pushed=True)
+        more = {"rmed": self.conflicted("rmed", **both), "deleted": self.conflicted("deleted", **both),
+                "unrelated": self.conflicted("unrelated", ours={"f.txt": "ours\n"}, theirs={"f.txt": "theirs\n"},
+                                             pushed=True, unrelated=True)}
+        self.vcs(more["rmed"], "rm", "-q", "-f", "--", "b.txt")
+        os.remove(os.path.join(more["deleted"], "b.txt"))
+        before = {name: (self.disk_files(at), self.vcs(at, "ls-files", "-u")) for name, at in more.items()}
+
         out = self.run_sweep(5)
         self.assertRemoved(tree, out)
         ref = "refs/heads/archive/wt-conflict"
@@ -12948,13 +12962,24 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertIn("stopped merge", message.lower())
         self.assertIn(head, message)
         self.assertIn(merged, message)
+        self.assert_restores("conflict", disk, stages)
+        for name, (files, unmerged) in before.items():
+            with self.subTest(tree=name):
+                self.assertRemoved(more[name], out)
+                # a path the user removed has no stage left to ask for: the merge may give it its stages again
+                self.assert_restores(name, files, unmerged, extra_stages=name == "rmed")
+
+    def assert_restores(self, name, disk, stages, extra_stages=False):
+        """The restore commands in the message of origin's archive/wt-NAME, run as printed, give back the files DISK
+        and the unmerged entries STAGES. EXTRA_STAGES: the result may hold more unmerged entries than STAGES."""
+        message = self.vcs(self.bare(self.repo), "log", "-1", "--format=%B", "refs/heads/archive/wt-" + name)
         commands = [shlex.split(line) for line in re.findall(r"`(git [^`]+)`", message)]
         self.assertTrue(commands, "the message gives no restore command in backticks: " + message)
-        again = os.path.join(self.base, "again")
+        again = os.path.join(self.base, "again-" + name)
         self.vcs(self.repo, "fetch", "-q", "origin")
         where = self.repo
         for words in commands:
-            words = [word.replace("<dir>", again).replace("<archive>", "origin/archive/wt-conflict")
+            words = [word.replace("<dir>", again).replace("<archive>", "origin/archive/wt-" + name)
                      for word in words[1:]]
             done = run_vcs(where, *IDENT, *words)
             # the merge stops on its conflicts, which exits 1
@@ -12963,7 +12988,12 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             self.assertTrue(os.path.isdir(again), "the first restore command made no folder at <dir>")
             where = again
         self.assertEqual(self.disk_files(again), disk, "the restore words do not give back the files")
-        self.assertEqual(self.vcs(again, "ls-files", "-u"), stages, "the restore words do not give back the stages")
+        got = self.vcs(again, "ls-files", "-u")
+        if extra_stages:
+            self.assertLessEqual(set(stages.splitlines()), set(got.splitlines()),
+                                 "the restore words do not give back the stages")
+        else:
+            self.assertEqual(got, stages, "the restore words do not give back the stages")
 
     def test_a_staged_uncommitted_merge_keeps_its_merge_parent(self):
         """Nothing conflicts and nothing is committed. `-s ours` leaves the files and the index equal to HEAD,
