@@ -5,8 +5,8 @@
 
 ROWS = [
     ('page-call-unread: the refusal is off',
-     '        if problem:\n            refuse(tool, "deny", "page-call-unread"',
-     '        if False:\n            refuse(tool, "deny", "page-call-unread"',
+     'problem = guard_core.transcript_module().page_call_problem(sent_tool, sent_input)',
+     'problem = ""',
      'guard', 'a made-up db_upsert on claude-artifacts is refused'),
     ('page-call-unread: an unknown method reads as no problem',
      'return "the method db_%.40s is unknown" % method',
