@@ -615,14 +615,15 @@ def read_record_stamp(root):
 
 
 def session_line(root, main_checkout=None, blob=None, url=None):
-    """One line about the repo's page, or "". A repo with no page in its extras gives "". No stamp at all gives the freshness-unknown
+    """One line about the repo's page, or "". A repo with no page in its extras gives "", and so does a hosted one
+    (lint/layout.py hosted_page): its frozen claude.ai page is never republished. No stamp at all gives the freshness-unknown
     line (FRESHNESS_UNKNOWN_LINE): an unread state is named, never reported as behind and never silent. Either stamp (the page-built stamp on the record branch, the local stamp) equal to main's blob gives
     "". Otherwise the behind line. A missing or unreadable page-built stamp leaves the local stamp alone (decision
     page-stale-publish). With stamps but main unreadable, "" too. `blob` is main's blob sha when the caller already read it
     ("" for unreadable); None reads it here. `url` is layout.waiting_page(root) when the caller already read it."""
     import layout
     url = url or layout.waiting_page(root)
-    if url == "unknown":
+    if url == "unknown" or layout.is_hosted_address(url):
         return ""
     stamps = [x for x in (read_record_stamp(root), read_stamp(root)) if x]
     if not stamps:

@@ -892,8 +892,10 @@ fi
 # of the claude-settings clone ($d): nothing when either equals main's blob, the behind line when one exists and none
 # does, the freshness-unknown line when neither exists (an unread state is named, never silent), nothing when a stamp exists and
 # main is unreadable. The grep is only a cheap filter on the extras file that
-# lint/layout.json names; layout.waiting_page, inside the python start, decides. Cost: in a repo with a page, one
-# python start and at most two read-only git processes; in any other repo, one grep. No fetch, no file written, no timer.
+# lint/layout.json names; layout.waiting_page, inside the python start, decides. A hosted repo (layout.hosted_page)
+# prints nothing. Cost: in a repo with a page, one python start and at most two read-only git processes, plus one `git show`
+# of the page mark with a swlshiv origin (a hosted repo pays that one only); in any other repo, one grep. No fetch, no file
+# written, no timer.
 wp_extras="$toplevel/.claude/layout-extras.json"
 if [ -f "$wp_extras" ] && grep -q '"waiting-page"' "$wp_extras" 2>/dev/null && command -v python3 >/dev/null 2>&1; then
   wp_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../skills/waiting-page/stale_pages.py"
