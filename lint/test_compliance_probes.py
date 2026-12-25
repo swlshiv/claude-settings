@@ -3700,6 +3700,8 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
 
 LAG_PIN = "0123456789abcdef0123456789abcdef01234567"
 LAG_RAW = "https://raw.githubusercontent.com/swlshiv/claude-settings/%s/lint/ste_lint.py" % LAG_PIN
+# A grant as strict takes it, somewhere in a message: a date, a time, then double-quoted words.
+LAG_GRANT_EXAMPLE = r'\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}[^"]*"[^"]+"'
 LAG_STEPS = "jobs:\n  checks:\n    steps:\n      - name: Unit tests\n        run: python3 -m unittest\n"
 
 
@@ -3891,6 +3893,8 @@ class ChildLag(unittest.TestCase):
             for word in ("uses:", "@stable", "download", "pinned:"):
                 self.assertIn(word, line, "the fix names no `uses: ...@stable` download folder, or drops the comment form")
             self.assertLess(line.index("@stable"), line.index("pinned:"), "the comment way comes first: %r" % line)
+            self.assertIn("YYYY-MM-DD HH:MM", line, "the fix does not name the date form of a grant")
+            self.assertRegex(line, LAG_GRANT_EXAMPLE, "the fix shows no example of a grant")
         self.one_item("a script path with a space", "get lint.sh",
                       files=(("tools/get lint.sh", "curl -fsSL %s -o l.py\n" % LAG_RAW),))
         self.clean("a uses: pin is the ci group's", workflow=LAG_STEPS +
@@ -8008,10 +8012,11 @@ class StrictSteps:
     PASS = "strict: pass - 0 misses, 0 unknown, "
     FAIL = "strict: fail - "
 
-    def child(self, origin=True, repo=None):
-        """A committed child with one workflow and a full set of hand readings, on origin/main too unless `origin` is False."""
+    def child(self, origin=True, repo=None, trigger="pull_request"):
+        """A committed child with one workflow and a full set of hand readings, on origin/main too unless `origin` is False.
+        `trigger`: the event of that workflow."""
         repo = repo or Repo(self, origin=origin)
-        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n").commit("base")
+        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  %s:\n" % trigger).commit("base")
         read_by_hand(repo)
         return repo.git("push", "-q", "origin", "main") if origin else repo
 
@@ -8074,9 +8079,10 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
         self.assertTrue(lines[-1].startswith(self.PASS), lines)
         self.assertEqual(set(calls), set(load_probes().GROUPS) - {"scorecard"}, "every group runs, and scorecard never")
 
-    def lagging(self, **files):
-        """A strict child of the listed repo swlshiv/banchi that the real `lag` group reads, `files` as lag_files takes them."""
-        repo = self.child(repo=lag_files(Repo(self, origin=True), **files))
+    def lagging(self, trigger="pull_request", **files):
+        """A strict child of the listed repo swlshiv/banchi that the real `lag` group reads, `files` as lag_files takes them
+        and `trigger` as `child` does."""
+        repo = self.child(repo=lag_files(Repo(self, origin=True), **files), trigger=trigger)
         return repo.git("remote", "set-url", "origin", "https://github.com/swlshiv/banchi.git")
 
     def lag_strict(self, repo, **stubs):
@@ -8109,17 +8115,24 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
 
     def test_no_test_on_merge_is_left_out_while_a_private_repo_waits_for_ci(self):
         merge = {"requiredChecks": "none", "readyChecks": None}
-        waits = self.lagging(merge=merge, extras={"visibility": "private"})
+        private = {"visibility": "private"}
+        no_pr = {"trigger": "push", "workflow": "on:\n  push:\n" + LAG_STEPS}  # no workflow runs on a pull request
+        waits = self.lagging(merge=merge, extras=private, **no_pr)
         code, lines = self.lag_strict(waits)
         self.assertEqual((code, len(lines)), (0, 2), "want one line that says the item is left out, then a pass: %r" % lines)
         self.assertIn("no test on merge", lines[0], lines)
         self.assertTrue(lines[-1].startswith(self.PASS), lines)
         self.assertIn("  no test on merge: ", waits.run("lag")[1], "`lag` itself, which the start line reads, drops the item")
         with self.subTest(case="public"):
-            self.missed(self.lag_strict(self.lagging(merge=merge, extras={"visibility": "public"})), "no test on merge")
+            self.missed(self.lag_strict(self.lagging(merge=merge, extras={"visibility": "public"}, **no_pr)),
+                        "no test on merge")
         with self.subTest(case="private, another item still counts"):
-            result = self.lag_strict(self.lagging(merge=dict(merge, readyChecks=["Ghost"]), extras={"visibility": "private"}))
+            result = self.lag_strict(self.lagging(merge=dict(merge, readyChecks=["Ghost"]), extras=private, **no_pr))
             self.counted(result, 1)
+        with self.subTest(case="private, and a workflow runs on pull requests: CI is on"):
+            on = "on:\n  pull_request:\n  merge_group:\n" + LAG_STEPS
+            self.missed(self.lag_strict(self.lagging(merge=merge, extras=private, trigger="push", workflow=on)),
+                        "no test on merge", "gap")
 
     def test_a_repo_with_no_rolled_out_mark_is_counted_once(self):
         layout_miss = ("layout: not rolled out (no extras); 0 preview finding(s)\n", 0)
@@ -8148,7 +8161,9 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
                               ("a grant with no quoted words", why + "; owner, 2026-12-24 19:32 CST: keep the pin")):
             with self.subTest(no_grant=case):
                 result = self.lag_strict(self.lagging(workflow=LAG_STEPS + "%s  %s\n" % (fetch, comment)))
-                self.missed(result, "pinned on purpose", ".github/workflows/ci.yml:6", "owner", "grant")
+                self.missed(result, "pinned on purpose", ".github/workflows/ci.yml:6", "owner", "grant",
+                            "YYYY-MM-DD HH:MM")
+                self.assertRegex(result[1][0], LAG_GRANT_EXAMPLE, "the miss shows no example of a grant")
         with self.subTest(case="one pin with a grant beside one without"):
             step = "%s  %s; %s\n      - run: true\n%s  %s\n" % (fetch, why, grant, fetch, why)
             result = self.lag_strict(self.lagging(workflow=LAG_STEPS + step))
