@@ -381,8 +381,8 @@ class GhAppRoutes(GhCase):
                 self.assertEqual(seen, [want], "the judged read saw MSYS2_ARG_CONV_EXCL %r, want %r" % (seen, want))
 
     def test_a_token_with_the_session_login_set_is_judged_as_if_no_token_were_set(self):
-        """A set GH_TOKEN or GITHUB_TOKEN does not stop an App read, with or without CLAUDE_GH_SESSION_LOGIN (owner, 2026-12-24 18:33 CST:
-        "gotcha get that fixed mechanically please"). Every other call keeps the caller's token, and a refused App read runs again with it."""
+        """A set GH_TOKEN or GITHUB_TOKEN does not stop an App read, with or without CLAUDE_GH_SESSION_LOGIN.
+        Every other call keeps the caller's token, and a refused App read runs again with it."""
         for login in (None, "1"):
             for name, value in (("GH_TOKEN", "owner_token_abc"), ("GITHUB_TOKEN", "owner_token_def")):
                 env = {name: value, "CLAUDE_GH_SESSION_LOGIN": login}
@@ -495,7 +495,7 @@ class GhPassThrough(GhCase):
                 self.assertEqual(got, [("UNSET", " ".join(READ))], "the owner's run (%s) was %r (exit %d: %s)" % (label, got, r.returncode, r.stderr))
 
     def test_a_token_already_set_passes_the_call_untouched(self):
-        # CLAUDE_GH_OWNER is the one way to force the caller's login: a set token alone no longer does (owner, 2026-12-24 18:33 CST).
+        # CLAUDE_GH_OWNER is the one way to force the caller's login: a set token alone no longer does.
         cases = (("no token", {}, False), ("GH_TOKEN", {"GH_TOKEN": "owner_token_abc"}, "owner_token_abc"),
                  ("GITHUB_TOKEN", {"GITHUB_TOKEN": "owner_token_def"}, "owner_token_def"))
         for label, extra, want in cases:

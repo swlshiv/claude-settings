@@ -980,7 +980,7 @@ class AppTokenReads(tm.Env):
                     self.assertEqual(sent[-1].token, app.tokens[-1], "the App read after an App 401 was not sent with the token minted in its place")
 
     def test_an_app_404_goes_again_once_and_the_owners_404_stands(self):
-        # Re-pointed: it is sent again once, as the owner, and the owner's answer stands (owner, 2026-12-24 18:32 CST, decision gh-api-budget).
+        # A private repo outside an App's installation answers 404: the read goes again once, as the owner, and that answer stands.
         app = self.app()
         app.status = {"actions/runs": 404}
         sent = self.gh_api_argv(app=app, owner_replies={"actions/runs": (1, gh_i(404, NOT_FOUND))})  # a real 404: the owner's read fails too
