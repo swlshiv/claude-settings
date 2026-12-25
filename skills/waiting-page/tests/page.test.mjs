@@ -17125,8 +17125,11 @@ test("a case that passes", () => {});
 //       404 that reads apart from that one when the view's entry has another commit
 //   GET /frame                          the one fixed page that "Open full size" opens
 const HOST_ADDR = "repo/acme-widgets", HOST_KEY = "phone-key-7f3a", HOST_POLL_MS = 30000;
+// A second key, which a store takes only once a case puts it in store.keys.
+const NEW_KEY = "phone-key-9c1e";
+const keyHashes = (keys) => keys.map((k, i) => "phone" + (i || "") + ":" + createHash("sha256").update(k).digest("hex")).join(",");
 const APP_KEY = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } }).privateKey;
-const HOST_ENV = { DEVICE_KEY_HASHES: "phone:" + createHash("sha256").update(HOST_KEY).digest("hex"), ALLOWED_ADDRS: HOST_ADDR,
+const HOST_ENV = { DEVICE_KEY_HASHES: keyHashes([HOST_KEY]), ALLOWED_ADDRS: HOST_ADDR,
   MAILBOX_REPO: "acme/mailbox", APP_ID: "1", INSTALLATION_ID: "2", APP_PRIVATE_KEY: APP_KEY, STORE_REPOS: HOST_ADDR + "=acme/store@roadmap" };
 
 // The view file view.py writes, from the collections given.
@@ -17147,11 +17150,13 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   // is true for.
   // .status is the status file: an object, raw text, or null for no file. .statusFail: "" | "502" | "offline" | "refused" (the
   // Worker gets a wrong key). .statusHold: a promise the reply waits for. .statusSeen lists each /status request.
+  // .keys lists the device keys the Worker takes: any other key gets its 401.
   // For GET /mail: .asked lists each request with its id, key, the Worker's status and body, and .done once replied to. .mailFail "502": GitHub
   // fails the file read. "lost": the Worker answers and the reply never reaches the page. .unlisted holds ids the mailbox listing leaves out while
   // the file is still there. .lost: GitHub access is gone, so every file read is 404 (the Worker reads "gone") and the listing fails.
   // .loseAt n: access is lost as the n-th /mail request arrives.
-  const store = { view, served, fonts: [], mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], status: null, statusFail: "", statusHold: null, statusSeen: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0 };
+  const store = { view, served, fonts: [], mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], status: null, statusFail: "", statusHold: null, statusSeen: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0, keys: [HOST_KEY] };
+  const env = () => ({ ...HOST_ENV, DEVICE_KEY_HASHES: keyHashes(store.keys) });
   // GET /design, answered by the Worker's route() from .view. .designs maps "<file>@<commit>", or "<item id>/<design slug>" for the file that
   // entry names, to the file's text; a file in neither is one GitHub does not have. .workerView: the view the Worker reads, when it lags .view.
   // .designSeen lists each request. .designFail "502" | "offline". .designHold: a request waits until store.releaseDesigns(n).
@@ -17183,7 +17188,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     if (store.designFail === "offline") await r.abort().catch(() => {});
     else if (store.designFail === "502") await r.fulfill({ status: 502, contentType: "application/json", body: '{"error":"design read failed"}' }).catch(() => {});
     else {
-      const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView: async () => JSON.stringify(store.workerView || store.view) });
+      const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), { fetch: github, readView: async () => JSON.stringify(store.workerView || store.view) });
       const cors = headers.origin === "null" ? { "access-control-allow-origin": ORIGIN.slice(0, -1) } : {};
       await r.fulfill({ status: res.status, headers: { ...Object.fromEntries(res.headers), ...cors }, body: await res.text() }).catch(() => {});
     }
@@ -17268,17 +17273,17 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     await store.statusHold;
     if (store.statusFail === "offline") return r.abort();
     if (store.statusFail === "refused") headers.authorization = "Bearer a-revoked-key";
-    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readStatus });
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), { fetch: github, readStatus });
     seen.status = res.status;
     return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
   const write = async (r) => {
     const req = r.request(), headers = await req.allHeaders(), body = req.postData();
-    const seen = { path: new URL(req.url()).pathname.slice(1), input: JSON.parse(body), status: 0 };
+    const seen = { path: new URL(req.url()).pathname.slice(1), input: JSON.parse(body), key: headers.authorization, status: 0 };
     store.writes.push(seen);
     const refused = typeof store.refuse === "function" ? store.refuse(seen.path, seen.input) : store.refuse && seen.path === "send";
     const res = refused ? new Response('{"error":"bad body"}', { status: 400 })
-      : await route(new Request(req.url(), { method: req.method(), headers, body }), HOST_ENV, { fetch: github, readView });
+      : await route(new Request(req.url(), { method: req.method(), headers, body }), env(), { fetch: github, readView });
     seen.status = res.status;
     await fulfill(seen.path, r, { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
     [...waiters].forEach((look) => look());
@@ -17289,7 +17294,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     store.asked.push(seen);
     if (store.asked.length === store.loseAt) store.lost = true;
     const lost = store.mailFail === "lost";
-    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView });
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), { fetch: github, readView });
     seen.status = res.status; seen.body = await res.text();
     if (lost) await r.abort();
     else await fulfill("mail", r, { status: res.status, headers: Object.fromEntries(res.headers), body: seen.body }).catch(() => {});
@@ -17297,7 +17302,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     [...waiters].forEach((look) => look());
   };
   store.page = async (r) => {
-    const res = await route(new Request(r.request().url()), HOST_ENV, { fetch: github, readView });
+    const res = await route(new Request(r.request().url()), env(), { fetch: github, readView });
     await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
   store.font = (r) => {
@@ -17314,7 +17319,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     const seen = { method: req.method(), addr: new URL(req.url()).searchParams.get("addr"), key: headers.authorization, match: headers["if-none-match"] || null, status: 0, etag: null };
     store.seen.push(seen);
     if (store.fail === "offline") return r.abort();
-    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView });
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), { fetch: github, readView });
     seen.status = res.status; seen.etag = res.headers.get("etag");
     // A stand-in reply with no CORS header is let through to an opaque origin (a sandboxed frame), so name the page's own origin there:
     // the browser then refuses it, as it refuses the Worker's reply, which names none.
@@ -17322,7 +17327,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     return fulfill("state", r, { status: res.status, headers: { ...Object.fromEntries(res.headers), ...cors }, body: await res.text() });
   };
   store.frame = async (r) => {
-    const res = await route(new Request(r.request().url(), { method: r.request().method() }), HOST_ENV, { fetch: github, readView });
+    const res = await route(new Request(r.request().url(), { method: r.request().method() }), env(), { fetch: github, readView });
     await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
   return store;
@@ -19123,3 +19128,194 @@ test("hosted designs: under the served policy a mockup's script that carries a n
 });
 
 shardDone();
+
+// ---------------------------------------------------------------- the hosted page: the device key form (docs/design/page-device-key-box-notes.md)
+
+const storedKey = (page) => page.evaluate(() => localStorage.getItem("waiting.key"));
+const formShown = (page) => holds(page, () => !!document.getElementById("keyInput") && document.getElementById("keyInput").checkVisibility());
+const formWords = (page) => page.locator("#keyForm").innerText();
+// The hosted page on a device with no key. It never loads its list, so the case is handed the page at once.
+async function openKeyless(t, store) {
+  const page = await openHost(t, Object.assign(store, { noWait: true }), { storage: {} }); if (!page) return null;
+  assert.ok(await formShown(page), "a hosted page with no stored key shows no key form");
+  return page;
+}
+async function saveKey(page, value) {
+  await page.fill("#keyInput", value);
+  await page.click("#keySave");
+}
+// What the bar says, once it says these words (or after 3 s, whatever it says then).
+async function barReads(page, words) {
+  await holds(page, (w) => document.getElementById("barStatus").innerText.includes(w), words);
+  return (await page.locator("#barStatus").innerText()).replace(/\s+/g, " ").trim();
+}
+const sendReads = (page, label) => holds(page, (l) => document.getElementById("send").textContent.trim() === l && !document.getElementById("send").disabled, label);
+const noKeyMessage = async (page, why) => assert.doesNotMatch(await page.locator("body").innerText(), /Key refused|Paste new key/i, why);
+const KEY_WORDS = "only with a lid";
+const staged = (page, it) => page.evaluate((id) => [(document.querySelector(`input[id^="o-${id}-"]:checked`) || {}).id || null, document.getElementById("n-" + id).value], it.id);
+// Waits for the Worker to have answered a Send with 401.
+const sendRefused = async (store) => assert.ok(await store.until(() => store.writes.some((w) => w.path === "send" && w.status === 401)), "setup: no Send was answered 401");
+
+test("device key: with no stored key the form is the only content of the list area, with no answer from the server, and the claude.ai page has no key form", async (t) => {
+  const artifact = await open(t); if (!artifact) return;
+  assert.equal(await artifact.locator("#keyInput").isVisible(), false, "the claude.ai page shows a device key field");
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  store.fail = "offline";
+  const page = await openKeyless(t, store); if (!page) return;
+  for (const sel of ["#tabs", "#qView", "#sPanel", "#asks", "#bar"]) assert.equal(await page.locator(sel).isVisible(), false, `${sel} shows beside the key form on a page with no key`);
+});
+
+test("device key: Save key tries the pasted key, trimmed, against /state, stores it only after the 200, and then the list loads", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openKeyless(t, store); if (!page) return;
+  const before = store.seen.length, reply = store.hold("state");
+  await saveKey(page, "  " + HOST_KEY + " \r\n");
+  assert.ok(await store.until(() => store.seen.length > before), "Save key asked /state nothing");
+  await reply.seen;
+  assert.equal(store.seen[before].key, "Bearer " + HOST_KEY, "the first request after Save key does not carry the pasted key");
+  assert.equal(await storedKey(page), null, "the key was stored before /state answered");
+  reply.release();
+  assert.ok(await drawn(page, DECISION), "the list did not load after the key was saved");
+  assert.equal(await storedKey(page), HOST_KEY, "the stored key is not the pasted key without its spaces and line ends");
+  assert.equal(await page.locator("#keyInput").isVisible(), false, "the key form stays after the list loaded");
+});
+
+test("device key: a pasted key that gets a 401 is not stored, the form says it was refused, and the typed key stays", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openKeyless(t, store); if (!page) return;
+  await saveKey(page, "a-wrong-key");
+  assert.ok(await holds(page, () => /refused/i.test(document.getElementById("keyForm").innerText)), "the form does not say the key was refused");
+  assert.ok(store.seen.some((s) => s.key === "Bearer a-wrong-key" && s.status === 401), "setup: the pasted key was not answered 401");
+  assert.equal(await storedKey(page), null, "a refused key was stored");
+  assert.equal(await page.locator("#keyInput").inputValue(), "a-wrong-key", "the typed key left the field");
+});
+
+test("device key: a check that fails with no 401 stores nothing and says the page could not be reached, not that the key was refused", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openKeyless(t, store); if (!page) return;
+  for (const fail of ["502", "offline"]) {
+    // A new page for the second failure, so it does not read the first one's words.
+    if (fail === "offline") { await page.reload(); assert.ok(await formShown(page), "setup: no key form after a reload"); }
+    store.fail = fail;
+    const before = store.seen.length;
+    await saveKey(page, HOST_KEY);
+    assert.ok(await holds(page, () => /could not reach/i.test(document.getElementById("keyForm").innerText)), `${fail}: the form does not say the page could not be reached`);
+    assert.ok(store.seen.slice(before).some((s) => s.key === "Bearer " + HOST_KEY), `setup, ${fail}: the pasted key was not tried`);
+    assert.doesNotMatch(await formWords(page), /refused/i, `${fail}: the form calls an unreached check a refusal`);
+    assert.equal(await storedKey(page), null, `${fail}: a key that was not checked was stored`);
+    assert.equal(await page.locator("#keyInput").inputValue(), HOST_KEY, `${fail}: the typed key left the field`);
+  }
+});
+
+test("device key: a 401 on a Send of one item moves nothing, the bar names that item as not sent, and Paste new key opens the form at the top", async (t) => {
+  const items = [mk("key-a", 40, { context: LONG }), mk("key-b", 41, { context: LONG }), mk("key-c", 42, { context: LONG })];
+  const store = hostStore({ view: viewOf({ items }) });
+  const page = await openHost(t, store, { viewport: { width: 390, height: 844 } }); if (!page) return;
+  await takePick(page, items[2]); await addNote(page, items[2], KEY_WORDS);
+  const picked = await staged(page, items[2]);
+  store.keys = [NEW_KEY];
+  await waitFrames(page);
+  const y = await page.evaluate(() => scrollY);
+  assert.ok(y > 0, "setup: the page is not scrolled, so it cannot show a move");
+  await send(page);
+  await sendRefused(store);
+  assert.match(await barReads(page, "Key refused"), /Key refused, No\. 42 not sent/, "the bar does not name the refused item");
+  await waitFrames(page);
+  assert.equal(await page.evaluate(() => scrollY), y, "the page scrolled after the refused Send");
+  assert.deepEqual(await staged(page, items[2]), picked, "the pick or the typed words did not stay");
+  assert.ok(await sendReads(page, "Paste new key"), "Send did not become Paste new key");
+  await send(page);
+  assert.ok(await formShown(page), "Paste new key opens no form");
+  assert.equal(await page.evaluate(() => scrollY), 0, "the form did not open at the top");
+});
+
+test("device key: a 401 on a Send of two items says nothing was sent", async (t) => {
+  const items = [mk("key-a", 40), mk("key-b", 41)];
+  const store = hostStore({ view: viewOf({ items }) });
+  const page = await openHost(t, store); if (!page) return;
+  for (const it of items) await takePick(page, it);
+  store.keys = [NEW_KEY];
+  await send(page);
+  await sendRefused(store);
+  assert.match(await barReads(page, "Key refused"), /Key refused, nothing sent/, "the bar does not say nothing was sent");
+});
+
+test("device key: a /state poll that gets a 500 or no answer shows no key message, and one that gets a 401 says Key refused and keeps the list and the pick", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await takePick(page, DECISION);
+  for (const fail of ["502", "offline"]) {
+    store.fail = fail;
+    assert.ok(await poll(page), `setup, ${fail}: the page did not poll`);
+    await noKeyMessage(page, `${fail} on /state shows a key message`);
+  }
+  store.fail = "";
+  store.keys = [NEW_KEY];
+  assert.ok(await poll(page), "setup: the page did not poll");
+  assert.equal(store.seen.at(-1).status, 401, "setup: the poll was not answered 401");
+  assert.match(await barReads(page, "Key refused"), /Key refused/, "a 401 on /state shows no Key refused");
+  assert.ok(await sendReads(page, "Paste new key"), "Send did not become Paste new key after a 401 on /state");
+  assert.ok(await drawn(page, DECISION), "the list did not stay");
+  assert.ok(await page.isChecked(`#o-${DECISION.id}-a`), "the pick did not stay");
+});
+
+test("device key: a /status read that gets a 500 or no answer shows no key message, and one that gets a 401 says Key refused", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  store.status = { ...HOSTED_STEPS, build: HOSTED_BUILD };
+  const page = await openHost(t, store); if (!page) return;
+  let n = 0;
+  for (const fail of ["502", "offline"]) {
+    store.statusFail = fail;
+    assert.ok(await askStatus(page, store, ++n), `setup, ${fail}: the Status tab sent no GET /status`);
+    await noKeyMessage(page, `${fail} on /status shows a key message`);
+    await questionsTab(page).click();
+  }
+  store.statusFail = "";
+  store.keys = [NEW_KEY];
+  assert.ok(await askStatus(page, store, ++n), "setup: the Status tab sent no GET /status");
+  assert.equal(store.statusSeen.at(-1).status, 401, "setup: /status was not answered 401");
+  assert.match(await barReads(page, "Key refused"), /Key refused/, "a 401 on /status shows no Key refused");
+  assert.ok(await sendReads(page, "Paste new key"), "Send did not become Paste new key after a 401 on /status");
+});
+
+test("device key: a new key saved after a refused Send keeps the pick and the words, brings Send back, and the Send carries the new key", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store); if (!page) return;
+  await takePick(page, DECISION); await addNote(page, DECISION, KEY_WORDS);
+  const picked = await staged(page, DECISION);
+  store.keys = [NEW_KEY];
+  await send(page);
+  await sendRefused(store);
+  assert.ok(await sendReads(page, "Paste new key"), "Send did not become Paste new key");
+  await send(page);
+  assert.ok(await formShown(page), "Paste new key opens no form");
+  await saveKey(page, NEW_KEY);
+  assert.ok(await sendReads(page, "Send 1"), "the bar's Send is not back after the new key was saved");
+  assert.equal(await storedKey(page), NEW_KEY, "the new key is not stored");
+  assert.deepEqual(await staged(page, DECISION), picked, "the pick or the typed words did not stay");
+  await send(page);
+  await mailed(store, "answer", 1, "the Send after the new key wrote no answer mail");
+  assert.equal(store.writes.at(-1).key, "Bearer " + NEW_KEY, "the Send does not carry the new key");
+});
+
+test("device key: the newest send receipt stays in view at 844 by 390 while the key message shows", async (t) => {
+  const items = [mk("key-a", 40), mk("key-b", 43)];
+  const store = hostStore({ view: viewOf({ items }) });
+  const page = await openHost(t, store, { viewport: { width: 844, height: 390 } }); if (!page) return;
+  await takePick(page, items[0]); await send(page);
+  await mailed(store, "answer", 1, "setup: the first Send wrote no answer mail");
+  await waitLanded(page, 390);
+  await takePick(page, items[1]);
+  store.keys = [NEW_KEY];
+  await send(page);
+  await sendRefused(store);
+  assert.match(await barReads(page, "Key refused"), /Key refused, No\. 43 not sent/, "the bar shows no key message");
+  await waitFrames(page);
+  const seen = await page.evaluate(() => {
+    const el = [...document.querySelectorAll("#sent .sent-line b")].at(-1);
+    if (!el) return "there is no receipt";
+    const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 40), r.top + r.height / 2);
+    return hit && (hit === el || el.contains(hit)) ? "in view" : `out of view, at ${Math.round(r.top)} to ${Math.round(r.bottom)} px`;
+  });
+  assert.equal(seen, "in view", "the newest receipt is not in view while the key message shows");
+});
