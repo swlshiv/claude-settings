@@ -27,7 +27,7 @@ from git_reads import github_repo, origin_slug  # the one home of a checkout's G
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import APP_SENDS, CLOUD_SEND_TOOL, session_send, opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, SETTINGS_REPO, LEAVE_THE_MERGE, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the head refs, shared with the roadmap build
+from shared_names import APP_SENDS, CLOUD_SEND_TOOL, DESKTOP_SEND_TOOL, DESKTOP_START_TOOL, session_send, opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, SETTINGS_REPO, LEAVE_THE_MERGE, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -4578,7 +4578,10 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
 
 
 # ---- send_message: a lane brief goes to a lane of its own topic (rule lane-one-topic)
-BRIEF_TOOL = CLOUD_SEND_TOOL  # the one send the target rules judge
+BRIEF_TOOL = CLOUD_SEND_TOOL  # the send the target rules judge on missing proof too
+# lane-one-topic and lane-step-dup also judge the desktop app's send (APP_SENDS), on positive evidence only: a source
+# they cannot read passes with this line. A lane that start_session or start_lane started is not learned.
+DESKTOP_UNREAD_LINE = "%s: not judged on the desktop send, since %s. The send is allowed."
 # The first non-blank line of a brief (after its Grant line, if any) starts `Lane brief: <step>. Topic: <topic>.`
 # (LANE_BRIEF_MARKER, shared_names).
 _MARKDOWN_LEAD = MARKDOWN_LEAD  # a brief may open with markdown: a heading, bold, a quote
@@ -4602,14 +4605,16 @@ BRIEF_STEP_REASON = (
     "Work on another step goes to a new lane: start one with create_session. "
     "(decision session-tiers, a lane holds one topic)"  # glossary-ok: the message cites decision session-tiers by its slug
 )
-BRIEF_LEASE_TOPIC_REASON = (
+_BRIEF_LEASE_TOPIC_TEXT = (  # %s: the tool that starts a lane where the refused send was made
     "this brief names a topic the lane's step lease does not hold. The lane holds one or more live step leases on this checkout's "  # glossary-ok: the message cites decision session-tiers by its slug
     "origin, and this brief's topic is not the one the lease on the brief's step holds, or, when the lane holds no topic on that "
     "step, none of the topics its leases hold. A lane holds one topic: put it on the brief's first line, `Lane brief: <step>. "
     "Topic: <topic>.` (`lease show step-<step>`, with a step the lane holds, prints it). Work on another topic "
-    "goes to a new lane: start one with create_session. Also tell the refused lane that its work moved. "
+    "goes to a new lane: start one with %s. Also tell the refused lane that its work moved. "
     "(decision session-tiers, a lane holds one topic)"
 )
+BRIEF_LEASE_TOPIC_REASON = _BRIEF_LEASE_TOPIC_TEXT % "create_session"
+BRIEF_DESKTOP_LEASE_TOPIC_REASON = _BRIEF_LEASE_TOPIC_TEXT % DESKTOP_START_TOOL.rsplit("__", 1)[1]
 BRIEF_LEASE_READ_REASON = (
     "the step leases could not be read from this checkout's origin, so the guard cannot tell which topic the lane holds. "  # glossary-ok: the message cites decision session-tiers by its slug
     "Run `lease show step-<step>` to see why, and retry once origin answers. "
@@ -4670,13 +4675,14 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     must hold the owner's words (grant_line_holds_words). The target is judged by its work (_target_work), never by
     record tags: its live step leases on `cwd`'s origin (_brief_lease_hit), else this transcript's start call of it, by
     that call's Topic, or by its step when it names no topic (topic_hit). A target with neither, or whose start call
-    names no step, is refused. A create_session call that is a lane start (is_lane_create_session: a Lane brief line)
+    names no step, is refused. The desktop app's send is judged by a live step lease alone (_brief_lease_hit): with no
+    lease, or one that cannot be read, it passes with one stderr line, and its Grant line is not judged. A create_session call that is a lane start (is_lane_create_session: a Lane brief line)
     is refused unless that line is its first after the Grant line and names a step and a Topic, with no transcript read.
     Fails closed: any error in the reads
     is a refusal, because the guard-wide crash path fails open. Cost: one transcript read and one lease read per brief."""
     if not isinstance(tool_input, dict):
         return None
-    if tool == BRIEF_TOOL:
+    if tool in APP_SENDS:
         text = tool_input.get("message")
     elif is_lane_create_session(tool, tool_input):
         text = tool_input.get("prompt")
@@ -4688,9 +4694,17 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
         grant, lines = lines[0], lines[1:]
     first = lines[0] if lines else ""
     if not _BRIEF_MARKER_LINE.match(first):
-        if tool != BRIEF_TOOL and any(_BRIEF_MARKER_LINE.match(line) for line in lines[1:]):  # a start's marker past its first line is read by no one
+        if tool not in APP_SENDS and any(_BRIEF_MARKER_LINE.match(line) for line in lines[1:]):  # a start's marker past its first line is read by no one
             return "lane start whose brief marker is not on the first line after the Grant line", BRIEF_PLACE_REASON
         return None
+    if tool == DESKTOP_SEND_TOOL:
+        work, unread = _lease_work(tool_input.get("session_id"), cwd)
+        if unread or not work:
+            why = "the step leases could not be read" if unread else "no live step lease names the target"
+            print(DESKTOP_UNREAD_LINE % ("lane-one-topic", why), file=sys.stderr)
+            return None
+        hit = _brief_lease_hit(_BRIEF_LINE.match(first), work)
+        return (hit[0], BRIEF_DESKTOP_LEASE_TOPIC_REASON) if hit else None
     if grant is not None and not grant_line_holds_words(grant):
         return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
     if tool != BRIEF_TOOL:
@@ -4752,12 +4766,12 @@ _STEP_CONTINUES = re.compile(r"\b(?:continues|replaces)\s+#(\d+)", re.IGNORECASE
 
 
 def _step_call(tool: str, tool_input):
-    """(steps, target) of a lane brief (a send_message whose first non-blank line after any Grant line is `Lane brief:
+    """(steps, target) of a lane brief (a cloud or desktop send_message whose first non-blank line after any Grant line is `Lane brief:
     <step>. Topic: <topic>.`) or of a create_session with that line in its prompt: its step. Else None. Steps are lower
     case; `target` is the brief's session id, None for a create."""
     if not isinstance(tool_input, dict):
         return None
-    if tool == BRIEF_TOOL:
+    if tool in APP_SENDS:
         found = _BRIEF_LINE.match(lane_brief_first_line(tool_input, "message"))
         return ([found.group("step").lower()], tool_input.get("session_id")) if found else None
     if tool == CREATE_SESSION_TOOL:
@@ -4779,6 +4793,9 @@ def _step_subject(tool_input, transcript: str, target, cwd: str = ""):
     return [repo.lower() for _, repo, _ in work if repo], [step for step, _, _ in work]
 
 
+STEP_LEASE_UNREAD_MATCH = "lane step with an unreadable lease"
+
+
 def _step_lease_hit(steps, repos, cwd, target=None):
     """(matched, reason) when a live step lease of this checkout's origin holds one of `steps`, else None. Judged only when that origin
     is a repo of the subject (`repos`, lower case; a brief's target with none is judged by its lease alone); with no checkout, no origin
@@ -4790,7 +4807,7 @@ def _step_lease_hit(steps, repos, cwd, target=None):
     try:
         root, here = _lease_checkout(cwd)
     except (Exception, SystemExit):
-        return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": steps[0], "lease": step_lease_name(steps[0])}
+        return STEP_LEASE_UNREAD_MATCH, STEP_DUP_LEASE_UNKNOWN_REASON % {"step": steps[0], "lease": step_lease_name(steps[0])}
     if root is None or (repos and here not in repos):
         return None
     for step in steps:
@@ -4799,7 +4816,7 @@ def _step_lease_hit(steps, repos, cwd, target=None):
             record = lease.read(root, LEASE_REMOTE, name)
             held = record is not None and lease.live(record, name)
         except (Exception, SystemExit):
-            return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": step, "lease": name}
+            return STEP_LEASE_UNREAD_MATCH, STEP_DUP_LEASE_UNKNOWN_REASON % {"step": step, "lease": name}
         if held and target is not None and (target in (record.fields.get("holder"), record.fields.get("local"))
                                             or not own_session.record_send_id(record.fields)):
             continue
@@ -4822,11 +4839,25 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     Known limit: only this transcript is read, so a session another transcript started is held by its lease alone.
     Cost: at most three transcript reads per brief or create with a step, and for a brief one lease listing; no file
     written. In a checkout with a GitHub origin, at most two local git starts to name its repo and one lease read per step,
-    at most 4 git starts each."""
+    at most 4 git starts each.
+    The desktop app's send is refused only by a live lease another session holds: no start call of the transcript is
+    judged, a target with no readable work is judged by the lease alone, and an unread lease passes with one stderr
+    line."""
     call = _step_call(tool, tool_input)
     if call is None:
         return None
     steps, target = call
+    if tool == DESKTOP_SEND_TOOL:
+        try:
+            repos = set(_step_subject(tool_input, transcript, target, cwd)[0])
+        except (Exception, SystemExit):
+            repos = None  # step_pr_hit says that the subject was not read
+        hit = _step_lease_hit(steps, repos or set(), cwd, target)
+        if hit and hit[0] == STEP_LEASE_UNREAD_MATCH:
+            if repos is not None:
+                print(DESKTOP_UNREAD_LINE % ("lane-step-dup", "the step's lease could not be read"), file=sys.stderr)
+            return None
+        return hit
     try:
         subject, mine = _step_subject(tool_input, transcript, target, cwd)
         repos = set(subject)
@@ -4855,18 +4886,21 @@ def step_pr_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     such an open pull request, whichever the list reads first; any other N lifts nothing. A brief to a target that works on the
     step passes too. The read is open_pull_rows, the one reader lane-closes-after-records uses. A failed read, a repo that is no
     owner/name, or a brief target with no readable work (_step_subject) is a refusal: the guard-wide crash path fails open.
+    On the desktop app's send each of those, and a target with no repo, passes with one stderr line instead.
     Cost: one paged gh read per repo, for each step call; for a brief also one transcript read and one lease listing."""
     call = _step_call(tool, tool_input)
     if call is None:
         return None
     steps, target = call
-    text = tool_input.get("message" if tool == BRIEF_TOOL else "prompt")
+    text = tool_input.get("message" if tool in APP_SENDS else "prompt")
     taken = set(_STEP_CONTINUES.findall(text)) if isinstance(text, str) else set()
     try:
         subject, mine = _step_subject(tool_input, transcript, target, cwd)
         steps = [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
         if not steps:
             return None
+        if tool == DESKTOP_SEND_TOOL and not subject:
+            raise ValueError("no repo")
         module = merge_module()
         if module is None:
             raise RuntimeError("the merge tool could not be loaded")
@@ -4887,6 +4921,10 @@ def step_pr_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
             return ("lane step " + step + " has open pull request " + str(row.get("number", "?")),
                     STEP_PR_REASON % {"pr": row.get("number", "?"), "step": step})
     except (Exception, SystemExit):
+        if tool == DESKTOP_SEND_TOOL:
+            why = "the target's step and repo, or the open pull requests, could not be read"
+            print(DESKTOP_UNREAD_LINE % ("lane-step-dup", why), file=sys.stderr)
+            return None
         return "lane step with an unreadable pull request list", STEP_PR_READ_REASON % steps[0]
     return None
 
