@@ -13046,7 +13046,8 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
 
         kept["unpushed"] = self.conflicted("unpushed"), "dirty: origin does not hold the merge head"
 
-        gone = self.conflicted("gone", **sides)
+        # content of its own: a rival commit with the files, parent and second of another tree's is that same commit
+        gone = self.conflicted("gone", **{**sides, "theirs": {"f.txt": "theirs, then gone\n"}})
         self.vcs(self.bare(self.repo), "update-ref", "-d", "refs/heads/rival-gone")
         kept["gone"] = gone, "dirty: origin does not hold the merge head"
 
