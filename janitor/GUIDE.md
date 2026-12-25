@@ -61,7 +61,9 @@ A branch with no worktree that holds the only copy stays, unless the run has
 deadline pushes the branch to `archive/<branch>` on origin, reads the ref back,
 then deletes the local branch. A preview names what would go and pushes nothing.
 It takes at most 50 branches a repository a run, longest idle first. `noArchive`
-or `protectedPrefixes` in `.claude/janitor.json` keeps a branch out. The other
+or `protectedPrefixes` in `.claude/janitor.json`, or a `.no-archive` file in the
+primary checkout or in the branch's tip commit, keeps a branch out. `git gc`
+resets the idle clock, so a branch may stay up to 24 hours longer. The other
 keeps are in decision `a-branch-is-redundant-by-patch-not-by-ancestry`, "An
 only-copy branch with no worktree".
 

@@ -19,8 +19,11 @@ A full run with no deadline only: not `--session-end`, `--fast`, `--branches` or
 A branch stays `only-copy: <why>` when any of these holds:
 
 - It is under `archive/`, or it is the default branch.
-- Its repository has `noArchive`.
-- It is idle under 24 hours by the modified time of its reflog file, `--attended` too. An empty log counts by its time; no log keeps.
+- Its repository has `noArchive`. The primary checkout or the branch's tip commit holds `.no-archive`.
+- Its upstream is on a remote other than origin, or a tracking ref of such a remote reaches a commit of it that origin lacks (`_other_remote_keep`).
+- A stopped rebase or bisect holds it. Such a branch also stays on the path that deletes a redundant one, with or without the flag.
+- Its name holds a token shape. The report prints no such shape.
+- It is idle under 24 hours by the modified time of its reflog file, `--attended` too. An empty log counts by its time; no log keeps. `git gc` resets this clock, so a branch may stay up to 24 hours longer.
 - Origin is missing or cannot be read, or lists a branch of its name, or lists its upstream (the default branch aside).
 - A commit that origin lacks fails the secret checks of `when-a-worktree-may-be-removed`, "Unpushed commits".
 - The push or the read-back fails (`_push_archive`, the same home). A push that gets no answer stops the other pushes in that repository for the run.
@@ -28,7 +31,7 @@ A branch stays `only-copy: <why>` when any of these holds:
 
 At most 50 branches are archived in one repository in one run (`ARCHIVE_BRANCH_CAP`), longest idle first; the report counts the rest and those the secret checks kept. The 24 hours and the 50 are lane picks. A secret that the checks miss goes to origin.
 
-Cost, per full run with the flag: at most one `ls-remote` for each repository with a candidate. For each branch the checks reach: a few local reads and at most three `git log` runs. For each archived branch: the push, its read-back and the cut. The time of the scan and of the push is unmeasured.
+Cost, per full run with the flag: at most one `ls-remote` for each repository with a candidate. For each branch the checks reach: a few local reads, one `ls-tree`, one `for-each-ref`, at most two `rev-list` and at most three `git log` runs. For each archived branch: the push, its read-back and the cut. The time of the scan and of the push is unmeasured.
 
 Checked by `ArchiveOnlyCopyBranchTests` in `janitor/test_sweep.py`.
 
