@@ -2040,7 +2040,7 @@ def merge_granted(repo, folder):
         while not os.path.exists(os.path.join(top, ".git")) and os.path.dirname(top) != top:
             top = os.path.dirname(top)
         try:
-            with open(os.path.join(top, ".github", "stamp.json"), encoding="utf-8") as handle:
+            with open(os.path.join(top, ".github", "stamp.json"), encoding="utf-8") as handle:  # glossary-ok: the file's own name
                 if json.load(handle).get("merge", {}).get("standingGrant", True) is False:
                     return None
         except FileNotFoundError:  # no switch: on
@@ -2088,8 +2088,8 @@ def unqueued_reason(call, owed, now):
     if number is None:
         return None
     return ("Green, unqueued check (rule %s): PR %s is ready and green, and it is not in the merge queue. Run "
-            "`merge %s --confirm` now. If review is still owed, finish it first. Run no check of your own before it."
-            % (GREEN_UNQUEUED_RULE, number, number))
+            "`merge %s --confirm` now. If review is still owed, finish it first. Run no check of your own before it. "
+            "(decision lanes-run-no-full-ci-job)" % (GREEN_UNQUEUED_RULE, number, number))
 
 
 def emit_stop(out, unqueued, session):
