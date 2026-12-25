@@ -402,6 +402,8 @@ record and the Tailscale OAuth client. The action's inputs and the tailnet grant
 
 ## Simulator tests
 
+`bin/screen-check`, run in a repo on a Mac, pictures each iPhone screen at every size and theme, from the repo's `.claude/screens-ios.json`; its header and decision `shared-screen-check` hold the rules.
+
 `bin/sim-test` runs `xcodebuild test` on one phone simulator. It runs on macOS only, under `/bin/bash` 3.2.
 Run it from the folder that holds the project: `sim-test <xcodebuild test args without -destination>`.
 It runs on the Duo by default, or on the iPhone 18 Pro with `--device pro`. It reuses the first booted device of that role. With none booted, it boots the role's device, runs the tests, and shuts that simulator down, also on failure, INT and TERM. A booted phone of the other kind does not stop it. `--hold [--for S] [-- CMD]` keeps the device for S seconds (default 300, max 900) under the same lock, with no xcodebuild.

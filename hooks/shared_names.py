@@ -170,7 +170,8 @@ FIX_CHECK_MARKER = "Fix check"
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per
 # marker: (kind, regex text, position). guard.marker_hits is the one scanner that reads it. Cost: a pure scan of the
 # brief text, no I/O, no process, no file. Its position decides where the row reads:
-#   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed.
+#   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed. A line
+#     between paired ``` fence lines does not count; with an odd number of fence lines every line counts.
 #   "first-line": the brief's first non-blank line only, case-sensitive; a row says whether text may stand ahead of the marker
 #     (the round and audit rows allow it, the fix verifier row does not).
 # The two positions differ because the owner ruled them apart: a role word or markup ahead of `Round N of 3` on the
@@ -228,18 +229,6 @@ TEMPLATE_DIR = "skills/waiting-page"
 LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
                    "Send that session the pull request number and head commit.")
 
-# The tags a session once carried. Nothing writes them now; the readers left are in plan step-lease-readers, Left.
-REPO_TAG = "cs-repo:"
-STEP_TAG = "cs-step:"
-# TOPIC_TAG held a lane's topic, BUILD_TAG plus a role word a standing session's role, and LANE_TAG marked a lane.
-TOPIC_TAG = "cs-topic:"
-BUILD_TAG = "cs-build:"
-LANE_TAG = BUILD_TAG + "lane"
-# A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
-# roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
-ARCHIVE_READY_TAG = "cs-archive-ready:"
-# The consultant's tag. No hook reads this constant.
-CONSULTANT_TAG = BUILD_TAG + "consultant"
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
@@ -371,12 +360,6 @@ def lane_head_refs(slug: str) -> tuple[str, str]:
 def step_lease_name(slug: str) -> str:
     """The name of the lease on roadmap step `slug`, the NAME that `lease take` is given (decision lease)."""
     return "step-" + slug
-
-
-def repo_tag_names(tag: object, slug: str) -> bool:
-    """True when `tag` is exactly REPO_TAG plus `slug` (owner/name), the slug compared without case. The one
-    reading of a repo tag: no strip, the exact prefix, so a tag one reader accepts the other accepts."""
-    return isinstance(tag, str) and tag.startswith(REPO_TAG) and tag[len(REPO_TAG):].lower() == slug.lower()
 
 
 # The tool that reads and writes the waiting page's items (hooks/guard.py, hooks/call_judge.py).
