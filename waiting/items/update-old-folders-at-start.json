@@ -3,6 +3,12 @@
   "context": "Goal: A session never works from old files without knowing it.\nProblem (rule): You asked for this update on Nov 12 and it was never merged, so only you can drop it or keep it.\nBased on (ruling): On Nov 12 you picked the update and said there was probably some nuance to think through.\nBased on (read): At start, main updates only the settings project's own main copy and just warns about other old folders (hooks/session_start.sh, settings.json).\nBased on (read): The automatic update was built in a pull request that was closed unmerged.\nDeparts from: main only warns about an old folder \u2014 option b updates a clean folder by itself at start.\nWaiting on: nothing is stopped; a session acts after your pick.",
   "home": "fast-forward-clean-start",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "look into this im sure this has since been effectively handled"
+  },
   "n": 1350,
   "options": [
     {
@@ -26,6 +32,8 @@
   "rankAt": "2026-12-24T16:22:58-06:00",
   "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
   "recommended": "a",
+  "replied": "2026-12-25T00:03:44Z",
+  "reply": "Not fully. A session is told when its folder is old, and two updates happen on their own: the settings project's main copy at start, and a project's local main copy after a merge. Nothing updates your other projects' folders at start. The update you picked was built but never merged. If the warnings are enough for you, pick A.",
   "repo": "swlshiv/claude-settings",
   "short": "Update folders at start",
   "shown": [

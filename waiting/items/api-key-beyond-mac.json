@@ -3,6 +3,12 @@
   "context": "Goal: The automatic checks spend from a key whose limit you set.\nProblem (money): Where there is no key the checks use another of your logins, and only you can paste a key somewhere new.\nBased on (notes): A cloud session with no key still ran an automatic check today.\nBased on (notes): Your Mac has a working key, and no record shows one on your Windows PC.\nDeparts from: only the Mac is known to use your key \u2014 options b and c add it in more places.\nWaiting on: nothing is stopped; you decide.",
   "home": "headless-api-key",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "\"A cloud session with no key still ran an automatic check today.\" meaning?"
+  },
   "n": 1355,
   "options": [
     {
@@ -34,6 +40,8 @@
   "rankAt": "2026-12-24T22:09:00Z",
   "rankWhy": "Nothing is stopped; only you can paste a key.",
   "recommended": "a",
+  "replied": "2026-12-25T00:03:05Z",
+  "reply": "It meant this: on a cloud machine that holds none of your keys, the automatic checks still ran. A check is a small extra Claude call that judges work, such as reading each reply. So they used another login, most likely your plan; that part is my inference, not tested. If so, your key's spending limit does not cover cloud checks.",
   "repo": "swlshiv/claude-settings",
   "short": "Key beyond the Mac?",
   "shown": [

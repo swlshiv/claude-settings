@@ -3,6 +3,12 @@
   "context": "Goal: Notes stay tracked, and only real problems become debts.\nProblem (rule): Your main rules and the notes record disagree on when a note becomes a debt, so does a second sighting still do it?\nBased on (notes): On main a note moves to the debt list on its second sighting.\nBased on (notes): An old note is only listed and never deleted.\nBased on (ruling): On Dec 17 you said notes are meant to be tracked, not all solved.\nDeparts from: main moves a note seen twice to the debt list \u2014 a no keeps it a note until it causes a real problem.\nWaiting on: nothing is stopped; a session changes the record after your pick.",
   "home": "notes-expiry-has-an-actor",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "notes can be tracked and still be converted to debts on certain conditions, is two enough tho or no ?"
+  },
   "n": 1358,
   "options": [
     {
@@ -26,6 +32,8 @@
   "rankAt": "2026-12-24T22:09:00Z",
   "rankWhy": "Nothing is stopped.",
   "recommended": "a",
+  "replied": "2026-12-25T00:03:06Z",
+  "reply": "I would say no: two sightings show that a thing repeats, not that it hurts. You did pick two yourself on Nov 7 (card 358, on backlog growth), so a No changes that pick. Your main rules file still says a note becomes a debt after a real incident. With two, a harmless repeat also ranks above a one-time problem that did hurt.",
   "repo": "swlshiv/claude-settings",
   "short": "Notes seen twice",
   "shown": [

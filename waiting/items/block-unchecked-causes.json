@@ -3,11 +3,17 @@
   "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
   "home": "report-claim-from-unchecked-premise",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:51:09.987Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "do a prior work scna on this "
+  },
   "n": 1349,
   "options": [
     {
       "gain": "No reply is held up by a false match.",
-      "how": "No block is built, and the background note stays the only check on causes.",
+      "how": "No block is built, so a wrong cause has no check of its own.",
       "id": "drop-block",
       "key": "a",
       "label": "Drop the block",
@@ -26,6 +32,8 @@
   "rankAt": "2026-12-24T22:07:50Z",
   "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
   "recommended": "a",
+  "replied": "2026-12-25T00:03:44Z",
+  "reply": "Nothing blocks a reply for naming an unchecked cause, and I found no work that builds that block. Background notes now cover unbacked claims about tools, stores and the repo (pull requests 4680 and 4748), but not causes as such. You picked the block on Dec 6; a Dec 7 test found 2 real matches in 15, or 2 in 6 after skipping known harmless lines. So if you drop it, a wrong cause has no check of its own.",
   "repo": "swlshiv/claude-settings",
   "short": "Block unchecked causes?",
   "shown": [

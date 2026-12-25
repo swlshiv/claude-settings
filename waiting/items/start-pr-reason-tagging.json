@@ -3,6 +3,12 @@
   "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
   "home": "ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "have sessions not already started tagging prs they close?"
+  },
   "n": 1347,
   "options": [
     {
@@ -26,6 +32,8 @@
   "rankAt": "2026-12-24T22:07:50Z",
   "rankWhy": "Waits on the tagging questions, so it comes last.",
   "recommended": "a",
+  "replied": "2026-12-25T00:03:06Z",
+  "reply": "Partly. The merge tool writes a reason line when it closes a pull request whose work moved elsewhere, and sessions often say why by hand, but nothing requires it. Of 1,692 pull requests closed unmerged since Nov 6, only 170 carry that line or a closing label. Since Dec 21 about half do. So the card is mainly about the older ones, which nobody has sorted.",
   "repo": "swlshiv/claude-settings",
   "short": "Start the tagging",
   "shown": [

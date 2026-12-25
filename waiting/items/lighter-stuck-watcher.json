@@ -3,6 +3,12 @@
   "context": "Goal: a Mac that stays usable while many sessions run.\nProblem (goal): looking less often saves processor time but may call a healthy command stuck a little more often, so may it?\nBased on (notes): reading only a command's own programs costs about a tenth of reading every program.\nBased on (notes): most watched programs, 94 of 106, were in their command's own group.\nBased on (notes): a stuck report only tells the session, and does not stop the command.\nDeparts from: main reads every program about once a second \u2014 only the command's own every 3 seconds, and all every 30 and before any report.\nWaiting on: nothing stopped; the session working on it builds it on a yes.",
   "home": "stall-watch-starts-many-processes",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "probe first"
+  },
   "n": 1362,
   "options": [
     {
@@ -26,6 +32,8 @@
   "rankAt": "2026-12-24T22:12:00Z",
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
+  "replied": "2026-12-25T00:03:06Z",
+  "reply": "Agreed, probe first: nothing gets built until figures from your Mac are in. On a Linux cloud machine, reading three programs cost about the same as reading all of them, not a tenth. Linux is not your Mac, so this does not settle it. The Mac test times both reads and counts wrong stuck reports. I have no mail address for the Mac session that holds this work, so the order is on its roadmap step.",
   "repo": "swlshiv/claude-settings",
   "short": "Lighter watcher",
   "shown": [

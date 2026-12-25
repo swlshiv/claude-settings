@@ -1,8 +1,13 @@
 {
-  "added": "2026-12-24T16:22:58-06:00",
+  "added": "2026-12-24T18:03:44-06:00",
   "context": "Goal: every answer you save reaches the session doing the work.\nProblem (goal): if the one check for a missed answer does not run, your answer can sit unseen, and you have not said whether you want a backup.\nBased on (read): the page's check script (skills/waiting-page/stale_pages.py) lists an answer with no record of being sent to the session named on its roadmap step.\nBased on (read): the page's instructions (skills/waiting-page/SKILL.md) run that check only when a comment wakes the session that looks after the page, and a save normally sends one.\nDeparts from: main has that one check \u2014 option b also makes the roadmap rebuild fail while an answer has not been passed on.\nWaiting on: nothing stopped; you pick, and a session builds it only if you choose b.",
   "home": "return-path-p3",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "commentOnly": true,
+    "note": "it could be a more comprehensive one check that has parts of both?"
+  },
   "n": 1352,
   "options": [
     {
@@ -20,12 +25,22 @@
       "key": "b",
       "label": "Add the backup",
       "lose": "A failed rebuild can block other sessions that are only filing their own work."
+    },
+    {
+      "gain": "A missed hand-off shows at the next turn, and no other session's build can fail.",
+      "how": "The existing missed-answer check also runs at the start of each turn of the page's session.",
+      "id": "turn-start",
+      "key": "c",
+      "label": "Also check at each turn start",
+      "lose": "Each such turn reads more page data, at a cost not yet measured."
     }
   ],
   "rank": 28,
-  "rankAt": "2026-12-24T16:22:58-06:00",
+  "rankAt": "2026-12-24T18:03:44-06:00",
   "rankWhy": "Nothing waits on it; a first check already exists.",
-  "recommended": "a",
+  "recommended": "c",
+  "replied": "2026-12-25T00:03:44Z",
+  "reply": "Yes, one check can do both, but not inside the roadmap rebuild, which cannot see a save that woke nobody. The same check can also run at the start of the page session's turns, and it fails nobody's build. A session that gets no turn would still miss it. I added this as option C.",
   "repo": "swlshiv/claude-settings",
   "short": "Missed-answer backup",
   "shown": [
@@ -38,9 +53,14 @@
       "id": "add-backup",
       "key": "b",
       "label": "Add the backup"
+    },
+    {
+      "id": "turn-start",
+      "key": "c",
+      "label": "Also check at each turn start"
     }
   ],
   "status": "open",
   "title": "Add a backup check for an answer that never reaches the session doing the work?",
-  "why": "A check already covers the normal case, and a failing rebuild can get in other sessions' way."
+  "why": "It uses the one existing check and cannot block another session."
 }

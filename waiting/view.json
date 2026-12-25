@@ -870,6 +870,12 @@
       "context": "Goal: The automatic checks spend from a key whose limit you set.\nProblem (money): Where there is no key the checks use another of your logins, and only you can paste a key somewhere new.\nBased on (notes): A cloud session with no key still ran an automatic check today.\nBased on (notes): Your Mac has a working key, and no record shows one on your Windows PC.\nDeparts from: only the Mac is known to use your key \u2014 options b and c add it in more places.\nWaiting on: nothing is stopped; you decide.",
       "home": "headless-api-key",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "\"A cloud session with no key still ran an automatic check today.\" meaning?"
+      },
       "n": 1355,
       "options": [
         {
@@ -901,6 +907,8 @@
       "rankAt": "2026-12-24T22:09:00Z",
       "rankWhy": "Nothing is stopped; only you can paste a key.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:05Z",
+      "reply": "It meant this: on a cloud machine that holds none of your keys, the automatic checks still ran. A check is a small extra Claude call that judges work, such as reading each reply. So they used another login, most likely your plan; that part is my inference, not tested. If so, your key's spending limit does not cover cloud checks.",
       "repo": "swlshiv/claude-settings",
       "short": "Key beyond the Mac?",
       "shown": [
@@ -1025,11 +1033,17 @@
       "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
       "home": "report-claim-from-unchecked-premise",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:51:09.987Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "do a prior work scna on this "
+      },
       "n": 1349,
       "options": [
         {
           "gain": "No reply is held up by a false match.",
-          "how": "No block is built, and the background note stays the only check on causes.",
+          "how": "No block is built, so a wrong cause has no check of its own.",
           "id": "drop-block",
           "key": "a",
           "label": "Drop the block",
@@ -1048,6 +1062,8 @@
       "rankAt": "2026-12-24T22:07:50Z",
       "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "Nothing blocks a reply for naming an unchecked cause, and I found no work that builds that block. Background notes now cover unbacked claims about tools, stores and the repo (pull requests 4680 and 4748), but not causes as such. You picked the block on Dec 6; a Dec 7 test found 2 real matches in 15, or 2 in 6 after skipping known harmless lines. So if you drop it, a wrong cause has no check of its own.",
       "repo": "swlshiv/claude-settings",
       "short": "Block unchecked causes?",
       "shown": [
@@ -1130,6 +1146,12 @@
       "context": "Goal: every repo runs the tests a change can break, from one shared tool.\nProblem (rule): taking the shared picker changes what your other repos' checks run, so only you can allow it.\nBased on (notes): the plan in draft pull request 5250 leaves this choice to you.\nBased on (notes): on Dec 22 you wrote that the improved checks would later be ported to your other repos (step test-map-design).\nDeparts from: main gives the other repos no shared test picker \u2014 option a lets each repo take it.\nWaiting on: degen's strict test run; a session builds after you pick.",
       "home": "test-map-design",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "a",
+        "followup": true,
+        "note": "that do be the whole point is having shared test pickers (but ofc each repo may have repo specific tests but those can also have a map for them and proper splitting etc "
+      },
       "n": 1372,
       "options": [
         {
@@ -1153,6 +1175,8 @@
       "rankAt": "2026-12-24T17:08:00-06:00",
       "rankWhy": "Another repo's test run waits on the plan.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "Your yes is recorded. The test map plan (draft pull request 5250) finds a repo's own test files on every run, so nobody lists them. A repo takes it only once its CI is on, runs all tests daily, replays past failures with no miss, and saves real time. The plan has no general way yet for a repo to add its own pick rule, so the builder must settle that. Nothing is built for other repos yet, and no session holds that build.",
       "repo": "swlshiv/claude-settings",
       "short": "Shared test picker",
       "shown": [
@@ -1176,6 +1200,12 @@
       "context": "Goal: a session hears its checks finish, and no limit stays that you did not choose.\nProblem (rule): on Nov 6 you named the watcher an exception to your timer rule, and you have not said whether that covers its time budget.\nBased on (notes): the watcher stops after 3300 seconds and says the run is still going (hooks/ci_wake.py).\nBased on (read): the record of your Nov 6 pick states that budget (docs/decisions/ci-wait-reads-run-status.md:41).\nDeparts from: main keeps the budget \u2014 No removes it and needs a new design.\nWaiting on: nothing stopped; the limits work goes on around it.",
       "home": "fixed-number-limits-census",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:51:09.987Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Pretty sure this one is a named ntoed exception because it keeps cache warm?"
+      },
       "n": 1377,
       "options": [
         {
@@ -1199,6 +1229,8 @@
       "rankAt": "2026-12-24T17:43:00-06:00",
       "rankWhy": "The limits work asks it.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "Partly. The check watcher is your named exception to your no-timer rule (Nov 6 and Dec 6), and both cards showed the 55 minutes only as background. I found nothing that ties this number to the cache: your Nov 11 cache pick is a different 55 minutes, how long a session waits before it checks a test run itself. On Dec 23 this number was set aside, and the record still says it has no basis. Press Yes to name it as an exception too.",
       "repo": "swlshiv/claude-settings",
       "short": "Check watcher budget",
       "shown": [
@@ -1268,6 +1300,12 @@
       "context": "Goal: a pull request turns green sooner without missing a broken test.\nProblem (rule): you ruled that a draft runs only edited tests, and a test map would add more, so only you can change that.\nBased on (notes): on Dec 13 you ruled that draft runs take edited tests only (step test-map-design).\nBased on (notes): the plan in draft pull request 5250 finds a map by file would save about a fifth of test time.\nDeparts from: main runs only edited tests on a draft \u2014 option b adds the tests whose product code changed.\nWaiting on: degen's strict test run; a session builds after you pick.",
       "home": "test-map-design",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "wouldn't this go on the ready run? def ensure as part of like ci-hygiene or comlpiance check that tests are well split out and mapped so that draft / ready runs are very effective and time efficient "
+      },
       "n": 1371,
       "options": [
         {
@@ -1276,7 +1314,7 @@
           "id": "edited-only",
           "key": "a",
           "label": "Keep edited tests only",
-          "lose": "A test your change breaks shows only on the ready run."
+          "lose": "A test your change breaks shows only in the merge queue run."
         },
         {
           "gain": "A broken test shows earlier.",
@@ -1291,6 +1329,8 @@
       "rankAt": "2026-12-24T17:08:00-06:00",
       "rankWhy": "Another repo's test run waits on the plan.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "No: in this repo the ready run skips them, and the merge queue run after it runs them, so my card named the wrong run. A draft's lint jobs already run picked tests, so option B mostly adds tests from the heavier jobs. Your ask that the two skills keep tests split and mapped is recorded. A test-choice check exists, but nothing checks run time or job splitting, so that check is owed. I still recommend A.",
       "repo": "swlshiv/claude-settings",
       "short": "Draft test map",
       "shown": [
@@ -1360,6 +1400,12 @@
       "context": "Goal: a Mac that stays usable while many sessions run.\nProblem (goal): looking less often saves processor time but may call a healthy command stuck a little more often, so may it?\nBased on (notes): reading only a command's own programs costs about a tenth of reading every program.\nBased on (notes): most watched programs, 94 of 106, were in their command's own group.\nBased on (notes): a stuck report only tells the session, and does not stop the command.\nDeparts from: main reads every program about once a second \u2014 only the command's own every 3 seconds, and all every 30 and before any report.\nWaiting on: nothing stopped; the session working on it builds it on a yes.",
       "home": "stall-watch-starts-many-processes",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "probe first"
+      },
       "n": 1362,
       "options": [
         {
@@ -1383,6 +1429,8 @@
       "rankAt": "2026-12-24T22:12:00Z",
       "rankWhy": "Your Mac is overloaded now.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "Agreed, probe first: nothing gets built until figures from your Mac are in. On a Linux cloud machine, reading three programs cost about the same as reading all of them, not a tenth. Linux is not your Mac, so this does not settle it. The Mac test times both reads and counts wrong stuck reports. I have no mail address for the Mac session that holds this work, so the order is on its roadmap step.",
       "repo": "swlshiv/claude-settings",
       "short": "Lighter watcher",
       "shown": [
@@ -1461,10 +1509,15 @@
       "why": "It survives a brief spike and still stops helpers if memory stays critical."
     },
     "missed-answer-backup": {
-      "added": "2026-12-24T16:22:58-06:00",
+      "added": "2026-12-24T18:03:44-06:00",
       "context": "Goal: every answer you save reaches the session doing the work.\nProblem (goal): if the one check for a missed answer does not run, your answer can sit unseen, and you have not said whether you want a backup.\nBased on (read): the page's check script (skills/waiting-page/stale_pages.py) lists an answer with no record of being sent to the session named on its roadmap step.\nBased on (read): the page's instructions (skills/waiting-page/SKILL.md) run that check only when a comment wakes the session that looks after the page, and a save normally sends one.\nDeparts from: main has that one check \u2014 option b also makes the roadmap rebuild fail while an answer has not been passed on.\nWaiting on: nothing stopped; you pick, and a session builds it only if you choose b.",
       "home": "return-path-p3",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "commentOnly": true,
+        "note": "it could be a more comprehensive one check that has parts of both?"
+      },
       "n": 1352,
       "options": [
         {
@@ -1482,12 +1535,22 @@
           "key": "b",
           "label": "Add the backup",
           "lose": "A failed rebuild can block other sessions that are only filing their own work."
+        },
+        {
+          "gain": "A missed hand-off shows at the next turn, and no other session's build can fail.",
+          "how": "The existing missed-answer check also runs at the start of each turn of the page's session.",
+          "id": "turn-start",
+          "key": "c",
+          "label": "Also check at each turn start",
+          "lose": "Each such turn reads more page data, at a cost not yet measured."
         }
       ],
       "rank": 28,
-      "rankAt": "2026-12-24T16:22:58-06:00",
+      "rankAt": "2026-12-24T18:03:44-06:00",
       "rankWhy": "Nothing waits on it; a first check already exists.",
-      "recommended": "a",
+      "recommended": "c",
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "Yes, one check can do both, but not inside the roadmap rebuild, which cannot see a save that woke nobody. The same check can also run at the start of the page session's turns, and it fails nobody's build. A session that gets no turn would still miss it. I added this as option C.",
       "repo": "swlshiv/claude-settings",
       "short": "Missed-answer backup",
       "shown": [
@@ -1500,17 +1563,28 @@
           "id": "add-backup",
           "key": "b",
           "label": "Add the backup"
+        },
+        {
+          "id": "turn-start",
+          "key": "c",
+          "label": "Also check at each turn start"
         }
       ],
       "status": "open",
       "title": "Add a backup check for an answer that never reaches the session doing the work?",
-      "why": "A check already covers the normal case, and a failing rebuild can get in other sessions' way."
+      "why": "It uses the one existing check and cannot block another session."
     },
     "note-seen-twice-debt": {
       "added": "2026-12-24T22:09:00Z",
       "context": "Goal: Notes stay tracked, and only real problems become debts.\nProblem (rule): Your main rules and the notes record disagree on when a note becomes a debt, so does a second sighting still do it?\nBased on (notes): On main a note moves to the debt list on its second sighting.\nBased on (notes): An old note is only listed and never deleted.\nBased on (ruling): On Dec 17 you said notes are meant to be tracked, not all solved.\nDeparts from: main moves a note seen twice to the debt list \u2014 a no keeps it a note until it causes a real problem.\nWaiting on: nothing is stopped; a session changes the record after your pick.",
       "home": "notes-expiry-has-an-actor",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "notes can be tracked and still be converted to debts on certain conditions, is two enough tho or no ?"
+      },
       "n": 1358,
       "options": [
         {
@@ -1534,6 +1608,8 @@
       "rankAt": "2026-12-24T22:09:00Z",
       "rankWhy": "Nothing is stopped.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "I would say no: two sightings show that a thing repeats, not that it hurts. You did pick two yourself on Nov 7 (card 358, on backlog growth), so a No changes that pick. Your main rules file still says a note becomes a debt after a real incident. With two, a harmless repeat also ranks above a one-time problem that did hurt.",
       "repo": "swlshiv/claude-settings",
       "short": "Notes seen twice",
       "shown": [
@@ -1603,6 +1679,12 @@
       "context": "Goal: reviews run on the model you chose, and nothing prompts you about it.\nProblem (rule): two things you said point different ways on whether your own override may still lift this, so only you can say.\nBased on (notes): on Nov 13 you said there is no Opus third review and nothing should try for one or say it can.\nBased on (notes): on Dec 13 you said you can always raise a model just by asking.\nBased on (read): the model record on main says your typed override lifts the third-review refusal (docs/decisions/agent-model-cap.md).\nDeparts from: main lets your typed override put a third review on Opus \u2014 option b makes the refusal final.\nWaiting on: nothing stopped; a session changes the rule only if you pick b.",
       "home": "role-md-no-override-opus",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "these can both be true?"
+      },
       "n": 1370,
       "options": [
         {
@@ -1626,6 +1708,8 @@
       "rankAt": "2026-12-24T17:01:00-06:00",
       "rankWhy": "Nothing waits on it; it settles an old draft's leftover.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "Yes, both can be true. No session asks you for an Opus third review, tries for one, or says it can have one. A third review still runs on Opus if you name Opus for it or type your override. The merge tool will not record one, so the official third review stays Sonnet. Only some wording in the model record needs changing; pick A to confirm.",
       "repo": "swlshiv/claude-settings",
       "short": "Opus third review",
       "shown": [
@@ -1716,6 +1800,12 @@
       "context": "Goal: no limit stays that you did not choose.\nProblem (rule): on Dec 13 you let these four be tagged, and you have not said whether that names them as exceptions.\nBased on (notes): the reply checker reads at most 3000 characters, 200 per item, and caps two files; it refuses nothing (hooks/reply_judge.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main keeps the four cuts \u2014 No removes them.\nWaiting on: nothing stopped; the limits work goes on around it.",
       "home": "fixed-number-limits-census",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:51:09.987Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "the answer is no, but it needs probably some mechanizations/improvmenets first?"
+      },
       "n": 1378,
       "options": [
         {
@@ -1739,6 +1829,8 @@
       "rankAt": "2026-12-24T17:43:00-06:00",
       "rankWhy": "The limits work asks it.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "Recorded as no: the four cuts go. Two small fixes should come first: the checker retries without its list of reads if the prompt is too long, and it reads very long session files faster. In one cloud session it saw only 15 of 103 reads, and showing all would add about 10,000 tokens per checked reply. Your no covers only these four; other cuts stay, such as one that clips a long reply at 12,000 characters.",
       "repo": "swlshiv/claude-settings",
       "short": "Reply checker cuts",
       "shown": [
@@ -1762,6 +1854,12 @@
       "context": "Goal: Every time limit in the automatic checks says truthfully who chose it.\nProblem (rule): Seven time margins are labelled as your picks, but you picked no number, and your rule on fixed numbers does not clearly allow them.\nBased on (notes): On Dec 5 you asked for whatever is generous for now, and a session then chose 30 or 90 seconds.\nBased on (notes): The record says whether your words allow these numbers is not decided.\nDeparts from: main labels all seven as your picks \u2014 option a relabels them as chosen by a session under your words, and option b puts in your numbers.\nWaiting on: nothing is stopped; a session changes the labels after your pick.",
       "home": "judge-limits-drawn-down-to-measure",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "these are not eligible named exceptions they'd fail today"
+      },
       "n": 1357,
       "options": [
         {
@@ -1785,6 +1883,8 @@
       "rankAt": "2026-12-24T22:09:00Z",
       "rankWhy": "Nothing is stopped; label hygiene only.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "You are right: you never named any of the seven, so under your Dec 24 ruling they go, and I recorded that. Just deleting them would be worse, since the app would cut a hung check at 10 minutes and let the act through. The hang stop cannot simply replace them, because its normal wait is also 10 minutes. A session has to design a replacement; the limit removal under way (pull request 5770, mail only so far) does not cover these. Neither A nor B fits any more.",
       "repo": "swlshiv/claude-settings",
       "short": "Seven time margins",
       "shown": [
@@ -1804,10 +1904,15 @@
       "why": "Your Dec 5 words already asked for generous numbers, and these are well above what the record estimates the work needs."
     },
     "share-windows-app-warning": {
-      "added": "2026-12-24T22:07:50Z",
+      "added": "2026-12-24T18:03:44-06:00",
       "context": "Goal: No Windows PC with the store-style Claude app writes files where other programs cannot see them.\nProblem (rule): The warning lives on one PC, and making it a shared rule needs your yes on what moves.\nBased on (notes): On Dec 11 Windows gave the plan you asked for, which moves the general warning into the shared rules and has the Windows installer link it.\nBased on (notes): Another session reported that on Dec 6 you approved sharing it, provided it was still accurate.\nBased on (notes): A Dec 15 test on main found that one registry write the plan would call hidden is not hidden.\nDeparts from: main holds no such rule \u2014 option a adds it and has the Windows installer link rule files.\nWaiting on: nothing is stopped; the Windows session acts after your pick.",
       "home": "packaged-app-warning-shared",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "commentOnly": true,
+        "note": "can there be a middle ground"
+      },
       "n": 1348,
       "options": [
         {
@@ -1825,12 +1930,22 @@
           "key": "b",
           "label": "Leave it on one PC",
           "lose": "Another such PC could repeat the same mistake."
+        },
+        {
+          "gain": "Every PC that needs the warning gets it, and no other computer loads it.",
+          "how": "The installer adds the fixed warning only on Windows PCs where it finds the store-style Claude app.",
+          "id": "where-app",
+          "key": "c",
+          "label": "Only where the store app is installed",
+          "lose": "It is a code change with a full review, and a missed app means no warning on that PC."
         }
       ],
       "rank": 31,
-      "rankAt": "2026-12-24T22:07:50Z",
+      "rankAt": "2026-12-24T18:03:44-06:00",
       "rankWhy": "Nothing is stopped; one file moves after your yes.",
-      "recommended": "a",
+      "recommended": "c",
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "Yes: the installer can add the warning only on Windows PCs that have the store-style Claude app. Other computers then load nothing extra. It still needs a code change with a full review. If the installer fails to spot the app, that PC gets no warning. I added this as option C.",
       "repo": "swlshiv/claude-settings",
       "short": "Windows app warning",
       "shown": [
@@ -1843,17 +1958,28 @@
           "id": "keep-local",
           "key": "b",
           "label": "Leave it on one PC"
+        },
+        {
+          "id": "where-app",
+          "key": "c",
+          "label": "Only where the store app is installed"
         }
       ],
       "status": "open",
       "title": "Share the Windows app warning with every Windows PC?",
-      "why": "It honours your earlier yes while fixing the part that failed its test."
+      "why": "It keeps your earlier yes and adds nothing where the warning does not apply."
     },
     "silence-window-exception": {
       "added": "2026-12-24T17:43:00-06:00",
-      "context": "Goal: no run hangs for ever, and no limit stays that you did not choose.\nProblem (rule): you said only limits you named on record count, and you have not named this one.\nBased on (notes): a run that prints nothing and does no work for 600 seconds is stopped everywhere (hooks/_nowindow.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main has this limit with no named exception \u2014 Yes names it, No asks for another way.\nWaiting on: nothing stopped; the limits work goes on around it.",
+      "context": "Goal: no run hangs for ever, and no limit stays that you did not choose.\nProblem (rule): you said only limits you named on record count, and you have not named this one.\nBased on (notes): a run that prints nothing and does no work for 600 seconds is stopped, and checks inside a session use 60 (hooks/_nowindow.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main has this limit with no named exception \u2014 Yes names it, No asks for another way.\nWaiting on: nothing stopped; the limits work goes on around it.",
       "home": "fixed-number-limits-census",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:51:09.987Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "this has long since been fixed i believe do a bin prior work search on it if it hasn't been fixed im sure theres prs open on it recently even"
+      },
       "n": 1375,
       "options": [
         {
@@ -1877,6 +2003,8 @@
       "rankAt": "2026-12-24T17:43:00-06:00",
       "rankWhy": "The limits work asks it.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "No, it is not fixed: main still stops a run after 600 seconds with no output and no work. What you may remember removed the total time limits on CI runs, and this silence stop took their place; checks inside a session later got 60 seconds. No open pull request changes the 600, and the first limit removal (pull request 5770) keeps it. I found no words of yours naming 600, so the question stands. My card was wrong in one point: a stuck run that stays busy is not caught.",
       "repo": "swlshiv/claude-settings",
       "short": "600 s silence limit",
       "shown": [
@@ -1893,13 +2021,19 @@
       ],
       "status": "open",
       "title": "Keep the 600-second silence limit that stops a stuck run?",
-      "why": "It is the one stop that works on every kind of stuck run."
+      "why": "It stops silent stuck runs today, and nothing else does that yet."
     },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
       "home": "ledger-tag-prs-haiku-sets-of-100",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "have sessions not already started tagging prs they close?"
+      },
       "n": 1347,
       "options": [
         {
@@ -1923,6 +2057,8 @@
       "rankAt": "2026-12-24T22:07:50Z",
       "rankWhy": "Waits on the tagging questions, so it comes last.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "Partly. The merge tool writes a reason line when it closes a pull request whose work moved elsewhere, and sessions often say why by hand, but nothing requires it. Of 1,692 pull requests closed unmerged since Nov 6, only 170 carry that line or a closing label. Since Dec 21 about half do. So the card is mainly about the older ones, which nobody has sorted.",
       "repo": "swlshiv/claude-settings",
       "short": "Start the tagging",
       "shown": [
@@ -1946,6 +2082,12 @@
       "context": "Goal: every limit on your sessions is one you have agreed to.\nProblem (rule): these two are in force without your clear yes.\nBased on (notes): no session may start a test run by hand on a proposed change that already shows one, which a session chose.\nBased on (notes): a helper cannot start its own helpers or new sessions, and your typed override lifts only the new-session part.\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether these two limits stay.\nDeparts from: main has both limits \u2014 option b changes or drops the ones you name.\nWaiting on: the review of your limits; the session running it records your pick.",
       "home": "grants-list-rulings-dec21",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "\"Based on (notes): a helper cannot start its own helpers or new sessions, and your typed override lifts only the new-session part.\n\" why?\n"
+      },
       "n": 1367,
       "options": [
         {
@@ -1969,6 +2111,8 @@
       "rankAt": "2026-12-24T22:12:00Z",
       "rankWhy": "The grants interview is asking it now.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:06Z",
+      "reply": "Helpers cannot start helpers because a finished nested helper's notice can go to the wrong place and stall the one waiting. A setting from Sep 16 removes the tool itself, so your override, which lifts only our own checks, has nothing to lift. New sessions are blocked by one of our checks, added after helpers made stray sessions on Nov 7, so your override lifts that one. The Claude Code bug behind the setting was still open today. I found no words of yours approving the setting, and I would still keep both.",
       "repo": "swlshiv/claude-settings",
       "short": "Test run, helper limits",
       "shown": [
@@ -2039,6 +2183,12 @@
       "context": "Goal: A session never works from old files without knowing it.\nProblem (rule): You asked for this update on Nov 12 and it was never merged, so only you can drop it or keep it.\nBased on (ruling): On Nov 12 you picked the update and said there was probably some nuance to think through.\nBased on (read): At start, main updates only the settings project's own main copy and just warns about other old folders (hooks/session_start.sh, settings.json).\nBased on (read): The automatic update was built in a pull request that was closed unmerged.\nDeparts from: main only warns about an old folder \u2014 option b updates a clean folder by itself at start.\nWaiting on: nothing is stopped; a session acts after your pick.",
       "home": "fast-forward-clean-start",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T23:47:40.282Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "look into this im sure this has since been effectively handled"
+      },
       "n": 1350,
       "options": [
         {
@@ -2062,6 +2212,8 @@
       "rankAt": "2026-12-24T16:22:58-06:00",
       "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
       "recommended": "a",
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "Not fully. A session is told when its folder is old, and two updates happen on their own: the settings project's main copy at start, and a project's local main copy after a merge. Nothing updates your other projects' folders at start. The update you picked was built but never merged. If the warnings are enough for you, pick A.",
       "repo": "swlshiv/claude-settings",
       "short": "Update folders at start",
       "shown": [
@@ -2096,13 +2248,62 @@
     }
   },
   "receipts": {
+    "api-key-beyond-mac": {
+      "read": "2026-12-25T00:03:05Z"
+    },
     "behind-main-line-for-lanes": {
       "filed": "2026-12-11T21:06:30-06:00",
       "read": "2026-12-11T21:08:04Z"
     },
+    "block-unchecked-causes": {
+      "read": "2026-12-25T00:03:44Z"
+    },
+    "child-repos-shared-test-pick": {
+      "filed": "2026-12-25T00:03:06Z",
+      "read": "2026-12-25T00:03:06Z"
+    },
+    "ci-watcher-budget": {
+      "read": "2026-12-25T00:03:44Z"
+    },
+    "draft-run-uses-test-map": {
+      "read": "2026-12-25T00:03:44Z"
+    },
+    "lighter-stuck-watcher": {
+      "read": "2026-12-25T00:03:06Z"
+    },
+    "missed-answer-backup": {
+      "read": "2026-12-25T00:03:44Z"
+    },
+    "note-seen-twice-debt": {
+      "read": "2026-12-25T00:03:06Z"
+    },
+    "opus-third-review-override": {
+      "read": "2026-12-25T00:03:06Z"
+    },
     "question-cost-check-strictness": {
       "filed": "2026-12-24T23:53:02Z",
       "read": "2026-12-24T23:53:02Z"
+    },
+    "reply-check-cut-limits": {
+      "read": "2026-12-25T00:03:44Z"
+    },
+    "seven-time-margins-label": {
+      "read": "2026-12-25T00:03:06Z"
+    },
+    "share-windows-app-warning": {
+      "read": "2026-12-25T00:03:44Z"
+    },
+    "silence-window-exception": {
+      "read": "2026-12-25T00:03:44Z"
+    },
+    "start-pr-reason-tagging": {
+      "read": "2026-12-25T00:03:06Z"
+    },
+    "test-run-helper-limits": {
+      "read": "2026-12-25T00:03:06Z"
+    },
+    "update-old-folders-at-start": {
+      "read": "2026-12-25T00:03:44Z"
     }
   },
   "v": 1

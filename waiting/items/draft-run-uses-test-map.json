@@ -3,6 +3,12 @@
   "context": "Goal: a pull request turns green sooner without missing a broken test.\nProblem (rule): you ruled that a draft runs only edited tests, and a test map would add more, so only you can change that.\nBased on (notes): on Dec 13 you ruled that draft runs take edited tests only (step test-map-design).\nBased on (notes): the plan in draft pull request 5250 finds a map by file would save about a fifth of test time.\nDeparts from: main runs only edited tests on a draft \u2014 option b adds the tests whose product code changed.\nWaiting on: degen's strict test run; a session builds after you pick.",
   "home": "test-map-design",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "wouldn't this go on the ready run? def ensure as part of like ci-hygiene or comlpiance check that tests are well split out and mapped so that draft / ready runs are very effective and time efficient "
+  },
   "n": 1371,
   "options": [
     {
@@ -11,7 +17,7 @@
       "id": "edited-only",
       "key": "a",
       "label": "Keep edited tests only",
-      "lose": "A test your change breaks shows only on the ready run."
+      "lose": "A test your change breaks shows only in the merge queue run."
     },
     {
       "gain": "A broken test shows earlier.",
@@ -26,6 +32,8 @@
   "rankAt": "2026-12-24T17:08:00-06:00",
   "rankWhy": "Another repo's test run waits on the plan.",
   "recommended": "a",
+  "replied": "2026-12-25T00:03:44Z",
+  "reply": "No: in this repo the ready run skips them, and the merge queue run after it runs them, so my card named the wrong run. A draft's lint jobs already run picked tests, so option B mostly adds tests from the heavier jobs. Your ask that the two skills keep tests split and mapped is recorded. A test-choice check exists, but nothing checks run time or job splitting, so that check is owed. I still recommend A.",
   "repo": "swlshiv/claude-settings",
   "short": "Draft test map",
   "shown": [
