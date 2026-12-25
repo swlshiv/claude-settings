@@ -848,7 +848,7 @@ def node_missing(unknown):
     return bool(unknown) and unknown.startswith("checks unknown: " + page_check.NODE_MISSING)
 
 
-def answer_stamp(answer):
+def answer_times(answer):
     """(the time of `at`, the newest time of `at` and messages[].at) of an answer, or None when `at` cannot be read. A
     message he adds keeps `at`, so the second part orders two versions of one pick."""
     from stale_pages import parse_utc  # lazy, as stale_pages imports this module
@@ -882,7 +882,7 @@ def way_back_docs(docs, have, back):
         if not theirs:
             raise Stop("unknown - the copy's %s/%s.json is not readable, so it cannot be compared with the listed answer"
                        % (ANSWERS, doc_id), UNKNOWN)
-        mine_at, theirs_at = answer_stamp(data), answer_stamp(theirs)
+        mine_at, theirs_at = answer_times(data), answer_times(theirs)
         answers[doc_id] = data if mine_at and theirs_at and mine_at > theirs_at else theirs
     if unheld:
         try:
@@ -1053,7 +1053,7 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
             verdict, unknown, held = export(folder, out,
                              page if os.path.isfile(page) else None, allow_empty, tuple(entry["collections"]), "%s: " % name,
                              entry["role"] == layout.WAITING_ROLE, supporting_files(files) if os.path.isdir(files) else None,
-                             account if entry["role"] == layout.WAITING_ROLE else None,  # sightings are the waiting page's
+                             account if entry["role"] == layout.WAITING_ROLE else None,  # sightings are the page's
                              back=back)
             code = UNKNOWN if entry["role"] == layout.WAITING_ROLE and check_lacks(entry["collections"]) else 0
             if node_missing(unknown):
