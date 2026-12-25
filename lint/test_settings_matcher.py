@@ -485,9 +485,10 @@ class StartSessionNotPreToolUse(unittest.TestCase):
         self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
         for index, entry in enumerate(entries):
             matcher = entry.get("matcher")
-            with self.subTest(entry=index):
-                self.assertFalse(pre_tool_covers(matcher, START_SESSION),
-                                 "PreToolUse entry %d matcher %r covers %s" % (index, matcher, START_SESSION))
+            for tool in (START_SESSION, "mcp__start-lane__start_lane"):
+                with self.subTest(entry=index, tool=tool):
+                    self.assertFalse(pre_tool_covers(matcher, tool),
+                                     "PreToolUse entry %d matcher %r covers %s" % (index, matcher, tool))
 
     def test_matcher_forms_are_read_each_way(self):
         # A control for the scan above: each form it reads covers or misses the tool as it should, so the scan is not vacuous.
@@ -1644,12 +1645,18 @@ def mcp_names_in_source(source):
 
 
 def guard_code_mcp_names():
-    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, mapped to the files that name it."""
+    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, and each one the send table and the publish list
+    build, mapped to the files that name it."""
     found = {}
     for path in sorted(glob.glob(os.path.join(HOOKS, "guard*.py"))) + [ANSWERED_CLAIMS]:
         with open(path, encoding="utf-8") as f:
             for name in mcp_names_in_source(f.read()):
                 found.setdefault(name, set()).add(os.path.basename(path))
+    for owner, names in (("shared_names.py", shared_names_module().SESSION_SENDS),
+                         ("guard_pages.py", hooks_module("guard_pages").PAGE_TOOLS)):
+        for name in names:
+            if MCP_NAME.fullmatch(name):  # the built-in SendMessage is no MCP name
+                found.setdefault(name, set()).add(owner)
     return found
 
 
@@ -1664,19 +1671,27 @@ class GuardCodeNamesListed(unittest.TestCase):
     matched all of them was removed, so a name the list lacks never reaches the guard that judges it."""
 
     def test_every_mcp_name_in_guard_code_is_listed(self):
-        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of answered_claims.py.
+        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of the send table.
         matchers = guard_matchers()
         self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
         found = guard_code_mcp_names()
         files = set().union(*found.values())
         self.assertIn("guard_merge.py", files, "the scan reads no MCP name from guard_merge.py")
-        self.assertIn("answered_claims.py", files, "the scan reads no MCP name from answered_claims.py")
+        self.assertIn("shared_names.py", files, "the scan reads no MCP name from the shared send table")
         # start_session is judged after the call, so no PreToolUse matcher lists it (StartSessionNotPreToolUse).
         names = set(found) - {START_SESSION}
         for name in unlisted_mcp_names(names, matchers[0]):
             with self.subTest(name=name):
                 self.fail("the guard matcher does not list %s, which %s names"
                           % (name, ", ".join(sorted(found[name]))))
+
+    def test_the_scan_reads_the_send_names_from_the_shared_table(self):
+        # A send name that moves into hooks/shared_names.py must stay in the scan, or the matcher check goes blind to it.
+        found = guard_code_mcp_names()
+        for name in ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message"):
+            with self.subTest(name=name):
+                self.assertIn("shared_names.py", found.get(name, set()),
+                              "the scan does not read %s from the shared send table" % name)
 
     def test_guard_matcher_lists_the_six_browser_tools_by_exact_name(self):
         # Rule agent-browser-file-open judges the URL-opening calls of the built-in browser and of the cloud session's

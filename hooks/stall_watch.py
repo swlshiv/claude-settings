@@ -111,7 +111,8 @@ Stop: stall_watch.py --stop
   `CI green|cancelled|none on <sha>` line closes it (ci_wake writes `CI none` for a head no run can start for,
   so the Stop starts no gh process); a `CI unknown` line leaves it open. A merge or close that
   names the waited PR number closes it (bin/merge N, merge N, gh pr merge N, gh pr close N in Bash or
-  PowerShell, same scanner rules; MCP merge_pull_request with that pullNumber). The ready call's PR and a
+  PowerShell, same scanner rules; MCP merge_pull_request with that pullNumber, or update_pull_request with that
+  pullNumber and state closed). The ready call's PR and a
   merge's are read alike (pr_ref): the first all-digit word or the N of a /pull/N URL, with each flag and its
   value (CI_VALUE_FLAGS: -R o/r, -C /repo, --body "x", --body-file f, --subject "Fix", --comment x,
   --session lane) skipped; with no number, the first non-dash word (a branch) is the PR named. A gh pr merge or close with no
@@ -120,7 +121,8 @@ Stop: stall_watch.py --stop
   --disable-auto closes nothing, and an MCP merge with no pullNumber closes none. A wait
   whose ready call named no number (bare gh pr ready, or a $var) closes on a merge or close of any PR. A
   `CI red` line keeps it open and voids the check-ins before it. A later send_later, create_trigger,
-  CronCreate or ScheduleWakeup call covers it, unless its tool_result has is_error true. An open wait with no check-in prints
+  CronCreate or ScheduleWakeup call covers it, unless its tool_result has is_error true. For a long-running agent, a
+  CronCreate fires at the nextFireAt its result gives (checked_in). An open wait with no check-in prints
   {"decision": "block", "reason": ...} naming the PR (the systemMessage of any stale job rides in the same
   line). Rule git-ci-wait-checks-in. The block names every tool in CI_CHECKIN_TOOLS (CI_REMEDY is built from it),
   except a desktop session's: CI_REMEDY_DESKTOP names Auto-fix first, then CronCreate (recurring false), or ScheduleWakeup where
@@ -986,8 +988,9 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False,
     nothing: the summary of that run lists nothing, so it is not a Stop.
     keep_waiting (the Stop check and clean_forward) changes two things. A completed notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) does not close its agent. Each job's tuple then ends with three more items: the
-    agent's description, the check-in calls of the session as (time, input text) pairs (read by ci_events,
-    the one reader of check-ins; a check-in whose result was an error is not in it), and whether the agent
+    agent's description, the check-in calls of the session as (time, input text, fire time) triples (read by
+    ci_events, the one reader of check-ins; a check-in whose result was an error is not in it; the fire time is the
+    epoch seconds a CronCreate's result gave, else None), and whether the agent
     is waiting. A resume newer than the agent's latest waiting notice clears that flag: the agent is awake again. The default call reads none of this, so a long call's scan costs what it did.
     extra (a dict, filled in place) is what job_running reads: extra["commands"] maps each returned job id to the
     command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
@@ -1005,6 +1008,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False,
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
     cmds, newest = {}, None
     pauses, descs, waits, checkins = {}, {}, {}, {}  # waits: id -> record number of its latest waiting notice
+    crons = set()  # the call ids of the CronCreate check-ins: only their result's fire time is read
     resumed, order = {}, 0  # resumed: id -> (record number, time) of its latest resume; done: id -> record number of its latest close
 
     def close(text):
@@ -1108,7 +1112,12 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, tasks=False,
                 try:
                     for ev in ci_events(rec):
                         if ev[0] == "checkin":
-                            checkins[ev[1]] = (when, ev[2])
+                            checkins[ev[1]] = (when, ev[2], None)
+                            if ev[3] == DESKTOP_CHECKIN_TOOLS[0]:
+                                crons.add(ev[1])
+                        elif ev[0] == "placed":
+                            if ev[1] in crons and ev[1] in checkins and isinstance(ev[3], (int, float)):
+                                checkins[ev[1]] = checkins[ev[1]][:2] + (ev[3] / 1000,)  # ev[3] is epoch ms
                         elif ev[0] == "failed":
                             checkins.pop(ev[1], None)  # an error result voids the check-in it answers
                 except Exception:  # a record ci_events cannot read holds no check-in
@@ -1254,8 +1263,8 @@ CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_
            + (b"CI ", b"close", b'"is_error":true', b'"is_error": true')
            + (b"CronDelete", b"nextFireAt", b"scheduledFor", b"ccd_pr")  # these four mark the cancel line's and the app watcher's reads
            + (b"create", b"checks", b"check-runs", b"run view", b"headRefOid", b"switch", b"checkout", b"rev-parse", b"push"))  # these mark a PR's opener, its status reads and the calls that show its branch and head
-# The bytes that mark a line as a possible check-in call or an error result, for scan_jobs's keep_waiting read.
-CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true')
+# The bytes that mark a line as a possible check-in call, an error result or a cron's fire time, for scan_jobs's keep_waiting read.
+CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true', b"nextFireAt")
 # The watcher's green line for a ready PR, with the next step it names: (sha, PR number).
 NEXT_STEP_LINE = None if NEXT_STEP_SUFFIX is None else re.compile(
     WAKE_PREFIX + r"CI (?:finished )?green on ([0-9a-f]{7,40}):[^\n]*" + re.escape(NEXT_STEP_SUFFIX).replace("%s", r"([0-9]+)") + r"[ \t\r]*$", re.M)
@@ -2245,7 +2254,8 @@ def ci_events(rec):
     when the error text is a PreToolUse hook refusal (HOOK_REFUSAL): the call never ran. ('merge', pr) is a merge or close
     that names pr (pr_ref); ('mergeany', ...) is a gh pr merge or close that names no PR at all, only flags, which aims at
     the current branch's PR. how is 'now' for a call that took effect, 'dry' for a bin/merge call with no --confirm (it
-    merged nothing). merged is true for a merge and false for a gh pr close, which ends the wait but leaves its check-ins
+    merged nothing). merged is true for a merge and false for a close (a gh pr close, or an MCP update_pull_request with state
+    closed), which ends the wait but leaves its check-ins
     to the session: the cancel line is for a merge only. repo is the repo a ready call names (-R, or an MCP call's owner
     and repo), else None. A check-in's result carries its returned id and fire time only in the record's toolUseResult
     (CronCreate: id and nextFireAt; ScheduleWakeup: scheduledFor, no id). An app call is a set_monitor or get_status of
@@ -2297,6 +2307,10 @@ def ci_events(rec):
         elif tool == "merge_pull_request":
             if inp.get("pullNumber"):
                 events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", True))
+                events.append(("unowe", str(inp["pullNumber"]), b.get("id")))
+        elif tool == "update_pull_request" and inp.get("state") == "closed":  # as `gh pr close`, whatever draft says
+            if inp.get("pullNumber"):
+                events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", False))
                 events.append(("unowe", str(inp["pullNumber"]), b.get("id")))
         elif tool == "update_pull_request" and inp.get("draft") is False:
             if not mcp_watched(name, create=False):
@@ -3036,15 +3050,20 @@ def checkin_minutes_ahead(when, text):
 
 def checked_in(agent, crossed, sent):
     """True when a check-in names the agent id as a whole token, was set at most AGENT_CHECKIN_AHEAD minutes ahead,
-    and fires at or after crossed (epoch seconds). Its fire time is its call time plus its minutes ahead (its
-    delay_minutes, or its `at` time), so a check-in made before the crossing that fires after it counts, and one
-    that fired before it does not. sent is the (time, input text) pairs of scan_jobs's keep_waiting read. A check-in
+    and fires at or after crossed (epoch seconds). Its fire time is the one its result gave (a CronCreate), its minutes
+    ahead then rounded, since a cron fires on a whole minute; else its call time plus its minutes ahead (its
+    delay_minutes, or its `at` time). So a check-in made before the crossing that fires after it counts, and one
+    that fired before it does not. sent is the (time, input text, fire time) triples of scan_jobs's keep_waiting
+    read. A check-in
     with no readable time never counts: it may be older than the crossing."""
-    for when, text in sent:
+    for when, text, placed in sent:
         if when is None or not names_agent(text, agent):
             continue
-        ahead = checkin_minutes_ahead(when, text) or 0  # a check-in with no reading fires at its call time
-        fire = when + ahead * 60
+        if placed is None:
+            ahead = checkin_minutes_ahead(when, text) or 0  # a check-in with no reading fires at its call time
+            fire = when + ahead * 60
+        else:
+            fire, ahead = placed, round((placed - when) / 60)
         if ahead <= AGENT_CHECKIN_AHEAD and fire >= crossed:  # a delay over the limit never counts, however late the Stop
             return True
     return False

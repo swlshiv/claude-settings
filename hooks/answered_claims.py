@@ -35,12 +35,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start
-from shared_names import REMOTE_SERVER  # noqa: E402  the one home of the remote tool prefix
+from shared_names import CREATE_SESSION_TOOL, SESSION_SENDS  # noqa: E402  the one home of the start and send tools
 
 RULE = "brief-checks-answered-claims-match-page"
-TEXT_FIELDS = {"SendMessage": "message", REMOTE_SERVER + "__send_message": "message",
-               "mcp__ccd_session_mgmt__send_message": "message",
-               REMOTE_SERVER + "__create_session": "prompt"}
+TEXT_FIELDS = dict({tool: text for tool, (_, text) in SESSION_SENDS.items()}, **{CREATE_SESSION_TOOL: "prompt"})
 CLAIM_WORD = re.compile(r"(?<![\w-])(?:answered|approved|ruled)(?![\w-])", re.I)
 ITEM_NUM = r"#?\d+[a-z]?"  # a letter after the number is the item's own suffix ("874d")
 ITEM_LIST = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+|\s*[&/]\s*)"

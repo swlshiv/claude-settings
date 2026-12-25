@@ -72,8 +72,9 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
   keeps it open and voids the check-ins before it. A `CI unknown` line (still running included) closes nothing.
 - A merge closes the wait only when it names the waited PR: `gh pr merge <N>` or `gh pr close <N>` in Bash or
   PowerShell, `bin/merge <N>` or `merge <N>` (the merge tool), or a GitHub MCP merge_pull_request with that
-  pullNumber. A bare `gh pr merge` or `gh pr close` (no number, so gh aims at the current branch's PR) also
-  closes it. A merge that names another PR closes nothing, and an MCP merge with no pullNumber closes nothing.
+  pullNumber, or a GitHub MCP update_pull_request with state closed and that pullNumber (it closes as
+  `gh pr close` does, whatever its draft field says; state open closes nothing). A bare `gh pr merge` or
+  `gh pr close` (no number, so gh aims at the current branch's PR) also closes it. A merge that names another PR closes nothing, and an MCP merge with no pullNumber closes nothing.
   A merge that names a branch (`gh pr merge feature-x`) names no PR, so it closes no numbered wait.
   A merge with only flags and their values (`gh pr merge --squash --body "x"`) is bare, so it closes the wait
   too. A merge with `--auto` closes nothing: nothing has merged yet. A `$VAR` PR word is bare, and a wait on
@@ -2171,7 +2172,8 @@ def A13b_checkin_before_the_crossing_another_id_or_an_error_does_not_clear_the_b
 def A13c_checkin_made_before_the_crossing_that_fires_after_it_clears_the_block():
     """A13c. the same 31-min agent with a send_later check-in made at minute 29, before the crossing at minute 30,
     whose delay_minutes is 30: it fires at minute 59, after the crossing and 28 min ahead of the Stop, so it counts
-    and the Stop prints no block"""
+    and the Stop prints no block. The same for a CronCreate made at minute 29 whose result gives a nextFireAt at
+    minute 45 (ruling own-translator-every-family)"""
     aid = agent_id(53)
     folder = new_dir()
     launch, spec = background_agent(folder, aid, agent_step("n1"), 10)
@@ -2180,6 +2182,14 @@ def A13c_checkin_made_before_the_crossing_that_fires_after_it_clears_the_block()
     problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
     problems += expect('"decision"' not in out,
                        f"a check-in made at minute 29 that fires at minute 59 left a block of agent {aid}: {out[:200]!r}")
+    folder = new_dir()
+    launch, spec = background_agent(folder, aid, agent_step("n1b"), 10)
+    cron = checkin_answered("CronCreate", False, returned=RET_A, fires_in=840, text="check agent %s" % aid)
+    rc, out, err = run_stop(transcript(stamped(launch, 1860) + stamped(cron, 120), agents=[spec], folder=folder))
+    problems += expect(rc == 0, f"CronCreate: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += expect('"decision"' not in out,
+                       f"a CronCreate made at minute 29 whose nextFireAt is minute 45 left a block of agent {aid}: "
+                       f"{out[:200]!r}")
     return problems
 
 
@@ -2772,20 +2782,40 @@ def A18j_schedule_wakeup_with_delay_seconds_1500_counts():
 
 
 @case
-def A18k_cron_create_check_in_is_not_judged_for_its_schedule():
-    """A18k. the agent of A18i with a CronCreate check-in that names it and carries a cron schedule that is far off, and
-    no delay_minutes, at or delaySeconds: the check reads no CronCreate schedule, so the check-in counts and the Stop
-    prints no block. This pins the limit: a CronCreate check-in is taken as a check-in whatever its schedule"""
+def A18k_cron_create_check_in_is_judged_by_the_fire_time_its_result_gives():
+    """A18k. the agent of A18i with a CronCreate check-in that names it, made 30 s before the Stop. Its result's
+    nextFireAt is its fire time (ruling own-translator-every-family): 31 minutes after the call does not count, so
+    the Stop blocks and names the agent. Controls, each with no block: 30 minutes, and 29 s past it, since a cron
+    fires on a whole minute and that rounds to the limit; a recurring cron that fires in 10 minutes; a result with no
+    fire time, whatever the cron text says, which is not read. A failed CronCreate still blocks"""
     aid = agent_id(330)
-    folder = new_dir()
-    launch, spec = background_agent(folder, aid, agent_step("m8"), 10)
-    rc, out, err = run_stop(transcript(stamped(launch, 1860) + agent_checkin(30, aid, tool="CronCreate",
-                                                                            fields={"cron": "0 3 1 1 *",
-                                                                                    "recurring": False}),
-                                       agents=[spec], folder=folder))
-    problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
-    problems += expect('"decision"' not in out,
-                       f"a CronCreate check-in left a block: {out[:200]!r}")
+
+    def stop(extra):
+        folder = new_dir()
+        launch, spec = background_agent(folder, aid, agent_step("m8"), 10)
+        return run_stop(transcript(stamped(launch, 1860) + extra, agents=[spec], folder=folder))
+
+    def cron(minutes, seconds=0, recurring=False):  # nextFireAt that long after the call, made 30 s before the Stop
+        return stamped(checkin_answered("CronCreate", False, returned=RET_A, fires_in=minutes * 60 + seconds - 30,
+                                        text="check agent %s" % aid, recurring=recurring), 30)
+
+    rc, out, err = stop(cron(31))
+    problems = expect(rc == 0, f"31 minutes: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += expect(aid in block_text(out),
+                       f"a CronCreate check-in whose nextFireAt is 31 minutes after the call cleared the block of agent "
+                       f"{aid}, though the remedy allows 30 minutes ahead at most: {out[:200]!r}")
+    for label, extra in (("nextFireAt 30 minutes after the call", cron(30)),
+                         ("nextFireAt 29 s past 30 minutes, which rounds to the limit", cron(30, 29)),
+                         ("a recurring cron that fires in 10 minutes", cron(10, recurring=True)),
+                         ("a result with no fire time", agent_checkin(30, aid, tool="CronCreate",
+                                                                      fields={"cron": "0 3 1 1 *",
+                                                                              "recurring": False}))):
+        rc, out, err = stop(extra)
+        problems += expect(rc == 0, f"{label}: exit {rc}, want 0: {err.strip()[:200]}")
+        problems += expect('"decision"' not in out, f"{label}: left a block: {out[:200]!r}")
+    rc, out, err = stop(agent_checkin(30, aid, is_error=True, tool="CronCreate"))
+    problems += expect(rc == 0, f"failed CronCreate: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += ["failed CronCreate: " + p for p in agent_block(out, aid)]
     return problems
 
 
@@ -3407,18 +3437,19 @@ RET_SHARED = "5c1e0a41"  # the id of a check-in that a parked wait and the open 
 FIRED_AHEAD, UNFIRED_AHEAD = -60, 600  # seconds from NOW: a check-in's fire time, before or after the Stop
 
 
-def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR, text=None):
+def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR, text=None, recurring=False):
     """A check-in call and its result, in file order. An error result carries its text as toolUseResult, as a
     failed call does in a transcript. A CronCreate with returned takes the measured form: its input, and a result
     text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW).
-    text, when given, is the check-in's prompt in place of "CI check on PR <pr>" (CI126)."""
+    text, when given, is the check-in's prompt in place of "CI check on PR <pr>" (CI126). recurring is the
+    CronCreate's recurring field, in its input and its result."""
     if name == "CronCreate" and returned is not None:
-        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False,
+        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": recurring,
                                     "prompt": text or "CI check on PR %s" % pr})
         call_id = call_rec["message"]["content"][0]["id"]
         text = ("Scheduled one-shot task %s (14 22 24 11 *). Session-only (not written to disk, dies when Claude "
                 "exits). It will fire once then auto-delete." % returned)
-        fields = {"id": returned, "humanSchedule": "14 22 24 11 *", "recurring": False, "durable": False,
+        fields = {"id": returned, "humanSchedule": "14 22 24 11 *", "recurring": recurring, "durable": False,
                   "nextFireAt": (NOW + fires_in) * 1000}
         return [call_rec, tool_result(call_id, text, tool_use_result=fields)]
     call_rec = checkin(name)
@@ -4044,9 +4075,16 @@ def CI49_gh_pr_merge_closes_the_wait_only_for_its_own_pr():
 
 @case
 def CI50_gh_pr_close_closes_the_wait_only_for_its_own_pr():
-    """CI50. gh pr close in Bash closes the wait only when it names the waited PR. Another PR's close blocks, and
-    the reason names only the waited PR. Control: the close of the waited PR passes"""
-    return closer_pair(shell("gh pr close %s" % CI_PR), shell("gh pr close %s" % CI_OTHER_PR), "gh pr close")
+    """CI50. gh pr close in Bash, or a GitHub MCP update_pull_request with state closed (ruling
+    own-translator-every-family), closes the wait only when it names the waited PR. Another PR's close blocks, and
+    the reason names only the waited PR. Control: the close of the waited PR passes. The connector's close is read
+    before its draft field, so state closed with draft false opens no wait. State open closes nothing"""
+    problems = closer_pair(shell("gh pr close %s" % CI_PR), shell("gh pr close %s" % CI_OTHER_PR), "gh pr close")
+    problems += closer_pair(mcp_pr(MCP_READY, state="closed"), mcp_pr(MCP_READY, CI_OTHER_PR, state="closed"),
+                            "GitHub MCP close")
+    problems += ["state closed with draft false: " + p
+                 for p in expect_silent([ready(), mcp_pr(MCP_READY, state="closed", draft=False)])]
+    return problems + ["state open: " + p for p in expect_block([ready(), mcp_pr(MCP_READY, state="open")])]
 
 
 @case
@@ -5743,13 +5781,15 @@ def CI140_pr_closed_by_hand_prints_no_cancel_line():
 
 @case
 def CI141_gh_pr_close_and_return_to_draft_print_no_cancel_line():
-    """CI141. a gh pr close, or an MCP update_pull_request with draft true, closes or returns the PR while its CI wait
-    holds an unfired check-in, and prints no cancel line: the line is for a merge only (owner task, 11:15 CST Nov 25).
+    """CI141. a gh pr close, or an MCP update_pull_request with state closed or draft true,
+    closes or returns the PR while its CI wait holds an unfired check-in, and prints no cancel line: the line is for a merge only (owner task, 11:15 CST Nov 25).
     The merge that prints the line is CI121's case"""
     recs, _ = cron_set(RET_A)
     base = [ready()] + recs
     problems = ["gh pr close: " + p
                 for p in expect_silent(base + [shell("gh pr close %s" % CI_PR)], path_first=gh_open_path())]
+    problems += ["GitHub MCP close: " + p
+                 for p in expect_silent(base + [mcp_pr(MCP_READY, state="closed")], path_first=gh_open_path())]
     return problems + ["return to draft: " + p
                        for p in expect_silent(base + [mcp_pr(MCP_READY, draft=True)], path_first=gh_open_path())]
 
@@ -8224,7 +8264,8 @@ def GU05_queued_green_line_and_the_tool_ready_route_owe():
 
 @case
 def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
-    """GU06. green-unqueued: the merge tool's enqueued line, a merge, a close and a return to draft each end the debt, at
+    """GU06. green-unqueued: the merge tool's enqueued line, a merge, a close (gh pr close or the
+    connector's state closed) and a return to draft each end the debt, at
     this Stop and after the next user turn. A merged line of the merge tool that names the PR ends it in any result that
     is no error, whichever call printed it, also behind a line-number or path prefix. Controls: the same session without
     it blocks, and so do a merged line in an error result, one a sentence quotes and another PR's"""
@@ -8233,8 +8274,9 @@ def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
                ("merged by the tool", gu_call(repo, MERGED_AS_LINE.format(n=CI_PR, commit="1234abc"))),
                ("merged by the queue", gu_call(repo, MERGED_BY_QUEUE_LINE.format(n=CI_PR, commit="1234abc"))),
                ("merged by hand", [shell("gh pr merge %s --squash" % CI_PR)]), ("closed", [shell("gh pr close %s" % CI_PR)]),
-               ("returned to draft", [ready(command="gh pr ready %s --undo" % CI_PR)]),
-               ("returned to draft by MCP", [mcp_pr(MCP_READY, draft=True)]))
+                ("closed by the connector", [mcp_pr(MCP_READY, state="closed")]),
+                ("returned to draft", [ready(command="gh pr ready %s --undo" % CI_PR)]),
+                ("returned to draft by MCP", [mcp_pr(MCP_READY, draft=True)]))
     problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
     for label, closer in closers:
         problems += ["%s: %s" % (label, p) for p in gu_no_demand(gu_owed(repo) + closer + [prompt("go on")])]
