@@ -97,7 +97,8 @@ def cut_branch(root, branch, merged, holders=()):
     ancestor of `merged`, the head that merged). A worktree that holds the branch goes first when the
     janitor sweep's fast path judges it removable (`remove_held_tree`); otherwise it stays, with one
     line why. Never fails the merge. -> the folder to run from afterwards (`cut_local`): the cut may remove `root`, the worktree this run
-    acts in. Each of `holders` (the host and the lock) that runs its commands in `root` is moved there too."""
+    acts in. Each of `holders` (the host and the lock) whose folder the cut removed is moved there too. No path is compared: Windows spells one
+    folder several ways, and a folder that is gone cannot be resolved to one spelling."""
     c, out = _m.git(root, "push", "-q", "origin", "--delete", branch)
     # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge. A push that failed with another text may have lost a race to a second run
     # that deleted the branch first (the server refuses the delete of a ref that went between the advertisement and the update): one read of origin tells.
@@ -110,7 +111,8 @@ def cut_branch(root, branch, merged, holders=()):
     if new != root:
         for held_by in holders:
             for attr in ("cwd", "root"):  # Host and GhLock run `gh` in cwd; GitLock runs git in root
-                if getattr(held_by, attr, None) == root:
+                folder = getattr(held_by, attr, None)
+                if isinstance(folder, str) and not _m.os.path.isdir(folder):
                     setattr(held_by, attr, new)
     return new
 
