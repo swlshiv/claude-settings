@@ -13119,11 +13119,12 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertKept(tree, out)
         self.assertReason(tree, out, "dirty: origin's branches could not be read")
 
-    def stopped(self, name, operation):
-        """A pushed agent tree with OPERATION stopped in it, and no change in its files or index."""
+    def stopped(self, name, operation, local=False):
+        """A pushed agent tree with OPERATION stopped in it, and no change in its files or index. LOCAL: its
+        branch is pushed nowhere."""
         target = name + "-s.txt"
         self.on_main({target: "base\n"})
-        tree = self.agent(name)
+        tree = self.agent(name, "local" if local else "pushed")
 
         said = []
 
@@ -13136,7 +13137,8 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         def commits(*texts):
             for text in texts:
                 self.change(tree, {target: text})
-            self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
+            if not local:
+                self.vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/lane-" + name)
 
         def rival(*texts):
             self.vcs(self.repo, "checkout", "-q", "-b", "rival-" + name)
@@ -13180,6 +13182,12 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             marks = ("rebase-apply/applying",)
         elif operation == "bisect":
             stops("bisect", "start")
+            marks = ("BISECT_LOG",)
+        elif operation == "bisect-detached":  # git checks out a commit between the two, so HEAD leaves the branch
+            commits("one\n", "two\n", "three\n")
+            stops("bisect", "start", "HEAD", "HEAD~2")
+            require(run_vcs(tree, "symbolic-ref", "-q", "HEAD").returncode != 0,
+                    "the bisect did not detach HEAD; git said: %s" % "; ".join(said))
             marks = ("BISECT_LOG",)
         elif operation == "merge":  # an open merge that changes no file and no index entry
             rival()
@@ -13448,6 +13456,12 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
     run_sweep = AgentWorktreeReapTests.run_sweep
     lines_about = AgentWorktreeReapTests.lines_about
     _session = SameRunBranchCutTests._session
+    stopped = AgentWorktreeReapTests.stopped
+    agent = AgentWorktreeReapTests.agent
+    listed = AgentWorktreeReapTests.listed
+    vcs = AgentWorktreeReapTests.vcs
+    change = AgentWorktreeReapTests.change
+    on_main = AgentWorktreeReapTests.on_main
 
     FLAG = "--archive-branches"
     TOKEN = AgentWorktreeReapTests.TOKEN
@@ -13655,7 +13669,87 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
             out = self.archiving()
         self.assertArchivedThenCut("held-live", held, out)
 
+    def test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag(self):
+        """The tree's HEAD is detached, so the worktree list names no branch. `-pushed` is on origin, the
+        redundant-branch path; `-local` is the only copy, the archive path."""
+        held = {}
+        for operation in ("rebase", "bisect-detached"):
+            for state in ("pushed", "local"):
+                name = "%s-%s" % (operation.split("-")[0], state)
+                self.stopped(name, operation, local=state == "local")
+                held["wt-" + name] = (self.local("wt-" + name), name.split("-")[0])
+        spare = self.free("spare")
+        self.git("push", "-q", "origin", "spare:refs/heads/spare-copy")
+
+        out = self.run_sweep(25)
+        self.assertIsNone(self.local("spare"), "control: a redundant branch no tree holds stayed: %s"
+                          % self.line(out, "spare")[1])
+        for branch, (tip, _word) in held.items():
+            with self.subTest(branch=branch, run="without the flag"):
+                tag, said = self.line(out, branch)
+                self.assertEqual((self.local(branch), tag), (tip, "KEEP"), said)
+                self.assertNotIn("ERROR", said, "the run tried to delete a branch git holds")
+
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        for branch, (tip, word) in held.items():
+            with self.subTest(branch=branch, run="with the flag"):
+                tag, said = self.line(out, branch)
+                self.assertEqual((self.local(branch), tag), (tip, "KEEP"), said)
+                self.assertNotIn("ERROR", said, "the run tried to delete a branch git holds")
+                self.assertTrue(said.startswith("only-copy: ") or word in said,
+                                "the reason names no cause: %s" % said)
+                self.assertNotIn(branch, self.archive_refs(self.repo), "a held branch was pushed")
+
+    def test_a_no_archive_file_at_the_root_of_the_tip_commit_keeps(self):
+        marked = self.free("marked", name=".no-archive", text="", message="keep this branch here")
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertKeptWhy("marked", marked, out, ".no-archive")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "a marked branch was pushed")
+
+    def test_an_untracked_no_archive_file_in_the_primary_checkout_keeps_every_branch(self):
+        marker = os.path.join(self.repo, ".no-archive")
+        self.assertKeptUntil(".no-archive", lambda: write(marker, ""), lambda: os.remove(marker))
+
+    def test_a_commit_made_just_before_the_delete_keeps_the_branch(self):
+        """The seam is the deleting git call itself, `branch -D` or `update-ref -d`, so it is later than
+        every read the sweep makes of the tip."""
+        tip, control = self.free("lone"), self.free("control")
+        later = self.commit_on(tip, "late")
+        git_reads, fired = sys.modules["git_reads"], []
+        real = git_reads._git
+
+        def late_commit(where, *args, **kwargs):
+            deletes = args[:2] in (("branch", "-D"), ("update-ref", "-d")) or "--stdin" in args[:3] and args[0] == "update-ref"
+            if deletes and not fired and ("lone" in args or "refs/heads/lone" in " ".join(args)
+                                          or "refs/heads/lone" in (kwargs.get("stdin") or "")):
+                fired.append(args)
+                self.git("update-ref", "refs/heads/lone", later)
+            return real(where, *args, **kwargs)
+
+        with mock.patch.object(git_reads, "_git", late_commit):
+            out = self.archiving()
+        self.assertTrue(fired, "scope: no call that deletes the branch ran through the seam")
+        self.assertArchivedThenCut("control", control, out)
+        tag, said = self.line(out, "lone")
+        self.assertEqual(self.local("lone"), later, "the branch was deleted with a commit origin lacks: %s" % said)
+        self.assertEqual(tag, "KEEP", said)
+        self.assertNotIn("then deleted", said, "the report names a deletion that did not happen")
+
     # ---- the secret checks
+
+    def test_a_branch_name_with_a_token_shape_keeps_and_is_not_printed_whole(self):
+        branch = "topic-" + self.TOKEN
+        named = self.free(branch, name="plain.txt", message="plain work")
+        control = self.free("control")
+        out = self.archiving()
+        self.assertArchivedThenCut("control", control, out)
+        self.assertEqual(self.local(branch), named, "the branch was deleted or moved")
+        self.assertEqual(self.archive_refs(self.repo), ["control"], "a name with a token was pushed")
+        self.assertNotIn(branch, out, "the report prints the whole name")
 
     def test_a_token_in_a_commit_a_message_or_a_file_name_keeps(self):
         tips = {"in-line": self.free("in-line", text="token = %s\n" % self.TOKEN),
