@@ -27,16 +27,6 @@
       "n": 1349,
       "note": "do a prior work scna on this "
     },
-    "silence-window-exception": {
-      "at": "2026-12-25T00:28:08.534Z",
-      "choice": "b",
-      "followup": true,
-      "item": "silence-window-exception",
-      "label": "B: No",
-      "n": 1375,
-      "note": "theres a hung thing i believe that's supposed to have supercedede this",
-      "optionId": "another-way"
-    },
     "start-pr-reason-tagging": {
       "at": "2026-12-24T23:47:40.282Z",
       "choice": "none",
@@ -45,15 +35,6 @@
       "label": "comment",
       "n": 1347,
       "note": "have sessions not already started tagging prs they close?"
-    },
-    "update-old-folders-at-start": {
-      "at": "2026-12-24T23:47:40.282Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "update-old-folders-at-start",
-      "label": "comment",
-      "n": 1350,
-      "note": "look into this im sure this has since been effectively handled"
     }
   },
   "asks": {
@@ -1078,6 +1059,53 @@
       "title": "Delete a stuck-batch warning that can never go off?",
       "why": "It does nothing today, and combining changes is now occasional."
     },
+    "degen-shared-test-files-pass": {
+      "added": "2026-12-24T19:14:00-06:00",
+      "context": "Goal: degen passes the full /compliance-check, so its CI can come back on.\nProblem (rule): One check fails degen because four server files each start more than half of its tests, and an exception needs your own dated words.\nBased on (read): Decision strict-run says an exception row needs your dated grant, quoted in the row.\nBased on (notes): The compliance session counts api.py 211, media.py 216, service.py 169 and db.py 220 of 314 test files, all through one shared base class.\nDeparts from: main has no exceptions list \u2014 this adds one, with one row for degen that names those four files.\nWaiting on: degen's strict pass waits; the CI speed lane acts next.\nOnly degen's pass waits. The other rows of all six repos go on.",
+      "holds": "degen's strict pass waits until this is answered.",
+      "home": "step test-map-design",
+      "kind": "decision",
+      "n": 1381,
+      "options": [
+        {
+          "gain": "degen can pass now, and a fifth such file still fails the check.",
+          "how": "Add one dated row that quotes you and names the four files.",
+          "id": "grant-exception",
+          "key": "a",
+          "label": "Yes, grant the exception",
+          "lose": "A change to one of the four files goes on running over half of degen's tests."
+        },
+        {
+          "gain": "A change to one of those files runs fewer tests.",
+          "how": "Rewrite the shared base class in degen before it passes.",
+          "id": "split-first",
+          "key": "b",
+          "label": "No, split the shared class first",
+          "lose": "degen's pass waits for a rewrite of the class that most of its tests stand on."
+        }
+      ],
+      "rank": 20,
+      "rankAt": "2026-12-24T19:14:00-06:00",
+      "rankWhy": "It alone holds degen's CI from coming back on.",
+      "recommended": "a",
+      "ref": "the strict run's rule on test files that most tests use (decision strict-run)",
+      "repo": "swlshiv/claude-settings",
+      "shown": [
+        {
+          "id": "grant-exception",
+          "key": "a",
+          "label": "Yes, grant the exception"
+        },
+        {
+          "id": "split-first",
+          "key": "b",
+          "label": "No, split the shared class first"
+        }
+      ],
+      "status": "open",
+      "title": "May degen keep four files that most of its tests use, and still pass /compliance-check?",
+      "why": "The pass comes now, and the check still catches a new file of this kind."
+    },
     "failed-daily-run-message": {
       "added": "2026-12-24T22:09:00Z",
       "context": "Goal: A failed test run on the main code is seen by a session that can fix it.\nProblem (goal): A failed daily run only opens a GitHub issue that wakes no session, so should it also send a message?\nBased on (ruling): On Dec 11 you chose that the coordinator is woken for these, and asked to decide how later.\nBased on (notes): The alarm on main names the coordinator in an issue and wakes nobody.\nBased on (ruling): On Dec 16 you put the git mailbox work on hold until the rest lands, and this message would travel by that mailbox.\nDeparts from: main only opens an issue \u2014 a yes also sends the coordinator a message.\nWaiting on: the second half of the alarm plan; you answer, then a session builds it.",
@@ -1229,6 +1257,53 @@
       "title": "Merge the change that lets your typed override open your settings and hook files?",
       "why": "It loosens safety checks while three review rounds found faults."
     },
+    "move-clean-branch-with-no-commits": {
+      "added": "2026-12-24T19:15:00-06:00",
+      "context": "Goal: a session starts on today's rules, not on old ones.\nProblem (rule): Your written shape updates only the default branch, and today's main folder is on another branch.\nBased on (measured): On Dec 24 at 18:35 the main folder here was 256 commits behind, on branch main-734siu with no commits of its own.\nBased on (measured): 14 worktrees used 1.4 GB with 55 GB free in this cloud machine; your Mac is not measured.\nDeparts from: main only prints a behind line \u2014 this moves the folder, and adds idle branches to your shape.\nWaiting on: nothing stopped; a session does the probe and tests first, as you asked.\nThe folder update was built once (pull request 3141) and closed on Nov 19 with old drafts.",
+      "home": "step fast-forward-clean-start",
+      "kind": "decision",
+      "n": 1383,
+      "options": [
+        {
+          "gain": "The stale folder you saw would update itself.",
+          "how": "A clean branch with no commits of its own moves forward with main.",
+          "id": "yes-idle-too",
+          "key": "a",
+          "label": "Yes, idle branches too",
+          "lose": "A branch you parked on an old commit moves without asking."
+        },
+        {
+          "gain": "No other branch ever moves.",
+          "how": "Build your written shape as it is.",
+          "id": "default-only",
+          "key": "b",
+          "label": "No, only the default branch",
+          "lose": "A folder like today's stays old."
+        }
+      ],
+      "rank": 45,
+      "rankAt": "2026-12-24T19:15:00-06:00",
+      "rankWhy": "It shapes the probe you asked for.",
+      "recommended": "a",
+      "ref": "your Nov 12 ruling fast-forward-clean-start (a session updates its own clean folder at start)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Update idle branches",
+      "shown": [
+        {
+          "id": "yes-idle-too",
+          "key": "a",
+          "label": "Yes, idle branches too"
+        },
+        {
+          "id": "default-only",
+          "key": "b",
+          "label": "No, only the default branch"
+        }
+      ],
+      "status": "open",
+      "title": "At session start, also update a clean branch that has no commits of its own?",
+      "why": "It fixes the case that was measured, and a branch with no commits loses no work."
+    },
     "old-page-checks-at-cutover": {
       "added": "2026-12-24T16:22:58-06:00",
       "context": "Goal: No leftover checks once your page no longer lives on Claude.\nProblem (rule): You approved some of these checks yourself, so removing them needs your word.\nBased on (read): The move plan on main keeps every old check live until the switch and then removes them (docs/decisions/page-moves-off-claude-artifacts.md).\nBased on (read): You can still comment on cards on the new page (skills/waiting-page/host/README.md).\nDeparts from: main checks that page answers are saved, blocks publishing an old page and watches the old comment threads \u2014 all three end at the switch.\nWaiting on: nothing is stopped until the switch; you answer next.",
@@ -1321,72 +1396,52 @@
       "title": "Should your typed override also lift the block on stop-everything commands?",
       "why": "The damage from one wrong command cannot be undone."
     },
-    "silence-window-exception": {
-      "added": "2026-12-24T17:43:00-06:00",
-      "context": "Goal: no run hangs for ever, and no limit stays that you did not choose.\nProblem (rule): you said only limits you named on record count, and you have not named this one.\nBased on (notes): a run that prints nothing and does no work for 600 seconds is stopped, and checks inside a session use 60 (hooks/_nowindow.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main has this limit with no named exception \u2014 Yes names it, No asks for another way.\nWaiting on: nothing stopped; the limits work goes on around it.",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-24T23:51:09.987Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "this has long since been fixed i believe do a bin prior work search on it if it hasn't been fixed im sure theres prs open on it recently even"
-          },
-          "replied": "2026-12-25T00:03:44Z",
-          "reply": "No, it is not fixed: main still stops a run after 600 seconds with no output and no work. What you may remember removed the total time limits on CI runs, and this silence stop took their place; checks inside a session later got 60 seconds. No open pull request changes the 600, and the first limit removal (pull request 5770) keeps it. I found no words of yours naming 600, so the question stands. My card was wrong in one point: a stuck run that stays busy is not caught."
-        }
-      ],
-      "home": "fixed-number-limits-census",
+    "silence-limit-for-new-tools": {
+      "added": "2026-12-24T19:15:00-06:00",
+      "context": "Goal: a stuck run still stops, with no fixed number that you did not choose.\nProblem (rule): Removing the 600 seconds needs a window for a tool that has no record yet, and you have not said what it is.\nBased on (read): The hang stop replaced the total time limits, and it still stops a run after 600 seconds of silence and no work.\nBased on (ruling): r3 (2026-11-10): each tool's window comes from its longest quiet gap in passing runs, with a generous margin such as 1.5 times.\nDeparts from: main uses one 600-second window for every tool \u2014 this gives each tool a measured one.\nWaiting on: the 600 stays until the measured windows are built; a session builds the gap report first.\nYou asked about the hang thing: it is built, and your measured design is not.",
+      "home": "step fixed-number-limits-census",
       "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-25T00:28:08.534Z",
-        "choice": "b",
-        "commentOnly": true,
-        "followup": true,
-        "note": "theres a hung thing i believe that's supposed to have supercedede this"
-      },
-      "n": 1375,
+      "n": 1382,
       "options": [
         {
-          "gain": "Stuck runs still stop on their own.",
-          "how": "A session records it as your exception.",
-          "id": "name-it",
+          "gain": "No typed number stays, and a new tool that hangs still stops.",
+          "how": "A new tool borrows the longest measured window until it has passing runs.",
+          "id": "longest-window",
           "key": "a",
-          "label": "Yes",
-          "lose": "One fixed number stays."
+          "label": "Use the longest window any tool has",
+          "lose": "A new hung tool waits as long as the slowest known one."
         },
         {
-          "gain": "No fixed number is left here.",
-          "how": "A session designs a stop that uses no fixed number.",
-          "id": "another-way",
+          "gain": "A new tool is never stopped wrongly.",
+          "how": "A new tool runs with no stop until it passes once.",
+          "id": "no-stop",
           "key": "b",
-          "label": "No",
-          "lose": "Stuck runs need a new design first, and may hang meanwhile."
+          "label": "No silence stop until it has runs",
+          "lose": "A new tool that hangs runs until someone stops it."
         }
       ],
       "rank": 50,
-      "rankAt": "2026-12-24T17:43:00-06:00",
+      "rankAt": "2026-12-24T19:15:00-06:00",
       "rankWhy": "The limits work asks it.",
       "recommended": "a",
-      "replied": "2026-12-25T00:29:42Z",
-      "reply": "Recorded: no fixed number stays. You may mean the hang stop that replaced the total time limits; a session is checking that now, and I will say here what it finds.",
+      "ref": "the 600-second hang stop (decision hang-stop) and your Nov 10 ruling R3 (measured silence windows)",
       "repo": "swlshiv/claude-settings",
-      "short": "600 s silence limit",
+      "short": "Silence limit, new tool",
       "shown": [
         {
-          "id": "name-it",
+          "id": "longest-window",
           "key": "a",
-          "label": "Yes"
+          "label": "Use the longest window any tool has"
         },
         {
-          "id": "another-way",
+          "id": "no-stop",
           "key": "b",
-          "label": "No"
+          "label": "No silence stop until it has runs"
         }
       ],
       "status": "open",
-      "title": "Keep the 600-second silence limit that stops a stuck run?",
-      "why": "It stops silent stuck runs today, and nothing else does that yet."
+      "title": "A tool has no passing runs yet: how long may it stay silent?",
+      "why": "It keeps the stop and types no number."
     },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
@@ -1488,73 +1543,6 @@
       "status": "open",
       "title": "May we fix the exposed GitHub token, though PowerShell loses its own login?",
       "why": "A wrong account is a nuisance, while a readable token is a real security risk."
-    },
-    "update-old-folders-at-start": {
-      "added": "2026-12-24T16:22:58-06:00",
-      "context": "Goal: A session never works from old files without knowing it.\nProblem (rule): You asked for this update on Nov 12 and it was never merged, so only you can drop it or keep it.\nBased on (ruling): On Nov 12 you picked the update and said there was probably some nuance to think through.\nBased on (read): At start, main updates only the settings project's own main copy and just warns about other old folders (hooks/session_start.sh, settings.json).\nBased on (read): The automatic update was built in a pull request that was closed unmerged.\nDeparts from: main only warns about an old folder \u2014 option b updates a clean folder by itself at start.\nWaiting on: nothing is stopped; a session acts after your pick.",
-      "dismissed": "2026-12-25T00:28:19.816Z",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-24T23:47:40.282Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "look into this im sure this has since been effectively handled"
-          },
-          "replied": "2026-12-25T00:03:44Z",
-          "reply": "Not fully. A session is told when its folder is old, and two updates happen on their own: the settings project's main copy at start, and a project's local main copy after a merge. Nothing updates your other projects' folders at start. The update you picked was built but never merged. If the warnings are enough for you, pick A."
-        }
-      ],
-      "home": "fast-forward-clean-start",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-25T00:28:08.534Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "I semi lean towards B then and/or more efficient worktreeing, would need prior work + probe +tests first"
-      },
-      "n": 1350,
-      "options": [
-        {
-          "gain": "Starting a session never changes files in your other folders.",
-          "how": "The unmerged work is archived and the warning stays the only step.",
-          "id": "warn-only",
-          "key": "a",
-          "label": "Just warn and drop the old request",
-          "lose": "An old folder stays old until someone updates it."
-        },
-        {
-          "gain": "Clean folders catch up on their own.",
-          "how": "The work is rebuilt to update only a session's own folder, and only with no unsaved work.",
-          "id": "update-clean",
-          "key": "b",
-          "label": "Update clean folders at start",
-          "lose": "A folder shared with another session could change under it."
-        }
-      ],
-      "rank": 20,
-      "rankAt": "2026-12-24T16:22:58-06:00",
-      "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
-      "recommended": "a",
-      "replied": "2026-12-25T00:29:42Z",
-      "reply": "Noted, and nothing is built yet. A session now does a prior work search, a probe and tests, for updating clean folders and for cheaper worktrees. You get the result here.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Update folders at start",
-      "shown": [
-        {
-          "id": "warn-only",
-          "key": "a",
-          "label": "Just warn and drop the old request"
-        },
-        {
-          "id": "update-clean",
-          "key": "b",
-          "label": "Update clean folders at start"
-        }
-      ],
-      "status": "open",
-      "title": "Should a session update its own old folder when it starts?",
-      "why": "The warning already tells the session, without changing files another session may be using."
     }
   },
   "meta": {
@@ -1582,15 +1570,8 @@
     "block-unchecked-causes": {
       "read": "2026-12-25T00:03:44Z"
     },
-    "silence-window-exception": {
-      "filed": "2026-12-25T00:29:42Z",
-      "read": "2026-12-25T00:29:42Z"
-    },
     "start-pr-reason-tagging": {
       "read": "2026-12-25T00:03:06Z"
-    },
-    "update-old-folders-at-start": {
-      "read": "2026-12-25T00:29:42Z"
     }
   },
   "v": 1

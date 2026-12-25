@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-24T19:15:00-06:00",
+  "context": "Goal: a session starts on today's rules, not on old ones.\nProblem (rule): Your written shape updates only the default branch, and today's main folder is on another branch.\nBased on (measured): On Dec 24 at 18:35 the main folder here was 256 commits behind, on branch main-734siu with no commits of its own.\nBased on (measured): 14 worktrees used 1.4 GB with 55 GB free in this cloud machine; your Mac is not measured.\nDeparts from: main only prints a behind line \u2014 this moves the folder, and adds idle branches to your shape.\nWaiting on: nothing stopped; a session does the probe and tests first, as you asked.\nThe folder update was built once (pull request 3141) and closed on Nov 19 with old drafts.",
+  "home": "step fast-forward-clean-start",
+  "kind": "decision",
+  "n": 1383,
+  "options": [
+    {
+      "gain": "The stale folder you saw would update itself.",
+      "how": "A clean branch with no commits of its own moves forward with main.",
+      "id": "yes-idle-too",
+      "key": "a",
+      "label": "Yes, idle branches too",
+      "lose": "A branch you parked on an old commit moves without asking."
+    },
+    {
+      "gain": "No other branch ever moves.",
+      "how": "Build your written shape as it is.",
+      "id": "default-only",
+      "key": "b",
+      "label": "No, only the default branch",
+      "lose": "A folder like today's stays old."
+    }
+  ],
+  "rank": 45,
+  "rankAt": "2026-12-24T19:15:00-06:00",
+  "rankWhy": "It shapes the probe you asked for.",
+  "recommended": "a",
+  "ref": "your Nov 12 ruling fast-forward-clean-start (a session updates its own clean folder at start)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Update idle branches",
+  "shown": [
+    {
+      "id": "yes-idle-too",
+      "key": "a",
+      "label": "Yes, idle branches too"
+    },
+    {
+      "id": "default-only",
+      "key": "b",
+      "label": "No, only the default branch"
+    }
+  ],
+  "status": "open",
+  "title": "At session start, also update a clean branch that has no commits of its own?",
+  "why": "It fixes the case that was measured, and a branch with no commits loses no work."
+}

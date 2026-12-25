@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T17:43:00-06:00",
+  "closed": "2026-12-24T19:15:00-06:00",
   "context": "Goal: no run hangs for ever, and no limit stays that you did not choose.\nProblem (rule): you said only limits you named on record count, and you have not named this one.\nBased on (notes): a run that prints nothing and does no work for 600 seconds is stopped, and checks inside a session use 60 (hooks/_nowindow.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main has this limit with no named exception \u2014 Yes names it, No asks for another way.\nWaiting on: nothing stopped; the limits work goes on around it.",
   "earlier": [
     {
@@ -46,7 +47,7 @@
   "rankWhy": "The limits work asks it.",
   "recommended": "a",
   "replied": "2026-12-25T00:29:42Z",
-  "reply": "Recorded: no fixed number stays. You may mean the hang stop that replaced the total time limits; a session is checking that now, and I will say here what it finds.",
+  "reply": "Replaced by card 1382.",
   "repo": "swlshiv/claude-settings",
   "short": "600 s silence limit",
   "shown": [
@@ -61,7 +62,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep the 600-second silence limit that stops a stuck run?",
   "why": "It stops silent stuck runs today, and nothing else does that yet."
 }

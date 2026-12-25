@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T16:22:58-06:00",
+  "closed": "2026-12-24T19:15:00-06:00",
   "context": "Goal: A session never works from old files without knowing it.\nProblem (rule): You asked for this update on Nov 12 and it was never merged, so only you can drop it or keep it.\nBased on (ruling): On Nov 12 you picked the update and said there was probably some nuance to think through.\nBased on (read): At start, main updates only the settings project's own main copy and just warns about other old folders (hooks/session_start.sh, settings.json).\nBased on (read): The automatic update was built in a pull request that was closed unmerged.\nDeparts from: main only warns about an old folder \u2014 option b updates a clean folder by itself at start.\nWaiting on: nothing is stopped; a session acts after your pick.",
   "dismissed": "2026-12-25T00:28:19.816Z",
   "earlier": [
@@ -46,7 +47,7 @@
   "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
   "recommended": "a",
   "replied": "2026-12-25T00:29:42Z",
-  "reply": "Noted, and nothing is built yet. A session now does a prior work search, a probe and tests, for updating clean folders and for cheaper worktrees. You get the result here.",
+  "reply": "Replaced by card 1383.",
   "repo": "swlshiv/claude-settings",
   "short": "Update folders at start",
   "shown": [
@@ -61,7 +62,7 @@
       "label": "Update clean folders at start"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a session update its own old folder when it starts?",
   "why": "The warning already tells the session, without changing files another session may be using."
 }
