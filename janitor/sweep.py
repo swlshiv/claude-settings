@@ -3247,9 +3247,10 @@ def _admin_dir(path: str):
 def _restore_cut_short(where: str, entry: dict):
     """`git_reads._git` stops `git worktree remove` (at 10 s in the SessionEnd run, else on a hang), which
     can leave a tree half deleted. `remove_worktree` writes REMOVAL_MARKER before each remove. When
-    the marker is there and every dirty line is a deleted tracked file, this writes the missing
-    files back from the index (`checkout-index` without -f never overwrites a file that exists), so
-    `decide_worktree` sees a clean tree and the next remove finishes the job. No --force anywhere.
+    the marker is there and the dirty lines are only deleted tracked files and untracked paths, with
+    one deletion or more, this writes the missing files back from the index (`checkout-index` without
+    -f never overwrites a file that exists). The tree is then judged on what is left. Untracked paths
+    are expected: with `.gitignore` deleted, the folders it ignored show. No --force anywhere.
     LIMIT: when the cut-short remove already deleted the tree's `.git` file, git cannot read the
     tree, so it is kept as unreadable and needs a person.
     A failed remove can leave the marker on an intact tree, where a deletion may be
@@ -3260,7 +3261,8 @@ def _restore_cut_short(where: str, entry: dict):
     if not admin or not os.path.isfile(os.path.join(admin, REMOVAL_MARKER)):
         return
     dirty = git_reads.porcelain(path)
-    if not dirty or not all(line.startswith(" D ") for line in dirty):
+    if (not dirty or not all(line.startswith((" D ", "??")) for line in dirty)
+            or not any(line.startswith(" D ") for line in dirty)):
         return
     locked = git_reads.worktree_locked(where, path)
     if locked is None or (locked and finish_gated_lock_verdict(
@@ -3409,7 +3411,7 @@ def remove_worktree(root: str, path: str, decision: dict):
         decision["error"] = "remove failed: %s" % (
             answer.stderr.strip() if answer is not None else
             "git gave no answer (cut short at its time limit, or git did not start); a later "
-            "agent end finishes a cut-short remove"
+            "agent end or full sweep finishes a cut-short remove"
         )
         if decision.get("unlock"):
             # The lock came off for this removal only. Put it back, so the worktree is no
@@ -4906,6 +4908,8 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
             # Could not tell whether this IS the primary checkout. Rule 7's direction: an
             # unreadable subject means keep, never a guess that it is safe to evaluate.
             return {"path": entry["path"], "action": "keep", "reason": "unreadable-subject"}
+        if confirm and mode == "full":
+            _restore_cut_short(root, entry)  # before the tree is judged dirty or archived
         if archive_dirty:
             entry = dict(entry, archive_dirty=True, archive_unpushed=True)
         return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)
