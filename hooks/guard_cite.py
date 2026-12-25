@@ -397,8 +397,10 @@ def message_texts(segment: str, raw: str, where: str, before: int, titles: bool 
     act = "commit" if call is not None else rest[1]
     texts, files, stdin = message_sources(args, act, titles=titles and call is None)
     for name in files:
-        if is_env(name) or name in STDIN_NAMES:
-            continue   # an env file is never opened here (its own rule refuses it); stdin is no file, its heredoc is read below
+        if is_env(name):
+            continue   # never opened here: the environment-file rule judges it, and refuses
+        if name in STDIN_NAMES:
+            continue   # stdin is no file: its heredoc is read below
         text = _read_message(_absolute(name, where))
         if text is None:
             return call is not None, texts, name   # unknown, never a pass
