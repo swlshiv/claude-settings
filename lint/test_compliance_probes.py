@@ -8623,9 +8623,10 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
 
     def test_a_listed_file_that_no_rule_names_a_test_for_is_not_narrow(self):
         # The real pick_check.py, over a profile whose select names two of three tests for api.py and none for db.py.
+        # Not named select.py: beside the script, that name hides Python's own `select` from its `import subprocess`.
         folder = tempfile.mkdtemp(prefix="norule-", dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, folder, True)
-        select, profile, script = (os.path.join(folder, name) for name in ("select.py", "profile.json", "pick_check.py"))
+        select, profile, script = (os.path.join(folder, name) for name in ("name_tests.py", "profile.json", "pick_check.py"))
         api, db = "server/api.py", "server/db.py"
         tests = ["tests/test_%s.py" % letter for letter in "abc"]
         picks = {api: tests[:2], db: []}
