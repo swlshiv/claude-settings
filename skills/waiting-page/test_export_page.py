@@ -3380,20 +3380,35 @@ class ExportCommit(RecordBranch):
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(json.loads(read_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json")))["hosted"], True)
 
-    def export_old_page(self, clone, env=None):
-        """The export of the old claude.ai page's listing, OLD_LISTING, into the clone's copy folder."""
-        args = ["--fetched", self.fetch_120(meta=META, answers=OLD_LISTING), "--out", os.path.join(clone, COPY_FOLDER)]
+    def export_old_page(self, clone, env=None, listing=OLD_LISTING):
+        """The export of the old claude.ai page's listing, `listing`, into the clone's copy folder."""
+        args = ["--fetched", self.fetch_120(meta=META, answers=listing), "--out", os.path.join(clone, COPY_FOLDER)]
         return self.run_cmd(*args, env=env or git_env(DAY_ONE))
 
     def test_a_way_back_export_keeps_the_later_of_the_two_answers(self):
         """The repo went back (`hosted: false`): the old page still lists its answers from before the move."""
         _origin, clone = self.way_back("way-back-later", False)
-        r = self.export_old_page(clone)
+        # Items 60 to 63 hold the listed `at` in git, or a listed one that cannot be read: (git's answer, the listed one).
+        message = [{"at": DAY_THREE_AT, "text": "Synthetic later message"}]
+        ties = {"item-060": (said(60, "b", DAY_TWO_AT), dict(said(60, "a", DAY_TWO_AT), messages=message)),
+                "item-061": (dict(said(61, "b", DAY_TWO_AT), messages=message), said(61, "a", DAY_TWO_AT)),
+                "item-062": (said(62, "b", DAY_TWO_AT), said(62, "a", DAY_TWO_AT)),
+                "item-063": (said(63, "b", DAY_ONE_AT), said(63, "a", "unreadable"))}
+        self.commit_answers(clone, {doc_id: git for doc_id, (git, _listed) in ties.items()})
+        r = self.export_old_page(clone, listing=dict(OLD_LISTING, **{d: listed for d, (_git, listed) in ties.items()}))
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(self.copy_answer(clone, "item-050"), said(50, "b", DAY_THREE_AT),
                          "the old page's earlier answer overwrote git's later one. Output:\n" + shown(r))
         self.assertEqual(self.copy_answer(clone, "item-051"), OLD_LISTING["item-051"],
                          "his later answer on the old page was not written. Output:\n" + shown(r))
+        for doc_id, why, want in (("item-060", "the listed answer's later message was not written", 1),
+                                  ("item-061", "git's later message was overwritten", 0),
+                                  ("item-062", "git's answer of the same time was overwritten", 0),
+                                  ("item-063", "a listed answer with an unreadable `at` overwrote git's", 0)):
+            self.assertEqual(self.copy_answer(clone, doc_id), ties[doc_id][want], "%s: %s. Output:\n%s" % (doc_id, why, shown(r)))
+        for path, pick in ((COPY_FOLDER + "/meta/page.json", lambda doc: doc), (VIEW_FILE, lambda doc: doc["meta"]["page"])):
+            page = pick(json.loads(read_text(os.path.join(clone, path))))
+            self.assertIs(page.get("hosted"), False, "%s lost the mark `hosted: false`. Output:\n%s" % (path, shown(r)))
 
     def test_a_way_back_export_does_not_write_back_an_answer_git_removed(self):
         _origin, clone = self.way_back("way-back-removed", False)
@@ -3439,6 +3454,34 @@ class ExportCommit(RecordBranch):
         walks = [line for line in read_text(trace).splitlines()
                  if re.search(r"built-in: git (log|rev-list)\b", line) and "rev-list --objects --stdin --not" not in line]
         self.assertEqual(len(walks), 1, "not the one history walk of the record branch check:\n" + "\n".join(walks))
+
+    def test_a_failed_read_of_the_page_mark_is_unknown_and_writes_nothing(self):
+        """The fetch succeeds and git cannot show the mark, here a lost object: the repo may have switched. The control's
+        record branch holds no mark file, which is no failed read."""
+        for name, mark in (("mark-unread", True), ("mark-absent", None)):
+            with self.subTest(mark=name):
+                _origin, clone = self.record_branch(name)
+                spec = "origin/%s:%s/meta/page.json" % (RECORD_BRANCH, COPY_FOLDER)
+                if mark:
+                    self.mark_copy(clone, mark)
+                    blob = self.git(clone, "rev-parse", spec)
+                    lost = os.path.join(clone, ".git", "objects", blob[:2], blob[2:])
+                    os.chmod(lost, 0o600)  # Windows removes no read-only file
+                    os.remove(lost)
+                shown_mark = subprocess.run(["git", "-C", clone, "show", spec], capture_output=True, env=git_env(DAY_ONE))
+                self.assertNotEqual(shown_mark.returncode, 0, "scope: git still shows a mark")
+                folder = os.path.join(clone, COPY_FOLDER)
+                before, copy_before = self.head(clone), snapshot(folder)
+                r = self.export_in(clone, self.fetch_120(revised=(50,), meta=META))
+                if not mark:
+                    self.assertEqual(r.returncode, 0, "a repo with no mark file did not export. Output:\n" + shown(r))
+                    self.assertNotEqual(self.head(clone), before, "a repo with no mark file made no commit")
+                    continue
+                self.assertEqual(snapshot(folder), copy_before,
+                                 "the export wrote with the mark unread. Output:\n" + shown(r))
+                self.assertEqual(self.head(clone), before, "the export committed with the mark unread. Output:\n" + shown(r))
+                self.assertEqual(r.returncode, 2, "not exit 2, unknown. Output:\n" + shown(r))
+                self.assertTrue(says(r, "unknown"), "no unknown line. Output:\n" + shown(r))
 
     def test_rebuild_and_merge_run_on_a_switched_repo(self):
         _origin, clone = self.record_branch("switched-recovery")
