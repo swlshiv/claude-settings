@@ -1,0 +1,11 @@
+{
+ "id": "own-silence-limit-no-number",
+ "at": "2026-12-24T18:28:00-06:00",
+ "title": "The 600-second silence limit is not kept",
+ "ruling": "Owner, saved on the waiting page at 18:28 CST Dec 24, card 1375: option B (No) with a note: no fixed silence number is kept; the owner believes a hang design is meant to supersede it.",
+ "quote": "theres a hung thing i believe that's supposed to have supercedede this",
+ "source": "answers/silence-window-exception on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "fixed-number-limits-census"
+}

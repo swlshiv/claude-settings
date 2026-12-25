@@ -1,0 +1,11 @@
+{
+ "id": "own-old-folder-update-probe-first",
+ "at": "2026-12-24T18:28:00-06:00",
+ "title": "Prior work, probe and tests before the folder update",
+ "ruling": "Owner, saved on the waiting page at 18:28 CST Dec 24, card 1350: comment: leans toward updating clean folders at start and/or cheaper worktrees; prior work, a probe and tests come first.",
+ "quote": "I semi lean towards B then and/or more efficient worktreeing, would need prior work + probe +tests first",
+ "source": "answers/update-old-folders-at-start on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "fast-forward-clean-start"
+}

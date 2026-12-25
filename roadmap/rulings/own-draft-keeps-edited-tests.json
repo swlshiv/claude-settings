@@ -1,0 +1,11 @@
+{
+ "id": "own-draft-keeps-edited-tests",
+ "at": "2026-12-24T18:28:00-06:00",
+ "title": "A draft run keeps edited tests only",
+ "ruling": "Owner, saved on the waiting page at 18:28 CST Dec 24, card 1371: option A: a draft run keeps running edited tests only.",
+ "quote": "A: Keep edited tests only",
+ "source": "answers/draft-run-uses-test-map on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "test-map-design"
+}

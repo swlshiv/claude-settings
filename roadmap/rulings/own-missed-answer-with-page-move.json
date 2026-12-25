@@ -1,0 +1,11 @@
+{
+ "id": "own-missed-answer-with-page-move",
+ "at": "2026-12-24T18:28:00-06:00",
+ "title": "The missed-answer check goes with the page move",
+ "ruling": "Owner, saved on the waiting page at 18:28 CST Dec 24, card 1352: comment: the missed-answer check can be part of the work that moves the page off claude artifacts to Cloudflare and GitHub.",
+ "quote": "it could be part of the work of the session thats moving this page off the claude artifact and into cloudflare and github",
+ "source": "answers/missed-answer-backup on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "page-moves-off-artifacts"
+}

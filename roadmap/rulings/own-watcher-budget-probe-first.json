@@ -1,0 +1,11 @@
+{
+ "id": "own-watcher-budget-probe-first",
+ "at": "2026-12-24T18:28:00-06:00",
+ "title": "Probe the check watcher budget before deciding",
+ "ruling": "Owner, saved on the waiting page at 18:28 CST Dec 24, card 1377: comment: probe first, before the 55-minute budget is decided.",
+ "quote": "i see then probe first",
+ "source": "answers/ci-watcher-budget on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "fixed-number-limits-census"
+}

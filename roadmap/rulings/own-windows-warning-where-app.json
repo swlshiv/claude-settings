@@ -1,0 +1,11 @@
+{
+ "id": "own-windows-warning-where-app",
+ "at": "2026-12-24T18:28:00-06:00",
+ "title": "The Windows warning loads only where the store app is",
+ "ruling": "Owner, saved on the waiting page at 18:28 CST Dec 24, card 1348: option C: the installer adds the warning only on Windows PCs with the store-style Claude app.",
+ "quote": "C: Only where the store app is installed",
+ "source": "answers/share-windows-app-warning on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "packaged-app-warning-shared"
+}

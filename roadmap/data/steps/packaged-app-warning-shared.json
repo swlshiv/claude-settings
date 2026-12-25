@@ -5,8 +5,8 @@
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T16:06:39-06:00",
+ "updatedAt": "2026-12-24T18:29:20-06:00",
  "why": "Card 1040 waits on the owner: the warning lives on one PC only.",
- "note": "Plan of Dec 11: roadmap commit 0d268a262d, waiting/items/packaged-app-rule-wide.json. One line of it failed a test (docs/decisions/install-sh-stays-off-windows.md, the HKCU Environment probe).",
+ "note": "Plan of Dec 11: roadmap commit 0d268a262d, waiting/items/packaged-app-rule-wide.json. One line of it failed a test (docs/decisions/install-sh-stays-off-windows.md, the HKCU Environment probe). 18:28: build the installer route that adds the warning only where the store app is installed (own-windows-warning-where-app).",
  "source": "card 1040"
 }
