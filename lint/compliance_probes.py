@@ -3555,6 +3555,7 @@ LAG_REPOSITORY = re.compile(r"""^\s*(?:-\s+)?repository:\s*["']?""" + LAG_SETTIN
 LAG_ASSIGNED = re.compile(r"""\b(\w+)\s*[:=]\s*["']?""" + LAG_HEX)
 LAG_BUILT = re.compile(LAG_SETTINGS + r"""/(?:\$\{\{\s*env\.|\$\{?)(\w+)""", re.I)
 LAG_WHY = re.compile(r"\bpin(s|ned)?\b|\bat a full commit sha\b", re.I)
+LAG_REASON = re.compile(r"\bpin(s|ned)?\s*:\s*\w|\b(so|because|until|since)\b", re.I)
 LAG_MAKE_VAR = re.compile(r"^(?:export[ \t]+)?(\w+)[ \t]*[?:]?=[ \t]*(.*?)[ \t]*$", re.M)
 
 
@@ -3663,7 +3664,8 @@ def lag_pins(root, files):
                 parts = block + parts
             # Without the markers, so that a phrase which wraps onto the next comment line still reads.
             comment = " ".join(part.strip().lstrip("#/* ") for part in parts)
-            found.append((rel, at + 1, bool(LAG_WHY.search(comment)) and len(re.findall(r"[A-Za-z]{2,}", comment)) >= 4))
+            found.append((rel, at + 1, bool(LAG_WHY.search(comment) and LAG_REASON.search(comment))
+                          and len(re.findall(r"[A-Za-z]{2,}", comment)) >= 4))
     return found
 
 
@@ -3838,8 +3840,8 @@ def lag_items(root):
         if why:
             purposed.append("  pinned on purpose: %s:%d" % (rel, number))
         else:
-            item("pinned commit", "%s:%d fetches claude-settings at a fixed commit - follow stable, or say why with the "
-                 'word "pinned" in a comment on that line or directly above' % (rel, number))
+            item("pinned commit", "%s:%d fetches claude-settings at a fixed commit - follow stable, or say why in a comment on "
+                 'that line, above it or above its step, such as "pinned: <reason>"' % (rel, number))
     if unread and not items:
         raise CannotRun(unread)
     if unread:
