@@ -17148,7 +17148,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   // .writes lists each POST with its parsed input and status. .done holds taken mail. .lose "PUT" or "DELETE": the next such call on the
   // mailbox lands and its reply is lost. .refuse: every send is answered 400 with nothing written, or, as a function of (path, input), each POST it
   // is true for.
-  // .status is the status file: an object, raw text, or null for no file. .statusFail: "" | "502" | "offline" | "refused" (the
+  // .status is the status file: an object, raw text, or null for no file, which the Worker then reads from the fake GitHub as a 404. .statusFail: "" | "502" | "offline" | "refused" (the
   // Worker gets a wrong key). .statusHold: a promise the reply waits for. .statusSeen lists each /status request.
   // .keys lists the device keys the Worker takes: any other key gets its 401.
   // For GET /mail: .asked lists each request with its id, key, the Worker's status and body, and .done once replied to. .mailFail "502": GitHub
@@ -17250,6 +17250,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
       const u = new URL(url), text = designText(u.pathname.split("/contents/")[1], u.searchParams.get("ref"));
       return text === undefined ? new Response("{}", { status: 404 }) : new Response(text, { status: 200 });
     }
+    if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/status.json?ref=roadmap") return new Response("{}", { status: 404 });
     // The store repo's page mark, which POST /send reads first.
     if (String(url) === "https://api.github.com/repos/acme/store/contents/waiting/meta/page.json?ref=roadmap") return new Response('{"hosted":true}', { status: 200 });
     if (String(url).includes("/contents/")) return contents(url, opts);
@@ -17264,7 +17265,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     return store.fail === "garbled" ? '{"items":' : store.fail === "shapeless" ? '{"meta":{}}' : JSON.stringify(store.view);
   };
   const readStatus = async () => {
-    if (store.statusFail === "502" || store.status === null) throw new Error("no status file");
+    if (store.statusFail === "502") throw new Error("down");
     return typeof store.status === "string" ? store.status : JSON.stringify(store.status);
   };
   const answerStatus = async (r) => {
@@ -17275,7 +17276,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     await store.statusHold;
     if (store.statusFail === "offline") return r.abort();
     if (store.statusFail === "refused") headers.authorization = "Bearer a-revoked-key";
-    const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), { fetch: github, readStatus });
+    // With no status file the Worker's own read runs, so its answer for a 404 is the one the page gets.
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), store.status === null && !store.statusFail ? { fetch: github } : { fetch: github, readStatus });
     seen.status = res.status;
     return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
@@ -18448,10 +18450,11 @@ test("hosted page: the Status tab says the status was not read while GET /status
 });
 
 test("hosted page: a failed GET /status says the status was not read, and the tab's next opening reads again", async (t) => {
-  // A missing status file and any other failed read of it are one reply from the Worker: 502, "status read failed".
+  // A failed read of the status file is 502 from the Worker, "status read failed". A missing file is a state, not a failed read:
+  // the Worker answers 200 {"none":true}, and the tab says the repo has no status yet.
   const cases = [
     ["a body the tab cannot draw", { status: '{"steps":{},"build":{"panels":[null]}}' }, 200],
-    ["a missing status file", { status: null }, 502], ["a 502",{ statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
+    ["a missing status file", { status: null }, 200, /\bno status\b[^.]{0,30}\byet\b/i], ["a 502",{ statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
     ["a refused key", { statusFail: "refused" }, 401, /Status not read: the key was refused\./], ["a body that is not JSON", { status: '{"steps":' }, 200],
     ["a body of null", { status: "null" }, 200], ["a body that is a list", { status: "[]" }, 200], ["a body with no steps", { status: "{}" }, 200],
     ["a body with null steps", { status: '{"steps":null,"topics":{},"meta":{}}' }, 200], ["a body with listed steps", { status: '{"steps":[],"topics":{},"meta":{}}' }, 200],
@@ -18463,7 +18466,7 @@ test("hosted page: a failed GET /status says the status was not read, and the ta
     assert.ok(await askStatus(page, store, 1), `${name}: the Status tab sent no GET /status`);
     assert.equal(store.statusSeen[0].status, code, `setup, ${name}: the Worker route answered another status`);
     const panel = await partText(page, "#sPanel");
-    assert.match(panel, says, `${name}: the tab does not show the not-read line`);
+    assert.match(panel, says, `${name}: the tab does not show the line for this reply`);
     assert.doesNotMatch(panel, FALSE_EMPTY, `${name}: the tab says a list is empty or there is no roadmap`);
     Object.assign(store, { status: HOSTED_STEPS, statusFail: "" });
     await questionsTab(page).click();
