@@ -173,6 +173,8 @@ tool_exec() {
   homevar=(HOME="$home"); phone=()
   [[ -z ${no_home:-} ]] || homevar=()
   [[ -z ${PHONE_APPS_JSON+x} ]] || phone=(PHONE_APPS_JSON="$PHONE_APPS_JSON")
+  # caller_var: one NAME=value a case hands to the tool, such as CI=true.
+  [[ -z ${caller_var:-} ]] || phone+=("$caller_var")
   cd "${run_dir:-$work/elsewhere}" && exec env -i ${homevar[@]+"${homevar[@]}"} PATH="$stubs:$PATH" CALL_LOG="$calls" TMPDIR="$work/tmp" REAL_GIT="$REAL_GIT" REAL_DATE="$REAL_DATE" REAL_CP="$REAL_CP" REAL_SLEEP="$REAL_SLEEP" \
     DATE_COUNTER="$work/datecount" COPY_PROBE="${COPY_PROBE:-}" XCODEGEN_TOUCH="${XCODEGEN_TOUCH:-}" CP_PARTIAL="${CP_PARTIAL:-}" \
     XCODEBUILD_RC="${XCODEBUILD_RC:-0}" XCODEBUILD_OUT="${XCODEBUILD_OUT:-}" XCODEBUILD_SLEEP="${XCODEBUILD_SLEEP:-}" \
@@ -672,17 +674,27 @@ need "took ${took}s, want under 10s: a child held stdout open" test "$took" -lt 
 need "no notice naming the build step" grep -q '^osascript .*AdBlock failed at step: build\.' "$calls"
 need "stamp written after a timed-out build" not test -e "$(stamp_of "$home" AdBlock)"
 # The total-time cap of the build step: the seconds the tool's timer gets, read by a perl stub. With no compile queue beside the
-# script the cap stays. With one, the queue stops a hung command itself, so the step has no cap (no timer, or 0 s).
+# script the cap stays, and so it does in CI, in a cloud session and off macOS, where the queue runs CMD with no hang stop. On a
+# Mac with a queue, the queue stops a hung command itself, so the step has no cap (no timer, or 0 s).
 printf '#!/usr/bin/env bash\ncase ${2:-} in *setpgrp*) echo "${*:3}" >> "$CALL_LOG.caps" ;; esac\nexec %q "$@"\n' "$(command -v perl)" > "$stubs/perl"; chmod +x "$stubs/perl"
 : > "$calls.caps"; home=$work/i2; install_run "$home" --no-install
 need "exit $rc with no queue" test "$rc" -eq 0
 need "no queue: the build step lost its 1800 s cap: $(grep xcodebuild "$calls.caps")" grep -q '^1800 xcodebuild ' "$calls.caps"
+printf '#!/usr/bin/env bash\necho "${FAKE_UNAME:-Darwin}"\n' > "$stubs/uname"; chmod +x "$stubs/uname"
 printf '#!/usr/bin/env bash\necho compile-queue >> "$CALL_LOG.queue"\nshift 2\nexec "$@"\n' > "$work/toolrepo/bin/compile-queue"; chmod +x "$work/toolrepo/bin/compile-queue"
 : > "$calls.caps"; : > "$calls.queue"; home=$work/i3; install_run "$home" --no-install
 need "exit $rc with a queue" test "$rc" -eq 0
 need "scope: the build did not run under the queue" grep -q compile-queue "$calls.queue"
 need "queue: the build step still has a total-time cap: $(grep xcodebuild "$calls.caps" | cut -c1-60)" not grep -qE '^[1-9][0-9]* .*xcodebuild ' "$calls.caps"
-rm -f "$stubs/perl" "$work/toolrepo/bin/compile-queue"
+# The stub uname answers Linux where a case rewrites it.
+for skip in CI=true GITHUB_ACTIONS=true CLAUDE_CODE_REMOTE=true linux; do
+  if [[ $skip == linux ]]; then printf '#!/usr/bin/env bash\necho Linux\n' > "$stubs/uname"; caller_var=; else caller_var=$skip; fi
+  : > "$calls.caps"; home=$work/i-${skip%%=*}; install_run "$home" --no-install
+  need "$skip: exit $rc with a queue" test "$rc" -eq 0
+  need "$skip: the queue runs no hang stop, yet the build step lost its 1800 s cap: $(grep xcodebuild "$calls.caps" | cut -c1-40)" grep -q '^1800 .*xcodebuild ' "$calls.caps"
+done
+caller_var=
+rm -f "$stubs/perl" "$stubs/uname" "$work/toolrepo/bin/compile-queue"
 end_case "install: step-timeout"
 home=$work/j; LAUNCH_FAIL="ERROR: launch failed" install_run "$home"
 need "exit $rc, want 0" test "$rc" -eq 0
