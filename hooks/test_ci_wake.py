@@ -174,6 +174,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 sys.path.insert(0, HERE)
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+from claim_line import claim_line  # noqa: E402  the merge tool's claim line (testing/claim_line.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check name (hooks/required_check.py)
 # Absolute: each case runs the hook with its own temp folder as cwd, so a relative path breaks there.
 MODULE = os.path.abspath(os.environ.get("CI_WAKE_MODULE") or os.path.join(HERE, "ci_wake.py"))
@@ -4375,6 +4377,91 @@ def pr_reads_before_watch(res):
     return n
 
 
+# The claim step of `merge N --confirm`: it pushes a claim commit on the PR head, prints this line and merges nothing. The
+# hook starts the watch of that head from the printed line. SHA is the claim commit, OLD_PUSH_SHA the head under it.
+CLAIM_OUTPUT = claim_line(12, "hook-wave-2", SHA) + " (the claim step's cite)"
+OLD_GREEN = dict(GREEN, databaseId=997, headSha=OLD_PUSH_SHA)   # the green run of the head under the claim commit
+
+
+def claim_payload(command="merge 12 --confirm", output=CLAIM_OUTPUT):
+    """The PostToolUse payload of a confirm whose output is `output`."""
+    return push_payload(command, stdout="merge: reading the run.\n%s\n" % output)
+
+
+def run_claim(prs, runs, payload=None, **how):
+    return run_hook(payload or claim_payload(), fixture(prs, runs), launcher=FAST_SLEEP_LAUNCHER,
+                    extra=dict({"CI_WAKE_DEADLINE": BG_DEADLINE}, **how.pop("extra", {})), **how)
+
+
+def case_claim_line_of_a_confirm_wakes_on_the_new_head():
+    """The claim line in the output of a confirm call starts a watch of the claim head: a green run wakes with the CI line
+    on that head and `run merge 12 --confirm`. The line is what starts it, so the `make merge` form, which is no merge call
+    to the recogniser, starts it too. The PR is read in the folder of its merge call, and in the shell's folder when the
+    line came from no merge call."""
+    for command in ("merge 12 --confirm", 'make merge ARGS="12 --confirm"', "verdict merge 12 --confirm"):
+        label = "claim line of %s" % command
+        res = run_claim([pr(12)], [GREEN], claim_payload(command))
+        expect_verdict(label, res, "green")
+        check("%s: the green line ends with run merge 12 --confirm" % label,
+              first_line(res).endswith("; run merge 12 --confirm"), why(res))
+        expect_watch(label, res, ["901"])
+
+    for command in ("cd {base}/clone && merge 12 --confirm", "merge -C {base}/clone 12 --confirm"):
+        res = folder_case(command, claim=CLAIM_OUTPUT)[0]
+        expect_verdict("claim line of %s: the clone's folder is read" % command, res, "green")
+    command = 'make merge ARGS="12 --confirm"'
+    res = folder_case(command, claim=claim_line(12, "hook-wave-2", SHA_B))[0]
+    expect_verdict("claim line of %s: the session's folder is read" % command, res, "red", sha7=SHA7_B)
+
+
+def case_claim_watch_waits_for_the_pr_to_show_the_claim_head():
+    """The PR's first reads still show the head under the claim commit, which is green. The watch reads the PR until it shows
+    the claim head, so no wake names the old head."""
+    label = "claim line, PR read lags"
+    lagging = dict(pr(12), head_before=OLD_PUSH_SHA, head_until_read=3)
+    res = run_claim([lagging], [GREEN, OLD_GREEN])
+    expect_verdict(label, res, "green")
+    check("%s: no line names the old head" % label, not any(OLD_PUSH_SHA[:7] in line for line in res.lines), why(res))
+    expect_watch(label, res, ["901"])
+
+
+def case_claim_watch_of_a_red_claim_run_wakes_red_with_no_next_step():
+    label = "claim line, red run on the claim head"
+    res = run_claim([pr(12)], [RED])
+    expect_verdict(label, res, "red", names_in=("unit",))
+    check("%s: no next step" % label, not any("run merge" in line for line in res.lines), why(res))
+
+
+def case_claim_watch_starts_while_the_ready_watch_holds_the_pr():
+    """A ready watch of the PR, older than the claim commit, holds the PR's lock. The claim watch holds its own head, so it
+    still starts. The control shows the lock is held: a `gh pr ready 12` on the same lock folder ends silent."""
+    label = "claim line while the PR's ready lock is held"
+    lock_dir = tempfile.mkdtemp(prefix="claim-lock-", dir=TMP)
+    check("%s: the case takes the PR's ready lock" % label, ci_wake_module().lock_pr(
+        {"url": pr(12)["url"], "number": 12}, lock_dir), lock_dir)
+    held = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]), lock=lock_dir)
+    expect_silent("control: gh pr ready 12 finds that lock held", held)
+    res = run_claim([pr(12)], [GREEN], lock=lock_dir)
+    expect_verdict(label, res, "green")
+
+
+def case_output_that_is_no_claim_step_starts_no_claim_watch():
+    """Controls, green on the old code. A refused confirm and a claim line on a PR that is merged end silent. A call with no
+    confirm word that reads the line from a file, and a confirm call that holds it mid-line, make no gh call."""
+    refused = claim_payload(output="merge: refused: the run of this head is red.")
+    res = run_claim([pr(12)], [GREEN], refused)
+    expect_silent("refused confirm", res)
+    expect_no_watch("refused confirm", res)
+    res = run_claim([pr(12, merge_commit=MERGE_SHA)], [GREEN], checkout=None)
+    expect_silent("claim line, PR already merged", res)
+    expect_no_watch("claim line, PR already merged", res)
+    for label, payload in (("a file that quotes the claim line", claim_payload("cat bg.log")),
+                           ("the claim line mid-line", claim_payload("grep -n confirm bg.log", "3:" + CLAIM_OUTPUT))):
+        res = run_claim([pr(12)], [GREEN], payload)
+        expect_silent(label, res)
+        expect_no_gh(label, res)
+
+
 def case_background_push_watches_the_tip_once_the_pr_head_shows_it():
     """A `git push` run in the background starts its draft PR's watch on the local tip of the pushed branch. The hook takes
     the tip at launch, re-reads the PR's head on the pauses schedule until the head equals the tip, then watches the tip's
@@ -5284,12 +5371,15 @@ def cd_base():
     return CD_BASE[0]
 
 
-def folder_case(command):
+def folder_case(command, claim=None):
     """Run `command` (with {base} for cd_base) from the session folder. PR 12 is red in the session's repo and green in
     the clone's. The confirm cases' pull request is open in the session's and merged in the clone's and the twin's.
     PR 5 is green in the clone's
-    and red in the twin's. So each wake names the folder gh read. -> (the result, the fake verdict's env)."""
+    and red in the twin's. So each wake names the folder gh read. `claim` is a claim line that the call printed.
+    -> (the result, the fake verdict's env)."""
     base = cd_base()
+    # {native} is that folder as the platform writes it, for a case that quotes it, so a backslash stays.
+    command = command.replace("{native}", base)
     prs = [pr(12, sha=SHA_B, repo=REPO_SESSION), pr(12, repo=REPO_CLONE),
            pr(4399, repo=REPO_SESSION), pr(4399, repo=REPO_CLONE, merge_commit=MERGE_SHA),
            pr(4399, repo=REPO_TWIN, merge_commit=TWIN_SHA),
@@ -5300,8 +5390,11 @@ def folder_case(command):
     env = verdict_env(green, merge_line(green))
     # Forward slashes in the command: Bash drops each unquoted backslash of a native Windows path. cwd stays native.
     payload = dict(bash(command.replace("{base}", base.replace(os.sep, "/"))), cwd=os.path.join(base, "session"))
-    res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env,
-                   launcher=VERDICT_LAUNCHER if "4399" in command else None)
+    launcher = VERDICT_LAUNCHER if "4399" in command else None
+    if claim:
+        payload = dict(claim_payload(payload["tool_input"]["command"], claim), cwd=payload["cwd"])
+        env, launcher = dict(env, CI_WAKE_DEADLINE=BG_DEADLINE), FAST_SLEEP_LAUNCHER
+    res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env, launcher=launcher)
     return res, env
 
 
@@ -5330,6 +5423,10 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
         ("quoted cd to a path with a space, then merge --ready", 'cd "{base}/my clone" && merge 12 --ready'),
         ("cd, then gh pr ready", "cd {base}/clone && gh pr ready 12"),
         ("cd, then a relative merge -C", "cd {base}/work && merge -C clone 12 --ready"),
+        ("quoted cd to a native path, then merge --ready", 'cd "{native}/clone" && merge 12 --ready'),
+        ("cd and gh pr ready in a subshell", "(cd {base}/clone && gh pr ready 12)"),
+        ("a case that closed, then cd on its own line", "case x in\n  y)\n    echo\n    ;;\nesac\ncd {base}/clone\nmerge 12 --ready"),
+        ("a function body that closed, then cd on its own line", "go() {\n  echo\n}\ncd {base}/clone\nmerge 12 --ready"),
     )
     for name, command in ready_rows:
         expect_verdict("%s: the clone's folder is read" % name, folder_case(command)[0], "green")
@@ -5380,6 +5477,9 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
         ("|| after a cd that && joins", "git fetch && cd {base}/clone || merge 12 --ready"),
         ("& after a cd that && joins", "git fetch && cd {base}/clone & merge 12 --ready"),
         ("cd inside an if", "if x; then cd {base}/clone; fi; merge 12 --ready"),
+        ("cd in a case arm on its own line", "case x in\n  y)\n    cd {base}/clone\n    ;;\nesac\nmerge 12 --ready"),
+        ("cd in the body of a function that nothing calls", "go() {\n  cd {base}/clone\n}\nmerge 12 --ready"),
+        ("cd in the body of a `function` that nothing calls", "function go {\n  cd {base}/clone\n}\nmerge 12 --ready"),
         ("cd to a folder that does not exist", "cd {base}/gone; merge 12 --ready"),
         ("quoted cd", 'echo "cd {base}/clone" && merge 12 --ready'),
         ("cd in a heredoc body", "cat <<'EOF'\ncd {base}/clone\nEOF\nmerge 12 --ready"),
@@ -5388,6 +5488,25 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
     )
     for name, command in session_rows:
         expect_verdict("%s: the session's folder is read" % name, folder_case(command)[0], "red", sha7=SHA7_B)
+
+    # In a `$( )` the closing paren ends the flag's word. No watch and the clone's folder are both right; the session's is not.
+    res = folder_case("x=$(cd {base}/clone && merge 12 --ready)")[0]
+    vs = verdicts_of(res)
+    check("cd and merge --ready in a command substitution: the session's folder is not read",
+          not res.hung and vs is not None and all((v[0], v[1]) == ("green", SHA7) for v in vs), why(res))
+
+
+def case_merge_dash_c_resolves_its_value_as_a_cd_does():
+    """Git Bash names a Windows folder /c/...: guard_core.shell_abs reads it for a `cd`, and so for a `merge -C` value.
+    The stand-in resolves one such name to the clone, so the case runs on each platform."""
+    import guard_core
+    base = cd_base()
+    session, clone = os.path.join(base, "session"), os.path.join(base, "clone")
+    real = guard_core.shell_abs
+    with mock.patch.object(guard_core, "shell_abs", lambda path, at: clone if path == "/c/there" else real(path, at)):
+        found = ci_wake_module().merge_ready_calls("merge -C /c/there 12 --ready", session)
+    check("merge -C /c/there --ready: the watch reads the folder that a cd to it names", found == [("12", clone)],
+          "found=%r want the folder %r" % (found, clone))
 
 
 # Two threads of one process reach each of the fake verdict's three logs together. The open of an append is replaced by
@@ -5503,6 +5622,13 @@ def main(args=()):
     case_push_then_create_draft_in_one_command_watches_the_pr_once()
     case_mcp_create_draft_true_watches_the_pr_and_names_its_repo()
     case_push_with_no_open_pr_costs_one_gh_read_and_writes_no_lock()
+
+    # The claim step of a confirm: the printed line starts the watch of the claim head.
+    case_claim_line_of_a_confirm_wakes_on_the_new_head()
+    case_claim_watch_waits_for_the_pr_to_show_the_claim_head()
+    case_claim_watch_of_a_red_claim_run_wakes_red_with_no_next_step()
+    case_claim_watch_starts_while_the_ready_watch_holds_the_pr()
+    case_output_that_is_no_claim_step_starts_no_claim_watch()
 
     # Two gh pr ready calls in one command: one process, one verdict line per PR, one wake.
     res = run_hook(bash("gh pr ready 12 && gh pr ready 13"), fixture(TWO_PRS, [GREEN, RED_B]))
@@ -5658,6 +5784,7 @@ def main(args=()):
     case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
     case_the_watch_reads_the_folder_the_call_runs_in()
+    case_merge_dash_c_resolves_its_value_as_a_cd_does()
     case_the_fake_verdicts_logs_keep_both_lines_of_two_threads()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.
