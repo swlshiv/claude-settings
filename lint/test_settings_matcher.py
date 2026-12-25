@@ -481,9 +481,10 @@ class StartSessionNotPreToolUse(unittest.TestCase):
         self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
         for index, entry in enumerate(entries):
             matcher = entry.get("matcher")
-            with self.subTest(entry=index):
-                self.assertFalse(pre_tool_covers(matcher, START_SESSION),
-                                 "PreToolUse entry %d matcher %r covers %s" % (index, matcher, START_SESSION))
+            for tool in (START_SESSION, "mcp__start-lane__start_lane"):
+                with self.subTest(entry=index, tool=tool):
+                    self.assertFalse(pre_tool_covers(matcher, tool),
+                                     "PreToolUse entry %d matcher %r covers %s" % (index, matcher, tool))
 
     def test_matcher_forms_are_read_each_way(self):
         # A control for the scan above: each form it reads covers or misses the tool as it should, so the scan is not vacuous.

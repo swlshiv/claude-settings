@@ -13,6 +13,9 @@ session's model, and the started session's own check refuses a first prompt abov
 PostToolUse additionalContext that tells the calling session to stop the new session with interrupt_session or
 archive_session. A start that passes prints nothing. It never refuses and never exits 2.
 
+A lane start whose brief fails the guard's prior-work check (rule spawn-searches-existing-builds) also gets a note. The note
+is no reason of a bad start. A proposal is told to fix the brief, a started session to send the hits, once per start.
+
 The start check cannot run at PreToolUse: a PreToolUse matcher that covers start_session makes the desktop app show
 the "Allow Claude to start the session?" card on every start, even in Bypass (anthropics/claude-code#103832). So the
 check runs after the call and the model's only remedy is to stop the new session. A bad payload, a failed import or
@@ -31,6 +34,8 @@ from shared_names import SETTINGS_REPO, lane_head_refs  # noqa: E402  the one ho
 # A session id such as session_abc, or a local id (own_session._LOCAL_ID, the one home of that shape). The field name
 # session_id and the word session_start are not ids.
 SESSION_ID = re.compile(r"\bsession_(?!(?:id|start)\b)[A-Za-z0-9][A-Za-z0-9_-]*|\b" + own_session._LOCAL_ID)
+# The ids a proposal's result names: a card that waits for the owner, so no session has started.
+PROPOSAL_ID = re.compile(r"\b(?:task_id|proposal_id)\b")
 
 
 def response_text(response, depth=0):
@@ -148,6 +153,29 @@ def judged_input(payload, tool_input):
     return own if proposal is None else {**proposal, **own}
 
 
+def prior_work_note(payload):
+    """The note for a lane start whose brief fails the prior-work check (guard_merge._prior_work_verdict), or "". A start
+    that carries proposal_id runs a card, whose brief was noted when it was proposed. A check that cannot run is no note."""
+    tool_input = payload.get("tool_input")
+    try:
+        if not isinstance(tool_input, dict) or "proposal_id" in tool_input or not lane_from_prompt(tool_input):
+            return ""
+        import guard_merge
+        prompt = tool_input.get("prompt")
+        verdict = guard_merge._prior_work_verdict(prompt, "lane start", payload.get("transcript_path"), False,
+                                                  payload.get("session_id"))
+        if verdict is None:
+            return ""
+        text = response_text(payload.get("tool_response"))
+        action = ("fix the brief before the card runs" if PROPOSAL_ID.search(text) and not SESSION_ID.search(text)
+                  else "run the search and send the hits to the new session")
+        return "Prior work note: this is a %s. Please %s.%s (rule spawn-searches-existing-builds)" % (
+            verdict[0], action, guard_merge.ready_command(prompt))
+    except Exception as err:  # the flag of a bad start must still print
+        sys.stderr.write("start_session_audit: prior-work note: %s\n" % err)
+        return ""
+
+
 def reasons(payload):
     """The flags a start earns, as short phrases: a lane start with Opus or Fable and no owner grant, a cloud lane with no lane branch, and an unread handoff.  (model-row-ok: says what the start checks flag, not a role's row)
     Empty for a start that passes."""
@@ -176,7 +204,7 @@ def stop_line():
     return "call %s__interrupt_session or %s__archive_session on it now" % (REMOTE_SERVER, REMOTE_SERVER)
 
 
-def context_text(session, found):
+def context_text(session, found, printed=""):
     """The stop line first, then one reason per line. A long list keeps its first reasons through hook_text and says
     how many it left out. A broken helper must not silence the message, so it falls back to a plain join."""
     head = ("The session you just started (%s) is a bad start. Stop it: %s. Then start it again with a good start. "
@@ -185,7 +213,8 @@ def context_text(session, found):
     tail = "(decision start-session-not-pretooluse, start_session is checked after the call)"
     try:
         import hook_text
-        return hook_text.fit(head, items, tail, "hooks/start_session_audit.py reasons()", "additionalContext")
+        return hook_text.fit(head, items, tail, "hooks/start_session_audit.py reasons()", "additionalContext",
+                             printed=printed)
     except Exception:
         return "\n".join([head] + items + [tail])
 
@@ -193,17 +222,18 @@ def context_text(session, found):
 def main():
     try:
         payload = json.loads(sys.stdin.read() or "{}")
-        from shared_names import START_LANE_TOOL
-        if not isinstance(payload, dict) or payload.get("tool_name") not in ("mcp__ccd_session__start_session", START_LANE_TOOL):
+        from start_check import start_call_names
+        if not isinstance(payload, dict) or payload.get("tool_name") not in start_call_names():
             return 0
         if not started(payload.get("tool_response")):
             return 0
         found = reasons(payload)
+        note = prior_work_note(payload)
+        parts = [note] if note else []
         if found:
-            print(json.dumps({"hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": context_text(new_session(payload.get("tool_response")), found),
-            }}))
+            parts.insert(0, context_text(new_session(payload.get("tool_response")), found, printed=note + "\n" if note else ""))
+        if parts:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "\n".join(parts)}}))
     except Exception as err:   # fail open: a hook that cannot read says nothing
         sys.stderr.write("start_session_audit: %s\n" % err)
     return 0
