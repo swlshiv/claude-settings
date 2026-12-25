@@ -107,7 +107,7 @@ def by_name_ok(rec, now, payload):
 def named(payload):
     """The UDIDs (upper case) and device names that the call names. Empty when it names none."""
     tool_input = payload.get("tool_input") or {}
-    if payload.get("tool_name") == "Bash":
+    if payload.get("tool_name") == "Bash":   # bash-only: settings.json sends this hook no PowerShell call
         text = str(tool_input.get("command", ""))
         found = set(UDID_RE.findall(text)) | set(DEST_NAME_RE.findall(text)) \
             | {m.strip("'\"") for m in BOOT_ARG_RE.findall(text)}
@@ -183,7 +183,7 @@ def main():
     try:
         payload = json.load(sys.stdin)
         tool_input = payload.get("tool_input") or {}
-        if payload.get("tool_name") == "Bash":
+        if payload.get("tool_name") == "Bash":   # bash-only: as in named()
             if not BASH_GUARD.search(str(tool_input.get("command", ""))):
                 return
         elif tool_input.get("action") != "launch":  # the MCP tool boots only on `launch`
@@ -212,7 +212,7 @@ def main():
             hits = [(u, rec) for u, (s, rec) in now.items()
                     if s == "Booted" and before.get(u) == "Shutdown" and (
                         u.upper() in names or (rec["name"] in names and by_name_ok(rec, now, payload)))]
-            if payload.get("tool_name") == "Bash":  # check only the devices a `simctl boot` names
+            if payload.get("tool_name") == "Bash":  # bash-only: as in named(). Check only the devices a `simctl boot` names
                 booted = {m.strip("'\"").upper() for m in BOOT_ARG_RE.findall(str(tool_input.get("command", "")))}
                 booted |= {m.strip("'\"") for m in BOOT_ARG_RE.findall(str(tool_input.get("command", "")))}
                 to_check = {u for u, rec in hits if u.upper() in booted or rec["name"] in booted}

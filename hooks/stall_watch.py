@@ -223,6 +223,10 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import own_session  # the one home of the agent transcript folder
 try:
+    from shared_names import SHELL_TOOLS  # the one home of the shell tool names
+except ImportError:  # the Stop check is a recovery control: it runs, never dies
+    SHELL_TOOLS = ("Bash", "PowerShell")
+try:
     import merge_options  # the one home of the merge tool's option names and no-merge modes; tiny, standard library only (merge.py is 9000 lines and is never imported here)
 except ImportError:  # without it only --ready and --lane-lint read as no-merge and no flag reads as unknown: a wait may close on a check call, never stay open on a merge
     merge_options = types.SimpleNamespace(MERGE_OPTIONS=None, MERGE_CHECK_MODES=("--ready", "--lane-lint"))
@@ -879,7 +883,7 @@ def hook():
     try:
         call = json.load(sys.stdin)
         inp = call["tool_input"]
-        if call.get("tool_name") != "Bash":
+        if call.get("tool_name") != "Bash":   # bash-only: the wrapper is bash syntax
             return 0
         original = inp["command"]
         if inp.get("run_in_background") is not True:
@@ -2335,7 +2339,7 @@ def ci_events(rec):
                            (inp.get("head"), "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None,
                             inp.get("draft") is True),
                            rec.get("cwd")))
-        elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
+        elif isinstance(inp.get("command"), str) and name in SHELL_TOOLS:
             powershell = name == "PowerShell"
             shown = json.dumps(inp, ensure_ascii=False)  # the text the settings.json prefilter matches
             events += [("blind", b.get("id"), route) for route, watched_call in (("ready", CI_WAKE_READY), ("draft", CI_WAKE_DRAFT))
