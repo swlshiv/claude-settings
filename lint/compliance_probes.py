@@ -199,10 +199,12 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   group-clash, over every tracked workflow: a gap for a job whose concurrency group is its workflow's own group, which
   makes GitHub fail the job at its start with no step and no log. `${{ github.workflow }}` reads as the workflow's
   `name:`, else its path, and a job's `${{ github.job }}` as its id. Groups compare without case. Every other
-  `${{ }}` equals the expression in the same place, but one that reads `matrix.`. Expressions stand in the same places
-  when the groups hold as many, with fixed text before, between and after them alike: then equal fixed texts are the
-  gap and others pass. Otherwise, or with `matrix.`, groups that could read the same are unknown. So is a group or a
-  job list that cannot be read. Not read: a reusable workflow's
+  Expressions stand in the same places when the groups hold as many, with fixed text before, between and after them
+  alike. Two in one place are equal when their texts are, or when they share an operand of a top-level `||`. They are
+  never equal when one is `github.run_id` alone and the other does not name it. Else they are not told. A job is a gap
+  when the fixed texts and places match and every pair is equal, and passes when the fixed texts differ or a pair is
+  never equal. Otherwise, or with `matrix.`, groups that could read the same are unknown. So is a group or a job list
+  that cannot be read. Not read: a reusable workflow's
   groups against its caller's, and an anchor or alias.
   hang-stop (decision hang-stop), over every tracked workflow: a gap for a `timeout-minutes` on a job or a step (file
   and line), for a `run:` step whose effective shell is not a hang-shell line or whose line runs another path than
@@ -3576,6 +3578,31 @@ def ci_group_parts(value, names):
     return [text.casefold() for text in texts], CI_GROUP_EXPR.findall(value)
 
 
+def ci_group_operands(expr):
+    """The operands of `expr`'s top-level `||`, each without outer spaces. A `||` in a string or in parentheses is no cut."""
+    found, depth, start = [], 0, 0
+    for token in re.finditer(r"'[^']*'|\(|\)|\|\|", expr):
+        if token.group() == "(":
+            depth += 1
+        elif token.group() == ")":
+            depth -= 1
+        elif token.group() == "||" and not depth:
+            found.append(expr[start:token.start()].strip())
+            start = token.end()
+    return found + [expr[start:].strip()]
+
+
+def ci_group_same(one, two):
+    """Whether two `${{ }}` in one place can read the same: True on a pull request, False never, None when not told."""
+    one, two = (expr[3:-2].strip().casefold() for expr in (one, two))
+    if set(ci_group_operands(one)) & set(ci_group_operands(two)):  # the same text is one shared operand
+        return True
+    for run, other in ((one, two), (two, one)):
+        if run == "github.run_id" and not re.search(r"github\.run_id(?!\w)", other):
+            return False  # the number belongs to one run
+    return None
+
+
 def ci_group_could_match(one, two):
     """True when some text fits both lists of fixed texts, where each gap between two texts stands for any text."""
     if len(one) > len(two):
@@ -3607,7 +3634,7 @@ def ci_group_clash(rel, text):
         return [("unknown", "the jobs cannot all be read, so their concurrency groups are not compared", rel)]
     found = []
     for job in ids:
-        lines = (job_block(text, job) or "").split("\n")
+        lines = (job_block(section, job) or "").split("\n")  # the section alone, so no later key is a job's
         depth = min((len(line) - len(line.lstrip()) for line in lines if line.strip()), default=0)
         block = ci_block("\n".join(line[depth:] if line[:depth].isspace() else line for line in lines), "concurrency")
         if not block:
@@ -3620,11 +3647,14 @@ def ci_group_clash(rel, text):
             found.append(("unknown", "job %s: its concurrency group or the workflow's cannot be read" % job, rel))
             continue
         matrix = any(re.search(r"(?i)(?<![\w.])matrix\.", expr) for expr in parts[1])
-        # Expressions in the same places are equal, so the fixed texts alone decide.
-        if not matrix and [not t for t in parts[0]] == [not t for t in whole[0]]:
-            if parts[0] == whole[0]:
+        if not matrix and [not t for t in parts[0]] == [not t for t in whole[0]]:  # expressions in the same places
+            same = [ci_group_same(one, two) for one, two in zip(parts[1], whole[1])]
+            if parts[0] != whole[0] or False in same:
+                continue
+            if all(same):
                 found.append(("gap", "job %s: its group `%s` is the workflow's own group, so GitHub fails the job at its start" % (job, value), rel))
-        elif ci_group_could_match(parts[0], whole[0]):
+                continue
+        if ci_group_could_match(parts[0], whole[0]):
             found.append(("unknown", "job %s: its group `%s` could read as the workflow's group `%s`" % (job, value, own), rel))
     return found
 
