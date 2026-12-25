@@ -1594,18 +1594,41 @@ IOS_SUITES = {
 }
 
 
+SWIFT_SUITES = [
+    ("mailaudit", "native/ManifestKit/Tests/ManifestKitTests/AssignTests.swift"),
+    ("mailaudit", "native/ManifestUITests/ShellUITests.swift"),
+    ("home", "ios/HomeAppTests/tests/ClimateTests.swift"),
+    ("degen", "native/DegenKit/Tests/DegenKitTests/FeedTests.swift"),
+    ("degen", "native/DegenUITests/ShellUITests.swift"),
+    ("ios_adblock", "ios/AdBlockKit/Tests/AdBlockKitTests/RulesTests.swift"),
+    ("ios_adblock", "ios/Tests/ListsTests.swift"),
+]
+
+
 def child_label(key, part):
     return key if part is None else "%s %s" % (key, part)
 
 
+def child_parts(entry):
+    return list(entry["parts"].values()) if "parts" in entry else [entry]
+
+
 def child_profile(key, part):
-    """The child profile `key`, or its `part`, as hooks/mutate_guard.py names it. A missing key or part is a FAIL
-    line."""
+    """The child profile `key`, or its `part`, as hooks/mutate_guard.py names it. With no `part`, a profile of parts
+    gives the one part that is not `pick_only` and whose `tests` takes the row's sample suite. A missing key or part is
+    a FAIL line."""
     entry = mutate_guard.REPLAY_PROFILES.get(key)
     if entry is None:
         raise AssertionError("REPLAY_PROFILES has no %s key" % key)
     if part is None:
-        return entry
+        if "parts" not in entry:
+            return entry
+        sample = next(row[3] for row in CHILD_ROWS if row[0] == key)
+        found = [one for one in child_parts(entry)
+                 if not one.get("pick_only") and re.search(one.get("tests", r"(?!)"), sample)]
+        if len(found) != 1:
+            raise AssertionError("REPLAY_PROFILES %s has %d replayed parts for %s, not 1" % (key, len(found), sample))
+        return found[0]
     try:
         return entry["parts"][part]
     except (KeyError, TypeError):
@@ -1617,7 +1640,7 @@ def known_profile_keys():
     banchi = mutate_guard.REPLAY_PROFILES.get("banchi", {})
     entries = [mutate_guard.REPLAY_PROFILES.get("claude_settings", {}), mutate_guard.REPLAY_PROFILES.get("q_max", {}),
                banchi, *banchi.get("parts", {}).values()]
-    return set().union(*entries)
+    return set().union(*entries, {"pick_only"})
 
 
 def child_pattern(profile, field, label):
@@ -1715,6 +1738,17 @@ class ChildProfileTests(unittest.TestCase):
                 with self.subTest(profile=label, field=field):
                     got = replay_value(profile, field)
                     self.assertEqual(got, want, "%s: %s is %r, want %r" % (label, field, got, want))
+
+    def test_each_swift_suite_sits_in_a_pick_check_only_part(self):
+        # A Swift suite cannot run on the replay's Linux, so no part that the mutation report runs may name one.
+        for key, suite in SWIFT_SUITES:
+            with self.subTest(profile=key, suite=suite):
+                entry = mutate_guard.REPLAY_PROFILES[key]
+                marks = [part.get("pick_only") for part in child_parts(entry)
+                         if re.search(part.get("tests", r"(?!)"), suite)]
+                self.assertTrue(marks, "no part of %s names the Swift suite %s" % (key, suite))
+                self.assertEqual(marks, [True] * len(marks),
+                                 "a part of %s that the replay runs names the Swift suite %s" % (key, suite))
 
     def test_mailaudit_code_skips_a_worker_test_file(self):
         self.assertFalse(child_is_product(child_profile("mailaudit", None), "mailaudit", "worker/core.test.mjs"),
@@ -2585,6 +2619,64 @@ class RequestStopTests(unittest.TestCase):
                     worker.join(5)
         self.assertFalse(alive, "request_stop waited on _LIVE_LOCK, which its own thread held")
         self.assertTrue(returned, "request_stop did not return")
+
+
+# A suite that fails its assertion when its product no longer answers as written, and notes each run in `log`.
+PICK_ONLY_SUITE = """\
+import sys
+with open(%(log)r, "a") as log:
+    log.write("ran\\n")
+sys.path.insert(0, ".")
+from %(module)s import over
+if over(1) or not over(9):
+    print("FAIL the answer changed")
+    sys.exit(1)
+"""
+
+
+class PickOnlyPartTests(unittest.TestCase):
+    """A part marked `pick_only` serves the pick check alone: the mutation report skips it by name."""
+
+    def test_the_mutation_report_runs_no_pick_only_part(self):
+        repo = new_repo("pickonly")
+        logs = {name: os.path.join(fresh(), "ran") for name in ("replayed", "swift")}
+        folders = {"replayed": "replayed", "swift": "swift"}
+        files = {}
+        for name, folder in folders.items():
+            files[folder + "/__init__.py"] = ""
+            files["check_%s.py" % name] = PICK_ONLY_SUITE % {"log": logs[name], "module": folder + ".code"}
+        put(repo, files)
+        commit(repo, "suites")
+        put(repo, {folder + "/code.py": "def over(value):\n    return value > 5\n" for folder in folders.values()})
+        sha = commit(repo, "change")
+        parts = {name: dict(code="^%s/code\\.py$" % folder, tests="^check_%s\\.py$" % name,
+                            argv=[sys.executable, "{suite}"], classify="fail_line", install=None, sparse_skip=[],
+                            select=[sys.executable, "-c", "print('check_%s.py')" % name, "{path}"])
+                 for name, folder in folders.items()}
+        for key in ("argv", "classify", "install"):  # a real pick_only part cannot run a suite
+            del parts["swift"][key]
+        parts["swift"]["pick_only"] = True
+        profile = os.path.join(fresh(), "profile.json")
+        with open(profile, "w", encoding="utf-8") as handle:
+            json.dump({"parts": parts}, handle)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "mutate_guard.py"), "--changed", repo,
+                               "--profile-file", profile, "--base", sha + "^", "--head", sha, "--limit", "20"],
+                              capture_output=True, text=True, timeout=300)
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 0, said)
+        self.assertTrue(os.path.exists(logs["replayed"]), "the replayed part ran no suite:\n" + said)
+        self.assertFalse(os.path.exists(logs["swift"]), "the pick_only part's suite ran:\n" + said)
+        self.assertNotIn("swift/code.py:", said, "a mutant of the pick_only part's file is counted:\n" + said)
+        self.assertRegex(said, r"(?im)^.*\bswift\b.*(skip|pick.only|refus)", "the skipped part is not named:\n" + said)
+        # `--known-defects` reads every part, so it must pass over the keys a pick_only part does not hold.
+        defects = os.path.join(fresh(), "known-defects.json")
+        with open(defects, "w", encoding="utf-8") as handle:
+            json.dump([{"id": "kb", "name": "kb", "file": "replayed/code.py", "old": "value > 5", "new": "value > 50",
+                        "argv": [sys.executable, "check_replayed.py"], "classify": "fail_line"}], handle)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "mutate_guard.py"), "--known-defects", defects,
+                               "--repo", repo, "--profile-file", profile], capture_output=True, text=True, timeout=300)
+        said = done.stdout + done.stderr
+        self.assertEqual((done.returncode, "CAUGHT kb" in said), (0, True), "--known-defects did not run:\n" + said)
 
 
 class FixtureSanityTests(unittest.TestCase):

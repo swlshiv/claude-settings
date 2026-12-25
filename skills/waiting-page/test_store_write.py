@@ -1575,7 +1575,7 @@ sys.exit(1 if mode == "miss" else 0)
 def options(*labels, **more):
     """The `options` of a decision and the `shown` list that rule option-letters-frozen wants beside them."""
     shown = [{"key": "ab"[i], "id": "o%d" % i, "label": label} for i, label in enumerate(labels)]
-    return {"options": [dict(option, **more) for option in shown], "shown": shown}
+    return {"options": [dict(option, source="docs/plan.md:12", **more) for option in shown], "shown": shown}
 
 
 def design(commit, file=MOCKUP, slug="a"):
