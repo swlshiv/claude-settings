@@ -49,6 +49,18 @@ In lane lint, a HANG line is the step's verdict line, even when the step logged 
 
 A net is never tightened to turn a slow healthy run red. Backing: the owner's 2026-11-10 ruling, quoted above. The consultant reads the owner's 2026-11-23 words the same way; that reading is the consultant's, not the owner's words.
 
+## The longest job of a full run
+
+Read from full green merge queue runs, in minutes.
+
+- Before the first cut, Dec 23, 2026: 20.1 (median).
+- After the first cut, Dec 24, 2026: 13.5 on average over eight runs, 11.7 to 15.0.
+- Before the second cut, 20 runs from 00:00 CST Dec 25, 2026: 17.3 median, 19.2 slowest. The Windows janitor sweep shard 2 of 2 led 11 runs, the sweep mutation test 4, the compliance probe suite 3. No job waits for a runner (median 0.2).
+- The second cut: the janitor sweep in three shards, its Windows mutation test in two halves, the compliance probe suite in four shards side by side in `checks-14`.
+- Expected after it, by a model from those 20 runs: 14.4 median, 17.2 slowest. This is a model, not a measure. Two parts of it are unmeasured: what `setUpModule` and `setUpClass` cost in each sweep shard (they repeat in each one), and what four compliance shards gain on one runner.
+
+Why no timed split of the sweep: its shards are cut by count, in the name order in which `unittest` loads classes, so one new test can move the balance (03:47 UTC Dec 25: 14.3 and 13.9 min; 06:56 UTC: 10.2 and 18.2). In the model, a shard 30% over an even third still moves the longest job by only 0.1 min. Build a timed split when one sweep shard takes more than 1.3 times another in most of five full runs, or leads the run. Then place whole classes, by the `windows_units` rows of `.github/scripts/suite-seconds.json`, and add no second key. The per-case timer does not see `setUpClass`.
+
 ## The table
 
 Window: each row names its own. A row marked "window of 2026-11-05" or "window of 2026-11-06" uses the window of that name in the first two notes below. An unmarked row uses the newest 30 completed runs of each job in `checks.yml`, from run 39969158671 (2026-10-23) to run 40551443745 (2026-10-27); checks-windows-sweep is projected from that window. Times are minutes from job start to job end.
@@ -88,9 +100,11 @@ Window: each row names its own. A row marked "window of 2026-11-05" or "window o
 | checks-windows-rest-8 (the brief, time and mail suites, the second half of checks-windows-rest; its reading is from before the Stall watch stop suite left) | windows | 1 | 11.9 (run 51410076141) | unmeasured | none | none | n/a (no cap) | 0 | n/a (no cap) |
 | checks-windows-rest-9 (the Handoff wave-2 and Feedback inbox suites, split off checks-windows-rest-4; 485 s as steps there, same run) | windows | 1 | 11.0 (run 51410076141) | unmeasured | none | none | n/a (no cap) | 0 | n/a (no cap) |
 | push-skip (new in R62, push runs only) | ubuntu | 0 | unmeasured | unmeasured | none | 5 (unmeasured) | unmeasured | 0 | provisional |
-| checks-windows-sweep (projected, when it held the fixture suite and the mutation test; it holds fixture shard 1 of 2 now) | windows | 30 | 7.3 (projected) | 19.1 (projected: sum of two step maxima) | none | none (75 removed, Dec 13 2026) | n/a (no cap) | 0 | n/a (no cap) |
-| checks-windows-sweep-2 (janitor sweep fixture shard 2 of 2, `SWEEP_SHARD`; the whole suite took 688 to 1109 s (n=7, merge queue runs of Dec 23 and 24, 2026)) | windows | 0 | unmeasured | unmeasured | none | none | n/a (no cap) | 0 | n/a (no cap) |
-| checks-windows-sweep-mutation (the janitor sweep mutation test, moved out of checks-windows-sweep, which took 473 to 646 s (n=7, merge queue runs of Dec 23 and 24, 2026) with it alone) | windows | 0 | unmeasured | unmeasured | none | none | n/a (no cap) | 0 | n/a (no cap) |
+| checks-windows-sweep (projected, when it held the fixture suite and the mutation test; it holds fixture shard 1 of 3 now) | windows | 30 | 7.3 (projected) | 19.1 (projected: sum of two step maxima) | none | none (75 removed, Dec 13 2026) | n/a (no cap) | 0 | n/a (no cap) |
+| checks-windows-sweep-2 (janitor sweep fixture shard 2 of 3, `SWEEP_SHARD`; the whole suite took 688 to 1109 s (n=7, merge queue runs of Dec 23 and 24, 2026)) | windows | 0 | unmeasured | unmeasured | none | none | n/a (no cap) | 0 | n/a (no cap) |
+| checks-windows-sweep-3 (janitor sweep fixture shard 3 of 3, `SWEEP_SHARD`) | windows | 0 | unmeasured | unmeasured | none | none | n/a (no cap) | 0 | n/a (no cap) |
+| checks-windows-sweep-mutation (half 1 of 2 of the janitor sweep mutation test, `MUTATE_SHARD`, with half 2 in checks-windows-sweep-mutation-b; the whole test was moved out of checks-windows-sweep, which took 473 to 646 s (n=7, merge queue runs of Dec 23 and 24, 2026) with it alone) | windows | 0 | unmeasured | unmeasured | none | none | n/a (no cap) | 0 | n/a (no cap) |
+| checks-windows-sweep-mutation-b (half 2 of 2 of the same test) | windows | 0 | unmeasured | unmeasured | none | none | n/a (no cap) | 0 | n/a (no cap) |
 | shell-macos (window of 2026-11-12: newest 29 completed push runs on main, latest attempt of each, run 42445434802 to run 43184587111) | macos | 29 | 23.0 (15th of 29) | 31.3 (run 43184587111); 27.8 newest (n=1, run 47205292853) | 40 | none (75 removed, Dec 13 2026) | n/a (no cap) | 0 in window; 0 newest | n/a (no cap) |
 | checks-macos (window of 2026-11-05) | macos | 30 | 19.4 | 30.5; 34.5 newest (n=1, run 47205292853) | 55 | none (75 removed, Dec 13 2026) | n/a (no cap) | 0; 0 newest | n/a (no cap) |
 | checks-macos-b (window of 2026-11-12: newest 29 completed push runs on main, latest attempt of each, run 42522167511 to run 43206612905) | macos | 29 | 25.5 (15th of 29) | 30.7 (run 43197518392); 14.2 newest (n=1, run 47205292853) | 38 | none (75 removed, Dec 13 2026) | n/a (no cap) | 0 in window; 0 newest | n/a (no cap) |

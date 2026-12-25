@@ -14,7 +14,7 @@ From the GitHub REST jobs API: the checkout step takes 27 to 62 s per job. A PR 
 
 These read history, so they stay at `fetch-depth: 0`, each with its reader named in a comment:
 
-- `scope`: `ci-scope.sh` runs `git merge-base --is-ancestor` and `git diff` over the push base, the PR head and the last green head (lines 44-45 and 293 of the script). `green-head.sh` only calls `gh api` and reads no history.
+- `scope`: `ci-scope.sh` runs `git merge-base --is-ancestor` and `git diff` over the push base, the PR head and the last green head (lines 44-45 and 293 of the script). `green-head.sh` only calls `gh api` and reads no history. Its checkout also takes `filter: blob:none`: every commit, branch and folder listing is there, and git fetches an old file's contents only when a step reads them. `tree:0` is not used, since it fetches old folder listings one by one.
 - `checks`: the base..HEAD range, and the roadmap and stable refs.
 - `checks-3`: `lint/test_scope_differential.py` exports the base commit and reads the commit messages since it.
 - `checks-5`: `lint/test_ci_job.py` `RealChecks` runs `bin/ci-job` with `--base origin/main` on the checkout.
