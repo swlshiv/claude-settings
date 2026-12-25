@@ -872,7 +872,8 @@ def say_title_line(code):
             if code == "fin":  # a merge does not show that the session has nothing left to do
                 when += " and no work is left"
                 otherwise = "If work is left, set the code that applies then, or remove the code. "
-            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise))
+            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise,
+                                      keep=True))  # an enqueue or a merge changes no words
     except Exception:  # the merge never fails on a title
         pass
 

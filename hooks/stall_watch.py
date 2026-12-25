@@ -8,7 +8,7 @@ Modes:
   worktree agent (in_agent_worktree) gets `export CLAUDE_AGENT_ID=<id>; <command>` only: no wrapper, no stall report.
 - --stop: At Stop, lists each open background job whose output file did not change for
   the quiet age, and blocks a Stop while a CI wait has no check-in, or a cloud session has no live mail waiter. It
-  also blocks once while the title still reads `bz` and no own agent or workflow is open (title_status.busy_line).
+  also blocks once while the title still reads `bz` and no own agent or workflow is open, and when a title the session set breaks the form (title_status.stop_line).
 
 Planned pause (pause_seconds, one parse for --hook and --stop): the one `sleep` that has a command after it,
   anywhere in a background command, is a known silent wait, so the quiet time starts after it. The length is
@@ -3313,14 +3313,13 @@ def other_checks(call, queue):
                 out["reason"] = (out["reason"] + " " + MAIL_WAIT_REMEDY) if "reason" in out else MAIL_WAIT_REMEDY
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         pass
-    try:  # the busy-title backstop (decision session-title-status)
-        if jobs is not None and not flows and not any(spec[4] for spec in jobs[0].values()):
-            import title_status  # imported here: only a Stop needs it
-            line = title_status.busy_line(title_status.newest_title(call["transcript_path"]) or "") \
-                if title_status.rename_tool() else None
-            if line:
-                out["decision"] = "block"
-                out["reason"] = (out["reason"] + " " + line) if "reason" in out else line
+    try:  # the title backstop: a stale `bz`, or a title out of form (decision session-title-status)
+        import title_status  # imported here: only a Stop needs it
+        idle = jobs is not None and not flows and not any(spec[4] for spec in jobs[0].values())
+        line = title_status.stop_line(call["transcript_path"], idle)
+        if line:
+            out["decision"] = "block"
+            out["reason"] = (out["reason"] + " " + line) if "reason" in out else line
     except Exception:  # advisory: a title is never worth a failed Stop
         pass
     return out
