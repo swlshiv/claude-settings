@@ -16466,6 +16466,9 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
             write(os.path.join(tree, "f.txt"),
                   self.OLD_LINE + body[:len(body) * 3 // 4] + "other = " + self.NEW + "\n")
             sha = self.blob_of(tree, "f.txt")
+            # asked with no index blob: the sweep's blob scan would find the token even if the disk read stopped short
+            self.assertEqual(sweep._content_scan(tree, "HEAD", ["f.txt"]), ("github-token", "f.txt"),
+                             "the disk read of a held file stopped before its new token")
             out = self.sweep([repo])
             self.assertTwinRemoved(twin)
             self.expect_unsent(repo, sha, tree, "lane-deep", "new token past the first MiB")
@@ -17656,6 +17659,18 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
             line = self.row(out, tree) or ""
             self.assertIn("file m.txt was not scanned (over %d bytes" % cap, line,
                           "the kept row does not name the cap that applied: %r" % line)
+        with self.subTest(arm="held file with a HEAD listing that failed"):
+            repo = self.repo("c29-nolist", extra={"m.txt": "base\n"})
+            tree = self.tree(repo, "c29-nolist")
+            write(os.path.join(tree, "m.txt"), body)
+            twin = self.twin(repo, "c29-nolist")
+            with mock.patch.object(sweep, "_head_blobs", return_value={}):
+                out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_kept(tree, repo, "lane-c29-nolist", "held file with a HEAD listing that failed")
+            line = self.row(out, tree) or ""
+            self.assertIn("file m.txt was not scanned (over %d bytes" % sweep.ARCHIVE_SCAN_FILE_BYTES, line,
+                          "a failed HEAD listing raised the cap: %r" % line)
 
     def test_30_dirty_tree_holding_a_non_throwaway_ignored_file_is_kept_and_pushes_nothing(self):
         """Main's keep for a git-ignored entry outside the throwaway set (decision `when-a-worktree-may-be-removed`):
