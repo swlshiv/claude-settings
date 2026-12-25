@@ -901,6 +901,11 @@ def adds_workflow(pr, repo, cwd):
         str(f.get("filename", "")).startswith(".github/workflows/") for f in files if isinstance(f, dict))
 
 
+# The base the two merge-only reads (`queues`, `watch_merge`) take when a PR answer names none. Both read a merge that
+# `merge <N> --confirm` made, and the merge commit itself names no branch. The ready and draft watch takes no default.
+MERGE_BASE_DEFAULT = "main"
+
+
 def pr_state(p):
     """A REST pull request's state: OPEN, CLOSED or MERGED. The list endpoint has `merged_at` only, so either marks a
     merge. The one home of that reading: pr_fields and swlshiv_precompaction's goal read call it."""
@@ -909,12 +914,15 @@ def pr_state(p):
 
 def pr_fields(p, merge=False):
     """A REST pull request as the dict the watch reads: number, isDraft, headRefName, headRefOid, state
-    (OPEN, CLOSED, MERGED), url and baseRefName. merge adds mergeCommitSha: the commit a merge put on the base branch, else None."""
+    (OPEN, CLOSED, MERGED), url and baseRefName, which is absent when the answer names no base: no reader of the ready or draft
+    watch may guess one. merge adds mergeCommitSha: the commit a merge put on the base branch, else None."""
     out = {"number": p["number"], "isDraft": bool(p.get("draft")), "headRefName": p["head"]["ref"],
            "headRefOid": p["head"]["sha"], "url": p["html_url"], "state": pr_state(p)}
     if merge:
         out["mergeCommitSha"] = p.get("merge_commit_sha")
-    out["baseRefName"] = (p.get("base") or {}).get("ref") or "main"
+    name = (p.get("base") or {}).get("ref")
+    if name:
+        out["baseRefName"] = name
     return out
 
 
@@ -1171,7 +1179,7 @@ def queues(pr, repo, cwd):
     """True when the PR's base branch has a merge_queue rule: one REST read of the base's rules."""
     slug, tail = repo_route(repo)
     try:
-        rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr["baseRefName"]), *tail], cwd)
+        rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr.get("baseRefName") or MERGE_BASE_DEFAULT), *tail], cwd)
     except RateLimited:
         raise   # the rules were never read: unknown names the rate limit, not a silent end at the deadline
     except Unknown:
@@ -1327,7 +1335,7 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         ignore, line = merge.main_run_ignored(sha, cwd)
         if ignore is None:
             return line   # the merge config cannot be read: no run can be left out of the verdict, so wake at once as unknown
-        if no_run_can_start(sha, cwd, pr["baseRefName"], merged=True, ignore=set(ignore)):
+        if no_run_can_start(sha, cwd, pr.get("baseRefName") or MERGE_BASE_DEFAULT, merged=True, ignore=set(ignore)):
             return None   # no push to the base starts a run that the verdict reads
         wait_for(sha, cwd, deadline, repo, push=True, ignore=set(ignore))
         gaps = pauses()
