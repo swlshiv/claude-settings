@@ -5235,9 +5235,11 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
     second enqueue also as a `gh pr merge` that names no number, run in the background, which keeps the first one's wait), and
     a draft wait's check-in that both of those waits hold is listed once. Control: the same call in the foreground with
     "merged as <sha>" prints the cancel line (CI122's shape). The claim line of a confirm (testing/claim_line.py) merged
-    nothing either, so it lists no check-in. In a cloud session it also opens the wait again for the new head: after a ready
-    call and its green line, a claim line with no later check-in blocks for one, naming CI_PR; a check-in set after it, or a
-    later enqueue line, keeps the Stop silent. A desktop session opens no such wait: the CI watcher covers it"""
+    nothing either, so it lists no check-in. In a cloud session the claim line of a merge call also opens a wait for the new
+    head, whatever came before it: a `gh pr ready` and its green line, a `merge N --ready` with or without its green line,
+    or nothing. With no later check-in it blocks for one, naming CI_PR; a check-in set after it, or a later enqueue line,
+    keeps the Stop silent. A desktop session opens no such wait: the CI watcher covers it. The claim line in the output of a
+    call that is no merge call opens no wait"""
     recs, call_id = cron_set(RET_A)
     queued = "merge: enqueued, not merged. The merge queue merges the pull request when its group run is green."
     problems = expect_silent([ready()] + recs + answered(merge_bin(CI_PR), queued), path_first=gh_open_path())
@@ -5246,15 +5248,22 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
     problems += ["the claim line: " + p for p in run_problems
                  + expect(RET_A not in out, "a confirm that only pushed a claim lists the check-in: %r" % out[:400])]
     green = [ready(), prompt(green_on(CI_SHA))]
-    step = green + answered(merge_bin(CI_PR), claimed)
     problems += ["green, no claim line: " + p for p in expect_silent(green, path_first=gh_open_path())]
-    problems += ["green, then the claim line: " + p for p in expect_block(step)]
-    problems += ["a check-in after the claim line: " + p
-                 for p in expect_silent(step + cron_set(RET_LATE)[0], path_first=gh_open_path())]
-    problems += ["the claim line, then the enqueue line: " + p
-                 for p in expect_silent(step + answered(merge_bin(CI_PR), queued), path_first=gh_open_path())]
-    problems += ["the claim line on desktop: " + p
-                 for p in expect_silent(desktop(step), path_first=gh_open_path(), remote=False)]
+    marked = merge_ready(READY_NOW)
+    for label, before in (("`gh pr ready` and its green line", green), ("`merge --ready`", marked),
+                          ("`merge --ready` and its green line", marked + [prompt(green_on(CI_SHA))]),
+                          ("nothing", [])):
+        step = before + answered(merge_bin(CI_PR), claimed)
+        shape = ["the claim line: " + p for p in expect_block(step)]
+        shape += ["a check-in after the claim line: " + p
+                  for p in expect_silent(step + cron_set(RET_LATE)[0], path_first=gh_open_path())]
+        shape += ["the claim line, then the enqueue line: " + p
+                  for p in expect_silent(step + answered(merge_bin(CI_PR), queued), path_first=gh_open_path())]
+        shape += ["the claim line on desktop: " + p
+                  for p in expect_silent(desktop(step), path_first=gh_open_path(), remote=False)]
+        problems += ["after %s, %s" % (label, p) for p in shape]
+    problems += ["the claim line in the output of a call that is no merge: " + p for p in expect_silent(
+        marked + answered(shell("cat /tmp/merge.log"), claimed), path_first=gh_open_path())]
     launch = merge_bin(CI_PR, background=True)
     job = "bgconfirm%s" % CI_PR
     launched = started(launch["message"]["content"][0]["id"], job, win_path(job), False)
