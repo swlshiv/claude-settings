@@ -1,0 +1,517 @@
+#!/usr/bin/env python3
+"""screen-check: a picture of every screen of an iPhone app, at every size and theme (decision shared-screen-check).
+
+Usage, from inside a repo, on a Mac:  screen-check [--list] [--screen NAME] [--pose pro|folded|half|open] [--theme light|dark]
+
+It reads .claude/screens-ios.json at the repo's root:
+
+    {"build": "xcodebuild build ...",          a shell command, run by /bin/sh at the root under compile-queue
+     "app": "build/.../Name.app",              the .app it leaves, from the root
+     "bundle": "dev.example.name",             the bundle id
+     "screens": [{"name": "blockers", "args": ["-StartTab", "blockers"]},
+                 {"name": "dns-error", "link": "name://dns", "once": true}]}
+
+A screen has a name, and launch arguments (`args`), a deep link (`link`), or both. A `once` screen gets one picture: the
+first pose and theme the run has, in the order of POSES and THEMES. iOS can answer a deep link with a confirm alert, so
+prefer `args`. A screen with a `link` and no `args` is opened with the app closed, so an alert leaves the app not
+running and the run fails; an alert over an app that `args` launched first is not found. The sizes and themes are POSES
+and THEMES below (skill ios-apps); a repo gives none.
+
+--list prints each picture as `<pose>-<theme>-<screen>.png` and starts nothing. A run builds once, holds one simulator
+per device through `sim-test --hold`, folds the Duo through `duo-fold`, and writes the pictures to a new folder under
+TMPDIR, named on the last line. It fails on a missing picture, on a blank picture or one it cannot read as a PNG,
+on a picture taken with the app not running, on a picture byte-identical to the home screen's in that pose and theme, on
+two screens whose pictures are byte-identical in one pose and theme, when the Duo's outer screen does not show the app
+after its second close, and when a simulator cannot be put back. It judges nothing else: the session opens the pictures
+and gives a verdict per screen. A run whose pictures on one device would outlast sim-test's hold stops before the build.
+INT, TERM and HUP go to the running child, and screen-check waits for that child's clean-up.
+
+Before it moves the Duo, a run reads its angle with `"$HINGE" -d <udid> get` (HINGE unset: the hinge duo-fold pins),
+so it can put the posture back.
+
+Cost per run: the build, one sim-test hold per device, per fold one duo-fold, per picture a terminate, a launch, a
+screenshot and a `launchctl list` (and one openurl for a deep link), and per pose and theme one home-screen picture.
+It writes the pictures and one plan file in the new folder, and no log.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import signal
+import sys
+import tempfile
+import threading
+import time
+import zlib
+
+SELF = os.path.realpath(__file__)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(SELF)), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+
+CONFIG = os.path.join(".claude", "screens-ios.json")
+THEMES = ("light", "dark")
+# pose -> (sim-test role, duo-fold posture, the display `simctl io` captures). None: the device has one of each.
+POSES = {
+    "pro": ("pro", None, None),
+    "folded": ("duo", "folded", "LCD"),
+    "half": ("duo", "half", "LCD-1"),
+    "open": ("duo", "open", "LCD-1"),
+}
+ANGLES = {"folded": 0, "half": 90, "open": 180}
+HOLD = 900  # sim-test's longest hold
+# What a run was seen to take on a busy Mac, for check_hold's estimate. A picture is a home-screen one too.
+PICTURE_SECONDS = 18  # time-pinned-ok: an estimate that refuses a too-large set before it starts; it stops nothing running
+SETUP_SECONDS = 240  # time-pinned-ok: the same estimate: boot settle, install, the first close and the restore
+WAIT = "6"  # seconds between a launch or a fold and its picture: the app finishes drawing
+STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
+              "--cellularBars", "4")  # a fixed clock, so one screen shot twice is one picture
+# The rows at the top of a picture that are the status bar's: 62 pt, the top safe-area inset of a Dynamic Island iPhone,
+# at 3x (both device types' CoreSimulator capabilities.plist: DeviceSupportsDynamicIsland, scale 3; simctl reports none).
+# On the Duo the marks reach lower, to row 472 folded and 314 open or half, but they sit in the right-hand 20% that blank()
+# leaves out. A wider read would take a blank Duo screen for a drawn one.
+STATUS_BAR_ROWS = 62 * 3
+
+
+class Stop(Exception):
+    """A refusal that ends the run, with its one-line reason."""
+
+
+def say(text):
+    print("screen-check: %s" % text, file=sys.stderr, flush=True)
+
+
+def tool(name):
+    """The tool beside this script, so the two are of one version, else the one on PATH."""
+    beside = os.path.join(os.path.dirname(SELF), name)
+    return beside if os.path.exists(beside) else shutil.which(name) or beside
+
+
+def repo_root():
+    folder = os.getcwd()
+    while True:
+        if os.path.isfile(os.path.join(folder, CONFIG)):
+            return folder
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            raise Stop("no %s in this folder or above it" % CONFIG)
+        folder = parent
+
+
+def read_config(root):
+    try:
+        with open(os.path.join(root, CONFIG), encoding="utf-8") as f:
+            config = json.load(f)
+    except (OSError, ValueError) as e:
+        raise Stop("cannot read %s: %s" % (CONFIG, e))
+
+    def words(value):
+        return isinstance(value, list) and all(isinstance(w, str) for w in value)
+
+    if not isinstance(config, dict):
+        raise Stop("%s is not an object" % CONFIG)
+    for key in ("build", "app", "bundle"):
+        if not (isinstance(config.get(key), str) and config[key]):
+            raise Stop("%s: `%s` is a string" % (CONFIG, key))
+    screens = config.get("screens")
+    if not (isinstance(screens, list) and screens):
+        raise Stop("%s: `screens` is a list with at least one screen" % CONFIG)
+    seen = set()
+    for screen in screens:
+        name = screen.get("name") if isinstance(screen, dict) else None
+        if not (isinstance(name, str) and name) or "/" in name or "\\" in name or name in seen:
+            raise Stop("%s: each screen has its own `name`, with no slash" % CONFIG)
+        seen.add(name)
+        if not words(screen.get("args", [])) or not isinstance(screen.get("link", ""), str):
+            raise Stop("%s: screen %s: `args` is a list of words and `link` a string" % (CONFIG, name))
+    return config
+
+
+def plan(config, screen_name, pose_name, theme_name):
+    """The pictures of a run, as [{pose, theme, screen}], in the order they are taken."""
+    screens = config["screens"]
+    if screen_name is not None:
+        screens = [s for s in screens if s["name"] == screen_name]
+        if not screens:
+            raise Stop("no screen named %s in %s" % (screen_name, CONFIG))
+    poses = [p for p in POSES if pose_name in (None, p)]
+    themes = [t for t in THEMES if theme_name in (None, t)]
+    return [{"pose": p, "theme": t, "screen": s} for p in poses for t in themes for s in screens
+            if not s.get("once") or (p, t) == (poses[0], themes[0])]
+
+
+def file_name(shot):
+    return "%s-%s-%s.png" % (shot["pose"], shot["theme"], shot["screen"]["name"])
+
+
+def command(args, quiet=False):
+    """(exit 0?, stdout) of one command, stopped only on a hang."""
+    try:
+        r = _nowindow.run(args, capture_output=True, text=True, hang=_nowindow.hang_seconds_default())
+    except (OSError, _nowindow.subprocess.SubprocessError) as e:
+        say("%s: %s" % (args[0], e))
+        return False, ""
+    if r.returncode != 0 and not quiet:
+        say("%s failed (exit %d): %s" % (" ".join(args), r.returncode, (r.stderr or "").strip()[-400:]))
+    return r.returncode == 0, r.stdout or ""
+
+
+def pinned_hinge():
+    """The hinge duo-fold pins and fetches (bin/duo-fold, the one home of the pin)."""
+    ok, text = command(["/bin/bash", "-c", 'source "$1" && duo_fold_fetch_hinge && printf %s "$HINGE"', "bash",
+                        tool("duo-fold")])
+    if not ok or not text:
+        raise Stop("could not fetch hinge")
+    return text
+
+
+class Device:
+    """One held simulator: the app on it, its pictures, and its state before the run."""
+
+    def __init__(self, udid, app, bundle, out):
+        self.udid, self.app, self.bundle, self.out = udid, app, bundle, out
+        self.failed = []
+        self.appearance = None
+        self.angle_before = None
+        self.folded_yet = False
+
+    def simctl(self, *args):
+        return command(["xcrun", "simctl", args[0], self.udid] + list(args[1:]))
+
+    def fold(self, posture):
+        ok = command([tool("duo-fold"), self.udid, posture])[0]
+        command(["sleep", WAIT])
+        return ok
+
+    def close(self):
+        command(["xcrun", "simctl", "terminate", self.udid, self.bundle], quiet=True)  # fails when the app is not running
+
+    def launch(self, screen):
+        self.close()
+        args, link = screen.get("args", []), screen.get("link")
+        ok = self.simctl("launch", self.bundle, *args)[0] if args or not link else True
+        if ok and link:
+            ok = self.simctl("openurl", link)[0]
+        command(["sleep", WAIT])
+        return ok
+
+    def capture(self, path, display):
+        flags = ["--display=%s" % display] if display else []
+        return self.simctl("io", "screenshot", *(flags + [path]))[0] and os.path.isfile(path) and os.path.getsize(path) > 0
+
+    def running(self):
+        ok, text = self.simctl("spawn", "launchctl", "list")
+        mark = "UIKitApplication:%s[" % self.bundle
+        rows = [line.split() for line in text.splitlines()]
+        return ok and any(row[0].isdigit() and row[-1].startswith(mark) for row in rows if row)
+
+    def home(self, display):
+        """The digest of the home screen as it is now, or None."""
+        path = os.path.join(self.out, ".home.png")
+        self.close()
+        command(["sleep", WAIT])
+        found = digest(path) if self.capture(path, display) else None
+        if os.path.exists(path):
+            os.remove(path)
+        return found
+
+    def first_close(self, screen):
+        """The outer screen may not update after the first close (skill ios-apps): close, open and close again, then
+        check that the app changes the outer picture."""
+        if not (self.fold("folded") and self.fold("open") and self.fold("folded")):
+            self.failed.append("the second close failed")
+            return
+        before, after = (os.path.join(self.out, ".outer-%s.png" % n) for n in ("before", "after"))
+        self.close()
+        shot = self.capture(before, "LCD") and self.launch(screen) and self.capture(after, "LCD")
+        if not shot or digest(before) == digest(after):
+            self.failed.append("the outer screen does not show the app after the second close")
+        for path in (before, after):
+            if os.path.exists(path):
+                os.remove(path)
+
+    def start(self, duo):
+        ok, text = self.simctl("ui", "appearance")
+        self.appearance = text.strip() if ok and text.strip() in THEMES else THEMES[0]
+        if duo:
+            hinge = os.environ["HINGE"] = os.environ.get("HINGE") or pinned_hinge()  # duo-fold then fetches nothing
+            ok, text = command([hinge, "-d", self.udid, "get"])
+            try:
+                angle = float(text.strip()) if ok else None
+            except ValueError:
+                angle = None
+            if angle is None:
+                self.failed.append("the Duo's posture could not be read; %s is left open" % self.udid)
+                self.angle_before = "open"
+            else:
+                self.angle_before = min(ANGLES, key=lambda p: abs(ANGLES[p] - angle))
+        if not self.simctl("status_bar", "override", *STATUS_BAR)[0]:
+            self.failed.append("the status bar override failed")
+        if not self.simctl("install", self.app)[0]:
+            raise Stop("the install of %s failed" % self.app)
+
+    def restore(self):
+        """Put the device back. The steps run at once, because sim-test kills 10 s after it says stop; uninstall ends
+        the app too. Each runs off the main thread, where no signal is passed on to it."""
+        began = time.monotonic()
+        simctl = ["xcrun", "simctl"]
+        steps = [("the app is still installed", simctl + ["uninstall", self.udid, self.bundle]),
+                 ("the status bar is still overridden", simctl + ["status_bar", self.udid, "clear"])]
+        if self.appearance:
+            steps.append(("the theme is not back to %s" % self.appearance,
+                          simctl + ["ui", self.udid, "appearance", self.appearance]))
+        if self.angle_before:
+            steps.append(("the Duo is not back to %s" % self.angle_before,
+                          [tool("duo-fold"), self.udid, self.angle_before]))
+        done = set()
+        threads = [threading.Thread(target=lambda state=state, args=args: command(args)[0] and done.add(state))
+                   for state, args in steps]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        for state, _ in steps:
+            if state not in done:  # said here, not with the other lines: a run a signal stopped never reaches those
+                say("restore failed on %s: %s" % (self.udid, state))
+                self.failed.append("restore failed: %s" % state)
+        say("restore took %.1f s" % (time.monotonic() - began))
+
+    def shoot(self, shots):
+        posture = theme = home = None
+        home_of = None  # the (posture, theme) `home` was taken in
+        for shot in shots:
+            _, want, display = POSES[shot["pose"]]
+            if want and want != posture:
+                if want == "folded" and not self.folded_yet:
+                    self.folded_yet = True
+                    self.first_close(shot["screen"])
+                elif not self.fold(want):
+                    self.failed.append("%s: the fold failed" % shot["pose"])
+                    continue
+                posture = want
+            if shot["theme"] != theme:
+                if not self.simctl("ui", "appearance", shot["theme"])[0]:
+                    self.failed.append("%s: the theme %s failed" % (shot["pose"], shot["theme"]))
+                    continue
+                theme = shot["theme"]
+            if home_of != (want, shot["theme"]):
+                home, home_of = self.home(display), (want, shot["theme"])
+                if home is None:
+                    self.failed.append("%s-%s: no home-screen picture to compare with" % (shot["pose"], shot["theme"]))
+            path = os.path.join(self.out, file_name(shot))
+            if not (self.launch(shot["screen"]) and self.capture(path, display)):
+                if os.path.exists(path):
+                    os.remove(path)
+                continue
+            if not self.running():
+                self.failed.append("the app was not running: %s" % file_name(shot))
+            if digest(path) == home:
+                self.failed.append("the home screen: %s" % file_name(shot))
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+SIGNALS = tuple(n for n in ("SIGTERM", "SIGINT", "SIGHUP") if hasattr(signal, n))  # Windows has no SIGHUP
+
+
+def ignore_signals():
+    for name in SIGNALS:
+        signal.signal(getattr(signal, name), signal.SIG_IGN)
+
+
+def on_signal(signum, _frame):
+    ignore_signals()  # a second signal must not cut the restore short
+    raise SystemExit(128 + signum)
+
+
+def worker(plan_path, role):
+    """The command `sim-test --hold` runs: it takes the pictures of one device and puts the device back."""
+    udid = os.environ.get("SIM_TEST_UDID")
+    if not udid:
+        raise Stop("SIM_TEST_UDID is not set: the worker runs under `sim-test --hold`")
+    with open(plan_path, encoding="utf-8") as f:
+        job = json.load(f)
+    device = Device(udid, job["app"], job["bundle"], os.path.dirname(plan_path))
+    for name in SIGNALS:
+        signal.signal(getattr(signal, name), on_signal)
+    try:
+        device.start(role == "duo")
+        device.shoot([s for s in job["shots"] if POSES[s["pose"]][0] == role])
+    finally:
+        ignore_signals()  # sim-test sends a second TERM; the restore goes on
+        device.restore()
+    for line in device.failed:
+        say(line)
+    return 1 if device.failed else 0
+
+
+def blank(path):
+    """True when the PNG is one colour under the status bar and away from its edges: the left 80% of its rows from
+    STATUS_BAR_ROWS to 95% down. An app that has not drawn still has the status bar over it;
+    the Duo's is in the right 20%, below STATUS_BAR_ROWS. A picture too small to be a
+    screen skips a tenth at most. None when this cannot
+    read the file (not 8 or 16 bit, interlaced, a palette, or broken). It stops at the first second colour."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        head, packed, at = None, b"", 8
+        while at < len(data):
+            size, kind = int.from_bytes(data[at:at + 4], "big"), data[at + 4:at + 8]
+            if kind == b"IHDR":
+                head = data[at + 8:at + 8 + size]
+            elif kind == b"IDAT":
+                packed += data[at + 8:at + 8 + size]
+            at += size + 12
+        width, height = (int.from_bytes(head[i:i + 4], "big") for i in (0, 4))
+        depth, colour, interlace = head[8], head[9], head[12]
+        size = {0: 1, 2: 3, 4: 2, 6: 4}[colour] * depth // 8
+        raw = zlib.decompress(packed)
+    except (OSError, ValueError, TypeError, IndexError, KeyError, zlib.error):
+        return None
+    stride = width * size
+    if depth < 8 or interlace or not stride or len(raw) != height * (stride + 1):
+        return None
+    pixels = max(1, width * 4 // 5)
+    n = pixels * size  # a byte depends on those left of it and above it only, so the rest of a row is not read
+    zeros, above, first = bytes(n), bytes(n), None
+    for row in range(height * 19 // 20):
+        at = row * (stride + 1)
+        kind, line = raw[at], raw[at + 1:at + 1 + n]
+        if kind > 4:
+            return None
+        if kind == 0:
+            now = line
+        elif kind == 1 and line[size:] == zeros[size:]:
+            now = line[:size] * pixels
+        elif line == zeros and (kind == 2 or above == zeros or (kind == 4 and above == above[:size] * pixels)):
+            now = above
+        else:
+            now = unfilter(kind, line, above, size)
+        if row >= min(STATUS_BAR_ROWS, height // 10):
+            first = first or now[:size] * pixels
+            if now != first:
+                return False
+        above = now
+    return True
+
+
+def unfilter(kind, line, above, size):
+    """The bytes of a PNG row stored under filter `kind`, 1 to 4, `above` being the row over it."""
+    row = bytearray(line)
+    for i in range(len(row)):
+        left = row[i - size] if i >= size else 0
+        up = above[i]
+        if kind == 1:
+            guess = left
+        elif kind == 2:
+            guess = up
+        elif kind == 3:
+            guess = (left + up) // 2
+        else:  # Paeth: whichever of the three is nearest left + up - corner
+            corner = above[i - size] if i >= size else 0
+            to_left, to_up, to_corner = abs(up - corner), abs(left - corner), abs(left + up - 2 * corner)
+            guess = left if to_left <= to_up and to_left <= to_corner else up if to_up <= to_corner else corner
+        row[i] = (row[i] + guess) & 255
+    return bytes(row)
+
+
+def judge(out, shots):
+    """One line per missing picture, per blank one, and per two screens of one pose and theme that are one picture."""
+    failed, seen = [], {}
+    for shot in shots:
+        path = os.path.join(out, file_name(shot))
+        if not os.path.isfile(path) or not os.path.getsize(path):
+            failed.append("missing: %s" % file_name(shot))
+            continue
+        empty = blank(path)
+        if empty is None:
+            failed.append("unknown: %s could not be read for a blank picture" % file_name(shot))
+        elif empty:
+            failed.append("blank picture: %s" % file_name(shot))
+        first = seen.setdefault((shot["pose"], shot["theme"], digest(path)), file_name(shot))
+        if first != file_name(shot):
+            failed.append("same picture: %s and %s" % (first, file_name(shot)))
+    return failed
+
+
+def child(args, **kwargs):
+    """The exit code of a child that cleans up after itself. A signal goes on to it, and this waits for it to end:
+    subprocess.run would kill it a quarter of a second after a Ctrl-C."""
+    received = []
+    proc = _nowindow.Popen(args, **kwargs)
+    with _nowindow.forward_signals(proc, SIGNALS, grace=None, received=received):  # sim-test bounds its own clean-up
+        code = proc.wait()
+    if received:
+        raise SystemExit(128 + received[0])  # nothing after a signalled child starts
+    return code
+
+
+def check_hold(shots):
+    """Stop a run whose pictures on one device would outlast the hold, before anything starts."""
+    for role in ("pro", "duo"):
+        mine = [s for s in shots if POSES[s["pose"]][0] == role]
+        homes = {(s["pose"], s["theme"]) for s in mine}
+        need = SETUP_SECONDS + (len(mine) + len(homes)) * PICTURE_SECONDS if mine else 0
+        if need > HOLD:
+            raise Stop("the %s pictures need about %d s and sim-test holds a simulator %d s at most: take fewer in one "
+                       "run with --pose, --theme or --screen" % (role, need, HOLD))
+
+
+def run(root, config, shots):
+    check_hold(shots)
+    if child([tool("compile-queue"), "run", "--", "/bin/sh", "-c", config["build"]], cwd=root) != 0:
+        raise Stop("the build failed")
+    app = os.path.join(root, config["app"])
+    if not os.path.exists(app):
+        raise Stop("the build left no app at %s" % config["app"])
+    out = tempfile.mkdtemp(prefix="screen-check-%s-" % os.path.basename(root))
+    plan_path = os.path.join(out, "plan.json")
+    with open(plan_path, "w", encoding="utf-8") as f:
+        json.dump({"app": app, "bundle": config["bundle"], "shots": shots}, f)
+    failed = []
+    for role in ("pro", "duo"):
+        if any(POSES[s["pose"]][0] == role for s in shots):
+            code = child([tool("sim-test"), "--device", role, "--hold", "--for", str(HOLD), "--",
+                          sys.executable, SELF, "--worker", plan_path, "--device", role])
+            if code != 0:
+                failed.append("the %s run failed (exit %d)" % (role, code))
+    failed += judge(out, shots)
+    for line in failed:
+        say(line)
+    print("screen-check: %s, %d pictures planned, in %s"
+          % ("FAIL" if failed else "PASS", len(shots), out))
+    return 1 if failed else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="screen-check", description="Pictures of each screen of an iPhone app.")
+    parser.add_argument("--list", action="store_true", help="print each picture and start nothing")
+    parser.add_argument("--screen", help="one screen by name")
+    parser.add_argument("--pose", choices=list(POSES))
+    parser.add_argument("--theme", choices=THEMES)
+    parser.add_argument("--worker", help=argparse.SUPPRESS)
+    parser.add_argument("--device", choices=("pro", "duo"), help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    try:
+        if args.worker:
+            return worker(args.worker, args.device)
+        root = repo_root()
+        config = read_config(root)
+        shots = plan(config, args.screen, args.pose, args.theme)
+        if args.list:
+            for shot in shots:
+                print(file_name(shot))
+            return 0
+        return run(root, config, shots)
+    except Stop as e:
+        say(str(e))
+        return 1
+
+
+if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
+    sys.exit(main())
