@@ -146,8 +146,8 @@ tree's dirty state is archived on top of those commits before the removal. The
 agent end pushes its own tree's commits, dirty or not, and keeps the tree. A secret in a commit, a
 failed push, or any other run keeps the tree, and the reason starts `unpushed`.
 The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
-commits". A repository with no remote keeps every worktree. A tree kept by a
-failed read has the reason `unreadable-subject: <what>`, which names the read. A tree whose index holds an unmerged
+commits". A repository with no remote keeps every worktree. A reason
+`unreadable-subject: <what>` names the read that failed. A tree whose index holds an unmerged
 path is kept as `dirty`. A failed fetch is one `git fetch failed:` line for the
 repository, with git's error text or the sweep's own reason. No tree's reason
 names it. The sweep judges the other trees on the refs as they stand. A
