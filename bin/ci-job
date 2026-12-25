@@ -1573,10 +1573,9 @@ def tell_owed(job, label, step, owed, top, base, tally, runner=None):
     flags = ", ".join(sorted({m.group(1) for m in SCOPE_TERM.finditer(step_key(step, "if") or "") if (SCOPE["flags"] or {}).get(m.group(1)) != "false"}))
     on = " (scope flags on: %s)" % flags if flags else ""
     reach = reached_suites(top, base, owed)
-    if reach or runner:  # on another runner this line is the step's one line: unrun_lines names it no second time
-        COVERED.add((job, step))
     if reach:
         tally["unknown"] += 1
+        COVERED.add((job, step))
         print("%-15s %s: --lint cannot run suite %s, and the change touches it or a file it tests%s" % ("unknown", label, ", ".join(sorted(reach)), on))
     rest = [s for s in owed if s not in reach]
     if rest:
@@ -1585,14 +1584,15 @@ def tell_owed(job, label, step, owed, top, base, tally, runner=None):
     return bool(rest)
 
 
-CHOICE_TOKEN = re.compile(r"\s*(?:(?P<text>'(?:[^']|'')*')|(?P<op>\|\||&&|==|!=|<=|>=|<|>|!)|(?P<name>[\w.-]+)|(?P<end>\}\}))")
+CHOICE_TOKEN = re.compile(r"\s*(?:(?P<text>'(?:[^']|'')*')|(?P<op>\|\||&&|==|!=|<=|>=|<|>|!|\(|\))|(?P<name>[\w.-]+)|(?P<end>\}\}))")
 RUNNER_LABEL = re.compile(r"(?:ubuntu|macos|windows)-[\w.-]+")
 
 
 def choice_runners(value):
     """The runners a `${{ ... }}` runs-on value can yield, lower case (GitHub reads a label without regard to case), or None when this cannot read
-    every one. It reads `<condition> && '<runner>' || ... || '<runner>'`: each `||` alternative yields its last `&&` operand, and the last alternative
-    has no condition, or the value could be false. A bracket, a function call or a value that is no quoted runner label is unread."""
+    every one. It reads `<condition> && '<runner>' || ... || '<runner>'`, split outside brackets and quotes: each `||` alternative yields its last
+    `&&` operand, and the last alternative has no condition, or the value could be false. A value that is in brackets or is no quoted runner label,
+    a call with a comma and an unpaired bracket are unread."""
     tokens, pos = [], value.index("${{") + 3
     while True:
         m = CHOICE_TOKEN.match(value, pos)
@@ -1605,14 +1605,18 @@ def choice_runners(value):
     if not re.match(r"""["']?\s*(?:#.*)?$""", value[pos:]):
         return None
     alternatives = [[[]]]  # each `||` alternative: its `&&` operands, each a list of tokens
+    depth = 0
     for token in tokens:
-        if token == "||":
+        depth += (token == "(") - (token == ")")
+        if depth < 0:
+            return None
+        if token == "||" and not depth:
             alternatives.append([[]])
-        elif token == "&&":
+        elif token == "&&" and not depth:
             alternatives[-1].append([])
         else:
             alternatives[-1][-1].append(token)
-    if len(alternatives[-1]) > 1 or not all(all(operands) for operands in alternatives):
+    if depth or len(alternatives[-1]) > 1 or not all(all(operands) for operands in alternatives):
         return None
     runners = []
     for operands in alternatives:
