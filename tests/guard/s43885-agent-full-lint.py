@@ -680,12 +680,15 @@ def al_override_spends_check():
     def run(seconds):
         return ov_call("Bash", {"command": "python3 hooks/test_guard.py"}, AL_CWD, config, session, seconds)
 
-    ok, why = ov_story((("the run with no override", lambda: run(0), "deny", AL_RULE),))
+    def now():  # guard.log rows carry the real time, so the override is typed and spent on the real clock too
+        return (datetime.now(timezone.utc) - OV_T0).total_seconds()
+
+    ok, why = ov_story((("the run with no override", lambda: run(now()), "deny", AL_RULE),))
     if not ok:
         return ok, why
-    note = ov_type(config, session, "override agent-full-lint", 1)
-    return ov_story((("the run after the owner's override", lambda: run(2), "allow", AL_RULE),
-                     ("the run after that, with the override spent", lambda: run(3), "deny", AL_RULE)), note)
+    note = ov_type(config, session, "override agent-full-lint", now())
+    return ov_story((("the run after the owner's override", lambda: run(now()), "allow", AL_RULE),
+                     ("the run after that, with the override spent", lambda: run(now()), "deny", AL_RULE)), note)
 
 
 AL_LONG_CHECKS = (
