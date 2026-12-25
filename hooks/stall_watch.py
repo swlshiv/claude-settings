@@ -939,8 +939,8 @@ NOTICE_OUTPUT = re.compile(r"<output-file>(.*?)</output-file>", re.S)  # the out
 STOPPED = re.compile(r"\s*Successfully stopped task: (\S+)")
 RESTART_TASK = re.compile(r"\(task (\w+)\)")  # how a restart notice names each task it stopped
 RESTART_REMINDER = "are now stopped"  # the text before the list of tasks a container restart stopped
-# The bytes of a line that ends a job but names no call of it: a TaskStop result, and the two forms of a restart's list.
-STOP_KEYS = (b"Successfully stopped", RESTART_REMINDER.encode(), b"<status>stopped")
+# The bytes of a line that may end a background job: a TaskStop result, a restart's list and a job notice.
+STOP_KEYS = (b"Successfully stopped", RESTART_REMINDER.encode(), b"<status>")
 TERMINAL = ("completed", "failed", "killed", "stopped")
 SUMMARY_OPEN, SUMMARY_CLOSE = "<summary>", "</summary>"
 # What follows a notice's own closing summary tag: the note, the result, or the end of the notice.
@@ -1969,7 +1969,7 @@ class Unqueued:
     """The PRs this session marked ready that read green and are not in the merge queue (rule green-unqueued). owed is
     {PR number: {'sha', 'repo' or None, 'folder' or None, 'quiet'}}, oldest green first. A PR leaves it for good on the
     merge tool's enqueued or merged line that names it in any tool result that is no error (LANDED_LINE), the enqueued or
-    merged line of a `merge N --confirm`, a gh or MCP merge, close or return to draft, a push to it, or a red or unknown
+    merged line of a `merge N --confirm`, a gh or MCP merge, close or return to draft, a push to its branch, or a red or unknown
     verdict on that head. A `merge N --confirm` with any other outcome, or none yet, makes it quiet until the next user
     turn or the next CI verdict. One in the background keeps it quiet until the job ends: a `completed` notice ends the
     debt of that head when the merge call was the last of its line, and any other end makes it loud (a failed notice, a
@@ -2114,7 +2114,8 @@ class Unqueued:
         elif how == "push":
             for moved in filter(None, map(PUSHED_REF.match, text.splitlines())):
                 for number, entry in list(self.owed.items()):
-                    if sha_ties(moved.group("old"), entry["sha"]) or prs.branch_of(number) == moved.group("branch"):
+                    # Never by the old sha: a branch stacked on the PR starts at the PR's own head.
+                    if prs.branch_of(number) == moved.group("branch"):
                         del self.owed[number]
 
 
@@ -2144,7 +2145,7 @@ def merge_granted(repo, folder):
 
 def unqueued_pr(queue, session, now):
     """The number of the PR to ask `merge N --confirm` for, or None. The owed PRs are read newest first, one gh read each,
-    until one is askable: open, no draft, and based on the default branch. A PR whose read fails is skipped. With the
+    until one is askable: open, no draft, based on the default branch, and still at the head that read green. A PR whose read fails is skipped. With the
     newest askable that is one read, and with nothing to ask for it is none."""
     waiting = [(number, entry) for number, entry in reversed(list(queue.owed.items()))
                if not entry["quiet"] and number not in {job[0] for job in queue.running.values()}
@@ -2162,7 +2163,8 @@ def unqueued_pr(queue, session, now):
         except Exception:  # an unread repo, switch or PR asks nothing for this PR
             continue
         fields = dict(word.split("=", 1) for word in words if "=" in word)
-        if words[:1] == ["open"] and fields.get("draft") != "true" and fields.get("base") == fields.get("default"):
+        if words[:1] == ["open"] and fields.get("draft") != "true" and fields.get("base") == fields.get("default") \
+                and sha_ties(fields.get("head", ""), entry["sha"]):
             return number
     return None
 
@@ -2952,7 +2954,7 @@ SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR wi
 
 
 def pr_read(repo, number, folder=None):
-    """The words of one `gh api` read of a PR: its state, the merge time when merged, then draft=, base= and default=.
+    """The words of one `gh api` read of a PR: its state, the merge time when merged, then draft=, base=, default= and head=.
     repo and folder as pr_state takes them. A read that fails raises."""
     if not PR_NUMBER.match(str(number)) or (repo is not None and not REPO_SLUG.match(repo)):
         raise ValueError("PR or repo name unreadable")
@@ -2962,7 +2964,7 @@ def pr_read(repo, number, folder=None):
     import git_reads  # the one home of the silence window
     code, out, stopped = _nowindow.run_until_hang(
         [_nowindow.resolve_program("gh"), "api", "repos/%s/pulls/%s" % (repo or "{owner}/{repo}", number), "--jq",
-         '[.state, (.merged_at // ""), "draft=\\(.draft)", "base=\\(.base.ref)", "default=\\(.base.repo.default_branch)"] | join(" ")'],
+         '[.state, (.merged_at // ""), "draft=\\(.draft)", "base=\\(.base.ref)", "default=\\(.base.repo.default_branch)", "head=\\(.head.sha)"] | join(" ")'],
         hang=git_reads.silence_window(), cwd=cwd, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if stopped:
         raise OSError("gh api stopped on a hang")

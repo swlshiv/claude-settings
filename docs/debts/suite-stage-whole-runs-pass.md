@@ -3,7 +3,7 @@
 **What.** The rule `agent-full-lint` refuses a whole run of a long test file. It misses three forms:
 
 - a run by folder (`pytest lint/`, `unittest discover`, `node --test dir/`) (PR 4732 review);
-- a run under `caffeinate` (the same review);
+- a run under `caffeinate` (the same review), `caffeinate -i bin/cheap-lints` included (PR 5787 review);
 - a slice of the file piped into a shell (`sed -n ... | bash`). On Dec 24, 2026 a test-author ran two cases of the simulator suite this way, before the rule refused the plain form (PR 5680 review).
 
 The simulator suite has no switch for one case (read lint/test_sim_test.sh, which takes no argument), and decision `lanes-run-no-full-ci-job` allows no local run of it. So its new cases have no red run before the merge queue, and an agent looks for another way.
