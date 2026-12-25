@@ -5,6 +5,7 @@ iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here wh
 ## Members
 
 - record: duo-fold-tool
+- record: shared-screen-check
 - record: ios-ship-is-one-shared-tool
 - record: ios-mac-install-first
 - record: sim-test-is-the-one-boot-path

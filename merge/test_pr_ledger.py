@@ -277,6 +277,21 @@ class NextActShapes(LedgerCase):
         act, _red = self.next_act(out, 7)
         self.assertEqual(act, "new pull request", f"#7's record fails rounds 1 to 3, so no round is left and its act is a new pull request:\n{out}")
 
+    def chain_read(self, steps, head):
+        """-> the `merge --reviewed` output for #7 at LIVE, holding the records of a chain whose newest record names `head`."""
+        comments = [tm.review_comment(1000 + i, 7, body, created=iso(10 - i)) for i, body in enumerate(tm.fix_chain(steps, head=head))]
+        return self.reviewed(LedgerHost([pull(7)], comments=comments, commits={LIVE: [OLD]}))
+
+    def test_a_failed_fix_verifier_after_a_passed_round_two_reads_new_pull_request(self):
+        # owner, page item 1334 b: at the record's head, and after a plain commit moved the head past it
+        for label, steps in tm.NEW_PR_CHAINS.items():
+            for head, state in ((LIVE, "open"), (OLD, "stale")):
+                with self.subTest(chain=label, state=state):
+                    out = self.chain_read(steps, head)
+                    self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} {state}: ", f"control: #7's record does not read {state}")
+                    act, _red = self.next_act(out, 7)
+                    self.assertEqual(act, "new pull request", f"#7's fix check failed after a passed review, so no round 3 is owed:\n{out}")
+
     def test_a_stale_record_with_a_failed_fix_verifier_reads_fresh_full_review(self):
         fix = tm.fix_verifier_line("FAIL", head=OTHER)
         host = LedgerHost([pull(7)], comments=[record(7, 10, head=OLD, fix=(fix,))], commits={LIVE: [OLD]})
@@ -284,6 +299,14 @@ class NextActShapes(LedgerCase):
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale at the live head")
         act, _red = self.next_act(out, 7)
         self.assertEqual(act, "fresh full review", f"#7's fix check failed, so one fresh full review at the live head is owed:\n{out}")
+        chains = {label: tm.NEXT_ROUND_CHAINS[label] for label in ("round 1 FAIL", "rounds 1 and 2 FAIL")}
+        chains["a PASS fix verifier on a passed round 2"] = ((tm.ROUNDS_PASSED_TWO, "PASS"),)
+        for label, steps in chains.items():
+            with self.subTest(chain=label):
+                out = self.chain_read(steps, OLD)
+                self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale")
+                act, _red = self.next_act(out, 7)
+                self.assertEqual(act, "fresh full review", f"#7's moved head owes a fresh full review:\n{out}")
 
     def test_a_pr_whose_base_ref_is_an_open_pr_head_reads_blocked_on_it(self):
         out = self.reviewed(LedgerHost([pull(7, base="feat5", hours_ago=5), pull(5, draft=True, hours_ago=2)]))

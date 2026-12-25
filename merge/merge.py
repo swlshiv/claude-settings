@@ -57,8 +57,9 @@
                           a clean merge of main into the Head (see --reviewed).
                           The refusal of a restarting record offers, in order, carry by tree (this head holds the tree the earlier record reviewed: a new PR
                           whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix verifier failed) or, after a failed fix verifier, the next round, then a new branch as the last resort.
+                          After a failed fix verifier that followed a pass past the first round, it offers only a new pull request, whose review starts over.
   merge --reviewed        one line per open PR, with its review state (bad when the newest record does not parse; no record when it has none),
-                          its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left), fix verifier,
+                          its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left, or a fix verifier that failed after a pass short of the last round, stale or not), fix verifier,
                           fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch or batch run over its limit
                           in PR_STATE_AGE_HOURS, or none; a held, parked or replaced label with no valid Waits line reads none, even on a draft;
                           lane lint, owner lane, is a done record with no lane-lint PASS at its head; blocked on #N
@@ -867,11 +868,11 @@ def say_title_line(code):
     try:
         import title_status
         if title_status.rename_tool():
-            when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
+            when, otherwise = "at the end of this turn, if this pull request is this session's work", ""
             if code == "fin":  # a merge does not show that the session has nothing left to do
-                when = "at the end of this turn, if this pull request is this session's work and no work is left, "
+                when += " and no work is left"
                 otherwise = "If work is left, set the code that applies then, or remove the code. "
-            say(title_status.reminder(code, when=when, otherwise=otherwise))
+            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise))
     except Exception:  # the merge never fails on a title
         pass
 
@@ -1986,17 +1987,21 @@ def round_three_refusal(a, earlier):
     and the last round is refused when its rounds up to the second already read done. A record that opens at the last round stands on the chain:
     an earlier record must hold a second round, and no record from the newest one holding it onward may read done (a passed fix verifier after a
     failed second round reads done). A failed first round and a failed fix verifier lead to the second round, never to the last: no fix verifier
-    stands in for a failed second round. A last round after an earlier last round is refused. Reads no host."""
+    stands in for a failed second round. A last round after an earlier last round is refused. With no earlier last round, both forms are refused when a fix
+    verifier failed after review had passed past its first round (failed_after_pass): that change goes into a new pull request, whose review starts over. Reads no host."""
     earlier = [e for e in earlier if e]
     rounds = [r for r in a.round if r[0] <= 2]
     if not any(r[0] == REVIEW_LAST_ROUND for r in a.round):
         return ""
     def done(rec):
         return review_state(rec, rec["head"])[0] == "done"
+    held_last = any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"])
+    if failed_after_pass(earlier, REVIEW_LAST_ROUND):
+        return "review had passed and a fix verifier then failed, so this pull request owes no further round: put the change in a new pull request, which starts at round 1."
     if min(r[0] for r in a.round) < REVIEW_LAST_ROUND:  # the record repeats the earlier rounds before its last one
         shown = {"head": a.head, "kind": a.kind or "normal", "net": a.net_value, "rounds": rounds, "fix": None}
         return "round 3 follows a passed round 2, and a pass ends the review." if rounds and done(shown) else ""
-    if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]):
+    if held_last:
         return "this pull request already holds a round 3. A head that moved after a passed round 3 takes the full form: rounds 1-3 in one record, with no Fix check line."
     two = [i for i, e in enumerate(earlier) if any(r[0] == 2 for r in e["rounds"])]
     if not two:
@@ -3215,6 +3220,8 @@ unparsed_cause = _rl.unparsed_cause
 unparsed_note = _rl.unparsed_note
 last_design_line = _rl.last_design_line
 review_next_round = _rl.review_next_round
+failed_after_pass = _rl.failed_after_pass
+top_round = _rl.top_round
 
 _rr = load_family("merge_review_read.py")  # the review log readers' family: the lane-lint verdict, the review state at the live head and the carry; each name stays readable as merge.<name>
 lint_body = _rr.lint_body

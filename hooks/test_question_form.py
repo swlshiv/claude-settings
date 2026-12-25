@@ -4704,24 +4704,39 @@ def case_cross_repo_update_checked_with_needs_repo():
           {"repo": PAGE_REPO_NAME, "checked_with": CHECKED}, PAGE_REPO_NAME)
 
 
-# ------------------------------------------------------- checked_with is a session id, never a local desktop id
+# ------------------------------------------------------- checked_with may be the other repo's local desktop session
 #
-# A local desktop writer's id is `local_<uuid>`. The cross-repo check reads `checked_with` by the session shape only
-# (own_session's session id pattern, one home), so a bare local id is refused as main refuses it. The controls pass a
-# session-shaped id at both surfaces, so the refusal is the id's shape and not the decision.
+# The decision names that repo's owner's-computer session as a checker, and a local desktop session's id is
+# `local_<uuid>` (own_session's one home of the shapes). The full id passes. A short or wordy `local_` value, the
+# writer's own local id (env CLAUDE_CODE_HOST_SESSION_ID) and the id in the item's `owner` are refused.
 LOCAL_CHECKED = "local_0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"  # a made-up local desktop id, bare: no prefix, no suffix
+LOCAL_WRITER = "local_9f8e7d6c-5b4a-4938-8271-605f4e3d2c1b"  # another one: the session that files the item
+LOCAL_NOT_IDS = (("short", "local_0a1b2c3d"), ("prefix alone", "local_"), ("a word", "local_triage"),
+                 ("one digit short", LOCAL_CHECKED[:-1]), ("a file name", LOCAL_CHECKED + ".json"),
+                 ("words around it", "triage " + LOCAL_CHECKED), ("empty", ""))
+HOST_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop app's own id of a local session
 
 
-def case_cross_repo_checked_with_local_id_refused():
-    """(xxii) A bare local desktop id as `checked_with` is refused, and the reason names `checked_with`. The two
-    session-shaped controls pass on both surfaces, so the refusal comes from the id's shape alone."""
-    cross("(xxii) bare local id as checked_with", "set", ma144(checked=LOCAL_CHECKED), PAGE_REPO_NAME,
-          ("checked_with",))
-    at_page("(xxii) bare local id as checked_with", "set", ma144_write(checked=LOCAL_CHECKED),
-            tcj.origin_page_repo(), ("checked_with",))
-    cross("(xxii control) session-shaped checked_with passes", "set", ma144(checked=CHECKED), PAGE_REPO_NAME)
-    at_page("(xxii control) session-shaped checked_with passes", "set", ma144_write(checked=CHECKED),
+def case_cross_repo_checked_with_local_id():
+    """(xxii) A full local desktop id as `checked_with` passes on another repo's decision. Every other `local_` value,
+    the id in the item's `owner` and the writer's own local id are refused, naming `checked_with`."""
+    cross("(xxii) full local id as checked_with passes", "set", ma144(checked=LOCAL_CHECKED), PAGE_REPO_NAME)
+    at_page("(xxii) full local id as checked_with passes", "set", ma144_write(checked=LOCAL_CHECKED),
             tcj.origin_page_repo())
+    for label, value in LOCAL_NOT_IDS:
+        cross("(xxii) checked_with %s is refused" % label, "set", ma144(checked=value), PAGE_REPO_NAME,
+              ("checked_with",))
+    at_page("(xxii) short local id is refused", "set", ma144_write(checked="local_0a1b2c3d"),
+            tcj.origin_page_repo(), ("checked_with",))
+    cross("(xxii) checked_with is the local id in owner", "set",
+          ma144(checked=LOCAL_CHECKED, owner="triage (%s)" % LOCAL_CHECKED), PAGE_REPO_NAME, ("checked_with",))
+    cross_as_writer("(xxii) checked_with is the local writer's own id", ma144(checked=LOCAL_WRITER, owner="coordinator"),
+                    LOCAL_WRITER, ("checked_with",))
+    with mock.patch.dict(os.environ, {HOST_ENV: LOCAL_WRITER}):
+        writer_verdict("(xxii) guard: checked_with is this local session's own id",
+                       guard_refusal(writer_input(checked=LOCAL_WRITER, owner="coordinator"), None), refused=True)
+        writer_verdict("(xxii control) guard: a local session, checked_with another local id",
+                       guard_refusal(writer_input(checked=LOCAL_CHECKED, owner="coordinator"), None), refused=False)
 
 
 # ------------------------------------------------------- judged_item_writes reads a file_path at the payload cwd
@@ -6390,7 +6405,7 @@ def main():
                  case_cross_repo_writer_session_is_not_the_checker, case_cross_repo_writer_session_controls,
                  case_cross_repo_writer_guard_path, case_malformed_hosted_origin_keeps_the_page_guards, case_cross_repo_writer_page_item_hit,
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
-                 case_cross_repo_checked_with_local_id_refused,
+                 case_cross_repo_checked_with_local_id,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
                  case_reply_selector_selects_a_reply_batch_update, case_reply_selector_selects_a_close_batch,
                  case_reply_selector_selects_a_str_replace_on_reply, case_closed_item_without_reply_stays_unjudged,

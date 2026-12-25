@@ -36,7 +36,7 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   requires the same earlier push and binds the sha as the lease entry does. Its Never covers names each
   act in REFSPEC_REFUSED (decision auto-mode-owner-acts).
 - No entry names a batch runner or its lease (ruling own-eliminate-batch-runner).
-- The Owner Session Message entry names no session tag, `cs-build:` or `cs-repo:` (shared_names.py).
+- The Owner Session Message entry names no session tag, `cs-build:` or `cs-repo:`.
 - merge/cloud_allow.json holds exactly one `--confirm` merge rule.
 - One "Merge Review Record:" entry quotes `merge <pr> --review-record` in both flag orders, names the
   `merge` and `~/.claude/bin/merge` tools, and names each record flag read from the parser in merge/merge_args.py.
@@ -78,7 +78,6 @@ sys.path.insert(0, HOOKS)
 
 import guard_branch_worktree  # noqa: E402
 import guard_push_delete  # noqa: E402
-import shared_names  # noqa: E402  the session tag names a lease-holder entry must not carry (hooks/shared_names.py)
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "skills", "waiting-page"))
 import page_grant  # noqa: E402
@@ -581,7 +580,7 @@ class OwnerMessageNamesNoSessionTag(unittest.TestCase):
     def test_no_entry_names_a_session_tag(self):
         entry = allow_entry(OWNER_MESSAGE)
         self.assertIsNotNone(entry, "need exactly one '%s' entry in autoMode.allow" % OWNER_MESSAGE)
-        for tag in (shared_names.BUILD_TAG, shared_names.REPO_TAG):
+        for tag in ("cs-build:", "cs-repo:"):
             self.assertNotIn(tag, entry, "'%s' names the session tag %s" % (OWNER_MESSAGE, tag))
 
 

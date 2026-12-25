@@ -8,7 +8,7 @@ paths:
 # CI in claude-settings
 
 The shared CI recipe is `skills/ci-hygiene/SKILL.md`. This file holds the facts that are true only of
-claude-settings' own CI. Each step number below is a step of that skill.
+claude-settings' own CI. Each step number below is a step of that skill. Step 8 is `skills/ci-hygiene/merge.md`.
 
 - **Merge queue (step 8).** An organization owns claude-settings, so its main can have a GitHub merge queue,
   and it has one.
@@ -41,8 +41,8 @@ claude-settings' own CI. Each step number below is a step of that skill.
   daily skip (the `nightly-skip` job) skips a daily only when main has not moved since the last green daily;
   a failed read runs everything. `scope` waits on that job, so nothing is cancelled.
 - **Event-guarded jobs (step 19).** The five macOS jobs carry their event guard (daily and dispatch only)
-  and their flag in a job-level `if:`: `shell-macos`, `shell-macos-2`, `checks-macos`, `checks-macos-b` and
-  `checks-macos-sweep`. The push-off jobs are the Windows and mutation jobs, whose job-level `if:` is
+  in a job-level `if:`: `shell-macos`, `shell-macos-2`, `checks-macos`, `checks-macos-b` and
+  `checks-macos-sweep`. The flag term beside that guard skips no job, because the guard already makes it true. The push-off jobs are the Windows and mutation jobs, whose job-level `if:` is
   `github.event_name != 'push'`, with the records-only conditions. The Windows jobs that run on a pull
   request also carry the `pr_full` flag that `scope-skips` names. Windows guard shards 2 to 5 and merge
   shards 2 to 10 carry no `pr_full` flag. The draft guard sits on each shard's step.

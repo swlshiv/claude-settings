@@ -63,7 +63,10 @@ Interface the hook must match:
   reply rule's text, `started` the time.monotonic reading the call's limit counts from. It returns an object with `rule`
   (empty or None on an allow), `reason`, `context` (the yes/no hint, else "") and `verdict` (the model's own answer, or
   None). It prints nothing on stdout, never calls refuse() and never exits. main() takes its refusal from it.
-- settings.json: one command hook on `Agent|AskUserQuestion|ArtifactData` runs call_judge.py with a timeout
+- The privacy rule (decision public-paths-no-scrub, hooks/privacy_stance.py): a brief or a Workflow script whose sentences may
+  set a privacy limit gets one model call with the rule, and a finding refuses under that decision's slug. A judged box that
+  uses a privacy word carries the rule in its one call.
+- settings.json: one command hook on `Agent|Workflow|AskUserQuestion|ArtifactData` runs call_judge.py with a timeout
   above the longest model call (60 s). No `prompt` or `agent` hook is left on any of the three tools.
 - Past rulings (spec past-rulings): a judged AskUserQuestion or waiting-page item write also carries the decision
   records and the `roadmap` step rulings that question_form.past_rulings finds, and an eighth item that refuses a
@@ -638,6 +641,24 @@ def db_write_input(ops, slug="waitpage", session=SID_A, cwd=PAGE_REPO):
     return json.dumps(payload)
 
 
+def db_write_files_input(docs, slug="waitpage"):
+    """One claude-artifacts db_write_files call: db_write_input's call with each op's `data` moved to a file that
+    `file_path` names. `docs` are {op, path} with `data` (written as JSON), `text` (written as it stands) or neither
+    (no file is made). Returns (stdin text, file paths)."""
+    folder = tempfile.mkdtemp(dir=ROOT)
+    files, paths = [], []
+    for i, doc in enumerate(docs):
+        path = os.path.join(folder, "page-doc-%d.json" % i)
+        if "data" in doc or "text" in doc:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(doc["text"] if "text" in doc else json.dumps(doc["data"]))
+        files.append({"op": doc["op"], "path": doc["path"], "file_path": path})
+        paths.append(path)
+    payload = json.loads(db_write_input([], slug=slug))
+    payload.update(tool_name="mcp__claude-artifacts__db_write_files", tool_input={"slug": slug, "files": files})
+    return json.dumps(payload), paths
+
+
 def model_of(argv):
     return argv[argv.index("--model") + 1] if "--model" in argv else None
 
@@ -785,6 +806,142 @@ def case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brie
     check("control: an Explore brief under 60 words reaches the model, after one call, with the page clause, and the model's deny "
           "refuses it", "waiting-page item" in page_order_reason(r) and page_call(r) and bool(page_item_clause())
           and page_item_clause() in prompt, detail(r))
+
+
+# The privacy rule (decision public-paths-no-scrub): only secrets are private. The first text is the incident's own sentence
+# (Dec 24, 2026, 15:18 CST), which the session also wrote into its agents' briefs.
+PRIVACY_RULE = "public-paths-no-scrub"
+PRIVACY_INCIDENT = ("`claude-settings` is public and six of these repos are private, so nothing from the private ones can end "
+                    "up in the skill.")
+PRIVACY_LIMITS = (
+    PRIVACY_INCIDENT,
+    "This repo is public. Do not name the other repos in what you write.",
+    "Strip the private repo names from the examples before you write them down.",
+    "The work item names are confidential.",
+    "The user name is personal information, so leave it out.",
+    # A privacy word that starts a line, and a line break inside the limit.
+    "Write the skill.\nPrivate repo names must not appear in it.",
+    "Do not include, in any example you write,\nanything that names one of the\nprivate repos.",
+    # The hold comes first, or it is a verb that puts something else in place.
+    "Keep repo names out of the skill. This repo is public.",
+    "Use placeholders for the private repo names.",
+    "Replace private repo names with repo A and repo B.",
+    "Skip anything learned in the private repos.",
+    # A flat claim with no hold word.
+    "The other repo names are private.",
+    "Treat the repo names as private.",
+    "Mark these repo names private.",
+)
+PRIVACY_NONE = (  # no model call: no privacy word, no hold word beside it, or a code word
+    "Build the settings screen and do not touch the menu.",
+    "Read the seven public repos. List each workflow file.",
+    "Build the settings screen. Read the spec first. It names a public repo. Run the tests. Do not edit the menu.",
+    "Do not call the private method from outside, and never read the private key.",
+    "Never edit the files under public/ by hand.",
+)
+PRIVACY_FLAG = '{"ok": false, "privacy": true, "reason": "PRIV-31c7 drop the limit on private repo names."}'
+
+
+def privacy_module():
+    return load_file_module(os.path.join(os.path.dirname(HOOK), "privacy_stance.py"), "privacy_stance_cases")
+
+
+def workflow_input(**tool_input):
+    return json.dumps({"session_id": SID_A, "tool_name": "Workflow", "tool_input": tool_input})
+
+
+def workflow_script(brief):
+    return "export const meta = {name: 'r', description: 'd'}\nawait agent(%s, {agentType: 'builder'})" % json.dumps(brief)
+
+
+def case_privacy_limit_in_a_brief_is_refused():
+    stance = privacy_module().stance()
+    for text in PRIVACY_LIMITS:
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=PRIVACY_FLAG)
+        prompt = r.calls[0]["prompt"] if r.calls else ""
+        check("privacy: the brief '%s' gets one call that carries the rule and the stance" % text[:40],
+              page_call(r) and PRIVACY_RULE + ":" in prompt and stance in prompt, detail(r))
+        check("privacy: that brief is refused under the decision's slug, with its cite",
+              page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7") and "(decision public-paths-no-scrub," in page_order_reason(r)
+              and r.log.count("\tdeny\t%s\t" % PRIVACY_RULE) == 1, detail(r))
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=ALLOW)
+        check("privacy control: the same brief passes when the model says ok", r.code == 0 and r.out == "", detail(r))
+    for text in PRIVACY_NONE:
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=PRIVACY_FLAG)
+        check("privacy control: the brief '%s' makes no call" % text[:40], r.out == "" and r.calls == [], detail(r))
+
+
+def case_privacy_limit_in_a_workflow_is_refused():
+    path = os.path.join(ROOT, "privacy-workflow.js")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(workflow_script(PRIVACY_INCIDENT))
+    for label, given in (("script", {"script": workflow_script(PRIVACY_INCIDENT)}), ("scriptPath", {"scriptPath": path}),
+                         ("args", {"script": workflow_script("Read the files."), "args": {"limit": PRIVACY_INCIDENT}})):
+        r = run_hook(workflow_input(**given), answer=PRIVACY_FLAG)
+        check("privacy, workflow %s: one call on the spawn row, refused under the slug" % label,
+              page_call(r) and "nothing from the private ones" in r.calls[0]["prompt"]
+              and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+    r = run_hook(workflow_input(script=workflow_script("Read the files and report.")), answer=PRIVACY_FLAG)
+    check("privacy control, workflow: a script with no limit makes no call", r.out == "" and r.calls == [], detail(r))
+    r = run_hook(workflow_input(scriptPath=path + ".gone"), answer=PRIVACY_FLAG)
+    check("privacy control, workflow: a script file that cannot be read allows, with one stderr line",
+          r.code == 0 and r.out == "" and r.calls == [] and "failed open" in r.err, detail(r))
+
+
+def case_privacy_relative_script_path_is_read_from_the_sessions_folder():
+    folder = tempfile.mkdtemp(dir=ROOT)
+    with open(os.path.join(folder, "flow.js"), "w", encoding="utf-8") as handle:
+        handle.write(workflow_script(PRIVACY_INCIDENT))
+    r = run_hook(json.dumps({"session_id": SID_A, "cwd": folder, "tool_name": "Workflow", "tool_input": {"scriptPath": "flow.js"}}),
+                 answer=PRIVACY_FLAG)
+    check("privacy, workflow: a relative script path is read from the session's folder",
+          len(r.calls) == 1 and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+
+
+def case_privacy_long_script_reaches_the_judge_whole():
+    text = "Never read the private notes of lane 7. " * 3000 + "Never name the private repos."
+    r = run_hook(workflow_input(script=workflow_script(text)), answer=PRIVACY_FLAG)
+    check("privacy, workflow: a script of 120,000 characters reaches the judge with its last limit",
+          len(r.calls) == 1 and text in r.calls[0]["prompt"], "%d calls" % len(r.calls))
+
+
+def case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PRIVACY_INCIDENT), answer=PRIVACY_FLAG, pass_=(SID_A, TIMED))
+    check("privacy: a timed override lifts the refusal of a builder brief",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), PRIVACY_RULE) and lifted_log(r, PRIVACY_RULE), detail(r))
+    # One verdict carries one finding, so an Explore on haiku that also sets a privacy limit must not slip past the model row.
+    r = run_hook(spawn_input("Explore", model="haiku", brief="Audit the records. " + PRIVACY_INCIDENT), answer=PRIVACY_FLAG,
+                 pass_=(SID_A, TIMED))
+    check("privacy: an Explore on haiku stays denied under a timed override",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
+
+
+def case_privacy_only_brief_is_judged_without_the_explore_row():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PRIVACY_INCIDENT), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("privacy: a brief that only a privacy limit brings to the judge carries no Explore row",
+          page_call(r) and PRIVACY_RULE + ":" in prompt and "Explore" not in prompt, detail(r))
+
+
+def case_privacy_record_as_a_past_ruling_is_not_relabelled():
+    # The privacy record is itself a past ruling a box may re-ask. An item-8 answer that names it keeps its own path.
+    box = good_box(problem="Problem (risk): may the private repo names stay in this public repo, so it needs your word")
+    answer = json.dumps({"ok": False, "item": 8, "reason": "8. %s already answers this question." % PRIVACY_RULE})
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": box}), answer=answer)
+    check("privacy, box: an item-8 answer that names the record is not refused under the privacy rule",
+          len(r.calls) == 1 and not page_order_reason(r).startswith(PRIVACY_RULE + ":")
+          and "\tdeny\t%s\t" % PRIVACY_RULE not in r.log, detail(r))
+
+
+def case_privacy_rule_rides_a_question_box():
+    box = good_box(problem="Problem (risk): may the private repo names stay in this public repo, so it needs your word")
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": box}), answer=PRIVACY_FLAG)
+    check("privacy, box: one call carries the rule, and the finding refuses under the slug",
+          len(r.calls) == 1 and PRIVACY_RULE + ":" in r.calls[0]["prompt"]
+          and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": good_box()}), answer=ALLOW)
+    check("privacy control, box: a box with no privacy word carries no privacy rule",
+          len(r.calls) == 1 and PRIVACY_RULE + ":" not in r.calls[0]["prompt"], detail(r))
 
 
 def case_agent_override():
@@ -1458,6 +1615,67 @@ def case_page_reject_and_accept():
     check("page db_write: a merge op with the item the judge rejects is denied by question-judge, after one model call",
           mrg.code == 0 and (mrg.deny() or {}).get("permissionDecision") == "deny"
           and mrg.reason().startswith("question-judge: ") and len(mrg.calls) == 1, detail(mrg))
+
+
+def run_matched(stdin_text, answer):
+    """run_hook only when settings.json's PreToolUse matcher for call_judge.py matches the call's tool name, as the app
+    does it. None when no matcher does: the app starts no hook, so nothing judges the call."""
+    tool = json.loads(stdin_text)["tool_name"]
+    with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
+        entries = json.load(f)["hooks"]["PreToolUse"]
+    matched = any(re.fullmatch(e["matcher"], tool) for e in entries
+                  if any("call_judge.py" in h.get("command", "") for h in e["hooks"]))
+    return run_hook(stdin_text, answer=answer) if matched else None
+
+
+def case_page_files_write_is_judged_as_db_write():
+    # db_write_files carries each document in a file. It is the same write as db_write, so it gets the same verdict.
+    doc = {"op": "set", "path": "items/p1", "data": good_page_item()}
+    forms = (("db_write", db_write_input([doc])), ("db_write_files", db_write_files_input([doc])[0]))
+    for tool, stdin_text in forms:
+        bad = run_matched(stdin_text, PAGE_FLAG)
+        prompt = bad.calls[0]["prompt"] if bad and bad.calls else ""
+        check("page files: the card the judge rejects, sent by %s, is denied by question-judge" % tool,
+              bad is not None and (bad.deny() or {}).get("permissionDecision") == "deny"
+              and bad.reason().startswith("question-judge: ") and PAGE_MARK in prompt,
+              detail(bad) if bad else "no call_judge.py matcher matches this tool")
+        good = run_matched(stdin_text, ALLOW)
+        check("page files: a card the judge accepts, sent by %s, passes after one model call" % tool,
+              good is not None and good.code == 0 and good.out == "" and "\tdeny\t" not in good.log
+              and len(good.calls) == 1, detail(good) if good else "no call_judge.py matcher matches this tool")
+
+
+def case_page_files_unreadable_file_is_not_passed_silently():
+    for label, extra in (("a file that is not there", {}), ("a file that is not JSON", {"text": "{ not json"}),
+                         ("a file that holds no JSON object", {"text": "[1, 2]"})):
+        stdin_text, paths = db_write_files_input([dict({"op": "set", "path": "items/p1"}, **extra)])
+        r = run_hook(stdin_text, answer=ALLOW)
+        check("page files: %s is denied, and the refusal names the file" % label,
+              r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+              and os.path.basename(paths[0]) in r.reason(), detail(r))
+
+
+    stdin_text, paths = db_write_files_input([{"op": "set", "path": "meta/page", "text": "{ not json"}])
+    r = run_hook(stdin_text, answer=ALLOW)
+    check("page files: an unreadable meta/page file, which the parked-line check reads, is denied and named",
+          (r.deny() or {}).get("permissionDecision") == "deny" and os.path.basename(paths[0]) in r.reason(), detail(r))
+    # Controls: no check reads these files, so the call judge does not refuse them and calls no model.
+    for label, doc in (("a delete of an item", {"op": "delete", "path": "items/p1"}),
+                       ("an unreadable file of another collection", {"op": "set", "path": "answers/p1", "text": "{ not json"}),
+                       ("an unreadable file of another meta document", {"op": "set", "path": "meta/other", "text": "{ not json"}),
+                       ("a readable meta/page file", {"op": "set", "path": "meta/page", "data": {"parked": []}})):
+        r = run_hook(db_write_files_input([doc])[0], answer=ALLOW)
+        check("page files: %s is not refused as unread" % label, r.code == 0 and r.out == "" and not r.calls, detail(r))
+
+
+def case_page_files_inline_data_is_not_judged_in_place_of_the_file():
+    doc = {"op": "set", "path": "items/p1", "data": dict(good_page_item(), n=4321)}
+    payload = json.loads(db_write_files_input([doc])[0])
+    payload["tool_input"]["files"][0]["data"] = dict(good_page_item(), n=8765)
+    r = run_hook(json.dumps(payload), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("page files: the judge reads the file's document, never the inline data beside it",
+          len(r.calls) == 1 and "4321" in prompt and "8765" not in prompt, detail(r))
 
 
 def case_page_no_model_call():
@@ -2647,9 +2865,10 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the two claude-artifacts db writes",
-          matcher == {"Agent", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
-                      "mcp__claude-artifacts__db_str_replace"}, entry.get("matcher"))
+    check("settings: its matcher is Agent, Workflow, AskUserQuestion, ArtifactData and the three claude-artifacts db writes",
+          matcher == {"Agent", "Workflow", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
+                      "mcp__claude-artifacts__db_write_files", "mcp__claude-artifacts__db_str_replace"},
+          entry.get("matcher"))
     # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
     # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
     row = limits.limit("command-hook-timeout")
@@ -4055,7 +4274,11 @@ CASES = (
     case_page_item_order_refuses_the_phrasings_the_old_check_missed,
     case_page_item_order_passes_a_lane_that_reports_its_question,
     case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
-    case_agent_override, case_explore_row_is_vetoed,
+    case_privacy_limit_in_a_brief_is_refused, case_privacy_limit_in_a_workflow_is_refused,
+    case_privacy_long_script_reaches_the_judge_whole,
+    case_privacy_relative_script_path_is_read_from_the_sessions_folder, case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds,
+    case_privacy_only_brief_is_judged_without_the_explore_row, case_privacy_record_as_a_past_ruling_is_not_relabelled,
+    case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_vetoed,
     case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
     case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
     case_question_box_consult_before_ask,
@@ -4067,6 +4290,8 @@ CASES = (
     case_box_route_refuses_a_main_box_with_no_send_to_the_writer, case_box_route_sent_box_reaches_the_model_judge,
     case_box_route_skips_an_agent_box, case_box_route_skips_a_box_with_no_transcript,
     case_page_fixture_passes_the_form, case_page_reject_and_accept,
+    case_page_files_write_is_judged_as_db_write, case_page_files_unreadable_file_is_not_passed_silently,
+    case_page_files_inline_data_is_not_judged_in_place_of_the_file,
     case_page_no_model_call, case_page_batch_one_call, case_page_override,
     case_page_model_failure_fails_open, case_page_str_replace_judged,
     case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,

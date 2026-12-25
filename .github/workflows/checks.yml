@@ -880,6 +880,11 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_verdict.py ')) }}
         run: python3 lint/test_verdict.py
 
+      - name: Screen check fixture suite
+        background: true
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_screen_check.py ')) }}
+        run: python3 lint/test_screen_check.py
+
       - name: Wait for every suite
         wait-all:
 
@@ -2497,10 +2502,6 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_splice.py ')) }}
         run: python3 skills/waiting-page/test_splice.py
 
-      - name: Waiting page view fixture suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_view.py ')) }}
-        run: python3 skills/waiting-page/test_view.py
-
       - name: Waiting page store writer suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_store_write.py ')) }}
         run: python3 skills/waiting-page/test_store_write.py
@@ -2869,6 +2870,11 @@ jobs:
         run: |
           test -s "$VERDICT_LOG"
           grep -e '^ok  *- ' -e '^SKIP  *- ' -e '^FAIL  *- ' "$VERDICT_LOG"
+
+      # A guest: this job is one of the few that start on a ready run of a queued base, so a page change that breaks the view builder shows there, before the queue (decision draft-until-reviewed).
+      - name: Waiting page view fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_view.py ')) }}
+        run: python3 skills/waiting-page/test_view.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
