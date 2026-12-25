@@ -581,6 +581,21 @@ def temp_set_age(path, hours_ago):
     os.utime(path, (stamp, stamp))
 
 
+def ended(pid):
+    """True when PID runs no more. A zombie counts: a container's pid 1 may never reap it."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=30).stdout.strip()
+    return not state or state.startswith("Z")
+
+
+def end_pid(pid):
+    if not ended(pid):
+        os.kill(pid, signal.SIGKILL)
+
+
 def temp_dead_pid():
     """A pid whose process has already run to its end, so no live process holds it."""
     child = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -14818,8 +14833,14 @@ import sweep  # noqa: E402
 # unstubbed --confirm would reap the real machine's dead-rooted servers.
 sweep.find_dead_rooted = lambda *a, **k: []
 sweep.find_loose_processes = lambda *a, **k: []
-sweep.reap_listener = lambda decision: None
+if not %(real_reap)r:
+    sweep.reap_listener = lambda decision: None
 sweep.sim_tier = lambda *a, **k: []
+
+# A pid in OTHER_USER_PIDS reads as another user's process: a case run by one account cannot make a second one.
+OTHER_USER_PIDS = %(other_user_pids)r
+_real_owner = sweep.is_current_user_process
+sweep.is_current_user_process = lambda pid: False if pid in OTHER_USER_PIDS else _real_owner(pid)
 
 # Two seams, for what Linux cannot make real. A Windows junction is a link only sweep.is_link sees, so
 # the names in LINK_NAMES are read as links. A pid in EPERM_PIDS has an owner this user may not signal:
@@ -14916,13 +14937,14 @@ class LeftoverTempFolderTests(unittest.TestCase):
                    JANITOR_RUN_LOG=os.path.join(self.base, "run.log"))
         return env
 
-    def run_sweep(self, *flags, link_names=(), eperm_pids=()):
+    def run_sweep(self, *flags, link_names=(), eperm_pids=(), other_user_pids=(), real_reap=False):
         """The real sweep on the fixture repo, in a child process with the fixture temp folder. LINK_NAMES
         and EPERM_PIDS are the two seams LEFTOVER_RUNNER installs for the link and owner-read keeps."""
         runner = os.path.join(self.base, "runner.py")
         write(runner, LEFTOVER_RUNNER % {"hooks": os.path.join(REPO_ROOT, "hooks"), "janitor": HERE,
                                          "now": self.now, "link_names": sorted(link_names),
-                                         "eperm_pids": sorted(eperm_pids)})
+                                         "eperm_pids": sorted(eperm_pids),
+                                         "other_user_pids": sorted(other_user_pids), "real_reap": real_reap})
         proc = subprocess.run([sys.executable, runner, "--restore-log", os.path.join(self.base, "restore.log"),
                                *flags, self.repo], cwd=self.base, env=self.child_env(),
                               capture_output=True, text=True, timeout=120)
@@ -14940,6 +14962,64 @@ class LeftoverTempFolderTests(unittest.TestCase):
 
     def assertKept(self, folder, cause, proc):
         self.assertTrue(os.path.isdir(folder), "%s\n  was removed: %s\n%s" % (cause, folder, self.report(proc)))
+
+    def orphan_in(self, folder):
+        """A sleeping process with no parent, whose working folder is FOLDER."""
+        os.makedirs(folder, exist_ok=True)
+        out = subprocess.run(["sh", "-c", "sleep 600 </dev/null >/dev/null 2>&1 & echo $!"], cwd=folder,
+                             capture_output=True, text=True, timeout=30, check=True).stdout
+        pid = int(out)
+        self.addCleanup(end_pid, pid)
+        if _real_ppid_posix(pid) not in (1, None):
+            self.skipTest("a subreaper adopted the fixture, not init")
+        return pid
+
+    def stray_fixture(self):
+        """(target, keeps): the orphan in a deleted test folder, and {what: pid} of the processes that must stay."""
+        def named(owner, parent=None):
+            return os.path.join(parent or self.test_temp, "%d-%s" % (owner, uuid.uuid4().hex))
+
+        gone = [named(self.dead_pid) for _ in range(3)]
+        elsewhere = named(self.dead_pid, os.path.join(self.temp, "other-root"))
+        target = self.orphan_in(os.path.join(gone[0], "case"))
+        os.makedirs(gone[1])
+        child = subprocess.Popen(["sleep", "600"], cwd=gone[1])
+        self.addCleanup(self.stop_child, child)
+        keeps = {"with a live parent": child.pid,
+                 "whose folder exists and whose owner pid runs": self.orphan_in(named(self.live_pid())),
+                 "in a deleted folder outside claude-settings-test-temp": self.orphan_in(elsewhere),
+                 "of another user": self.orphan_in(gone[2])}
+        for folder in gone + [elsewhere]:
+            shutil.rmtree(folder)
+        return target, keeps
+
+    @staticmethod
+    def reap_lines(proc, pid):
+        return [line for line in proc.stdout.splitlines()
+                if re.search(r"\bpid=%d\b" % pid, line) and "reap" in line.lower()]
+
+    @unittest.skipIf(os.name == "nt", "the orphan fixture is POSIX only")
+    def test_preview_names_an_orphan_in_a_deleted_test_folder(self):
+        target, keeps = self.stray_fixture()
+        proc = self.run_sweep(other_user_pids=[keeps["of another user"]])
+        self.assertTrue(self.reap_lines(proc, target),
+                        "the preview has no reap line with pid=%d, an orphan whose working folder is a deleted test "
+                        "folder\n%s" % (target, self.report(proc)))
+        for what, pid in keeps.items():
+            self.assertFalse(self.reap_lines(proc, pid), "the preview would reap a process %s" % what)
+        self.assertFalse(ended(target), "a preview without --confirm ended the process")
+
+    @unittest.skipIf(os.name == "nt", "the orphan fixture is POSIX only")
+    def test_confirm_ends_only_the_orphan_in_a_deleted_test_folder(self):
+        target, keeps = self.stray_fixture()
+        proc = self.run_sweep("--confirm", other_user_pids=[keeps["of another user"]], real_reap=True)
+        deadline = time.monotonic() + 30  # a hang guard: SIGTERM ends a sleep at once
+        while not ended(target) and time.monotonic() < deadline:
+            threading.Event().wait(0.05)
+        self.assertTrue(ended(target), "--confirm did not end the orphan whose working folder is a deleted test "
+                                       "folder\n%s" % self.report(proc))
+        for what, pid in keeps.items():
+            self.assertFalse(ended(pid), "--confirm ended a process %s" % what)
 
     def test_preview_lists_a_dead_owner_mutate_guard_folder(self):
         folder = self.mutate_guard_leftover(self.dead_pid, self.OLD_HOURS)
