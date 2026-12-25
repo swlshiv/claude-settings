@@ -887,9 +887,21 @@ class RuffRuleSet(unittest.TestCase):
         self.shared_line(out)
 
     def test_configs_that_name_no_set_run_the_shared_set(self):
-        for name, text in (("pyproject.toml", '[project]\nname = "x"\nversion = "1"\n'), ("ruff.toml", "line-length = 120\n")):
-            with self.subTest(config=name):
-                self.shared_line(self.ran({name: text, "a.py": STYLE_PY}, 0))
+        unused = "import os\n" + STYLE_PY  # F401 is in the shared set, so only the per-file line lets this pass.
+        for name, text, source in (("pyproject.toml", '[project]\nname = "x"\nversion = "1"\n', STYLE_PY),
+                                   ("ruff.toml", "line-length = 120\n", STYLE_PY),
+                                   ("ruff.toml", '[lint.per-file-ignores]\n"a.py" = ["F401"]\n', unused),
+                                   ("docs/pyproject.toml", "[project\n", STYLE_PY)):  # does not parse, names no ruff
+            with self.subTest(config=name, text=text):
+                self.shared_line(self.ran({name: text, "a.py": source}, 0))
+
+    def test_own_ignore_is_kept(self):
+        for name, text, key in (("ruff.toml", '[lint]\nignore = ["F401"]\n', "lint.ignore"),
+                                ("pyproject.toml", '[tool.ruff]\nextend-ignore = ["F401"]\n', "extend-ignore")):
+            with self.subTest(key=key):
+                out = self.ran({name: text, "a.py": "import os\n"}, 0)
+                self.own_line(out, name)
+                self.assertTrue(one_line_with(self.said(out), name, key), "no line names %s:\n%s" % (key, out))
 
     def test_own_wider_select_is_kept(self):
         out = self.ran({"ruff.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
@@ -916,9 +928,11 @@ class RuffRuleSet(unittest.TestCase):
         self.own_line(out, "base.toml")
 
     def test_config_that_does_not_parse_fails_and_is_named(self):
-        # No Python sits under docs/, so ruff itself never reads this file.
-        out = self.ran({"docs/ruff.toml": "select = [\n", "a.py": GOOD_PY}, 1)
-        self.assertTrue(one_line_with(out, "docs/ruff.toml"), out)
+        # No Python sits under docs/, so ruff itself never reads these files.
+        for name, text in (("docs/ruff.toml", "select = [\n"), ("docs/pyproject.toml", "[tool.ruff\n")):
+            with self.subTest(config=name):
+                out = self.ran({name: text, "a.py": GOOD_PY}, 1)
+                self.assertTrue(one_line_with(out, name), out)
 
 
 class CodeCheckCommandLineLength(unittest.TestCase):

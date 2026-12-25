@@ -3358,8 +3358,8 @@ class LintTools(Job):
 
     def setUp(self):
         super().setUp()
-        # CI's checkout has actions/code-check, the table it reads from lint/, and the root ruff.toml that sets its ruff
-        # rules. A local uses: runs the repo under test's own copy. The base carries all three (lane commits them), so
+        # CI's checkout has actions/code-check, the table it reads from lint/ (which holds ruff's rule set), and the root
+        # ruff.toml with its per-file ignores. A local uses: runs the repo under test's own copy. The base carries all three (lane commits them), so
         # the diff under test has none of them.
         # No __pycache__: a checkout that ran code_check.py holds one, and `git add .` below would track its .pyc.
         shutil.copytree(os.path.join(CHECKOUT, "actions", "code-check"), os.path.join(self.root, "actions", "code-check"),
@@ -3634,7 +3634,7 @@ class CodeCheckFromCopiedInstall(Job):
     COPY_RULES = "**Outcomes first.** Judge every rule by its outcome.<!-- rule:outcomes-judge-by-outcome -->\n"
     COPY_STYLE = "**Output.** Write plainly.<!-- rule:output-write-in-ste -->\n"
     COPY_RECORD = "# Fixture record\n\nState: accepted\n"  # no Facts line: the facts probe has no live claim to read
-    # The in-repo run's tree: what ci-job imports, plus the root ruff.toml that sets ruff's rules. No actions/ and no
+    # The in-repo run's tree: what ci-job imports, plus the root ruff.toml with ruff's per-file ignores. No actions/ and no
     # shell files, so code_check's run over the tree stays small.
     IN_REPO = ("bin/ci-job", "bin/verdict", "hooks/*.py", "lint/workflow_steps.py", "ruff.toml")
 
