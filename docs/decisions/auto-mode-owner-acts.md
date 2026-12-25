@@ -222,7 +222,8 @@ Owner, 2026-12-25 00:45 CST, typed in lane off-artifacts' chat: "I think you jus
 
 - Incident, 2026-12-25 00:43 CST: auto mode refused one read of the waiting page's CPU figures, because the call needs a permission prompt.
 - The tool can read, create, change and delete anything in the owner's Cloudflare account, and an allow rule cannot tell a read from a change. So the rule fails the test "can be undone, or loses nothing". The owner was told this in the same chat, before the merge.
-- The filing session's bound, not the owner's words: a session only reads with it, unless the owner names the change. A deploy still needs their own yes. No check reads that bound.
+- The filing session's bound, not the owner's words: a session only reads with it, unless the owner names the change. No check reads that bound. No deploy of the waiting page rests on this rule (decision `page-moves-off-claude-artifacts`).
+- Agents: every agent file withholds the Cloudflare server (decision `agent-no-remote-tools`). An agent with no file of its own is not held back.
 - Never covers: any other Cloudflare tool, or the server-level form.
 - Undo: remove the line from `settings.json`.
 
