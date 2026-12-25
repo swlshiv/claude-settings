@@ -644,10 +644,9 @@ def handoff_lost_lines(tool, before, after, session_id):
         rows = swlshiv_precompaction.removed_numbered(before, after)
         if not rows:
             return []
-        import call_judge
         import guard_merge
         import limits
-        # The past-ruling margin row (its note names the Stop work after the vetter's call). What this hook needs after the call is unmeasured.
+        # One hang stop is kept after the call (limits.judge_seconds_left). What this hook needs after the call is unmeasured.
         left = limits.judge_seconds_left(guard_merge.ready_start(), time.monotonic)
         if left <= 0:
             record(tool, "noted", "handoff-lost-ask", "unknown: no time left in the hook")
