@@ -38,7 +38,7 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 - Runs every probe in `GROUPS` except `scorecard`, plus `lint/find_copies.py`, and `lint/check_agent_models.py` on
   each tracked `.claude/agents/*.md` of the child. `hooks` runs on the parent.
 - Counts each `lag` item as its own miss, so the verdict holds what the start line lists. An exception row names one as `lag: <name>`. Session pick, Dec 24, 2026, after a refuter ("holds with changes"). Not an owner ruling.
-- Leaves `no test on merge` out, in one line, while a private repo has `requiredChecks` "none": `ci` already gives that wait as a known gap.
+- Leaves `no test on merge` out, in one line, while a private repo has `requiredChecks` "none" and no workflow has a `pull_request` trigger: `ci` already gives that wait as a known gap.
 - Counts a rolled-out mark or extras file that `layout` misses once, under `layout`.
 - Prints each `pinned on purpose` line. It is a miss unless its comment cites a grant in the form an exception row needs: a date, a time and quoted words. No exception row reaches it.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.

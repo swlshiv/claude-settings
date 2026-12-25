@@ -232,7 +232,7 @@ scorecard: not a probe. It reads the group lines from stdin and rewrites the lay
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision
   `strict-run`). It also runs lint/check_agent_models.py on each tracked `.claude/agents/*.md` of the child. Each `lag`
   item is a miss of its own, and an unread one is unknown. Not counted: `no test on merge` in a private repo with
-  `requiredChecks` "none", and a rolled-out mark or extras file that `layout` already misses; one line says each. Each
+  `requiredChecks` "none" and no pull_request workflow, and a rolled-out mark or extras file that `layout` already misses; one line says each. Each
   `pinned on purpose` line is printed, and is a miss unless its comment cites a grant with a date, a time and quoted words.
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
@@ -4179,7 +4179,8 @@ LAG_BUILT = re.compile(LAG_SETTINGS + r"""/(?:\$\{\{\s*env\.|\$\{?)(\w+)""", re.
 LAG_WHY = re.compile(r"\bpin(s|ned)?\b|\bat a full commit sha\b", re.I)
 LAG_STATED = re.compile(r"\bpin(s|ned)?\s*:\s*[A-Za-z]{2,}", re.I)  # `pinned: <reason>`: one word of reason is enough
 LAG_REASON = re.compile(r"\bpin(s|ned)?\s*:\s*\w|\b(so|because|until|since)\b", re.I)  # any other form needs four words
-LAG_NO_GRANT = " - no owner's grant cited with its date, time and quoted words"  # ends a pin line that strict counts
+LAG_GRANT_FORM = 'YYYY-MM-DD HH:MM and quoted words, as in: owner, 2026-12-24 19:32 CST: "keep the pin"'  # full_grant's
+LAG_NO_GRANT = " - no owner's grant cited as " + LAG_GRANT_FORM  # ends a pin line that strict counts
 LAG_PIN_LINE = "pinned on purpose: "
 LAG_UNREAD_LINE = "unknown: "
 LAG_MAKE_VAR = re.compile(r"^(?:export[ \t]+)?(\w+)[ \t]*[?:]?=[ \t]*(.*?)[ \t]*$", re.M)
@@ -4519,8 +4520,8 @@ def lag_items(root):
         else:
             item("pinned commit", "%s:%d fetches claude-settings at a fixed commit - read the file from the folder that a "
                  "`uses: ...@stable` step downloads. A job that holds signing secrets keeps its pin only with the owner's "
-                 'grant: cite it, with date, time and quoted words, in a comment "pinned: <reason>" on that line, above it '
-                 "or above its step" % (rel, number))
+                 'grant: cite it in a comment "pinned: <reason>" on that line, above it or above its step, as %s'
+                 % (rel, number, LAG_GRANT_FORM))
     if unread and not items:
         raise CannotRun(unread)
     if unread:
@@ -4669,13 +4670,13 @@ def captured(run):
 
 def lag_left_out(root, rows):
     """{lag item name: line that says why} of the items strict does not count: the `rows` so far hold layout's miss for a
-    child not rolled out, and a child that waits for compliance has no test on merge by design."""
+    child not rolled out, and a child whose CI is off (ci_off) has no test on merge by design."""
     left = {}
     if any(line.startswith("layout: not rolled out") for _, line in rows):
         for name in ("rolled-out mark", "layout-extras.json"):
             left[name] = "lag: %s counted once, under layout: not rolled out" % name
     try:
-        if ci_waiting(root, tracked(root)):
+        if ci_off(root, tracked(root)):
             left["no test on merge"] = ('lag: no test on merge left out: a private repo with requiredChecks "none" '
                                         "waits for compliance")
     except CannotRun:
