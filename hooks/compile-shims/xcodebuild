@@ -171,8 +171,9 @@ def slow_down(name, args, tool):
     priority = compile_queue.BUILD_PRIORITY.get(mode)
     if not policy or not priority:
         return
-    sys.stderr.write("compile-queue: compiling at %s: the brake is on %s\n" % (
-        "low priority on a few cores" if mode == "light" else "lower priority", mode))
+    sys.stderr.write("compile-queue: compiling at %s: the brake is on %s%s\n" % (
+        "low priority on a few cores" if mode == "light" else "lower priority", mode,
+        ". It takes longer, so run it in the background" if mode == "light" else ""))
     sys.stderr.flush()
     words = [policy, *priority]
     if plan == "build":
