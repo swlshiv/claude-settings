@@ -6,18 +6,18 @@ owner, 2026-12-12 14:10 CST: Static counts that cut a run are banned. A static s
 
 owner, 2026-12-13 11:15 CST: "Size limits we set ourselves that have a specific citation showing they're approved specifically after the changes to numbers can be allowed too, but no we're not grandfathering in every static number if that's what you are asking"
 
-owner, 2026-12-13 11:27 CST: A tagged limit is not permitted. Its flag is mandatory and stays until the owner resolves all of the size limit stuff. The flag is not a red build: main does not go red. The four in the 12:07 CST pick below may merge, tagged.
+owner, 2026-12-13 11:27 CST: A tagged limit is not permitted. Its flag is mandatory and stays until the owner resolves all of the size limit stuff. The flag is not a red build: main does not go red.
 
 owner, 2026-12-13 12:07 CST, picking "Only #4748's four" over A (every uncited limit may merge tagged): "this for now, i'll reconsider A someday maybe if i end up getting frustrated"
 
-Reading of the 11:27 and 12:07 CST words (not his words): The four reply-judge limits of PR 4748 (`READS_MAX`, `READ_ITEM_MAX`, `AGENT_FILES_BYTES_MAX`, `MAIN_TRANSCRIPT_BYTES_MAX`) are not permitted. They may merge, tagged. A check flags them until the owner resolves all of the size limit stuff. Any other uncited self-set size limit waits for the owner's grant. The wider option, A, is not granted.
+Reading of the 11:27 and 12:07 CST words (not his words): an uncited self-set size limit waits for the owner's grant. The wider option, A, is not granted. The four reply-judge limits of PR 4748, the only ones those words let merge tagged, are removed (ruling `own-reply-check-cuts-go`, owner, 2026-12-24 17:51 CST), so no tagged limit remains.
 
-A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it, the owner picked it, or it is a self-set size limit that the 11:15 CST ruling above allows. The four tagged limits are not permitted; they may merge, tagged. Each outsider or owner number is one row in `hooks/limits.json`, the one home. Step one lists the
+A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it, the owner picked it, or it is a self-set size limit that the 11:15 CST ruling above allows. Each outsider or owner number is one row in `hooks/limits.json`, the one home. Step one lists the
 numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
 moves each reader to the home and deletes the copies. Copies stand until then. `hooks/swlshiv_precompaction.py`
 holds 0.2 (`DEFAULT_SUMMARY_FRACTION`). `hooks/ci_wait_cap.json` holds 3600 (`cache_lifetime_seconds`).
 `hooks/cc_compaction_baseline.json` holds 0.2, 13000 and 20000. A number that no outsider imposes and the
-owner did not pick does not stop a run, unless it is a self-set size limit with the cited approval the 11:15 CST ruling requires. The four tagged limits are not permitted; they may merge, tagged.
+owner did not pick does not stop a run, unless it is a self-set size limit with the cited approval the 11:15 CST ruling requires.
 
 The owner's own words, with their times:
 
@@ -58,27 +58,9 @@ Claude Code hooks, and its row names the hooks page as source. It is not owner-p
 
 A self-set size limit is a size the code sets for itself. No `source_kind` fits it, so it has no row in
 `hooks/limits.json`. The 2026-12-12 ruling (above) gives the form of a static size limit: file size or token based.
-The 11:15 CST ruling (above) is the one route for a self-set size limit to stop or alter a run. The four tagged limits are not permitted; they may merge, tagged. The route needs a
+The 11:15 CST ruling (above) is the one route for a self-set size limit to stop or alter a run. The route needs a
 specific citation that shows the owner approved that number specifically after the changes to numbers. A marker that cites this
-decision by id claims only the form, unless it carries that citation. The reply judge's four markers in
-`hooks/reply_judge.py` cite this decision and carry no such citation, so they claim only the form. They are tagged:
-the table below lists them.
-
-## Tag table: uncited self-set size limits
-
-Each row is one of the four self-set size limits of PR 4748, the reply-judge read-list PR. The 11:27 CST ruling tags
-each row. The 12:07 CST ruling lets each one merge, tagged. The table is closed: a new uncited limit gets no row
-without the owner's grant. A row stays in the table until the owner resolves all of the size limit stuff. Approving one limit does not remove its row. A row also leaves the table when its limit is removed from the code.
-
-| File | Constant | Value | What it limits |
-|---|---|---|---|
-| `hooks/reply_judge.py` | `READS_MAX` | 3000 characters | The read list's total size in the reply judge's prompt. Entries fill in rank order until the total reaches this size. |
-| `hooks/reply_judge.py` | `READ_ITEM_MAX` | 200 characters | One read-list entry. A longer entry is cut to this size. |
-| `hooks/reply_judge.py` | `AGENT_FILES_BYTES_MAX` | 20 MiB (20 × 1024 × 1024 bytes) | Bytes of agent transcript files read, newest file first. A file left out makes the list partial. |
-| `hooks/reply_judge.py` | `MAIN_TRANSCRIPT_BYTES_MAX` | 8 MiB (8 × 1024 × 1024 bytes) | Bytes read from the end of the main transcript, back to its last compaction. A cut makes the list partial. |
-
-Step `size-limit-tag-flag` is a roadmap step, not built yet. It is the check that reads this table. It flags the four rows. The flag is mandatory. It is not a red build: main does not go red. It lasts until the owner resolves all of the size limit stuff. Its cost is
-unmeasured until it is built. The build states the cost, and a test proves it.
+decision by id claims only the form, unless it carries that citation.
 
 ## Scope test
 
@@ -87,7 +69,7 @@ unmeasured until it is built. The build states the cost, and a test proves it.
   a run. Example: a page line that says a question is 5 days old.
 - An IN number is one of three kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
   Or the owner picked it: its row is marked `owner_picked: true`. Or it is a self-set size limit with the owner's cited
-  approval (see Self-set size caps). The four tagged limits are IN but not permitted; they may merge, tagged.
+  approval (see Self-set size caps).
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
 - The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.

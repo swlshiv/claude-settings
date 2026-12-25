@@ -513,7 +513,8 @@ else
     [ -z "${COMPILE_QUEUE_WAIT_S:-}" ] || queue+=(--wait "$(wait_left "$COMPILE_QUEUE_WAIT_S")")
     queue+=(--)
   fi
-  COMPILE_QUEUE_FROM_SIM_TEST=1 ${queue[@]+"${queue[@]}"} xcodebuild test "$@" "${diag[@]}" -destination "platform=iOS Simulator,id=$udid" &
+  # SIM_BOOTED says this run booted its phone: the lease has just judged the memory, so compile-queue waits for none.
+  COMPILE_QUEUE_FROM_SIM_TEST=1 COMPILE_QUEUE_SIM_BOOTED="$own_boot" ${queue[@]+"${queue[@]}"} xcodebuild test "$@" "${diag[@]}" -destination "platform=iOS Simulator,id=$udid" &
   child=$!
 fi
 timed_out=

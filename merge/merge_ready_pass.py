@@ -465,23 +465,26 @@ def bare_row(row):
     m = READY_JOB_PREFIX.match(row)
     return m.group(2) if m else row
 
-ReadyLoad = _m.collections.namedtuple("ReadyLoad", "word per_cpu limit mode")
+ReadyLoad = _m.collections.namedtuple("ReadyLoad", "word per_cpu limit mode critical", defaults=(False,))
 
 
 def ready_load_word():
-    """-> ReadyLoad(word, per_cpu, limit, mode): the load brake's word for the ready rows, from one read of the load and one open of the mode file (guard_load_brake.judge_cpu, caller `ready-rows`).
-    `word` is "ci" when the CPU is over the limit: the rows go to the draft run on GitHub, and no wait starts here. On any other word `bin/cheap-lints --diff` runs the rows here, and `merge --ready` runs them unless the `checks` run of the head is unfinished. An unread load, a platform with no limit row and a limits file that cannot be read judge ok.
+    """-> ReadyLoad(word, per_cpu, limit, mode, critical): the load brake's word for the ready rows, from one read of the load, one of the memory pressure and one open of the mode file (guard_load_brake.judge_cpu, caller `ready-rows`).
+    `word` is "ci" when the CPU is over the limit or the memory pressure is critical (`critical`): the rows go to the draft run on GitHub, and no wait starts here. On any other word `bin/cheap-lints --diff` runs the rows here, and `merge --ready` runs them unless the `checks` run of the head is unfinished. An unread load, a platform with no limit row and a limits file that cannot be read judge ok.
     `limit` is the limit in force, read only when the CPU is over. `merge --ready` and `bin/cheap-lints --diff` both ask this one helper."""
     import guard_load_brake  # here, not at the top: it loads part of the guard set (as run_ready_checks does)
     per_cpu = guard_load_brake.read_load_per_cpu()
     judged = guard_load_brake.judge_cpu(per_cpu, "ready-rows")
     limit = guard_load_brake.cpu_limit(None, judged["mode"]) if judged["cpu"] == "over" else None
-    return ReadyLoad(judged["action"], per_cpu, limit, judged["mode"])
+    critical = guard_load_brake._critical(guard_load_brake._read_memory_critical)
+    return ReadyLoad("ci" if critical else judged["action"], per_cpu, limit, judged["mode"], critical)
 
 def ready_busy_text(load):
-    """The clause that names a busy host (a Mac, or a cloud session): the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
+    """The clause that names a busy host (a Mac, or a cloud session): critical memory pressure, or the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
     import guard_load_brake
     host = "this cloud session" if guard_load_brake.is_cloud() else "the Mac"
+    if load.critical:
+        return f"{host} is under critical memory pressure"
     return f"{host} is over the load brake's limit (5-minute load {load.per_cpu:.2f} per CPU, limit {load.limit if load.limit is not None else '?'}{guard_load_brake.mode_note(load.mode)})"
 
 def records_body_covered(host, info):
@@ -561,10 +564,10 @@ READY_WAITING_REMEDY = "Fix it on the branch and push; nothing was changed by th
 
 READY_WAITING_PASS_FMT = "merge: the ready checks pass on {sha}, and the draft run is not finished: not a ready pass."  # no parenthesis: READY_PASS_FMT and READY_PASS_SKIPPED_FMT both need `(checks)`, so no pattern of the ready-mark guard matches it
 
-READY_BUSY_WAITING_FMT = "merge: {busy}, so the ready checks do not run here while the draft run is not finished. The `checks` run on GitHub covers them where the head has one; the rest run here, after the CPU wait, when you run this again once the draft run ends."
+READY_BUSY_WAITING_FMT = "merge: {busy}, so the ready checks do not run here while the draft run is not finished. The `checks` run on GitHub covers them where the head has one; the rest run here, after the load brake's wait, when you run this again once the draft run ends."
 
 READY_BUSY_UNFINISHED_FMT = ("merge: the `checks` run of the draft on {sha} is not finished and {busy}, so #{n} stays a draft and nothing was pushed. The run covers the ready rows on GitHub: "
-                             "run this again when it ends (no CPU wait, no tree and no ci-job run started here).")
+                             "run this again when it ends (no CPU or memory wait, no tree and no ci-job run started here).")
 
 
 def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, load=None):

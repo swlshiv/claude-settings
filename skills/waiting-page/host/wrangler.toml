@@ -3,11 +3,14 @@ main = "core.mjs"
 compatibility_date = "2026-12-01"
 
 # Secrets are never listed here: APP_PRIVATE_KEY, DEVICE_KEY_HASHES, CHAT_KEY_HASHES and CHAT_SEND_KEY_HASHES go in through `wrangler secret put`, by the owner.
-# APP_ID and INSTALLATION_ID come with the GitHub App, which does not exist yet; the owner adds them then.
+# APP_ID and INSTALLATION_ID are the owner's GitHub App and its install on the mailbox repo. Neither is a secret.
 [vars]
 MAILBOX_REPO = "swlshiv/session-mailbox"
+APP_ID = "6384955"
+INSTALLATION_ID = "197151030"
+# The test address on purpose: the first live test may not write to the real address while the claude.ai page still sends.
 ALLOWED_ADDRS = "repo/swlshiv-page-test"
-# GUESS: STORE_REPOS is `addr=owner/repo@branch`, comma-joined: where GET /state and GET /status read waiting/view.json
-# and waiting/status.json (GitHub contents API with the App's token: a public repo, or one the App is on). The repo and
-# the record branch name here are guesses; the owner sets the real ones.
-STORE_REPOS = "repo/swlshiv-page-test=swlshiv/page-test@roadmap"
+# STORE_REPOS is `addr=owner/repo@branch`, comma-joined: where GET /state and GET /status read waiting/view.json
+# and waiting/status.json (GitHub contents API with the App's token: a public repo, or one the App is on). The test
+# address reads the real view from claude-settings, which is public.
+STORE_REPOS = "repo/swlshiv-page-test=swlshiv/claude-settings@roadmap"

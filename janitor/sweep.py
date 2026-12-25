@@ -99,6 +99,10 @@ DEFAULT_PROTECTED_PREFIXES = ("backup/",)
 TOMBSTONE_REF_PREFIX = "refs/janitor/reaped/"
 TOMBSTONE_TTL_DAYS = 365  # time-pinned-ok: the owner's ruled restore window for a reaped branch (decision the-janitor-is-one-machine-wide-sweep); no outside system sets it
 TOMBSTONE_TTL_MS = TOMBSTONE_TTL_DAYS * 24 * 60 * 60 * 1000
+# The per-OS process reads the dead ref lock check shares (hooks/git_reads.py).
+_process_cwd_linux = git_reads._process_cwd_linux
+_process_cwd_windows = git_reads._process_cwd_windows
+_toolhelp_process_entries = git_reads._toolhelp_process_entries
 
 
 # ------------------------------------------------------------------ discovery
@@ -1314,126 +1318,13 @@ def process_cwd(pid: int):
 
 
 def _process_cwd_macos(pid: int):
-    """`lsof -a -p PID -d cwd -Fn`: one `n<path>` line for the cwd file descriptor alone (`-d
-    cwd`), `-a` ANDs that with `-p PID`. Exit code 1 with empty output means lsof found no such
-    fd (pid gone, or this read is not allowed to see it) -- unreadable, not a path.
+    """`git_reads._process_cwd_lsof`, the per-pid read.
     In a preview the one cwd table answers it (the first cwd line of PID, as lsof would print)."""
     if _RUN is not None:
         table = _all_cwds_macos()
         if table is not None:
             return _memo("cwd-by-pid", lambda: _first_cwd_by_pid(table)).get(pid)
-    try:
-        answer = _nowindow.run(
-            ["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
-            capture_output=True, text=True, timeout=10,
-        )
-    except Exception:
-        return None
-    if answer.returncode not in (0, 1):
-        return None
-    for line in answer.stdout.splitlines():
-        if line.startswith("n"):
-            return line[1:]
-    return None
-
-
-def _process_cwd_linux(pid: int):
-    """`/proc/PID/cwd` is a symlink to the process's cwd. A cwd whose directory has since been
-    unlinked reads back with a literal ` (deleted)` suffix, stripped here so the path still
-    matches the worktree it names: the process is still THERE, the directory entry is just
-    gone."""
-    try:
-        raw = os.readlink("/proc/%d/cwd" % pid)
-    except Exception:
-        return None
-    suffix = " (deleted)"
-    if raw.endswith(suffix):
-        raw = raw[: -len(suffix)]
-    return raw or None
-
-
-def _process_cwd_windows(pid: int):
-    """ponytail: the PEB offsets below are UNDOCUMENTED and 64-bit-process-only
-    (github.com/giampaolo/psutil/issues/51, github.com/raskrebs/sonar/pull/57). Any failure at
-    any step answers `None`, never a guess. Upgrade path: `psutil.Process(pid).cwd()` the day
-    this repository allows a third-party dependency; this function exists because the sweep is
-    stdlib+ctypes only.
-
-    `OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)` -> `NtQueryInformationProcess`
-    for the PEB address -> `ReadProcessMemory` of `PEB.ProcessParameters` (offset 0x20 on
-    64-bit) -> `ReadProcessMemory` of that struct's `CurrentDirectory.DosPath`, a
-    `UNICODE_STRING` (offset 0x38), whose `Buffer` is read once more for the actual text."""
-    import ctypes
-
-    PROCESS_QUERY_INFORMATION = 0x0400
-    PROCESS_VM_READ = 0x0010
-    kernel32 = ctypes.windll.kernel32
-    ntdll = ctypes.windll.ntdll
-
-    # Type every handle and pointer explicitly: ctypes assumes a 32-bit `c_int` for any argument
-    # or return value it is not told the type of, which truncates (going IN) or raises
-    # `OverflowError` (coming OUT) on a 64-bit PEB address or heap pointer.
-    kernel32.OpenProcess.restype = ctypes.c_void_p
-    kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
-    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
-    ntdll.NtQueryInformationProcess.argtypes = [
-        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p,
-    ]
-    kernel32.ReadProcessMemory.restype = ctypes.c_int
-    kernel32.ReadProcessMemory.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
-        ctypes.POINTER(ctypes.c_size_t),
-    ]
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-
-    handle = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
-    if not handle:
-        return None
-    try:
-        class ProcessBasicInformation(ctypes.Structure):
-            _fields_ = [("Reserved1", ctypes.c_void_p), ("PebBaseAddress", ctypes.c_void_p),
-                        ("Reserved2", ctypes.c_void_p * 2), ("UniqueProcessId", ctypes.c_void_p),
-                        ("Reserved3", ctypes.c_void_p)]
-
-        pbi = ProcessBasicInformation()
-        status = ntdll.NtQueryInformationProcess(
-            handle, 0, ctypes.byref(pbi), ctypes.sizeof(pbi), None
-        )
-        if status != 0 or not pbi.PebBaseAddress:
-            return None
-
-        params_addr = ctypes.c_void_p()
-        ok = kernel32.ReadProcessMemory(
-            handle, ctypes.c_void_p(pbi.PebBaseAddress + 0x20), ctypes.byref(params_addr),
-            ctypes.sizeof(params_addr), None,
-        )
-        if not ok or not params_addr.value:
-            return None
-
-        class UnicodeString(ctypes.Structure):
-            _fields_ = [("Length", ctypes.c_ushort), ("MaximumLength", ctypes.c_ushort),
-                        ("Buffer", ctypes.c_void_p)]
-
-        current_directory = UnicodeString()
-        ok = kernel32.ReadProcessMemory(
-            handle, ctypes.c_void_p(params_addr.value + 0x38), ctypes.byref(current_directory),
-            ctypes.sizeof(current_directory), None,
-        )
-        if not ok or not current_directory.Buffer or current_directory.Length <= 0:
-            return None
-
-        text_buf = ctypes.create_unicode_buffer(current_directory.Length // 2)
-        ok = kernel32.ReadProcessMemory(
-            handle, ctypes.c_void_p(current_directory.Buffer), text_buf,
-            current_directory.Length, None,
-        )
-        if not ok:
-            return None
-        return text_buf.value or None
-    except Exception:
-        return None
-    finally:
-        kernel32.CloseHandle(handle)
+    return git_reads._process_cwd_lsof(pid)
 
 
 def process_command(pid: int):
@@ -1653,45 +1544,6 @@ def _parent_pid_windows(pid: int):
         if entry_pid == pid:
             return entry_ppid
     return None
-
-
-def _toolhelp_process_entries():
-    """Every (pid, ppid) pair on this machine right now, via one `CreateToolhelp32Snapshot`.
-    Empty (never `None`) when the snapshot itself could not be taken -- callers that need to
-    distinguish "empty" from "unreadable" wrap this, this generator itself just stops."""
-    import ctypes
-
-    class ProcessEntry32(ctypes.Structure):
-        _fields_ = [
-            ("dwSize", ctypes.c_ulong), ("cntUsage", ctypes.c_ulong),
-            ("th32ProcessID", ctypes.c_ulong), ("th32DefaultHeapID", ctypes.c_void_p),
-            ("th32ModuleID", ctypes.c_ulong), ("cntThreads", ctypes.c_ulong),
-            ("th32ParentProcessID", ctypes.c_ulong), ("pcPriClassBase", ctypes.c_long),
-            ("dwFlags", ctypes.c_ulong), ("szExeFile", ctypes.c_char * 260),
-        ]
-
-    TH32CS_SNAPPROCESS = 0x00000002
-    kernel32 = ctypes.windll.kernel32
-    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-    kernel32.CreateToolhelp32Snapshot.argtypes = [ctypes.c_ulong, ctypes.c_ulong]
-    kernel32.Process32First.argtypes = [ctypes.c_void_p, ctypes.POINTER(ProcessEntry32)]
-    kernel32.Process32Next.argtypes = [ctypes.c_void_p, ctypes.POINTER(ProcessEntry32)]
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-    snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-    invalid_handle = (1 << (8 * ctypes.sizeof(ctypes.c_void_p))) - 1  # INVALID_HANDLE_VALUE
-    if not snapshot or snapshot == invalid_handle:
-        return
-    try:
-        entry = ProcessEntry32()
-        entry.dwSize = ctypes.sizeof(ProcessEntry32)
-        if not kernel32.Process32First(snapshot, ctypes.byref(entry)):
-            return
-        while True:
-            yield entry.th32ProcessID, entry.th32ParentProcessID
-            if not kernel32.Process32Next(snapshot, ctypes.byref(entry)):
-                return
-    finally:
-        kernel32.CloseHandle(snapshot)
 
 
 def list_all_pids():
@@ -3602,7 +3454,7 @@ def _dirty_reads(path: str, excludes):
     others = _git_ok(path, ["ls-files", "-z", "--others", "--exclude-standard", "--", *specs])
     status = _git_ok(path, ["diff", "HEAD", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--", *specs])
     indexed = _git_ok(path, ["ls-files", "-s", "-z"])
-    cached = _git_ok(path, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--", *specs])
+    cached = _git_ok(path, ["diff", "--cached", "--raw", "--no-abbrev", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--", *specs])
     if others is None or status is None or indexed is None or cached is None:
         return None
     fields = [item for item in status.split("\0") if item]
@@ -3625,14 +3477,28 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     "keep" (WHY is the reason), or "" (clean). Run by the judge and again by the archive just before it builds the
     commit."""
     new_names = untracked + [name for status, name, *_ in changed + staged if status == "A"]
+    names = untracked + [name for status, name in changed if status != "D"]
+    blobs = [(name, sha) for status, name, sha in staged if status != "D"]
+    code, why = _file_leaks(path, new_names, names, blobs)
+    if code:
+        return code, why
+    if not head:
+        return "unreadable", NO_UNPUSHED
+    heads = git_reads.ls_remote_heads(path, "origin")
+    if heads is None:  # no push can be checked against a remote that does not answer
+        return "keep", "origin's branches could not be read"
+    return _unpushed_leaks(path, head, heads)
+
+
+def _file_leaks(path: str, new_names, names, blobs):
+    """`(code, why)`, as `_leaks`, for files: the secret names and token shapes in NEW_NAMES, and the content of
+    NAMES (files on disk) and BLOBS (`(name, sha)` pairs) under `_content_scan`'s caps."""
     for name in new_names:
         secret = _names_secret_file(os.path.basename(name))
         if secret is None:
             return "unreadable", NO_DIRTY
         if secret:
             return "keep", "secret-named file %s" % name
-    names = untracked + [name for status, name in changed if status != "D"]
-    blobs = [(name, sha) for status, name, sha in staged if status != "D"]
     kind, found = _content_scan(path, names, blobs)
     if kind is None:
         return "unreadable", NO_DIRTY
@@ -3644,14 +3510,28 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     kind = _token_kind("\n".join(new_names))
     if kind is None:
         return "unreadable", NO_DIRTY
-    if kind:
-        return "keep", "a %s shape in a file name" % kind
-    if not head:
-        return "unreadable", NO_UNPUSHED
-    heads = git_reads.ls_remote_heads(path, "origin")
-    if heads is None:  # no push can be checked against a remote that does not answer
-        return "keep", "origin's branches could not be read"
-    return _unpushed_leaks(path, head, heads)
+    return ("keep", "a %s shape in a file name" % kind) if kind else ("", "")
+
+
+def _tree_leaks(path: str, head: str, trees):
+    """`_file_leaks` for every name and blob a tree of TREES adds or changes against commit HEAD: what the
+    archive push would send, read from the trees it pushes."""
+    new_names, blobs = set(), set()
+    for tree in trees:
+        listed = _git_ok(path, ["--no-replace-objects", "diff-tree", "-r", "-z", "--raw", "--no-abbrev",
+                                "--no-renames", head, tree])
+        if listed is None:
+            return "unreadable", NO_DIRTY
+        items = [item for item in listed.split("\0") if item]
+        for meta, name in zip(items[0::2], items[1::2]):
+            parts = meta.lstrip(":").split()
+            if len(parts) != 5:
+                return "unreadable", NO_DIRTY
+            if parts[4] == "A":
+                new_names.add(name)
+            if parts[4] != "D":
+                blobs.add((name, parts[3]))
+    return _file_leaks(path, sorted(new_names), [], blobs)
 
 
 def _archive_name(entry: dict):
@@ -3700,15 +3580,28 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
 
 
 def _state_tree(path: str, excludes):
-    """The tree object of PATH's dirty state: HEAD, plus every change, delete and untracked file that git
-    does not ignore, outside EXCLUDES. Built in a temp index, so the tree's index, branch and files do
-    not move. An index-only delete whose file is still on disk is archived with that file. None on a failed read."""
+    """The tree object of PATH's dirty state: the files on disk of every path the index holds, git-ignored or
+    not, plus every untracked file git does not ignore, outside EXCLUDES. Built in a temp index from the tree
+    of PATH's index, which carries no assume-unchanged or skip-worktree bit, so the tree's index, branch and
+    files do not move. None on a failed read."""
+    index_tree = _index_tree(path)
+    if index_tree is None:
+        return None
+    indexed = _git_ok(path, ["ls-files", "-z", "--cached"])
+    held = _git_ok(path, ["ls-tree", "-r", "-z", "--name-only", index_tree])
+    if indexed is None or held is None:
+        return None
+    # `write-tree` leaves out an intent-to-add path, and `add -A` skips it when git ignores it.
+    omitted = [name for name in sorted(set(indexed.split("\0")) - set(held.split("\0")))
+               if os.path.islink(os.path.join(path, name)) or os.path.isfile(os.path.join(path, name))]
     folder = tempfile.mkdtemp(prefix="janitor-archive-")
     try:
         env = {"GIT_INDEX_FILE": os.path.join(folder, "index")}
-        if _git_ok(path, ["read-tree", "HEAD"], env) is None:
+        if _git_ok(path, ["read-tree", index_tree], env) is None:
             return None
         if _git_ok(path, ["add", "-A", "--", *_specs(excludes)], env) is None:
+            return None
+        if omitted and _git_ok(path, ["add", "-f", "--", *[":(literal)" + name for name in omitted]], env) is None:
             return None
         written = _git_ok(path, ["write-tree"], env)
         return written.strip() if written else None
@@ -3969,7 +3862,7 @@ def archive_own_tree(where: str, entry: dict):
 def archive_dirty_tree(root: str, path: str, decision: dict):
     """Run DECISION's `dirty_plan` just before the removal. True when the tree may be removed (the archive
     is proven, or nothing needs one). Otherwise DECISION is a keep, and nothing was removed. Archive: the
-    judge's secret checks run again; the state commit goes to `archive/<branch>` on origin, `-1`, `-2` and on
+    judge's secret checks run again, then on the two trees built to be pushed (`_tree_leaks`); the state commit goes to `archive/<branch>` on origin, `-1`, `-2` and on
     when that name is taken, with the staged index as a second parent when it differs from HEAD; the remote
     ref must read back as the pushed sha. DECISION["archive_state"] is the fingerprint `remove_worktree`
     checks again right before the removal."""
@@ -4004,6 +3897,12 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
     head_commit, head_tree = head.split()
     if head_commit != scanned:
         return keep("HEAD moved after the secret check")
+    code, why = _tree_leaks(path, head_commit, (tree, index_tree))
+    if code == "unreadable":
+        decision.update(_blind(path, why))
+        return False
+    if code:
+        return keep(why)
     if tree == head_tree and index_tree == head_tree:
         decision["reason"] = "removable: dirty, and the state holds nothing beyond HEAD"
         decision["archive_state"] = "%s %s" % (tree, index_tree)
@@ -4630,26 +4529,38 @@ def _fetch_prune(root: str, why=None) -> bool:
     is now: its current default branch, and no tracking ref for a head deleted there. It moves
     only remote-tracking refs, so a preview runs it too. True when it succeeded. A failed fetch
     does not stop the run: the reads that follow keep each tree they cannot settle. It stops on a
-    hang. In the SessionEnd run the limit is 10 s, or the time left to the run's deadline when that is less.
+    hang. In the SessionEnd run each fetch's limit is 10 s, or the time left to the run's deadline when that is less.
+    A lost ref lock is retried, and a dead one cleared (git_reads.retry_lock_loss); no fetch starts with no time left.
     A failed fetch appends one line to the list WHY, git's own error when git gave one."""
     if _fetch_throttled(root):
         return True  # fetched within the window: the remote-tracking refs are fresh enough
-    left = 10 if _DEADLINE is None else min(10, _DEADLINE - _now())
     why = [] if why is None else why
-    if left <= 0:
-        why.append("no time was left before the deadline")
-        return False
-    done = git_reads._git(  # prompts off: an unattended run never waits on a login window
-        root, "fetch", "--prune", "--no-tags",
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}, **_session_end_bound(left))
-    if done is None:
-        why.append("git gave no answer")
-        return False
-    if done.returncode == 0:
+
+    def time_left():
+        return 10 if _DEADLINE is None else min(10, _DEADLINE - _now())
+
+    failed = (1, "no time was left before the deadline")
+
+    def once():
+        nonlocal failed
+        left = time_left()
+        if left <= 0:
+            return failed  # the retry's pause can use up the deadline: keep what git said before it
+        done = git_reads._git(  # prompts off: an unattended run never waits on a login window
+            root, "fetch", "--prune", "--no-tags",
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}, **_session_end_bound(left))
+        if done is None:
+            return 1, "git gave no answer"
+        if done.returncode:
+            failed = done.returncode, done.stderr
+        return done.returncode, done.stderr
+
+    code, said = git_reads.retry_lock_loss(("fetch",), once, root, time_left)
+    if code == 0:
         _record_fetch(root)
     else:
-        why.append(" ".join(done.stderr.split()) or "exit %d" % done.returncode)
-    return done.returncode == 0
+        why.append(" ".join(said.split()) or "exit %d" % code)
+    return code == 0
 
 
 def sweep_repo(root: str, confirm: bool, restore_log_path: str, mode: str = "full",
