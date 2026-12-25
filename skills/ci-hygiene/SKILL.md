@@ -481,7 +481,7 @@ The other composite actions in `actions/`, in the same home:
   `.github/`). The caller needs checkout and pipx on PATH. `run.sh` holds the pin.
 - `playwright-setup`: installs the Playwright that a lockfile pins, and its browsers. No apt step by
   default (`platforms.md`, Browsers).
-- `ste-lint`: runs `lint/ste_lint.py` on changed Markdown, or on every file with `scope: all`. The caller needs
+- `ste-lint`: runs `lint/ste_lint.py` on changed Markdown and app screen files, or on the `paths` files with `scope: all`. The caller needs
   checkout at `fetch-depth: 0`.
 - `stamp`: runs `stamp.mjs --check` on the records. A pending record on the default branch fails it. The caller sets
   `with: config: <stamp config path>`.

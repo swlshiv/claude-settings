@@ -1335,7 +1335,7 @@ class PinnedSetTests(unittest.TestCase):
         # Named failure: every start of bin/ste-changed parses each file the linter imports, pin or no pin.
         for label, action, args, code, said in (
                 ("a start that stops at the usage line", None, (), 1, "usage: ste-changed <base>"),
-                ("a lint of a repo that pins no action", None, ("main",), 0, "ste-lint: no markdown changed"),
+                ("a lint of a repo that pins no action", None, ("main",), 0, "ste-lint: no Markdown or screen file changed"),
                 ("a lint of a repo that pins zizmor alone", "zizmor", ("main",), 0, "the same zizmor run as this copy")):
             with self.subTest(label):
                 repo, _ = pin_repo("no-walk", action=action)

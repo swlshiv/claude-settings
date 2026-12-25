@@ -27,6 +27,7 @@ import argparse
 import ast
 import bisect
 import fnmatch
+import functools
 import io
 import json
 import os
@@ -39,7 +40,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a linked install: the real folder holds ui_suffixes.py
-from ui_suffixes import has_reader  # noqa: E402
+from ui_suffixes import has_reader, no_reader  # noqa: E402
+from label_once import VOID  # noqa: E402  the one home of the HTML elements with no closing tag
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 
 __version__ = "1.0.0"
@@ -1719,10 +1721,8 @@ def _front_matter_end(text: str, i: int) -> int:
     raise ValueError("the front matter never closes")
 
 
-# HTML elements with no closing tag.
-_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-
-
+# Memoized: an element that never closes is scanned again from each element around it.
+@functools.lru_cache(maxsize=None)
 def _element_end(text: str, i: int) -> Optional[int]:
     """Index after the element that opens at the `<` at i in the code of an .astro file, else None: it is no
     element. Its text is text, so a comment opener or a quote there opens nothing."""
@@ -1742,7 +1742,7 @@ def _element_end(text: str, i: int) -> Optional[int]:
             return None
         else:
             j += 1
-    if name and name.group(0) in _VOID_TAGS:
+    if name and name.group(0) in VOID:
         return j + 1
     j += 1
     while j < len(text):
@@ -1818,6 +1818,7 @@ def _astro_template(text: str) -> str:
             elif c == ">":
                 tag = False
             i += 1
+    _element_end.cache_clear()  # it holds the texts it has read
     return "".join(out) + text[at:]
 
 
@@ -2456,7 +2457,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         changed = 0
         replacements = 0
         for path in paths:
-            if has_reader(path):
+            if has_reader(path) or no_reader(path):
                 # `apply_fixes` reads Markdown. On source it would rewrite code.
                 sys.stderr.write("ste-lint: --fix skips UI file %s\n" % path)
                 continue
@@ -2479,7 +2480,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     linter = Linter(config)
     findings: List[Finding] = []
     stats_rows = []
+    unread = 0
     for path in paths:
+        if no_reader(path):
+            sys.stderr.write("ste-lint: %s: no reader for %s, so its screen text was not checked\n"
+                             % (path, os.path.splitext(path)[1].lower()))
+            unread += 1
+            continue
         screen = has_reader(path)
         try:
             if screen:
@@ -2507,7 +2514,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.format == "json":
         print(json.dumps({
             "version": __version__,
-            "files": len(paths),
+            "files": len(paths) - unread,
             "summary": summary,
             "findings": [f.to_dict() for f in findings],
             "stats": stats_rows if args.stats else None,
@@ -2530,7 +2537,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                          row["average"], row["longest"]))
         print()
         print("ste-lint: %d files, %d errors, %d warnings, %d notes"
-              % (len(paths), summary["error"], summary["warning"], summary["info"]))
+              % (len(paths) - unread, summary["error"], summary["warning"], summary["info"]))
 
     fail_on = config.get("fail_on", "error")
     if fail_on == "never":
