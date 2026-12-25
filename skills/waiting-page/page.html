@@ -1823,7 +1823,7 @@ const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newRep
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
 // feed.receipts records that the receipts arrived (a test waits on it); freezeSunk reads it only for an item whose reply is newer than its answer. feed.meta and feed.metaFailed (the meta read failed) tell the
 // repo split that "this repo" is settled: until one is true the list and the rail draw their loading state (holdingForMeta), so no card moves when the meta lands.
-const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined, failed: new Set() };
+const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, firstAnswers: false, all: [], lastSend: undefined, failed: new Set() };
 // What may be wrong on the page while one of its reads has failed, in the order the strip says it. The asks say their own words.
 const UNREAD_SAYS = {
   items: "Your questions are missing here.",
@@ -3349,9 +3349,10 @@ function patch(old, nu) {
   }
   // A card its own Send folded holds no height: it folds.
   const wasReceipt = !!old.querySelector(":scope > .receipt"), isReceipt = !!nu.querySelector(":scope > .receipt") && !nu.classList.contains("just");
-  // A card that turns into a receipt keeps its height while it is in view, so nothing below it moves.
+  // A card that turns into a receipt keeps its height while it is in view, so nothing below it moves. The first
+  // answers read is the load itself, not an answer that lands while he reads, so it holds none.
   if (!wasReceipt) heights[old.id] = old.getBoundingClientRect().height;
-  const minH = !isReceipt ? "" : wasReceipt ? old.style.minHeight : heights[old.id] ? heights[old.id] + "px" : "";
+  const minH = !isReceipt || feed.firstAnswers ? "" : wasReceipt ? old.style.minHeight : heights[old.id] ? heights[old.id] + "px" : "";
   copyAttrs(old, nu);
   if (keeps.length) graft(old, keeps, nu); else old.replaceChildren(...nu.childNodes);
   old.style.minHeight = minH;
@@ -6398,7 +6399,7 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
     if (state.hidItems === null) state.hidItems = new Set(all.filter(isRead).map((i) => i.id));
     feed.items = true; freezeSeen(); freezeSunk(); armMetaWait(); render();
   }, readFailed("items"));
-  db.collection("answers").onSnapshot((s) => { feed.failed.delete("answers"); state.answers = map(s); settleItems(); feed.answers = true; freezeSeen(); freezeSunk(); render(); }, readFailed("answers"));
+  db.collection("answers").onSnapshot((s) => { feed.failed.delete("answers"); state.answers = map(s); settleItems(); feed.firstAnswers = !feed.answers; feed.answers = true; freezeSeen(); freezeSunk(); render(); feed.firstAnswers = false; }, readFailed("answers"));
   db.collection("groups").onSnapshot((s) => { feed.failed.delete("groups"); state.groups = map(s); render(); }, readFailed("groups"));
   db.collection("receipts").onSnapshot((s) => { feed.failed.delete("receipts"); state.receipts = map(s); feed.receipts = true; freezeSunk(); render(); }, readFailed("receipts"));
   db.collection("meta").doc("page").onSnapshot((s) => { feed.failed.delete("meta"); const was = state.meta; state.meta = s.exists ? s.data() : null; feed.meta = true; settleMeta(); keepRouted(was, state.meta); applyIdentity(); render(); renderAsks(); }, () => { feed.metaFailed = true; settleMeta(); readFailed("meta")(); });
