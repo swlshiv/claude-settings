@@ -1,6 +1,6 @@
 # Concept: hook-plumbing
 
-Built from commit 88f86568a3ed52e89936b526a611a46eb29dea71
+Built from commit 64246a5e0c297472e3c3ef50d4188211a4b24ab3
 
 Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and judges. A record or ruling is a member when its subject is how a hook is wired (event, matcher, filter, type, input fields, exit code, hook-file install), the shared modules hook checks import, the hook catalog, or how a model judge is wired, fed, authed, batched or fails. What a judge or guard refuses goes to its own concept. Each ruling or record that governs this subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -48,7 +48,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 <!-- concept-rulings:begin -->
 Built from store commit 321f3c3387097b3f718a2445a617fed1159510cc
 
-Built from records commit 88f86568a3ed52e89936b526a611a46eb29dea71
+Built from records commit 64246a5e0c297472e3c3ef50d4188211a4b24ab3
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -64,7 +64,7 @@ Built from records commit 88f86568a3ed52e89936b526a611a46eb29dea71
 - owner, 2026-11-06T11:43:00-06:00: `"An API key is an option, not the first route"` — store model-call-setup-everywhere, step model-call-auth-check
 - owner, 2026-11-04T07:00:00-06:00: `"Name a reader for each"` — store watchers-log-reader-249b, step watchers-plan-lanes
 - record, no date: Hooks share the transcript reader, ruling text: `` The Stop hooks read the transcript through one module, `lint/_transcript.py`. `` — hooks-share-the-transcript-reader, no step
-- record, no date: Each act a check judges has one table of tool names, for every platform, ruling text: `` Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`): "expand its scope after it solves it to have all kinds of "derived translator… `` — tool-names-one-table, no step
+- record, no date: Each act has one name on top, and its platform parts sit one level below, ruling text: `` Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`): "expand its scope after it solves it to have all kinds of "derived translator… `` — tool-names-one-table, no step
 - record, 2026-10-13: One generated page lists every hook, judge, mod and skill, ruling text: `` `docs/catalog.md` lists every hook, judge, mod and skill. `` — hook-catalog-page, no step
 - record, no date: Catalog cells are never cut, ruling text: `` The cell cap in `docs/catalog.md` sits above the longest cell, so no cell is cut. `` — catalog-cells-never-cut, no step
 - record, 2026-10-21: The hook `if` field filters three hooks, by glob forms, ruling text: `Owner, 2026-10-21.` — hook-if-filters, no step
