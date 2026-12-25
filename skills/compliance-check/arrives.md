@@ -32,7 +32,7 @@ setup script gets nothing, and only the owner can add the script.
 | Waiting page | skill `waiting-page` | questions stay in the chat |
 | Plain-English map | skill `plain-english-map` | `docs/map/` is absent |
 | iPhone app wiring | the starter of skill `ios-apps` | by hand |
-| Merge queue on `main`, with `all-jobs-passed` required | `protect.py --repo <owner>/<name> --check all-jobs-passed --queue` of skill `project-ops`, from the owner's computer | a pull request merges on the merge tool's own proof |
+| Merge queue on `main`, with `all-jobs-passed` required | `protect.py --repo <owner>/<name> --check all-jobs-passed --queue --confirm` of skill `project-ops`, from the owner's computer | a pull request merges on the merge tool's own proof |
 
 ## By hand, in each repo
 

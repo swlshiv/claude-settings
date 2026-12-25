@@ -513,7 +513,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    repo's `main` gets a queue by that ruling. A private repo waits (debt `private-repo-queue-clash`). <!-- hand:ci-required-checks -->
 4. Do the PR triggers include `opened`, `synchronize`, `reopened` and `ready_for_review`? Read each
    `on: pull_request: types:` line. Every repo with the rollup also names `merge_group` under `on:`, and its
-   rollup runs there, so its queue can be switched on (the `ci` probe's `queue-ready` item). The
+   rollup runs there, so its queue can be switched on (the `ci` probe's `queue-ready` item). A private repo with CI off
+   on purpose (`requiredChecks` `"none"`) is judged on its CI-on commit (decision `strict-run`). The
    edited-tests workflow (`snippets.md`, "Child's edited-tests job") serves drafts only, so it must leave out
    `ready_for_review`. The `cancel-on-close` workflow starts on `closed` and `converted_to_draft` only, and `claude-md-cites` adds `edited`. <!-- hand:ci-pr-types -->
 5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`. <!-- hand:ci-heavy-on-draft -->
@@ -529,7 +530,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    No exemption covers `all-jobs-passed`: the owner did not approve a SHA pin for it (decision `all-jobs-passed-pins-stable`). Run
    `grep -n "uses:" .github/workflows/*.y*ml` and read each line. Run `git grep -nE 'claude-settings/[0-9a-f]{40}' -- .github`
    too: a claude-settings file fetched at a fixed commit goes stale in the same way. Read it from the folder that a
-   `uses: ...@stable` step downloads. A job that holds signing secrets may keep its pin, with the reason beside it. A local `./` call is a finding under
+   `uses: ...@stable` step downloads. A job that holds signing
+   secrets keeps its pin only on the owner's word. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
    `grep -n -A3 "actions/checkout" .github/workflows/*.y*ml`. <!-- hand:ci-checkout-creds -->
@@ -552,8 +554,9 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     call to `ci-done-comment`? Read the last job block. A repo no session waits on answers n/a. <!-- hand:ci-done n/a -->
 14. Can each check step turn its job red? Run `grep -nE "\| *(tail|head)" .github/workflows/*.y*ml`. A `run:` that pipes a
     check into `tail` or `head` without `set -o pipefail` is a no. Run `grep -nE -e "continue-on-error" -e "\|\| *true" .github/workflows/*.y*ml`.
-    A check step with either one is a no, unless a comment or a record says that it is advisory. Read each hit. A version
-    print that decides no verdict is not a finding. <!-- hand:ci-pipe-exit -->
+    A check step with `continue-on-error`, or with a `|| true` that can hide the check's own failure, is a no, unless a
+    comment or a record says that it is advisory. A `|| true` on a log print, a count, or a read that a later line fails
+    on is no finding. Read each hit. A version print that decides no verdict is not a finding. <!-- hand:ci-pipe-exit -->
 15. Does an audit step run in CI, with a pinned version? Run
     `grep -n "zizmor" .github/workflows/*.y*ml`, then read each zizmor step to the next `- ` step line. A
     version given as `zizmor==<x.y.z>`, or as that step's own `with:` input such as `version: <x.y.z>`,
