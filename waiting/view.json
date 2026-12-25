@@ -1243,56 +1243,6 @@
       ],
       "title": "Add the checks key on the Windows PC and in your cloud settings"
     },
-    "qmax-own-main-hook-copy": {
-      "added": "2026-12-25T09:45:30Z",
-      "alone": true,
-      "checked_with": "session_01MVD32QKcn3ygdg22XRABNc",
-      "context": "Goal: q_max passes the strict compliance check, so that its test runs can go on\nProblem (rule): your ruling of 2026-10-03 says q_max keeps its own copy of the hook that protects main, and only your word can change it\nBased on (notes): the CI speed lane reports the copy says cloud sessions do not load the shared settings, and they load them now\nBased on (notes): the lane reports the copy is older than the original and lacks its handling of a stale main\nBased on (assumed): Codex may still be used on q_max, and it would then lose the hook\nDeparts from: main q_max installs its own hook copy at each start \u2014 the hook comes from the shared settings checkout\nWaiting on: nothing stopped; the CI speed lane acts on your answer\nThe lane recommends yes if you no longer use Codex on q_max.",
-      "home": "qmax-own-main-hook-copy",
-      "kind": "decision",
-      "n": 1397,
-      "options": [
-        {
-          "gain": "One hook for all repos, always current, and one strict miss goes.",
-          "how": "q_max takes the hook from the shared settings checkout.",
-          "id": "drop-copy",
-          "key": "a",
-          "label": "Yes, drop the copy",
-          "lose": "A Codex session on q_max can move its local main by mistake."
-        },
-        {
-          "gain": "Codex stays covered.",
-          "how": "q_max keeps its own file and the strict check names an exception for it.",
-          "id": "keep-copy",
-          "key": "b",
-          "label": "No, keep the copy",
-          "lose": "The copy stays behind the original and the check needs an exception."
-        }
-      ],
-      "port": false,
-      "rank": 30,
-      "rankAt": "2026-12-25T09:45:30Z",
-      "rankWhy": "It is one of the last misses that keeps q_max's test runs off.",
-      "recommended": "a",
-      "ref": "step:qmax-own-main-hook-copy, q_max's own copy of the main protection hook",
-      "repo": "compassdc/q_max",
-      "short": "q_max hook copy",
-      "shown": [
-        {
-          "id": "drop-copy",
-          "key": "a",
-          "label": "Yes, drop the copy"
-        },
-        {
-          "id": "keep-copy",
-          "key": "b",
-          "label": "No, keep the copy"
-        }
-      ],
-      "status": "open",
-      "title": "May q_max stop carrying its own copy of the hook that protects main?",
-      "why": "The stated reason for the copy no longer holds for cloud sessions, if Codex is no longer used."
-    },
     "standing-title-name-alone": {
       "added": "2026-12-25T09:55:30Z",
       "alone": true,

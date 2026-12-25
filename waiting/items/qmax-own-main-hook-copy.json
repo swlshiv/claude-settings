@@ -2,7 +2,8 @@
   "added": "2026-12-25T09:45:30Z",
   "alone": true,
   "checked_with": "session_01MVD32QKcn3ygdg22XRABNc",
-  "context": "Goal: q_max passes the strict compliance check, so that its test runs can go on\nProblem (rule): your ruling of 2026-10-03 says q_max keeps its own copy of the hook that protects main, and only your word can change it\nBased on (notes): the CI speed lane reports the copy says cloud sessions do not load the shared settings, and they load them now\nBased on (notes): the lane reports the copy is older than the original and lacks its handling of a stale main\nBased on (assumed): Codex may still be used on q_max, and it would then lose the hook\nDeparts from: main q_max installs its own hook copy at each start \u2014 the hook comes from the shared settings checkout\nWaiting on: nothing stopped; the CI speed lane acts on your answer\nThe lane recommends yes if you no longer use Codex on q_max.",
+  "closed": "2026-12-25T10:00:00Z",
+  "context": "Answered in the CI speed lane's chat at 03:58 CST Dec 25, relayed by that lane: \"approved\", under option a (Yes, drop the copy). The q_max session builds it.",
   "home": "qmax-own-main-hook-copy",
   "kind": "decision",
   "n": 1397,
@@ -44,7 +45,7 @@
       "label": "No, keep the copy"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May q_max stop carrying its own copy of the hook that protects main?",
   "why": "The stated reason for the copy no longer holds for cloud sessions, if Codex is no longer used."
 }
