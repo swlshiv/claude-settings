@@ -1591,7 +1591,8 @@ class Host:
                 p = self.pr(n)
             finally:
                 self.resend_check = unchanged
-            refused_late[:] = filter(None, [refusal(p)])
+            moved = None if p["head"] == sha else f"#{n} head moved to {str(p['head'])[:9]} from the proven {sha[:9]} {_m.REFUSED_CITE}. No further merge call was sent."
+            refused_late[:] = filter(None, [refusal(p) or moved])
             return p["state"] == "OPEN" and not refused_late
         def merged_at_sha():  # a lost reply may still have merged: True when the PR reads merged at this run's head or reads open while main holds its merge, False when it reads open and main does not, None when unread or merged elsewhere
             c4, v = self.api(f"pulls/{n}", memo=False)
