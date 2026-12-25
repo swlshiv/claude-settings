@@ -1545,6 +1545,7 @@ body.sheet-open { overflow: hidden; }
     <div class="krow"><input id="keyInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="keyWhy"><button class="btn fixw" type="submit" id="keySave"><span id="keySaveLbl">Save key</span><span class="sz" aria-hidden="true">Checking…</span></button></div></div>
   <button class="btn quiet kclose" type="button" id="keyClose">Close</button>
 </form></section>
+<p class="sr" id="keySays" role="status"></p>
 
 <div class="in main" id="qView" role="tabpanel" aria-labelledby="tabQ">
   <div class="replies unread" id="unread" role="status"></div>
@@ -4173,6 +4174,9 @@ function renderBar() {
     $("barStatus").replaceChildren(h("span", { class: "keybad" }, glyph("due"), h("span", {}, keyState.refused)));
     sa.disabled = false; sa.textContent = "Paste new key";
   } else if (keyState.saved && !state.barNote) $("barStatus").prepend("Key saved. ");
+  // Read out from a node of its own, since the bar is rewritten at each render. With the form alone on the page, the form says it.
+  const says = keyState.open && !state.loaded ? "" : keyState.refused || (keyState.saved ? "Key saved." : "");
+  if ($("keySays").textContent !== says) $("keySays").textContent = says;
   sa.classList.toggle("alt", !!keyState.refused && keyState.open); // with the form open, Save key is the one filled button
   fitBarNote();
 }
@@ -4272,7 +4276,7 @@ async function sendAll(list, solo, words) {
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
   const meant = [...st, ...adds, ...off];
-  if (!st.length && !adds.length) { refusedSend(meant, gone); if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); return; }
+  if (!st.length && !adds.length) { refusedSend(meant, gone); if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); focusRefused(); return; }
   const wrote = [...gone], entries = [], typed = new Map(adds.map((it) => [it.id, typedAdd(it)]));
   adds.forEach((it) => { state.adding[it.id] = true; delete state.notice[it.id]; });
   // The rows whose box this Send closes, so its Undo opens them again.
@@ -4348,7 +4352,7 @@ async function sendAll(list, solo, words) {
       const told = await notifyClaude(noticeText(entries, "Saved on the waiting page."), can);
       setSentStatus(panel, told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
-  } finally { refusedSend(meant, wrote); idle(); state.sending = false; if (carryWords()) renderStrip(); renderBar(); syncReplyForms(); } // a route that changed during the write moves its words now
+  } finally { refusedSend(meant, wrote); idle(); state.sending = false; if (carryWords()) renderStrip(); renderBar(); syncReplyForms(); focusRefused(); } // a route that changed during the write moves its words now
 }
 
 // The bar's words for a Send the server refused: it names the one item left unsent, else says how much of the Send was not sent.
@@ -4356,6 +4360,12 @@ function refusedSend(meant, wrote) {
   if (!keyState.refused) return;
   const left = meant.filter((it) => !wrote.some((w) => w.it.id === it.id));
   if (left.length) keyState.refused = "Key refused, " + (left.length === 1 ? nList([left[0].n]) + " not sent" : wrote.length ? "the rest not sent" : "nothing sent");
+}
+
+// After a refused Send, focus goes to Send, which now reads Paste new key, unless he has moved on.
+function focusRefused() {
+  const at = document.activeElement;
+  if (keyState.refused && (!at || at === document.body || at === $("send"))) $("send").focus({ preventScroll: true });
 }
 
 // Each write of an answer that is not an Undo goes through here. It first retires each older receipt's Undo for that item, which would else take the newer write back.
@@ -5908,11 +5918,20 @@ function keyHeard(status, key) {
   if (status === 401) {
     keyState.refused = keyState.refused || "Key refused"; // a Send or an Undo then says what it did
     if (!state.loaded && !keyState.open) { keyState.open = true; keyState.msg = "atload"; } // nothing is on screen yet, so nothing moves
-  } else if (keyState.refused && (status === 200 || status === 304)) {
-    keyState.refused = ""; edited();
-    if (keyState.msg === "atload") keyState.open = false;
+  } else if ((status === 200 || status === 304) && (keyState.refused || (keyState.open && !state.loaded))) {
+    // With nothing loaded the form is the whole page, and the stored key now reads: another tab may have saved it.
+    if (!state.loaded || keyState.msg === "atload") { keyState.open = false; $("keyInput").value = ""; }
+    keyGood();
   } else return;
   setTimeout(paintKey); // after the caller has acted on the reply, so a Send's own words are the ones drawn
+}
+// The stored key reads. What a 401 wrote is no longer true, and the typed words stay.
+function keyGood() {
+  keyState.refused = ""; edited(); // edited drops the bar's note and its Copy offer
+  Object.keys(state.notice).forEach((id) => { if (state.notice[id].includes("(401)")) delete state.notice[id]; });
+  [...Object.values(strip.box), ...Object.values(askState.rep), ...askState.stack].forEach((r) => { if (r.err === "401") r.err = ""; });
+  if (askState.line && askState.line.code === "401") askState.line = null;
+  renderAsks();
 }
 // Each state's words under the form's title, with true where they report a fault.
 const keyWords = () => ({
@@ -5928,14 +5947,17 @@ function paintKey() {
   const steps = keyState.msg === "first" && navigator.standalone === false;
   const input = $("keyInput"), why = $("keyWhy"), save = $("keySave");
   $("keyTitle").textContent = steps ? "Add this page to your Home Screen first" : heldKey() ? "Paste a new key" : "Paste this device's key";
-  if (why.textContent !== words) why.textContent = words; // a live region: rewritten only when its words change
-  why.className = bad ? "kbad" : ""; why.hidden = steps; $("keySteps").hidden = !steps;
+  // A check says so, so a second refusal in the same words is still a change to read out.
+  const says = keyState.busy ? "Checking the key." : words;
+  if (why.textContent !== says) why.textContent = says; // a live region: rewritten only when its words change
+  why.className = bad && !keyState.busy ? "kbad" : ""; why.hidden = steps; $("keySteps").hidden = !steps;
   $("keyLabel").textContent = steps ? "Or paste the key for this Safari tab only" : "Device key";
   save.classList.toggle("alt", steps); // the steps are the way in, so Save key steps back to an outline
   input.setAttribute("aria-invalid", String(keyState.msg === "refused")); // no answer is not the key's fault
   input.readOnly = keyState.busy;
   $("keySaveLbl").textContent = keyState.busy ? "Checking…" : "Save key"; save.setAttribute("aria-disabled", String(keyState.busy));
   $("keyClose").hidden = !state.loaded; // with no list there is nothing to go back to
+  $("keyClose").setAttribute("aria-disabled", String(keyState.busy));
   $("keyWrap").hidden = !keyState.open;
   document.documentElement.classList.toggle("nokey", keyState.open && !state.loaded);
   render(); renderAskForm(); syncBarH();
@@ -5957,7 +5979,10 @@ function openKeyForm() {
 // He goes back to the place he left.
 function shutKeyForm() {
   keyState.open = false; paintKey();
-  if (state.loaded) { scrollTo(0, keyState.back); $("send").focus({ preventScroll: true }); }
+  if (!state.loaded) return;
+  scrollTo(0, keyState.back);
+  // With nothing to send, Send is off and takes no focus.
+  ($("send").disabled ? document.querySelector('#tabs [aria-selected="true"]') : $("send")).focus({ preventScroll: true });
 }
 // One read of /state with the pasted key. Only a 200 lets it be stored.
 async function checkKey(key) {
@@ -5968,7 +5993,7 @@ async function checkKey(key) {
     return res.status === 200 ? "ok" : res.status === 401 ? "refused" : "unreached";
   } catch (e) { return "unreached"; }
 }
-$("keyClose").addEventListener("click", shutKeyForm);
+$("keyClose").addEventListener("click", () => { if (!keyState.busy) shutKeyForm(); });
 $("keyForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("keyInput"), key = input.value.trim();
@@ -5979,7 +6004,7 @@ $("keyForm").addEventListener("submit", async (e) => {
   keyState.busy = false;
   if (got !== "ok") { keyState.msg = got; paintKey(); input.focus({ preventScroll: true }); input.select(); return; }
   localStorage.setItem(KEY_NAME, key); input.value = "";
-  keyState.refused = ""; keyState.saved = true; edited(); shutKeyForm();
+  keyState.saved = true; keyGood(); shutKeyForm();
   window.dispatchEvent(new Event("focus")); // hostDb reads /state again on this event
   if (!$("sPanel").hidden) document.dispatchEvent(new Event("statusshown"));
 });
