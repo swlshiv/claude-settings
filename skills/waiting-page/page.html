@@ -1532,6 +1532,17 @@ body.sheet-open { overflow: hidden; }
 :root[data-theme="dark"] .rpanel .rmark { background: var(--rc-d, #2b3440); color: var(--ro-d, #ffffff); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rpanel .rmark { background: var(--rc-d, #2b3440); color: var(--ro-d, #ffffff); } }
 @media (forced-colors: active) { .rpanel .rmark { border: 1px solid CanvasText; } .rpanel li > a[aria-current] { outline: 1px solid Highlight; outline-offset: -1px; } }
+/* The claude.ai page once its repo moved (docs/design/old-page-moved.html). */
+/* The one way on, where Send stood. On a narrow bar it takes the whole row, so it is the largest thing on the bar. */
+.btn.movedgo { min-height: 56px; padding: 8px 20px; justify-content: space-between; gap: 16px; text-decoration: none; }
+.movedgo .mw { display: grid; min-width: 0; font-size: 17px; line-height: 1.3; font-weight: 700; }
+.movedgo .ma { font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
+.movedgo .mx { font-size: 20px; line-height: 1; }
+.bar .brow:has(> .movedgo:not([hidden])) > .st { font-size: 16px; color: var(--ink); text-wrap: balance; }
+@media (hover: hover) { .btn.movedgo:hover { filter: brightness(1.08); } }
+@media (max-width: 640px) { .bar .brow:has(> .movedgo:not([hidden])) > .st { flex-basis: 100%; } .btn.movedgo { flex: 1 1 100%; } }
+/* A read-only option keeps its full colours: it is there to read. */
+.opt:has(input:disabled) { cursor: default; }
 /* The hosted page's device key form (docs/design/page-device-key-box.html). The claude.ai page draws none of it. */
 /* No key, no repo name yet: no empty tile either. */
 .nokey .mark:empty { display: none; }
@@ -1635,7 +1646,8 @@ body.sheet-open { overflow: hidden; }
   <div class="in">
     <div class="brow"><span class="st" id="barStatus"></span>
       <button class="btn quiet" type="button" id="copy" hidden>Copy answers</button>
-      <button class="btn send" type="button" id="send" aria-describedby="barStatus" disabled>Send</button></div>
+      <button class="btn send" type="button" id="send" aria-describedby="barStatus" disabled>Send</button>
+      <a class="btn movedgo" id="movedGo" target="_blank" rel="noopener" hidden><span class="mw">Open the new page<span class="ma" id="movedAt"></span></span><span class="mx" aria-hidden="true">↗</span><span class="sr">, opens in a new tab</span></a></div>
     <textarea id="copyBox" rows="2" hidden readonly></textarea>
   </div>
 </div>
@@ -1700,9 +1712,21 @@ const HOST = (() => {
     }
   } catch (e) {} // a failed move leaves the rest for the next such visit
   try { localStorage.setItem(REPO_NAME, addr); } catch (e) {}
-  return { addr };
+  return { addr, byDefault: c.addr };
 })();
 const hostConfig = () => HOST;
+// The one origin that serves the hosted page. Its home is "hosted-origin" in lint/layout.json, and a page test keeps the two equal.
+const HOSTED_ORIGIN = "https://waiting-page.shivamsemwal01.workers.dev";
+// A remembered address the server no longer allows would leave a bare link with nothing to read, so the server's default takes its place and the page loads again.
+// `keep` runs before the load. A link that names its repo is left as it is.
+function forgetRefused(status, text, keep) {
+  if (status !== 400 || !text.includes("address not allowed") || new URLSearchParams(location.search).get("addr") !== null) return false;
+  if (localStorage.getItem(REPO_NAME) !== HOST.addr || HOST.addr === HOST.byDefault) return false;
+  localStorage.setItem(REPO_NAME, HOST.byDefault);
+  if (keep) keep();
+  location.reload();
+  return true;
+}
 const hereKey = (k) => (HOST ? k + "." + HOST.addr : k);
 // The hosted page's device key. `refused` is the bar's words while the server refuses the stored key, "" while it does not.
 const heldKey = () => localStorage.getItem(KEY_NAME) || "";
@@ -1929,7 +1953,17 @@ const metaSettled = () => feed.meta || feed.metaFailed;
 const metaKnown = () => feed.meta && !feed.metaFailed;
 // GET /state says whether this address takes sends (core.mjs takesSends). Only a no hides a control that sends (SENDS): with no field,
 // as on the claude.ai page, an older Worker or a page mark it could not read, the Worker decides at the send.
-const noSends = () => feed.takesSends === false;
+// The claude.ai page reads its own mark, meta/page.hosted, and takes no send once the repo moved. The hosted page reads the same mark and sends.
+const moved = () => !hostConfig() && !!state.meta && state.meta.hosted === true;
+const noSends = () => moved() || feed.takesSends === false;
+// Until the claude.ai page has read that mark, it cannot know that the repo has not moved, so a send writes nothing and says so.
+const markUnread = () => !hostConfig() && !feed.meta;
+const MARK_UNREAD = "Not sent. This page cannot yet check whether it has moved. Your words stay here.";
+function heldForMark() {
+  if (!markUnread()) return false;
+  state.markHeld = true; renderBar(); renderAskForm();
+  return true;
+}
 // Words typed into a box that sends, shown where that box would be when no send is taken.
 const heldWords = (text) => h("div", { class: "msgrow msgbox" }, h("p", { class: "msgtext" }, h("b", {}, "Not sent:"), " " + text));
 // A box that sends, or the words typed into it when no send is taken.
@@ -3185,7 +3219,7 @@ async function writeAdd(it, text) {
 // Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
   const text = typedAdd(it);
-  if (!text || !state.db || keyState.refused || noSends() || state.adding[it.id]) return;
+  if (!text || !state.db || keyState.refused || noSends() || state.adding[it.id] || heldForMark()) return;
   state.adding[it.id] = true; delete state.notice[it.id]; render();
   try {
     const can = await canTell();
@@ -3209,6 +3243,16 @@ function pickedWords(it) {
   if (Array.isArray(a.choice)) return "You picked " + a.choice.map((k) => letterOf(it, k)).join(it.ranked === true ? ", then " : " and ") + ".";
   return "You picked " + letterOf(it, a.choice) + ", " + String(((it.options || []).find((o) => o.key === a.choice) || {}).label || "") + ".";
 }
+// The picked options' whole labels, by letter where a label is missing.
+const fullNames = (it, choice) => [].concat(choice || []).map((k) => { const o = (it.options || []).find((x) => x.key === k); return o ? String(o.label || "").trim() || letterOf(it, k) : ""; }).filter(Boolean);
+// A pick he made and never sent, in words, for a page that takes no sends. "" when there is none.
+function unsentPick(it, d) {
+  if (d.act === "park") return "Park";
+  if (d.choice === OVERTURN) return "Overturn";
+  if (it.kind === "task") return d.done ? "Mark done" : "";
+  return d.choice === NONE ? "None of these" : fullNames(it, d.choice).join(it.ranked === true ? ", then " : " and ");
+}
+const heldPick = (it, d) => (noSends() && unsentPick(it, d) ? heldWords(unsentPick(it, d)) : null);
 // What he picked, in the options' words, for a Sent line and a strip row. "" when no record holds a pick.
 function pickLine(it) {
   const sv = savedOf(it) || supersededOf(it) || lastOf(it);
@@ -3216,7 +3260,7 @@ function pickLine(it) {
   if (sv.act === "park") return "You parked it.";
   if (it.kind === "task") return sv.done ? "You marked it done." : "";
   if (sv.choice === NONE) return sv.commentOnly === true ? "" : "You picked: none of these";
-  const names = (Array.isArray(sv.choice) ? sv.choice : [sv.choice]).map((k) => { const o = (it.options || []).find((x) => x.key === k); return o ? String(o.label || "").trim() || letterOf(it, k) : ""; }).filter(Boolean);
+  const names = fullNames(it, sv.choice);
   return names.length ? "You picked: " + names.join(it.ranked === true ? ", then " : " and ") : "";
 }
 function soloCard(it) {
@@ -3371,8 +3415,13 @@ function buildCard(it) {
     if (ub) { if (foldLocked(it)) ub.setAttribute("aria-disabled", "true"); else ub.removeAttribute("aria-disabled"); }
     renderRail(); renderBar();
   });
-  put(threadEl(it, false, [], [sendBox(nb, (d.note || "").trim())].filter(Boolean)), row(main));
+  put(threadEl(it, false, [], [heldPick(it, d), sendBox(nb, (d.note || "").trim())].filter(Boolean)), row(main));
   if (fold) card.append(...foldEls(it, fold, ncmd));
+  // Read only: an option takes no press, and a control that only starts an answer is gone. His own None of these stays, as it is his pick.
+  if (moved()) {
+    card.querySelectorAll(".opts input, .nonebtn").forEach((e) => { e.disabled = true; });
+    card.querySelectorAll(".mv, .nonebtn[aria-pressed='false'], .multihint").forEach((e) => { e.hidden = true; });
+  }
   if (blocked(it)) card.querySelectorAll(".opts input, .mv, .nonebtn, .donebtn, .parkbtn, .note textarea").forEach((e) => { e.disabled = true; });
   return card;
 }
@@ -3843,7 +3892,7 @@ function renderList() {
   if (filterOn() && !anyTier && (openItems().length || searching())) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, emptyWords())));
   // With the items unread the page knows neither that they are on the way nor that none waits, so it says neither.
   else if ((!state.items.length || !anyTier) && !(feed.failed.has("items") && !state.loaded)) {
-    want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
+    want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you." + (moved() ? "" : " Sessions add an item here when they need your word.")));
   }
   const live = new Set();
   let wordsShown = false;
@@ -4330,7 +4379,8 @@ function renderBar() {
   const st = staged(), adds = pendingAdds(), ready = st.length + adds.length, open = state.items.filter((i) => !isAnswered(i)), sa = $("send");
   const over = st.filter(isRuling).length, pks = st.filter((i) => i.park).length, toPark = st.filter((i) => !i.park && (eff(i) || {}).act === "park").length, left = open.length - (st.length - over - pks);
   const parts = [];
-  if (state.barNote) parts.push(...[state.barNote].flat());
+  if (state.markHeld && markUnread()) parts.push(MARK_UNREAD);
+  else if (state.barNote) parts.push(...[state.barNote].flat());
   else if (strip.nudge) parts.push(h("span", { class: "nudge" }, h("span", { class: "newmark dot", "aria-hidden": "true" }), "A reply came from " + strip.nudge.by,
     h("button", { class: "morebtn", type: "button", onclick: readReplies }, "Read it")));
   else {
@@ -4353,7 +4403,14 @@ function renderBar() {
   } else if (keyState.saved && !state.barNote) $("barStatus").prepend("Key saved. ");
   // A refused key keeps the button, which is then Paste new key, the one way back.
   sa.hidden = noSends() && !keyState.refused;
-  if (sa.hidden) { $("barStatus").replaceChildren("This repo takes no answers here yet."); $("copy").hidden = true; }
+  if (sa.hidden) { $("barStatus").replaceChildren(...(moved() ? [h("b", {}, "This page has moved."), " You can only read it."] : ["This repo takes no answers here yet."])); $("copy").hidden = true; }
+  $("movedGo").hidden = !moved();
+  if (moved()) {
+    // The page mark names this repo as owner/name, and the hosted page knows its mailbox as repo/<owner>-<name>.
+    const repo = String(state.meta.repo || "");
+    $("movedGo").href = HOSTED_ORIGIN + (/^[\w.-]+\/[\w.-]+$/.test(repo) ? "/?addr=" + encodeURIComponent("repo/" + repo.replace("/", "-")) : "");
+    $("movedAt").textContent = HOSTED_ORIGIN.replace("https://", "");
+  }
   // Read out from a node of its own, since the bar is rewritten at each render. With the form alone on the page, the form says it.
   const says = keyState.open && !state.loaded ? "" : keyState.refused || (keyState.saved ? "Key saved." : "");
   if ($("keySays").textContent !== says) $("keySays").textContent = says;
@@ -4453,6 +4510,7 @@ async function sendAll(list, solo, words) {
   const said = (route) => (words ? list.filter((it) => stripRoute(it) === route && !blocked(it) && !state.adding[it.id] && !!String(route === "add" ? typedAdd(it) : (state.draft[it.id] || {}).note || "").trim()) : null);
   const st = said("draft") || staged().filter(mine), adds = said("add") || pendingAdds().filter(mine), off = words ? [] : withdrawn().filter(mine);
   if (!st.length && !adds.length && !off.length) return;
+  if (heldForMark()) return;
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
   const meant = [...st, ...adds, ...off];
@@ -5104,6 +5162,7 @@ function renderAskForm() {
   const n = rows.length + (typed ? 1 : 0), over = typed.length > ASK_MAX;
   const words = (t) => [h("span", {}, t, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
   if (keyState.refused) kids = ["Paste a new key to send. Your words stay here."];
+  else if (state.markHeld && markUnread()) kids = [MARK_UNREAD];
   else if (s.note) kids = [s.note];
   else if (state.db === false) { cls += " bad"; kids = ["This view cannot reach the page's store, so an ask cannot be saved here. Copy it and paste it in chat."]; }
   else if (over) { cls += " bad"; kids = ["Your ask is " + typed.length + " characters. The limit is " + ASK_MAX + ". Shorten it, then send. Nothing was cut."]; }
@@ -5576,7 +5635,7 @@ function addAsk() {
 // `row` names the strip row the reply was sent from: { key, about }. With `about`, rk is that row's own draft and the ask is about an item, with no `re`.
 async function sendAsk(rk, row) {
   const s = askState, box = $("askText"), rp = typeof rk === "string" ? repOf(rk) : null;
-  if (!state.db || keyState.refused || noSends() || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
+  if (!state.db || keyState.refused || noSends() || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy)) || heldForMark()) return;
   let batch;
   if (rp && row && row.about != null) {
     const text = rp.text.trim();
@@ -6081,7 +6140,7 @@ document.addEventListener("keydown", (e) => {
   const fc = document.activeElement && document.activeElement.closest && document.activeElement.closest(".card");
   // A card the mouse crossed takes a letter only while it is drawn: a filter, a search or another tab can hide it.
   const c = fc || $("item-" + hoverItem), it = c && c.getClientRects().length ? byId(c.id.replace("item-", "")) : null;
-  if (!it || isAnswered(it) || it.kind !== "decision" || (keptBack(it) && !state.changing[it.id])) return;
+  if (!it || moved() || isAnswered(it) || it.kind !== "decision" || (keptBack(it) && !state.changing[it.id])) return;
   const k = e.key.toLowerCase();
   if ((it.options || []).some((o) => o.key === k)) { e.preventDefault(); if (isMulti(it)) toggle(it, k); else choose(it, k); const r = $("o-" + it.id + "-" + k); if (r) r.focus({ preventScroll: true }); }
 });
@@ -6190,7 +6249,9 @@ async function checkKey(key) {
   if (/[^\x21-\x7e]/.test(key)) return "refused"; // a header cannot carry it, so it is no key
   try {
     const res = await keyFetch("/state?addr=" + encodeURIComponent(hostConfig().addr), { cache: "no-store" }, key);
-    await res.text();
+    const text = await res.text();
+    // The server checks the key before the address, so this key is good and is kept over the reload.
+    if (forgetRefused(res.status, text, () => localStorage.setItem(KEY_NAME, key))) return "ok";
     return res.status === 200 ? "ok" : res.status === 401 ? "refused" : "unreached";
   } catch (e) { return "unreached"; }
 }
@@ -6397,6 +6458,7 @@ function hostDb(addr) {
       const text = await res.text(); // read on every status: an unread body leaves the request open
       if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); holdOf(raw.view); askGone(known); } // a good read with nothing new: an ask that failed is tried again
       else if (res.status !== 200) readEnded(n, false);
+      if (forgetRefused(res.status, text)) return;
       if (res.status !== 200) return;
       tag = res.headers.get("etag");
       got = JSON.parse(text);
