@@ -1213,6 +1213,66 @@
       "status": "open",
       "title": "May we fix the exposed GitHub token, though PowerShell loses its own login?",
       "why": "A wrong account is a nuisance, while a readable token is a real security risk."
+    },
+    "translator-phase-two-families": {
+      "added": "2026-12-24T22:00:00-06:00",
+      "context": "Goal: checks judge what a tool does, not its exact name.\nProblem (goal): You asked to see the list of other tool families before any is built, so which ones get built?\nBased on (notes): The lane reports that a lane brief sent with the desktop send tool skips checks the cloud send tool gets.\nBased on (notes): It reports that on Dec 16 eight sessions started with no search for prior work, and you asked for a rerun.\nDeparts from: only the cloud send tool is named today \u2014 one table names every send tool.\nWaiting on: phase 2 is not started; the lane builds your pick.\nA second agent that tries to refute it also picked the first option.",
+      "home": "step tool-name-translator",
+      "kind": "decision",
+      "n": 1393,
+      "options": [
+        {
+          "gain": "A brief meets the same checks on your Mac and in the cloud, and a start with no prior-work search gets flagged.",
+          "how": "Two pull requests: send tools first, then desktop session starts.",
+          "id": "send-and-start",
+          "key": "a",
+          "label": "Session send, then session start",
+          "lose": "Two pull requests, and a desktop start is flagged after it happens, not stopped."
+        },
+        {
+          "gain": "The biggest gap closes with one pull request.",
+          "how": "One pull request for the send tools.",
+          "id": "send-only",
+          "key": "b",
+          "label": "Session send only",
+          "lose": "Desktop starts keep skipping the prior-work check."
+        },
+        {
+          "gain": "Every family reads its tool names from one kind of table.",
+          "how": "Also check-ins, archive and title, GitHub writes and browser tools.",
+          "id": "every-family",
+          "key": "c",
+          "label": "Every family",
+          "lose": "You pay for four families where no missed name has caused harm."
+        }
+      ],
+      "rank": 25,
+      "rankAt": "2026-12-24T22:00:00-06:00",
+      "rankWhy": "A lane waits on it.",
+      "recommended": "a",
+      "ref": "phase 2 of your derived-translator helpers (step tool-name-translator)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Translator phase 2",
+      "shown": [
+        {
+          "id": "send-and-start",
+          "key": "a",
+          "label": "Session send, then session start"
+        },
+        {
+          "id": "send-only",
+          "key": "b",
+          "label": "Session send only"
+        },
+        {
+          "id": "every-family",
+          "key": "c",
+          "label": "Every family"
+        }
+      ],
+      "status": "open",
+      "title": "Which tools get the translator next, so checks judge what a tool does and not its name?",
+      "why": "It closes the two gaps that have a known cost and skips the four that have none."
     }
   },
   "meta": {
