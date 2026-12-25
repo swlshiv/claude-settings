@@ -76,7 +76,8 @@ class LsRemoteHeadsEnvTest(GitReadEnvCase):
 # live git process, or None when the listing failed.
 
 CLEARED = re.compile(r"ref-lock: cleared (.+?) \(empty, (\d+) min old\)")
-LOCK_CLEAR_BOUND = 8  # dead locks one call may clear
+DEAD_AFTER = git_reads._nowindow.HANG_SECONDS_DEFAULT  # an empty lock no older than this is never dead
+DEAD_AGE = DEAD_AFTER + 30  # a lock old enough to be dead
 
 
 def run_git(where, *args):
@@ -118,7 +119,7 @@ class DeadRefLockTests(unittest.TestCase):
         tip = run_git(bare, "commit-tree", "main^{tree}", "-p", "main", "-m", "next " + branch)
         run_git(bare, "update-ref", "refs/heads/" + branch, tip)
 
-    def lock(self, work, name="refs/remotes/origin/main.lock", age=630, text=""):
+    def lock(self, work, name="refs/remotes/origin/main.lock", age=DEAD_AGE, text=""):
         path = os.path.join(work, ".git", *name.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
@@ -149,7 +150,7 @@ class DeadRefLockTests(unittest.TestCase):
         fetched, said, _ = self.fetch(work, caller)
         self.assertFalse(os.path.lexists(path), "the dead ref lock was not cleared\n" + said)
         self.assertTrue(fetched, "the fetch did not run again after the clear\n" + said)
-        self.assertEqual([(real(p), m) for p, m in CLEARED.findall(said)], [(real(path), "10")],
+        self.assertEqual([(real(p), m) for p, m in CLEARED.findall(said)], [(real(path), "%d" % (DEAD_AGE // 60))],
                          "not one line naming the cleared lock and its age\n" + said)
 
     def assert_kept(self, path, work):
@@ -187,7 +188,7 @@ class DeadRefLockTests(unittest.TestCase):
         self.assertTrue(reads, "a lock lost twice was cleared with no process read")
 
     def test_a_lock_is_cleared_only_when_no_read_leaves_it_possibly_live(self):
-        older, younger = time.time() - 3600, time.time() - 60  # the lock is 630 s old
+        older, younger = time.time() - 2 * DEAD_AGE, time.time() - 60  # the lock is DEAD_AGE old
         for what, listed in (("no git process", []), ("unknown folder, younger than the lock", [(None, younger)])):
             with self.subTest("cleared: " + what), self.processes(listed):
                 work = self.clone()
@@ -205,7 +206,7 @@ class DeadRefLockTests(unittest.TestCase):
 
             def replaced():
                 os.remove(path)
-                self.lock(work, age=400)  # old and empty too: only its identity and time tell it apart
+                self.lock(work, age=DEAD_AFTER + 10)  # old and empty too: only its identity and time tell it apart
                 return []
 
             with mock.patch.object(git_reads, "git_processes", replaced):
@@ -218,7 +219,7 @@ class DeadRefLockTests(unittest.TestCase):
                       ("refs/heads/main.lock", "index.lock", "packed-refs.lock", "HEAD.lock")]
             self.assert_cleared(self.lock(work), work)  # the control of every kept case here
             self.assertEqual([p for p in others if not os.path.isfile(p)], [], "a lock outside refs/remotes was removed")
-            for what, keywords in (("4 minutes old", {"age": 240}), ("that holds bytes", {"age": 10 ** 6, "text": "x\n"})):
+            for what, keywords in (("a minute short of dead", {"age": DEAD_AFTER - 60}), ("that holds bytes", {"age": 10 ** 6, "text": "x\n"})):
                 with self.subTest("kept: a lock " + what):
                     work = self.clone()
                     self.assert_kept(self.lock(work, **keywords), work)
@@ -284,25 +285,25 @@ class DeadRefLockTests(unittest.TestCase):
                     self.assertTrue(os.path.islink(link), "the symlink was removed or moved\n" + said)
                     self.assertTrue(os.path.isfile(target), "a file outside the git dir was removed\n" + said)
 
-    def test_one_call_clears_at_most_the_bound_and_never_the_same_lock_twice(self):
+    def test_one_call_clears_every_dead_lock_and_tries_each_once(self):
         with self.processes([]):
             work = self.clone()
-            names = ["b%02d" % n for n in range(LOCK_CLEAR_BOUND + 2)]
+            names = ["b%02d" % n for n in range(10)]  # more than 8: one call has no bound of its own
             for name in names:
                 self.move(work, name)
             locks = [self.lock(work, "refs/remotes/origin/%s.lock" % name) for name in names]
             fetched, said, starts = self.fetch(work)
-            self.assertEqual(len(CLEARED.findall(said)), LOCK_CLEAR_BOUND, "not the bound of cleared locks\n" + said)
-            self.assertEqual(sum(os.path.exists(p) for p in locks), 2, "locks past the bound are not left\n" + said)
-            self.assertFalse(fetched, "the caller does not see the failed fetch")
-            self.assertLessEqual(starts, 2 + LOCK_CLEAR_BOUND, "more fetches than the bound gives")
+            self.assertEqual([p for p in locks if os.path.exists(p)], [], "a dead lock is left after one call\n" + said)
+            self.assertEqual(len(CLEARED.findall(said)), len(locks), "not one line for each cleared lock\n" + said)
+            self.assertTrue(fetched, "the fetch did not run again after the last clear\n" + said)
+            self.assertLessEqual(starts, 3 + len(locks), "a pass that cleared no lock fetched again\n" + said)
             work = self.clone()
             path = self.lock(work)
             refuse = mock.Mock(side_effect=PermissionError("injected: cannot move"))
             with mock.patch.object(os, "remove", refuse), mock.patch.object(os, "unlink", refuse), \
                     mock.patch.object(os, "rename", refuse), mock.patch.object(os, "replace", refuse):
                 fetched, said, starts = self.fetch(work)
-            self.assertTrue(refuse.called, "scope: no clear of the dead lock was tried")
+            self.assertEqual(refuse.call_count, 1, "not one try to clear the dead lock\n" + said)
             self.assertEqual((fetched, starts, os.path.exists(path)), (False, 2, True), "a failed clear is tried again\n" + said)
             work, tries, removed = self.clone(), [], os.remove
             self.move(work, "other")
@@ -320,16 +321,21 @@ class DeadRefLockTests(unittest.TestCase):
             self.assertEqual(len(tries), 1, "a failed clear is tried again on a later pass\n" + said)
 
     def test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it(self):
-        """Real git processes, each waiting on its stdin, and the real process read."""
-        def waiting(*place, cwd=None):
+        """Real git processes, each waiting on its stdin, and the real folder, start and argument reads. The listing is cut to
+        the processes the row started: any other git on the machine may keep the lock."""
+        ours, listing = set(), git_reads._git_pids
+
+        def waiting(*place, cwd):
             child = subprocess.Popen(["git", *place, "cat-file", "--batch-check"], cwd=cwd, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, text=True)
             self.addCleanup(child.communicate, timeout=30)
             child.stdin.write("HEAD\n")
             child.stdin.flush()
             child.stdout.readline()  # it runs and has its folder
+            self.assertIn(child.pid, listing() or [], "scope: the process listing misses the git the row started")
+            ours.add(child.pid)
 
-        rows = (("cleared: a git here younger than the lock", "here", 400, False),
+        rows = (("cleared: a git here younger than the lock", "here", DEAD_AGE, False),
                 ("cleared: an older git in another clone", "elsewhere", -60, False),
                 ("kept: an older git here", "here", -60, True),
                 ("kept: an older git in a linked worktree", "linked", -60, True))
@@ -339,6 +345,7 @@ class DeadRefLockTests(unittest.TestCase):
                      ("kept: the same, with a space in the clone's path", "--git-dir= space", -60, True))
         for what, folder, age, kept in rows:
             with self.subTest(what):
+                ours.clear()
                 work = self.clone("c " if folder.endswith("space") else "c")
                 where = work
                 if folder == "elsewhere":
@@ -351,11 +358,12 @@ class DeadRefLockTests(unittest.TestCase):
                     words = ("--git-dir", named) if folder == "--git-dir" else ("--git-dir=" + named,)
                     waiting(*words, cwd=self.base)
                 else:
-                    waiting("-C", where)
+                    waiting("-C", where, cwd=where)  # cwd too: on Windows the listed pid may be a launcher, which -C does not move
                 # age < 0: the lock is newer than the process's start. The clock then reads an hour later, so it is old.
                 path = self.lock(work, age=age)
-                ahead, clock = (3600 if age < 0 else 0), time.time
-                with mock.patch("time.time", lambda: clock() + ahead):
+                ahead, clock = (2 * DEAD_AGE if age < 0 else 0), time.time
+                with mock.patch("time.time", lambda: clock() + ahead), \
+                        mock.patch.object(git_reads, "_git_pids", lambda: [p for p in listing() if p in ours]):
                     if kept:
                         self.assert_kept(path, work)
                     else:
