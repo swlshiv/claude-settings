@@ -216,7 +216,7 @@ UNTIMED = {
         "_m.head_config_refusal": at(C=1), "_m.head_under_claims": at(C=1), "_m.refuse_dropped_lane": at(C=1), "_m.holds_base": at(C=1),
         "_m.section_clash": at(C=1), "_m.base_stamp_config": at(C=1), "_m.own_claim": at(C=1), "_m.head_claim": at(C=1),
         "_m.claim_under_head": at(C=1), "_m.refuse_bad_pr": at(C=1), "_m.drop_worktree": at(C=1, M=1), "_m.prose_judge_plan": at(L=1),
-        "_m.where_else_plan": at(L=1),},
+        "_m.where_else_plan": at(L=1), "page_is_hosted": at(L=1),},
     "git by hand: local, except the two fetches of a queue-merged pull request, whose time is unmeasured": {
         "_m.git": at(C=8, M=4),},
     "the fetch of every branch head before an enqueue: one fetch, time unmeasured": {

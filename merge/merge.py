@@ -3279,6 +3279,7 @@ cut_local = _al.cut_local
 after_merge = _al.after_merge
 finish_after_merge = _al.finish_after_merge
 after_merge_lock = _al.after_merge_lock
+page_is_hosted = _al.page_is_hosted
 after_landed = _al.after_landed
 JUDGE_FLAGS_MARKER = _al.JUDGE_FLAGS_MARKER
 save_judge_flags = _al.save_judge_flags

@@ -1,6 +1,6 @@
 # Plan: one-step page setup for every repo
 
-Status: plan only, nothing built. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
+Status: steps 1 to 5 built. Deployed: only the test page, a program older than steps 2 and 5. Steps 6, 7 and 9 to 11 not done; step 8 names its own state. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
 
 Refuter: refuter (model not recorded), 2026-12-24, revise (run a70401c7ad8ea5a08). It read the first draft, not this text; its changes are in this text.
 
@@ -10,11 +10,11 @@ Owner's condition (ruling `own-old-page-checks-at-switch`, owner, 2026-12-24 19:
 
 One Worker, one address and one device key serve every repo in the `swlshiv` org. A repo needs no deploy, key, registry line or act by him.
 
-- **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`, which means "this repo has switched to the hosted page". That is the only new field. Name and colour stay in `identity`.
+- **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`. That is the only new field. Name and colour stay in `identity`. The mark means "this repo has switched to the hosted page". It is set only at the repo's switch, so claude-settings stays unmarked until then, and a send test before the switch uses a test repo.
 - **Repo list.** New route `GET /repos` (device key needed). One GraphQL call with the shared read App lists the org's repos and reads that file from each `roadmap` branch. It returns address, name and colour. A partial reply gets 502, never a short list. Nothing stores the list.
 - **Address.** `repo/swlshiv-<name>` maps to `swlshiv/<name>` by rule. `ALLOWED_ADDRS` goes. `STORE_REPOS` stays only for repos outside the org (q_max, whose reach by the shared App is unread).
-- **Session address.** The hosted origin is one key in `lint/layout.json`. `layout.waiting_page` builds the address for a marked repo. This lands before the switch, so `page_link_check` accepts the hosted link.
-- **Cost of the mark read.** `layout.waiting_page` reads the mark from the record branch: one git process per call, from the turn-start and Stop hooks. It writes no file. An unfetched branch reads as unknown, never as "no page".
+- **Session address.** The hosted origin is the `hosted-origin` key in `lint/layout.json`. `layout.waiting_page` builds the address for a marked repo of the `swlshiv` account with the default record branch (`hosted_page`). This lands before the switch, so `page_link_check` accepts the hosted link.
+- **Cost of the mark read.** One `git show` of the mark on the fetched record branch, per root per process, stopped only on a hang. No fetch; only the hang stop's temp files are written. An unread mark gives no hosted address, and today's answer stays. Each `swlshiv` repo with the default record branch pays it at session start and at turn start only when a behind or freshness-unknown line is about to print, in a merge that changes `page.html`, and in the guard and Stop checks that read the page's address.
 - **Setup, in `store_write.py`.** No new script. A missing record branch starts from an empty tip; a failed fetch stays an error. The first write also sets `meta/page`. Triage start and the store writer's first item both run it. No timer.
   - Already set up: no-op.
   - Live artifact page: refuses unless its export is passed.
@@ -32,8 +32,8 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
    - `/repos` with no key gets 401; an unmarked repo is absent; a partial reply gets 502;
    - store reads use the read App's token; mail uses the mailbox App's;
    - a missing status file reads as "none yet".
-3. **Layout** (`lint/layout.json`, `layout.waiting_page`). Red: a marked repo gets its hosted address; an unfetched branch reads unknown; one git process per call, no file written.
-4. **Old checks skip a hosted repo** (`stale_pages.py` `session_line`, `turn_line`, `hooks/local_time.py`). Red: a hosted repo prints no "behind" line and no republish of the frozen page.
+3. **Layout** (`lint/layout.json`, `layout.waiting_page`). Done.
+4. **Old checks skip a hosted repo** (`stale_pages.py` `session_line`). Done: a hosted repo prints no "behind" line, no "freshness unknown" line and no republish ask.
 5. **Page** (`page.html`, `tests/page.test.mjs`). Built: docs/design/page-repo-list.html. Red: a draft in repo A is absent in repo B; the list switches repo; the last repo reopens; an unmarked repo shows no Send. Each screen gets a verdict per size and theme (skill `design-review`).
 6. **First deploy and claude-settings' switch** (slices 1 to 3 of decision `page-moves-off-claude-artifacts`, each under its own grant). Slice 3 lifts the record-branch refusal that step 7 needs. The command we give him converts the App key first with `openssl pkcs8 -topk8 -nocrypt`, because the Worker refuses PKCS#1 (`PKCS1_FIX`, `host/core.mjs`), then puts it in as a secret.
 7. **Setup** (`store_write.py`, `test_store_write.py`). Red on a bare origin: no branch; branch with no `waiting/`; already set up; lease held by another session; custom `record-branch`; live artifact page; old origin.

@@ -2120,19 +2120,20 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
     collection to the repo's waiting page, or a store writer run that printed one (_transcript.store_writes; no writer
-    read, and the link is the registered one), and a write is left with no link that answers it. A write to a claude.ai
+    read, and the link is layout.waiting_page's), and a write is left with no link that answers it. A write to a claude.ai
     link is answered by a claude.ai artifact URL (either form) with its id, compared whole by layout.artifact_id; with
-    no hosted origin (layout.hosted_origin), the id of a newer claude.ai write of the turn answers it too. The hosted
+    no hosted page (layout.hosted_page), the id of a newer claude.ai write of the turn answers it too. The hosted
     address does not answer it. A write to the hosted
     address is answered by the hosted address (layout.is_waiting_page_url). A store writer run is answered as a write
-    to the registered link, or by the hosted address. The refusal names the link of each unanswered write, newest
+    to that link, or by the hosted address. The refusal names the link of each unanswered write, newest
     first. The
     last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
     is covered by a reply after it that answers it when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
     page write was found and a read of the repo or the layout failed: never a block. Cost: the transcript read
-    at each Stop (shared with export_check's); a writer's page write adds one is_waiting_page_url read per distinct url."""
+    at each Stop (shared with export_check's); a writer's page write adds one is_waiting_page_url read per distinct url, and in a swlshiv repo at most one `git show`
+    of the page mark per process (layout.hosted_page)."""
     try:
         records = _transcript.read_transcript(transcript_path)
         import layout
@@ -2162,7 +2163,7 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
         if not writes:
             return None, None
         stored_ids = {use_id for _, use_id, _ in stored}
-        switching = layout.hosted_origin(root) is not None  # two addresses serve the page
+        switching = layout.hosted_page(root) is not None  # two addresses serve the page
 
         # ruling own-page-link-require-written: another account's link of the page does not answer the newest write
         def unanswered(text):
@@ -2173,7 +2174,7 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
             for n in reversed(range(len(writes))):
                 _, use_id, written = writes[n]
                 if ARTIFACT_URL.match(written):
-                    # Its own claude.ai link answers it, never the hosted address. With no hosted origin, a newer
+                    # Its own claude.ai link answers it, never the hosted address. With no hosted page, a newer
                     # write's claude.ai link in the text answers it too.
                     own = layout.artifact_id(written) in ids
                     claude_link = claude_link or own
