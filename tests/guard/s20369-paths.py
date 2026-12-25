@@ -270,6 +270,8 @@ class Job(unittest.TestCase):
 '''
 # An old script a builder left in its scratchpad, outside every repository: its disk copy writes a test path.
 STALE_SCRIPT = os.path.join(ROOT, FAKE_SESSION, "scratchpad", "edit.py")
+# A script named like a test that a builder left there: its disk copy writes a test of SCRIPTREPO.
+SCRATCH_TEST = os.path.join(os.path.dirname(STALE_SCRIPT), "test_apply.py")
 
 
 def _build_scriptrepo():
@@ -326,10 +328,12 @@ def _build_scriptrepo():
     run_vcs(SCRIPTREPO, "worktree", "add", "-q", SCRIPTWT, "-b", "scriptlane")
     os.makedirs(SCRIPTFRESH, exist_ok=True)
     write(STALE_SCRIPT, "open('tests/test_x.py', 'w').write('x')\n")
+    write(SCRATCH_TEST, "open('%s', 'w').write('x')\n" % slash(os.path.join(SCRIPTREPO, "tests", "test_a.py")))
     # The scope before the subject: a case expects these to be there, or to be absent.
     if (os.listdir(SCRIPTFRESH) or os.path.exists(os.path.join(SCRIPTREPO, "tools", "missing.py"))
             or not os.path.isfile(os.path.join(SCRIPTREPO, "lint", "test_ci_probe.py"))
             or not os.path.isfile(STALE_SCRIPT)
+            or not os.path.isfile(SCRATCH_TEST)
             or not os.path.isfile(os.path.join(SCRIPTREPO, "probe.py"))
             or not os.path.isdir(os.path.join(SCRIPTREPO, "probe_dir.py"))
             or not os.path.isfile(os.path.join(SCRIPTWT, "tools", "build.py"))
@@ -396,6 +400,12 @@ sh("builder script file: a plain run of a test script that writes into its own t
 sh("builder script file: a heredoc that rewrites a scratchpad script over a disk copy that writes a test path, then runs it, is allowed",
    "cat > %s <<'EOF'\nopen('docs/out.md', 'w').write('x')\nEOF\npython3 -I %s"
    % (slash(STALE_SCRIPT), slash(STALE_SCRIPT)), "allow", **SB)
+# A test_* name outside every repository is no test file, so its disk copy is read.
+for _name, _command in (
+        ("by name after a cd", "cd %s && python3 test_apply.py" % slash(os.path.dirname(SCRATCH_TEST))),
+        ("by its absolute path", "python3 " + slash(SCRATCH_TEST))):
+    sh("builder script file: a scratchpad test_apply.py on disk that writes a repo test, run %s, is refused" % _name,
+       _command, "deny", rule=BT, **SB)
 # The near twins: each still runs a text that writes a test path.
 _HARMLESS = "<<'EOF'\nprint(1)\nEOF\n"
 _EDIT = "<<'EOF'\nopen('tests/test_x.py', 'w').write('x')\nEOF\n"
