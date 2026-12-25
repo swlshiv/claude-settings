@@ -1,12 +1,12 @@
 {
- "id": "cross-repo-check-refuses-local-session",
- "title": "The other-repo question check refuses a local session the record accepts",
- "status": "doing",
- "repo": "swlshiv/claude-settings",
- "phase": "now",
- "blockedBy": [],
- "updatedAt": "2026-12-24T16:41:33-06:00",
- "why": "Decision cross-repo-question-checked names the owner's-computer session as a checker, but guard question-checked-with-repo accepts only a cloud session id, so a repo with only local sessions cannot get a question onto the page.",
- "note": "Hit 06:09 CST Dec 24 with item joyous-page-facts, checked by local_c98bb4e3. The question was asked in chat instead.\nDec 24 16:41: triage started a lane (lane/local-checker-id).",
- "source": "Triage, from the guard's refusal and hooks/question_form.py line 85."
+  "id": "cross-repo-check-refuses-local-session",
+  "title": "The other-repo question check refuses a local session the record accepts",
+  "status": "done",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T19:13:48-06:00",
+  "why": "Decision cross-repo-question-checked names the owner's-computer session as a checker, but guard question-checked-with-repo accepts only a cloud session id, so a repo with only local sessions cannot get a question onto the page.",
+  "note": "Hit 06:09 CST Dec 24 with item joyous-page-facts, checked by local_c98bb4e3. The question was asked in chat instead.\nDec 24 16:41: triage started a lane (lane/local-checker-id). Done: merged in #5764.",
+  "source": "Triage, from the guard's refusal and hooks/question_form.py line 85."
 }
