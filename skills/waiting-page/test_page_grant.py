@@ -355,31 +355,41 @@ class Counted(Base):
 
 
 class Hosted(Base):
-    """Rule 1 with a hosted page address: the waiting entry's "hosted-origin", path "/" and addr repo/<owner>-<repo>."""
-    ORIGIN = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
-    URL = ORIGIN + "/?addr=repo/acme-widgets"
+    """Rule 1 with a hosted page address: lint/layout.json's "hosted-origin", path "/" and addr repo/<owner>-<repo>, in
+    a swlshiv repo whose origin/roadmap holds `hosted: true` in waiting/meta/page.json."""
+    with open(os.path.join(LINT, "layout.json"), encoding="utf-8") as handle:
+        ORIGIN = json.load(handle)["hosted-origin"]
+    URL = ORIGIN + "/?addr=repo/swlshiv-widgets"
 
     def hosted_repo(self, hosted=True):
-        entries = registry()
-        if hosted:
-            entries[1] = dict(entries[1], **{"hosted-origin": self.ORIGIN})
-        root = self.repo(artifacts=entries)
-        write_text(os.path.join(root, ".git", "config"),
-                   '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n')
+        root = self.repo()
+
+        def git(*args, text=None):
+            done = subprocess.run(["git", "-C", root, "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+                                  input=None if text is None else text.encode("utf-8"), capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 0, "setup: git %s: %r" % (" ".join(args), done.stderr))
+            return done.stdout.decode("utf-8").strip()
+
+        git("init", "-q")
+        git("remote", "add", "origin", "https://github.com/swlshiv/widgets.git")
+        sha = git("hash-object", "-w", "--stdin", text=json.dumps({"hosted": hosted}))
+        for mode, kind, name in (("100644", "blob", "page.json"), ("040000", "tree", "meta"), ("040000", "tree", "waiting")):
+            sha = git("mktree", text="%s %s %s\t%s\n" % (mode, kind, sha, name))
+        git("update-ref", "refs/remotes/origin/roadmap", git("commit-tree", sha, "-m", "record"))
         return root
 
     def test_hosted_page_url_counted_only_at_the_repos_address(self):
         root = self.hosted_repo()
         self.assertCounted(self.check(root, self.pair(), page=self.URL), verdict("a"))
         self.assertCounted(self.check(root, self.pair(), page=PAGE_URL), verdict("a"))
-        other = self.ORIGIN + "/?addr=repo/acme-gadgets"
+        other = self.ORIGIN + "/?addr=repo/swlshiv-gadgets"
         self.assertNotCounted(self.check(root, self.pair(), page=other), "another repo's address",
                               reason="registered waiting page")
 
-    def test_hosted_page_url_with_no_hosted_origin_not_counted(self):
-        """Control: an entry with no "hosted-origin" key judges a hosted link as today."""
+    def test_hosted_page_url_in_an_unmarked_repo_not_counted(self):
+        """Control: a repo whose mark is not true judges a hosted link as today."""
         r = self.check(self.hosted_repo(hosted=False), self.pair(), page=self.URL)
-        self.assertNotCounted(r, "hosted link, no hosted origin on the entry", reason="registered waiting page")
+        self.assertNotCounted(r, "hosted link, the repo is not marked", reason="registered waiting page")
 
 
 class CountedLabel(Base):

@@ -124,7 +124,7 @@ Rules:
 
 Due before cutover:
 
-- The waiting-page registry entry has no `hosted-origin` key, so no hosted link counts as the page. Set it to the deployed origin, as `https://<host>`, by a pull request after the first deploy. Cite: `is_waiting_page_url` in `lint/layout.py`.
+- No repo is marked, so no hosted link counts as the page. The origin is `hosted-origin` in `lint/layout.json`. A repo's switch sets `hosted: true` in `waiting/meta/page.json` on its record branch. Cite: `hosted_page` in `lint/layout.py`.
 - The hosted Status tab does not show the thread list, the thread state counts, or the lane name and pull request on a step in progress, because the status file is public and holds no chat titles. Today's page shows them. Cite: `skills/roadmap/build.py` `STATUS_THREADS_WHY` and `status_build`.
 - A flood of `/form`, 404 or 401 requests can use up the Cloudflare account's 100,000 free requests a day, and `/send` and `/state` then stop. No limit on it is built.
 - The 10-second wait and the send order of page mail are a line in skill waiting-page (`SKILL.md`) alone. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given. The page's own calls send an Undo or `unwithdraw` mail only for a mail already taken (`undoWrite` and `deleteAsk` in `skills/waiting-page/page.html`).

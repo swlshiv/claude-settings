@@ -4700,19 +4700,20 @@ def case_cross_repo_writer_guard_path():
                    guard_refusal(writer_input(owner="coordinator"), CLOUD_LANE), refused=True)
 
 
-HOSTED_ORIGIN_VALUE = "https://waiting.made-up.workers.dev"
-
-
-def hosted_origin_repo(label, origin):
-    """A page checkout with a registry whose waiting entry holds "hosted-origin" `origin` (None writes no key), and
-    whose lease/triage another session holds."""
-    repo = tcj.make_repo("page-hosted-" + label)
-    entry = {"id": "queue", "role": "waiting-page", "export": "waiting", "links": [{"account": "current", "url": PAGE_URL}]}
-    if origin is not None:
-        entry["hosted-origin"] = origin
-    with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-        json.dump({"kinds": {}, "artifacts": [entry]}, handle)
+def mark_repo(label, hosted):
+    """A page checkout with origin tcj.PAGE_ORIGIN_URL whose lease/triage another session holds. With `hosted`, its
+    origin/roadmap holds `hosted: true` in waiting/meta/page.json."""
+    repo = tcj.make_repo("page-mark-" + label)
     tcj.hold_page_lease(repo, OTHER_SESSION, origin=tcj.PAGE_ORIGIN_URL)
+    if hosted:
+        tcj.git(repo, "checkout", "-q", "-b", "roadmap")
+        os.makedirs(os.path.join(repo, "waiting", "meta"))
+        with open(os.path.join(repo, "waiting", "meta", "page.json"), "w", encoding="utf-8") as handle:
+            json.dump({"hosted": True}, handle)
+        tcj.git(repo, "add", "waiting")
+        tcj.git(repo, "commit", "-q", "-m", "page mark")
+        tcj.git(repo, "update-ref", "refs/remotes/origin/roadmap", "refs/heads/roadmap")
+        tcj.git(repo, "checkout", "-q", "-")
     return repo
 
 
@@ -4735,22 +4736,26 @@ def guard_process(repo, tool_name, tool_input):
     return found.get("permissionDecisionReason") if found.get("permissionDecision") == "deny" else None
 
 
-def case_malformed_hosted_origin_keeps_the_page_guards():
-    """A "hosted-origin" that is not https://<host> switches no guard off: a page write by a session without
-    lease/triage and a thread reply on the page are both refused, as with no key and with the good value. Control: a
-    write to another artifact passes."""
+def case_a_marked_repo_keeps_the_page_guards():
+    """The hosted mark switches no guard off: a page write by a session without lease/triage and a thread reply on the
+    page's claude.ai link are refused with the mark as without it. A marked repo's hosted address is the page too.
+    Control: a write to another artifact passes."""
+    import layout  # lint/layout.py, the one home of the hosted origin
+    hosted = layout.layout()["hosted-origin"] + "/?addr=repo/swlshiv-claude-settings"
     write = {"action": "set", "url": PAGE_URL, "collection": "items", "doc_id": DOC, "data": {"n": 1, "title": "t"}}
     reply = {"action": "reply", "url": PAGE_URL, "thread_id": "th1", "text": "ok"}
-    for label, origin in (("none", None), ("good", HOSTED_ORIGIN_VALUE), ("slash", HOSTED_ORIGIN_VALUE + "/"),
-                          ("upper", "https://Waiting.made-up.workers.dev"), ("port", HOSTED_ORIGIN_VALUE + ":8443")):
-        repo = hosted_origin_repo(label, origin)
+    for label, marked in (("unmarked", False), ("marked", True)):
+        repo = mark_repo(label, marked)
         for tool, tool_input, rule in (("ArtifactData", write, "page-writer-only"),
                                        ("ArtifactComments", reply, "page-thread-reply")):
             got = guard_process(repo, tool, tool_input)
-            check("hosted-origin %s: %s is refused by %s" % (label, tool, rule), got is not None and rule in got,
+            check("%s repo: %s is refused by %s" % (label, tool, rule), got is not None and rule in got,
                   "got %r" % (got,))
+        got = guard_process(repo, "ArtifactData", dict(write, url=hosted))
+        check("%s repo: a write at the hosted address is a page write only when marked" % label,
+              (got is not None and "page-writer-only" in got) == marked, "got %r" % (got,))
         got = guard_process(repo, "ArtifactData", dict(write, url="https://claude.ai/artifact/unlisted9"))
-        check("control, hosted-origin %s: a write to another artifact passes" % label, got is None, "got %r" % (got,))
+        check("control, %s repo: a write to another artifact passes" % label, got is None, "got %r" % (got,))
 
 
 def case_cross_repo_writer_page_item_hit():
@@ -6507,7 +6512,7 @@ def main():
                  case_cross_repo_str_replace_on_repo_and_checked_with, case_cross_repo_required_when_page_repo_unknown,
                  case_cross_repo_malformed_repo_is_a_format_refusal, case_cross_repo_malformed_repo_controls,
                  case_cross_repo_writer_session_is_not_the_checker, case_cross_repo_writer_session_controls,
-                 case_cross_repo_writer_guard_path, case_malformed_hosted_origin_keeps_the_page_guards, case_cross_repo_writer_page_item_hit,
+                 case_cross_repo_writer_guard_path, case_a_marked_repo_keeps_the_page_guards, case_cross_repo_writer_page_item_hit,
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
                  case_cross_repo_checked_with_local_id,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,

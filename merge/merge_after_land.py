@@ -181,6 +181,15 @@ def after_merge_lock(root, wait=None):
                 got = True
         yield got
 
+def page_is_hosted(root):
+    """True when `root`'s page mark says it switched to the hosted page (lint/layout.py hosted_page): no one republishes its
+    frozen claude.ai page."""
+    lint = _m.os.path.join(_m.os.path.dirname(_m.os.path.abspath(__file__)), "..", "lint")
+    if lint not in _m.sys.path:
+        _m.sys.path.insert(0, lint)
+    import layout
+    return layout.hosted_page(root) is not None
+
 def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock=None):
     """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the page line, the local base, afterMerge, the branch cut, and the plans of the
     two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
@@ -190,7 +199,7 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     _m.sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
     if c != 0:  # report-only: an unread file list says UNKNOWN, never silence
         _m.say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {_m.PAGE_FILE} changed is unknown.")
-    elif _m.PAGE_FILE in names.split("\0"):
+    elif _m.PAGE_FILE in names.split("\0") and not page_is_hosted(root):
         _m.say(f'merge: #{n} changes {_m.PAGE_FILE}: each repo\'s page writer republishes its own waiting page. If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
     ok = True
     wait = _m.lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS")

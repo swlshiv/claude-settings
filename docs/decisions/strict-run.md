@@ -83,9 +83,9 @@ His words set four conditions for a named exception:
 - Two refuters have looked at the server's setup, the tests that run and how often they run.
 - Both agree that the exception is needed.
 
-A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. No degen row exists until both refuters agree.
+A session's reading of his words, not his words: the exception is for degen's `server/api.py` and `server/db.py` by name, after the split, the map and two new refuters who agree; no other file and no other repo. Two refuters read degen after its split and its map, and both hold that these two files need the exception (degen's record `shared-server-files`, at degen commit c0f58818f, section "Exceptions, files still over half"). So the row stands. `server/media.py` is not in the row: it waits for the owner's grant (waiting-page card 1395).
 
-The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. It holds no row. A missing file reads as an empty list.
+The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list in claude-settings only. `strict` never reads a child's copy. A missing file reads as an empty list.
 
 | Field | Holds |
 | --- | --- |
@@ -141,7 +141,7 @@ Green controls: one repo that passes on exactly one listed row, and the same wai
 Each lands alone.
 
 1. The command. Prints fail or unknown only.
-2. The exception list. It holds no row until one is granted.
+2. The exception list. A row is added only when one is granted.
 3. Hand-read rows and the audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
 5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. The checker is the owner's ruling (decision `plain-prose-lint`, "One checker for screen text"); that an error is a miss is his ruling too (owner, waiting-page card 1364, 2026-12-24 17:47 CST, option A: "Yes"): an app repo passes the strict check only after the wording errors on its screens are fixed.
