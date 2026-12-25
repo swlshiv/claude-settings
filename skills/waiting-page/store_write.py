@@ -89,7 +89,7 @@ import mail  # noqa: E402  commit_tree: a commit from a temp index, no working t
 import override  # noqa: E402
 import page_check  # noqa: E402  the one home of the picture check
 import question_form  # noqa: E402  the item and parked-line rules
-import ruled_store  # noqa: E402  the one home of the step folder and its blob read
+import ruled_store  # noqa: E402  the one home of the step folder and its reads
 import shared_names  # noqa: E402  the head of the printed write line
 import splice  # noqa: E402  the one home of the page's designData span
 import stale_pages  # noqa: E402  parse_utc, the store's time read, and the judge of what to pass on
@@ -370,25 +370,6 @@ def write_lines(docs, writes, held):
         yield "%s n=%s" % (line, n) if str(n).isdigit() else line
 
 
-def step_files(top, commit, slugs):
-    """{step id: (parsed value, error text)} for each of `slugs` with a step file at `commit`, the shape
-    stale_pages.home_lanes reads, or None when the commit holds no step file. Two git reads."""
-    held = blobs(top, commit, [ruled_store.STEP_DIR.rstrip("/")])
-    if not held:
-        return None
-    wanted = {slug: held[ruled_store.step_path(slug)] for slug in slugs if ruled_store.step_path(slug) in held}
-    found = ruled_store._batch_blobs(top, list(wanted.values()))
-    files = {}
-    for slug, sha in wanted.items():
-        try:
-            files[slug] = (json.loads(found[sha]), None)
-        except KeyError:
-            files[slug] = (None, "git could not read it")
-        except ValueError as err:
-            files[slug] = (None, str(err))
-    return files
-
-
 def pass_on(top, commit, docs, writes):
     """Print what the pushed `commit` leaves to pass on, for the docs `writes` touched alone; `docs` is the store after
     them. The write has landed, so a failure prints `unknown:` and never raises."""
@@ -398,7 +379,7 @@ def pass_on(top, commit, docs, writes):
                                     for name in JUDGED_DOCS)
         slugs = {name for row in items for name in stale_pages.home_step_names(row["data"].get("home"))
                  if ruled_store.STEP_SLUG.match(name)}
-        files = step_files(top, commit, slugs) if slugs else {}
+        files = ruled_store.step_files_at(top, commit, slugs) if slugs else {}
         unknown = []
         answered, notify, undelivered, unchecked = stale_pages.judge_answers(
             items, answers, receipts, None, None, files, question_form._page_repo(top), unknown)
