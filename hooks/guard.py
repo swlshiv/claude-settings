@@ -128,7 +128,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        reads) passes. The reason names the run that is the proof. (lanes-run-no-full-ci-job)
   fg-bash-while-bg     deny. A foreground call that can run long (a test, lint, merge, build or install, or a time
                        limit over 60000 ms), while this session has a background command or agent running, read from
-                       the transcript. A call from an agent, a missing transcript and a failed read allow.
+                       the transcript. A lone `mail wait` does not count. A call from an agent, a missing transcript and a failed read allow.
                        A second reason denies a git checkout, switch or reset that moves HEAD or rewrites the tree of
                        a checkout where this session's own long background command still runs.
                        (fg-bash-while-bg)
@@ -1846,7 +1846,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # The long foreground call is read first, so a foreground lane lint under background work gets this refusal and
     # its rerun then meets check-timeout's limit. Only a call that can run long reads the transcript.
     if not background and not agent:
-        matched = fg_long_hit(split_segments(stripped), timeout_ms)
+        # Heredoc bodies are read one by one here: a body that feeds data or a script interpreter is not a command.
+        matched = fg_long_hit(split_segments(strip_heredoc_bodies(raw, shells_only=True, per_body=True)), timeout_ms)
         if matched and background_work_running(transcript):
             refuse(tool, "deny", "fg-bash-while-bg", FG_BACKGROUND_REASON, matched)
     matched = check_timeout_hit(stripped, timeout_ms)

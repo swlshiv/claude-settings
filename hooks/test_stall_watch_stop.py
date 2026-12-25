@@ -213,10 +213,10 @@ def moved(job_id, path=None, desc="test"):
     return [call(cid, "sleep 600", desc=desc), started(cid, job_id, path or win_path(job_id), True)]
 
 
-def flagged(job_id, desc="test"):
+def flagged(job_id, desc="test", command="sleep 600"):
     """A Bash call started with run_in_background, and its result."""
     cid = "toolu_" + job_id
-    return [call(cid, "sleep 600", background=True, desc=desc),
+    return [call(cid, command, background=True, desc=desc),
             started(cid, job_id, win_path(job_id), False)]
 
 
