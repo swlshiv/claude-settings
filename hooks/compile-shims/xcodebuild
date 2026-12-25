@@ -2,8 +2,9 @@
 # compile-queue-shim: this line marks every copy of this program, so that none takes another for the real tool.
 """`xcodebuild` and `swift` (the same file, by a link) inside a queued run on a Mac: compile-queue puts this folder first on PATH
 (decision machine-load-brake, Modes). It reads the brake mode at each start. On light or normal a build starts behind `taskpolicy`,
-and a test run that also compiles builds first, slowed, then runs as given at full speed. Everything else, turbo, and any fault
-execs the real tool as given: this program never stops a build. COMPILE_QUEUE_TASKPOLICY stands in for taskpolicy."""
+and a test run that also compiles builds first, slowed, then runs as given at full speed. A compile that fails as a compile, or
+that a signal ends, ends the run there. Everything else, turbo, and any fault of the brake execs the real tool as given: a fault
+of the brake never stops a build. COMPILE_QUEUE_TASKPOLICY stands in for taskpolicy."""
 # utf8-home: it writes to stderr alone, where Python escapes what the stream cannot hold, and the real tool takes the streams as they are.
 import os
 import signal
@@ -39,6 +40,10 @@ SWIFT_SWITCHES = ("-v", "--verbose", "--very-verbose", "--vv", "-q", "--quiet", 
                   "--disable-automatic-resolution", "--force-resolved-versions", "--only-use-versions-from-resolved-file",
                   "--skip-update", "--static-swift-stdlib", "--enable-all-traits", "--disable-default-traits",
                   "--enable-parseable-module-interfaces")
+
+# The exit code of a compile that failed as a compile, per tool. xcodebuild: EX_DATAERR, a failed build. swift: swift-argument-parser's
+# general failure, which a package that does not resolve shares. A usage error or a wrong project (64, 66, 70, 74) is another code.
+COMPILE_FAILED = {"xcodebuild": 65, "swift": 1}
 
 
 def is_shim(path):
@@ -124,7 +129,8 @@ def swift_compile(args):
 
 
 def compile_first(words, tool, first):
-    """Run the compile half of a test run and drop its result. A stop signal ends it, and then this process by the same signal."""
+    """Run the compile half of a test run and return its exit code, negative for a signal. A stop signal ends it, and then this
+    process by the same signal."""
     import subprocess
     got, child, old = [], None, {}
 
@@ -149,6 +155,7 @@ def compile_first(words, tool, first):
             signal.signal(got[0], signal.SIG_DFL)
             os.kill(os.getpid(), got[0])
             os._exit(128 + got[0])
+    return child.returncode
 
 
 def become(argv):
@@ -160,7 +167,8 @@ def become(argv):
 
 
 def slow_down(name, args, tool):
-    """Exec a build behind taskpolicy, or compile a test run's build first. Returns when the command runs as given."""
+    """Exec a build behind taskpolicy, or compile a test run's build first. Returns None when the command runs as given, else the
+    exit code that ends the run."""
     sys.path.insert(0, HOOKS)
     plan = swift_compile(args) if name == "swift" else xcodebuild_compile(args)
     if plan is None:
@@ -180,7 +188,10 @@ def slow_down(name, args, tool):
     if plan == "build":
         become([*words, tool, *args])
     else:
-        compile_first(words, tool, plan)
+        code = compile_first(words, tool, plan)
+        if code < 0 or code == COMPILE_FAILED[name]:
+            sys.stderr.write("compile-queue: the compile failed, so the tests did not run\n")
+            return 128 - code if code < 0 else code
 
 
 def main():
@@ -190,9 +201,11 @@ def main():
         sys.stderr.write("compile-queue: cannot start %s: it is not on PATH\n" % name)
         return 127
     try:
-        slow_down(name, args, tool)
+        code = slow_down(name, args, tool)
     except Exception:  # a fault of the brake never stops a build
-        pass
+        code = None
+    if code is not None:
+        return code
     try:
         become([tool, *args])
     except OSError as err:
