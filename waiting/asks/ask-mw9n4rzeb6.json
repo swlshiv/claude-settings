@@ -1,5 +1,6 @@
 {
   "at": "2026-11-09T19:14:54.506Z",
+  "dismissed": "2026-12-25T01:45:41.763Z",
   "id": "ask-mw9n4rzeb6",
   "reply": "You see these because the push-agent-branch rule asks instead of refusing, so its prompt reaches you instead of the session that made the push. An agent pushed its worktree-agent-<hex> branch by name, and the guard asked (decision plain-push-asks). Filed 13:19 CST Nov 9 as step agent-branch-push-refuses (roadmap fee6fbd1d): the rule refuses with its remedy, `git push origin HEAD:<lane-branch>`, so the session fixes the push itself. Approving one of these prompts lets only that one push through. Triage.",
   "status": "closed",

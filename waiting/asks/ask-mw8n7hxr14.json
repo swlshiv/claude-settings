@@ -1,5 +1,6 @@
 {
   "at": "2026-11-09T02:29:15.279Z",
+  "dismissed": "2026-12-25T01:45:46.088Z",
   "id": "ask-mw8n7hxr14",
   "reply": "Routed 20:30 CST Nov 8 to step branch-cleanup (roadmap 0ee228971): your Mac session holds these acts. Triage marks each one done from GitHub once it runs. Still outside the list: #1801 (closes after #2359 has its record) and the lane-step-dup-check -tests branches (after #2328 merges).",
   "status": "closed",

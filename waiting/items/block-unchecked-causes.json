@@ -1,6 +1,7 @@
 {
   "added": "2026-12-24T22:07:50Z",
   "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
+  "dismissed": "2026-12-25T01:45:13.752Z",
   "home": "report-claim-from-unchecked-premise",
   "kind": "decision",
   "lastAnswer": {

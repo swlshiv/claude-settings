@@ -1,6 +1,8 @@
 {
   "added": "2026-12-24T22:09:00Z",
+  "closed": "2026-12-24T19:46:00-06:00",
   "context": "Goal: The automatic checks spend from a key whose limit you set.\nProblem (money): Where there is no key the checks use another of your logins, and only you can paste a key somewhere new.\nBased on (notes): A cloud session with no key still ran an automatic check today.\nBased on (notes): Your Mac has a working key, and no record shows one on your Windows PC.\nDeparts from: only the Mac is known to use your key \u2014 options b and c add it in more places.\nWaiting on: nothing is stopped; you decide.",
+  "dismissed": "2026-12-25T01:45:23.094Z",
   "home": "headless-api-key",
   "kind": "decision",
   "lastAnswer": {
@@ -61,7 +63,7 @@
       "label": "Add Windows and the cloud"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Is the key on your Mac enough for the automatic checks?",
   "why": "Nothing is known to be broken without the key."
 }

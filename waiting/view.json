@@ -1,14 +1,5 @@
 {
   "answers": {
-    "api-key-beyond-mac": {
-      "at": "2026-12-24T23:47:40.282Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "api-key-beyond-mac",
-      "label": "comment",
-      "n": 1355,
-      "note": "\"A cloud session with no key still ran an automatic check today.\" meaning?"
-    },
     "behind-main-line-for-lanes": {
       "at": "2026-12-11T23:22:27.518Z",
       "choice": "none",
@@ -26,6 +17,24 @@
       "label": "comment",
       "n": 1349,
       "note": "do a prior work scna on this "
+    },
+    "memory-spike-helper-job": {
+      "at": "2026-12-25T01:44:35.573Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "memory-spike-helper-job",
+      "label": "comment",
+      "n": 1363,
+      "note": "i think this was already answered"
+    },
+    "silence-limit-for-new-tools": {
+      "at": "2026-12-25T01:44:35.573Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "silence-limit-for-new-tools",
+      "label": "comment",
+      "n": 1382,
+      "note": "ask 3 refuters"
     },
     "start-pr-reason-tagging": {
       "at": "2026-12-24T23:47:40.282Z",
@@ -544,6 +553,7 @@
     },
     "ask-mw8n7hxr14": {
       "at": "2026-11-09T02:29:15.279Z",
+      "dismissed": "2026-12-25T01:45:46.088Z",
       "id": "ask-mw8n7hxr14",
       "reply": "Routed 20:30 CST Nov 8 to step branch-cleanup (roadmap 0ee228971): your Mac session holds these acts. Triage marks each one done from GitHub once it runs. Still outside the list: #1801 (closes after #2359 has its record) and the lane-step-dup-check -tests branches (after #2328 merges).",
       "status": "closed",
@@ -551,6 +561,7 @@
     },
     "ask-mw9n4rzeb6": {
       "at": "2026-11-09T19:14:54.506Z",
+      "dismissed": "2026-12-25T01:45:41.763Z",
       "id": "ask-mw9n4rzeb6",
       "reply": "You see these because the push-agent-branch rule asks instead of refusing, so its prompt reaches you instead of the session that made the push. An agent pushed its worktree-agent-<hex> branch by name, and the guard asked (decision plain-push-asks). Filed 13:19 CST Nov 9 as step agent-branch-push-refuses (roadmap fee6fbd1d): the rule refuses with its remedy, `git push origin HEAD:<lane-branch>`, so the session fixes the push itself. Approving one of these prompts lets only that one push through. Triage.",
       "status": "closed",
@@ -558,6 +569,7 @@
     },
     "ask-mwa09pjosw": {
       "at": "2026-11-10T01:22:39.636Z",
+      "dismissed": "2026-12-25T01:45:42.164Z",
       "id": "ask-mwa09pjosw",
       "reply": "Filed as roadmap step page-answer-no-receipt-list (ready, order 937), with your brief word for word: reuse the receipt fields, no new store, tests first and red on main, one Sonnet lane, PR to main. The coordinator starts the lane. Roadmap 84920f334, 19:23 CST.",
       "status": "closed",
@@ -605,6 +617,14 @@
       "at": "2026-12-12T03:52:51.239Z",
       "id": "ask-mxjvq49zq3",
       "text": "Does every single spawn of agents require a prior work scan?"
+    },
+    "ask-my2bxs3hk4": {
+      "at": "2026-12-25T01:46:33.725Z",
+      "filed": "2026-12-24T19:47:00-06:00",
+      "home": "step new-replies-clear-on-later-reply",
+      "id": "ask-my2bxs3hk4",
+      "read": "2026-12-24T19:47:00-06:00",
+      "text": "btw, something worth sharing with whoever's built our page mechanically on main, items in new replies can be dismissed if i've subsequently replied or answered the question that reply was on AFTER this reply came in (Currently these notifs still stay for those, in my view, falsley)"
     }
   },
   "groups": {
@@ -738,73 +758,6 @@
       "title": "Do you sign off the wait for new agents, so I build it?",
       "why": "It stops the wasted starts at a small cost, though the hold itself and two sessions waking apart are not yet tested."
     },
-    "api-key-beyond-mac": {
-      "added": "2026-12-24T22:09:00Z",
-      "context": "Goal: The automatic checks spend from a key whose limit you set.\nProblem (money): Where there is no key the checks use another of your logins, and only you can paste a key somewhere new.\nBased on (notes): A cloud session with no key still ran an automatic check today.\nBased on (notes): Your Mac has a working key, and no record shows one on your Windows PC.\nDeparts from: only the Mac is known to use your key \u2014 options b and c add it in more places.\nWaiting on: nothing is stopped; you decide.",
-      "home": "headless-api-key",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-24T23:47:40.282Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "\"A cloud session with no key still ran an automatic check today.\" meaning?"
-      },
-      "n": 1355,
-      "options": [
-        {
-          "gain": "You have nothing more to do.",
-          "how": "No other key is set up.",
-          "id": "mac-only",
-          "key": "a",
-          "label": "Mac is enough",
-          "lose": "Cloud and Windows checks may count against your plan and not your set limit."
-        },
-        {
-          "gain": "Cloud checks spend under your set limit.",
-          "how": "You add the key to your cloud settings and a session tests that it is used.",
-          "id": "add-cloud",
-          "key": "b",
-          "label": "Add the cloud",
-          "lose": "Nobody has tested this route, and it takes some of your time."
-        },
-        {
-          "gain": "Every place you work uses the same spending limit.",
-          "how": "You add the key to your cloud settings and paste one command on the Windows PC.",
-          "id": "add-windows-cloud",
-          "key": "c",
-          "label": "Add Windows and the cloud",
-          "lose": "It takes the most time and puts your secret key in more places."
-        }
-      ],
-      "rank": 89,
-      "rankAt": "2026-12-24T22:09:00Z",
-      "rankWhy": "Nothing is stopped; only you can paste a key.",
-      "recommended": "a",
-      "replied": "2026-12-25T00:03:05Z",
-      "reply": "It meant this: on a cloud machine that holds none of your keys, the automatic checks still ran. A check is a small extra Claude call that judges work, such as reading each reply. So they used another login, most likely your plan; that part is my inference, not tested. If so, your key's spending limit does not cover cloud checks.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Key beyond the Mac?",
-      "shown": [
-        {
-          "id": "mac-only",
-          "key": "a",
-          "label": "Mac is enough"
-        },
-        {
-          "id": "add-cloud",
-          "key": "b",
-          "label": "Add the cloud"
-        },
-        {
-          "id": "add-windows-cloud",
-          "key": "c",
-          "label": "Add Windows and the cloud"
-        }
-      ],
-      "status": "open",
-      "title": "Is the key on your Mac enough for the automatic checks?",
-      "why": "Nothing is known to be broken without the key."
-    },
     "behind-main-line-for-lanes": {
       "added": "2026-12-11T13:50:41-06:00",
       "context": "Goal: a lane that has lived for days is told plainly that its checkout is far behind main, without moving its work.\nProblem (goal): after a merge, main's checkout and the pinned live copy move, but a lane's own branch never does, and a lane days behind is told only at start, resume, compact, clear and fork; you asked on the page whether there is a balance, and a plan needs your sign-off before any build.\nBased on (notes): the session start lane's plan at 13:50 CST Dec 11, read-only on main at 516c04b1bc, nothing run; its cost figures are unmeasured, and I did not read the code.\nBased on (ruling): own-session-start-clean-only (date unread), may be stale: it bars new output at session start, and this plan prints at a prompt, not at start.\nDeparts from: main \u2014 a lane days behind main gets its behind-main line only at start, resume, compact, clear and fork; this adds the same line, once per new main head, at a prompt when the checkout is at least 30 commits behind.\nWaiting on: nothing stopped; the session start lane builds only after your yes and measures how far behind today's worktrees are first.",
@@ -904,6 +857,7 @@
     "block-unchecked-causes": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
+      "dismissed": "2026-12-25T01:45:13.752Z",
       "home": "report-claim-from-unchecked-premise",
       "kind": "decision",
       "lastAnswer": {
@@ -954,120 +908,6 @@
       "status": "open",
       "title": "Still want a reply blocked when it names an unchecked cause?",
       "why": "The word match mostly misfired when measured, and a lighter check now exists."
-    },
-    "changes-pane-new-files": {
-      "added": "2026-12-24T22:09:00Z",
-      "context": "Goal: You see everything Claude changed.\nProblem (risk): Showing new files sends their text to a small model, and the secret check can miss some secrets.\nBased on (notes): The pane's own guide on main says files not yet added to git are not shown.\nBased on (notes): The same guide says a secret in a form the check does not know is not caught.\nDeparts from: main lists only files git already follows \u2014 option a adds new files and option b adds a count of them.\nWaiting on: the change is not started; a session builds your pick.",
-      "home": "cloud-mod-bands-missing",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-25T01:26:38.027Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "whats this for"
-      },
-      "n": 1356,
-      "options": [
-        {
-          "gain": "You see what Claude created.",
-          "how": "New files appear with their contents, after the missed secret file names are added to the check.",
-          "id": "show-new-files",
-          "key": "a",
-          "label": "Show new files",
-          "lose": "More text goes to the small model, including any secret the check misses."
-        },
-        {
-          "gain": "The list no longer looks complete when it is not.",
-          "how": "The pane adds one line saying how many new files are not shown.",
-          "id": "count-new-files",
-          "key": "b",
-          "label": "Only say how many",
-          "lose": "You still do not see what is in the new files."
-        },
-        {
-          "gain": "There is no work and no added risk.",
-          "how": "The pane is not changed.",
-          "id": "leave-pane",
-          "key": "c",
-          "label": "Leave it",
-          "lose": "A new file can go unnoticed."
-        }
-      ],
-      "rank": 67,
-      "rankAt": "2026-12-24T22:09:00Z",
-      "rankWhy": "A smaller gap than the secret filter.",
-      "recommended": "a",
-      "replied": "2026-12-24T19:27:00-06:00",
-      "reply": "It is for the /plain-diff pane (the changes pane): a list of the files Claude changed, each with a plain note and the changed lines. Brand-new files are left out today, so you do not see what was created. Showing them means a small model reads some of their text to write the note.",
-      "repo": "swlshiv/claude-settings",
-      "short": "New files in the pane",
-      "shown": [
-        {
-          "id": "show-new-files",
-          "key": "a",
-          "label": "Show new files"
-        },
-        {
-          "id": "count-new-files",
-          "key": "b",
-          "label": "Only say how many"
-        },
-        {
-          "id": "leave-pane",
-          "key": "c",
-          "label": "Leave it"
-        }
-      ],
-      "status": "open",
-      "title": "Should the changes pane also show brand-new files?",
-      "why": "Seeing what was created is the point of the pane."
-    },
-    "failed-run-note-on-record": {
-      "added": "2026-12-24T19:27:00-06:00",
-      "context": "Goal: a failed run on the main code is seen by a session that can fix it.\nProblem (goal): A failed daily run only opens a GitHub issue that wakes no session.\nBased on (ruling): On Dec 16 you put the git mailbox work on hold, and a message would travel by it.\nBased on (notes): The alarm on main names the coordinator in an issue and wakes nobody.\nDeparts from: main only opens an issue \u2014 this adds a note on the roadmap branch that the page writer reads.\nWaiting on: the second half of the alarm plan; you answer, then a session builds it.\nYour idea: the failed run commits a note, and the next page writer tells you.",
-      "home": "step messaging-via-git-goes-to-the-ro",
-      "kind": "decision",
-      "n": 1385,
-      "options": [
-        {
-          "gain": "No timer and no mailbox, and you hear of it through the page writer.",
-          "how": "The failed run commits one note, and the page writer reads it when it next wakes.",
-          "id": "record-note",
-          "key": "a",
-          "label": "Yes, a note on the roadmap branch",
-          "lose": "Nobody is woken, so it waits until the page writer next runs."
-        },
-        {
-          "gain": "Nothing new to keep working.",
-          "how": "Nothing is added.",
-          "id": "issue-only",
-          "key": "b",
-          "label": "No, the GitHub issue is enough",
-          "lose": "A failed daily run can sit unseen."
-        }
-      ],
-      "rank": 60,
-      "rankAt": "2026-12-24T19:27:00-06:00",
-      "rankWhy": "It holds only the second half of one plan.",
-      "recommended": "a",
-      "ref": "your comment on card 1354 (a failed daily run leaves a note)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Failed run note",
-      "shown": [
-        {
-          "id": "record-note",
-          "key": "a",
-          "label": "Yes, a note on the roadmap branch"
-        },
-        {
-          "id": "issue-only",
-          "key": "b",
-          "label": "No, the GitHub issue is enough"
-        }
-      ],
-      "status": "open",
-      "title": "A failed daily run writes a note that the next page writer shows you. Build that?",
-      "why": "It is your idea, it costs one commit per failed run, and it uses a session that already runs."
     },
     "memory-spike-helper-job": {
       "added": "2026-12-24T22:12:00Z",
@@ -1128,54 +968,6 @@
       "title": "Should a brief memory spike still end a working helper's job?",
       "why": "It survives a brief spike and still stops helpers if memory stays critical."
     },
-    "one-page-key-all-repos": {
-      "added": "2026-12-24T19:41:00-06:00",
-      "context": "Goal: every repo, new ones too, has its page on your phone with nothing for you to do.\nProblem (risk): One device key would open every repo's page, private ones included.\nBased on (notes): The page-move lane reports that the plan so far gives each repo its own key (docs/decisions/page-moves-off-claude-artifacts.md:163).\nBased on (assumed): All repos share one web address, so separate keys would sit side by side on your phone anyway.\nDeparts from: the plan has one key per repo \u2014 this has one key that opens every repo's page.\nWaiting on: the page-move lane is planning this part; it builds your pick.\nThe lane had this checked by a second agent that tries to refute it.",
-      "holds": "the page-move lane waits on this to plan the new page's sign-in.",
-      "home": "step page-moves-off-artifacts",
-      "kind": "decision",
-      "n": 1386,
-      "options": [
-        {
-          "gain": "You never paste another key when a repo is added.",
-          "how": "You paste one key once per device.",
-          "id": "one-key",
-          "key": "a",
-          "label": "Yes, one key for all",
-          "lose": "A leaked key opens every repo's page until you replace it."
-        },
-        {
-          "gain": "A leaked key opens one repo only.",
-          "how": "Each repo has its own key that you make and paste.",
-          "id": "key-per-repo",
-          "key": "b",
-          "label": "No, one key per repo",
-          "lose": "You make and paste a key for every repo."
-        }
-      ],
-      "rank": 15,
-      "rankAt": "2026-12-24T19:41:00-06:00",
-      "rankWhy": "It holds the page move.",
-      "recommended": "a",
-      "ref": "the plan to move the waiting page off Claude artifacts (decision page-moves-off-claude-artifacts)",
-      "repo": "swlshiv/claude-settings",
-      "short": "One page key",
-      "shown": [
-        {
-          "id": "one-key",
-          "key": "a",
-          "label": "Yes, one key for all"
-        },
-        {
-          "id": "key-per-repo",
-          "key": "b",
-          "label": "No, one key per repo"
-        }
-      ],
-      "status": "open",
-      "title": "May one key on your phone open the pages of all your repos, private ones included?",
-      "why": "Separate keys would sit on the same phone, so they protect little and cost you a paste per repo."
-    },
     "override-stop-everything": {
       "added": "2026-12-24T18:35:00-06:00",
       "context": "Goal: your override does what you mean, with no surprise.\nProblem (cannot undo): should your override also allow the commands that stop everything on the machine, since you said \"Never pass them\" on Oct 18 and later approved your override lifting the hard limits?\nBased on (read): the override record on main lists process numbers 0, 1 and -1 as never lifted (docs/decisions/owner-override.md).\nBased on (ruling): your later approval to lift the hard limits did not say whether it covers these; the Oct 18 words may be stale.\nDeparts from: main never lets your override through on these \u2014 option b would let it.\nWaiting on: this part of the override work only; the grants review acts on your pick.",
@@ -1221,54 +1013,6 @@
       "status": "open",
       "title": "Should your typed override also lift the block on stop-everything commands?",
       "why": "The damage from one wrong command cannot be undone."
-    },
-    "page-uses-shared-read-app": {
-      "added": "2026-12-24T19:41:00-06:00",
-      "context": "Goal: your private repos' cards show on the new page too.\nProblem (risk): Cloudflare would hold a key that can read the code of all your repos.\nBased on (notes): The page-move lane reports that GitHub refuses a private repo to an App that is not installed on it (docs/decisions/gh-api-budget.md:32).\nBased on (notes): It reports that your plan names one shared App on all repositories for reading (docs/decisions/gh-api-budget.md:30).\nDeparts from: the plan gives the page only the mailbox App \u2014 this adds a second, read-only key to the page.\nWaiting on: the page-move lane is planning this part; it builds your pick.\nThe App can read but cannot change anything.",
-      "holds": "the page-move lane waits on this to plan private repos.",
-      "home": "step page-moves-off-artifacts",
-      "kind": "decision",
-      "n": 1387,
-      "options": [
-        {
-          "gain": "Private and future repos work with no new App.",
-          "how": "The page reads private repos with the shared read-only App.",
-          "id": "hold-read-key",
-          "key": "a",
-          "label": "Yes, the page holds it",
-          "lose": "A break-in at Cloudflare could read the code of all your repos, but change none."
-        },
-        {
-          "gain": "Your code stays out of reach of the page.",
-          "how": "The page gets no key that reads your code.",
-          "id": "no-read-key",
-          "key": "b",
-          "label": "No, keep it off the page",
-          "lose": "Private repos stay on the old page."
-        }
-      ],
-      "rank": 16,
-      "rankAt": "2026-12-24T19:41:00-06:00",
-      "rankWhy": "It holds the page move.",
-      "recommended": "a",
-      "ref": "your shared read-only GitHub App and the page move (decisions gh-api-budget and page-moves-off-claude-artifacts)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Page holds read key",
-      "shown": [
-        {
-          "id": "hold-read-key",
-          "key": "a",
-          "label": "Yes, the page holds it"
-        },
-        {
-          "id": "no-read-key",
-          "key": "b",
-          "label": "No, keep it off the page"
-        }
-      ],
-      "status": "open",
-      "title": "May the new page on Cloudflare hold the key of your shared read-only GitHub App?",
-      "why": "Without it the new page cannot show your private repos, and the key cannot change anything."
     },
     "silence-limit-for-new-tools": {
       "added": "2026-12-24T19:15:00-06:00",
@@ -1320,6 +1064,7 @@
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
+      "dismissed": "2026-12-25T01:45:20.173Z",
       "home": "ledger-tag-prs-haiku-sets-of-100",
       "kind": "decision",
       "lastAnswer": {
@@ -1420,7 +1165,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-25T01:26:38.027Z",
+    "lastSend": "2026-12-25T01:44:35.573Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
@@ -1434,19 +1179,12 @@
     }
   },
   "receipts": {
-    "api-key-beyond-mac": {
-      "read": "2026-12-25T00:03:05Z"
-    },
     "behind-main-line-for-lanes": {
       "filed": "2026-12-11T21:06:30-06:00",
       "read": "2026-12-11T21:08:04Z"
     },
     "block-unchecked-causes": {
       "read": "2026-12-25T00:03:44Z"
-    },
-    "changes-pane-new-files": {
-      "filed": "2026-12-24T19:27:00-06:00",
-      "read": "2026-12-24T19:27:00-06:00"
     },
     "start-pr-reason-tagging": {
       "read": "2026-12-25T00:03:06Z"

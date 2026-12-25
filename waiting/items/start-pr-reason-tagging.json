@@ -1,6 +1,7 @@
 {
   "added": "2026-12-24T22:07:50Z",
   "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
+  "dismissed": "2026-12-25T01:45:20.173Z",
   "home": "ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
