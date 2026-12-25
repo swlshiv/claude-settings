@@ -1105,7 +1105,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
                     for ev in ci_events(rec):
                         if ev[0] == "checkin":
                             checkins[ev[1]] = (when, ev[2], None)
-                            if ev[3] == "CronCreate":
+                            if ev[3] == DESKTOP_CHECKIN_TOOLS[0]:
                                 crons.add(ev[1])
                         elif ev[0] == "placed":
                             if ev[1] in crons and ev[1] in checkins and isinstance(ev[3], (int, float)):
