@@ -2118,6 +2118,19 @@ class NotRunLines(Job):
         self.assertEqual(unrun_lines(lines), ["not run: other: unknown if", "not run: prs: Browser tests"], out)
         self.assertEqual(rc, 0, out)
 
+    def test_a_job_key_with_quotes_or_a_comment_keeps_its_own_steps(self):
+        self.commit_main()
+        rc, lines, out = self.run_job(
+            self.DEGEN[2], other=[step("Unit tests", "npm test")],
+            extra=(('"double-q"', "ubuntu-latest", [step("Double tests", "npm test")]),
+                   ("'single-q'", "ubuntu-latest", [step("Single tests", "npm test")]),
+                   ("prs:  # the pull request job", "ubuntu-latest", [step("Browser tests", "npm test")])),
+            args=("--lint", "--base", "main"))
+        self.assertEqual(by_step(lines).get("Python lint"), "PASS", out)  # the scope: the lint ran
+        self.assertEqual(unrun_lines(lines), ["not run: double-q: Double tests", "not run: other: Unit tests",
+                                              "not run: prs: Browser tests", "not run: single-q: Single tests"], out)
+        self.assertEqual(rc, 0, out)
+
     def test_a_job_gated_on_the_head_ref_has_no_step_left_unnamed(self):
         """q_max gates each job on startsWith(github.head_ref, 'batch-'). A batch head names each step. Another head may name them
         or leave the job out, but a bare `unknown if` names no step."""
@@ -6577,9 +6590,38 @@ class LintListedSuites(Job):
         """The repo's .github/stamp.json as a dict: merge.lintSuites names `names`."""
         return {"merge": {"lintSuites": names}}
 
-    MAC_STEP = step("Listed macos suite", "node lint/test_listed.mjs", **{"if": CODE_IF})  # a listed step of job macos-listed
-    MAC_JOB = [("macos-listed", "macos-latest", [MAC_STEP])]
-    MAC_LIST = ["macos-listed:Listed macos suite"]
+    # A runs-on: that is an expression: the runner names it may give are its quoted runner labels.
+    MIXED = "${{ needs.scope.outputs.macos != 'false' && 'macos-26' || 'ubuntu-latest' }}"
+    UBUNTUS = "${{ inputs.old && 'ubuntu-22.04' || inputs.new && 'ubuntu-24.04' || 'ubuntu-latest' }}"  # a chain of choices
+    COMPARED = "${{ github.event_name == 'push' && 'macos-26' || 'ubuntu-latest' }}"  # a quoted word in a comparison is no value
+    CASED = "${{ inputs.mac && 'macOS-latest' || 'ubuntu-latest' }}"  # GitHub reads a label without regard to case
+    GROUPED = "${{ (inputs.a || inputs.b) && 'macos-26' || 'ubuntu-latest' }}"  # brackets in a condition are no value
+    # Each may yield a value no machine is known to stand in for, though it may also yield an ubuntu runner.
+    UNREADABLE = (("matrix", "${{ matrix.os }}"),
+                  ("xcode", "${{ inputs.mac && 'xcode-27' || 'ubuntu-latest' }}"),
+                  ("hosted", "${{ inputs.own && 'self-hosted' || 'ubuntu-latest' }}"),
+                  ("input", "${{ inputs.runner || 'ubuntu-latest' }}"),
+                  ("matrix-or", "${{ matrix.os || 'ubuntu-latest' }}"),
+                  ("call", "${{ inputs.mac && format('{0}', 'macos-26') || 'ubuntu-latest' }}"),
+                  ("brackets", "${{ (inputs.mac && 'macos-26') || 'ubuntu-latest' }}"))
+
+    def unreadable_jobs(self):
+        """runner_jobs's triples for UNREADABLE."""
+        return [(job, runner, "Listed %s suite" % job) for job, runner in self.UNREADABLE]
+
+    def assert_not_stood_in(self, lines, out):
+        """Each step of an UNREADABLE job has one unknown line that says `not run`, and never prints the raw expression."""
+        for job, runner, name in self.unreadable_jobs():
+            with self.subTest(runner=runner):
+                named = [ln for ln in lines if name in ln]
+                self.assertEqual([ln.split()[0] for ln in named], ["unknown"], "%r must have one line, an unknown one\n%s" % (name, out))
+                self.assertRegex(named[0], r"\bnot run\b", "the unknown line for %r does not say it was not run here\n%s" % (name, out))  # \b: "cannot run" holds "not run"
+                self.assertNotIn("${{", named[0], "the unknown line for %r prints the raw expression\n%s" % (name, out))
+
+    def runner_jobs(self, *jobs):
+        """(extra, names): one job per (job, runner, step name), each step a listed node step, and the names that list them."""
+        return ([(job, runner, [step(name, "node lint/test_listed.mjs", **{"if": self.CODE_IF})]) for job, runner, name in jobs],
+                ["%s:%s" % (job, name) for job, _, name in jobs])
 
     @staticmethod
     def as_platform(name):
@@ -6705,14 +6747,20 @@ class LintListedSuites(Job):
         self.assertEqual(rc, 0, out)
 
     def test_a_listed_step_the_change_does_not_reach_is_named_for_the_pass(self):
-        """A listed step the change does not reach is not run. One `not run:` line names it, the form merge carries under a PASS."""
-        self.base(self.declare(["Listed scanner suite"]))
+        """A listed step the change does not reach is not run. One `not run:` line names it, the form merge carries under a PASS, also
+        for a step of a job on a runner this run (sys.platform forced to linux) cannot stand in for."""
+        extra, names = self.runner_jobs(("macos-listed", "macos-latest", "Listed macos suite"), ("mixed", self.MIXED, "Listed mixed suite"))
+        self.base(self.declare(["Listed scanner suite", *names]))
         self.lane({"hooks/guard.py": "x = 1\n"})
         self.assert_code_on("a hooks/guard.py change")
-        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
-        self.assert_not_run_in_ci(rc, lines, "listed-node", "lint/test_listed.mjs", out)
-        self.assertEqual([ln for ln in unrun_lines(lines) if "Listed scanner suite" in ln], ["not run: checks: Listed scanner suite"],
-                         "no `not run:` line names the listed step, so a merge PASS never names it\n" + out)
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP, extra=extra, launch=self.as_platform("linux"))
+        self.assertFalse(self.ran("listed-node"), "--lint ran a listed step the change does not reach\n" + out)
+        self.assertEqual(rc, 0, "a step the change does not reach must not fail the pass (exit %d)\n%s" % (rc, out))
+        self.assertEqual([ln for ln in lines if ln.startswith("unknown")], [], "a step the change does not reach reads unknown\n" + out)
+        for job, name in (("checks", "Listed scanner suite"), ("macos-listed", "Listed macos suite"), ("mixed", "Listed mixed suite")):
+            with self.subTest(job=job):
+                self.assertEqual([ln for ln in unrun_lines(lines) if name in ln], ["not run: %s: %s" % (job, name)],
+                                 "no `not run:` line names the listed step, so a merge PASS never names it\n" + out)
 
     def test_an_unlisted_shell_suite_the_change_reaches_keeps_its_unknown_line(self):
         """Control, green now: a shell suite the list does not name keeps the unknown line of the old read, since the change touches it."""
@@ -6739,30 +6787,47 @@ class LintListedSuites(Job):
         self.assert_unknown_names(rc, lines, "listed-node", "lint/test_listed.mjs", out)
 
     def test_a_listed_step_on_a_runner_this_os_cannot_stand_in_for_reads_one_unknown_line_naming_it(self):
-        """Red now: the list names a step of a macos-latest job, the change reaches its suite, and this run reads Linux (sys.platform
-        forced to linux). The step is not run here, so one unknown line names it and says `not run`, and the run exits 2 as an unknown
-        does. Today the step reads as an unlisted one does: a line that names the suite file, not the step."""
-        self.base(self.declare(self.MAC_LIST))
+        """This run reads Linux (sys.platform forced to linux) and the change reaches every listed suite. A step of a macos-latest job, or
+        of a job whose runs-on: expression may give a macos runner, is not run here: one unknown line names it, says `not run` and names the
+        runners in words. So is a step of a job whose expression may give a value that cannot be read. A step whose expression gives only
+        ubuntu runners runs."""
+        macs = (("macos-listed", "macos-latest", "Listed macos suite", "macos-latest"),
+                ("mixed", self.MIXED, "Listed mixed suite", "macos-26 or ubuntu-latest"),
+                ("compared", self.COMPARED, "Listed compared suite", "macos-26 or ubuntu-latest"),
+                ("cased", self.CASED, "Listed cased suite", "macos-latest or ubuntu-latest"),
+                ("grouped", self.GROUPED, "Listed grouped suite", "macos-26 or ubuntu-latest"))
+        extra, names = self.runner_jobs(*[m[:3] for m in macs], ("ubuntus", self.UBUNTUS, "Listed ubuntu suite"), *self.unreadable_jobs())
+        self.base(self.declare(names))
         self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
         self.assert_code_on("a change to the listed node suite")
-        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, extra=self.MAC_JOB, launch=self.as_platform("linux"))
-        named = [ln for ln in lines if ln.startswith("unknown") and "Listed macos suite" in ln]
-        self.assertEqual(len(named), 1, "--lint printed no one unknown line that names the listed macos step, which this run cannot run\n" + out)
-        self.assertRegex(named[0], r"\bnot run\b", "the unknown line for the listed macos step does not say it was not run here\n" + out)  # \b: "cannot run" holds "not run"
-        self.assertFalse(self.ran("listed-node"), "--lint ran the listed macos step on linux\n" + out)
-        self.assertEqual(rc, 2, "--lint named the listed macos step on an unknown line and must exit 2 (exit %d)\n%s" % (rc, out))
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, extra=extra, launch=self.as_platform("linux"))
+        for _, runner, name, words in macs:
+            with self.subTest(runner=runner):
+                named = [ln for ln in lines if name in ln]
+                self.assertEqual([ln.split()[0] for ln in named], ["unknown"], "%r must have one line, an unknown one\n%s" % (name, out))
+                self.assertRegex(named[0], r"\bnot run\b", "the unknown line for %r does not say it was not run here\n%s" % (name, out))  # \b: "cannot run" holds "not run"
+                self.assertIn("runs on %s," % words.lower(), named[0].lower(), "the unknown line for %r does not name its runners in words\n%s" % (name, out))
+        self.assertTrue([ln for ln in lines if ln.startswith("PASS") and ": Listed ubuntu suite: " in ln], "the all-ubuntu choice did not run\n" + out)
+        self.assert_not_stood_in(lines, out)
+        self.assertEqual(rc, 2, "--lint named steps on unknown lines and must exit 2 (exit %d)\n%s" % (rc, out))
 
     def test_a_listed_step_on_a_runner_this_os_can_stand_in_for_runs_and_passes(self):
-        """Control, green now: the same list and change on a run whose sys.platform reads darwin: the listed macos step runs, and its PASS
-        is the step's verdict. A line that prints the unknown whatever the platform fails this."""
-        self.base(self.declare(self.MAC_LIST))
+        """The same on a run whose sys.platform reads darwin: each step that may give a macos runner or only ubuntu runners runs, and its
+        PASS is the step's verdict. A step whose expression may give a value that cannot be read still stands in nowhere."""
+        ran = (("macos-listed", "macos-latest", "Listed macos suite"), ("mixed", self.MIXED, "Listed mixed suite"),
+               ("compared", self.COMPARED, "Listed compared suite"), ("cased", self.CASED, "Listed cased suite"),
+               ("ubuntus", self.UBUNTUS, "Listed ubuntu suite"), ("grouped", self.GROUPED, "Listed grouped suite"))
+        extra, names = self.runner_jobs(*ran, *self.unreadable_jobs())
+        self.base(self.declare(names))
         self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
         self.assert_code_on("a change to the listed node suite")
-        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, extra=self.MAC_JOB, launch=self.as_platform("darwin"))
-        self.assertTrue(self.ran("listed-node"), "--lint did not run the listed macos step on darwin, where it can run\n" + out)
-        self.assertTrue([ln for ln in lines if ln.startswith("PASS") and "Listed macos suite" in ln],
-                        "--lint printed no PASS line for the listed macos step it ran on darwin\n" + out)
-        self.assertEqual(rc, 0, "--lint did not exit 0 with the listed macos step passing on darwin (exit %d)\n%s" % (rc, out))
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, extra=extra, launch=self.as_platform("darwin"))
+        self.assertTrue(self.ran("listed-node"), "--lint did not run a listed step this machine can stand in for\n" + out)
+        for _, runner, name in ran:
+            with self.subTest(runner=runner):
+                self.assertTrue([ln for ln in lines if ln.startswith("PASS") and ": %s: " % name in ln], "%r did not run and pass here\n%s" % (name, out))
+        self.assert_not_stood_in(lines, out)
+        self.assertEqual(rc, 2, "the unreadable steps are unknown, so the run exits 2 (exit %d)\n%s" % (rc, out))
 
     def test_an_unparseable_merge_config_reads_one_unknown_line_naming_it(self):
         """Red now: .github/stamp.json is not JSON, so lint_suites reads it as no list and prints nothing, a silent `no list`. One unknown

@@ -302,7 +302,7 @@ def mutate_run_check(wt):
     each run come from the head's checks.yml, through the step parser: no copy of either. A workflow or step that cannot be read, and a shard
     that is absent, stop the lint before the first run."""
     _m.sys.path.insert(0, _m.os.path.join(_m.os.path.dirname(_m.os.path.abspath(__file__)), "..", "lint"))
-    from workflow_steps import job_block, run_body, step_blocks, step_env, step_key  # the one home of the step parser
+    from workflow_steps import job_block, job_ids, run_body, step_blocks, step_env, step_key  # the one home of the step parser
     try:
         with open(_m.os.path.join(wt, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
             text = f.read()
@@ -310,7 +310,7 @@ def mutate_run_check(wt):
         raise _m.Stop(f"the head's checks.yml cannot be read ({type(e).__name__}), so its mutation test run cannot start. {_m.LANE_LINT_REMEDY}")
     shard_step = _m.re.compile(rf"{_m.re.escape(MUTATE_STEP)}, shard (\d+)/(\d+)")
     shards, counts = {}, set()  # shard number -> (job, step), and the shard counts M that the step names carry
-    for job in _m.re.findall(r"^  ([\w-]+):\s*$", text, _m.re.M):
+    for job in job_ids(text.split("\njobs:", 1)[-1]):
         for st in step_blocks(job_block(text, job)):
             m = shard_step.fullmatch(step_key(st, "name") or "")
             if m:
@@ -416,6 +416,7 @@ SHARED_TOUCHED = ("actions", "touched-tests", "touched_tests.py")  # under TOOL_
 PROFILE_ACTION = _m.re.compile(r"(?:\S*/)?actions/(?:touched-tests|mutation-report)(?:@\S*)?")  # each action whose `profile:` input is a REPLAY_PROFILES name
 UNRUN_SHOWN = 12  # the `not run:` lines, and the unpicked test lines, a lint prints before it counts the rest
 FIX_TAIL = " to merge.lintJobs"  # the end of bin/ci-job's `not run:` line that names its fix: it prints first and takes no place of the cap
+OTHER_WORKFLOW_TAIL = "; --lint reads none of its steps"  # the end of bin/ci-job's line for another workflow: right after the fix lines, outside the cap too
 NOT_PICKED = "not picked "  # the start of the skip line for an edited test that the profile does not run
 
 def capped(lines, counted):
@@ -425,14 +426,14 @@ def capped(lines, counted):
     return [*(n for n in lines if not counted(n)), *held[:UNRUN_SHOWN], *more]
 
 def pass_notes(notes):
-    """`notes` as a PASS prints them: each other line, each `not run:` line that names a fix, then the capped `not run:` lines."""
-    fix = lambda n: n.startswith(_m.UNRUN_PREFIX) and n.endswith(FIX_TAIL)
-    ordered = [*(n for n in notes if not n.startswith(_m.UNRUN_PREFIX)), *filter(fix, notes), *(n for n in notes if n.startswith(_m.UNRUN_PREFIX) and not fix(n))]
+    """`notes` as a PASS prints them: each other line, each `not run:` line that names a fix, then one for another workflow, then the capped `not run:` lines."""
+    fix = lambda n: n.startswith(_m.UNRUN_PREFIX) and n.endswith((FIX_TAIL, OTHER_WORKFLOW_TAIL))
+    ordered = [*(n for n in notes if not n.startswith(_m.UNRUN_PREFIX)), *sorted(filter(fix, notes), key=lambda n: n.endswith(OTHER_WORKFLOW_TAIL)), *(n for n in notes if n.startswith(_m.UNRUN_PREFIX) and not fix(n))]
     return capped(ordered, lambda n: n.startswith(_m.UNRUN_PREFIX) and not fix(n))
 
 def touched_profile(wt):
     """-> (the REPLAY_PROFILES name the workflows of `wt` give a PROFILE_ACTION step, None), or (None, why there is no one name). Every workflow is read."""
-    from workflow_steps import drop_comment, job_block, step_blocks, step_key, step_with  # lint/ is on sys.path from the top of merge.py
+    from workflow_steps import drop_comment, job_block, job_ids, step_blocks, step_key, step_with  # lint/ is on sys.path from the top of merge.py
     folder, names = _m.os.path.join(wt, ".github", "workflows"), set()
     try:
         for file in sorted(_m.os.listdir(folder) if _m.os.path.isdir(folder) else []):
@@ -440,7 +441,7 @@ def touched_profile(wt):
                 continue
             with open(_m.os.path.join(folder, file), encoding="utf-8") as f:
                 text = f.read()
-            for job in _m.re.findall(r"^  ([\w-]+):\s*$", text.split("\njobs:", 1)[-1], _m.re.M):
+            for job in job_ids(text.split("\njobs:", 1)[-1]):
                 for st in step_blocks(job_block(text, job)):
                     if PROFILE_ACTION.fullmatch(drop_comment(step_key(st, "uses") or "").strip().strip("'\"")):
                         names.add(drop_comment(step_with(st).get("profile", "")).strip().strip("'\""))
@@ -467,6 +468,7 @@ def run_shared_touched(wt, paths):
     name, why = touched_profile(wt)
     if why:
         return 0, [], [none + why], []
+    ran, fails, unknowns, unpicked = 0, [], [], []  # the last `except` returns them, so a later break loses no failed test
     try:
         spec = _m.importlib.util.spec_from_file_location("shared_touched_tests", _m.os.path.join(TOOL_ROOT, *SHARED_TOUCHED))
         shared = _m.importlib.util.module_from_spec(spec)
@@ -476,7 +478,6 @@ def run_shared_touched(wt, paths):
             return 0, [], [none + f"the profile {name!r} that a workflow names is no REPLAY_PROFILES entry"], []
         parts, picked = shared.picked_suites(wt, profile, {p: "M" for p in paths})
         parts = [dict(part, install=None) if installed_by_lint(wt, part) else part for part in parts]
-        ran, fails, unknowns = 0, [], []
         import guard_paths  # hooks/guard_paths.py, the one reader of what a test path is
         suites = {suite for _index, suite in picked}
         unpicked = [f"{NOT_PICKED}{p}: the profile {name!r} does not run it" for p in sorted(paths) if p not in suites and guard_paths.is_test_rel(p)]
@@ -502,7 +503,7 @@ def run_shared_touched(wt, paths):
                     ran += 1
         return ran, fails, unknowns, unpicked
     except Exception as e:  # a tool tree with no shared selector, or a profile read that failed: unknown, never a pass or a traceback
-        return 0, [], [none + f"the shared selector failed: {type(e).__name__}: {e}"], []
+        return ran, fails, [*unknowns, none + f"the shared selector failed: {type(e).__name__}: {e}"], unpicked
 
 def run_touched_tests(wt, base, head):
     """Run the test files the diff base...head touches, inside the lint worktree `wt`, once the lint has passed. A test the selector keeps out (HEAVY, NEEDS_SETUP) or a .ps1 with no pwsh on the PATH is
@@ -823,7 +824,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         if skips:
             _m.say(*capped(skips, lambda n: n.startswith(NOT_PICKED)))
         if fails:
-            raise _m.Stop("\n".join([f"the touched tests of {short} against {base} FAIL:", *fails, _m.LANE_LINT_REMEDY]))
+            raise _m.Stop("\n".join([f"the touched tests of {short} against {base} FAIL:", *fails, *unknowns, _m.LANE_LINT_REMEDY]))
         if unknowns:
             if any(map(_m._nowindow.is_stop_line, unknowns)):  # a hang or disk stop says nothing about the test, and no flag lifts it
                 raise _m.Stop("\n".join([f"the touched tests of {short} against {base} are unknown, not a pass:", *unknowns,

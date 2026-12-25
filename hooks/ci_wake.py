@@ -1120,6 +1120,15 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
             return None   # a ready PR: a push to it starts no watch
         ident = sha[:7]
         repo = repo_of_url(pr.get("url")) or repo   # the PR's own repo, whatever form named it
+        next_step = ""
+        if draft is None:   # read before the first wait: this hook's tree or the checkout may be removed while it waits
+            try:
+                from shared_names import NEXT_STEP_SUFFIX
+                from stall_watch import merge_granted  # the one reading of the merge grant
+                if merge_granted(repo, cwd):
+                    next_step = NEXT_STEP_SUFFIX % pr["number"]
+            except Exception:  # an unread grant or switch names no next step
+                pass
         if draft is not None and background:   # the push may not have landed yet
             pr = read_until(pr, lambda p: p["headRefOid"] == sha, repo, cwd, deadline)
             if pr is None or not pr.get("isDraft"):
@@ -1140,6 +1149,8 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
             return NO_CI_LINE % ident   # no CI to wait for; the line closes the Stop's CI wait
         runs = wait_for(sha, cwd, deadline, repo, any_run=draft is not None)
         line = verdict(sha, runs)
+        if draft is None and line.startswith("CI green "):   # a ready PR's green: say the next step
+            line += next_step
         if draft is not None and line.startswith("CI cancelled ") \
                 and not read_pr(str(pr["number"]), repo, cwd)["headRefOid"].startswith(sha):
             return None   # a newer push cancelled these runs: its own watch reports the new head
@@ -1156,12 +1167,9 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
 
 def watch_merge_ready(number, folder, deadline, lock_dir, background=False):
     """-> the one output line of the watch a `merge <number> --ready` starts, or None when it starts none. It is the ready
-    watch (`watch_pr`, background as it takes it), and a green line also says the next step."""
-    line = watch_pr(number, "", folder, deadline, lock_dir, background=True) if background \
+    watch (`watch_pr`, background as it takes it)."""
+    return watch_pr(number, "", folder, deadline, lock_dir, background=True) if background \
         else watch_pr(number, "", folder, deadline, lock_dir)
-    if line and line.startswith("CI green "):
-        line += "; run merge %s --confirm" % number
-    return line
 
 
 def merge_calls(command, tool_name, cwd):
