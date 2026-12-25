@@ -2,6 +2,12 @@
 
 guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
+
+Rule index:
+
+  frozen-path          deny. Work in the live pin: a git write run in it (see pin_hit), or a
+                       write by a relative path after a `cd` into it. guard.py's index holds the config half.
+                       (merge-reinstalls-from-main)
 """
 import itertools
 import os
@@ -10,7 +16,7 @@ import shlex
 
 import guard_core
 from guard_core import (
-    CD_WORDS, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
+    CD_WORDS, GIT_WRITES, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
     PowerShellScript, _expanded, _resolved, _split_heredocs, _strip_heredoc_bodies_unconditionally, basename,
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
     segment_dirs, segment_tokens, split_segments, strip_heredoc_bodies,
@@ -158,6 +164,54 @@ def _in_live_pin(target: str) -> bool:
         if not name or parent == target:
             return False
         target = parent
+
+
+# NO WORK RUNS IN A PIN (decision merge-reinstalls-from-main, ruling 1). A file write is refused above; this half refuses
+# the git verbs that move the pin's HEAD, index or files, and a relative write after a `cd` into it. The install moves
+# the pin from inside its own process, which no hook judges. A script that writes through a variable is not seen.
+# The writes of GIT_WRITES that leave a pin's HEAD, index and files alone: `push` sends refs, `tag` and `config` write
+# the clone's shared store, and `init` and `clone` only make a repository. A verb GIT_WRITES gains is refused.
+PIN_KEEPS_FILES = frozenset(("push", "tag", "config", "init", "clone"))
+PIN_REASON = (
+    "Rule (configuration): this checkout is the live pin, which every session runs from, so no work runs in it. "
+    "Remedy: work in a clone of your own, or start an agent with `isolation: worktree`."
+)
+
+
+def _is_pin_checkout(folder: str) -> bool:
+    """True when FOLDER sits in a checkout the install made: a locked linked worktree under a pin's name, beside the
+    clone that holds the install script. The lock is read from the worktree's admin folder, so no process starts."""
+    root = guard_core._checkout_root_by_stat(os.path.realpath(folder))
+    found = PIN_TREE.fullmatch(os.path.basename(root)) if root else None
+    if not found or not os.path.isfile(os.path.join(os.path.dirname(root), found["clone"], PIN_SCRIPT)):
+        return False
+    try:
+        with open(os.path.join(root, ".git"), encoding="utf-8") as handle:
+            first = handle.readline().strip()
+    except (OSError, UnicodeDecodeError):
+        return False   # a `.git` folder is a clone of its own, not a worktree
+    return first.startswith("gitdir: ") and os.path.isfile(os.path.join(root, first[len("gitdir: "):], "locked"))
+
+
+def pin_hit(raw: str, stripped: str, cwd: str) -> str:
+    """What a shell command does to a live pin: a git write run in one (GIT_WRITES and
+    guard_checkout.OTHER_CHECKOUT_GIT_VERBS, less PIN_KEEPS_FILES), or a write whose path, read
+    from the folder a `cd` moved to, is in the pin. Else ''. A call that names no pin reads nothing."""
+    if LIVE_PIN_SUFFIX not in raw and LIVE_PIN_SUFFIX not in cwd:
+        return ""
+    from guard_checkout import OTHER_CHECKOUT_GIT_VERBS, session_home_git_hit   # late: guard_checkout imports this file
+    verbs = frozenset(GIT_WRITES + OTHER_CHECKOUT_GIT_VERBS) - PIN_KEEPS_FILES
+    verb = session_home_git_hit(stripped, cwd, lambda folder, _at: _is_pin_checkout(folder), verbs)
+    if verb:
+        return "git " + verb + " in the live pin"
+    return shell_write_hit(raw, cwd, lambda path, at: _in_live_pin(_resolved(path, at)), follow_cd=True)
+
+
+def shell_hit(call) -> None:
+    """Rule frozen-path for work in the live pin (`pin_hit`)."""
+    matched = pin_hit(call.raw, call.stripped, call.cwd)
+    if matched:
+        guard_core.refuse(call.tool, "deny", "frozen-path", PIN_REASON, matched)
 
 
 def _in_main_mirror(target: str) -> bool:
@@ -1502,7 +1556,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
         for word in words:
             if word.startswith("-") or REDIRECT.fullmatch(word):
                 continue
-            if not word or word in (">", ">>"):
+            if not word or word in (">", ">>", '""'):   # `""` is data or a `cp` source taken out above: no path
                 continue
             if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *position, protected=protected):
                 return word
