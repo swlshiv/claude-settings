@@ -58,6 +58,14 @@ def pick(root, *paths, env=None, cwd=None):
     return subprocess.run(argv + list(paths), cwd=cwd or RUN_FOLDER, env=env or ENV, capture_output=True, text=True)
 
 
+def make_unreadable(path):
+    """A tracked file that no read returns. Root reads through mode 0, so there it becomes a link to a file that fails."""
+    os.chmod(path, 0)
+    if os.access(path, os.R_OK):
+        os.remove(path)
+        os.symlink("/proc/self/mem", path)
+
+
 def one_js(name, text, direct=True):
     """A source and one suite that holds `text`."""
     return ({src(name): LEAF, suite(name): text}, src(name), [suite(name)] if direct else [], [])
@@ -223,6 +231,56 @@ class PickCase(unittest.TestCase):
     def test_root_is_the_working_folder_when_not_given(self):
         root = plant({src("a"): LEAF, suite("a"): imports("a")})
         self.assertEqual(self.answer(pick(None, src("a"), cwd=root)), [suite("a")])
+
+    def test_a_quote_in_jsx_text_hides_no_name(self):
+        for label, word in (("control", "Do not"), ("lone quote", "Don't")):
+            with self.subTest(label):
+                self.check({src("leaf"): LEAF, "chrome/src/view.jsx": "export const V = () => <p>%s {t('./leaf.js')}</p>;\n"
+                            % word, suite("view"): "import '../src/view.jsx';\n"}, src("leaf"), [], [suite("view")])
+
+    def test_a_root_with_nothing_to_pick_from_is_not_an_empty_answer(self):
+        root = plant({src("a"): LEAF, suite("a"): imports("a")})
+        self.assertEqual(self.answer(pick(root, src("a"))), [suite("a")], "scope: the control repo picks no suite")
+        for label, bad in (("missing", os.path.join(root, "no-such-folder")),
+                           ("a file", os.path.join(root, *src("a").split("/")))):
+            with self.subTest(label):
+                run = pick(bad, src("a"))
+                self.assertNotEqual(run.returncode, 0, "a --root that is no folder exited 0")
+                self.assertIn(bad, run.stderr, "the bad --root is not named")
+                self.assertNotIn("Traceback", run.stderr, "a --root that is no folder crashed")
+                self.assertEqual(run.stdout, "", "a --root that is no folder still answered")
+        with self.subTest("no suite"):
+            empty = plant({src("a"): LEAF})
+            self.assertEqual(self.answer(pick(empty, src("a"))), ["all: no file matches the tests setting"],
+                             "a repo with no suite did not say all:")
+
+    def test_a_js_import_of_a_typescript_file_is_followed(self):
+        for ext in ("ts", "tsx"):
+            files = {"chrome/src/m.ts": "import './n.js';\n", "chrome/src/n." + ext: LEAF,
+                     suite("ts"): "import '../src/m.ts';\n"}
+            with self.subTest(ext):
+                self.check(files, "chrome/src/n." + ext, [], [suite("ts")])
+            with self.subTest("control: n.js is tracked beside n." + ext):
+                both = dict(files, **{src("n"): LEAF})
+                self.check(both, src("n"), [], [suite("ts")])
+                self.check(both, "chrome/src/n." + ext, [], [])
+
+    def test_a_file_that_cannot_be_read_says_all(self):
+        files = {src("a"): LEAF, src("mid"): "import './a.js';\n", suite("a"): "import '../src/mid.js';\n"}
+        self.assertEqual(self.answer(pick(plant(files), src("a"))), [suite("a")],
+                         "scope: the readable suite is not picked alone")
+        for label, locked in (("suite", suite("a")), ("loaded file", src("mid"))):
+            with self.subTest(label):
+                root = plant(files)
+                full = os.path.join(root, *locked.split("/"))
+                make_unreadable(full)
+                with self.assertRaises(OSError, msg="scope: the planted file can still be read"):
+                    with open(full, "rb") as handle:
+                        handle.read()
+                got = self.answer(pick(root, src("a")))
+                self.assertEqual(len(got), 1, "want one all: line alone, got %r" % got)
+                self.assertTrue(got[0].startswith("all: ") and locked in got[0],
+                                "want all: with the file's name, got %r" % got[0])
 
 
 def table_case(row):
