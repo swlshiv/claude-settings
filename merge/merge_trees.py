@@ -156,15 +156,18 @@ def sweep_dead_trees(root):
     """Remove each locked worktree of ROOT in the temp folder whose lock reason is `merge tool, pid N` with N dead: a merge run that died left it.
     The tree is this tool's own, so it is dropped with force, as drop_worktree does. A live pid, an unreadable pid and any other lock stay.
     The trees are the merge-wt- ones this module makes and the merge-fresh- ones merge/launch.py makes. Run folders of dead runs go too (sweep_dead_folders).
-    Then each merge-wt- and merge-fresh- folder still there, of any repo, goes when its run is gone and it holds no only copy (decision `leftover-temp-reap`):
+    Then each merge-wt- and merge-fresh- folder still there, of any repo, goes when it has the tool's shape (`shape` and `holds` below), its run is
+    gone and it holds no only copy (decision `leftover-temp-reap`):
     the pid in the tree's lock is dead, or, with no lock, nothing in the folder was written for one day. A tree git still knows must be clean, at a
     commit a remote has, and goes through drop_worktree. A tree git no longer knows has no such proof and goes with its files: the tool makes each tree as
     a detached checkout of a commit the repo holds, and writes no work there. A lock of another kind, a live process inside, a link, and a folder that
-    cannot be read or removed stay."""
+    cannot be read or removed stay. A Stop or a timeout from a read in that second pass ends the pass, keeps the folder and returns."""
     # Clock: the folder listing, each hold read and each rmtree here run on a ready hook's budget (guard_merge.ready_hook_budget) when add_worktree
     # is reached from a ready page read, but none is bounded by _READ_DEADLINE, which only bounds the reads that go through sh().
     temp = _m.os.path.realpath(_m.tempfile.gettempdir())
     prefixes = ("merge-wt-", "merge-fresh-")  # add_worktree's and merge/launch.py's folders
+    shape = _m.re.compile("(?:" + "|".join(prefixes) + ")[a-z0-9_]{8}")  # a prefix and mkdtemp's 8 characters
+    holds = {"tree", "base-stamp.json"}  # all a maker puts in its folder; the second is the file merge_records.base_stamp_config writes
     def untouched(path, cutoff):
         """True when nothing at or under PATH was written since CUTOFF. A link is not followed. Raises OSError on a part it cannot read."""
         todo = [path]
@@ -194,6 +197,8 @@ def sweep_dead_trees(root):
         wt = _m.os.path.join(path, "tree")
         # realpath differs for a link and a Windows junction, which rmtree and the reads here would otherwise go through
         if any(_m.os.path.lexists(p) and _m.os.path.realpath(p) != p for p in (path, wt)) or not _m.os.path.isdir(path):
+            return
+        if not set(_m.os.listdir(path)) <= holds:  # someone else's folder under the prefix: a .git of its own, or any other file
             return
         gitdir, reason, pid = registration(wt), None, None
         if gitdir:
@@ -253,11 +258,13 @@ def sweep_dead_trees(root):
     cutoff = _m.time.time() - _test_temp.MAX_AGE
     with sweep.shared_process_table():  # macOS: one lsof for all the folders
         for name in names:
-            if name.startswith(prefixes):
+            if shape.fullmatch(name):
                 try:
                     sweep_folder(_m.os.path.join(temp, name), cutoff)
                 except (OSError, ValueError):
                     pass  # unreadable: it stays, and the merge goes on
+                except (_m.Stop, _m.subprocess.SubprocessError):
+                    break  # a spent ready-page deadline or a stopped git: cleanup never ends the caller's work
 
 
 def add_worktree(root, head):
