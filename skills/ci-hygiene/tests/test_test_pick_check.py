@@ -849,8 +849,6 @@ class KnownDefects(unittest.TestCase):
         del no_file["file"], no_argv["argv"]
         for name, defects in (("no-file", [no_file]), ("no-argv", [no_argv]),
                               ("no-suite", [defect("no-suite", "src/a.py", "", ["make", "check"])]),
-                              ("gone-suite", [defect("gone-suite", "src/a.py", "",
-                                                     ["node", "t/test_gone.py", "src/a.py"])]),
                               ("known-defects", "[{")):
             with self.subTest(defect=name):
                 _, done = self.judged("defects-" + name, {"src/a.py": [TESTS[0]]}, defects)
@@ -858,6 +856,13 @@ class KnownDefects(unittest.TestCase):
                 self.assertEqual((done.returncode, lines(done, "pick-miss")), (2, []),
                                  "unknown is no pass and no miss:\n" + said)
                 self.assertRegex(done.stdout, r"(?m)^(stale-case|ERROR)\b.*%s" % name, said)
+        with self.subTest(defect="none: words that name no file"):
+            # A case name, a `-k` filter and an output folder sit beside the suite, and none is a gone catcher.
+            words = (("case-name", ["KnownDefects.test_case"]), ("k-filter", ["-k", "TestX.test_y"]),
+                     ("out-folder", ["--out", "/tmp/test_out"]))
+            _, done = self.judged("defects-words", {"src/a.py": [TESTS[0]]},
+                                  [defect(ident, "src/a.py", "", ["python3", TESTS[0]] + more) for ident, more in words])
+            self.assertEqual((done.returncode, lines(done, "stale-case")), (0, []), done.stdout + done.stderr)
 
     def test_no_defect_file_is_said_in_one_line(self):
         _, done = self.judged("defects-none", {"src/a.py": [TESTS[0]]}, None)
@@ -870,7 +875,9 @@ class KnownDefects(unittest.TestCase):
                 ("alone", ["all: the map is stale"], 0, 0),
                 ("beside-a-suite", ["all: the map is stale", TESTS[0]], 1, 1),
                 ("family-of-all", ["all::family"], 1, 1),
-                ("beside-a-line-outside-the-tests", ["all: the map is stale", "src/b.py"], 1, 1)):
+                ("beside-chatter", ["all: the map is stale", "chatter the select also prints"], 0, 0),
+                ("beside-a-line-outside-the-tests", ["all: the map is stale", "src/b.py"], 0, 0),
+                ("beside-a-gone-suite", ["all: the map is stale", "t/test_gone.py"], 1, 0)):  # 1: missing-test
             with self.subTest(answer=name):
                 _, done = self.judged("defects-all-" + name, {"src/a.py": answer}, [defect("d", "src/a.py", TESTS[1])])
                 said = done.stdout + done.stderr
