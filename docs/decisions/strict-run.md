@@ -13,7 +13,7 @@ Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: de
 
 ## Status
 
-Lane 1, the command, lane 3, the hand readings, lane 4, the CI probe unknowns, and lane 5, the UI row, are built. A strict run can print pass.
+Lane 1, the command, lane 2, the exception list, lane 3, the hand readings, lane 4, the CI probe unknowns, and lane 5, the UI row, are built. A strict run can print pass.
 
 Limits of the command:
 
@@ -35,7 +35,8 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 
 `python3 lint/compliance_probes.py strict <child>`
 
-- Runs every probe in `GROUPS` except `scorecard` and `lag`, plus `lint/find_copies.py`. `hooks` runs on the parent. Strict does not count the `lag` group yet: read all of its items in the start line of the child, or with `lag`.
+- Runs every probe in `GROUPS` except `scorecard` and `lag`, plus `lint/find_copies.py`, and `lint/check_agent_models.py` on
+  each tracked `.claude/agents/*.md` of the child. `hooks` runs on the parent. Strict does not count the `lag` group yet: read all of its items in the start line of the child, or with `lag`.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.
 - `facts` reads the repo of the child's origin, never one the caller names. An origin off GitHub is unknown.
 - A checkout that lacks commits of origin/main, behind or diverged, is unknown and names how many. One that is only ahead is judged as it is.

@@ -10,7 +10,7 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | --- | --- | --- |
 | `ste_lint.py` | `$PY $P/lint/ste_lint.py --fail-on error --quiet <child *.md>` | STE errors in child prose |
 | `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters that the change adds |
-| `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter. A child that tracks no `.claude/agents/*.md` is n/a: do not run it |
+| `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | in agent files: a Haiku model, a missing `model:` pin or one that differs from its role's row, a wrong or missing `effort:`, an MCP tool the agent may not reach, and a fixed model name in the text. A child that tracks no `.claude/agents/*.md` is n/a: do not run it |
 | `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history --window 0` | lost lines and reversals on main |
 
 The `slugs` group calls `check_record_slugs.py` on the child's root. It reads the child's own record folders and the files

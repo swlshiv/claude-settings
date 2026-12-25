@@ -289,7 +289,7 @@ from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy c
 from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
-from workflow_steps import ci_block, ci_triggers, uncommented  # noqa: E402  the one home of the reader of a workflow's lines and `on:`
+from workflow_steps import ci_block, ci_list, ci_triggers, uncommented  # noqa: E402  the one home of the reader of a workflow's lines and `on:`
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -3300,12 +3300,12 @@ class CiWorkflow:
     def push_only(self, job, step):
         """True when the step's `if:` holds `github.event_name == 'push'` as one part of an `&&` chain, with no `||` and
         no grouping, and nothing in the job reads the step's outputs."""
-        from all_jobs_passed_rules import step_key, unwrap
+        from all_jobs_passed_rules import step_key, unwrap, yaml_scalar
         inner = unwrap(step_key(step, "if")) or ""
         bare = re.sub(r"\b\w+\(\)", "", re.sub(r"'[^']*'", "", inner))
         if "||" in bare or "(" in bare:
             return False
-        number = step_key(step, "id")
+        number = yaml_scalar(step_key(step, "id") or "")
         if number and re.search(r"\bsteps\.%s\." % re.escape(number), self.block(job)):
             return False
         return "github.event_name == 'push'" in [part.strip() for part in inner.split("&&")]
@@ -4328,7 +4328,9 @@ def lag_items(root):
     try:
         where = layout.layout()["extras"]
         extras = lag_json(os.path.join(root, *where.split("/")), where)
-        pbx, specs, _ = ios_sources(root, files)
+        pbx, specs, lost_specs = ios_sources(root, files)
+        if lost_specs and not (pbx or specs):
+            unread = "%s cannot be read, so it is not known whether this is an iOS app" % lost_specs[0]
         waiting = layout.path(root, "waiting-data").strip("/") + "/" if extras is not None else "waiting/"
         screens = [f for f in files if os.path.splitext(f)[1].lower() in SCREEN_SUFFIXES
                    and not f.startswith(("docs/", "artifacts/", waiting)) and not TEST_PATH.search(f)]
