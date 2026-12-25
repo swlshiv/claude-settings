@@ -132,7 +132,9 @@ TABLE = {
     "strict_sync_is_a_suite": (
         {src("ss1"): LEAF, "tests/test_strict_sync.mjs": "import { leaf } from '../chrome/src/ss1.js';\n"},
         src("ss1"), ["tests/test_strict_sync.mjs"], []),
-    "e2e_script_is_no_suite": ({src("e2"): LEAF, "chrome/test/e2e.mjs": imports("e2")}, src("e2"), [], []),
+    "e2e_script_is_no_suite": (
+        {src("e2"): LEAF, "chrome/test/e2e.mjs": imports("e2"), src("o"): LEAF, suite("o"): imports("o")},
+        src("e2"), [], []),
     # order and depth
     "a_suite_that_names_the_file_comes_first": (
         {src("base"): LEAF, src("mid"): "import './base.js';\n",
@@ -187,7 +189,8 @@ class PickCase(unittest.TestCase):
 
     def test_a_test_no_part_matches_is_named(self):
         stray = "tests/test_stray.sh"
-        root = plant({src("leaf"): LEAF, stray: SH_HEAD + 'node "$root/chrome/src/leaf.js"\n'})
+        root = plant({src("leaf"): LEAF, stray: SH_HEAD + 'node "$root/chrome/src/leaf.js"\n',
+                      src("o"): LEAF, suite("o"): imports("o")})
         run = pick(root, src("leaf"))
         self.assertEqual(self.answer(run), [], "a file no part matches was picked as a suite")
         self.assertIn(stray, run.stderr, "the test outside every part is not named on stderr")
