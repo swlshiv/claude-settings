@@ -23,6 +23,8 @@ no proof.
 
 - Pick the label by the SDK the code needs, never `macos-latest`. A newer SDK may be on a preview image labelled
   `xcode-<N>`. Look for one before you waive the compile. Write down which image ends the need for it.
+  Say why beside the label: one comment block in a workflow, or one paragraph of a decision record, holds the label and
+  the word `SDK`, or `ci runner` stays a gap.
 - Print the Xcode version in the first step, and fail when it is too old. An older Xcode can leave newer code out of the
   build without a word, where the code asks for the SDK by a compile condition.
 - The Mac images our repos use had no XcodeGen: `command -v xcodegen >/dev/null || brew install xcodegen`.

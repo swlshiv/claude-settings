@@ -184,6 +184,16 @@ class Layout(unittest.TestCase):
         subprocess.run(["git", "-C", repo.root, "rm", "-q", "--cached", kind_path("todo")], check=True)
         code, out = repo.run("layout")
         self.assertEqual((code, out.strip()), (0, "layout: in shape"))
+        # The old notes file takes deletes only, so a rolled-out repo that dropped it, or never had it, is in shape.
+        notes = kind_path("debt-notes")
+        for held in (False, True):
+            with self.subTest(holds_the_old_file=held):
+                repo = Repo(self).core().write(EXTRAS, '{"kinds": {}, "rolled-out": true}')
+                repo.git("rm", "-q", "--cached", "--ignore-unmatch", notes)
+                if held:
+                    repo.write(notes)
+                code, out = repo.run("layout")
+                self.assertEqual((code, out.strip()), (0, "layout: in shape"))
 
     def test_untracked_core_kind_is_missing(self):
         rules = kind_path("rules")
@@ -327,7 +337,7 @@ class Design(unittest.TestCase):
         self.assertIn("screens named: gap - no .claude/shoot.json", out)
         self.assertIn("screenshot command: partial - own command, not the shared shoot: Makefile target screenshot\n", out)
         self.assertIn("token file: gap - no tokens file", out)
-        self.assertIn("ui copy: known gap", out)
+        self.assertIn("ui copy: pass", out)
         self.assertTrue(out.startswith("design: out"), out)
 
     def assert_gap(self, bad, key=None):
@@ -391,16 +401,93 @@ class Design(unittest.TestCase):
 
     def test_two_token_sources_are_partial(self):
         repo = Repo(self).write("App.swift").write(".claude/shoot.json", SHOOT)
-        repo.write("web/tokens.css").write("ios/Tokens.swift").write("web/A.svelte").write("web/B.astro")
+        repo.write("web/tokens.css").write("ios/Tokens.swift").write("web/B.astro")
         code, out = repo.run("design")
         self.assertEqual(code, 1, out)
         self.assertIn("token file: partial - 2 token sources", out)
-        self.assertIn("\n  ui copy: n/a - ", out, "a child with no UI file still shows a ui copy gap")
-        copy = next(line for line in out.splitlines() if line.startswith("  ui copy: "))
-        self.assertNotIn("no UI file", copy, "the line says the child has no UI file, and it has screen files")
-        self.assertRegex(copy, r"\bread", "the line does not say the lint reads no file of this kind")
-        for kind in (".swift", ".svelte", ".astro"):
-            self.assertIn(kind, copy, "the line does not name a screen kind it found")
+
+    BAD_SWIFT = 'Text("In order to save, press it.")\n'
+    CLEAN_SWIFT = 'Text("Press the key to save.")\n'
+    BAD_PAGE = "<p>In order to save, press it.</p>\n"
+
+    def screen_repo(self):
+        """A child with every other design item in shape, so the group score follows the ui copy grade."""
+        return Repo(self).write(".claude/shoot.json", SHOOT).write("src/tokens.css")
+
+    @staticmethod
+    def copy_line(out):
+        return next((line for line in out.splitlines() if line.startswith("  ui copy: ")), out)
+
+    def test_ui_copy_errors_are_a_gap_naming_file_and_line(self):
+        for rel, text, line in (("ios/App.swift", "// view\n" + self.BAD_SWIFT, 2),
+                                ("web/B.astro", "---\n---\n" + self.BAD_PAGE, 3)):
+            with self.subTest(rel):
+                code, out = self.screen_repo().write(rel, text).run("design")
+                self.assertRegex(self.copy_line(out), r"ui copy: gap - .*%s\D{1,8}%d\b" % (re.escape(rel), line))
+                self.assertTrue(out.startswith("design: out"), out)
+                self.assertEqual(code, 1, out)
+
+    def test_clean_ui_copy_passes_and_names_what_no_reader_covers(self):
+        code, out = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).run("design")
+        copy = self.copy_line(out)
+        self.assertIn("ui copy: pass - ", copy)
+        for unread in (r"\.js\b", r"\.ts\b", r"(?i)brace"):
+            self.assertRegex(copy, unread)
+        self.assertTrue(out.startswith("design: in shape"), out)
+        self.assertEqual(code, 0, out)
+
+    def test_ui_copy_that_cannot_be_read_is_unknown(self):
+        for rel, content in (("web/A.svelte", b"<p>Save.</p>\n"), ("ios/Bad.swift", b'Text("Save.")\n\xff\xfe\n')):
+            with self.subTest(rel):
+                repo = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).write(rel)
+                with open(os.path.join(repo.root, *rel.split("/")), "wb") as handle:
+                    handle.write(content)
+                code, out = repo.run("design")
+                self.assertRegex(self.copy_line(out), r"ui copy: unknown - .*%s" % re.escape(os.path.splitext(rel)[1]))
+                self.assertTrue(out.startswith("design: unknown"), out)
+                self.assertNotEqual(code, 0, out)
+
+    # A line of the group output that says a kind of text is not read.
+    UNREAD = r"(?i)not read|unread|no reader|reads no"
+
+    def test_ui_copy_names_each_kind_of_text_it_does_not_read(self):
+        for name, rel, text, kind in (
+                ("text in a .tsx variable", "web/A.tsx",
+                 'const label = "In order to save.";\nexport const A = () => <p>{label}</p>;\n', r"(?i)variable"),
+                ("a Vue script", "web/A.vue",
+                 '<script>\nconst label = "In order to save."\n</script>\n<template><p>{{ label }}</p></template>\n', r"(?i)vue\b.*script|<script>"),
+                ("a one-word Swift string", "ios/B.swift", 'Text("Utilize")\n', r"(?i)(one|single)[- ]word"),
+                ("a storyboard", "ios/Main.storyboard", '<label text="In order to save."/>\n', r"(?i)storyboard")):
+            with self.subTest(name):
+                repo = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).write(rel, text)
+                out = repo.run("design")[1]
+                said = [line for line in out.splitlines() if re.search(self.UNREAD, line)]
+                self.assertTrue([line for line in said if re.search(kind, line)], "no row names %s as unread:\n%s" % (name, out))
+
+    def test_ui_copy_reads_or_names_plist_usage_strings_and_key_only_catalog_entries(self):
+        for name, rel, text, told in (
+                ("an Info.plist usage string", "ios/Info.plist",
+                 '<?xml version="1.0"?>\n<plist version="1.0"><dict><key>NSCameraUsageDescription</key>\n'
+                 '<string>In order to scan, allow the camera.</string></dict></plist>\n', r"\.plist|(?i:usage (description|string))"),
+                ("a key-only .xcstrings entry", "ios/Localizable.xcstrings",
+                 '{"sourceLanguage": "en", "strings": {"In order to save, press it.": {}}}\n',
+                 r"ui copy: gap - .*\.xcstrings|(?i:\bkeys?\b)")):
+            with self.subTest(name):
+                repo = self.screen_repo().write("ios/App.swift", self.CLEAN_SWIFT).write(rel, text)
+                out = repo.run("design")[1]
+                self.assertRegex(out, told)
+
+    def test_ui_copy_reads_app_screen_files_only(self):
+        for rel in ("docs/mock.html", ".mockups/a.html", "ios/AppTests/Fake.swift", "web/App.test.tsx", "gen/Skip.swift"):
+            text = {".swift": self.BAD_SWIFT, ".html": self.BAD_PAGE,
+                    ".tsx": "const x = " + self.BAD_PAGE}[os.path.splitext(rel)[1]]
+            for app, grade in (("ios/App.swift", "pass"), (None, "n/a")):
+                with self.subTest(rel=rel, app=app):
+                    repo = self.screen_repo().write(".ste-lint-exclude", "gen/Skip.swift\n").write(rel, text)
+                    if app:
+                        repo.write(app, self.CLEAN_SWIFT)
+                    out = repo.run("design")[1]
+                    self.assertIn("ui copy: %s - " % grade, self.copy_line(out))
 
     def test_shoot_config_matches_bin_shoot(self):
         with open(os.path.join(os.path.dirname(HERE), "bin", "shoot"), encoding="utf-8") as handle:
@@ -509,19 +596,106 @@ class Ios(unittest.TestCase):
     def test_floating_ci_runner_is_red(self):
         repo = self.edit(self.gold(), ".github/workflows/ios.yml", "runs-on: macos-26", "runs-on: macos-latest")
         self.red(repo, "ci runner: gap - .github/workflows/ios.yml: macos-latest")
+        # `xcode-latest` floats too, and a pinned job in another workflow does not hide it.
+        with self.subTest("xcode-latest beside a pinned job"):
+            repo = self.gold().write(self.SECOND, self.SHIP_JOB.replace("xcode-27", "xcode-latest"))
+            self.red(repo, "ci runner: gap - %s: xcode-latest" % self.SECOND)
 
-    def test_a_preview_xcode_label_is_a_macos_image_and_not_the_pinned_one(self):
-        # GitHub's preview Mac images are labelled `xcode-N`. The standard pins IOS_RUNNER, so such a label is named as
-        # any other macOS image is.
+    FLOW_GAP = "ci runner: gap - .github/workflows/ios.yml: "
+    SECOND = ".github/workflows/testflight-extra.yml"
+    RECORD = "docs/decisions/ios-runner.md"
+    SHIP_JOB = "on: workflow_dispatch\njobs:\n  ship:\n    runs-on: xcode-27\n    steps:\n      - run: make testflight\n"
+
+    def on_runner(self, runner, comment=""):
+        """The starter with its macOS job on `runner`, and `comment` (whole lines) at the top of that workflow."""
+        repo = self.edit(self.gold(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
+        return repo.write(self.FLOW, comment + self.text(repo, self.FLOW)) if comment else repo
+
+    def record(self, repo, text):
+        """`repo` rolled out, with one decision record that holds `text`."""
+        return repo.write(EXTRAS, '{"kinds": {}, "rolled-out": true}').write(self.RECORD, "# Runner\n\n" + text)
+
+    def stated_pass(self, repo, where):
+        """`ci runner` passes, and its line names the label and the file of the statement."""
+        line = self.line(repo, "ci runner")
+        self.assertTrue(line.startswith("ci runner: pass - "), "a stated xcode-27 does not pass: " + line)
+        self.assertIn("xcode-27", line)
+        self.assertIn(where, line, "the pass line does not name the statement's file: " + line)
+
+    def unstated_gap(self, repo):
+        """`ci runner` is a gap on xcode-27, and its text says what to write: the label beside the word SDK."""
+        line = self.line(repo, "ci runner")
+        self.assertTrue(line.startswith(self.FLOW_GAP + "xcode-27"), line)
+        self.assertIn("SDK", line, "the gap does not say what to write: " + line)
+
+    def test_a_preview_xcode_label_passes_only_when_the_repo_states_its_sdk(self):
+        # GitHub's preview Mac images are labelled `xcode-N`. With no statement of the SDK, such a label is a gap.
         for runner in ("xcode-27", '"xcode-27"', "[self-hosted, xcode-27]"):
             with self.subTest(runner=runner):
-                repo = self.edit(self.gold(), ".github/workflows/ios.yml", "runs-on: macos-26", "runs-on: " + runner)
-                line = self.line(repo, "ci runner")
-                self.assertEqual(line, "ci runner: gap - .github/workflows/ios.yml: xcode-27 (want macos-26)")
+                self.unstated_gap(self.on_runner(runner))
         for runner in ("my-xcode-tools", "xcode-tools", "ubuntu-latest  # not xcode-27"):
             with self.subTest(not_macos=runner):
                 line = self.line(self.cannot_build(runner), "ci runner")
                 self.assertTrue(line.startswith("ci runner: gap - no workflow runs on macOS"), line)
+        # A workflow comment block that states the SDK passes the newer label.
+        block = "# The app needs the iOS 27.1 SDK.\n#   xcode-27 holds it; macos-26 does not.\n"
+        with self.subTest("one adjacent comment block"):
+            self.stated_pass(self.on_runner("xcode-27", block), self.FLOW)
+        with self.subTest("a mixed runs-on expression"):
+            mixed = "${{ needs.scope.outputs.ios == 'true' && 'xcode-27' || 'ubuntu-latest' }}"
+            self.stated_pass(self.on_runner(mixed, block), self.FLOW)
+        with self.subTest("a comment after a lone quote in text"):
+            repo = self.edit(self.on_runner("xcode-27"), self.FLOW, "run: make app-build",
+                             "name: Don't skip the build\n        # xcode-27 for the iOS 27.1 SDK\n        run: make app-build")
+            self.stated_pass(repo, self.FLOW)
+        with self.subTest("one statement in another workflow serves every workflow"):
+            repo = self.on_runner("xcode-27").write(self.SECOND, block + self.SHIP_JOB)
+            self.stated_pass(repo, self.SECOND)
+        # So does a paragraph of a decision record.
+        paragraph = "The CI job runs on `xcode-27`, because the app\nneeds the iOS 27.1 SDK.\n"
+        with self.subTest("one paragraph of a decision record"):
+            self.stated_pass(self.record(self.on_runner("xcode-27"), paragraph), self.RECORD)
+        # A label and `SDK` that are no one statement keep the gap.
+        comments = {
+            "two comment blocks": "# This job runs on xcode-27.\n\n# It needs the iOS 27.1 SDK.\n",
+            "another label": "# xcode-28 holds the iOS 28 SDK.\n",
+            "a longer label": "# xcode-270 holds the iOS 27.1 SDK.\n",
+        }
+        for name, comment in comments.items():
+            with self.subTest(comment=name):
+                self.unstated_gap(self.on_runner("xcode-27", comment))
+        with self.subTest("a `#` inside a quoted string is no comment"):
+            repo = self.edit(self.on_runner("xcode-27"), self.FLOW, "run: make app-build",
+                             'run: echo "# xcode-27 for the iOS 27.1 SDK"\n      - run: make app-build')
+            self.unstated_gap(repo)
+        with self.subTest("two paragraphs of a record"):
+            paragraphs = "The job runs on xcode-27.\n\nIt needs the iOS 27.1 SDK.\n"
+            self.unstated_gap(self.record(self.on_runner("xcode-27"), paragraphs))
+        # A statement passes only its own newer label.
+        stated = "# xcode-27 holds the iOS 27.1 SDK.\n# Not xcode-26 or xcode-16, which hold an older SDK.\n"
+        with self.subTest("the stated newer label"):
+            self.stated_pass(self.on_runner("xcode-27", stated), self.FLOW)
+        for runner in ("xcode-16", "xcode-26", "xcode-latest", "macos-latest"):
+            with self.subTest(stays_a_gap=runner):
+                line = self.line(self.on_runner(runner, stated), "ci runner")
+                self.assertTrue(line.startswith("ci runner: gap - "), line)
+        with self.subTest("macos-latest beside a stated xcode-27"):
+            line = self.line(self.on_runner("macos-latest", stated).write(self.SECOND, self.SHIP_JOB), "ci runner")
+            self.assertTrue(line.startswith(self.FLOW_GAP + "macos-latest"), line)
+            self.assertNotIn(self.SECOND + ": xcode-27", line, "a stated label is still listed: " + line)
+        # Each macOS label of one line is graded on its own, so a stated xcode-27 hides none beside it.
+        expression = "${{ matrix.ios && 'xcode-27' || '%s' }}"
+        matrix = "${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [xcode-27, %s]"
+        for form, runner in (("an expression", expression), ("a matrix flow list", matrix)):
+            for other in ("macos-latest", "xcode-16"):
+                with self.subTest(one_line=form, beside=other):
+                    line = self.line(self.on_runner(runner % other, stated), "ci runner")
+                    self.assertTrue(line.startswith(self.FLOW_GAP + other), "the second label is not graded: " + line)
+            for other in ("ubuntu-latest", "macos-26"):
+                with self.subTest(one_line=form, good_beside=other):
+                    self.stated_pass(self.on_runner(runner % other, stated), self.FLOW)
+        with self.subTest("a label in a comment on that line"):
+            self.stated_pass(self.on_runner("xcode-27  # not macos-latest or xcode-16", stated), self.FLOW)
 
     # The CI exemption form (skills/ios-apps): one JSON object at tools/ios-ci-exemption.json, with non-empty string `sdk` and
     # `reason`. A valid form waives the app compile only: `ci checks` passes as `exempt: <sdk>` on a tree whose macOS job cannot
@@ -1505,9 +1679,13 @@ class Excel(unittest.TestCase):
         """Two workflows, each with one step that uses a shared action."""
         return {".github/workflows/hidden.yml": self.uses("hidden-starts"), ".github/workflows/checks.yml": self.uses("excel-checks")}
 
-    def excel_repo(self, kind="excel", workflows=None):
-        """A repo with one tracked workbook, the extras file naming `kind` (None: no file), and `workflows` ({path: text})."""
+    MACRO_BOOK = "finance/macros.xlsm"
+
+    def excel_repo(self, kind="excel", workflows=None, macro=False):
+        """A repo with one tracked workbook (`macro`: and one that can hold macros), the extras file naming `kind` (None: no file), and `workflows` ({path: text})."""
         repo = Repo(self).write(self.BOOK)
+        if macro:
+            repo.write(self.MACRO_BOOK)
         if kind is not None:
             repo.write(self.KIND, json.dumps({"kind": kind}) + "\n")
         for rel, text in (workflows or {}).items():
@@ -1648,10 +1826,34 @@ class Excel(unittest.TestCase):
     def test_no_extras_file_or_another_kind_is_a_kind_gap(self):
         for kind in (None, "ios"):
             with self.subTest(kind=kind):
-                repo = self.excel_repo(kind=kind, workflows=self.used())
+                repo = self.excel_repo(kind=kind, workflows=self.used(), macro=True)
                 code, out = self.run_excel(repo.root, self.both())
                 self.assertEqual(self.item(out, "kind")[0], "gap", out)
                 self.verdict(code, out, "out", 1)
+        # A web app that holds .xlsx data files is no Excel repo. Anything that can hold macros keeps the group.
+        def of_kind(kind, rel, text="x\n"):
+            return self.excel_repo(kind=kind).write(rel, text) if rel != self.BOOK else self.excel_repo(kind=kind)
+
+        for kind, rel in (("web", "data/hand book.xlsx"), ("ios", "fixtures/round3.xltx")):
+            with self.subTest(na=kind):
+                code, out = self.run_excel(of_kind(kind, rel).root, self.both())
+                self.verdict(code, out, "n/a", 0)
+        for ext in (".xls", ".xlt", ".xlsm", ".xlsb", ".xlam", ".xltm", ".xla", ".XLSM"):
+            with self.subTest(macro_workbook=ext):
+                code, out = self.run_excel(of_kind("web", "tools/run" + ext).root, self.both())
+                self.assertEqual(self.item(out, "kind")[0], "gap", out)
+        with self.subTest("a VBA export"):
+            code, out = self.run_excel(of_kind("web", "src/M.bas", self.VBA_MODULE).root, self.both())
+            self.assertEqual(self.item(out, "kind")[0], "gap", out)
+        with self.subTest("an unreadable .cls stays in scope as unknown"):
+            repo = of_kind("web", "src/C.cls")
+            os.remove(os.path.join(repo.root, "src", "C.cls"))
+            code, out = self.run_excel(repo.root, self.both())
+            self.assertEqual(self.item(out, "vba files")[0], "unknown", out)
+        with self.subTest("an extras file that names no kind"):
+            repo = self.excel_repo(kind=None).write(self.KIND, "{}\n")
+            code, out = self.run_excel(repo.root, self.both())
+            self.assertEqual(self.item(out, "kind")[0], "gap", out)
 
     def test_an_untracked_extras_file_naming_excel_is_a_kind_gap(self):
         repo = self.excel_repo(kind=None, workflows=self.used())
@@ -1768,12 +1970,12 @@ class Excel(unittest.TestCase):
         self.assertNotIn("in shape", out)
 
     def test_a_gap_makes_the_group_out_exit_1(self):
-        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used()).root, self.both())
+        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used(), macro=True).root, self.both())
         self.assertEqual(self.item(out, "kind")[0], "gap", out)
         self.verdict(code, out, "out", 1)
 
     def test_a_gap_beats_an_unknown(self):
-        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used()).root, self.actions("hidden-starts"))
+        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used(), macro=True).root, self.actions("hidden-starts"))
         self.assertEqual(self.item(out, "kind")[0], "gap", out)
         self.assertEqual(self.item(out, "excel-checks")[0], "unknown", out)
         self.verdict(code, out, "out", 1)
@@ -4865,6 +5067,7 @@ class Scorecard(unittest.TestCase):
         with open(flow, encoding="utf-8") as handle:
             ios.write(".github/workflows/ios.yml", handle.read().replace("runs-on: macos-26", "runs-on: macos-latest"))
         outs = [r.run(g)[1] for r, g in ((repo, "layout"), (repo, "design"), (repo, "lanecap"), (repo, "playwright"), (ios, "ios"))]
+        outs.append("ci: in shape\n  pull-request: known gap - waits (a.yml)\n")  # these fixtures print no known gap
         _, body = self.run_card(Repo(self), "".join(outs))
         rows = [line for line in body.splitlines() if line.startswith("| ")]
         grades = set()
@@ -4895,16 +5098,11 @@ class Scorecard(unittest.TestCase):
         _, body = self.run_card(Repo(self), "Layout: out - a | b - c (d) e (src)\n")
         self.assertIn("| Layout | out | in shape | a \\| b - c (d) e | src |", body)
 
-    def test_a_child_with_no_ui_file_gets_no_ui_row(self):
-        _, body = self.run_card(Repo(self).write("src/a.py").write("README.md"), self.LINES)
+    def test_a_ui_file_gets_no_second_row(self):
+        # The design group's own ui copy line is the one row: the scorecard adds none.
+        _, body = self.run_card(Repo(self).write("src/App.tsx"), self.LINES)
         self.assertIn("| Layout | out |", body)
         self.assertNotIn("| STE lint on UI files |", body)
-
-    def test_ui_file_gap_is_a_known_gap_row(self):
-        _, body = self.run_card(Repo(self).write("src/App.tsx"), self.LINES)
-        row = next(line for line in body.splitlines() if line.startswith("| STE lint on UI files |"))
-        self.assertIn("| partial | in shape |", row)
-        self.assertIn("known gap", row)
 
     def test_utf8_stdin_keeps_an_em_dash_under_a_cp1252_locale(self):
         # The probes write UTF-8, so the pipe holds UTF-8 bytes. PYTHONIOENCODING=cp1252 makes a text read of stdin

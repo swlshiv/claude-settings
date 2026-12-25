@@ -59,6 +59,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import silent_child as hang_child  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 from git_bash import to_python_literal_path  # noqa: E402  the one home of the python literal path (hooks/git_bash.py)
+import tracked_tree  # noqa: E402  the one home of a fixture's copy of a tool and its imports (testing/tracked_tree.py)
 
 WORKFLOW = """\
 name: cheap-lints fixture
@@ -1382,11 +1383,10 @@ class CodeCheckReady(unittest.TestCase):
 # The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-11). The entry names its job; the bare name is the step's.
 TIME_PINNED = "checks-11:Time-pinned new-finding check"
 TIME_PINNED_STEP = "Time-pinned new-finding check"
-# What that step runs and what its scope reads: the finder; the added-line reader it imports, with that reader's layout and move imports;
-# the hooks folder its imports read; and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail`
-# with no message, so ci-job reads no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
-TIME_PINNED_FILES = ("lint/find_time_pinned.py", "lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                     "hooks/_nowindow.py", "hooks/utf8_streams.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
+# The step runs the finder and each repo module it reaches (tracked_tree.copy_closure). No import reaches the files below: the layout data,
+# and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail` with no message, so ci-job reads
+# no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
+TIME_PINNED_DATA = ("lint/layout.json", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
 TIME_PINNED_FIXED = "hooks/compile_queue.py"  # the file that CI's run failed on for fixed numbers in the incident
 TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word: a fixed number (find_time_pinned.py, Fixed numbers)
 
@@ -1401,10 +1401,7 @@ def time_pinned_case(case, lane_files, fixture_steps=(), extra_checks=()):
                 + "  checks-11:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-11"))
     ready_json = config_text([name for name in real_ready_checks() if name in (RECORDS_STEP, TIME_PINNED)] + list(extra_checks))
     repo = make_fixture(case, ready_json, workflow=workflow)
-    for rel in TIME_PINNED_FILES:
-        dst = os.path.join(repo, rel)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(os.path.join(ROOT, rel), dst)
+    tracked_tree.copy_closure(repo, ["lint/find_time_pinned.py"], data=TIME_PINNED_DATA, root=ROOT)
     git_run(case, repo, "add", "-A")
     git_run(case, repo, "commit", "-qm", "base")
     git_run(case, repo, "update-ref", "refs/remotes/origin/main", "HEAD")

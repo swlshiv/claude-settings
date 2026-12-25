@@ -442,8 +442,14 @@ class NotesHome(Fixture):
         page, _ = self.build_from_main()
         self.assertFalse((self.repo / "docs" / "notes").exists())  # scope: the folder is absent in this checkout
         self.assertEqual(self.panel(page, "Debts")["read"], "unknown (no debts or docs/debts in this checkout)")
-        self.assertEqual(self.panel(page, "Debt notes")["read"],
-                         "unknown (no debts/notes.md or docs/debts/notes.md in this checkout)")
+
+    def test_checkout_with_no_old_notes_file_reads_debt_notes_as_empty(self):
+        """kind debt-notes is optional: the old notes file takes deletes only, so its absence is empty, not unknown."""
+        page, _ = self.build_from_main()
+        self.assertFalse((self.repo / "docs" / "debts" / "notes.md").exists())  # scope: the file is absent
+        notes = self.panel(page, "Debt notes")
+        self.assertFalse(notes["read"].startswith("unknown"), notes)
+        self.assertIn("empty", notes["read"], notes)
 
 
 class ConflictMarkers(Fixture):
