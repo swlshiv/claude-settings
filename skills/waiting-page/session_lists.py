@@ -30,6 +30,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 for _root in (os.path.join(HERE, "..", ".."), os.path.join(os.path.expanduser("~"), ".claude")):
     for _name in ("hooks", "lint"):
         sys.path.append(os.path.join(_root, _name))
+from shared_names import PAGE_PUBLISH_VERBS  # noqa: E402  the one home of the publish verbs
 
 LIST_VERB = "list"
 FAILED = (b'"is_error":true', b'"is_error": true')  # a failed call's result line holds neither a tool name nor a cursor
@@ -41,7 +42,7 @@ SAVED = re.compile(r"\[Resource from claude-artifacts at artifact-db://[^\s\]]+\
 FENCE = "<untrusted-document-"
 AGAIN = "list it again from its first page with db_list and as_file: true"
 PAGE_FILE = "index.html"  # the published page's own file in its artifact
-PUBLISH_VERBS = ("publish_files", "publish_version", "edit_version")  # each names the page by `slug`
+PUBLISH_VERBS = PAGE_PUBLISH_VERBS + ("edit_version",)  # each names the page by `slug`
 READ_AGAIN = ('read the page with mcp__claude-artifacts__read_file, paths ["%s"], and pass the file that read saved as '
               "--page" % PAGE_FILE)
 

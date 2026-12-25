@@ -431,17 +431,22 @@ LANE_BODY = "Build the widget pruning exporter so stale widgets leave the nightl
 
 
 def lane_prompt(body=LANE_BODY):
-    """A lane start's prompt as bin/lane-start builds it: Grant line, brief line, switch line, lease line, then `body`."""
+    """A lane start's prompt as bin/lane-start builds it: Grant line, brief line, switch line, lease line, mailbox line, then `body`."""
     import shared_names  # hooks/ is on sys.path
     slug, topic = "zebra-slug", "quokka-topic"
     return "\n".join(["Grant: none", shared_names.lane_brief_line(slug, topic), shared_names.lane_switch_line(slug),
-                      shared_names.lane_lease_line(shared_names.step_lease_name(slug), topic)] + ([body] if body else []))
+                      shared_names.lane_lease_line(shared_names.step_lease_name(slug), topic),
+                      shared_names.lane_mail_line()] + ([body] if body else []))
+
+
+DESKTOP_SEND = "mcp__ccd_session_mgmt__send_message"
 
 
 def lane_fields():
     import guard_merge
     import shared_names
-    return ((shared_names.CREATE_SESSION_TOOL, "prompt"), (guard_merge.BRIEF_TOOL, "message"))
+    return ((shared_names.CREATE_SESSION_TOOL, "prompt"), (guard_merge.BRIEF_TOOL, "message"),
+            (DESKTOP_SEND, "message"))
 
 
 def lane_call(c, tool, text=None, repo=LANE_REPO):
@@ -464,7 +469,8 @@ def refusal(payload):
 
 @case
 def lane_start_and_lane_brief_get_the_block_and_need_no_line():
-    """L1. A lane start in this repo, and a lane brief, get the block on their own text field, searched on the brief's
+    """L1. A lane start in this repo, and a lane brief on the cloud or the desktop send (ruling
+    own-translator-every-family), get the block on their own text field, searched on the brief's
     body words and not on the lane boilerplate; neither is refused for a missing Prior work line."""
     problems = []
     for tool, field in lane_fields():
@@ -478,7 +484,8 @@ def lane_start_and_lane_brief_get_the_block_and_need_no_line():
             problems += expect(sent[field].startswith(payload["tool_input"][field] + "\n\n" + MARK),
                                "%s: %s does not hold the text then the block: %r" % (tool, field, sent[field][-200:]))
             words = " ".join(c.starts()[0]) if c.starts() else ""
-            problems += expect("pruning" in words and "enterworktree" not in words and "lease" not in words,
+            problems += expect("pruning" in words and "enterworktree" not in words and "lease" not in words
+                               and "mailbox" not in words,
                                "%s: the words searched are not the body's: %r" % (tool, words))
             problems += expect(refusal(payload) is None, "%s: still refused with no Prior work line" % tool)
     return problems
@@ -497,6 +504,19 @@ def lane_call_that_gets_no_block_keeps_the_refusal():
             problems += expect(sent is None or MARK not in str(sent), "%s: a block was added" % tool)
             problems += expect(refusal(payload) is not None, "%s: passed with no block and no Prior work line" % tool)
     return problems
+
+
+@case
+def sendmessage_lane_brief_gets_no_block_and_needs_its_line():
+    """L2b. The app forwards a SendMessage as the desktop send, which would judge a block twice, so a SendMessage lane brief
+    gets no block and needs its Prior work line."""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        payload = lane_call(c, "SendMessage")
+        payload["tool_input"] = {"to": "lane-worker", "message": payload["tool_input"]["message"]}
+        sent = c.inject(payload)
+        return expect(sent is None, "the guard rewrote a SendMessage lane brief: %r" % (sent,)) \
+            + expect(refusal(payload) is not None, "a SendMessage lane brief with no Prior work line passed")
 
 
 @case

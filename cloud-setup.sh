@@ -87,12 +87,15 @@ run_install() {
 # finish (install.sh writes it before agents/). install.sh replaces it on a later good run. No line of the notice may
 # start with `@`: a later read would take it for an installed pointer.
 failed_notice() {
+  active="No claude-settings rule or guard is active in this session."
   if [ -e "$CLAUDE_DIR/CLAUDE.md" ] || [ -L "$CLAUDE_DIR/CLAUDE.md" ]; then
+    # The pointer loads the rules, so only the rest of the install may be missing.
+    active="The install did not finish: the rules are loaded, but guards, agents and hooks may be missing in this session."
     [ ! -f "$CLAUDE_DIR/agents/builder.md" ] && [ "$(grep -c '' "$CLAUDE_DIR/CLAUDE.md" 2>/dev/null)" = 1 ] \
       && grep -q '^@.*/CLAUDE\.md$' "$CLAUDE_DIR/CLAUDE.md" 2>/dev/null || return 0
   fi
   mkdir -p "$CLAUDE_DIR" 2>/dev/null || return 0
-  printf '%s\n' "The claude-settings install failed in this environment (verdict: $1; log: $LOG). Say this to the user first. No claude-settings rule or guard is active in this session. Rerun the setup: run cloud-setup.sh of $REPO again, or start a new environment." >>"$CLAUDE_DIR/CLAUDE.md"
+  printf '%s\n' "The claude-settings install failed in this environment (verdict: $1; log: $LOG). Say this to the user first. $active Rerun the setup: run cloud-setup.sh of $REPO again, or start a new environment." >>"$CLAUDE_DIR/CLAUDE.md"
 }
 
 main() {

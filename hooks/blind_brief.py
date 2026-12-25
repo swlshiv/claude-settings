@@ -140,7 +140,6 @@ COMPILED["token-font"] += [re.compile(p) for p in (
     r"\b[Ff]onts?\b(?::|\s+(?:is|are))?\s+(?:(?:set )?in\s+)?[A-Z][A-Za-z]+\b(?!-)",
     r"\b[Tt]ypefaces?\b(?::|\s+(?:is|are))?\s+(?:(?:set )?in\s+)?[A-Z][A-Za-z]+\b(?!-)")]
 IOS_SKILL = re.compile(r"(?<![\w-])ios-apps(?![\w-])", re.I)
-DUO_FOLDED, DUO_UNFOLDED = "iphone-duo-folded", "iphone-duo-unfolded"  # device ids in lint/layout.json
 TOKEN_SECTION = re.compile(r"palett|colou?r|fonts?\b|typograph|typeface|spacing|tokens?\b|brand|theme|style|radius", re.I)
 
 
@@ -237,14 +236,14 @@ def device_names(root):
 
 def duo_names():
     """(folded name, unfolded name) of the iPhone Duo poses in lint/layout.json, or None when the table cannot
-    be read. The ids are the constants the layout emits; the names are read, never typed here."""
+    be read. The ids are lint/layout.py's constants; the names are read, never typed here."""
     try:
         lint = os.path.join(HERE, "..", "lint")
         if lint not in sys.path:
             sys.path.insert(0, lint)
         import layout
         table = layout.layout()["devices"]
-        return table[DUO_FOLDED]["name"], table[DUO_UNFOLDED]["name"]
+        return table[layout.DUO_FOLDED]["name"], table[layout.DUO_UNFOLDED]["name"]
     except Exception:  # fail open: no names means no Duo check
         return None
 

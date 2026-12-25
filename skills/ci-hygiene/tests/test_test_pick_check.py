@@ -7,6 +7,10 @@
 
 The contract the cases pin:
 
+- Each planted defect of `.github/known-defects.json` under `--root` is judged: `pick-miss` (exit 1) when the pick for
+  its file leaves out its catching suite, a path or a unittest name; unknown (exit 2) when its file or catcher cannot
+  be read; one line when there is no list. `all: <reason>` with no suite beside it is every test. No path is asked twice.
+
 - `--profile-file` is the seam for a test profile. It takes the same JSON object as `--profile-file` of
   hooks/mutate_guard.py (one profile, or `{"parts": {...}}`). With neither flag, the profile is the last part of
   the origin URL, without `.git`, with `-` read as `_`.
@@ -19,6 +23,9 @@ The contract the cases pin:
 - Report lines on stdout: `changes: N`, `skip-any: K of N`, `no-rule: <path>`, `shared: <path> <picked>/<all>`
   (more than half), `whole-tree: <suite>` or `whole-tree: none ...`, `select-failed: <path> ...`,
   `missing-test: <path>: <suite>`, `checked-by: <path> <check>`, `gone: <count>`, `every-test: <path>`.
+- `--also <path>`, any number of times, picks each such path once and prints `also: <path> <picked>/<all> wide`,
+  `... narrow`, `also: <path> no rule` (no part names a test for it) or `also: <path> gone` (HEAD does not hold it). A
+  listed test that does not exist gives the `missing-test` line. It changes no other line.
 - A config path that a shared check reads, with no pick, is `checked-by`, not `no-rule`, when the checkout runs
   that check. A changed path that HEAD does not hold is counted in `gone`. A profile's lockfile, and the manifest
   beside a `package-lock.json`, that picks every test is `every-test`, not `shared`.
@@ -719,6 +726,61 @@ class SideBySide(ReportCase):
                 check.wait()
 
 
+class AlsoPaths(ReportCase):
+    """`--also <path>`: a path picked like a changed one and judged like `shared`, in a line of its own."""
+
+    def test_also_judges_a_path_and_joins_no_other_count(self):
+        fixture = Fixture("also", {"src/hub.py": TESTS[:3], "src/my hub.py": TESTS, "src/half.py": TESTS[:2],
+                                   "src/one.py": [TESTS[0], "cover/test_e.py"], "src/bare.py": [],
+                                   "src/stale.py": ["t/test_gone.py"]})
+        fixture.commit(["src/hub.py", "src/my hub.py", "src/half.py", "src/bare.py", "src/stale.py", "cover/test_e.py"],
+                       "old files")
+        fixture.squash("src/one.py")  # the one change judged: no --also path is in it
+        fixture.publish()
+        select = [sys.executable, fixture.select, "{path}"]
+        profile = fixture.profile({"parts": {
+            "app": {"code": r"\.py$", "tests": r"^t/test_[^/]*\.py$", "select": select},
+            "cover": {"code": r"\.py$", "tests": r"^cover/", "select": select, "pick_only": True}}})
+        asked = ["src/hub.py", "src/my hub.py", "src/half.py", "src/nope.py", "src/bare.py"]
+        plain = run(fixture.root, "--count", "1", "--profile-file", profile)
+        done = run(fixture.root, "--count", "1", "--profile-file", profile,
+                   *[word for path in asked for word in ("--also", path)])
+        self.assertEqual((plain.returncode, done.returncode), (0, 0), done.stdout + done.stderr)
+        with self.subTest(case="a listed test that is gone"):
+            stale = run(fixture.root, "--count", "1", "--profile-file", profile, "--also", "src/stale.py")
+            self.assertEqual((stale.returncode, lines(stale, "missing-test")), (1, ["src/stale.py: t/test_gone.py"]),
+                             "an --also path got no missing-test line:\n" + stale.stdout)
+        # A path that no part names a test for runs every test: it is not narrow.
+        self.assertEqual(lines(done, "also"), ["src/bare.py no rule", "src/half.py 2/4 narrow", "src/hub.py 3/4 wide",
+                                               "src/my hub.py 4/4 wide", "src/nope.py gone"], done.stdout)
+        self.assertEqual([line for line in done.stdout.splitlines() if not line.startswith("also: ")],
+                         plain.stdout.splitlines(), "an --also path changed another line of the report")
+        self.assertIn("also", pick_check.LINE_KINDS, "the probe reads a kind outside LINE_KINDS as unknown")
+
+    def test_a_path_that_a_change_touched_is_selected_once(self):
+        fixture = Fixture("also-once", {"src/hub.py": TESTS[:3], "src/old.py": TESTS[:3]})
+        fixture.commit(["src/old.py"], "an old file")
+        fixture.squash("src/hub.py")
+        done = self.report(fixture, 1, "--profile-file", fixture.profile(),
+                           "--also", "src/hub.py", "--also", "src/old.py", "--also", "src/old.py")
+        self.assertEqual(fixture.asked(), ["src/hub.py", "src/old.py"], "each path is selected once")
+        self.assertEqual((lines(done, "also"), lines(done, "shared")),
+                         (["src/hub.py 3/4 wide", "src/old.py 3/4 wide"], ["src/hub.py 3/4"]), done.stdout)
+
+    def test_a_failed_select_of_an_also_path_gives_it_no_verdict(self):
+        fixture = Fixture("also-fails", {"src/old.py": 37, "src/one.py": [TESTS[0]]})
+        fixture.commit(["src/old.py"], "an old file")
+        fixture.squash("src/one.py")
+        fixture.publish()
+        done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile(), "--also", "src/old.py")
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, said)
+        failed = lines(done, "select-failed")
+        self.assertEqual(len(failed), 1, said)
+        self.assertRegex(failed[0], r"^src/old\.py .*\b37\b", said)
+        self.assertEqual(lines(done, "also"), [], "an unread path is neither wide, narrow nor gone")
+
+
 class WhichRoot(ReportCase):
     def test_a_subfolder_as_root_is_not_a_different_report(self):
         fixture = Fixture("below", {"src/one.py": [TESTS[0]], "src/bare.py": []})
@@ -812,6 +874,107 @@ class WhichProfile(ReportCase):
         said = lines(done, "whole-tree")
         self.assertEqual(len(said), 1, done.stdout)
         self.assertTrue(said[0].startswith("none"), done.stdout)
+
+
+def defect(ident, path, suite, argv=None):
+    """One entry of `.github/known-defects.json`: the defect of `path` that the run of `suite` catches."""
+    # copy-of: hooks/test_mutate_ci.py: its helper takes the old and new text and plants them in calc.py for a real replay, and an import of it loads two more suites
+    return {"id": ident, "name": ident, "file": path, "old": "a", "new": "b", "argv": argv or ["python3", suite],
+            "classify": "fail_line"}
+
+
+def dotted(ident, path, suite):
+    """`defect` whose catcher is a unittest name in place of a path."""
+    name = suite[:-len(".py")].replace("/", ".") + ".Class.test_y"
+    return defect(ident, path, suite, ["python3", "-m", "unittest", name])
+
+
+class KnownDefects(unittest.TestCase):
+    """The pick for the file of each planted defect of `.github/known-defects.json` holds the suite that catches it."""
+
+    def judged(self, name, picks, defects, parts=False, changed="src/a.py", tracked=()):
+        """The finished check of a fixture whose one change is `changed`. `defects` is the list, raw text, or None for no
+        file. With `parts`, the profile is a `parts` one. `tracked` names more files the fixture holds."""
+        fixture = Fixture(name, picks)
+        if defects is not None:
+            fixture.put(".github/known-defects.json", defects if isinstance(defects, str) else json.dumps(defects))
+        fixture.commit(["src/b.py", *tracked], "the source and the defects")
+        fixture.squash(changed)
+        fixture.publish()
+        profile = None
+        if parts:
+            profile = {"parts": {"py": {"code": r"\.py$", "tests": TESTS_PATTERN,
+                                        "select": [sys.executable, fixture.select, "{path}"]}}}
+        return fixture, run(fixture.root, "--count", "1", "--profile-file", fixture.profile(profile))
+
+    def test_a_pick_without_the_catching_suite_is_a_miss(self):
+        # src/a.py is changed and holds defects; src/b.py holds one and is in no judged change.
+        fixture, done = self.judged("defects-miss", {"src/a.py": [TESTS[0], TESTS[2]], "src/b.py": [TESTS[0]]}, [
+            defect("held", "src/a.py", TESTS[0]), dotted("held-dotted", "src/a.py", TESTS[2]),
+            defect("lost", "src/b.py", TESTS[1]), dotted("lost-dotted", "src/a.py", TESTS[3])], parts=True)
+        said = done.stdout + done.stderr
+        misses = lines(done, "pick-miss")
+        self.assertEqual((done.returncode, len(misses)), (1, 2), "two catchers are outside their pick:\n" + said)
+        for miss, ident, path, suite in zip(sorted(misses, key=lambda line: "lost-dotted" in line),
+                                            ("lost", "lost-dotted"), ("src/b.py", "src/a.py"),
+                                            ("test_b", "test_d")):
+            for part in (ident, path, suite):
+                self.assertIn(part, miss, "a miss names the defect, the file and the suite:\n" + said)
+        self.assertEqual(fixture.asked(), ["src/a.py", "src/b.py"], "the picker starts once for each path")
+
+    def test_a_defect_that_cannot_be_read_is_unknown(self):
+        no_file, no_argv = defect("no-file", "src/a.py", TESTS[0]), defect("no-argv", "src/a.py", TESTS[0])
+        del no_file["file"], no_argv["argv"]
+        for name, defects in (("no-file", [no_file]), ("no-argv", [no_argv]),
+                              ("no-suite", [defect("no-suite", "src/a.py", "", ["make", "check"])]),
+                              ("known-defects", "[{")):
+            with self.subTest(defect=name):
+                _, done = self.judged("defects-" + name, {"src/a.py": [TESTS[0]]}, defects)
+                said = done.stdout + done.stderr
+                self.assertEqual((done.returncode, lines(done, "pick-miss")), (2, []),
+                                 "unknown is no pass and no miss:\n" + said)
+                self.assertRegex(done.stdout, r"(?m)^(stale-case|ERROR)\b.*%s" % name, said)
+        with self.subTest(defect="none: words that name no file"):
+            # A case name, a `-k` filter and an output folder sit beside the suite, and none is a gone catcher.
+            words = (("case-name", ["KnownDefects.test_case"]), ("k-filter", ["-k", "TestX.test_y"]),
+                     ("out-folder", ["--out", "/tmp/test_out"]))
+            _, done = self.judged("defects-words", {"src/a.py": [TESTS[0]]},
+                                  [defect(ident, "src/a.py", "", ["python3", TESTS[0]] + more) for ident, more in words])
+            self.assertEqual((done.returncode, lines(done, "stale-case")), (0, []), done.stdout + done.stderr)
+
+    def test_a_start_script_is_no_catcher(self):
+        _, done = self.judged("defects-script", {"src/a.py": [TESTS[0]]},
+                              [defect("by-script", "src/a.py", "", ["bash", "tools/run.sh"])], tracked=["tools/run.sh"])
+        said = done.stdout + done.stderr
+        stale = lines(done, "stale-case")
+        self.assertEqual((done.returncode, len(stale), lines(done, "pick-miss")), (2, 1, []),
+                         "an argv that names no test of the profile has no catcher:\n" + said)
+        self.assertIn("by-script", stale[0], said)
+
+    def test_no_defect_file_is_said_in_one_line(self):
+        _, done = self.judged("defects-none", {"src/a.py": [TESTS[0]]}, None)
+        said = [line for line in done.stdout.splitlines() if "defect" in line]
+        self.assertEqual((done.returncode, len(said)), (0, 1), done.stdout + done.stderr)
+        self.assertIn(said[0].split(":")[0], pick_check.LINE_KINDS, "a line of another kind reads as unknown")
+
+    def test_an_all_line_with_no_suite_means_every_test(self):
+        for name, answer, code, misses in (
+                ("alone", ["all: the map is stale"], 0, 0),
+                ("beside-a-suite", ["all: the map is stale", TESTS[0]], 1, 1),
+                ("family-of-all", ["all::family"], 1, 1),
+                ("beside-chatter", ["all: the map is stale", "chatter the select also prints"], 0, 0),
+                ("beside-a-line-outside-the-tests", ["all: the map is stale", "src/b.py"], 0, 0),
+                ("beside-a-gone-suite", ["all: the map is stale", "t/test_gone.py"], 1, 0)):  # 1: missing-test
+            with self.subTest(answer=name):
+                _, done = self.judged("defects-all-" + name, {"src/a.py": answer}, [defect("d", "src/a.py", TESTS[1])])
+                said = done.stdout + done.stderr
+                self.assertEqual((done.returncode, len(lines(done, "pick-miss"))), (code, misses), said)
+                if name == "alone":
+                    self.assertIn("the map is stale", done.stdout, "the reason of `all:` is printed:\n" + said)
+        with self.subTest(answer="for-a-changed-test-file"):
+            _, done = self.judged("defects-all-test", {TESTS[0]: ["all: the map is stale"]}, None, changed=TESTS[0])
+            self.assertEqual((done.returncode, lines(done, "no-rule")), (0, []),
+                             "a test file picks itself:\n" + done.stdout + done.stderr)
 
 
 # A fixture's hooks/mutate_guard.py for stored runs: `queue_pick` answers from `picks`, and as the profile's select it
