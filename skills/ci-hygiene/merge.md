@@ -54,7 +54,7 @@ the file before the start (claude-settings PR 5680).
 
 ### A stuck queue run
 
-A queue run can stand because one job sits in one step far past its usual time, and every other job is done. A third-party `uses:` step has no hang stop (decision `hang-stop`). Cancel that run of your own pull request (decision `run-cancel`), then queue the pull request again with `merge <pr> --confirm --head <sha>`. The pull requests behind it rebuild.
+A queue run can stand because one job sits in one step far past its usual time, and every other job is done. A third-party `uses:` step has no hang stop (decision `hang-stop`). Cancel that run of your own pull request (decision `run-cancel`). The guard refuses the cancel until the stuck job's latest finished step ended more than `HANG_SECONDS_DEFAULT` (10 minutes) ago. Then queue the pull request again with `merge <pr> --confirm --head <sha>`. The pull requests behind it rebuild.
 
 ### What the queue does with an entry
 
@@ -86,7 +86,7 @@ one, it merges by the section above.
 
 - `merge --ready`, `--confirm` and `--take-out` work by REST. There is no GraphQL.
 - Return a PR to draft by the MCP call `update_pull_request` with `draft: true`.
-- Cancel a run of your own PR with `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/cancel`. It passed on a session's own stuck queue run at 00:21 CST Dec 25, 2026. Whether the MCP cancel works is unknown.
+- Cancel a run of your own PR either way: the MCP cancel (`actions_run_trigger`, method `cancel_workflow_run`), or `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/cancel`.
 - Whether `gh run rerun` or `gh workflow run` works there is unknown.
 - Wait as `SKILL.md`, step 9, says.
 
