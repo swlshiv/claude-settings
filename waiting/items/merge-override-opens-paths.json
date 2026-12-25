@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T18:55:00-06:00",
+  "context": "Goal: your override does what you mean, and your safety checks stay as strong as you chose.\nProblem (rule): this change loosens the checks that guard your settings, and auto mode flagged my attempt to merge it, so should it merge?\nBased on (ruling): at 17:14 CST you said yes to opening pull request 5774; that yes did not name the merge.\nBased on (read): its review log shows three failed rounds, then a positive net value from a fresh judge and refuter (pull request 5774).\nDeparts from: main never lets your override open those files \u2014 Yes would let it.\nWaiting on: the session that built it files the open findings after a merge.",
+  "home": "typed-override-lifts-hard-limits",
+  "kind": "decision",
+  "n": 1380,
+  "options": [
+    {
+      "gain": "Your override opens the files you asked it to open.",
+      "how": "A session merges it with every merge check.",
+      "id": "merge",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Open review findings land with it and are fixed afterwards."
+    },
+    {
+      "gain": "No loosened check lands with known findings.",
+      "how": "It stays a draft until the findings are fixed.",
+      "id": "hold",
+      "key": "b",
+      "label": "No",
+      "lose": "Your override still cannot open those files."
+    }
+  ],
+  "rank": 4,
+  "rankAt": "2026-12-24T18:55:00-06:00",
+  "rankWhy": "It changes the checks that guard your settings.",
+  "recommended": "b",
+  "repo": "swlshiv/claude-settings",
+  "short": "Merge override change",
+  "shown": [
+    {
+      "id": "merge",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "hold",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Merge the change that lets your typed override open your settings and hook files?",
+  "why": "It loosens safety checks while three review rounds found faults."
+}
