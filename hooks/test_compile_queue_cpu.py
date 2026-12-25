@@ -2056,6 +2056,8 @@ with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as handle:
 print("out-first" if first else "out-real", flush=True)
 if first and os.environ.get("FAKE_HANG"):
     time.sleep(300)
+if os.environ.get("FAKE_FIRST_SIGNAL") and first:
+    os.kill(os.getpid(), int(os.environ["FAKE_FIRST_SIGNAL"]))
 if os.environ.get("FAKE_SIGNAL") and not first:
     os.kill(os.getpid(), signal.SIGTERM)
 sys.exit(int(os.environ.get("FAKE_FIRST_EXIT" if first else "FAKE_EXIT", "0")))
@@ -2210,17 +2212,36 @@ class GentleRunTest(GentleCase):
             with self.subTest(what):
                 self.assert_two_steps(cmd, first, what)
 
-    def test_the_first_step_never_decides_the_result(self):
+    def test_a_failed_or_killed_compile_ends_the_run_and_no_test_starts(self):
         self.write_mode("light")
-        for what, extra, want in (("a failed compile, then a pass", {"FAKE_FIRST_EXIT": "65"}, 0),
-                                  ("a failed compile, then exit 3", {"FAKE_FIRST_EXIT": "65", "FAKE_EXIT": "3"}, 3),
-                                  ("a pass, then exit 3", {"FAKE_EXIT": "3"}, 3),
-                                  ("a real run that SIGTERM ends", {"FAKE_SIGNAL": "1"}, 128 + 15)):
+        for what, cmd, extra, want, says in (
+                ("swift test, compile exit 1", SW_TEST, {"FAKE_FIRST_EXIT": "1"}, 1, True),
+                ("xcodebuild test, compile exit 65", XC_TEST, {"FAKE_FIRST_EXIT": "65"}, 65, True),
+                ("a compile that SIGKILL ends", XC_TEST, {"FAKE_FIRST_SIGNAL": str(int(signal.SIGKILL))}, 128 + 9, False)):
             with self.subTest(what):
-                proc = self.gentle_run(XC_TEST, **extra)
-                self.assert_exit(proc, want)
+                proc = self.gentle_run(cmd, **extra)
                 got = self.seen()
-                self.assertEqual(len(got), 2, "%s: want both steps, got %s" % (what, got))
+                self.assertEqual(len(got), 1, "%s: the command as given started after the compile: %s" % (what, got))
+                self.assert_exit(proc, want)
+                if says:
+                    lines = [line for line in proc.stderr.splitlines() if "no test ran" in line]
+                    self.assertEqual(len(lines), 1, "%s: want one stderr line that says no test ran: %r" % (what, proc.stderr))
+                    self.assertRegex(lines[0], "compile.*failed|failed.*compile", "%s: the line does not say the compile failed" % what)
+
+    def test_the_real_run_decides_after_any_other_first_step(self):
+        self.write_mode("light")
+        for what, cmd, extra, want in (
+                ("xcodebuild usage error, then a pass", XC_TEST, {"FAKE_FIRST_EXIT": "64"}, 0),
+                ("swift usage error, then exit 3", SW_TEST, {"FAKE_FIRST_EXIT": "64", "FAKE_EXIT": "3"}, 3),
+                ("xcodebuild has no such destination", XC_TEST, {"FAKE_FIRST_EXIT": "70"}, 0),
+                ("xcodebuild exit 66, then exit 3", XC_TEST, {"FAKE_FIRST_EXIT": "66", "FAKE_EXIT": "3"}, 3),
+                ("a pass, then exit 3", XC_TEST, {"FAKE_EXIT": "3"}, 3),
+                ("a real run that SIGTERM ends", XC_TEST, {"FAKE_SIGNAL": "1"}, 128 + 15)):
+            with self.subTest(what):
+                proc = self.gentle_run(cmd, **extra)
+                got = self.seen()
+                self.assertEqual(len(got), 2, "%s: the command as given did not start: %s: %s" % (what, got, proc.stderr.strip()))
+                self.assert_exit(proc, want)
 
     def test_a_stop_signal_in_the_first_step_ends_both(self):
         self.write_mode("light")
