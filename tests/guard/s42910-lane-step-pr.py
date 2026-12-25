@@ -184,17 +184,20 @@ steppr_send("a lane brief whose body says none found for its words is allowed wh
 
 # ---- Prior work on the other session sends (ruling own-translator-every-family). The desktop app's send is judged as the
 # cloud send. The built-in SendMessage is judged only when its first non-blank line, after an optional Grant line, is the
-# lane brief line. The step rules and target-id-in-roster stay on the cloud send in this part.
+# lane brief line. The step rules read the desktop send too, on positive evidence only; target-id-in-roster does not.
 STEPPR_DESKTOP_SEND = "mcp__ccd_session_mgmt__send_message"
 steppr_send("a desktop lane brief with no Prior work line, in a folder with no git repo, is refused", "deny",
             fake_gh_path(ARCHCLOSED), STEPPR_BRIEF, rule=PW_RULE, prefix="prior-work: ", carries=PW_LINE,
             tool=STEPPR_DESKTOP_SEND)
 steppr_send("a SendMessage lane brief with no Prior work line is refused", "deny", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF,
             rule=PW_RULE, prefix="prior-work: ", carries=PW_LINE, tool="SendMessage", target="lane-worker")
-# The target is in no roster, holds no lease, and its step has an open pull request: each cloud target rule would refuse it.
-steppr_send("a desktop lane brief with a backed Prior work line passes, and no cloud target rule reads it", "allow",
-            fake_gh_path(ARCHOPEN), STEPPR_BRIEF + "\n" + PW_NONE_FOR, prefix="prior-work: ",
-            transcript=STEPPR_SEARCHED_SEND, tool=STEPPR_DESKTOP_SEND, target="session_01NotOnAnyRoster9")
+# The target is in no roster, holds no lease, and its step has an open pull request: the cloud send refuses each of those.
+# On the desktop send a target with no record and no repo is an unread source, and target-id-in-roster does not read it.
+add("lane-step-dup-pr: a desktop lane brief to a target with no record, in no repo, passes with one stderr line while the "
+    "step's pull request is open (ruling own-translator-every-family)", "allow", tool=STEPPR_DESKTOP_SEND, cwd=NOGIT,
+    silent=True, transcript=STEPPR_SEARCHED_SEND, env=ROLE_ENV, env_path=fake_gh_path(ARCHOPEN),
+    session_id="session_01NotOnAnyRoster9", message=STEPPR_BRIEF + "\n" + PW_NONE_FOR,
+    stderr_carries=(("lane-one-topic", "lane-step-dup"),))
 steppr_send("a SendMessage lane brief with a backed Prior work line passes", "allow", fake_gh_path(ARCHCLOSED),
             STEPPR_BRIEF + "\n" + PW_NONE_FOR, prefix="prior-work: ", transcript=STEPPR_SEARCHED_SEND, tool="SendMessage",
             target="lane-worker")
@@ -243,3 +246,19 @@ for _name, _expected, _cwd in (
         cwd=_cwd, transcript=STEPPR_UNTAGGED, env=ROLE_ENV, silent=_expected == "allow",
         carries=() if _expected == "allow" else STEPPR_PR, env_path=fake_gh_path(ARCHOPEN) + os.pathsep + GIT_PATH,
         session_id=STEPPR_HOLDER, message=STEPPR_BRIEF)
+
+# The pull request half on the desktop send (ruling own-translator-every-family). The target's live lease on another step
+# gives the repo. `continues #13` and the holder of the step's own lease are the controls. A list gh cannot give passes.
+for _name, _expected, _cwd, _gh, _message, _stderr in (
+        ("a desktop brief is refused while an open pull request holds the step and the target's lease is on another step",
+         "deny", STEPPR_OTHER_HELD, ARCHOPEN, STEPPR_BRIEF, ()),
+        ("a desktop brief whose body says continues #13 is allowed while the open pull request #13 holds the step",
+         "allow", STEPPR_OTHER_HELD, ARCHOPEN, STEPPR_BRIEF_CONTINUES, ()),
+        ("a desktop brief to the holder of the step's own lease is allowed while that step's pull request is open",
+         "allow", STEPPR_OWN_HELD, ARCHOPEN, STEPPR_BRIEF, ()),
+        ("a desktop brief passes with one stderr line when gh cannot give the pull request list",
+         "allow", STEPPR_OTHER_HELD, GHBROKEN, STEPPR_BRIEF, (("lane-one-topic", "lane-step-dup"),))):
+    add("lane-step-dup: " + _name, _expected, rule=None if _expected == "allow" else STEPPR_RULE,
+        tool=STEPPR_DESKTOP_SEND, cwd=_cwd, transcript=STEPPR_UNTAGGED, env=ROLE_ENV, silent=_expected == "allow",
+        carries=() if _expected == "allow" else STEPPR_PR, env_path=fake_gh_path(_gh) + os.pathsep + GIT_PATH,
+        session_id=STEPPR_HOLDER, message=_message, stderr_carries=_stderr)

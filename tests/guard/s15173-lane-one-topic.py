@@ -307,6 +307,42 @@ lease_other_step("a brief on another step is allowed when the lease on the first
 lease_other_step("a brief on another step is allowed when the target's lease on the first step was given back",
                  "colors", LEASE_BRIEF_GIVEN, transcript="lease-old-lane-b")
 
+# ---- The desktop app's send (ruling own-translator-every-family). lane-one-topic and lane-step-dup judge a lane brief on it
+# too, and refuse only on positive evidence. An unread source passes with one stderr line, where the cloud send refuses.
+# A lane that start_session or start_lane started is not learned, so with no lease it is not caught.
+DESKTOP_SEND_MESSAGE = "mcp__ccd_session_mgmt__send_message"
+DESKTOP_UNREAD_LINE = (("lane-one-topic", "lane-step-dup"),)  # the stderr line names a rule that could not judge
+LEASE_BRIEF_FREE = lt_lease_clone("brief-free", lease=LEASE_BRIEF_STEP)
+
+
+def desktop_brief(name, expected, topic, cwd, target=LEASE_BRIEF_DESK, tool=DESKTOP_SEND_MESSAGE,
+                  env_path=LEASE_BRIEF_PATH, stderr_carries=(), carries=(), lacks=()):
+    """A brief for icon-a on `topic` from the desktop app, refused under lane-one-topic when `expected` is deny. The
+    transcript holds no start call of any target."""
+    add("lane-one-topic: " + name, expected, rule=LANE_ONE_TOPIC if expected == "deny" else None, tool=tool, cwd=cwd,
+        silent=expected == "allow", transcript=role_path("no-record"), env=ROLE_ENV, env_path=env_path,
+        message="Lane brief: icon-a. Topic: %s." % topic, carries=carries, lacks=lacks, stderr_carries=stderr_carries,
+        **{"to" if tool == "SendMessage" else "session_id": target})
+
+
+desktop_brief("a desktop brief for topic colors to a lane whose step lease holds topic icons is refused, and names start_session",
+              "deny", "colors", LEASE_BRIEF_DESK_HELD, carries=("start_session",),
+              lacks=("lease lift", LEASE_BRIEF_DESK))
+desktop_brief("a desktop brief for topic icons to a lane whose step lease holds topic icons is allowed",
+              "allow", "icons", LEASE_BRIEF_DESK_HELD)
+desktop_brief("a desktop brief to a lane whose step lease holds no topic is allowed: no evidence of another topic",
+              "allow", "colors", LEASE_BRIEF_NO_TOPIC, target=LEASE_BRIEF_LANE)
+desktop_brief("a desktop brief passes with one stderr line when the step lease cannot be read from a missing origin",
+              "allow", "colors", LEASE_BRIEF_UNREACHABLE, target=LEASE_BRIEF_LANE, stderr_carries=DESKTOP_UNREAD_LINE)
+desktop_brief("a desktop brief passes with one stderr line when git gives no origin for its checkout",
+              "allow", "colors", LEASE_BRIEF_HELD, target=LEASE_BRIEF_LANE, env_path=LEASE_BRIEF_NOGIT_PATH,
+              stderr_carries=DESKTOP_UNREAD_LINE)
+desktop_brief("a desktop brief to a target with no lease and no start call passes with one stderr line: a start_session or "
+              "start_lane lane is not learned, so it is not caught", "allow", "colors", LEASE_BRIEF_FREE,
+              stderr_carries=DESKTOP_UNREAD_LINE)
+desktop_brief("a SendMessage lane brief on another topic than the lane's lease is allowed: SendMessage is outside this rule",
+              "allow", "colors", LEASE_BRIEF_DESK_HELD, tool="SendMessage")
+
 
 # The start arm. A start's Topic is one slug, ended by `.` or the line's end: a longer Topic is never read as its first
 # piece. Each start passes every other lane rule, so only the Topic's end can refuse it.
