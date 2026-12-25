@@ -8,6 +8,7 @@ import re
 import tempfile
 
 import guard_core
+from git_reads import CONFLICT_STATE_REFS, REBASE_STATE_DIRS  # the one home of the markers
 from guard_core import (
     GIT_CHECKOUT_TAKES_NAME, PATH_EXTENSION, PATH_PREFIX, REDIRECTION, _git, _inside_work_tree,
     _segment_git_c_target, basename, git_calls, long_flag_abbrev, pathspec_from_file_flag, porcelain,
@@ -975,8 +976,6 @@ PUSH_DENY_REASON = (
 # repository", a timeout) when the tree cannot be read at all. Only the last one is UNKNOWN, and
 # an unknown state keeps today's decision rather than assuming either answer.
 CHECKOUT_CONFLICT_FLAGS = {"--ours", "--theirs", "--merge"}
-CONFLICT_STATE_REFS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD")
-REBASE_STATE_DIRS = ("rebase-merge", "rebase-apply")
 
 
 def conflict_in_progress(where: str):
