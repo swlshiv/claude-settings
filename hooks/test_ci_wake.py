@@ -5290,6 +5290,8 @@ def folder_case(command):
     PR 5 is green in the clone's
     and red in the twin's. So each wake names the folder gh read. -> (the result, the fake verdict's env)."""
     base = cd_base()
+    # {native} is that folder as the platform writes it, for a case that quotes it, so a backslash stays.
+    command = command.replace("{native}", base)
     prs = [pr(12, sha=SHA_B, repo=REPO_SESSION), pr(12, repo=REPO_CLONE),
            pr(4399, repo=REPO_SESSION), pr(4399, repo=REPO_CLONE, merge_commit=MERGE_SHA),
            pr(4399, repo=REPO_TWIN, merge_commit=TWIN_SHA),
@@ -5330,6 +5332,10 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
         ("quoted cd to a path with a space, then merge --ready", 'cd "{base}/my clone" && merge 12 --ready'),
         ("cd, then gh pr ready", "cd {base}/clone && gh pr ready 12"),
         ("cd, then a relative merge -C", "cd {base}/work && merge -C clone 12 --ready"),
+        ("quoted cd to a native path, then merge --ready", 'cd "{native}/clone" && merge 12 --ready'),
+        ("cd and gh pr ready in a subshell", "(cd {base}/clone && gh pr ready 12)"),
+        ("a case that closed, then cd on its own line", "case x in\n  y)\n    echo\n    ;;\nesac\ncd {base}/clone\nmerge 12 --ready"),
+        ("a function body that closed, then cd on its own line", "go() {\n  echo\n}\ncd {base}/clone\nmerge 12 --ready"),
     )
     for name, command in ready_rows:
         expect_verdict("%s: the clone's folder is read" % name, folder_case(command)[0], "green")
@@ -5380,6 +5386,9 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
         ("|| after a cd that && joins", "git fetch && cd {base}/clone || merge 12 --ready"),
         ("& after a cd that && joins", "git fetch && cd {base}/clone & merge 12 --ready"),
         ("cd inside an if", "if x; then cd {base}/clone; fi; merge 12 --ready"),
+        ("cd in a case arm on its own line", "case x in\n  y)\n    cd {base}/clone\n    ;;\nesac\nmerge 12 --ready"),
+        ("cd in the body of a function that nothing calls", "go() {\n  cd {base}/clone\n}\nmerge 12 --ready"),
+        ("cd in the body of a `function` that nothing calls", "function go {\n  cd {base}/clone\n}\nmerge 12 --ready"),
         ("cd to a folder that does not exist", "cd {base}/gone; merge 12 --ready"),
         ("quoted cd", 'echo "cd {base}/clone" && merge 12 --ready'),
         ("cd in a heredoc body", "cat <<'EOF'\ncd {base}/clone\nEOF\nmerge 12 --ready"),
@@ -5388,6 +5397,25 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
     )
     for name, command in session_rows:
         expect_verdict("%s: the session's folder is read" % name, folder_case(command)[0], "red", sha7=SHA7_B)
+
+    # In a `$( )` the closing paren ends the flag's word. No watch and the clone's folder are both right; the session's is not.
+    res = folder_case("x=$(cd {base}/clone && merge 12 --ready)")[0]
+    vs = verdicts_of(res)
+    check("cd and merge --ready in a command substitution: the session's folder is not read",
+          not res.hung and vs is not None and all((v[0], v[1]) == ("green", SHA7) for v in vs), why(res))
+
+
+def case_merge_dash_c_resolves_its_value_as_a_cd_does():
+    """Git Bash names a Windows folder /c/...: guard_core.shell_abs reads it for a `cd`, and so for a `merge -C` value.
+    The stand-in resolves one such name to the clone, so the case runs on each platform."""
+    import guard_core
+    base = cd_base()
+    session, clone = os.path.join(base, "session"), os.path.join(base, "clone")
+    real = guard_core.shell_abs
+    with mock.patch.object(guard_core, "shell_abs", lambda path, at: clone if path == "/c/there" else real(path, at)):
+        found = ci_wake_module().merge_ready_calls("merge -C /c/there 12 --ready", session)
+    check("merge -C /c/there --ready: the watch reads the folder that a cd to it names", found == [("12", clone)],
+          "found=%r want the folder %r" % (found, clone))
 
 
 # Two threads of one process reach each of the fake verdict's three logs together. The open of an append is replaced by
@@ -5658,6 +5686,7 @@ def main(args=()):
     case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
     case_the_watch_reads_the_folder_the_call_runs_in()
+    case_merge_dash_c_resolves_its_value_as_a_cd_does()
     case_the_fake_verdicts_logs_keep_both_lines_of_two_threads()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.

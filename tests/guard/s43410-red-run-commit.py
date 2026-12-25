@@ -61,6 +61,7 @@ def _build_red_run_commit():
     write(os.path.join(RC_TRACKED, RR_TEST), RR_TEST_TEXT + "def test_more():\n    assert 2 == 2\n")
     _rc_scope(RC_TRACKED, [RR_TEST], " M")
     write(os.path.join(RC_TRACKED, "msg.txt"), "add test\n")
+    write(os.path.join(RC_TRACKED, "dollar.txt"), "add test of $HOME\n")
 
     _cmk_pushed(RC_SIX, RR_BASE)
     six = ["hooks/test_%d.py" % number for number in range(1, 7)]
@@ -264,6 +265,17 @@ rc_allow("an rm of hooks/test_x.py, then a commit -qam, with Red-run: none: x",
 rc_allow("message file: a commit -a -F of a file with no Red-run line, with --trailer Red-run: none: x and its Case line",
          VCS + ' commit -a -F msg.txt --trailer "%s" --trailer "Case: extended %s::test_x"' % (RR_NONE_LINE, RR_TEST),
          RC_TRACKED)
+
+# 10. A --trailer value is typed on the command line, so a `$` or a backtick in it is a substitution the guard cannot read,
+# also where the body comes from a file. The text of the file itself holds no substitution.
+rc_allow("message file: a commit -a -F with a --trailer Red-run value that ends in $SHA",
+         VCS + ' commit -a -F msg.txt --trailer "Red-run: c -> 1 failed on $SHA"', RC_TRACKED)
+rc_allow("message file: a commit -a -F with a --trailer= Red-run value that holds backticks",
+         VCS + ' commit -a -F msg.txt --trailer="Red-run: c -> 1 failed on `cat sha.txt`"', RC_TRACKED)
+rc_refuse("message file: a commit -a -F with a --trailer that holds no substitution and no Red-run line",
+          VCS + ' commit -a -F msg.txt --trailer "Co-Authored-By: x <x@example.invalid>"', RC_TRACKED)
+rc_refuse("message file: a commit -a -F of a file that holds a $ and no Red-run line",
+          VCS + " commit -a -F dollar.txt", RC_TRACKED)
 
 
 RC_REMEDY_LABEL = ("red-run: a commit with no push after it and no Red-run line is refused, and the refusal names both "
