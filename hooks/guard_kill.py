@@ -21,7 +21,7 @@ from guard_core import (
     ASSIGNMENT, CMD_EXE_NAMES, DURATION, ENV_PATTERN_COMMANDS, PLAYWRIGHT_PS_SHELLS,
     POWERSHELL_CALL, PowerShellScript, SILENT_WRITE_REDIRECT, _pwsh_script, _skip_assignments_and_keywords, _walk_wrappers,
     _split_heredocs, _strip_heredoc_bodies_unconditionally, _wrapper_flags, backgrounding_amp_spots, backgrounding_amps, basename,
-    inline_script, inner_commands, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, walk_quotes,
+    inline_script, inner_commands, plain_cmd_flag, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, walk_quotes,
 )
 from guard_env import substitution_commands
 import own_session  # the one home of the agent transcript folder
@@ -49,9 +49,16 @@ import own_session  # the one home of the agent transcript folder
 KILL_COMMAND_WORDS = {"pkill", "killall"}
 TASKKILL_IMAGE_FLAGS = {"/im", "-im"}
 STOP_PROCESS_NAME_FLAGS = {"-n", "-name"}
+# PowerShell's aliases: each counts only in PowerShell text, where bash's `kill` and `ps` are other programs.
+POWERSHELL_PROCESS_ALIASES = {"kill": "stop-process", "spps": "stop-process", "gps": "get-process", "ps": "get-process"}
+POWERSHELL_PROCESS_NAME_FLAGS = STOP_PROCESS_NAME_FLAGS | {"-processname"}
+POWERSHELL_FILTERS = {"where-object", "where", "?"}
+POWERSHELL_FILTERS_ON_NAME_RE = re.compile(r"(?i)(?:^|[\s{(!])(?:\$(?:_|psitem)\.)?(?:process)?name\b")
+# The `Get-Process` flags whose next word is their value, so it is no process name.
+GET_PROCESS_VALUE_FLAGS = {"-id", "-inputobject", "-computername", "-erroraction", "-ea", "-errorvariable", "-ev"}
 
 
-def kill_hit(tokens) -> str:
+def kill_hit(tokens, powershell: bool = False) -> str:
     """Return the matched text when a tokenized segment's command word is a machine-wide kill.
 
     `pkill` and `killall` deny outright: naming a process by pattern or by name always reaches
@@ -67,8 +74,7 @@ def kill_hit(tokens) -> str:
     if index is None:
         return ""
     word = tokens[index]
-    tool = basename(word)
-    rest = tokens[index + 1:]
+    tool, rest = _kill_windows(basename(word), tokens[index + 1:], powershell)
     if tool == "pkill" and any(not (value in OWN_PID_VARIABLES or KILL_PID_RE.match(value))
                                for value in parent_filter_pids(rest) or ()):
         return word   # a parent the guard cannot read is no pid this session holds
@@ -92,6 +98,46 @@ def kill_hit(tokens) -> str:
             and any(arg.split("@")[0] == "kill-port" for arg in rest)):
         return word + " kill-port"
     return ""
+
+
+def _kill_windows(tool: str, rest, powershell: bool):
+    """(tool, args) of `taskkill`, `Stop-Process`, `Get-Process` or a `Where-Object` filter in one plain form: by name
+    is `/im` or `-name`, by pid is `-id` or taskkill's own args, and `[]` is a PowerShell command that names no process
+    itself. Any other command comes back as it is.
+    Quirk: Git Bash doubles a leading slash (`//IM`), and PowerShell names a process in several ways and by alias."""
+    if tool in ("taskkill", "taskkill.exe"):
+        flags = [arg[1:].lower() if arg.startswith("//") else arg.lower() for arg in rest]
+        by_name = any(flag in TASKKILL_IMAGE_FLAGS for flag in flags) or any(
+            flag in ("/fi", "-fi") and value.startswith("imagename") for flag, value in zip(flags, flags[1:]))
+        return "taskkill", ["/im"] if by_name else flags
+    if powershell:
+        if tool in POWERSHELL_FILTERS:
+            return "where-object", ["-name"] if POWERSHELL_FILTERS_ON_NAME_RE.search(" ".join(rest)) else []
+        tool = POWERSHELL_PROCESS_ALIASES.get(tool, tool)
+    if tool not in ("stop-process", "get-process"):
+        return tool, rest
+    flags = [arg.lower() for arg in rest]
+    if any(flag in POWERSHELL_PROCESS_NAME_FLAGS for flag in flags):
+        return tool, ["-name"]
+    if tool == "stop-process":
+        # `-Id (Get-Process node).Id`: the ids come from a listing, so the listing says how the process is named
+        for at, arg in enumerate(flags):
+            opened = arg.lstrip("$@&.")
+            listing = POWERSHELL_PROCESS_ALIASES.get(opened[1:], opened[1:]) if opened.startswith("(") else ""
+            if listing == "get-process":
+                inner = " ".join(rest[at + 1:]).split(")")[0].split()
+                if _kill_windows(listing, inner, powershell)[1] == ["-name"]:
+                    return tool, ["-name"]
+        return tool, ["-id"] if "-id" in flags else []
+    words = iter(flags)
+    for flag in words:
+        if flag == "-id":
+            return tool, ["-id"]
+        if flag in GET_PROCESS_VALUE_FLAGS:
+            next(words, None)
+        elif not flag.startswith("-") and ">" not in flag:
+            return tool, ["-name"]   # a bare word is the name
+    return tool, []
 
 
 def nested_kill_texts(texts):
@@ -478,9 +524,12 @@ def lsof_pids_reach_kill(all_tokens) -> str:
     return listed + " ... " + kill_word if listed and kill_word else ""
 
 
-def kill_fed_by_pipe(tokens, previous) -> str:
-    """The `xargs kill` half of `pgrep x | xargs kill`; `previous` is the segment before it."""
+def kill_fed_by_pipe(tokens, previous, piped=(), powershell: bool = False) -> str:
+    """The `xargs kill` half of `pgrep x | xargs kill`, where `previous` is the segment before it, or the stop at the
+    end of `Get-Process node | Stop-Process`, where `piped` holds the earlier stages of its pipeline."""
     index = resolve_command(tokens)
+    if index is not None and _kill_fed_by_pipe_windows(tokens[index:], piped, powershell):
+        return "Get-Process by name | " + tokens[index]
     if index is None or basename(tokens[index]) != "kill" or not previous:
         return ""
     if not any(basename(word) == "xargs" for word in tokens[:index]):
@@ -489,6 +538,23 @@ def kill_fed_by_pipe(tokens, previous) -> str:
     if before is not None and basename(previous[before]) in PID_LISTERS:
         return "xargs kill"
     return ""
+
+
+def _kill_fed_by_pipe_windows(call, piped, powershell: bool) -> bool:
+    """True when `call`, a stop that names no process, takes what a listing by name, or a listing filtered on the
+    name, sends down its pipeline. Quirk: PowerShell pipes process objects, so the stop itself holds no name."""
+    if _kill_windows(basename(call[0]), call[1:], powershell) != ("stop-process", []):
+        return False
+    listed = False
+    for stage in piped:
+        at = resolve_command(stage)
+        if at is None:
+            continue
+        tool, args = _kill_windows(basename(stage[at]), stage[at + 1:], powershell)
+        listed = listed or tool == "get-process"
+        if listed and tool in ("get-process", "where-object") and args == ["-name"]:
+            return True
+    return False
 
 
 KILL_PID_REASON = (
@@ -639,7 +705,7 @@ def cmd_start_hit(tokens) -> str:
         return ""
     if basename(tokens[index]) not in ("cmd", "cmd.exe"):
         return ""
-    rest = tokens[index + 1:]
+    rest = plain_cmd_flag(tokens[index + 1:])
     for i in range(len(rest) - 1):
         if rest[i].lower() in ("/c", "/k") and rest[i + 1].lower() == "start":
             return tokens[index] + " " + rest[i] + " start"
@@ -1117,7 +1183,7 @@ def _playwright_tokens_hit(tokens, depth=0, install=None, watch=PLAYWRIGHT_WATCH
                 break
             if _assigned_var(token, watch) and not install:
                 return word + " " + _assigned_var(token, watch)
-    cmd_flag = next((n for n, t in enumerate(rest) if t.lower() in ("/c", "/k")), None)
+    cmd_flag = next((n for n, t in enumerate(plain_cmd_flag(rest)) if t in ("/c", "/k")), None)
     script = PowerShellScript(" ".join(rest[cmd_flag + 1:])) \
         if word in CMD_EXE_NAMES and cmd_flag is not None \
         else None
