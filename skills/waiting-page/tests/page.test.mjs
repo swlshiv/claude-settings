@@ -19135,8 +19135,8 @@ const storedKey = (page) => page.evaluate(() => localStorage.getItem("waiting.ke
 const formShown = (page) => holds(page, () => !!document.getElementById("keyInput") && document.getElementById("keyInput").checkVisibility());
 const formWords = (page) => page.locator("#keyForm").innerText();
 // The hosted page on a device with no key. It never loads its list, so the case is handed the page at once.
-async function openKeyless(t, store) {
-  const page = await openHost(t, Object.assign(store, { noWait: true }), { storage: {} }); if (!page) return null;
+async function openKeyless(t, store, opts = {}) {
+  const page = await openHost(t, Object.assign(store, { noWait: true }), { storage: {}, ...opts }); if (!page) return null;
   assert.ok(await formShown(page), "a hosted page with no stored key shows no key form");
   return page;
 }
@@ -19325,6 +19325,8 @@ async function keyRead(page) {
   assert.ok(await focusRead(page, 0), "setup: a focus read /state nothing");
   await waitFrames(page);
 }
+// The focused element: the selected tab by its name, or else its id or tag.
+const focused = (page) => page.evaluate(() => { const e = document.activeElement; return e.getAttribute("role") === "tab" && e.getAttribute("aria-selected") === "true" ? "the selected " + e.textContent.trim().split(/[\s\d]/)[0] + " tab" : e.id || e.tagName; });
 const formGone = (page) => holds(page, () => !document.getElementById("keyInput").checkVisibility());
 // The role=status nodes outside the form that hold these words, once there is one (or after 3 s, whatever there is then), each
 // with whether it is in the accessibility tree and takes no room on screen.
@@ -19476,7 +19478,54 @@ for (const tab of ["Questions", "Status"]) {
     await saveKey(page, NEW_KEY);
     assert.ok(await formGone(page), "setup: the form did not close on the new key");
     assert.ok(await holds(page, () => document.getElementById("send").textContent.trim() === "Send"), "setup: something is ready to send");
-    const focused = () => page.evaluate(() => { const e = document.activeElement; return e.getAttribute("role") === "tab" && e.getAttribute("aria-selected") === "true" ? "the selected " + e.textContent.trim().split(/[\s\d]/)[0] + " tab" : e.id || e.tagName; });
-    assert.equal(await focused(), `the selected ${tab} tab`, "focus did not land on the selected tab after the save");
+    assert.equal(await focused(page), `the selected ${tab} tab`, "focus did not land on the selected tab after the save");
+  });
+}
+
+for (const where of ["at first load", "reopened over the list"]) {
+  test(`device key: with the form ${where} at 390 by 844, the field and Save key do not move while the key is checked`, async (t) => {
+    const store = hostStore({ view: viewOf({ items: [DECISION] }) }), size = { viewport: { width: 390, height: 844 } };
+    const first = where === "at first load";
+    const page = first ? await openKeyless(t, store, size) : await openHost(t, store, size); if (!page) return;
+    if (!first) {
+      store.keys = [NEW_KEY];
+      await keyRead(page);
+      assert.ok(await sendReads(page, "Paste new key"), "setup: Send did not become Paste new key");
+      await send(page);
+      assert.ok(await formShown(page), "setup: Paste new key opens no form");
+    }
+    const tops = async () => { await waitFrames(page); return page.evaluate(() => ["keyInput", "keySave"].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top + scrollY))); };
+    const still = (now, was) => now.every((y, i) => Math.abs(y - was[i]) <= 1);
+    const before = await tops();
+    const reply = store.hold("state");
+    await saveKey(page, "a-wrong-key");
+    await reply.seen;
+    assert.equal(await page.locator("#keyWhy").textContent(), "Checking the key.", "setup: the check's words do not show");
+    const during = await tops();
+    reply.release();
+    assert.ok(await holds(page, () => /was refused, so it was not saved/.test(document.getElementById("keyWhy").textContent)), "setup: the refusal did not show");
+    const after = await tops();
+    assert.ok(still(during, before), `the field and Save key moved while the key is checked: top ${before} before, ${during} during`);
+    assert.ok(still(after, before), `the field and Save key moved after the refusal: top ${before} before, ${after} after`);
+  });
+}
+
+for (const [when, start] of [
+  ["the first save on a device with no key", async (t, store) => ({ page: await openKeyless(t, store), key: HOST_KEY })],
+  ["a save after the stored key was refused at load", async (t, store) => {
+    store.keys = [NEW_KEY];
+    const page = await openHost(t, Object.assign(store, { noWait: true }));
+    if (page) assert.ok(await formShown(page), "setup: a stored key refused at load shows no key form");
+    return { page, key: NEW_KEY };
+  }],
+]) {
+  test(`device key: after ${when}, focus is on the selected tab`, async (t) => {
+    const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+    const { page, key } = await start(t, store); if (!page) return;
+    await saveKey(page, key);
+    assert.ok(await drawn(page, DECISION), "setup: the list did not load after the save");
+    assert.ok(await formGone(page), "setup: the form did not close after the save");
+    await waitFrames(page);
+    assert.equal(await focused(page), "the selected Questions tab", "focus did not land on the selected tab after the save");
   });
 }
