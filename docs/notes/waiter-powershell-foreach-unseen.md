@@ -1,0 +1,1 @@
+- waiter-powershell-foreach-unseen: a PowerShell loop with no loop word, such as `.ForEach({Start-Sleep 1})`, passes rule waiter.
