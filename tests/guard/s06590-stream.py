@@ -1160,7 +1160,7 @@ add("waiter: the refusal tells the main session to end the turn for its own back
 # Rule name: waiter. Case names start "ci-wait:", so MUTATE_ONLY=ci-wait picks them out.
 # The read-only allow cases and the data cases pin that no read and no text that only names the
 # command is refused.
-# A refusal's reason may name no pause (`sleep` is in FORBIDDEN_IN_A_REASON) and no settings file.
+# A refusal's reason may name no settings file. A waiter reason may name one short pause (names_the_target).
 CI_WAIT_REMEDY = "CI-wake"  # the remedy names the CI-wake notice
 # The remedy never names the refused call, its flag, or bin/merge: the ruling says Claude's own wait
 # ends in a merge, so the remedy points at the CI-wake notice only.
