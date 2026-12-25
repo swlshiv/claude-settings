@@ -52,7 +52,7 @@ TEMPLATE_DIRS = {"examples", "templates"}  # a parent file here is meant to be c
 OWN_FILES = {".github/pull_request_template.md"}  # each repo keeps its own, so the same path is no copy
 MEANT_TO_COPY = {"testing/skip-locally-fail-in-ci.mjs"}  # skill ci-hygiene tells a child to copy it
 COPY_HEADER_LINES = 10  # time-pinned-ok: a count of lines read, no time
-COPY_HEADER = re.compile(r"(?<!\bnot )(?<!\bnever )\b(?:vendored|copied)\s+from\s+(?:the\s+)?(?:swlshiv/)?claude-settings\b", re.I)
+COPY_HEADER = re.compile(r"(?<!\bnot )(?<!\bnever )(?<!\bno longer )(?<!\bidea is )\b(?:vendored|copied)\s+from\s+(?:the\s+)?(?:swlshiv/)?claude-settings\b", re.I)
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
 DEFAULT_PARENT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 

@@ -215,7 +215,8 @@ bounded_git() {
 # does not list a hat deletes that hat's tracking ref (a lease ref deleted by hand drops its roster row). A remote that
 # lists none of these is not fetched, since a fetch with no refspec reads the configured wildcard. Only after a good
 # ls-remote and a good (or skipped) fetch, a remote with no main has its stale origin/main deleted, a remote-tracking
-# ref only. An ls-remote or fetch that fails or is killed counts as not run and deletes nothing. The one retry: a fetch
+# ref only. An ls-remote that fails or is killed deletes nothing. After a good ls-remote, a fetch that fails or is
+# killed counts as not run, but the hat refs that the remote no longer lists are deleted all the same. The one retry: a fetch
 # that named the record branch beside another refspec and failed or was killed runs once more without it, so the record
 # branch never stops the refresh of main and stable, and only a retry that also fails counts as not run.
 # For the session repo (<dir> is $toplevel, never the pointer clone), the same two calls also carry its record branch,
@@ -595,8 +596,8 @@ fi
 # A child repo of the owner: the names of claude-settings' standing grants, and what its setup lacks
 # (hooks/child_start.py, which prints nothing in any other repo; roadmap step c-lag). One python start per start in a git
 # tree, run under the watchdog of the other reads (bounded_run); a run that does not finish is said to be unknown. No
-# network and no kept file: its output goes to the run's temp folder. Added time, median of 7 runs on a 4-core Linux
-# cloud machine, Dec 24, 2026: 0.45 s in banchi.
+# network and no kept file: its output goes to the run's temp folder. Added time, five runs on a 4-core Linux cloud
+# machine in banchi, Dec 25, 2026, load 2.0: median 0.46 s (0.37 to 0.49). It grows with load: about 1 s at load 10 to 15.
 read_pointer
 cl_out="${ss_tmp:+$ss_tmp/cl}"
 if [ -n "$cl_out" ] && command -v python3 >/dev/null 2>&1; then

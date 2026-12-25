@@ -5,7 +5,7 @@ Other files reach these names through `guard`.
 
 Rule index:
 
-  frozen-path          deny. Work in the live pin: a git verb of PIN_GIT_VERBS run in it, or a
+  frozen-path          deny. Work in the live pin: a git write run in it (see pin_hit), or a
                        write by a relative path after a `cd` into it. guard.py's index holds the config half.
                        (merge-reinstalls-from-main)
 """
@@ -16,7 +16,7 @@ import shlex
 
 import guard_core
 from guard_core import (
-    CD_WORDS, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
+    CD_WORDS, GIT_WRITES, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
     PowerShellScript, _expanded, _resolved, _split_heredocs, _strip_heredoc_bodies_unconditionally, basename,
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
     segment_dirs, segment_tokens, split_segments, strip_heredoc_bodies,
@@ -169,8 +169,9 @@ def _in_live_pin(target: str) -> bool:
 # NO WORK RUNS IN A PIN (decision merge-reinstalls-from-main, ruling 1). A file write is refused above; this half refuses
 # the git verbs that move the pin's HEAD, index or files, and a relative write after a `cd` into it. The install moves
 # the pin from inside its own process, which no hook judges. A script that writes through a variable is not seen.
-# copy-of: hooks/guard_core.py: the six of GIT_WRITES that move a pin, a choice no import gives
-PIN_GIT_VERBS = frozenset(("switch", "checkout", "commit", "reset", "merge", "restore"))
+# The writes of GIT_WRITES that leave a pin's HEAD, index and files alone: `push` sends refs, `tag` and `config` write
+# the clone's shared store, and `init` and `clone` only make a repository. A verb GIT_WRITES gains is refused.
+PIN_KEEPS_FILES = frozenset(("push", "tag", "config", "init", "clone"))
 PIN_REASON = (
     "Rule (configuration): this checkout is the live pin, which every session runs from, so no work runs in it. "
     "Remedy: work in a clone of your own, or start an agent with `isolation: worktree`."
@@ -193,12 +194,14 @@ def _is_pin_checkout(folder: str) -> bool:
 
 
 def pin_hit(raw: str, stripped: str, cwd: str) -> str:
-    """What a shell command does to a live pin: a git verb of PIN_GIT_VERBS run in one, or a write whose path, read
+    """What a shell command does to a live pin: a git write run in one (GIT_WRITES and
+    guard_checkout.OTHER_CHECKOUT_GIT_VERBS, less PIN_KEEPS_FILES), or a write whose path, read
     from the folder a `cd` moved to, is in the pin. Else ''. A call that names no pin reads nothing."""
     if LIVE_PIN_SUFFIX not in raw and LIVE_PIN_SUFFIX not in cwd:
         return ""
-    from guard_checkout import session_home_git_hit   # imported late: guard_checkout imports this file
-    verb = session_home_git_hit(stripped, cwd, lambda folder, _at: _is_pin_checkout(folder), PIN_GIT_VERBS)
+    from guard_checkout import OTHER_CHECKOUT_GIT_VERBS, session_home_git_hit   # late: guard_checkout imports this file
+    verbs = frozenset(GIT_WRITES + OTHER_CHECKOUT_GIT_VERBS) - PIN_KEEPS_FILES
+    verb = session_home_git_hit(stripped, cwd, lambda folder, _at: _is_pin_checkout(folder), verbs)
     if verb:
         return "git " + verb + " in the live pin"
     return shell_write_hit(raw, cwd, lambda path, at: _in_live_pin(_resolved(path, at)), follow_cd=True)

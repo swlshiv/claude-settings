@@ -124,8 +124,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (also `.cmd`, `python bin/cheap-lints`, chained, in the background or inside `verdict`),
                        `merge <N> --fast-checks`, a `ci-job` with no `--step`, `--plan` or `--help`, a whole
                        `mutate_guard.py`, or a whole-file run of a HEAVY or LONG suite, behind a wrapper script too.
-                       Text that only names a command (a quoted string, a heredoc body, a comment) passes. The reason
-                       says the merge queue's run is the proof. (lanes-run-no-full-ci-job)
+                       Text that only names a command (a quoted string, a comment, a heredoc body that no interpreter
+                       reads) passes. The reason names the run that is the proof. (lanes-run-no-full-ci-job)
   fg-bash-while-bg     deny. A foreground call that can run long (a test, lint, merge, build or install, or a time
                        limit over 60000 ms), while this session has a background command or agent running, read from
                        the transcript. A call from an agent, a missing transcript and a failed read allow.

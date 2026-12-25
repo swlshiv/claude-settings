@@ -1966,7 +1966,7 @@ class OpenedPRs:
 
 
 class Unqueued:
-    """The PRs this session marked ready that read green and are not in the merge queue (rule green-unqueued). owed is
+    """The PRs this session marked ready that read green and that it has not queued (rule green-unqueued). owed is
     {PR number: {'sha', 'repo' or None, 'folder' or None, 'quiet'}}, oldest green first. A PR leaves it for good on the
     merge tool's enqueued or merged line that names it in any tool result that is no error (LANDED_LINE), the enqueued or
     merged line of a `merge N --confirm`, a gh or MCP merge, close or return to draft, a push to its branch, or a red or unknown
@@ -2177,9 +2177,10 @@ def unqueued_reason(call, queue, now):
         return None
     if number is None:
         return None
-    return ("%s%s is ready and green, and this session has not queued it. Run `merge %s --confirm` now. If review is "
-            "still owed, finish it first. Run no check of your own before it. Only the owner holds it, by typing "
-            "`override %s 2h`. (decision lanes-run-no-full-ci-job)" % (UNQUEUED_HEAD, number, number, GREEN_UNQUEUED_RULE))
+    return ("%s%s is ready and green, and this session has not queued it. If the owner told you to hold it, return it to "
+            "draft: that ends this ask. Otherwise run `merge %s --confirm` now. If review is still owed, finish it first. Run "
+            "no check of your own before it, and never hold it on your own judgment. The owner can also pause this check by "
+            "typing `override %s 2h`. (decision lanes-run-no-full-ci-job)" % (UNQUEUED_HEAD, number, number, GREEN_UNQUEUED_RULE))
 
 
 APP_PREFIX = "mcp__ccd_pr__"  # the desktop app's PR watcher tools
