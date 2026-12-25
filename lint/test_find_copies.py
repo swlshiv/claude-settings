@@ -1091,6 +1091,8 @@ class FindCopiesTest(unittest.TestCase):
         for case, text in (
                 ("a mention", "# Reads its rules from claude-settings.\n" + own),
                 ("copied from elsewhere", "# Copied from the vendor's repo.\n" + own),
+                ("no longer copied", "# No longer copied from claude-settings.\n" + own),
+                ("only the idea", "# The idea is copied from claude-settings; the code is ours.\n" + own),
                 ("the words past line ten", "".join("# note %d\n" % i for i in range(10))
                  + "# Vendored from claude-settings.\n" + own)):
             with self.subTest(case=case):

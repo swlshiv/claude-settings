@@ -15,9 +15,10 @@ NOT_FOUND = _m.re.compile(r"\(HTTP 404\)|^HTTP/\d(?:\.\d)? 404\b", _m.re.M)  # g
 AUTH_REJECTED = _m.re.compile(r"\(HTTP 401\)|^HTTP/\d(?:\.\d)? 401\b", _m.re.M)  # gh's error line, or the status line of a `-i` reply, for a rejected token
 
 def is_net(c, out):
-    """A failed call whose output is a network error line. JSON is gh's answer (a check named EOF), not its error line,
+    """A failed call whose output is a network error line. git's `RPC failed; HTTP 403` is none: the server refused, and a resend gets
+    the same answer, though git's later lines read as a dropped connection. JSON is gh's answer (a check named EOF), not its error line,
     unless gh's own 5xx line ends it."""
-    return bool(c and (GH_API_TAIL.search(out) or (_m.NET_ERROR.search(out) and not out.lstrip().startswith(("[", "{")))))
+    return bool(c and not _m.re.search(r"^error: RPC failed; HTTP 403\b", out, _m.re.M) and (GH_API_TAIL.search(out) or (_m.NET_ERROR.search(out) and not out.lstrip().startswith(("[", "{")))))
 
 _HEAD_BLOCK = _m.re.compile(r"HTTP/\d(?:\.\d)? \d{3}\b[^\n]*(?:\n(.*?\r?\n)?\r?\n|\n?.*\Z)", _m.re.S)  # what `gh api -i` prints first: the status line, the headers, a blank line. An empty body leaves no blank line: the block then runs to the end
 

@@ -209,7 +209,8 @@ NOT_PHASES = {
 # a time no run has measured. A call that is in neither table turns the case below red.
 UNTIMED = {
     "one request, or one fetch of one branch, bounded by that request: a slow one has no other remedy than the network's": {
-        "host.pr": at(C=2), "host.queue_rule": at(C=1), "_m.queue_merged": at(C=1), "_m.relayed_head_holds": at(C=1),},
+        "host.pr": at(C=2), "host.queue_rule": at(C=1), "_m.queue_merged": at(C=1), "_m.relayed_head_holds": at(C=1),
+        "_m.require_lock": at(C=1),},  # the one unwrapped held check is the one before the merge call: it is no part of GitHub's merge time
     "the silent-undo scan prints its own lines, and the cited run is read inside it": {
         "_m.undo_check": at(C=1), "host.cited_run": at(C=1),},
     "local git or stamp reads and writes of the clone, no network: short beside a phase": {

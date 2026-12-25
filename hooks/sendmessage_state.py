@@ -52,12 +52,8 @@ except ImportError:  # a hook never dies for a missing helper (it lands a moment
     _nowindow = subprocess
 
 OK_SHAPE = {"ok": (True, False)}
-# THE TIME BUDGET. One deadline for the whole hook: the settings.json PreToolUse entry's "timeout", the
-# command-hook-timeout row, less limits row BUSY_MARGIN_ROW, counted from the start of main(). The wording call is given
-# a limit limits row WORDING_MARGIN_ROW shorter, and the join waits until the deadline, so a refusal prints before the
-# app's cut. The row keeps its old name (busy) because limits.json and its readers name it.
-BUSY_MARGIN_ROW = "judge-margin-send-busy"
-WORDING_MARGIN_ROW = "judge-margin-send-wording"
+# THE TIME BUDGET. The wording call waits the time left of the hook (limits.judge_seconds_left, counted from the start of
+# main()), and the join waits for that bounded call, so a note prints before the app's cut.
 RULE = "parallelism-no-mid-task-talk"
 # The cite names the record, not the rule: the deny prefix already carries the rule id once.
 RULE_CITE = "(decision haiku-prompt-hooks, the SendMessage wording judge holds a peer message to what changes its work)"
@@ -379,9 +375,7 @@ def main():
                       "an owner override lifts this refusal." % (slug, rid), PAST_RULE)
     try:
         import limits  # the one home of the judge's time left
-        wording_margin = limits.limit(WORDING_MARGIN_ROW)
-        if limits.hook_budget(BUSY_MARGIN_ROW) is None:
-            raise ValueError("the row %s or the command-hook-timeout row cannot be read" % BUSY_MARGIN_ROW)
+        limits.limit(limits.COMMAND_HOOK_ROW)
     except Exception as exc:  # no limits, no deadline the judges can answer by: the send is held, never passed unjudged
         print("sendmessage state judge cannot read its limits: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
               file=sys.stderr)
@@ -396,20 +390,11 @@ def main():
         return 0
     log_as = ("SendMessage", payload.get("session_id"))
 
-    def left():  # seconds to the deadline: the row less the busy margin, from the start of main()
-        return limits.judge_seconds_left(BUSY_MARGIN_ROW, started, time.monotonic)
-
     answers = {}
     wording = threading.Thread(target=ask, daemon=True, args=(answers, "wording", build_wording_prompt(tool_input, message)),
-                               kwargs={"log_as": log_as, "timeout": max(0.0, left() - wording_margin)})
+                               kwargs={"log_as": log_as, "timeout": limits.judge_seconds_left(started, time.monotonic)})
     wording.start()
-    wording.join(left())
-    if "wording" not in answers:  # the join ran out: the call counts as a timeout and writes its judge-call line
-        try:
-            import decision_watch
-            decision_watch.judge_gave_up()
-        except Exception as exc:  # the call is counted only when the module loads; the send still passes
-            print("sendmessage judge timeout not counted: %s" % type(exc).__name__, file=sys.stderr)
+    wording.join()  # the call ends by its own timeout
     answers.setdefault("wording", (None, "the wording call did not return"))
     verdict, error = answers["wording"]
     if error:

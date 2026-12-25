@@ -3,7 +3,9 @@
 
 Run it from the repository root:
 
-    python hooks/test_ci_wake.py
+    python hooks/test_ci_wake.py                    every case
+    python hooks/test_ci_wake.py <case_name>...     only the named `case_` functions, on the same fixtures
+    python hooks/test_ci_wake.py --list             the names
 
 The hook is a PostToolUse command hook for the Bash and PowerShell tools, registered with
 `asyncRewake: true`. Claude Code runs it in the background. Exit 2 wakes the session, and its
@@ -262,11 +264,13 @@ def repo_of(args):
 
 def call_repo(args, fx):
     """The repo a gh call reaches, as gh picks it: its own -R or --repo or the repo in its api path,
-    else GH_REPO, else the folder's repo (the fixture's cwd_repo)."""
+    else GH_REPO, else the folder's repo: the fixture's folder_repos entry for the name of the folder gh runs in,
+    else its cwd_repo."""
     named = repo_of(args)
     if named:
         return named
-    return os.environ.get("GH_REPO") or fx.get("cwd_repo", "")
+    folder = os.path.basename(os.getcwd())
+    return os.environ.get("GH_REPO") or fx.get("folder_repos", {}).get(folder) or fx.get("cwd_repo", "")
 
 def here(entry, args, fx):
     """True when a gh call reaches a fixture entry. An entry with no repo is in every repo."""
@@ -639,6 +643,7 @@ with open(FAST_SLEEP_LAUNCHER, "w", encoding="utf-8") as f:
 VERDICT_SRC = r'''
 import json, os, runpy, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
+import file_lock
 import gh_stub
 import guard_merge
 
@@ -646,11 +651,21 @@ merge = guard_merge.merge_module()
 _real_sleep = time.sleep
 HOSTS = []   # the Host of each call, kept alive so that no later Host reuses its id
 
+def _append(path, text):
+    """One whole line at the end of a log that the watch's threads share: on Windows an append is a seek and then a
+    write, so two writers can overwrite each other. file_lock waits in the system, never in the patched time.sleep."""
+    held = file_lock.wait_lock(path + ".lock")
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text)
+    finally:
+        os.close(held)
+
 def _sleep(seconds):
     # The argument is logged before any cap, so a case reads the schedule the hook asked for, whatever FAST cuts.
     if os.environ.get("MAIN_VERDICT_SLEEPS"):
-        with open(os.environ["MAIN_VERDICT_SLEEPS"], "a", encoding="utf-8") as f:
-            f.write(json.dumps({"caller": sys._getframe(1).f_code.co_name, "seconds": seconds}) + "\n")
+        _append(os.environ["MAIN_VERDICT_SLEEPS"],
+                json.dumps({"caller": sys._getframe(1).f_code.co_name, "seconds": seconds}) + "\n")
     _real_sleep(min(seconds, 0.05) if os.environ.get("MAIN_VERDICT_FAST") else seconds)
 
 time.sleep = _sleep
@@ -686,9 +701,8 @@ def fake_main_run_verdict(*args, **kwargs):
         outcome, line = merge.RUN_UNKNOWN, os.environ["MAIN_VERDICT_RATE_LINE"]
     else:
         outcome, line = os.environ["MAIN_VERDICT_OUTCOME"], os.environ["MAIN_VERDICT_LINE"]
-    with open(log, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"args": strings, "run_done": done, "answer": outcome, "host": id(host),
-                            "ignore": sorted(getattr(host, "ignore", None) or {})}) + "\n")
+    _append(log, json.dumps({"args": strings, "run_done": done, "answer": outcome, "host": id(host),
+                             "ignore": sorted(getattr(host, "ignore", None) or {})}) + "\n")
     return outcome, line
 
 merge._mr.main_run_verdict = fake_main_run_verdict
@@ -697,8 +711,7 @@ _real_load_config = merge.load_config
 def counted_load_config(*args, **kwargs):
     # One line per read of a merge config, in MAIN_VERDICT_CONFIG_LOG: a case counts the reads a watch makes.
     if os.environ.get("MAIN_VERDICT_CONFIG_LOG"):
-        with open(os.environ["MAIN_VERDICT_CONFIG_LOG"], "a", encoding="utf-8") as f:
-            f.write("read\n")
+        _append(os.environ["MAIN_VERDICT_CONFIG_LOG"], "read\n")
     return _real_load_config(*args, **kwargs)
 merge.load_config = counted_load_config
 sys.argv = sys.argv[1:]
@@ -3272,6 +3285,8 @@ def case_push_to_an_open_draft_pr_watches_the_pushed_head():
     for command in PUSH_BRANCH_FORMS:
         res = run_hook(push_payload(command, push_line(OLD_PUSH_SHA, SHA)), fx, extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
         expect_verdict("push to a draft PR, %s: green" % command, res, "green")
+        check("push to a draft PR, %s: a draft's green line names no merge step" % command,
+              "run merge" not in first_line(res), why(res))
         expect_watch("push to a draft PR, %s" % command, res, ["901"])
     res = run_hook(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, SHA)),
                    fixture([pr(12, draft=True)], [RED]), extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
@@ -5160,13 +5175,21 @@ def case_background_ready_ends_silent_when_the_pr_closes():
 def case_background_merge_ready_watches_the_head_then_says_the_next_step():
     """A backgrounded `merge 12 --ready` on a PR that reads draft at its first read and ready at its second: the watch
     re-reads the PR on the pauses schedule, then watches the head. Green wakes with the CI line and the next step, `run merge
-    12 --confirm`."""
+    12 --confirm`, for a repo of the merge grant only: a PR of any other repo gets the plain green line."""
     label = "background merge 12 --ready, PR ready at its second read"
     res = run_hook(bash("merge 12 --ready", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=2)], [GREEN]),
                    launcher=FAST_SLEEP_LAUNCHER)
     check("%s: exit 2, the green CI line on sha7 names the next step" % label,
           res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7)
-          and "run merge 12 --confirm" in first_line(res), why(res))
+          and first_line(res).count("run merge 12 --confirm") == 1, why(res))
+    for repo, granted in (("compassdc/q_max", True), ("example-org/example-repo", False)):
+        url = "https://github.com/%s/pull/12" % repo
+        res = run_hook(bash("merge 12 --ready", background=True),
+                       fixture([dict(pr(12, draft=True), url=url, turns_ready_at_read=2)], [GREEN]), launcher=FAST_SLEEP_LAUNCHER)
+        line = first_line(res)
+        check("%s: a PR of %s %s the next step" % (label, repo, "names" if granted else "does not name"),
+              res.rc == 2 and not res.hung and line.startswith("CI green on %s" % SHA7)
+              and ("run merge" in line) == granted, why(res))
 
 
 def case_background_merge_confirm_waits_for_the_merge_then_judges_main():
@@ -5238,13 +5261,231 @@ def case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_conf
     check("%s: the background call ends silent" % label, bg is None, "background=%r" % (bg,))
 
 
-def main():
+REPO_SESSION, REPO_CLONE, REPO_TWIN = "o/session", "o/clone", "o/twin"
+# The name of the folder gh runs in picks the repo it reads (folder_repos). "my clone" is a path with a space.
+FOLDER_REPOS = {"session": REPO_SESSION, "clone": REPO_CLONE, "my clone": REPO_CLONE, "twin": REPO_TWIN}
+
+
+CD_BASE = []   # the one folder tree of the cd cases, built at its first use: no case writes into it
+TWIN_SHA = "a1" * 20   # the merge commit of the twin's merged pull request
+
+
+def cd_base():
+    """The base folder of the cd cases: the session's own folder, two clones, a clone below another folder, and a path
+    with a space. Each is a checkout whose origin's main holds the merge config, which the merge watch reads."""
+    if not CD_BASE:
+        base = tempfile.mkdtemp(prefix="cd-", dir=TMP)
+        for name in ("session", "clone", "my clone", "twin", "work/clone"):
+            folder = os.path.join(base, *name.split("/"))
+            os.makedirs(folder)
+            write_checkout(folder, CHECKOUT_DEFINES)
+            write_origin_main(folder, PAGES_MERGE_CONFIG)
+        CD_BASE.append(base)
+    return CD_BASE[0]
+
+
+def folder_case(command):
+    """Run `command` (with {base} for cd_base) from the session folder. PR 12 is red in the session's repo and green in
+    the clone's. The confirm cases' pull request is open in the session's and merged in the clone's and the twin's.
+    PR 5 is green in the clone's
+    and red in the twin's. So each wake names the folder gh read. -> (the result, the fake verdict's env)."""
+    base = cd_base()
+    prs = [pr(12, sha=SHA_B, repo=REPO_SESSION), pr(12, repo=REPO_CLONE),
+           pr(4399, repo=REPO_SESSION), pr(4399, repo=REPO_CLONE, merge_commit=MERGE_SHA),
+           pr(4399, repo=REPO_TWIN, merge_commit=TWIN_SHA),
+           pr(5, repo=REPO_CLONE), pr(5, sha=SHA_B, repo=REPO_TWIN)]
+    runs = [in_repo(RED_B, REPO_SESSION), in_repo(GREEN, REPO_CLONE), in_repo(RED_B, REPO_TWIN),
+            in_repo(PUSH_GREEN, REPO_CLONE), in_repo(dict(PUSH_GREEN, databaseId=934, headSha=TWIN_SHA), REPO_TWIN)]
+    green = merge_tool_outcome("RUN_GREEN")
+    env = verdict_env(green, merge_line(green))
+    # Forward slashes in the command: Bash drops each unquoted backslash of a native Windows path. cwd stays native.
+    payload = dict(bash(command.replace("{base}", base.replace(os.sep, "/"))), cwd=os.path.join(base, "session"))
+    res = run_hook(payload, fixture(prs, runs, folder_repos=FOLDER_REPOS), extra=env,
+                   launcher=VERDICT_LAUNCHER if "4399" in command else None)
+    return res, env
+
+
+# A `cd` that `&&` joins to the call: the call runs only when that `cd` ran, so its folder is known.
+AND_PREFIXES = (
+    ("git fetch && cd", "git fetch && cd {base}/clone && "),
+    ("mkdir && cd", "mkdir -p {base}/clone && cd {base}/clone && "),
+    ("git fetch && cd && relative cd", "git fetch && cd {base}/work && cd clone && "),
+)
+
+
+def expect_two_folders(label, command, verdicts):
+    """One wake for each of two calls: `verdicts` holds the (colour, sha7) that each call's folder gives."""
+    res = folder_case(command)[0]
+    vs = verdicts_of(res)
+    check(label, res.rc == 2 and not res.hung and vs is not None and sorted((v[0], v[1]) for v in vs) == sorted(verdicts),
+          why(res))
+
+
+def case_the_watch_reads_the_folder_the_call_runs_in():
+    """A `cd` ahead of a merge or ready call, and a merge call's own -C, name the folder the watch reads. A move that
+    does not reach the call, or that cannot be told, leaves the session's folder."""
+    ready_rows = (
+        ("cd, then merge --ready", "cd {base}/clone && merge 12 --ready"),
+        ("cd, then verdict merge --ready", "cd {base}/clone && verdict merge 12 --ready"),
+        ("quoted cd to a path with a space, then merge --ready", 'cd "{base}/my clone" && merge 12 --ready'),
+        ("cd, then gh pr ready", "cd {base}/clone && gh pr ready 12"),
+        ("cd, then a relative merge -C", "cd {base}/work && merge -C clone 12 --ready"),
+    )
+    for name, command in ready_rows:
+        expect_verdict("%s: the clone's folder is read" % name, folder_case(command)[0], "green")
+    for name, command in (("cd, then merge --confirm", "cd {base}/clone && merge 4399 --confirm"),
+                          ("merge -C, then --confirm", "merge -C {base}/clone 4399 --confirm")):
+        expect_main_run_wake("%s: the clone's folder is read" % name, folder_case(command)[0],
+                             merge_tool_outcome("RUN_GREEN"))
+
+    for form, prefix in AND_PREFIXES:
+        for call in ("merge 12 --ready", "gh pr ready 12"):
+            expect_verdict("%s && %s: the clone's folder is read" % (form, call), folder_case(prefix + call)[0], "green")
+        expect_main_run_wake("%s && merge --confirm: the clone's folder is read" % form,
+                             folder_case(prefix + "merge 4399 --confirm")[0], merge_tool_outcome("RUN_GREEN"))
+    for name, command in (
+            ("a doubted cd, then a sure cd", "true && cd {base}/work; cd {base}/clone && merge 12 --ready"),
+            ("cd after a lone &", "sleep 1 & cd {base}/clone && merge 12 --ready"),
+            ("cd and merge --ready in a subshell", "(cd {base}/clone && merge 12 --ready)")):
+        expect_verdict("%s: the clone's folder is read" % name, folder_case(command)[0], "green")
+    expect_main_run_wake("cd and merge --confirm in a subshell: the clone's folder is read",
+                         folder_case("(cd {base}/clone && merge 4399 --confirm)")[0], merge_tool_outcome("RUN_GREEN"))
+    expect_verdict("merge --ready in a subshell with no cd: the session's folder is read",
+                   folder_case("(merge 12 --ready)")[0], "red", sha7=SHA7_B)
+    expect_two_folders("a merge --ready after a subshell's cd and call: each call reads its own folder",
+                       "(cd {base}/clone && merge 5 --ready); merge 12 --ready", [("green", SHA7), ("red", SHA7_B)])
+    expect_two_folders("two cds and two calls in one && chain: each call reads its own folder",
+                       "cd {base}/clone && merge 12 --ready && cd {base}/twin && merge 5 --ready",
+                       [("green", SHA7), ("red", SHA7_B)])
+
+    res, _env = folder_case("cd {base}/clone && merge 5 --ready; cd {base}/twin && merge 5 --ready")
+    vs = verdicts_of(res)
+    check("merge 5 --ready in two folders: one wake per folder, the clone's green and the twin's red",
+          res.rc == 2 and not res.hung and vs is not None
+          and sorted((v[0], v[1]) for v in vs) == sorted([("green", SHA7), ("red", SHA7_B)]), why(res))
+    res, env = folder_case("merge -C {base}/clone 4399 --confirm; merge -C {base}/twin 4399 --confirm")
+    judged = sorted(word for call in verdict_calls(env) for word in call if word in (MERGE_SHA, TWIN_SHA))
+    check("merge 4399 --confirm in two folders: the merge tool judges each folder's merge commit, once",
+          res.rc == 2 and not res.hung and judged == sorted([MERGE_SHA, TWIN_SHA]), "judged=%r %s" % (judged, why(res)))
+
+    # Controls: the session's folder is read, so PR 12 is red.
+    session_rows = (
+        ("no cd", "merge 12 --ready"),
+        ("cd after the call", "merge 12 --ready; cd {base}/clone"),
+        ("cd in a subshell", "(cd {base}/clone); merge 12 --ready"),
+        ("cd in a pipe", "cd {base}/clone | cat; merge 12 --ready"),
+        ("cd to an unset variable", 'cd "$CI_WAKE_UNSET" && merge 12 --ready'),
+        ("cd that may not have run", "false && cd {base}/clone; merge 12 --ready"),
+        ("cd after ||", "true || cd {base}/clone && merge 12 --ready"),
+        ("|| after a cd that && joins", "git fetch && cd {base}/clone || merge 12 --ready"),
+        ("& after a cd that && joins", "git fetch && cd {base}/clone & merge 12 --ready"),
+        ("cd inside an if", "if x; then cd {base}/clone; fi; merge 12 --ready"),
+        ("cd to a folder that does not exist", "cd {base}/gone; merge 12 --ready"),
+        ("quoted cd", 'echo "cd {base}/clone" && merge 12 --ready'),
+        ("cd in a heredoc body", "cat <<'EOF'\ncd {base}/clone\nEOF\nmerge 12 --ready"),
+        ("no cd, gh pr ready", "gh pr ready 12"),
+        ("cd, then gh pr ready -R: the flag wins", "cd {base}/clone && gh pr ready 12 -R " + REPO_SESSION),
+    )
+    for name, command in session_rows:
+        expect_verdict("%s: the session's folder is read" % name, folder_case(command)[0], "red", sha7=SHA7_B)
+
+
+# Two threads of one process reach each of the fake verdict's three logs together. The open of an append is replaced by
+# the one Windows makes: a seek to the end, then a write, as two steps (no O_APPEND). The first writer waits for the
+# second between the two, at most 1 s, so a second writer that is not held out seeks to the same end.
+TWO_WRITERS_SRC = r"""
+import builtins, os, threading, time
+import guard_merge
+merge = guard_merge.merge_module()
+merge.load_config.__globals__["_real_load_config"] = lambda *args, **kwargs: None   # only the log line is under test
+logs = ("MAIN_VERDICT_LOG", "MAIN_VERDICT_SLEEPS", "MAIN_VERDICT_CONFIG_LOG")
+meet = {os.environ[name]: threading.Barrier(2) for name in logs}
+_open = builtins.open
+
+class SeekThenWrite:
+    def __init__(self, path):
+        self.barrier, self.fd = meet[path], os.open(path, os.O_WRONLY | os.O_CREAT)
+    def fileno(self):
+        return self.fd
+    def write(self, text):
+        os.lseek(self.fd, 0, os.SEEK_END)
+        try:
+            self.barrier.wait(1)
+        except threading.BrokenBarrierError:
+            pass
+        os.write(self.fd, text.encode("utf-8"))
+    def flush(self):
+        pass
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        os.close(self.fd)
+
+def windows_open(path, mode="r", *args, **kwargs):
+    return SeekThenWrite(path) if mode == "a" and path in meet else _open(path, mode, *args, **kwargs)
+
+builtins.open = windows_open
+
+def work():
+    merge._mr.main_run_verdict(None, "sha")
+    time.sleep(0)
+    merge.load_config()
+
+threads = [threading.Thread(target=work) for _ in range(2)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+"""
+
+
+def case_the_fake_verdicts_logs_keep_both_lines_of_two_threads():
+    """A watch of two merges runs two threads in one process (ci_wake.main). Each log of the fake verdict keeps the line
+    of each, where an append is a seek and then a write (Windows)."""
+    folder = tempfile.mkdtemp(prefix="writers-", dir=TMP)
+    script = os.path.join(folder, "two_writers.py")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(TWO_WRITERS_SRC)
+    env = verdict_env(merge_tool_outcome("RUN_GREEN"), "line")
+    child = subprocess.run([PY, VERDICT_LAUNCHER, script], cwd=folder, capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONPATH=os.path.dirname(MODULE), **env))
+
+    def lines(name):
+        path = env[name]
+        return len([x for x in read_text(path).splitlines() if x.strip()]) if os.path.isfile(path) else 0
+
+    for label, name in (("call", "MAIN_VERDICT_LOG"), ("sleep", "MAIN_VERDICT_SLEEPS"),
+                        ("config read", "MAIN_VERDICT_CONFIG_LOG")):
+        check("fake verdict, two threads: the %s log keeps both lines" % label,
+              child.returncode == 0 and lines(name) == 2,
+              "lines=%d rc=%d err=%r" % (lines(name), child.returncode, child.stderr[-300:]))
+
+
+def case_names():
+    return sorted(name for name, value in globals().items() if name.startswith("case_") and callable(value))
+
+
+def main(args=()):
+    """Every case, or only the `case_` functions that `args` names. `--list` prints the names and runs none."""
+    if list(args) == ["--list"]:
+        print("\n".join(case_names()))
+        return 0
+    unknown = [name for name in args if name not in case_names()]
+    if unknown:
+        print("unknown case name, so nothing ran: %s (--list prints the names)" % ", ".join(unknown))
+        return 2
     hook_exists = os.path.isfile(MODULE)
     check("module under test exists (missing module = red for this reason)", hook_exists, MODULE)
+    if args:
+        for name in args:
+            globals()[name]()
+        return finish()
 
     # Watch starts: only gh pr ready.
     res = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]))
     expect_verdict("gh pr ready 12 (green)", res, "green")
+    check("gh pr ready 12 (green): the line ends with the next step, run merge 12 --confirm",
+          first_line(res).endswith("; run merge 12 --confirm"), why(res))
     expect_watch("gh pr ready 12", res, ["901"])
 
     res = run_hook(powershell("gh pr ready 12"), fixture(READY, [GREEN]))
@@ -5271,6 +5512,8 @@ def main():
     check("gh pr ready 12 && gh pr ready 13: one line per PR (12 green on sha7, 13 red on sha7)",
           vs is not None and sorted((v[0], v[1]) for v in vs) == sorted([("green", SHA7), ("red", SHA7_B)]),
           why(res))
+    check("gh pr ready 12 && gh pr ready 13: the green line names its own PR's next step, the red one names none",
+          [x.rsplit("; ", 1)[-1] for x in res.lines if "run merge" in x] == ["run merge 12 --confirm"], why(res))
     check("gh pr ready 12 && gh pr ready 13: reads the status of runs 901 and 911, one each, no run watch",
           sorted(watched(res)) == ["901", "911"] and run_watches(res) == [], why(res))
     check("gh pr ready 12 && gh pr ready 13: run list read at most four times (one list and one re-list per PR)",
@@ -5414,6 +5657,8 @@ def main():
     case_background_push_whose_tip_never_reaches_the_pr_ends_silent()
     case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
+    case_the_watch_reads_the_folder_the_call_runs_in()
+    case_the_fake_verdicts_logs_keep_both_lines_of_two_threads()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.
     case_watch_run_reads_the_status_until_completed()
@@ -5558,6 +5803,11 @@ def main():
 
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
+    return finish()
+
+
+def finish():
+    """The end of a run, whole or named: the sweep of the gh calls, then the counts. -> the exit code."""
     check_api_reads()
 
     print()
@@ -5568,4 +5818,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

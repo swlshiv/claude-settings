@@ -7,6 +7,10 @@
 
 The contract the cases pin:
 
+- Each planted defect of `.github/known-defects.json` under `--root` is judged: `pick-miss` (exit 1) when the pick for
+  its file leaves out its catching suite, a path or a unittest name; unknown (exit 2) when its file or catcher cannot
+  be read; one line when there is no list. `all: <reason>` with no suite beside it is every test. No path is asked twice.
+
 - `--profile-file` is the seam for a test profile. It takes the same JSON object as `--profile-file` of
   hooks/mutate_guard.py (one profile, or `{"parts": {...}}`). With neither flag, the profile is the last part of
   the origin URL, without `.git`, with `-` read as `_`.
@@ -36,8 +40,11 @@ The contract the cases pin:
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -147,8 +154,9 @@ class Fixture:
             return sorted(handle.read().split())
 
 
-def run(root, *args):
+def run(root, *args, **extra):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(extra)
     return subprocess.run([sys.executable, SCRIPT, "--root", root] + list(args), env=env, cwd=RUN_FOLDER,
                           capture_output=True, text=True, encoding="utf-8")
 
@@ -255,7 +263,7 @@ class CheckedElsewhere(ReportCase):
     def test_a_config_a_shared_check_reads_is_checked_by_it(self):
         read = ALWAYS_CHECKED + ZIZMOR_READS + [".code-check.json"]
         unread = [".github/other.json", ".github/scripts/ci-scope.sh", ".github/workflows/notes.txt",
-                  ".github/zizmor.yml", ".gitignore", "src/bare.py", "sub/.code-check.json",
+                  ".github/zizmor.yml", ".editorconfig", "src/bare.py", "sub/.code-check.json",
                   "sub/.github/workflows/ci.yml", ".claude/other.json", "x/.claude/shoot.json"]
         fixture = self.with_workflow("checked", step(ZIZMOR + CODE_CHECK), read + unread)
         fixture.squash(TESTS[0])
@@ -494,6 +502,227 @@ class Cost(ReportCase):
         self.assertEqual(fixture.asked(), ["src/x.py"])
 
 
+# Each child profile with Swift in its repository: (profile, its select script, one test of its old parts, and rows of
+# (changed product file, the suite that its select names)). The last changed file of each has no suite.
+CHILD_PICKS = [
+    ("mailaudit", "scripts/tests-for.mjs", "test/a.test.mjs", [
+        ("native/ManifestKit/Sources/ManifestKit/Assign.swift",
+         "native/ManifestKit/Tests/ManifestKitTests/AssignTests.swift"),
+        ("native/Manifest/Views/Shell.swift", "native/ManifestUITests/ShellUITests.swift"),
+        ("native/ManifestKit/Sources/ManifestKit/Bare.swift", None)]),
+    ("home", "tools/tests-for.mjs", "web/a.test.js", [
+        ("ios/HomeApp/Climate.swift", "ios/HomeAppTests/tests/ClimateTests.swift"),
+        ("ios/HomeApp/Bare.swift", None)]),
+    ("degen", "scripts/tests-for.py", "tests/server/test_a.py", [
+        ("native/DegenKit/Sources/DegenKit/Feed.swift", "native/DegenKit/Tests/DegenKitTests/FeedTests.swift"),
+        ("native/Degen/Shell.swift", "native/DegenUITests/ShellUITests.swift"),
+        ("app/src/feed.ts", "app/tests/feed.spec.ts"),
+        ("native/DegenKit/Sources/DegenKit/Bare.swift", None)]),
+    ("ios_adblock", "scripts/tests-for.mjs", "chrome/test/a.test.mjs", [
+        ("ios/AdBlockKit/Sources/AdBlockKit/Rules.swift", "ios/AdBlockKit/Tests/AdBlockKitTests/RulesTests.swift"),
+        ("ios/Shared/Lists.swift", "ios/Tests/ListsTests.swift"),
+        ("ios/Shared/Bare.swift", None)]),
+]
+# FAKE_SELECT in node, for a profile whose select is a .mjs file.
+FAKE_NODE_SELECT = """\
+import {readFileSync} from 'node:fs';
+const picks = JSON.parse(readFileSync(%s, 'utf8'));
+console.log((picks[process.argv.at(-1)] ?? []).join('\\n'));
+"""
+
+
+class ChildParts(ReportCase):
+    """The real profile of a child, with the child's select faked in its place."""
+
+    def test_a_swift_or_web_file_whose_select_names_its_test_needs_no_rule(self):
+        for name, script, old_test, rows in CHILD_PICKS:
+            with self.subTest(profile=name):
+                picks = {path: [suite] for path, suite in rows if suite}
+                fixture = Fixture("child-" + name, picks, origin=name)
+                if script.endswith(".py"):
+                    fixture.put(script, FAKE_SELECT % {"log": fixture.log, "picks": fixture.picks})
+                else:
+                    fixture.put(script, FAKE_NODE_SELECT % json.dumps(fixture.picks))
+                fixture.commit([old_test] + [suite for _, suite in rows if suite], "tests and select")
+                for path, _ in rows:
+                    fixture.squash(path)
+                done = self.report(fixture, len(rows), "--profile", name)
+                self.assertEqual(lines(done, "no-rule"), sorted(path for path, suite in rows if not suite),
+                                 "only the file whose select names no test has no rule:\n" + done.stdout)
+
+
+class Excused(ReportCase):
+    def test_a_gitignore_a_mockup_and_a_lock_file_need_no_test(self):
+        excused = [".gitignore", "web/.gitignore", "docs/design/mockups/big screen.html", "web/package-lock.json",
+                   "server/uv.lock", "a/npm-shrinkwrap.json", "b/yarn.lock", "c/pnpm-lock.yaml", "d/poetry.lock",
+                   "e/Cargo.lock", "f/Package.resolved"]
+        named = ["src/lock.py", "src/gitignore.py", "web/index.html"]  # real source, beside them
+        fixture = Fixture("excused", {})
+        fixture.squash(*excused + named)
+        done = self.report(fixture, 1)
+        self.assertEqual(lines(done, "no-rule"), sorted(named), done.stdout)
+
+
+# A select that notes each ask and each overlap: it holds a marker file in `folder` while it runs.
+TIMED_SELECT = """\
+import os, sys, time
+path, folder = sys.argv[-1], %(folder)r
+mine = os.path.join(folder, "run-%%d" %% os.getpid())
+open(mine, "w").close()
+with open(os.path.join(folder, "asks"), "a") as log:
+    log.write(path + "\\n")
+gave_up = os.path.join(folder, "gave-up")
+end = time.monotonic() + 10
+seen = 1
+while not os.path.exists(gave_up):
+    seen = max(seen, sum(name.startswith("run-") for name in os.listdir(folder)))
+    if seen > 1:
+        break
+    if time.monotonic() > end:
+        open(gave_up, "w").close()
+    time.sleep(0.02)
+time.sleep(0.3)  # widens the window in which a further run would be seen
+seen = max(seen, sum(name.startswith("run-") for name in os.listdir(folder)))
+with open(os.path.join(folder, "seen"), "a") as log:
+    log.write("%%d\\n" %% seen)
+os.remove(mine)
+print("harness/tests/a.test.mjs")
+"""
+Q_TEST = "harness/tests/a.test.mjs"
+# Python that runs pick_check as on a machine of two cores.
+TWO_CORES = ("import os, runpy, sys; os.cpu_count = lambda: 2; os.process_cpu_count = lambda: 2; "
+             "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+
+
+class SideBySide(ReportCase):
+    def stored_q_max(self, name):
+        """A q_max child whose two stored runs share their changed paths, and a select that notes its asks."""
+        fixture = Fixture(name, {}, origin="q_max")
+        folder = os.path.join(fixture.home, "marks")
+        os.makedirs(folder)
+        fixture.put("harness/tests-for.mjs", "import {spawnSync} from 'node:child_process';\n"
+                    "process.exit(spawnSync(%s, [%s, ...process.argv.slice(2)], {stdio: 'inherit'}).status ?? 1);\n"
+                    % (json.dumps(sys.executable), json.dumps(os.path.join(fixture.home, "timed.py"))))
+        fixture.put(os.path.join(fixture.home, "timed.py"), TIMED_SELECT % {"folder": folder})
+        paths = ["src/%d.ts" % number for number in range(4)]
+        fixture.commit([Q_TEST] + paths, "tests, select and source")
+        for run_id in (11, 12):
+            stored(fixture, run_id, [["M", path] for path in paths], [Q_TEST], profile="q_max")
+        return fixture, folder, paths
+
+    def noted(self, folder, name):
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            return sorted(handle.read().split())
+
+    def test_stored_runs_ask_select_once_for_each_distinct_path(self):
+        fixture, folder, paths = self.stored_q_max("once")
+        fixture.publish()
+        done = run(fixture.root, "--replay-only")
+        self.assertEqual((done.returncode, lines(done, "replayed")), (0, ["2"]), done.stdout + done.stderr)
+        self.assertEqual(self.noted(folder, "asks"), paths, "two stored runs of the same paths")
+
+    def test_stored_runs_are_judged_side_by_side(self):
+        fixture, folder, _ = self.stored_q_max("beside")
+        fixture.publish()
+        done = run(fixture.root, "--replay-only")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertGreater(max(map(int, self.noted(folder, "seen"))), 1, "each select ran alone")
+
+    def test_no_more_selects_run_at_once_than_the_cores(self):
+        fixture, folder, _ = self.stored_q_max("cores")
+        fixture.squash(*["src/%d.ts" % number for number in range(4, 12)])
+        fixture.publish()
+        env = dict(os.environ, MUTATE_JOBS="16")
+        done = subprocess.run([sys.executable, "-c", TWO_CORES, SCRIPT, "--root", fixture.root, "--count", "1"],
+                              env=env, cwd=RUN_FOLDER, capture_output=True, text=True, encoding="utf-8")
+        self.assertIn("changes: 1", done.stdout, done.stdout + done.stderr)
+        self.assertLessEqual(max(map(int, self.noted(folder, "seen"))), 2, "more selects at once than two cores")
+
+    def test_side_by_side_prints_what_a_serial_run_prints(self):
+        picks = {"src/first.py": [TESTS[0]], "src/fails.py": 3, "src/slow.py": [TESTS[1]], "src/also.py": 4,
+                 "src/last.py": []}
+        fixture = Fixture("same", picks)
+        for path in ("src/last.py", "src/also.py", "src/slow.py", "src/fails.py", "src/first.py"):
+            fixture.squash(path)  # newest first: first, fails, slow, also, last
+        fixture.publish()
+        said = {}
+        for jobs in ("1", "4"):
+            done = subprocess.run([sys.executable, SCRIPT, "--root", fixture.root, "--profile-file", fixture.profile()],
+                                  env=dict(os.environ, MUTATE_JOBS=jobs), cwd=RUN_FOLDER, capture_output=True,
+                                  text=True, encoding="utf-8")
+            said[jobs] = (done.returncode, done.stdout.splitlines())
+        self.assertEqual(said["4"], said["1"])
+        self.assertEqual([line.split(" ")[1] for line in said["4"][1] if line.startswith("select-failed: ")],
+                         ["src/fails.py", "src/also.py"], "the failures are not in the order of the changes")
+
+    def test_a_slow_select_adds_no_line_to_the_report(self):
+        fixture = Fixture("beat", {"src/one.py": [TESTS[0]], "src/bare.py": []})
+        fixture.squash("src/one.py", "src/bare.py")
+        fixture.publish()
+        slow = os.path.join(fixture.home, "slow_select.py")
+        fixture.put(slow, "import runpy, time\ntime.sleep(3)  # longer than the heartbeat of one second\n"
+                    "runpy.run_path(%r, run_name='__main__')\n" % fixture.select)
+        said = []
+        for script in (fixture.select, slow):
+            profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN,
+                                       "select": [sys.executable, script, "{path}"]})
+            done = run(fixture.root, "--count", "1", "--profile-file", profile,
+                       VERDICT_HEARTBEAT="1", VERDICT_HANG_SECONDS="600")  # a beat needs the hang stop on
+            self.assertEqual((done.returncode, lines(done, "no-rule")), (0, ["src/bare.py"]), done.stdout + done.stderr)
+            said.append(done.stdout.splitlines())
+        self.assertEqual(said[1], said[0], "the wait for a slow select printed a line into the report")
+
+    @unittest.skipIf(os.name == "nt", "a POSIX signal stops the run")
+    def test_a_stopped_run_leaves_no_select_running(self):
+        fixture = Fixture("stopped", {})
+        pids = os.path.join(fixture.home, "pids")
+        fixture.put(fixture.select + ".slow", "import os, time\nwith open(%r, 'a') as log:\n"
+                    "    log.write('%%d\\n' %% os.getpid())\ntime.sleep(120)\n" % pids)
+        fixture.squash("src/one.py", "src/two.py")
+        fixture.publish()
+        profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN,
+                                   "select": [sys.executable, fixture.select + ".slow", "{path}"]})
+
+        def started():
+            if not os.path.exists(pids):
+                return []
+            with open(pids, encoding="utf-8") as handle:
+                return [int(word) for word in handle.read().split()]
+
+        def alive(pid):
+            try:
+                with open("/proc/%d/stat" % pid, encoding="utf-8") as handle:
+                    return handle.read().rsplit(")", 1)[1].split()[0] != "Z"
+            except FileNotFoundError:
+                if os.path.isdir("/proc/self"):
+                    return False
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            return True
+
+        def wait_for(done):
+            end = time.monotonic() + 30
+            while not done() and time.monotonic() < end:
+                time.sleep(0.05)
+            return done()
+
+        with tempfile.TemporaryFile(dir=RUN_FOLDER) as sink:
+            check = subprocess.Popen([sys.executable, SCRIPT, "--root", fixture.root, "--profile-file", profile],
+                                     cwd=RUN_FOLDER, stdout=sink, stderr=sink)
+            try:
+                self.assertTrue(wait_for(lambda: len(started()) >= 1), "no select started")
+                check.send_signal(signal.SIGTERM)
+                self.assertTrue(wait_for(lambda: check.poll() is not None), "the stopped check did not end")
+                self.assertTrue(wait_for(lambda: not any(map(alive, started()))), "a select outlived the stopped run")
+            finally:
+                for pid in [check.pid] + started():  # this case's own processes
+                    if alive(pid):
+                        os.kill(pid, signal.SIGKILL)
+                check.wait()
+
+
 class WhichRoot(ReportCase):
     def test_a_subfolder_as_root_is_not_a_different_report(self):
         fixture = Fixture("below", {"src/one.py": [TESTS[0]], "src/bare.py": []})
@@ -587,6 +816,107 @@ class WhichProfile(ReportCase):
         said = lines(done, "whole-tree")
         self.assertEqual(len(said), 1, done.stdout)
         self.assertTrue(said[0].startswith("none"), done.stdout)
+
+
+def defect(ident, path, suite, argv=None):
+    """One entry of `.github/known-defects.json`: the defect of `path` that the run of `suite` catches."""
+    # copy-of: hooks/test_mutate_ci.py: its helper takes the old and new text and plants them in calc.py for a real replay, and an import of it loads two more suites
+    return {"id": ident, "name": ident, "file": path, "old": "a", "new": "b", "argv": argv or ["python3", suite],
+            "classify": "fail_line"}
+
+
+def dotted(ident, path, suite):
+    """`defect` whose catcher is a unittest name in place of a path."""
+    name = suite[:-len(".py")].replace("/", ".") + ".Class.test_y"
+    return defect(ident, path, suite, ["python3", "-m", "unittest", name])
+
+
+class KnownDefects(unittest.TestCase):
+    """The pick for the file of each planted defect of `.github/known-defects.json` holds the suite that catches it."""
+
+    def judged(self, name, picks, defects, parts=False, changed="src/a.py", tracked=()):
+        """The finished check of a fixture whose one change is `changed`. `defects` is the list, raw text, or None for no
+        file. With `parts`, the profile is a `parts` one. `tracked` names more files the fixture holds."""
+        fixture = Fixture(name, picks)
+        if defects is not None:
+            fixture.put(".github/known-defects.json", defects if isinstance(defects, str) else json.dumps(defects))
+        fixture.commit(["src/b.py", *tracked], "the source and the defects")
+        fixture.squash(changed)
+        fixture.publish()
+        profile = None
+        if parts:
+            profile = {"parts": {"py": {"code": r"\.py$", "tests": TESTS_PATTERN,
+                                        "select": [sys.executable, fixture.select, "{path}"]}}}
+        return fixture, run(fixture.root, "--count", "1", "--profile-file", fixture.profile(profile))
+
+    def test_a_pick_without_the_catching_suite_is_a_miss(self):
+        # src/a.py is changed and holds defects; src/b.py holds one and is in no judged change.
+        fixture, done = self.judged("defects-miss", {"src/a.py": [TESTS[0], TESTS[2]], "src/b.py": [TESTS[0]]}, [
+            defect("held", "src/a.py", TESTS[0]), dotted("held-dotted", "src/a.py", TESTS[2]),
+            defect("lost", "src/b.py", TESTS[1]), dotted("lost-dotted", "src/a.py", TESTS[3])], parts=True)
+        said = done.stdout + done.stderr
+        misses = lines(done, "pick-miss")
+        self.assertEqual((done.returncode, len(misses)), (1, 2), "two catchers are outside their pick:\n" + said)
+        for miss, ident, path, suite in zip(sorted(misses, key=lambda line: "lost-dotted" in line),
+                                            ("lost", "lost-dotted"), ("src/b.py", "src/a.py"),
+                                            ("test_b", "test_d")):
+            for part in (ident, path, suite):
+                self.assertIn(part, miss, "a miss names the defect, the file and the suite:\n" + said)
+        self.assertEqual(fixture.asked(), ["src/a.py", "src/b.py"], "the picker starts once for each path")
+
+    def test_a_defect_that_cannot_be_read_is_unknown(self):
+        no_file, no_argv = defect("no-file", "src/a.py", TESTS[0]), defect("no-argv", "src/a.py", TESTS[0])
+        del no_file["file"], no_argv["argv"]
+        for name, defects in (("no-file", [no_file]), ("no-argv", [no_argv]),
+                              ("no-suite", [defect("no-suite", "src/a.py", "", ["make", "check"])]),
+                              ("known-defects", "[{")):
+            with self.subTest(defect=name):
+                _, done = self.judged("defects-" + name, {"src/a.py": [TESTS[0]]}, defects)
+                said = done.stdout + done.stderr
+                self.assertEqual((done.returncode, lines(done, "pick-miss")), (2, []),
+                                 "unknown is no pass and no miss:\n" + said)
+                self.assertRegex(done.stdout, r"(?m)^(stale-case|ERROR)\b.*%s" % name, said)
+        with self.subTest(defect="none: words that name no file"):
+            # A case name, a `-k` filter and an output folder sit beside the suite, and none is a gone catcher.
+            words = (("case-name", ["KnownDefects.test_case"]), ("k-filter", ["-k", "TestX.test_y"]),
+                     ("out-folder", ["--out", "/tmp/test_out"]))
+            _, done = self.judged("defects-words", {"src/a.py": [TESTS[0]]},
+                                  [defect(ident, "src/a.py", "", ["python3", TESTS[0]] + more) for ident, more in words])
+            self.assertEqual((done.returncode, lines(done, "stale-case")), (0, []), done.stdout + done.stderr)
+
+    def test_a_start_script_is_no_catcher(self):
+        _, done = self.judged("defects-script", {"src/a.py": [TESTS[0]]},
+                              [defect("by-script", "src/a.py", "", ["bash", "tools/run.sh"])], tracked=["tools/run.sh"])
+        said = done.stdout + done.stderr
+        stale = lines(done, "stale-case")
+        self.assertEqual((done.returncode, len(stale), lines(done, "pick-miss")), (2, 1, []),
+                         "an argv that names no test of the profile has no catcher:\n" + said)
+        self.assertIn("by-script", stale[0], said)
+
+    def test_no_defect_file_is_said_in_one_line(self):
+        _, done = self.judged("defects-none", {"src/a.py": [TESTS[0]]}, None)
+        said = [line for line in done.stdout.splitlines() if "defect" in line]
+        self.assertEqual((done.returncode, len(said)), (0, 1), done.stdout + done.stderr)
+        self.assertIn(said[0].split(":")[0], pick_check.LINE_KINDS, "a line of another kind reads as unknown")
+
+    def test_an_all_line_with_no_suite_means_every_test(self):
+        for name, answer, code, misses in (
+                ("alone", ["all: the map is stale"], 0, 0),
+                ("beside-a-suite", ["all: the map is stale", TESTS[0]], 1, 1),
+                ("family-of-all", ["all::family"], 1, 1),
+                ("beside-chatter", ["all: the map is stale", "chatter the select also prints"], 0, 0),
+                ("beside-a-line-outside-the-tests", ["all: the map is stale", "src/b.py"], 0, 0),
+                ("beside-a-gone-suite", ["all: the map is stale", "t/test_gone.py"], 1, 0)):  # 1: missing-test
+            with self.subTest(answer=name):
+                _, done = self.judged("defects-all-" + name, {"src/a.py": answer}, [defect("d", "src/a.py", TESTS[1])])
+                said = done.stdout + done.stderr
+                self.assertEqual((done.returncode, len(lines(done, "pick-miss"))), (code, misses), said)
+                if name == "alone":
+                    self.assertIn("the map is stale", done.stdout, "the reason of `all:` is printed:\n" + said)
+        with self.subTest(answer="for-a-changed-test-file"):
+            _, done = self.judged("defects-all-test", {TESTS[0]: ["all: the map is stale"]}, None, changed=TESTS[0])
+            self.assertEqual((done.returncode, lines(done, "no-rule")), (0, []),
+                             "a test file picks itself:\n" + done.stdout + done.stderr)
 
 
 # A fixture's hooks/mutate_guard.py for stored runs: `queue_pick` answers from `picks`, and as the profile's select it

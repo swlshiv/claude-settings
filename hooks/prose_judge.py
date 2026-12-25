@@ -32,18 +32,17 @@ def invoke_model(*args, **kwargs):
 RULE = "prose-judge"
 RULE_CITE = ("(decision rulings-declare-kind, each ruling in a decision record declares its kind) "
              "(rule speak-rewrite-superseded-in-place, superseded text is rewritten in place)")
-# The call waits the command-hook-timeout row's time left: the row less limits row MARGIN_ROW less the time since main() started
+# The call waits the command-hook-timeout row's time left: the row less one full hang stop less the time since main() started
 # (limits.judge_seconds_left), so its judge-call line is written before the app's cut (ruling 92). The judge fails open on a
 # timeout or an unreadable limits file, as it does on the app's kill. The row is read when the call runs, so a path the judge
 # skips loads no module, and an unreadable limits file fails open in main's try (the same path as a model error).
-MARGIN_ROW = "judge-margin-prose"
 
 
 def model_timeout(started):
-    """The model call's limit: the row's time left after its margin row, counted from `started`, the time.monotonic reading
+    """The model call's limit: the time left of its hook (limits.judge_seconds_left), counted from `started`, the time.monotonic reading
     at the start of main()."""
     import limits  # the one reader of the fixed limits (hooks/limits.json)
-    return limits.judge_seconds_left(MARGIN_ROW, started)
+    return limits.judge_seconds_left(started)
 
 
 OK_SHAPE = {"ok": (True, False)}

@@ -119,6 +119,7 @@ def _extras(root):
     return os.path.join(root, *layout().get("extras", "").split("/"))
 
 
+DUO_FOLDED, DUO_UNFOLDED = "iphone-duo-folded", "iphone-duo-unfolded"  # the device ids of the two iPhone Duo poses
 ROLLED_OUT = "rolled-out"  # the extras key that marks a repo as rolled out to the layout
 
 
