@@ -50,7 +50,8 @@ def audit_hook_file(tool=AUDIT_TOOL):
     named = re.search(r"hooks/([A-Za-z0-9_.-]+\.py)", commands[0])
     if not named:
         return None, "the PostToolUse command for %s names no hooks/<file>.py" % tool
-    return os.path.join(REPO, "hooks", named.group(1)), ""
+    # Beside the guard under test, so a mutant copy of the hooks runs its own audit.
+    return os.path.join(os.path.dirname(os.path.abspath(GUARD)), named.group(1)), ""
 
 
 def audit_wrapper_blocking(module):
@@ -613,7 +614,7 @@ def audit_wrapper_reasons(count):
     """A `-c` wrapper that runs the audit hook with `reasons` answering `count` fixture reasons, worded as REASON_FORMAT."""
     return ("import sys; sys.path.insert(0, %r); import start_session_audit as audit; "
             "audit.reasons = lambda payload: [%r %% i for i in range(%d)]; sys.exit(audit.main())"
-            % (os.path.join(REPO, "hooks"), REASON_FORMAT, count))
+            % (os.path.dirname(os.path.abspath(GUARD)), REASON_FORMAT, count))
 
 
 def audit_reasons_context(count, name):

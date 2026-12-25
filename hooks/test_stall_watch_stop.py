@@ -8261,7 +8261,8 @@ def GU05_queued_green_line_and_the_tool_ready_route_owe():
 
 @case
 def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
-    """GU06. green-unqueued: the merge tool's enqueued line, a merge, a close and a return to draft each end the debt, at
+    """GU06. green-unqueued: the merge tool's enqueued line, a merge, a close (gh pr close or the
+    connector's state closed) and a return to draft each end the debt, at
     this Stop and after the next user turn. A merged line of the merge tool that names the PR ends it in any result that
     is no error, whichever call printed it, also behind a line-number or path prefix. Controls: the same session without
     it blocks, and so do a merged line in an error result, one a sentence quotes and another PR's"""
@@ -8270,6 +8271,7 @@ def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
                ("merged by the tool", gu_call(repo, MERGED_AS_LINE.format(n=CI_PR, commit="1234abc"))),
                ("merged by the queue", gu_call(repo, MERGED_BY_QUEUE_LINE.format(n=CI_PR, commit="1234abc"))),
                ("merged by hand", [shell("gh pr merge %s --squash" % CI_PR)]), ("closed", [shell("gh pr close %s" % CI_PR)]),
+               ("closed by the connector", [mcp_pr(MCP_READY, state="closed")]),
                ("returned to draft", [ready(command="gh pr ready %s --undo" % CI_PR)]))
     problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
     for label, closer in closers:
