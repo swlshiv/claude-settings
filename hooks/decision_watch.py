@@ -931,21 +931,6 @@ def emit_judge_alert(out=None):
         print(json.dumps(out))
 
 
-IN_FLIGHT = []  # [(row, model, timeout, log_as)] of this process's judge calls that started and have not returned
-
-
-def judge_gave_up():
-    """A caller stopped waiting for its judge call (a thread join that ran out). Each call still in flight counts as a timeout, the
-    code `_run_model`'s own timeout gives: it is recorded for the alert and writes its judge-call line. The call's late return, if
-    the process lives to see it, adds nothing."""
-    for call in list(IN_FLIGHT):
-        IN_FLIGHT.remove(call)
-        row, model, timeout, log_as = call
-        note_judge_failure(row, judge_outcome(None, MODEL_TIMEOUT_ERROR), log_as=log_as)
-        if log_as is not None:
-            log_judge_call(log_as, None, MODEL_TIMEOUT_ERROR, timeout, model)
-
-
 def log_judge_call(log_as, verdict, error, timeout, model):
     """Append one guard.log line for one judge call: tool and session from `log_as` (label, session id), decision `noted`, rule
     `judge-call`, and a matched field of the verdict's durations (with_durations) then `limit=<s> outcome=<verdict|timeout|error>
@@ -999,16 +984,7 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
     row_model, row_effort = judge_row(row)
     model = row_model if model is None else model
     effort = row_effort if effort is _FROM_ROW else effort
-    call = (row, model, timeout, log_as)
-    IN_FLIGHT.append(call)
-    try:
-        verdict, error = _run_model(prompt, model, timeout, shape, effort)
-    finally:
-        given_up = call not in IN_FLIGHT  # judge_gave_up already counted this call
-        if not given_up:
-            IN_FLIGHT.remove(call)
-    if given_up:
-        return verdict, error
+    verdict, error = _run_model(prompt, model, timeout, shape, effort)
     note_judge_failure(row, judge_outcome(verdict, error), error, log_as)
     if log_as is not None:
         log_judge_call(log_as, verdict, error, timeout, model)

@@ -3159,6 +3159,7 @@ function buildCard(it) {
     departs ? h("p", { class: "departs" }, h("b", {}, "Departs from:"), " " + departs) : null,
     it.ref ? h("p", { class: "about" }, h("b", {}, "Goes to:"), " ", it.ref) : null,
     why,
+    ...(Array.isArray(it.options) ? it.options : []).map((o) => (typeof o.source === "string" && o.source.trim() ? h("p", { class: "about" }, h("b", {}, "Option " + letterOf(it, o.key) + "'s loss:"), " " + o.source) : null)),
     typeof it.home === "string" && it.home.trim() ? h("p", { class: "dest" }, "Lands in " + it.home + ".") : null,
   ].filter(Boolean);
   // The required form (decision question-form) shows its Goal and Problem lines in full. Any other context shows its first paragraph, and a long one
