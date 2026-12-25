@@ -1130,12 +1130,12 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
                                    fast, own_lock_rule)
         return going(_dirty_verdict(where, entry, path, decision) if dirty_tree else decision)
 
+    if dirty is not None and stopped is None:
+        return _blind(path, NO_STOPPED)
+    if stopped and stopped[0]:
+        return {"path": path, "action": "keep", "reason": "stopped: " + stopped[0]}
     if dirty is None:
         return _blind(path, NO_STATUS)
-    if stopped is None:
-        return _blind(path, NO_STOPPED)
-    if stopped[0]:
-        return {"path": path, "action": "keep", "reason": "stopped: " + stopped[0]}
     if dirty:
         return {"path": path, "action": "keep", "reason": "dirty"}
     # One read for the git-ignored entries: a tree holding one outside the throwaway set stays
