@@ -2970,13 +2970,16 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 1, "out", queue_ready="gap")
         text = self.swap(green, "  merge_group:\n", "")
-        with self.subTest(case="a private repo with no required check waits"):
-            code, out = self.repo(text, stamp=self.NONE, extras=self.PRIVATE).run("ci")
+        with self.subTest(case="a private repo with no required check and no pull_request trigger waits"):
+            off = self.swap(green, self.ON_GOOD, "on:\n  workflow_dispatch:\n")
+            code, out = self.repo(off, stamp=self.NONE, extras=self.PRIVATE).run("ci")
             self.assertEqual([line.split(" (")[0] for line in out.splitlines() if line.startswith("  queue-ready: ")],
                              ["  queue-ready: known gap - waits for compliance: private repo, no required check"], out)
             self.assertEqual(code, 0, out)
         for case, stamp, extras in (("public", self.NONE, '{"visibility": "public"}'),
                                     ("private with a required check", '{"merge": {"requiredChecks": "first-proof"}}',
+                                     self.PRIVATE),
+                                    ("private with no required check, its CI on for pull requests", self.NONE,
                                      self.PRIVATE)):
             with self.subTest(case=case):
                 self.judge(self.repo(text, stamp=stamp, extras=extras), 1, "out", queue_ready="gap")
@@ -3784,21 +3787,28 @@ class ChildLag(unittest.TestCase):
         def env(value):
             return "        env:\n          SHARD: %s\n" % value
 
+        def when(expr):
+            return "        if: %s\n" % expr
+
         for case, workflow in (
                 ("a named test step", step % (named, "")),
                 ("a step with no name", step % ("", "")),
                 ("a plain env value", step % (named, env("1"))),
+                ("an if: that reads a scope output", step % (named, when("needs.scope.outputs.tests == 'true'"))),
                 ("one step that runs beside one that does not",
                  step % (named, env("${{ matrix.shard }}")) + "      - name: Lint tests\n        run: python3 -m unittest\n")):
             with self.subTest(can_be_listed=case):
                 line = self.merge_item(workflow)
                 for word in ("name", "matrix", "strategy", "needs", "merge.readyChecks"):
                     self.assertIn(word, line, "the item does not say what works")
+                for part in ("env", "script"):  # an `if:` on a needs output is fine: the bar is on these two
+                    self.assertRegex(line, r"\b%s\b" % part, "the item bars more of a step than its env and script")
                 self.assertNotIn("cannot run", line)
         for case, workflow in (
                 ("a matrix env value", step % (named, env("${{ matrix.shard }}"))),
                 ("a strategy env value", step % (named, env("${{ strategy.job-total }}"))),
                 ("a needs env value", step % (named, env("${{ needs.scope.outputs.shard }}"))),
+                ("an if: that bin/ci-job cannot read", step % (named, when("needs.changes.outputs.tests != 'false'"))),
                 ("a matrix value in the script",
                  step.replace("unittest", "unittest ${{ matrix.shard }}") % (named, ""))):
             with self.subTest(cannot_run=case):
