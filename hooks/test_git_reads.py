@@ -99,9 +99,9 @@ class DeadRefLockTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def clone(self):
+    def clone(self, prefix="c"):
         """A clone whose origin's main has moved on, so the next fetch must write refs/remotes/origin/main."""
-        top = tempfile.mkdtemp(prefix="c", dir=self.base)
+        top = tempfile.mkdtemp(prefix=prefix, dir=self.base)
         bare, work = os.path.join(top, "o.git"), os.path.join(top, "w")
         run_git(top, "init", "-q", "--bare", "-b", "main", bare)
         run_git(top, "init", "-q", "-b", "main", work)
@@ -199,6 +199,17 @@ class DeadRefLockTests(unittest.TestCase):
                 path = self.lock(work)
                 with self.processes(listed and [(work if cwd == "HERE" else cwd, start) for cwd, start in listed]):
                     self.assert_kept(path, work)
+        with self.subTest("kept: another empty lock took its place while the processes were read"):
+            work = self.clone()
+            path = self.lock(work)
+
+            def replaced():
+                os.remove(path)
+                self.lock(work, age=400)  # old and empty too: only its identity and time tell it apart
+                return []
+
+            with mock.patch.object(git_reads, "git_processes", replaced):
+                self.assert_kept(path, work)
 
     def test_only_an_old_empty_lock_under_refs_remotes_is_cleared(self):
         with self.processes([]):
@@ -310,8 +321,8 @@ class DeadRefLockTests(unittest.TestCase):
 
     def test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it(self):
         """Real git processes, each waiting on its stdin, and the real process read."""
-        def waiting(where):
-            child = subprocess.Popen(["git", "-C", where, "cat-file", "--batch-check"], stdin=subprocess.PIPE,
+        def waiting(*place, cwd=None):
+            child = subprocess.Popen(["git", *place, "cat-file", "--batch-check"], cwd=cwd, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, text=True)
             self.addCleanup(child.communicate, timeout=30)
             child.stdin.write("HEAD\n")
@@ -322,16 +333,25 @@ class DeadRefLockTests(unittest.TestCase):
                 ("cleared: an older git in another clone", "elsewhere", -60, False),
                 ("kept: an older git here", "here", -60, True),
                 ("kept: an older git in a linked worktree", "linked", -60, True))
+        if not sys.platform.startswith("win"):  # no cheap read of another process's arguments there
+            rows += (("kept: an older git elsewhere that names this clone by --git-dir=", "--git-dir=", -60, True),
+                     ("kept: an older git elsewhere that names this clone by --git-dir", "--git-dir", -60, True),
+                     ("kept: the same, with a space in the clone's path", "--git-dir= space", -60, True))
         for what, folder, age, kept in rows:
             with self.subTest(what):
-                work = self.clone()
+                work = self.clone("c " if folder.endswith("space") else "c")
                 where = work
                 if folder == "elsewhere":
                     where = self.clone()
                 elif folder == "linked":
                     where = os.path.join(os.path.dirname(work), "linked")
                     run_git(work, "worktree", "add", "-q", "--detach", where)
-                waiting(where)
+                if folder.startswith("--git-dir"):
+                    named = os.path.join(work, ".git")
+                    words = ("--git-dir", named) if folder == "--git-dir" else ("--git-dir=" + named,)
+                    waiting(*words, cwd=self.base)
+                else:
+                    waiting("-C", where)
                 # age < 0: the lock is newer than the process's start. The clock then reads an hour later, so it is old.
                 path = self.lock(work, age=age)
                 ahead, clock = (3600 if age < 0 else 0), time.time

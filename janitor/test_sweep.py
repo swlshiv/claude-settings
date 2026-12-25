@@ -12198,10 +12198,11 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
 
     def test_the_session_end_deadline_bounds_the_retry_and_the_fetch_after_a_clear(self):
         """Each fetch takes 9 s of a fake clock and the retry's pause 2 s. A fetch is bounded by min(10, time left),
-        and none starts with no time left."""
+        and none starts with no time left. A retry that finds no time left keeps git's own lock error."""
         bare = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
         sha = run_vcs(self.repo, "rev-parse", "origin/main").stdout.strip()
-        for name, budget, want in (("time for three", 25.0, [10, 10.0, 5.0]), ("time for two", 20.0, [10, 9.0])):
+        for name, budget, want in (("time for three", 25.0, [10, 10.0, 5.0]), ("time for two", 20.0, [10, 9.0]),
+                                   ("under 2 s after the first", 10.5, [10])):
             with self.subTest(name):
                 branch = "side%d" % budget
                 require(run_vcs(bare, "update-ref", "refs/heads/" + branch, sha).returncode == 0, "no " + branch)
@@ -12227,6 +12228,10 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                         mock.patch.object(sweep._nowindow, "run", run), sweep.git_reads.reads_bounded():
                     out = self.run_sweep(0, flags=("--confirm", "--deadline-seconds", deadline_for(budget)))
                 self.assertEqual(seen, want, "the fetch starts and their limits\n" + out)
+                if len(want) == 1:
+                    told = [line for line in out.splitlines() if "git fetch failed:" in line]
+                    self.assertEqual(len(told), 1, "scope: not one failed fetch in the report\n" + out)
+                    self.assertIn("cannot lock ref", told[0], "git's own lock error is dropped from the report")
 
     def test_a_failed_fetch_is_reported_once_and_is_no_trees_reason(self):
         """A held lock on a tracking ref fails the run's fetch. The report says so once, with git's words.

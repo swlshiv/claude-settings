@@ -1906,6 +1906,17 @@ MUTATIONS = [
      '    code, said = git_reads.retry_lock_loss(("fetch",), once, root, time_left)\n',
      '    code, said = once()\n',
      'test_a_preview_and_a_confirm_run_clear_a_dead_ref_lock_and_name_it'),
+    ("dead lock: a lock that took the first one's place is removed",
+     'git_reads_locks',
+     ' or (now.st_ino, now.st_mtime_ns) != (seen.st_ino, seen.st_mtime_ns):',
+     ':',
+     'test_a_lock_is_cleared_only_when_no_read_leaves_it_possibly_live'),
+    ('dead lock: a git that names this clone by --git-dir does not keep it',
+     'git_reads_locks',
+     '            rows.append((named, start))\n',
+     '            pass\n',
+     'test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it',
+     'posix'),
 ]
 
 
