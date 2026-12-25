@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "janitor"))
 import sweep  # noqa: E402  the home of the agent worktree name test (janitor/sweep.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import children  # noqa: E402  the one reader of the child list and of the repos a lane merges in (lint/children.py)
+import git_reads  # noqa: E402  the one reader of the session records (hooks/git_reads.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
 import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
@@ -2527,6 +2528,31 @@ class GitFixtureMixin:
         vcs(self.primary, "update-ref", "refs/remotes/origin/trunk", sha)
         vcs(self.primary, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 
+    def make_origin(self):
+        """A bare origin that holds the checkout's main, with the stale grant files committed."""
+        self.origin_repo = os.path.join(self.root, "origin.git")
+        vcs(self.root, "init", "-q", "--bare", "-b", "main", "origin.git")
+        vcs(self.primary, "remote", "add", "origin", self.origin_repo)
+        self.set_grants(GRANT_STALE, GRANT_STALE_DOT)
+        self.commit("stale grants")
+        vcs(self.primary, "push", "-q", "origin", "main")
+
+    def advance_origin_main(self, commits=1, added=()):
+        """Another clone pushes `commits` commits to origin's main; the first carries fresh grants. The primary checkout
+        does not fetch them. `added` names more files the first commit adds, ignored ones too. Returns the new tip's sha."""
+        other = os.path.join(self.root, "other")
+        vcs(self.root, "clone", "-q", self.origin_repo, other)
+        self.put(os.path.join(other, "CLAUDE.md"), GRANT_FRESH)
+        self.put(os.path.join(other, ".claude", "CLAUDE.md"), GRANT_STALE_DOT)
+        for rel in added:
+            self.put(os.path.join(other, *rel.split("/")), "from origin\n")
+        vcs(other, "add", "-f", "--", "CLAUDE.md", ".claude/CLAUDE.md", *added)
+        vcs(other, "commit", "-q", "-m", "fresh grants at origin")
+        for number in range(2, commits + 1):
+            vcs(other, "commit", "-q", "--allow-empty", "-m", "origin commit %d" % number)
+        vcs(other, "push", "-q", "origin", "HEAD:main")
+        return vcs(other, "rev-parse", "HEAD").stdout.strip()
+
     def run_checked(self, session_cwd=None, path_dir=None, fetch_timeout="30", trace_file=None):
         """The hook's lines, after a control: the hook ran and printed its checkout line."""
         lines = self.run_hook(session_cwd=session_cwd, path_dir=path_dir, fetch_timeout=fetch_timeout,
@@ -2928,26 +2954,7 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
 
     def setUp(self):
         super().setUp()
-        self.origin_repo = os.path.join(self.root, "origin.git")
-        vcs(self.root, "init", "-q", "--bare", "-b", "main", "origin.git")
-        vcs(self.primary, "remote", "add", "origin", self.origin_repo)
-        self.set_grants(GRANT_STALE, GRANT_STALE_DOT)
-        self.commit("stale grants")
-        vcs(self.primary, "push", "-q", "origin", "main")
-
-    def advance_origin_main(self, commits=1):
-        """Another clone pushes `commits` commits to origin's main; the first carries fresh grants. The primary checkout
-        does not fetch them. Returns the new tip's sha."""
-        other = os.path.join(self.root, "other")
-        vcs(self.root, "clone", "-q", self.origin_repo, other)
-        self.put(os.path.join(other, "CLAUDE.md"), GRANT_FRESH)
-        self.put(os.path.join(other, ".claude", "CLAUDE.md"), GRANT_STALE_DOT)
-        vcs(other, "add", "-f", "--", "CLAUDE.md", ".claude/CLAUDE.md")
-        vcs(other, "commit", "-q", "-m", "fresh grants at origin")
-        for number in range(2, commits + 1):
-            vcs(other, "commit", "-q", "--allow-empty", "-m", "origin commit %d" % number)
-        vcs(other, "push", "-q", "origin", "HEAD:main")
-        return vcs(other, "rev-parse", "HEAD").stdout.strip()
+        self.make_origin()
 
     def checkout_lane(self):
         vcs(self.primary, "checkout", "-q", "-b", "lane-x")
@@ -5190,6 +5197,224 @@ def share_steps(text):
         if SHARE_TAKE in line:
             steps.append(("take", None))
     return steps
+
+
+# The line a start or an owner prompt prints when it moved the checkout: "moved X to Y, N commits".
+MOVED = re.compile(r"moved ([0-9a-f]{7,40}) to ([0-9a-f]{7,40}), (\d+) commits?")
+OWNER_PROMPT = "what is next?"
+# Prompts a tool or another session sends. None of them is the owner's.
+MACHINE_PROMPTS = (
+    "<task-notification>\n<task-id>z9</task-id>\n<status>completed</status>\n</task-notification>",
+    '<cross-session-message from="local_0">\ndone\n</cross-session-message>',
+)
+
+
+class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTests):
+    """Ruling fast-forward-clean-start and card 1383 option a. At a session start or an owner prompt, a session
+    fast-forwards its own clean checkout to origin/main, on the default branch or on a branch with no commits of its
+    own, and prints one "moved X to Y, N commits" line. Each case that holds the checkout still ends with its control:
+    with the one blocker gone, the same checkout moves."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+
+    def setUp(self):
+        super().setUp()
+        self.make_origin()
+
+    def fall_behind(self, **kwargs):
+        """Origin's main gains two commits. Returns (the checkout's HEAD, origin's new tip)."""
+        old = self.head_sha()
+        new = self.advance_origin_main(commits=2, **kwargs)
+        self.assertNotEqual(old, new, "scope: origin did not move")
+        return old, new
+
+    def branch_now(self):
+        return vcs(self.primary, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+    def start(self, source="startup"):
+        return "\n".join(self.run_hook(source=source))
+
+    def prompt(self, text=OWNER_PROMPT, transcript=None):
+        """The output of every UserPromptSubmit command of this repo's settings.json, run as the harness runs them,
+        with the config folder's hooks and lint folders linked to this tree. The case names no script, so the move may
+        live in any of them."""
+        for name in ("hooks", "lint"):
+            link = os.path.join(self.config, name)
+            if not os.path.islink(link):
+                self.link_to(os.path.join(HERE, "..", name), link)
+        home = os.path.join(self.root, "home")
+        os.makedirs(home, exist_ok=True)
+        _argv, env, _payload, where = self.hook_launch()
+        env.update(HOME=home, GIT_CONFIG_NOSYSTEM="1")
+        body = {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "cwd": where.replace("\\", "/"),
+                "prompt": text}
+        if transcript is not None:
+            body["transcript_path"] = transcript.replace("\\", "/")
+        with open(os.path.join(HERE, "..", "settings.json"), encoding="utf-8") as handle:
+            groups = json.load(handle)["hooks"]["UserPromptSubmit"]
+        commands = [hook["command"] for group in groups for hook in group["hooks"]]
+        self.assertTrue(commands, "scope: settings.json has no UserPromptSubmit command")
+        out = []
+        for command in commands:
+            answer = subprocess.run([sh_exe(), "-c", command], input=json.dumps(body), capture_output=True, text=True,
+                                    env=env, cwd=where, timeout=120)
+            out.append(answer.stdout)
+        return "\n".join(out)
+
+    def assert_held(self, output, old, why):
+        self.assertEqual(self.head_sha(), old, "the checkout moved %s" % why)
+        self.assertIsNone(MOVED.search(output), "a moved line printed %s: %r" % (why, output))
+
+    def assert_moved(self, output, old, new, why):
+        self.assertEqual(self.head_sha(), new, "the checkout did not move to origin/main %s" % why)
+        found = MOVED.findall(output)
+        self.assertEqual(len(found), 1, "want one moved line %s, got %r" % (why, output))
+        before, after, count = found[0]
+        self.assertTrue(old.startswith(before) and new.startswith(after), "the line names %s to %s, not %s to %s"
+                        % (before, after, old, new))
+        self.assertEqual(count, "2", "the line's commit count")
+
+    def session_record(self, session_id, cwd):
+        """A session record of the platform for a live process in `cwd`. Returns the call that ends that session."""
+        proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+        record = {"pid": proc.pid, "sessionId": session_id, "cwd": cwd, "startedAt": int(time.time() * 1000)}
+        path = os.path.join(self.config, "sessions", "%d.json" % proc.pid)
+        self.put(path, json.dumps(record))
+
+        def end():
+            proc.stdin.close()
+            proc.wait(timeout=60)
+
+        self.addCleanup(end)
+        self.assertIs(git_reads.session_is_live(record), True, "scope: the fixture's session does not read as live")
+        return end
+
+    def test_a_clean_default_branch_behind_origin_moves_at_startup(self):
+        # Also the allowed neighbours: this session's own record, and a live session in a linked worktree under the
+        # checkout, which has a checkout of its own.
+        nested = os.path.join(self.primary, ".claude", "worktrees", "agent-other")
+        vcs(self.primary, "worktree", "add", "-q", "--detach", nested, "HEAD")
+        self.session_record(SESSION, self.primary)
+        self.session_record("another-session", nested)
+        old, new = self.fall_behind()
+        self.assert_moved(self.start(), old, new, "at a startup start")
+        self.assertEqual(self.branch_now(), "main", "the move left its branch")
+
+    def test_a_branch_with_no_commits_of_its_own_moves_and_stays_on_its_branch(self):
+        vcs(self.primary, "checkout", "-q", "-b", "idle")
+        old, new = self.fall_behind()
+        self.assert_moved(self.start(), old, new, "on a branch with no commits of its own")
+        self.assertEqual(self.branch_now(), "idle", "the move left its branch")
+
+    def test_a_branch_with_a_commit_of_its_own_is_left(self):
+        base = self.head_sha()
+        vcs(self.primary, "checkout", "-q", "-b", "lane-x")
+        self.commit("work of its own")
+        old, new = self.fall_behind()
+        self.assert_held(self.start(), old, "with a commit of its own")
+        vcs(self.primary, "checkout", "-q", "-b", "idle", base)
+        self.assert_moved(self.start(), base, new, "on an idle branch at the same base")
+
+    def test_a_detached_head_is_left(self):
+        vcs(self.primary, "checkout", "-q", "--detach")
+        old, new = self.fall_behind()
+        self.assert_held(self.start(), old, "on a detached HEAD")
+        vcs(self.primary, "checkout", "-q", "main")
+        self.assert_moved(self.start(), old, new, "on main")
+
+    def test_an_uncommitted_or_untracked_file_holds_the_checkout(self):
+        old, new = self.fall_behind()
+        edited = os.path.join(self.primary, "f.txt")
+        self.put(edited, "edited\n")
+        self.assert_held(self.start(), old, "with an uncommitted edit")
+        self.put(edited, "base\n")
+        stray = os.path.join(self.primary, "stray.txt")
+        self.put(stray, "stray\n")
+        self.assert_held(self.start(), old, "with an untracked file")
+        os.remove(stray)
+        self.assert_moved(self.start(), old, new, "once the tree was clean")
+
+    def test_an_ignored_file_at_a_path_origin_adds_is_not_overwritten(self):
+        old, new = self.fall_behind(added=(".claude/notes.txt",))
+        mine = os.path.join(self.primary, ".claude", "notes.txt")
+        self.put(mine, "mine\n")
+        output = self.start()
+        with open(mine, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "mine\n", "the move overwrote an ignored file")
+        self.assert_held(output, old, "over an ignored file")
+        os.remove(mine)
+        self.assert_moved(self.start(), old, new, "once the ignored file was gone")
+
+    def test_a_merge_or_am_in_progress_holds_the_checkout(self):
+        base = self.head_sha()
+        vcs(self.primary, "checkout", "-q", "-b", "side")
+        self.commit("side work")
+        vcs(self.primary, "checkout", "-q", "main")
+        old, new = self.fall_behind()
+        self.assertEqual(base, old, "scope: main moved")
+        vcs(self.primary, "merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "side")
+        self.assertEqual(vcs(self.primary, "status", "--porcelain").stdout, "", "scope: the merge left the tree dirty")
+        self.assert_held(self.start(), old, "during a merge")
+        vcs(self.primary, "merge", "--abort")
+        patch = os.path.join(self.root, "bad.patch")
+        self.put(patch, "From: a <a@example.invalid>\nSubject: x\n\n---\ndiff --git a/f.txt b/f.txt\n"
+                        "--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-absent\n+new\n")
+        am = subprocess.run([VCS, "-C", self.primary, *IDENT, "am", patch], capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(am.returncode, 0, "scope: the patch applied")
+        self.assertTrue(os.path.isdir(os.path.join(self.primary, ".git", "rebase-apply")), "scope: no am in progress")
+        self.assertEqual(vcs(self.primary, "status", "--porcelain").stdout, "", "scope: the am left the tree dirty")
+        self.assert_held(self.start(), old, "during an am")
+        vcs(self.primary, "am", "--abort")
+        self.assert_moved(self.start(), old, new, "once nothing was in progress")
+
+    def test_a_checkout_another_live_session_shares_is_left_until_that_session_ends(self):
+        sub = os.path.join(self.primary, "sub")
+        os.makedirs(sub)
+        old, new = self.fall_behind()
+        end = self.session_record("another-session", sub)
+        self.assert_held(self.start(), old, "under another live session")
+        end()
+        self.assert_moved(self.start(), old, new, "once the other session had ended")
+
+    def test_a_compact_start_leaves_the_checkout_and_a_startup_moves_it(self):
+        old, new = self.fall_behind()
+        self.assert_held(self.start(source="compact"), old, "at a compact start")
+        self.assert_moved(self.start(), old, new, "at a startup start")
+
+    def test_an_owner_prompt_moves_the_checkout_and_a_machine_prompt_does_not(self):
+        old, new = self.fall_behind()
+        for text in MACHINE_PROMPTS:
+            with self.subTest(prompt=text.split(">")[0]):
+                self.assert_held(self.prompt(text), old, "on a prompt the owner did not send")
+        self.assert_moved(self.prompt(), old, new, "on an owner prompt")
+
+    def test_an_owner_prompt_waits_while_an_agent_or_a_background_command_runs(self):
+        old, new = self.fall_behind()
+        transcript = os.path.join(self.root, "transcript.jsonl")
+        records = []
+
+        def add(record):
+            records.append(dict(record, timestamp="2026-01-01T00:00:%02d.000Z" % len(records)))
+            self.put(transcript, "".join(json.dumps(each) + "\n" for each in records))
+
+        def launch(call, tool, result):
+            add({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": call, "name": tool, "input": {"run_in_background": True}}]}})
+            add({"type": "user", "toolUseResult": result, "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": call, "content": "launched"}]}})
+
+        def finish(job):
+            add({"type": "queue-operation", "operation": "enqueue", "content":
+                 "<task-notification>\n<task-id>%s</task-id>\n<status>completed</status>\n</task-notification>" % job})
+
+        launch("t1", "Bash", {"backgroundTaskId": "shell1"})
+        self.assert_held(self.prompt(transcript=transcript), old, "while a background command runs")
+        finish("shell1")
+        launch("t2", "Agent", {"isAsync": True, "status": "async_launched", "agentId": "agent1"})
+        self.assert_held(self.prompt(transcript=transcript), old, "while an agent runs")
+        finish("agent1")
+        self.assert_moved(self.prompt(transcript=transcript), old, new, "once both had ended")
 
 
 class SessionStartSharedCapCountTests(unittest.TestCase):
