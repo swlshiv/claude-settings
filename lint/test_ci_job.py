@@ -2157,6 +2157,8 @@ class NotRunLines(Job):
         for file, event, name in (("duo-ui.yml", "pull_request", "Duo UI tests"), ("nightly.yml", "push", "Nightly release")):
             with open(os.path.join(folder, file), "w", encoding="utf-8", newline="\n") as f:
                 f.write("name: %s\non: %s\njobs:\n  ui:\n    runs-on: ubuntu-latest\n    steps:\n" % (file, event) + step(name, "npm test"))
+        with open(os.path.join(folder, "latin1.yml"), "wb") as f:  # not UTF-8, so its triggers cannot be read
+            f.write(b"name: \xe9\non: push\n")
         self.commit_main()
         rc, lines, out = self.run_job(self.DEGEN[2], other=[], args=("--lint", "--base", "main"))
         self.assertEqual((rc, by_step(lines).get("Python lint")), (0, "PASS"), out)
@@ -2164,6 +2166,13 @@ class NotRunLines(Job):
         self.assertTrue([ln for ln in told if "Duo UI tests" in ln or "duo-ui" in ln or "workflow" in ln],
                         "no `not run:` line tells of the second pull_request workflow\n" + out)
         self.assertEqual([ln for ln in told if "Nightly release" in ln], [], out)
+        sys.path.append(os.path.join(HERE, "..", "merge"))  # append: no module of the merge dir shadows one this suite imports
+        import merge  # noqa: E402  its OTHER_WORKFLOW_TAIL is how lane lint keeps this line outside its cap
+        for file in ("duo-ui.yml", "latin1.yml"):
+            named = [ln for ln in told if file in ln]
+            self.assertEqual(len(named), 1, "%s has no `not run:` line of its own\n%s" % (file, out))
+            self.assertTrue(named[0].startswith(merge.UNRUN_PREFIX) and named[0].endswith(merge.OTHER_WORKFLOW_TAIL),
+                            "lane lint would not read this line as another workflow's: %r" % named[0])
 
     NO_LINT = (DEGEN[0], DEGEN[1], DEGEN[3], DEGEN[4])  # DEGEN without its one lint step
 

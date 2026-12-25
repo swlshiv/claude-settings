@@ -22,6 +22,7 @@ from shards import shard_loader  # noqa: E402  the one shard helper: SILENT_UNDO
 sys.path.append(os.path.join(HERE, "..", "hooks"))
 import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
 import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
+import own_session  # noqa: E402  the line the guard asks a pull request body for (own_session_line)
 
 RUN = os.path.realpath(_test_temp.run_folder())  # every temp repo of this run lives under it, removed at exit
 atexit.register(shutil.rmtree, RUN, True)
@@ -445,6 +446,16 @@ class PrBodyEscape(unittest.TestCase):
             with self.subTest(link=name):
                 ok, why = self.excused(body)
                 self.assertTrue(ok, "a session link beside the posted footer hid the Drops-lines line: %r" % (why,))
+        # The line a body names its session by, as the guard asks for it (hooks/own_session.py), is closing text as the bare link is.
+        cloud, desktop = self.session_lines()
+        for name, body in (("footer below", "Summary.\n\n%s\n\n%s\n\n---\n%s\n" % (L, cloud, F)),
+                           ("crlf", "Summary.\r\n\r\n%s\r\n\r\n%s\r\n\r\n---\r\n%s\r\n" % (L, cloud, F)),
+                           ("footer above", "Summary.\n\n%s\n\n---\n%s\n\n%s\n" % (L, F, cloud)),
+                           ("under the attribution", "Summary.\n\n%s\n\n%s\n\n%s\n" % (L, self.ATTR, cloud)),
+                           ("a desktop session", "Summary.\n\n%s\n\n%s\n\n---\n%s\n" % (L, desktop, F))):
+            with self.subTest(session_line=name):
+                ok, why = self.excused(body)
+                self.assertTrue(ok, "the Session: line hid the Drops-lines line: %r" % (why,))
 
     def test_a_trailer_above_prose_and_the_posting_footer_excuses_nothing(self):  # control
         L, F = self.LINE, self.FOOT
@@ -460,14 +471,25 @@ class PrBodyEscape(unittest.TestCase):
         # With the footer in the body, only a paragraph that holds the session link and nothing else is skipped.
         S = self.SESSION
         self.assert_nothing_excused(["Summary.\n\n%s\n\n%s\n\n---\n%s\n" % (L, last, F) for last in (
-            "The fix is described at %s" % S, "Session: %s" % S, "%s has the log" % S, "Closing prose.\n%s" % S,
-            "https://claude.ai/code/notes")]
+            "The fix is described at %s" % S, "%s has the log" % S, "Closing prose.\n%s" % S,
+            "https://claude.ai/code/notes", "Session: %s ran the suite twice." % S, "Session: see %s" % S,
+            "Session: %s\nClosing prose." % S, "Session: notes from the review")]
             + ["Summary.\n\n%s\n\nClosing prose.\n\n%s\n\n---\n%s\n" % (L, S, F),  # the trailer in the middle of the body
                "Summary.\n\n%s\n\n---\n%s\n\nClosing prose.\n\n%s\n" % (L, F, S)])
+        # With no posted footer and no attribution, neither the link nor the Session: line is skipped.
+        self.assert_nothing_excused(["Summary.\n\n%s\n\n%s\n" % (L, last) for last in (S, *self.session_lines())])
 
     # Claude's session URL line follows the attribution: as its own paragraph, or on the attribution's next line. The URL is
     # no prose, so the key line above the attribution still counts, as it does without the URL.
     SESSION = "https://claude.ai/code/session_013NEJL2SdAA1CCG5eTFVFVr"
+
+    def session_lines(self):
+        """-> the cloud and the desktop form of the line the guard asks a pull request body for."""
+        lines = []
+        for own in (self.SESSION.rsplit("/", 1)[1], "local_01234567-89ab-cdef-0123-456789abcdef"):
+            with unittest.mock.patch.object(own_session, "own_body_id", return_value=own):
+                lines.append(own_session.own_session_line())
+        return lines
 
     def assert_reads_as_without_url(self, pairs):
         """Each (body without the URL, the same body with it): the first is excused (scope), and the second must be too."""
