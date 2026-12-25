@@ -6,6 +6,8 @@ Owner, 2026-10-12: a SubagentStart hook injects the standing rules, so a brief n
 
 Each `COMMON` line is marked for every type, or for writing types only. Writing types are every type outside `READ_ONLY` (reviewer, Explore, Plan, claude-code-guide, design-reviewer and refuter). An unknown type writes. Type names match ignoring case.
 
+The scratchpad folder line (`FOLDER_LINE`) goes to every agent type. It says that the agents of a session share the scratchpad, and names the agent's own folder there by the payload's `agent_id` (decision `scratchpad-owner`). The id is checked by `guard_checkout.AGENT_ID`. A missing or bad id, or a `guard_checkout` that does not load, drops this line only.
+
 The note lines come from `AGENT_FORM_RULES` in `lint/check_record_slugs.py`, filled from the repo's layout, and are given only when that layout reads. The cite line comes from `cite.form` in `.github/stamp.json`, and is given only when that file sets it.
 
 The standing lines that carry the git bans go to every agent type. The stash line bans the stash verb everywhere. The reset line bans, outside an agent worktree (a folder under .claude/worktrees), the discarding resets (the flags `RESET_DISCARD_FLAGS` names), a checkout of a path, and the restore verb. Inside an agent worktree an agent may run those. The stash stack is shared by every worktree. The guard allows a whole-tree discard only in an agent worktree (`agent_owned_worktree` in `hooks/guard_throwaway.py`): it refuses one in the main checkout and in a hand-made worktree. A named-file checkout or restore passes in any linked worktree, not in the main checkout (decision `agent-worktree-discard-is-noted`, which holds the owner's October rulings).

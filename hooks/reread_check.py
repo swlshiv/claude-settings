@@ -566,7 +566,8 @@ AUDIT_REMEDY = (
     "and not beside another call. Then spawn one Explore agent on Sonnet with "
     "exactly that brief, whose first line is `" + _esc(EXPLORE_AUDIT_MARKER or "Audit:") + "` (step 3 of the handoff "
     "prompt). The brief names this session's transcript path, and a spawn whose brief does not name it clears nothing. "
-    "That spawn clears this check. Then repeat the call.")
+    "If the agent runs in the background, end your turn: its end wakes you. "
+    "If its report is already in the result, rewrite the handoff from it now.")
 # The cite closes each message that prints the remedy. The guard's refusal spells it as a literal, because the
 # refusal-cite scan reads literals only.
 AUDIT_CITE = " (decision precompact-handoff, item 16)"
