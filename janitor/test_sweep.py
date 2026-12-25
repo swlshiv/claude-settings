@@ -16366,6 +16366,17 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
                 return True
         return False
 
+    @staticmethod
+    def filler(size):
+        """SIZE bytes of 1 KiB lines that hold no token shape."""
+        return ("x" * 1023 + "\n") * (size // 1024)
+
+    def held_cap(self):
+        """The scan cap for a path HEAD holds; an assert, not an AttributeError, when the module has none."""
+        cap = getattr(sweep, "ARCHIVE_SCAN_HELD_FILE_BYTES", None)
+        self.assertIsNotNone(cap, "sweep has no ARCHIVE_SCAN_HELD_FILE_BYTES: a path HEAD holds has no higher cap")
+        return cap
+
     def assertTwinRemoved(self, twin):
         self.assertFalse(os.path.isdir(twin), "the clean twin %s survived: the sweep never reached its repository"
                          % twin)
@@ -16440,6 +16451,29 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
             self.sweep([repo])
             self.assertTwinRemoved(twin)
             self.expect_unsent(repo, sha, tree, "lane-edge", "edit five lines below the token")
+        # over the cap for a new file, in HEAD and on disk: a path HEAD holds is read under the higher cap
+        body = self.filler(2 * sweep.ARCHIVE_SCAN_FILE_BYTES)
+        with self.subTest(edit="held file over the cap for a new file"):
+            repo, tree, twin = self.holding("big", {"f.txt": self.OLD_LINE + body})
+            write(os.path.join(tree, "f.txt"), self.OLD_LINE + body + "edited\n")
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertEqual(self.archived(repo, "lane-big", "f.txt"), self.OLD_LINE + body + "edited\n",
+                             "a small edit to a large tracked file was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-big", "large tracked file, old token, small edit")
+        with self.subTest(edit="new token past the first MiB of a held file"):
+            repo, tree, twin = self.holding("deep", {"f.txt": self.OLD_LINE + body})
+            write(os.path.join(tree, "f.txt"),
+                  self.OLD_LINE + body[:len(body) * 3 // 4] + "other = " + self.NEW + "\n")
+            sha = self.blob_of(tree, "f.txt")
+            # asked with no index blob: the sweep's blob scan would find the token even if the disk read stopped short
+            self.assertEqual(sweep._content_scan(tree, "HEAD", ["f.txt"]), ("github-token", "f.txt"),
+                             "the disk read of a held file stopped before its new token")
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-deep", "new token past the first MiB")
+            self.assertIn("a github-token shape in file f.txt", self.row(out, tree) or "",
+                          "the large file was not read through to its new token")
 
     def test_a_crlf_disk_file_over_an_lf_head_is_compared_by_its_lines(self):
         def crlf_over_lf(name, head, disk):
@@ -16480,6 +16514,15 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         self.assertTrue(self.reachable_in_archives(repo, sha),
                         "a staged edit beside a token HEAD already holds was not archived: %r" % self.row(out, tree))
         self.expect_archived(tree, repo, "lane-stg", "old token, staged edit six lines below")
+        with self.subTest(blob="staged blob of a held path over the cap for a new file"):
+            body = self.OLD_LINE + self.filler(2 * sweep.ARCHIVE_SCAN_FILE_BYTES)
+            repo, tree, twin = self.holding("stgbig", {"f.txt": body})
+            sha = self.stage_then_disk(tree, "f.txt", body + "staged\n", body)
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertTrue(self.reachable_in_archives(repo, sha),
+                            "a large staged edit to a tracked file was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-stgbig", "large tracked file, small staged edit")
 
     def test_a_changed_value_on_a_matched_line_keeps_the_tree(self):
         # the password shape matches the name and the separator only, not the value beside them
@@ -16543,7 +16586,7 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         self.expect_unsent(repo, sha, tree, "lane-rpl", "staged token blob hidden by git replace")
 
     def test_a_head_version_over_the_size_cap_keeps_the_tree(self):
-        big = self.OLD_LINE + "x" * sweep.ARCHIVE_SCAN_FILE_BYTES + "\n"
+        big = self.OLD_LINE + self.filler(self.held_cap()) + "end\n"
         repo, tree, twin = self.holding("cap", {"f.txt": big})
         write(os.path.join(tree, "f.txt"), self.OLD_LINE + "edited\n")
         sha = self.blob_of(tree, "f.txt")
@@ -16568,6 +16611,29 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
                 self.sweep([repo])
                 self.assertTwinRemoved(twin)
                 self.expect_unsent(repo, sha, tree, "lane-nxt-" + label, "changed value under the same name line")
+
+        # a match of more lines than a set of HEAD's runs holds: it is searched for in HEAD's whole text
+        # `zz` is no well-known cookie name: with `sid`, a second shape reads the value line alone and keeps the tree
+        head = "Coo" + "kie:\n" + "\n" * sweep.ARCHIVE_HELD_SET_LINES + "zz=%s\n"
+        below = "".join("line %d\n" % n for n in range(1, 7))
+        old, new = (head % value + below for value in ("Zq7" * 4, "Wm8" * 4))
+        self.require_shape(old, "cookie-header")
+        self.require_shape(new, "cookie-header")
+        with self.subTest(form="long match, unchanged"):
+            repo, tree, twin = self.holding("long", {"c.txt": old})
+            write(os.path.join(tree, "c.txt"), old + "edited\n")  # more than five lines under the match
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.assertEqual(self.archived(repo, "lane-long", "c.txt"), old + "edited\n",
+                             "a long match that HEAD holds was not archived: %r" % self.row(out, tree))
+            self.expect_archived(tree, repo, "lane-long", "unchanged long match")
+        with self.subTest(form="long match, changed value"):
+            repo, tree, twin = self.holding("longv", {"c.txt": old})
+            write(os.path.join(tree, "c.txt"), new)
+            sha = self.blob_of(tree, "c.txt")
+            self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-longv", "changed value at the end of a long match")
 
     def test_old_matches_on_one_line_are_judged_once(self):
         line = ("token = " + self.OLD + " ") * 200 + "\n"
@@ -17574,6 +17640,60 @@ class DirtyTreeArchiveTests(_DirtyTreeFixture):
             line = self.row(out, staged) or ""
             self.assertIn("file big-staged.bin was not scanned", line,
                           "the kept row does not name the unscanned staged file: %r" % line)
+        body = self.filler(2 * sweep.ARCHIVE_SCAN_FILE_BYTES)
+        # the higher cap goes by name: a new path with the very blob of a held path stays under the cap for a new file
+        for order, new in (("before", "a.bin"), ("after", "z.bin")):
+            with self.subTest(arm="new staged file with a held file's bytes, sorted %s it" % order):
+                repo = self.repo("c29-same-" + order, extra={"m.txt": body})
+                tree = self.tree(repo, "c29-same-" + order)
+                held = self.stage_then_disk(tree, "m.txt", body + "edited\n", "small\n")
+                added = self.stage_then_disk(tree, new, body + "edited\n", "small\n")
+                require(held == added, "the two staged files are not one blob")
+                twin = self.twin(repo, "c29-same-" + order)
+                out = self.sweep([repo])
+                self.assertTwinRemoved(twin)
+                self.expect_kept(tree, repo, "lane-c29-same-" + order, "new file sharing a held file's blob")
+                line = self.row(out, tree) or ""
+                self.assertIn("file %s was not scanned (over %d bytes" % (new, sweep.ARCHIVE_SCAN_FILE_BYTES),
+                              line, "the new path was not held to the cap for a new file: %r" % line)
+        with self.subTest(arm="held files over the total"):
+            repo = self.repo("c29-total", extra={"m.txt": "base\n", "n.txt": "base\n"})
+            tree = self.tree(repo, "c29-total")
+            write(os.path.join(tree, "m.txt"), body)
+            write(os.path.join(tree, "n.txt"), body)
+            twin = self.twin(repo, "c29-total")
+            # the total shrunk to hold one of the two files and not both
+            with mock.patch.object(sweep, "ARCHIVE_SCAN_TOTAL_BYTES", 3 * sweep.ARCHIVE_SCAN_FILE_BYTES):
+                out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_kept(tree, repo, "lane-c29-total", "held files over the total")
+            line = self.row(out, tree) or ""
+            self.assertIn("file n.txt was not scanned", line,
+                          "the total did not stop at the second held file: %r" % line)
+        with self.subTest(arm="held file over the higher cap"):
+            cap = self.held_cap()
+            repo = self.repo("c29-over", extra={"m.txt": "base\n"})
+            tree = self.tree(repo, "c29-over")
+            write(os.path.join(tree, "m.txt"), self.filler(cap + sweep.ARCHIVE_SCAN_FILE_BYTES))
+            twin = self.twin(repo, "c29-over")
+            out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_kept(tree, repo, "lane-c29-over", "held file over the higher cap")
+            line = self.row(out, tree) or ""
+            self.assertIn("file m.txt was not scanned (over %d bytes" % cap, line,
+                          "the kept row does not name the cap that applied: %r" % line)
+        with self.subTest(arm="held file with a HEAD listing that failed"):
+            repo = self.repo("c29-nolist", extra={"m.txt": "base\n"})
+            tree = self.tree(repo, "c29-nolist")
+            write(os.path.join(tree, "m.txt"), body)
+            twin = self.twin(repo, "c29-nolist")
+            with mock.patch.object(sweep, "_head_blobs", return_value={}):
+                out = self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_kept(tree, repo, "lane-c29-nolist", "held file with a HEAD listing that failed")
+            line = self.row(out, tree) or ""
+            self.assertIn("file m.txt was not scanned (over %d bytes" % sweep.ARCHIVE_SCAN_FILE_BYTES, line,
+                          "a failed HEAD listing raised the cap: %r" % line)
 
     def test_30_dirty_tree_holding_a_non_throwaway_ignored_file_is_kept_and_pushes_nothing(self):
         """Main's keep for a git-ignored entry outside the throwaway set (decision `when-a-worktree-may-be-removed`):
