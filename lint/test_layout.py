@@ -1056,6 +1056,7 @@ class HostedMark(GitTree):
                 for folder in folders for top, _dirs, names in os.walk(folder) for name in names}
 
     def test_the_mark_read_is_one_git_process_and_writes_no_file(self):
+        """Two reads of one root in one process start git once."""
         for mark in ('{"hosted": true}', None):
             with self.subTest(mark=mark):
                 self.repo(mark)
@@ -1071,8 +1072,10 @@ class HostedMark(GitTree):
                 before = self.files_now(self.tree, config)
                 with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
                         mock.patch.object(subprocess, "Popen", Counted):
-                    self.layout.waiting_page(self.tree)
-                self.assertEqual(len(started), 1, "want one process for the mark read, got %r" % (started,))
+                    first = self.layout.waiting_page(self.tree)
+                    again = self.layout.waiting_page(self.tree)
+                self.assertEqual(len(started), 1, "want one process for two reads of one root, got %r" % (started,))
+                self.assertEqual(again, first, "the second read of one root answered otherwise")
                 self.assertIn("git", os.path.basename(str(started[0][0])), "the one process is not git")
                 self.assertEqual(self.files_now(self.tree, config), before, "the mark read wrote a file")
 

@@ -1852,7 +1852,30 @@ class PageRepublishLine(Env):
         """The UNKNOWN lines of the waiting page: a read that could not run, named by its file."""
         return [l for l in out.splitlines() if l.startswith("merge: #7 ") and "UNKNOWN:" in l and "page.html" in l]
 
+    def swlshiv_repo(self, mark):
+        """The merging clone's origin reads as github.com/swlshiv/widgets (insteadOf keeps the fixture bare behind it), and
+        origin's record branch holds the page mark when `mark`, else a record branch with no mark."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "roadmap", "origin/main")
+        put(os.path.join(o, "waiting/meta/page.json" if mark else "waiting/meta/other.json"), '{"hosted": true}')
+        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "record"); sh(o, "git", "push", "-q", "origin", "roadmap")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        bare = sh(self.co, "git", "config", "remote.origin.url").strip()
+        url = "https://github.com/swlshiv/widgets.git"
+        sh(self.co, "git", "config", "url.%s.insteadOf" % bare, url)
+        sh(self.co, "git", "config", "remote.origin.url", url)
+
+    def test_a_merge_in_a_repo_marked_hosted_asks_for_no_republish(self):
+        self.swlshiv_repo(mark=True)
+        self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
+        rc, out = self.run_merge("7", "--confirm")
+        self.assert_merged(rc, out)
+        asks = [l for l in out.splitlines() if "page writer republishes" in l or "republish only this repo" in l]
+        self.assertEqual(asks, [], "a repo whose page is hosted was asked to republish\n" + out)
+        self.assertEqual(self.page_unknowns(out), [], "the diff was readable, so no UNKNOWN line\n" + out)
+
     def test_a_merged_pr_that_changes_the_page_prints_one_republish_line_after_the_merged_as_line(self):
+        self.swlshiv_repo(mark=False)
         self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
         rc, out = self.run_merge("7", "--confirm")
         self.assert_merged(rc, out)
