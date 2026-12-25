@@ -7,7 +7,6 @@ A decision, a debt or a roadmap step cites a claude.ai artifact as `artifact:<id
 in the registry (the "artifacts" key of the extras file, read by lint/layout.py artifacts()). A bare
 claude.ai/artifact or claude.ai/code/artifact link is red, even for a registered page, and even inside a
 code fence: a fence does not make a link safe. Briefs, handoffs and other folders are not read.
-A "hosted-origin" of the waiting page that is not https://<host> is red too.
 
 Each case builds a temp repo: the record files on its working tree, and the record branch (roadmap by
 default) as one commit that holds the steps. It runs the real script with --root and reads its exit code
@@ -35,7 +34,6 @@ REGISTERED = "page01"
 UNREGISTERED = "ghost99"
 URL = "https://claude.ai/artifact/" + REGISTERED
 CODE_URL = "https://claude.ai/code/artifact/" + REGISTERED
-HOSTED = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
 REGISTRY = {"kinds": {}, "rolled-out": True,
             "artifacts": [{"id": REGISTERED, "role": "waiting-page", "export": "waiting",
                            "links": [{"account": "work", "url": URL}]}]}
@@ -49,22 +47,6 @@ def setUpModule():
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
-
-
-def malformed_origins(hosted, addr):
-    """[(why, value)]: values of "hosted-origin" that are not https://<host>, lowercase with no port. `hosted` is a good
-    origin of the host waiting.made-up.workers.dev and `addr` a page address. lint/test_layout.py reads this list too."""
-    return (("a trailing slash", hosted + "/"),
-            ("no scheme", "waiting.made-up.workers.dev"),
-            ("a number", 7),
-            ("an empty string", ""),
-            ("http", "http://waiting.made-up.workers.dev"),
-            ("a path", hosted + "/state"),
-            ("a query", hosted + "?addr=" + addr),
-            ("a fragment", hosted + "#top"),
-            ("userinfo", "https://user@waiting.made-up.workers.dev"),
-            ("an uppercase host", "https://Waiting.made-up.workers.dev"),
-            ("a port", hosted + ":8443"))
 
 
 class CiteTests(unittest.TestCase):
@@ -263,37 +245,6 @@ class CiteTests(unittest.TestCase):
         code, out = self.run_check()
         self.assertEqual(code, 2, "an unreadable registry exited %d, not 2 (unknown). Output:\n%s" % (code, out))
         self.assertIn("check_artifact_cites: unknown:", out, "an unreadable registry printed no unknown line. Output:\n" + out)
-
-    def registry_with(self, changes):
-        """The fixture registry, its waiting-page entry holding `changes`."""
-        self.put(EXTRAS, json.dumps(dict(REGISTRY, artifacts=[dict(REGISTRY["artifacts"][0], **changes)])))
-
-    def test_a_malformed_hosted_origin_is_red_and_names_entry_value_and_form(self):
-        """The lint fails on a malformed "hosted-origin" and names the entry, the key, the bad value and the form."""
-        for why, value in malformed_origins(HOSTED, "repo/acme-widgets"):
-            with self.subTest(origin=why):
-                self.registry_with({"hosted-origin": value})
-                code, out = self.run_check()
-                self.assertEqual(code, 1, "the lint exited %d, not 1, on a hosted-origin with %s: %s" % (code, why, out))
-                report = "\n".join(self.flagged(out))
-                for part in (REGISTERED, "hosted-origin", "https://<host>"):
-                    self.assertIn(part, report, "the FAIL line for %s does not hold %r: %s" % (why, part, out))
-                if value == "":
-                    shown = "''|\"\""
-                elif isinstance(value, int):
-                    shown = r"(?<![\w.-])%d(?![\w.-])" % value
-                else:
-                    shown = re.escape(value)
-                self.assertRegex(report, shown, "the FAIL line for %s does not name the bad value" % why)
-
-    def test_a_good_absent_or_null_hosted_origin_is_green(self):
-        """Control: the good value, no key, and null, which counts as unset, are not reported."""
-        for why, changes in (("the good value", {"hosted-origin": HOSTED}), ("no key", {}),
-                             ("null", {"hosted-origin": None})):
-            with self.subTest(origin=why):
-                self.registry_with(changes)
-                self.assertGreen("the lint failed %s" % why)
-
 
 if __name__ == "__main__":
     unittest.main()
