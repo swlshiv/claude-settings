@@ -2504,6 +2504,35 @@ cloud_settings1() {
   rm -rf "$h"
 }
 
+# ---- cloud settings: Claude Code waits for the enabled plugins before the first turn (decision cloud-mods-before-launch) ----
+# A new cloud container has no plugin on disk. Without the wait, Claude Code installs them behind the first turn and never
+# loads them. The wait is bounded, so a GitHub that never answers cannot hold the start. The repo's own env keys stay.
+cloud_settings2() {
+  name="cloud_settings2: cloud settings.json makes Claude Code wait, with a bound, for the enabled plugins, and keeps the checkout's env keys"
+  if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
+  h=$(new_home); co="$work/cloud_settings2-checkout"
+  jq '{env, enabledPlugins, extraKnownMarketplaces}' "$REPO_ROOT/settings.json" > "$work/cloud_settings2.json"
+  hookfix_checkout "$co" "$work/cloud_settings2.json"
+  hookfix_install "$h" "$co"
+  got="$h/.claude-cfg/settings.json"
+  wait_on=$(jq -r '.env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL // "unset"' "$got" 2>/dev/null)
+  bound=$(jq -r '.env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS // "unset"' "$got" 2>/dev/null)
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out $err"
+  elif [ "$wait_on" != 1 ]; then
+    bad "$name" "CLAUDE_CODE_SYNC_PLUGIN_INSTALL is ${wait_on:-unreadable}, want 1"
+  elif ! { [ "$bound" -gt 0 ] && [ "$bound" -le 60000 ]; } 2>/dev/null; then
+    bad "$name" "CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS is ${bound:-unreadable}, want a number of milliseconds from 1 to 60000"
+  elif ! jq -e --slurpfile want "$co/settings.json" '. as $g | $want[0] as $w
+         | ($w.env | to_entries | all(.value == $g.env[.key])) and $w.enabledPlugins == $g.enabledPlugins
+           and $w.extraKnownMarketplaces == $g.extraKnownMarketplaces' "$got" >/dev/null 2>&1; then
+    bad "$name" "an env key or a plugin key of the checkout's settings.json is lost or changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- cloud startup entries: install.sh runs the dropped ones itself, from the fresh hooks copy ----
 # True when $1 holds the text $2.
 contains() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
@@ -8479,11 +8508,11 @@ caseL3() {
 # caseL4: the owner's remote tools go in settings.json by exact name. The cloud install copies that file, so the
 # case reads the written copy. The server-level form would allow every remote tool, so it must not appear.
 caseL4() {
-  name="caseL4: a cloud install of this repo writes the remote add_repo and archive_session tools as exact allow names, never the server-level form"
+  name="caseL4: a cloud install of this repo writes the remote add_repo, archive_session and delete_trigger tools as exact allow names, never the server-level form"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
   allow_case l4 1 repo
   missing=""
-  for tool in mcp__claude-code-remote__add_repo mcp__claude-code-remote__archive_session; do
+  for tool in mcp__claude-code-remote__add_repo mcp__claude-code-remote__archive_session mcp__claude-code-remote__delete_trigger; do
     written_allow | grep -qxF "$tool" || missing="$missing $tool"
   done
   server=$(written_allow | grep -E '^mcp__claude-code-remote(__\*)?$')
@@ -10556,6 +10585,7 @@ run retired_case18
 run skills_case1
 run skills_case2
 run cloud_settings1
+run cloud_settings2
 run cloud_startup1
 run cloud_startup2
 run cloud_startup3

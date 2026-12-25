@@ -47,8 +47,9 @@ playwright: a Playwright install that also runs apt (`--with-deps`, `install-dep
   WebKit and Firefox opt in through its `system-deps` input, which this probe does not flag.
   Comments do not count.
 ios: drift from the iOS standard of skills/ios-apps, one item per line: the make targets, the ship
-  path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests on each
-  pull request, test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
+  path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests (one gap line
+  per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
+  label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
   shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
   iOS app is n/a. Comments do not count.
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
@@ -158,7 +159,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES, QUEUE_SCOPE_USES or
   CI_DRAFT_LIGHT_USES (a shared lint or a setup, only in a job whose `runs-on:` is a non-empty one-line literal, a scalar or a flow
-  list, with no `${{` and no `macos` in any letter case) action or a detect step: a step
+  list, with no `${{`, no `macos` in any letter case and no `xcode-N` label) action or a detect step: a step
   whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
   `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
   `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
@@ -274,6 +275,8 @@ CLAUDE_CODE_DIRS = {"agents", "commands", "hooks", "skills", "output-styles", "w
 TOKEN_FILE = re.compile(r"^(design[-_]?)?tokens\.(json|css|scss|ts|js|swift)$", re.I)
 SCREENSHOT_SCRIPT = re.compile(r"(^|/)[^/]*(screenshot|shoot)[^/]*\.(sh|mjs|js|ts|py)$", re.I)
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|spec)/|(^|/)test_[^/]*$|\.(test|spec)\.[^/]+$", re.I)
+# The files the `waiter-loops` reading covers, tests aside: CI files and tool scripts, where a session or a job waits.
+WAITER_FILES = re.compile(r"^(\.github/workflows/|scripts/|tools/|bin/|Makefile$)|\.sh$|(^|/)action\.ya?ml$")
 GENERATED = re.compile(r"(?<!not )\bgenerated\b|\bdo not edit\b", re.I)
 MAKE_TARGET = re.compile(r"^(screenshot|shoot)[\w-]*\s*:", re.M)
 NUM = r"(\d+|one|two|three|four|five|six)"
@@ -759,8 +762,8 @@ def child_unit_spans(root, in_scope=None, listing=None, span_continues=False, se
 
 RULES_DOCS = "docs/rules/"  # a folder of rule files that no layout kind names
 # The rule files hand the merge and CI steps to the ci-hygiene skill, so a sentence there states a ruling and can keep
-# one its record has dropped. Only these two skill files: a citation elsewhere under skills/ does not put a file in scope.
-CI_SKILL_FILES = ("skills/ci-hygiene/SKILL.md", "skills/ci-hygiene/snippets.md")
+# one its record has dropped. Only these skill files: a citation elsewhere under skills/ does not put a file in scope.
+CI_SKILL_FILES = tuple("skills/ci-hygiene/%s.md" % n for n in ("SKILL", "snippets", "merge", "platforms"))
 
 
 def rule_scope(root):
@@ -963,12 +966,18 @@ XCODEGEN = re.compile(r"(^|/)project\.yml$")
 SWIFT_VERSION = re.compile(r"\bSWIFT_VERSION\s*[:=]\s*\"?([0-9][0-9.]*)")
 TOOLS_VERSION = re.compile(r"^//\s*swift-tools-version:\s*([0-9][0-9.]*)", re.M)
 MODE_5 = re.compile(r"\bswift(LanguageModes|LanguageVersions)\s*:\s*\[[^\]]*\.v(ersion\(\"?)?5|\.swiftLanguageMode\(\s*\.v5\b")
+# A GitHub macOS image label: `macos-<name>`, or a preview image, `xcode-<number>`. names_macos and MACOS_IMAGE read it.
+MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-\d+(?![\w.-]))"
 # A macOS image on a runs-on line, or in a matrix `os:` or a `labels:` value. A job name is not an image.
-MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?(?<![\w.-])(macos-[\w.-]+)", re.M)
+MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL, re.M)
 RUNS_ON = re.compile(r"\bruns-on:")
 PACKAGE_TESTS = re.compile(r"\bswift\s+test\b|\bmake\s+(\S+\s+)*kit-test\b|\bmake\s+(\S+\s+)*native-check\b")
 MAKE_COMPILE = re.compile(r"\bmake\s+(\S+\s+)*(app-build|native-check)\b")
 MAKE_UI = re.compile(r"\bmake\s+(\S+\s+)*(ui-test|native-check)\b|\bsim-test\b")
+SLOW_TESTS = "slow tests"  # the item's name
+UI_ASKED_EVENTS = ("workflow_dispatch", "schedule")  # a run by hand or at a set time, never one per change
+UI_SPARED_RUNNERS = ("ubuntu-", "windows-")  # a runner with no Xcode runs no command of the workflow-level `env:`
+LABEL_TEST = re.compile(r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'[^']*'\s*\)")
 INFO_FLAGS = {"-version", "-showsdks", "-list", "-showBuildSettings", "-help"}  # xcodebuild prints and builds nothing
 TEST_ACTIONS = {"test", "test-without-building"}
 UI_BUNDLE = "bundle.ui-testing"
@@ -1211,6 +1220,65 @@ def runs_ui_tests(text, specs):
         TEST_ACTIONS & set(run) and runs_ui_bundle(run, specs) for run in xcodebuild_runs(text))
 
 
+def ci_job_names(text):
+    """The job ids of an uncommented workflow. None when a job line has a shape that is not read."""
+    found = ci_block(text, "jobs")
+    if found is None or found[0] or not found[1]:
+        return None
+    names = []
+    for line in found[1]:
+        if len(line) - len(line.lstrip()) > 2:
+            continue
+        job = re.fullmatch(r"  ([\w-]+):[ \t]*", line)
+        if not job:
+            return None
+        names.append(job.group(1))
+    return names
+
+
+def ui_starts(text, job, events):
+    """The events that start `job` with nobody asking: a push, a queue run, a pull request with no label, or any other
+    event that is not read. An `if:` that cannot be read starts it."""
+    starts = []
+    for event, types in events.items():
+        if event in UI_ASKED_EVENTS:
+            continue
+        if event == "pull_request":
+            runs = [(kind, draft) for kind in (CI_EVENT_TYPES[:3] if types is None else types) for draft in (False, True)]
+        elif event in ("push", "merge_group"):
+            runs = [("checks_requested" if event == "merge_group" else "", False)]
+        else:
+            starts.append(event)
+            continue
+        if any(CiWorkflow(text, (kind,), True).runs(job, event, draft) is not False for kind, draft in runs):
+            starts.append(event)
+    return starts
+
+
+def slow_ui_tests(text, specs):
+    """Why one uncommented workflow runs UI tests where nobody asked for them, or None. Each job is judged alone."""
+    if not runs_ui_tests(text, specs):
+        return None
+    env = ci_block(text, "env")
+    shared = env is not None and runs_ui_tests("\n".join([env[0], *env[1]]), specs)
+    names = ci_job_names(text)
+    flow = CiWorkflow(text)
+    # A job ends at the next top-level key, so an `env:` after `jobs:` is not read as the last job's.
+    own = [job for job in names or []
+           if runs_ui_tests(re.split(r"^\S", flow.block(job), maxsplit=1, flags=re.M)[0], specs)]
+    if names is None or not (own or shared):
+        return "runs UI tests in a place that no job can be read from"
+    if shared:
+        from all_jobs_passed_rules import job_key
+        own = [job for job in names
+               if job in own or not (job_key(flow.block(job), "runs-on") or "").startswith(UI_SPARED_RUNNERS)]
+    events = ci_triggers(text)
+    if events is None:
+        return "runs UI tests, and its `on:` has a shape that is not read" if own else None
+    found = ["job %s on %s" % (job, ", ".join(starts)) for job in own for starts in [ui_starts(text, job, events)] if starts]
+    return "runs UI tests with nobody asking: %s" % "; ".join(found) if found else None
+
+
 def ci_exemption(root, files):
     """The CI exemption form of an iOS repo, as (sdk, problem). (None, None): no form. (sdk, None): valid. (None, text): broken.
     `files`: the tracked paths. A form counts only when tracked. A directory or a file that is not UTF-8 JSON is a problem."""
@@ -1314,9 +1382,11 @@ def probe_ios(root):
     else:
         item("ci checks", "pass", "%s on each pull request" % ("package tests and an app compile" if packages else "an app compile"))
     projects = [xcodegen_tests(text[f]) for f in specs]
-    slow = [f for f in flows if runs_ui_tests(text[f], projects)]
-    item("slow tests", "gap" if slow else "pass",
-         "%s runs UI tests; they run once per batch on the Mac, through sim-test" % ", ".join(slow) if slow else "no UI suite in CI")
+    slow = [(f, why) for f in flows for why in [slow_ui_tests(text[f], projects)] if why]
+    for f, why in slow:  # a line per workflow
+        item(SLOW_TESTS, "gap", "%s %s" % (f, why))
+    if not slow:
+        item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label")
     # Each run of xcodebuild test, split at `&&`, `;` and `|`, needs the flag itself. sim-test adds its own.
     diag = [f for f in files if f == "Makefile" or f.endswith(".sh") or WORKFLOW.search(f)
             if lacks_diagnostics("\n".join(uncommented(
@@ -2309,15 +2379,18 @@ def ci_triggers(text):
     return events
 
 
-def ci_eval(expr, event, draft=False, results=None, known=None, actions=None):
+def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, unlabeled=False):
     """True or False when every possible value of the outputs `expr` reads gives that answer. None when they disagree or
     `expr` cannot be read. `known(ref, queued)` gives the value of an output on a base with or without a merge queue,
     or None for one to guess. `actions`: the `github.event.action` values
-    tried, one true one being enough; by default each that starts a run of `event`."""
+    tried, one true one being enough; by default each that starts a run of `event`. `unlabeled`: the run carries no
+    label, so every named-label test reads false."""
     from all_jobs_passed_rules import eval_value, unwrap  # lazy: it loads the rules of checks.yml
     inner = unwrap(expr)
     if not inner:
         return None
+    if unlabeled:
+        inner = LABEL_TEST.sub("False", inner)
     refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
     # Both queue states, each with its own values: the outputs of one run stay together.
     fixed = [[known(ref, queued) if known else None for ref in refs] for queued in (False, True)]
@@ -2393,12 +2466,18 @@ def ci_light_step(step, child_scripts=True):
     return uses.startswith(CI_LIGHT_USES) or uses == QUEUE_SCOPE_USES
 
 
+def names_macos(runs_on):
+    """True when a `runs-on:` value shows a Mac: a MACOS_LABEL image, or `macos` in it."""
+    return "macos" in runs_on or re.search(MACOS_LABEL, runs_on) is not None
+
+
 def ci_runner_off_mac(block):
-    """True when the job's `runs-on:` names no `macos`: a one-line literal, a scalar or a flow list, with no
-    expression and no `macos`. A block list, a map, a block scalar, an alias or a value over several lines shows nothing."""
+    """True when the job's `runs-on:` cannot be a Mac: a one-line literal, a scalar or a flow list, with no expression,
+    no `macos` in any letter case and no names_macos label. A block list, a map, a block scalar, an alias or a value over
+    several lines shows nothing."""
     from all_jobs_passed_rules import job_key
     value = job_key(block, "runs-on") or ""
-    if not re.fullmatch(r"\[[^\[\]]*\]|[^\[{|>&*!].*", value) or "${{" in value or "*" in value or "macos" in value.lower():
+    if not re.fullmatch(r"\[[^\[\]]*\]|[^\[{|>&*!].*", value) or "${{" in value or "*" in value or "macos" in value.lower() or names_macos(value):
         return False
     return not re.search(r"^    runs-on:.*\n(?:[ \t]*(?:#.*)?\n)*     [ \t]*[^ \t\n#]", block, re.M)
 
@@ -2577,9 +2656,10 @@ def ci_heavy(step):
 class CiWorkflow:
     """One uncommented workflow and the run state of its jobs."""
 
-    def __init__(self, text, actions=None):
+    def __init__(self, text, actions=None, unlabeled=False):
         self.text = text
         self.actions = actions  # ci_eval's `actions`
+        self.unlabeled = unlabeled  # ci_eval's `unlabeled`, for every `if:` read here
         self.states = {}
         self.reading = set()  # the step outputs being read, so a cycle of `if:`s ends
 
@@ -2633,7 +2713,7 @@ class CiWorkflow:
             results = {name: guess if state is None else "success" if state else "skipped"
                        for name, state in zip(ancestors, states)}
             answers.add(ci_eval(condition_of(expr or "${{ success() }}"), event, draft, results,
-                                self.known(job, event, draft), self.actions))
+                                self.known(job, event, draft), self.actions, self.unlabeled))
         return answers.pop() if len(answers) == 1 else None
 
     def steps(self, job):
@@ -2644,7 +2724,7 @@ class CiWorkflow:
         from all_jobs_passed_rules import step_key
         expr = step_key(step, "if")
         return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"),
-                                                 self.known(job, event, draft), self.actions)
+                                                 self.known(job, event, draft), self.actions, self.unlabeled)
 
     def known(self, job, event, draft):
         """ci_eval's `known` for an `if:` of `job`: the value of `steps.S.outputs.X` or `needs.J.outputs.O`, or None."""
@@ -2694,7 +2774,7 @@ class CiWorkflow:
                    for answer in [self.step_runs(job, step, "pull_request", True)] if answer is not False]
         if not running:
             return "pass", "no step runs on a draft"
-        macos = "macos" in (job_key(self.block(job), "runs-on") or "")
+        macos = names_macos(job_key(self.block(job), "runs-on") or "")
         read_in_if = re.search(r"^ *(?:- )?(?:if|runs-on):.*needs\.%s\.outputs\." % re.escape(job), self.text, re.M)
         outputs = re.search(r"^    outputs:[ \t]*\n((?:(?:      .*)?\n)+)", self.block(job) + "\n", re.M)
         detects = set(re.findall(r"steps\.([\w-]+)\.outputs\.", outputs.group(1))) if outputs else set()
@@ -3584,14 +3664,14 @@ def proof_fault(root, repo, card, files, finding, source):
 
 
 def sleep_hits(root, card):
-    """The (path, line) of each tracked line of the child that holds `sleep`, the scorecard aside."""
+    """The (path, line) of each line that holds `sleep` in a WAITER_FILES file of the child, tests and the scorecard aside."""
     done = git_ok(root, "grep", "-n", "-z", "-I", "--no-color", "-e", "sleep")
     if done is None or done.returncode not in (0, 1):
         raise CannotRun("git grep gave no answer")
     hits = []
     for line in done.stdout.decode("utf-8", "replace").split("\n"):
         parts = line.split("\0", 2)
-        if len(parts) == 3 and parts[0] != card:
+        if len(parts) == 3 and parts[0] != card and WAITER_FILES.search(parts[0]) and not TEST_PATH.search(parts[0]):
             hits.append((parts[0], int(parts[1])))
     return hits
 

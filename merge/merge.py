@@ -867,11 +867,11 @@ def say_title_line(code):
     try:
         import title_status
         if title_status.rename_tool():
-            when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
+            when, otherwise = "at the end of this turn, if this pull request is this session's work", ""
             if code == "fin":  # a merge does not show that the session has nothing left to do
-                when = "at the end of this turn, if this pull request is this session's work and no work is left, "
+                when += " and no work is left"
                 otherwise = "If work is left, set the code that applies then, or remove the code. "
-            say(title_status.reminder(code, when=when, otherwise=otherwise))
+            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise))
     except Exception:  # the merge never fails on a title
         pass
 

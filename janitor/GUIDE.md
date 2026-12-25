@@ -143,13 +143,18 @@ agent end pushes its own tree's commits, dirty or not, and keeps the tree. A sec
 failed push, or any other run keeps the tree, and the reason starts `unpushed`.
 The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
 commits". A repository with no remote keeps every worktree. A tree kept by a
-failed read has the reason `unreadable-subject: <what> could not be read`. A
-tree whose index holds an unmerged path is kept as `dirty`. A failed fetch is
-one `git fetch failed:` line for the repository, with git's own error. A
-SessionEnd run that skipped the fetch inside its 10-minute window adds `: fetch
-throttled` to the reason of a tree kept by a failed read, and keeps a branch that
-only a remote-tracking ref proves safe. It keeps no other tree. The sweep judges
-other trees on the refs as they stand.
+failed read of its own state has the reason `unreadable-subject: <what> could not
+be read`. Other failed reads keep a bare `unreadable-subject`; decision
+`when-a-worktree-may-be-removed` lists them. A tree whose index holds an unmerged
+path is kept as `dirty`. A failed fetch is one `git fetch failed:` line for the
+repository, with git's error text or the sweep's own reason. No tree's reason
+names it. The sweep judges the other trees on the refs as they stand. A
+SessionEnd run that skipped the fetch inside its 10-minute window runs no
+`ls-remote` either. It keeps every tree that reaches the pushed check, with the
+reason `unreadable-subject: the pushed check could not be read: fetch throttled`.
+It adds `: fetch throttled` to the reason of any other tree kept by a failed
+read. It keeps a branch that only a remote-tracking ref proves safe, with the
+reason `unreadable-subject: fetch throttled`.
 
 Every `--confirm` run adds two more keeps. A tree that is not merged is kept
 until it has been idle long enough, and the reason is `unmerged`. A tree with
