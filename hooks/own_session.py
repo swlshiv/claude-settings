@@ -24,6 +24,11 @@ _LOCAL_ID = r"local_[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-
 _SESSION_ID = re.compile(r"session_[A-Za-z0-9_-]+")
 _CREATED_ID = re.compile(_SESSION_ID.pattern + "|" + _LOCAL_ID)
 _CREATED_LINE = re.compile(r"Created session (" + _CREATED_ID.pattern + ")")
+# The line a pull request body names its session by: the lead, then a cloud session's link or a desktop session's
+# `local_<uuid>`. own_session_line writes it; lint/check_silent_undo.py reads it as a body's closing text.
+BODY_LINE_LEAD = "Session: "
+SESSION_LINK_BASE = "https://claude.ai/code/"
+BODY_LINE = re.compile(re.escape(BODY_LINE_LEAD) + "(?:" + re.escape(SESSION_LINK_BASE) + _SESSION_ID.pattern + "|" + _LOCAL_ID + ")")
 
 
 def local_session_id(env):
@@ -52,7 +57,7 @@ def own_session_line():
     own = own_body_id()
     if not own:
         return None
-    return "Session: " + ("" if own.startswith("local_") else "https://claude.ai/code/") + own
+    return BODY_LINE_LEAD + ("" if own.startswith("local_") else SESSION_LINK_BASE) + own
 
 
 def own_session_link(body):

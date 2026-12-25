@@ -174,6 +174,8 @@ PR_URL = re.compile(r"^https?://([^/]+)/([^/]+/[^/]+)/pull/(\d+)")
 # A word-internal apostrophe (don't) opens no quote. Masked here, so split_segments does not read it as one.
 APOSTROPHE = re.compile(r"(?<=[A-Za-z])'(?=[A-Za-z])")
 STUCK_PAREN = re.compile(r"(?<![$<>=\w])\((?=[A-Za-z])|(?<=[\w-])\)(?=$|[\s;&|<>)\d])")
+# The head of a shell function: `name()` or `function name`. Its body may not run here.
+FUNCTION_HEAD = re.compile(r"\s*(?:function\s+[\w.-]+(?:\s*\(\s*\))?|[\w.-]+\s*\(\s*\))")
 HELD = []   # open lock files, kept until the process ends: the OS drops the locks then, kill included
 READ_DEADLINE = [None]   # the deadline main() sets for every gh read of the process (gh_read); None: a read never waits out a rate limit
 
@@ -360,7 +362,7 @@ def ready_call(rest, env_repo=""):
             repo = a[7:]
         elif a.startswith("-R") and not a.startswith("--"):
             repo = a[2:].lstrip("=")
-        elif not a.startswith("-"):
+        elif not a.startswith("-") and a not in ("(", ")"):   # a subshell's paren, spaced off by _spaced
             pos.append(a)
         i += 1
     return (pos[0] if pos else ""), repo
@@ -445,16 +447,34 @@ def _background_subshells(segments, ends):
     return walked, walked_ends
 
 
+def _open_substitutions(segments):
+    """-> segments for the folder walk: one that leaves a `$(` open starts at it, as the subshell it is, so a `cd`
+    there places the calls inside the substitution."""
+    import guard_core
+    walked = []
+    for segment in segments:
+        opens = []
+        for index, char, quote in guard_core.walk_quotes(segment):
+            if not quote and char == "(":
+                opens.append(index)
+            elif not quote and char == ")" and opens:
+                opens.pop()
+        cut = next((at for at in reversed(opens) if segment[:at].endswith("$") and segment[at + 1:at + 2] != "("), None)
+        walked.append(segment if cut is None else "( " * (opens.index(cut) + 1) + segment[cut + 1:])   # a paren open ahead of it stays open
+    return walked
+
+
 def _sure_folders(segments, ends, folders, powershell):
     """-> the folder of each segment, or None where a `cd` ahead of it may not have run. `folders` is the walk's folder
     before each segment, then the one after the last. A `cd` places the rest of its own `&&` chain, since that runs only
-    when the `cd` ran. It places what follows the chain only when it surely ran: not after `||`, not in a compound body,
-    and after nothing in the chain that may fail."""
+    when the `cd` ran. It places what follows the chain only when it surely ran: not after `||`, not in a compound body
+    (a `case` arm and a function body included), and after nothing in the chain that may fail."""
     import guard_core
     found = []
     here = later = False   # is the folder in doubt: in this chain, and after it
     may_fail = False       # something ahead in this chain may have failed or not run
     before, groups, compounds = "", [], []
+    braces, function_head = [], False   # each open `{`: True for a function body; a head whose `{` is yet to come
     for at, (segment, end) in enumerate(zip(segments, ends)):
         marks = [char for _, char, quote in guard_core.walk_quotes(segment) if not quote and char in "()"]
         groups += [(here, later)] * marks.count("(")
@@ -463,11 +483,23 @@ def _sure_folders(segments, ends, folders, powershell):
             continue
         tokens = guard_core.segment_tokens(segment) or []
         word = tokens[0] if tokens else ""
+        head = FUNCTION_HEAD.match(segment)
+        opens = bool(head or word == "{") and segment[head.end() if head else 0:].lstrip().startswith("{")
+        function_head = bool(head) or (function_head and word == "{")
+        if opens:
+            braces.append(function_head)
+            if function_head:
+                compounds.append(True)
+            function_head = False
+        elif word == "}" and braces and braces.pop() and compounds:
+            compounds.pop()
         if word in ("if", "for", "while", "until", "select"):
             compounds.append(False)
+        elif word == "case":
+            compounds.append(True)
         elif word in guard_core.BRANCH_KEYWORDS and compounds:
             compounds[-1] = True
-        elif word in ("fi", "done") and compounds:
+        elif word in ("fi", "done", "esac") and compounds:
             compounds.pop()
         move = guard_core._segment_cd_move(tokens) if tokens else None
         if not powershell and "|" in (before, end):
@@ -502,9 +534,10 @@ def placed_segments(command, powershell, cwd):
     import guard_core
     segments, ends = _split_line(command, powershell,
                                  lambda text: guard_core._drop_heredoc_bodies(text) if "<<" in text else text)
-    walked, walked_ends = _background_subshells(segments, ends)
+    opened = _open_substitutions(segments)
+    walked, walked_ends = _background_subshells(opened, ends)
     folders = [where for where, _ in guard_core.dirs_before_segments(walked + [""], cwd, walked_ends + [""])]
-    return tuple(zip(segments, _sure_folders(segments, ends, folders, powershell)))
+    return tuple(zip(segments, _sure_folders(opened, ends, folders, powershell)))
 
 
 def with_folders(found, placed, cwd):
@@ -523,7 +556,7 @@ def _ready_calls(segments):
     found = []
     exported = ""   # GH_REPO set earlier in the command text, for every later gh call
     for at, segment in enumerate(segments):
-        segment = strip_redirections(segment)
+        segment = strip_redirections(_spaced(segment))
         rest = gh_call_of(segment)
         tokens = segment_tokens(segment) or []
         call = None
@@ -587,6 +620,7 @@ def _merge_folders(numbers, command, powershell, cwd, flag):
     under an unknown shell folder, or a value that names no folder (a shell variable)."""
     if not numbers:
         return []
+    import guard_core
     import stall_watch
     placed = []
     for segment, where in placed_segments(command, powershell, cwd):
@@ -596,9 +630,8 @@ def _merge_folders(numbers, command, powershell, cwd, flag):
             chosen = stall_watch.flag_value(words, ("-C", "--repo-dir"))
             folder = where
             if chosen:
-                path = os.path.expanduser(chosen)
-                named = os.path.join(where, path) if where else path if os.path.isabs(path) else ""
-                folder = named if os.path.isdir(named) else None
+                named = guard_core.shell_abs(chosen, where)   # read as a `cd` value is: Git Bash names C:\ as /c/
+                folder = named if named and os.path.isdir(named) else None
             placed.append((number, folder or cwd))
     return with_folders(numbers, placed, cwd)
 

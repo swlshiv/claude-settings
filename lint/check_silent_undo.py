@@ -83,6 +83,7 @@ import sys
 import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
+import own_session  # noqa: E402  the one home of the `Session:` line a PR body names its session by
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook loads this file; a missing helper never stops that hook
@@ -159,13 +160,18 @@ def is_attribution(text):
     return text.removeprefix("\U0001F916 ") == ATTRIBUTION
 
 
+def is_session_close(line):
+    """True when the line holds only Claude's session link, bare or as the `Session:` line, and nothing beside it."""
+    return bool(SESSION_URL.fullmatch(line) or own_session.BODY_LINE.fullmatch(line))
+
+
 def body_paragraphs(pr_body):
     """The paragraphs of a PR body as a key line reads them. The body reads as git reads a message: fenced blocks and
     <!-- --> comments drop out, and any run of blank lines separates two paragraphs. A fenced block with blank lines
-    on both sides leaves an empty paragraph, which nothing below skips past. Then closing paragraphs that hold only the Claude Code attribution line, the session URL
-    line after it (its own paragraph or the attribution's next line), or the posting footer (a --- rule, then the
+    on both sides leaves an empty paragraph, which nothing below skips past. Then closing paragraphs that hold only the Claude Code attribution line, the session
+    line (the bare URL or the `Session:` line, is_session_close) after it (its own paragraph or the attribution's next line), or the posting footer (a --- rule, then the
     Generated-by line, as one paragraph or two) are skipped. The posting tool turns the attribution line into that footer,
-    so in a body that holds the footer anywhere, a session URL paragraph is skipped with no attribution above it. The last
+    so in a body that holds the footer anywhere, a session line paragraph is skipped with no attribution above it. The last
     paragraph left is the one that counts."""
     prose = FENCE.sub(FENCE_MARK, pr_body.replace(FENCE_MARK, ""))
     prose = re.sub(r"<!--.*?(?:-->|\Z)", "", prose, flags=re.S).replace("\r\n", "\n")
@@ -184,10 +190,10 @@ def body_paragraphs(pr_body):
             paras.pop()
         elif len(paras) > 2 and len(lines) == 1 and POSTED_BY.fullmatch(lines[0]) and norm(paras[-2]) == "---":
             del paras[-2:]
-        elif is_attribution(" ".join(lines)) or (len(lines) == 2 and is_attribution(lines[0]) and SESSION_URL.fullmatch(lines[1])):
+        elif is_attribution(" ".join(lines)) or (len(lines) == 2 and is_attribution(lines[0]) and is_session_close(lines[1])):
             paras.pop()
-        elif len(lines) == 1 and SESSION_URL.fullmatch(lines[0]) and (posted or is_attribution(([n for n in map(norm, paras[-2].splitlines()) if n] or [""])[-1])):
-            paras.pop()  # the URL's own paragraph: closing text only under an attribution, or in a body with the posted footer
+        elif len(lines) == 1 and is_session_close(lines[0]) and (posted or is_attribution(([n for n in map(norm, paras[-2].splitlines()) if n] or [""])[-1])):
+            paras.pop()  # the session line's own paragraph: closing text only under an attribution, or in a body with the posted footer
         else:
             break
     return paras
