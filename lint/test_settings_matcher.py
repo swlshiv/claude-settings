@@ -1026,7 +1026,7 @@ class SendFillRow(unittest.TestCase):
 # Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
 # and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
-ROW_NAMES = {"Agent": "Agent spawn judge", "AskUserQuestion": "question reviewer",
+ROW_NAMES = {"Agent": "Agent spawn judge", "Workflow": "Agent spawn judge", "AskUserQuestion": "question reviewer",
              "ArtifactData": "question reviewer"}  # first-cell words of each row; the question reviewer row covers both
 
 
@@ -1065,7 +1065,9 @@ class JudgeModelRows(unittest.TestCase):
         key = judges["Agent"][1].lower()
         self.assertIn(key, self.rows, "the Agent judge's row is gone; update this mutation")
         mutated = {k: v for k, v in self.rows.items() if k != key}
-        self.assertEqual(table_gaps(mutated, judges), ["Agent: no model-table row for key %r" % judges["Agent"][1]])
+        # The Workflow judge shares the Agent judge's row, so it loses its row too.
+        self.assertEqual(table_gaps(mutated, judges), ["%s: no model-table row for key %r" % (tool, judges["Agent"][1])
+                                                       for tool in judges if tool in ("Agent", "Workflow")])
 
     def test_check_goes_red_when_the_row_key_is_unknown(self):
         # Mutation: a judge names a row key the record does not hold. The check must name that judge and key.

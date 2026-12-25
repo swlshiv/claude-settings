@@ -47,6 +47,7 @@ Each entry keeps `$defaults`, the classifier's built-in exceptions.
 | "Session Inbox Write" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Session Inbox Write" | this record |
 | `mcp__claude-code-remote__add_repo` (`settings.json` `permissions.allow`) | Attach a GitHub repo to the session | this record |
 | `mcp__claude-code-remote__archive_session` (`settings.json` `permissions.allow`) | Archive a session in the owner's account | this record |
+| `mcp__claude-code-remote__delete_trigger` (`settings.json` `permissions.allow`) | Delete a scheduled task in the owner's account | this record |
 | `mcp__claude-code-remote__send_message` (`settings.json` `permissions.allow`) | Any `send_message` call. No bound is checked (see Send message allow rule) | this record |
 | `Bash(python3 -c '*)` and `Bash(node -e '*)` (`settings.json` `permissions.allow`) | A `python3 -c` or `node -e` call with a single-quoted body, matched with no space before the `*`. The guard reads the code inside first | `inline-code-guard` |
 
@@ -201,13 +202,16 @@ Owner, 2026-12-19 11:08 CST, typed in the cutover-and-brake lane session, asked 
 
 ### Remote tool allow rules
 
-All three (`add_repo`, `archive_session`, `send_message`) are permission allow rules, not `autoMode` entries, so the classifier does not judge them. The docs say: "Actions matching your allow, ask, or deny rules resolve immediately, with these exceptions:" (https://code.claude.com/docs/en/permission-modes#how-the-classifier-evaluates-actions). This is documented, not measured here.
+All four (`add_repo`, `archive_session`, `delete_trigger`, `send_message`) are permission allow rules, not `autoMode` entries, so the classifier does not judge them. The docs say: "Actions matching your allow, ask, or deny rules resolve immediately, with these exceptions:" (https://code.claude.com/docs/en/permission-modes#how-the-classifier-evaluates-actions). This is documented, not measured here.
 
-One exception that can apply: an MCP tool marked `requiresUserInteraction` prompts even when an allow rule matches. Unknown whether these three tools are marked so.
+One exception that can apply: an MCP tool marked `requiresUserInteraction` prompts even when an allow rule matches. Unknown whether these four tools are marked so.
 
 - Incident, coordinator-reported, not measured here. The coordinator session (session_013NEJL2pASwRjgJDnsvnpNe) relayed on 2026-11-01: the auto-mode classifier refused `archive_session` from 2026-10-31 on, and about 40 idle sessions stayed open. It refused `add_repo` in repo `degen` at 16:46 CST and in repo `joyous` at 17:14 CST, with the reason "Access Added As A Means".
 - `add_repo` loses nothing. It attaches a repo to the session and mints credentials for it.
 - `archive_session` fails the test "can be undone, or loses nothing". Unarchive gives a fresh container, so unpushed work in the old one is lost. The owner waives that test. Their typed go, 2026-11-01 17:37 CST, covers both tools. It is the verbatim grant: "add mcp__claude-code-remote__add_repo and mcp__claude-code-remote__archive_session to settings.json permissions.allow". The rule covers any session in the account.
+- `delete_trigger`: owner, 2026-12-24 17:19 CST, typed in lane typed-frames' chat: "yes add this to permissions". He quoted the session's line "add a permission rule for that tool in your settings", which named this tool. Incident, 2026-12-24 17:18 CST: the auto-mode classifier refused a cloud session that cancelled its own one-time CI check-in, with the reason "Blocked by classifier".
+- `delete_trigger` fails the test "can be undone, or loses nothing". A deleted scheduled task does not come back, and each session it started is deleted with it (the tool's own description, read 2026-12-24). The owner's typed yes adds the tool all the same. An allow rule for a tool cannot name whose task it is, so the rule covers any scheduled task in the account. The filing session's bound, not the owner's words: a session deletes only a check-in it set itself, or a task the owner names. No check reads that bound.
+- Never covers `delete_trigger`: any other remote tool, or the server-level form. An agent's call stays refused (decision `agent-no-remote-tools`).
 - Never covers `add_repo`: any other remote tool, or the server-level form.
 - Never covers `archive_session`: any other remote tool, or the server-level form.
 
