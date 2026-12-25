@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-25T03:45:15-06:00",
+ "id": "typed-message-lifts-handoff-stop",
+ "title": "Decide whether a typed message lifts the post-compaction handoff stop",
+ "why": "A typed request can wait while the handoff check runs.",
+ "source": "CI speed lane mail 207da63cf54b, 03:44 CST Dec 25; waiting page card 1398.",
+ "note": "Owner ruled 2026-12-16 23:13 CST to keep the stop; the lane fixes its misleading text either way."
+}
