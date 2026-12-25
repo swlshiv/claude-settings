@@ -2202,6 +2202,18 @@ MUTATIONS = [
      'if name in head_blobs() or not head_blobs() else',
      'test_29_public_origin_untracked_file_over_the_scan_limit_keeps_its_tree',
      'posix'),
+    ('held cap: a run past the set length counts as held',
+     'sweep',
+     'return "\\n" + run in padded\n',
+     'return True\n',
+     'test_a_changed_value_under_a_matched_name_line_keeps_the_tree',
+     'posix'),
+    ('held cap: a run past the set length never counts as held',
+     'sweep',
+     'return "\\n" + run in padded\n',
+     'return False\n',
+     'test_a_changed_value_under_a_matched_name_line_keeps_the_tree',
+     'posix'),
 ]
 
 
