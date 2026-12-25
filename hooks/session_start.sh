@@ -894,7 +894,7 @@ fi
 # main is unreadable. The grep is only a cheap filter on the extras file that
 # lint/layout.json names; layout.waiting_page, inside the python start, decides. A hosted repo (layout.hosted_page)
 # prints nothing. Cost: in a repo with a page, one python start and at most two read-only git processes, plus one `git show`
-# of the page mark with a swlshiv origin (a hosted repo pays that one only); in any other repo, one grep. No fetch, no file
+# of the page mark with a swlshiv origin only when a line is about to print; in any other repo, one grep. No fetch, no file
 # written, no timer.
 wp_extras="$toplevel/.claude/layout-extras.json"
 if [ -f "$wp_extras" ] && grep -q '"waiting-page"' "$wp_extras" 2>/dev/null && command -v python3 >/dev/null 2>&1; then

@@ -714,15 +714,16 @@ def link_for_account(links, account):
     return next((link["url"] for link in links if link["account"] == account), None)
 
 
-def waiting_page(root, account=None):
+def waiting_page(root, account=None, hosted=True):
     """The URL of the waiting page of `root` (skill waiting-page): its hosted address when it has one (hosted_page),
     else the link of `account` in the registry entry whose role is "waiting-page", else its first link. An entry with no links falls through to the old "waiting-page" key. With no
     `account` it is the link of this session's account (session_account()), else the first link. Read from the extras file,
     mark or not; see _page_links for a checkout with none.
-    "unknown" when the repo has no page: a repo with no page is not an error."""
-    hosted = hosted_page(root)
-    if hosted:
-        return hosted
+    "unknown" when the repo has no page: a repo with no page is not an error. `hosted=False` leaves the hosted address
+    out and reads no page mark, for a caller that asks hosted_page only once it has something to say."""
+    address = hosted_page(root) if hosted else None
+    if address:
+        return address
     links = _page_links(root)
     if not links:
         return "unknown"
