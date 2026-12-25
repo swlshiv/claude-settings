@@ -1,1 +1,0 @@
-- install-set-omits-swlshiv: The two file lists in install-set.test.ps1 (lines 440 and 464) name hooks/precompact_handoff.py, the old shim, but not hooks/swlshiv_precompaction.py. The file names the new script nowhere. Seen: 2026-12-13 x1

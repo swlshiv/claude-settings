@@ -1,1 +1,0 @@
-- zsh-heredoc-shift-cut-unmeasured: A heredoc continuation line and a shift by a name may hide a zsh cut from `first_shell_hit` in `hooks/guard_zsh_var.py`. Unmeasured: no run was made. Seen: 2026-12-23 x1

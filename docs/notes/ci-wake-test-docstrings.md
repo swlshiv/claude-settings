@@ -1,1 +1,0 @@
-- ci-wake-test-docstrings: Two docstrings in hooks/test_ci_wake.py need a fix (#4719 review). Seen: 2026-12-12 x1

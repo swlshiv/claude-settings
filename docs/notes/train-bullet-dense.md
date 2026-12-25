@@ -1,1 +1,0 @@
-- train-bullet-dense: the "Rolling combine train" bullet of decision `session-tiers` and its sub-bullets are about 14 lines of dense prose, for a duty the retired batch runner held (no session has it now).
