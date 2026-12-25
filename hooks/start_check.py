@@ -13,7 +13,7 @@ SessionStart, source `startup` (decision machine-load-brake). It never stops a s
 additionalContext, with no `continue` and no `stopReason`. The hook cannot tell a lane from an owner session, so it flags
 the start and addresses a session whose first message gives a task that opens with the Lane brief line, after any
 Grant line (shared_names.lane_brief_first_line). A parent_session_id alone makes no lane: triage carries one (decision
-machine-load-brake). The text names the readings and the decision, and tells the session what to do. A session with the
+start-checks-after-call). The text names the readings and the decision, and tells the session what to do. A session with the
 line does no work and tells its parent (send_message @parent) what it started in. A session without the line (the
 owner's own, the coordinator, triage) goes on.
 A Haiku start is not flagged: the spawn guard already checked the owner's model name

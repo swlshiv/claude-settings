@@ -196,7 +196,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        session is a lane when the call's folder is a claude-settings checkout that is on
                        `lane/<x>`, or whose role file's step proves, or where the session holds a live step
                        lease (a lease read that fails refuses), never by its record's tags; the same judge
-                       covers SendMessage to a bare agent id.
+                       covers SendMessage to a bare agent id. A shell `--ready` judges the checkout that the
+                       call acts in; where a cd or -C points the call at another checkout, that one shows a
+                       lane by the role file's step or a step lease, not by its `lane/` branch.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
@@ -216,26 +218,24 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
                        no tag, transcript or env id. An override lifts it.
   lane-closes-after-records
-                       deny. An archive_session, on the remote tool or the desktop tool, of a lane (newest
-                       get_session record of the target, read from the transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
-                       equal to its cs-step slug, or while a branch of the record (external_metadata.current_branches)
-                       is ahead of its repo's default branch and nothing covers it; the repos are the cs-repo tags,
-                       the record's github sources and the repo-named current_branches keys, and a 404 on a compare
-                       skips that branch in that repo. Slug-form branches (`<slug>`, `lane/<slug>` and their `-*`
-                       variants) are read too; archive/ branches are skipped. An open pull request covers. A merged
-                       one covers only when its head is the tip. A closed unmerged one covers only when the tip is in
-                       an open or merged pull request's head. An `archive/<branch>` copy holding the tip covers. No record of the target, a lane with no cs-step or cs-repo
-                       tag, and a read that fails (gh missing too) are refusals. A target whose tags hold no lane tag passes,
-                       unless a live step lease names it. A record with no tags field is judged by its work, lane or not:
-                       step and repo from the live step lease, else this transcript's start call; no named branch, no known
-                       repo, a named branch (not the default) with an open pull request, one ahead of the default with no
-                       covering pull request or archive copy, one never pushed in a repo the record puts it in, and only the
-                       default branch with no known step are refusals. A desktop record on the cloud tool is a refusal.
-                       On the desktop tool, a target with no tagged record is judged by its bare desktop record
-                       (guard_merge._desktop_archive_hit): a parentSessionId or a live step lease makes it a lane; a lane
-                       with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
-                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd. A leased
-                       target is also judged by the reads above, on the lease's step and repo.
+                       deny. An archive_session, on the remote tool or the desktop tool, whose target holds no get_session
+                       record in the transcript is refused. A cloud record is judged by its work, and no session tag is
+                       read: step and repo from the live step lease, else this transcript's start call. While an open pull
+                       request of that repo has a head ref equal to the step slug, or while a branch of the record
+                       (external_metadata.current_branches) is ahead of its repo's default branch and nothing covers it,
+                       it is refused; the repos are the step's, the record's github sources and the repo-named
+                       current_branches keys, and a 404 on a compare skips that branch in that repo. Slug-form branches
+                       (`<slug>`, `lane/<slug>` and their `-*` variants) are read too; archive/ branches are skipped. An
+                       open pull request covers. A merged one covers only when its head is the tip. A closed unmerged one
+                       covers only when the tip is in an open or merged pull request's head. An `archive/<branch>` copy
+                       holding the tip covers. No named branch, no known repo, a named branch (not the default) with an
+                       open pull request, one never pushed in a repo the record puts it in, only the default branch with no
+                       known step, and a read that fails (gh missing too) are refusals. A desktop record on the cloud tool
+                       is a refusal. On the desktop tool, each desktop record is judged by
+                       guard_merge._desktop_archive_hit, also beside a cloud record: a parentSessionId or a live step lease
+                       makes it a lane; a lane with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull
+                       request, a branch is refused unless it is in the local origin/main, read in the record's
+                       worktreePath or cwd. A leased target is also judged by the reads above, on the lease's step and repo.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
@@ -510,11 +510,10 @@ Other tools, in `judge` order:
                        reads its own call, so a read that fails open there fails open here. `bin/lane-start` prints
                        a start from the same constants (hooks/shared_names.py) and runs `lane_start_hits` on it
                        before printing. (agent-model-cap, The lane start in one pass)
-  load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane
-                       session's own shell or file write, when the machine is busy (lane starts only) or full. A
-                       lane session is one whose own newest get_session record carries `cs-build:lane` and no other
-                       `cs-build:` tag; the coordinator and triage are never braked on their own
-                       calls. The transcript is read only at full. A cloud session skips it. An override lifts it, and
+  load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
+                       machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
+                       it stops a background lint start at full and a heavy shell command at a busy CPU. The record's
+                       bullet Cloud sessions says what a cloud session keeps. An override lifts it, and
                        the later rules still judge the call. A shell or file write that `never_lifted` names skips it.
                        (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
@@ -1311,8 +1310,6 @@ while True:
             RUNNING_AGENT_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_LANE_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             running_agent_hit,
-            LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            lane_session_hit,  # glossary-ok: the pinned name of an existing function
             cpu_shell_hit, queue_required_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1999,8 +1996,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6a2. A push to the record branch from a session its own record does not prove triage, or a lane
     # pushing its own handoff (rule roadmap-one-writer). Cost: one `git rev-parse` and one small file read
     # per push, and one transcript read only when the push reaches the record branch. A lane's push that
-    # reaches it adds two git processes, one `git rev-list --parents` and one `git diff-tree --stdin` that reads
-    # every pushed commit's paths (and one `git symbolic-ref` when no cs-step tag names the slug); a triage push, any other session's push and a push to another branch read no diff.
+    # reaches it adds three git processes, one `git rev-list --parents`, one `git diff-tree --stdin` that reads
+    # every pushed commit's paths and one `git symbolic-ref` for the branch; a triage push, any other session's push and a push to another branch read no diff.
     matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id)
     if matched:
         refuse(tool, "deny", "roadmap-one-writer", record_reason(matched), matched)
@@ -2443,14 +2440,12 @@ def judge(payload) -> None:
     if role_reason:
         refuse(tool, "deny", "agent-role-model", role_reason, role_matched)
 
-    # 9c. The machine-load brake: one read on a start call, and one on an agent's or a lane session's shell or file write.
+    # 9c. The machine-load brake: one read on a start call, and one on an agent's shell or file write.
     # A lift skips only the brake, and every later rule still judges the call. A shell or file-write call that no override
     # lifts (never_lifted) skips the brake too, so its own rule refuses it. A veto that cannot be read keeps the brake.
     load_reason, load_matched = load_hit(tool, tool_input)
     if not load_reason and not lint_start_hit_of(tool, tool_input):   # a lint start was read once by load_hit
         load_reason, load_matched = running_agent_hit(payload, tool)
-    if not load_reason and not lint_start_hit_of(tool, tool_input):
-        load_reason, load_matched = lane_session_hit(payload, tool)
     if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
         load_reason, load_matched = cpu_shell_hit(tool, tool_input, payload.get("agent_id"))
     brake_lifted = False

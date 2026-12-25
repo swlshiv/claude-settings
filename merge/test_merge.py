@@ -10098,6 +10098,36 @@ def fix_verifier_line(verdict="PASS", head=REVIEW_OLD_HEAD, role="reviewer", mod
     """The one literal of the fix check line: the reviewed head the fix diff starts from, the role, the model and the verdict."""
     return f"Fix check: {head}, {role}, {model}, {verdict}"
 
+FIX_CHAIN_HEADS = ("4a" * 20, "4b" * 20)  # the Heads of the records before the newest one in fix_chain
+FIX_CHAIN_FROM = "1e" * 20  # the head each fix verifier line of fix_chain starts from: no record of a chain names it as its Head
+ROUNDS_FAILED_TWO = REVIEW_FAILED_THREE[:2]
+ROUNDS_PASSED_TWO = (REVIEW_FAILED_THREE[0], "Round 2: reviewer, sonnet, PASS")
+# Chains that end on a failed fix verifier and owe a new pull request (owner, page item 1334 b). One step is a record: its
+# round lines and its fix verifier verdict, or None.
+NEW_PR_CHAINS = {
+    "passed round 2 and a failed fix verifier in one record": ((ROUNDS_PASSED_TWO, "FAIL"),),
+    "passed round 2 in an earlier record": ((ROUNDS_PASSED_TWO, None), ((), "FAIL")),
+    "a fix verifier passed on a failed round 2": ((ROUNDS_FAILED_TWO, None), ((), "PASS"), ((), "FAIL")),
+}
+# Chains that end on a failed fix verifier and owe the round NEXT_ROUNDS names, or none
+NEXT_ROUND_CHAINS = {
+    "round 1 FAIL": ((REVIEW_FAILED_THREE[:1], "FAIL"),),
+    "round 1 PASS": ((REVIEW_PASS, "FAIL"),),
+    "rounds 1 and 2 FAIL": ((ROUNDS_FAILED_TWO, "FAIL"),),
+    "rounds 1 to 3 FAIL": ((REVIEW_FAILED_THREE, "FAIL"),),
+}
+NEXT_ROUNDS = dict(zip(NEXT_ROUND_CHAINS, (2, 2, 3, None)))
+
+def fix_chain(steps, head=REVIEW_HEAD):
+    """The record bodies of pull request 7, oldest first, one per step of a chain above. The newest record's Head is `head`."""
+    heads = (*FIX_CHAIN_HEADS[:len(steps) - 1], head)
+    return [record_text(head=h, rounds=rounds, fix=(fix_verifier_line(verdict, head=FIX_CHAIN_FROM),) if verdict else ())
+            for h, (rounds, verdict) in zip(heads, steps)]
+
+def round_values(steps):
+    """The --round values that post the rounds of a chain above again."""
+    return [f"{i}:reviewer:sonnet:{line.rsplit(' ', 1)[1]}" for i, line in enumerate(steps[0][0], 1)]
+
 def review_fn(test, name):
     """The merge.py name `name` (a function or a constant), or a failed case that says it is missing."""
     fn = getattr(merge, name, None)

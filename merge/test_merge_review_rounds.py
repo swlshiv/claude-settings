@@ -1802,6 +1802,48 @@ class ReviewNoRestart(tm.ReviewEnv):
         self.assertIn("as round 2", err, "the next round after a round 1 in the earlier records is not named as round 2:\n" + err)
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
 
+    def restart_text(self, steps):
+        """-> restart_remedies for a chain whose newest record reviewed REVIEW_OLD_HEAD, a tree the live head does not hold."""
+        bodies = tm.fix_chain(steps, head=tm.REVIEW_OLD_HEAD)
+        *earlier, last = [tm.parse_text(self, body) for body in bodies]
+        host = self.host_with_trees({tm.REVIEW_OLD_HEAD: tm.SOURCE_TREE, self.head(): tm.OTHER_TREE}, *bodies)
+        return tm.review_fn(self, "restart_remedies")(host, 7, last, self.head(), tuple(earlier))
+
+    def test_the_restart_remedy_after_a_passed_round_two_and_a_failed_fix_verifier_is_a_new_pull_request_only(self):
+        # owner, page item 1334 b
+        for label, steps in tm.NEW_PR_CHAINS.items():
+            with self.subTest(chain=label):
+                text = self.restart_text(steps)
+                self.assertNotIn("round 3", text, "the remedy offers round 3, which the rule does not allow:\n" + text)
+                self.assertNotIn("last resort", text, "the remedy offers another step before the new pull request:\n" + text)
+                self.assertIn("new pull request", text, "the remedy does not name a new pull request:\n" + text)
+                self.assertIn("round 1", text, "the remedy does not say the new pull request starts at round 1:\n" + text)
+
+    def test_round_three_after_a_passed_round_two_and_a_failed_fix_verifier_is_refused_in_both_forms(self):
+        # owner, page item 1334 b: the last round is refused alone and after the earlier rounds posted again
+        for label, steps in tm.NEW_PR_CHAINS.items():
+            for form, rounds in (("alone", []), ("after the earlier rounds", tm.round_values(steps))):
+                with self.subTest(chain=label, form=form):
+                    rc, out, err = self.run_args(*self.review_argv(*rounds, "3:reviewer:sonnet:PASS"),
+                                                 host=self.chain_host(*tm.fix_chain(steps, head=tm.REVIEW_OLD_HEAD)))
+                    self.assert_refused_with_no_record(rc, out, err)
+
+    def test_each_reader_that_names_round_three_next_names_one_the_review_log_accepts(self):
+        # The last round a reader names takes the form the restart remedy describes: the earlier rounds posted again with its line, and no --fix-check.
+        for label, steps in {**tm.NEW_PR_CHAINS, **tm.NEXT_ROUND_CHAINS}.items():
+            with self.subTest(chain=label):
+                bodies = tm.fix_chain(steps, head=tm.REVIEW_OLD_HEAD)
+                *earlier, rec = [tm.parse_text(self, body) for body in bodies]
+                why = tm.review_fn(self, "review_state")(rec, tm.REVIEW_OLD_HEAD, tuple(earlier))[1]
+                named = [reader for reader, says in (
+                    ("review_state", "next round is round 3" in why),
+                    ("pr_next_round", tm.review_fn(self, "pr_next_round")(rec, tuple(earlier)) == 3),
+                    ("restart_remedies", "as round 3" in self.restart_text(steps))) if says]
+                if not named:
+                    continue
+                rc, out, err = self.run_args(*self.review_argv(*tm.round_values(steps), "3:reviewer:sonnet:PASS"), host=self.chain_host(*bodies))
+                self.assertEqual(rc, 0, f"{', '.join(named)} name round 3, which --review-record refuses:\n" + out + err)
+
     def test_round3_1e_a_restart_whose_tree_read_is_unknown_offers_no_carry(self):
         # The earlier record reviewed REVIEW_OLD_HEAD, which has no commit read, so whether this head holds its tree is unknown. Carry by tree is not
         # offered on an unknown tree: the remedy names the unknown, and the fix verifier and the new branch stay as the rule gives them.

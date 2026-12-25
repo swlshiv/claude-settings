@@ -769,8 +769,8 @@ When the longest suite is one loop that runs each check over many inputs, cut th
 checks. One check can hold a third of the time, as in claude-settings, where one check of
 `hooks/test_checks_never_raise.py` took 300 of 788 seconds (timed once in a cloud session, Dec 24, 2026).
 
-Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
-file, or use a runner that balances by seconds.
+Read each shard's time over several runs (section 1). When the run still waits on one, split or move the file
+that takes most of its time, or use a runner that balances by seconds.
 
 A job that takes its proof from the shards (step 15). Each shard writes the tree it tested, and that job
 compares it with its own. With a matrix, the outputs overwrite each other, so name each shard as its own job:

@@ -1,5 +1,5 @@
 # Mutant rows for critical memory pressure (hooks/guard_load_brake.py, decision machine-load-brake): critical pressure alone stops no
-# running agent or lane and no background lint start, and it still refuses a new start and an agent's heavy command that waits for
+# running agent and no background lint start, and it still refuses a new start and an agent's heavy command that waits for
 # nothing. Each row puts one of those back or takes one away. Row shape: (label, old text, new text, target, required case name),
 # read by hooks/mutate_shared.py folder_files.
 
@@ -9,12 +9,6 @@ ROWS = [
      '    if isinstance(reading, dict) and reading.get("memory_critical") is True:\n        full = full or ["memory pressure critical"]\n'
      '    if not full:\n        return "", ""\n    if last_commit_call(tool, payload.get("tool_input")):',
      "guard", "an agent's shell, pressure reading critical: allowed, a running agent goes on"),
-    ("load-brake critical: critical pressure alone stops a running lane again",
-     '        transcript = payload.get("transcript_path")\n        if not full or',
-     '        if isinstance(reading, dict) and reading.get("memory_critical") is True:\n'
-     '            full = full or ["memory pressure critical"]\n'
-     '        transcript = payload.get("transcript_path")\n        if not full or',
-     "guard", "a lane's shell at critical pressure only: allowed, a running lane goes on"),
     ("load-brake critical: a new start passes at critical pressure",
      '    full = load_full(reading)\n    # The owed audit',
      '    full = [text for text in load_full(reading) if text != "memory pressure critical"]\n    # The owed audit',
