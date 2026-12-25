@@ -555,6 +555,31 @@ class Refusals(StoreCase):
                 self.assertEqual(self.doc("items/item-%04d" % number, ref=LIVE), item(number),
                                  "the write did not reach the record branch")
 
+    def test_a_set_that_drops_the_page_mark_is_refused(self):
+        """A `set` of meta/page with no `hosted` key would lock this writer out of the record branch."""
+        for hosted in (True, False):
+            with self.subTest(hosted=hosted):
+                at = self.mark(hosted)
+                done = self.store([write("set", "meta/page", {"title": "New", "version": 1})], branch=LIVE, tip=at)
+                said = done.stdout + done.stderr
+                self.assertIn("refused: ", said, "a set that drops the page mark was not refused")
+                self.assertIn("hosted", said, "the refusal does not name the mark it keeps")
+                self.assertNotEqual(done.returncode, 0, "a refusal exits 0")
+                self.assertEqual(self.tip(LIVE), at, "a refused write moved the record branch")
+
+    def test_a_meta_write_that_drops_no_page_mark_passes(self):
+        page = {"title": "New", "version": 1}
+        with self.subTest("a set on a page with no mark"):
+            self.assertWrote(self.store([write("set", "meta/page", page)]))
+            self.assertEqual(self.doc("meta/page"), page)
+        for name, writes in (("an update that leaves the mark out", write("update", "meta/page", {"title": "Newer"})),
+                             ("a set that holds the mark", write("set", "meta/page", dict(page, hosted=True)))):
+            with self.subTest(name):
+                at = self.mark(True) if name.startswith("an update") else self.tip(LIVE)
+                done = self.store([writes], branch=LIVE, tip=at)
+                self.assertEqual(done.returncode, 0, "refused: " + done.stdout + done.stderr)
+                self.assertIs(self.doc("meta/page", ref=LIVE).get("hosted"), True, "the page mark is gone")
+
     def test_a_record_branch_the_repo_renamed_is_refused(self):
         extras = os.path.relpath(layout._extras(self.clone), self.clone).replace(os.sep, "/")
         self.put(self.clone, extras, json.dumps({"kinds": {}, layout.RECORD_BRANCH: STORE}))
