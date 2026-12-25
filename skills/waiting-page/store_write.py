@@ -121,7 +121,6 @@ MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture w
 RECORD_LINE = "Mail-record: "  # with it, on a capture the page can take back: `<answer|ask|withdraw> <doc id>`
 HELD_LINE = "Mail-holds: "  # in place of RECORD_LINE, on a capture that wrote nothing: the store already said it
 UNDONE_LINE = "Uncapture: "  # the commit message line that says which mail's capture was taken back
-SAME_ANSWER = ("item", "n", "at", "choice", "note")  # what makes two versions of an answer the same one
 
 
 class Refused(Exception):
@@ -307,63 +306,18 @@ def read_docs(top, commit, paths=None):
     docs = {name: {} for name in export_page.COLLECTIONS}
     if not wanted:
         return docs
-    for (path, _), raw in zip(wanted, cat_blobs(top, "view", [sha for _, sha in wanted])):
-        _, collection, name = path.split("/", 2)
-        try:
-            docs[collection][name[:-len(".json")]] = json.loads(raw)
-        except ValueError:
-            raise Refused("view", "%s is not one JSON doc" % path)
-    return docs
-
-
-def cat_blobs(top, code_name, shas):
-    """The bytes of each blob of `shas`, in order, in one git start."""
-    out = must(top, code_name, ["cat-file", "--batch"], "".join(sha + "\n" for sha in shas))
-    data, at, found = out.encode("utf-8"), 0, []  # cat-file's sizes are byte counts
-    for _ in shas:
+    out = must(top, "view", ["cat-file", "--batch"], "".join(sha + "\n" for _, sha in wanted))
+    data, at = out.encode("utf-8"), 0  # cat-file's sizes are byte counts
+    for path, _ in wanted:
         end = data.index(b"\n", at)
         size = int(data[at:end].split()[2])
-        found.append(data[end + 1:end + 1 + size])
+        _, collection, name = path.split("/", 2)
+        try:
+            docs[collection][name[:-len(".json")]] = json.loads(data[end + 1:end + 1 + size])
+        except ValueError:
+            raise Refused("view", "%s is not one JSON doc" % path)
         at = end + 1 + size + 1
-    return found
-
-
-def past_docs(top, tip, paths):
-    """{file path: [every version of it, parsed]} of the files under `paths` in the history of `tip`, in two git starts
-    however long the history is."""
-    raw = must(top, "unknown", ["log", "-m", "--full-history", "--no-renames", "--no-abbrev", "--raw", "--format=", tip,
-                                "--", *paths])
-    rows = set()
-    for row in raw.splitlines():
-        if row.startswith(":"):
-            fields, _, path = row.partition("\t")
-            sha = fields.split()[3]
-            if sha.strip("0"):  # all zeros is a removal
-                rows.add((path, sha))
-    rows = sorted(rows)
-    found = {}
-    if rows:
-        for (path, _), blob in zip(rows, cat_blobs(top, "unknown", [sha for _, sha in rows])):
-            found.setdefault(path, []).append(json.loads(blob))
-    return found
-
-
-def history_cut(top, tip, read=None):
-    """True when a shallow clone cuts off the history of `tip`: one of its oldest commits is a shallow boundary.
-    `read` is (--is-shallow-repository, --git-path shallow) from a rev-parse the caller already ran."""
-    shallow, shallow_file = read or must(top, "unknown", ["rev-parse", "--is-shallow-repository", "--git-path",
-                                                          "shallow"]).splitlines()
-    if shallow != "true":
-        return False
-    with open(os.path.join(top, shallow_file), encoding="utf-8") as handle:
-        boundary = set(handle.read().split())
-    return bool(boundary.intersection(must(top, "unknown", ["rev-list", "--max-parents=0", tip]).split()))
-
-
-def same_answer(held, answer):
-    """True when two versions of an answer hold the same SAME_ANSWER values."""
-    return (isinstance(held, dict) and isinstance(answer, dict)
-            and all((held.get(key) or "") == (answer.get(key) or "") for key in SAME_ANSWER))
+    return docs
 
 
 def apply(docs, writes):
