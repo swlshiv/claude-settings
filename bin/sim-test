@@ -476,6 +476,8 @@ if [ -n "$own_boot" ]; then
   drop_boot_lock # the device is booted and its lock is held: the next boot may start
   record_boot
 fi
+# Tells compile-queue that this run booted its phone: the lease has just judged the memory, so the run waits for none.
+export COMPILE_QUEUE_SIM_BOOTED=$own_boot
 noise_step=1
 pre_run_step &
 child=$!
