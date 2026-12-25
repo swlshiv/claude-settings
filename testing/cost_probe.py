@@ -180,6 +180,21 @@ def leftovers(folder):
     return sorted(found)
 
 
+def hang_reserve():
+    """Seconds one full hang stop takes, worked out here from its parts so a test does not ask the code under test: the
+    silence window of limits row hook-read-silence-seconds, then bin/verdict's tick and TERM grace."""
+    import limits
+    window = limits.limit("hook-read-silence-seconds")
+    verdict = _nowindow.load_verdict()
+    return window + verdict.hang_tick(window) + verdict.TERM_GRACE
+
+
+def judge_room():
+    """Seconds a judge call may wait at the start of its hook: the command-hook-timeout row less one full hang stop."""
+    import limits
+    return limits.limit(limits.COMMAND_HOOK_ROW) - hang_reserve()
+
+
 class FakeClock(object):
     """The module's `time`. It moves only when the code sleeps. A loop with no end fails at `cap` sleeps."""
 

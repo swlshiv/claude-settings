@@ -83,6 +83,17 @@ for _slug, _label, _text, _expect in (
            agent_id="bld1", agent_type="builder")
 
 
+# The same reading at commit time: a deleted shell `case` arm drops no test.
+_case_head = ('      - name: Pick\n        run: |\n          case "$f" in\n'
+              '            docs/*) docs=true ;;\n')
+_case_tail = "          esac\n"
+_paths_repo = diff_repo("wfb-case-arm", _put(WF, WF_BASE + _case_head + _case_tail), files={
+    **BASE_FILES, WF: WF_BASE + _case_head + "            tests/fixtures/*|tokens.json)\n"
+    "              native=true ;;\n" + _case_tail})
+sh("builder-diff: commit with a deleted shell case arm in checks.yml is allowed", COMMIT, "allow", cwd=_paths_repo,
+   agent_id="bld1", agent_type="builder")
+
+
 # ---- record-writer: Markdown only (owner ruling 2026-10-10). Writing prose and records is not
 # building, so a Haiku record-writer may change `*.md` files and nothing else. The limit is the
 # point: without it the role is a Haiku builder under a new label. Failure classes: false allow (a

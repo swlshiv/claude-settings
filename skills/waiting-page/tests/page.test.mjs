@@ -944,6 +944,23 @@ test("a context in the required form shows its Goal and Problem lines, and one D
   for (const line of [DEPARTS_LINE, WAIT_LINE]) assert.equal(await c.getByText(line).isVisible(), true, `Details did not open "${line}"`);
 });
 
+// Decision question-form: an option's loss names its source, and the card holds it behind Details.
+// This item has no other fact and a short context, so only the sources can give it a Details control.
+test("each option's loss source is behind Details, named by its option's letter", async (t) => {
+  const sources = ["hooks/guard.py:120", "unmeasured: checked the open items; none records a time"];
+  const it = mk("loss-source", 1, { ref: "", home: "", options: DECISION.options.map((o, i) => ({ ...o, source: sources[i] })) });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  const c = card(page, it);
+  const lines = [`Option A's loss: ${sources[0]}`, `Option B's loss: ${sources[1]}`];
+  for (const line of lines) assert.equal(await c.getByText(line).isVisible(), false, `"${line}" shows before Details is pressed`);
+  await need(c.getByRole("button", { name: "Details", exact: true }), `No. ${it.n} has no Details control for its loss sources`);
+  await c.getByRole("button", { name: "Details", exact: true }).click();
+  for (const line of lines) {
+    await need(c.getByText(line), `Details of No. ${it.n} does not draw "${line}"`);
+    assert.equal(await c.getByText(line).isVisible(), true, `Details did not open "${line}"`);
+  }
+});
+
 test("A to C pick on the focused card, and Ctrl+Enter sends", async (t) => {
   const page = await open(t, { items: [DECISION] }); if (!page) return;
   await card(page, DECISION).locator(".title").click();
