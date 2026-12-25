@@ -13125,8 +13125,13 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.on_main({target: "base\n"})
         tree = self.agent(name)
 
+        said = []
+
         def stops(*args):
-            run_vcs(tree, *IDENT, *args)  # each of these stops, most with a failing exit
+            # Each of these stops, most with a failing exit. `rebase` also stats its commit range as a path in the
+            # tree, which is over the 260 characters that Windows takes unless git may use long paths.
+            run = run_vcs(tree, *IDENT, "-c", "core.longpaths=true", *args)
+            said.append("%s: exit %d, %s" % (" ".join(args), run.returncode, (run.stdout + run.stderr).strip()))
 
         def commits(*texts):
             for text in texts:
@@ -13139,13 +13144,18 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.change(self.repo, {target: text})
             self.vcs(self.repo, "checkout", "-q", "main")
 
-        if operation == "rebase":
-            stops("rebase", "-x", "exit 1", "HEAD~1")
+        if operation in ("rebase", "rebase-autostash"):  # stopped by a conflict, which is then undone
+            commits("ours\n")
+            rival()
+            self.vcs(self.repo, "push", "-q", "origin", "rival-" + name)
             marks = ("rebase-merge",)
-        elif operation == "rebase-autostash":
-            write(os.path.join(tree, target), "only in the autostash\n")
-            stops("rebase", "--autostash", "-x", "exit 1", "HEAD~1")
-            marks = ("rebase-merge/autostash",)
+            args = ("rebase",)
+            if operation == "rebase-autostash":
+                write(os.path.join(tree, target), "only in the autostash\n")
+                marks, args = ("rebase-merge/autostash",), ("rebase", "--autostash")
+            stops(*args, "rival-" + name)
+            self.vcs(tree, "reset", "-q")
+            self.vcs(tree, "checkout", "HEAD", "--", target)
         elif operation == "cherry-pick":
             stops("cherry-pick", "HEAD")  # empty, so it stops with nothing changed
             marks = ("CHERRY_PICK_HEAD",)
@@ -13184,7 +13194,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             marks = ("MERGE_AUTOSTASH",)
         admin = self.vcs(tree, "rev-parse", "--absolute-git-dir")
         require(all(os.path.exists(os.path.join(admin, mark)) for mark in marks),
-                "%s left no %r" % (operation, marks))
+                "%s left no %r; git said: %s" % (operation, marks, "; ".join(said)))
         require(not self.vcs(tree, "status", "--porcelain"), "%s left the tree dirty" % operation)
         return tree
 
@@ -13888,14 +13898,27 @@ class StrayFolderTests(unittest.TestCase):
                                          ["leftover folders: 0, kept: 0"]))
 
     def test_fast_run_gives_no_stray_count_for_a_repository_it_refuses(self):
-        refused, results, _calls = _run_main(self.root, ["--fast"])  # no remote: the default branch is local only
-        self.assertIsNone(refused, REFUSED % refused)
-        self.assertEqual(results[0]["refused"], "no-remote-default-base", "scope: the repository was not refused")
-        out = io.StringIO()
-        sweep.print_sweep_report(results, False, out=out)
-        lines = [ln.strip() for ln in out.getvalue().splitlines() if "strays under .claude/worktrees" in ln]
-        self.assertEqual(len(lines), 1, "no single strays line: %r" % out.getvalue())
-        self.assertNotRegex(lines[0], r"\(kept\): 0", "a refused repository was never scanned, yet the count is 0")
+        """Neither count is 0 for a refused repository: the strays and the leftover folders were not scanned.
+        --fast refuses this repository for its local-only default branch, --branches for its opt-out."""
+        for mode, why, optout in (("fast", "no-remote-default-base", None),
+                                  ("branches", "opted-out", {"sweep": False})):
+            with self.subTest(mode=mode):
+                if optout:
+                    write(os.path.join(self.root, ".claude", "janitor.json"), json.dumps(optout))
+                refused, results, _calls = _run_main(self.root, ["--" + mode])
+                self.assertIsNone(refused, REFUSED % refused)
+                self.assertEqual(results[0]["refused"], why, "scope: the repository was not refused")
+                out = io.StringIO()
+                sweep.print_sweep_report(results, False, out=out)
+                text = [ln.strip() for ln in out.getvalue().splitlines()]
+                lines = [ln for ln in text if "strays under .claude/worktrees" in ln]
+                self.assertEqual(len(lines), 1, "no single strays line: %r" % out.getvalue())
+                self.assertNotRegex(lines[0], r"\(kept\): 0",
+                                    "a refused repository was never scanned, yet the count is 0")
+                leftovers = [ln for ln in text if ln.startswith("leftover folders")]
+                self.assertEqual(len(leftovers), 1, "no single leftover folders line: %r" % out.getvalue())
+                self.assertRegex(leftovers[0], r"^leftover folders: unknown\b",
+                                 "a refused repository was never scanned, yet its leftover folders are counted")
 
     def test_unreadable_worktrees_base_does_not_abort_the_run(self):
         """find_strays must not let a PermissionError on <root>/.claude/worktrees escape
@@ -16353,6 +16376,13 @@ class OwnAgentLockTests(unittest.TestCase):
             self.assertEqual(decision["action"], "keep", "reaped on an unreadable merge: %s" % decision["reason"])
             self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
             self.assertIn(sweep.NO_MERGED, decision["reason"], "the line does not say which read failed")
+        with self.subTest(arm="the idle read fails"):
+            with mock.patch.object(sweep, "worktree_idle_seconds", return_value=None) as read:
+                decision = sweep.decide_worktree(root, entry)
+            self.assertTrue(read.called, "the idle read was never made")
+            self.assertEqual(decision["action"], "keep", "reaped on an unreadable idle time: %s" % decision["reason"])
+            self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
+            self.assertIn(sweep.NO_IDLE, decision["reason"], "the line does not say which read failed")
 
 
 # ------------------------------------------------ leftover temp folders (janitor/sweep.py)
@@ -17700,6 +17730,56 @@ class HiddenEditSweepTests(_DirtyTreeFixture):
     "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
     "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
 )
+class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
+    """A tree whose unpushed commits are archived, and which is then not removed: the kept line still names
+    the archive."""
+
+    def unpushed(self, repo, name):
+        """An unlocked agent tree of REPO with one commit on no remote branch."""
+        tree = self.tree(repo, name, path=os.path.join(repo, ".claude", "worktrees", "agent-" + name))
+        write(os.path.join(tree, name + ".txt"), "unpushed\n")
+        require(run_vcs(tree, "add", name + ".txt").returncode == 0, "add failed in " + name)
+        made = run_vcs(tree, *IDENT, "commit", "-q", "-m", "lane work")
+        require(made.returncode == 0, "commit failed in %s: %s" % (name, made.stderr.strip()))
+        return tree
+
+    def test_a_dirty_archive_that_does_not_happen_names_the_unpushed_archive(self):
+        """One tree is dirty too, and the push of its dirty state fails. The other holds only build output
+        when judged, and gains a file before the removal."""
+        repo = self.repo("kept")
+        failed, changed = self.unpushed(repo, "failed"), self.unpushed(repo, "changed")
+        self.dirty(failed)
+        os.makedirs(os.path.join(changed, "DerivedData"))
+        write(os.path.join(changed, "DerivedData", "out.txt"), "build output\n")
+        real_push, real_archive, refused, wrote = sweep._push_archive, sweep.archive_dirty_tree, [], []
+
+        def push(path, branch, sha):
+            head = run_vcs(path, "rev-parse", "HEAD").stdout.strip()
+            if _norm_path(path) == _norm_path(failed) and sha != head:  # the dirty state's own commit
+                refused.append(sha)
+                return None, "stub push failed"
+            return real_push(path, branch, sha)
+
+        def archive(root, path, decision):
+            if _norm_path(path) == _norm_path(changed):
+                write(os.path.join(path, "late.txt"), "written after the judge\n")
+                wrote.append(decision.get("dirty_plan"))
+            return real_archive(root, path, decision)
+
+        with mock.patch.object(sweep, "_push_archive", push), mock.patch.object(sweep, "archive_dirty_tree", archive):
+            out = self.sweep([repo])
+        self.assertTrue(refused, "scope: the dirty state was never pushed: " + out)
+        self.assertEqual(wrote, ["none"], "scope: the second tree was not judged as build output only: " + out)
+        for tree, why in ((failed, "dirty: stub push failed"),
+                          (changed, "dirty: the tree changed after it was judged")):
+            name = os.path.basename(tree)[len("agent-"):]
+            with self.subTest(tree=name):
+                self.assertTrue(os.path.isdir(tree), "the tree was removed")
+                line = (self.row(out, tree) or "").rstrip()
+                self.assertIn(why, line, "scope: kept for another reason")
+                self.assertRegex(line, r"; the archive stays at \S*archive/lane-%s$" % name)
+
+
 class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases
 

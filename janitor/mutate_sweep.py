@@ -227,6 +227,72 @@ MUTATIONS = [
      '            decision["reason"] += ": fetch failed"\n'
      '        result["worktrees"].append(decision)\n        if entry.get("pushed_head"):',
      'test_a_failed_fetch_is_reported_once_and_is_no_trees_reason'),
+    # ---- what a keep's line says: the archive, the failed lock read, the unscanned counts ----
+    ('kept line: no keep names the archive',
+     'sweep',
+     'decision["reason"] += words',
+     'pass',
+     'test_a_live_lock_taken_after_the_listing_keeps_the_tree'),
+    ('kept line: a removal keep does not name the archive',
+     'sweep',
+     '    _remove_worktree(root, path, decision)\n    _name_archive(decision)\n',
+     '    _remove_worktree(root, path, decision)\n',
+     'test_a_hidden_edit_keep_puts_back_a_lock_already_lifted'),
+    ('kept line: a keep made in the sweep pass does not name the archive',
+     'sweep',
+     '_name_archive(decision)  # a keep from any step above',
+     'pass  # a keep from any step above',
+     'test_a_dirty_archive_that_does_not_happen_names_the_unpushed_archive'),
+    ('kept line: an unread idle time behind a lock is not named',
+     'sweep',
+     'else NO_IDLE if own is True',
+     'else "" if own is True',
+     'test_an_unreadable_ancestor_read_keeps_the_own_lock'),
+    ('kept line: a refused repository counts its leftover folders',
+     'sweep',
+     'and not sum(husk_counts.values()):',
+     'and False:',
+     'test_fast_run_gives_no_stray_count_for_a_repository_it_refuses'),
+    ('kept line: a lock date that cannot be parsed is not named',
+     'sweep',
+     '            return NO_LOCK\n    return NO_PROCESSES',
+     '            return ""\n    return NO_PROCESSES',
+     'test_unreadable_lock_start_keeps'),
+    ('kept line: an unread process start is not named',
+     'sweep',
+     '            return NO_LOCK\n    return NO_PROCESSES',
+     '            return NO_LOCK\n    return ""',
+     'test_unreadable_process_start_is_unknown_not_stale'),
+    ('kept line: an unread parent process is not named',
+     'sweep',
+     'else NO_PARENT if own is None',
+     'else "" if own is None',
+     'test_an_unreadable_ancestor_read_keeps_the_own_lock'),
+    ('kept line: an unread merged check behind a lock is not named',
+     'sweep',
+     'else NO_MERGED if ready is None else None)',
+     'else "" if ready is None else None)',
+     'test_an_unreadable_ancestor_read_keeps_the_own_lock'),
+    ('kept line: a live holder gains a failed-read phrase',
+     'sweep',
+     'else NO_MERGED if ready is None else None)',
+     'else NO_MERGED if ready is None else NO_PROCESSES)',
+     'test_running_agent_lock_keeps'),
+    ('kept line: a --branches run does not mark its counts unscanned',
+     'sweep',
+     'result["strays_unscanned"] = True',
+     'result["strays_unscanned"] = mode == "fast"',
+     'test_fast_run_says_the_strays_were_not_scanned'),
+    ('kept line: the unscanned leftover folders print as a count',
+     'sweep',
+     '    elif unscanned:\n        print("  leftover folders: %s" % unscanned, file=out)\n',
+     '',
+     'test_fast_run_says_the_strays_were_not_scanned'),
+    ('kept line: a full sweep prints unknown',
+     'sweep',
+     'for r in results if r.get("strays_unscanned")), None)',
+     'for r in results), None)',
+     'test_fast_run_says_the_strays_were_not_scanned'),
     # ---- agent end and the archive push: why nothing went, one push URL, a stopped read ----
     ('agent end: a failed status read gives no reason',
      "sweep",
@@ -435,11 +501,18 @@ MUTATIONS = [
      '        holder = entry.get("locked_reason") or "locked"\n'
      '        stale_agent_lock = finish_gated_lock_verdict(holder, finished_host_lock)\n'
      '        if stale_agent_lock is not True:\n'
-     '            own_lock = (own_lock_rule and own_agent_lock_verdict(holder) is True\n'
-     '                        and (not fast or batch is not None)\n'
-     '                        and _own_lock_ready(where, path, batch, lock_idle))\n'
+     '            own = own_lock_rule and own_agent_lock_verdict(holder)\n'
+     '            ready = False\n'
+     '            if own is True and (not fast or batch is not None):\n'
+     '                ready = _own_lock_ready(where, path, batch, lock_idle)\n'
+     '            own_lock = ready is True\n'
      '            if not own_lock:\n'
-     '                return {"path": path, "action": "keep", "reason": "locked: %s" % holder}\n'
+     '                unread = (_unread_lock_start(holder) if stale_agent_lock is None\n'
+     '                          else NO_PARENT if own is None or host_ours is None\n'
+     '                          else NO_IDLE if own is True and lock_idle is None\n'
+     '                          else NO_MERGED if ready is None else None)\n'
+     '                return {"path": path, "action": "keep",\n'
+     '                        "reason": "locked: %s%s" % (holder, "; " + unread if unread else "")}\n'
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if live is None:\n'
@@ -468,11 +541,18 @@ MUTATIONS = [
      '        holder = entry.get("locked_reason") or "locked"\n'
      '        stale_agent_lock = finish_gated_lock_verdict(holder, finished_host_lock)\n'
      '        if stale_agent_lock is not True:\n'
-     '            own_lock = (own_lock_rule and own_agent_lock_verdict(holder) is True\n'
-     '                        and (not fast or batch is not None)\n'
-     '                        and _own_lock_ready(where, path, batch, lock_idle))\n'
+     '            own = own_lock_rule and own_agent_lock_verdict(holder)\n'
+     '            ready = False\n'
+     '            if own is True and (not fast or batch is not None):\n'
+     '                ready = _own_lock_ready(where, path, batch, lock_idle)\n'
+     '            own_lock = ready is True\n'
      '            if not own_lock:\n'
-     '                return {"path": path, "action": "keep", "reason": "locked: %s" % holder}\n'
+     '                unread = (_unread_lock_start(holder) if stale_agent_lock is None\n'
+     '                          else NO_PARENT if own is None or host_ours is None\n'
+     '                          else NO_IDLE if own is True and lock_idle is None\n'
+     '                          else NO_MERGED if ready is None else None)\n'
+     '                return {"path": path, "action": "keep",\n'
+     '                        "reason": "locked: %s%s" % (holder, "; " + unread if unread else "")}\n'
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if False:\n'
