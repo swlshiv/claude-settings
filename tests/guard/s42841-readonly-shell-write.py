@@ -548,6 +548,11 @@ if LINKS_MADE:
 # ---- F4. A heredoc body fed to a script is text; one a shell may run is read.
 ro_allow("readonly-shell-write: a quoted heredoc holding > and : > fed to python3 - is allowed",
          "python3 - <<'EOF'\nif 2 > 1:\n    print(': > x')\nEOF", cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_allow("readonly-shell-write: a quoted python3 - heredoc whose strings hold backticks and > is allowed",
+         "python3 - <<'EOF'\nF = \"```\\nx > y\\n```\"\nP = {'q': '> ```', 'c': '<!-- n -->', 'r': '`date > x`'}\nEOF",
+         cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_refuse("readonly-shell-write: an unquoted python3 - heredoc whose substitution writes into a checkout is refused",
+          "python3 - <<EOF\nprint('$(date > %s/x)')\nEOF" % RO_CHECKOUT_CMD, cwd=RO_CHECKOUT, session=FAKE_SESSION)
 ro_refuse("readonly-shell-write: a heredoc fed to bash that writes into a checkout is refused",
           "bash <<'EOF'\n: > %s/x\nEOF" % RO_CHECKOUT_CMD, cwd=RO_CHECKOUT, session=FAKE_SESSION)
 ro_refuse("readonly-shell-write: a heredoc script whose own redirect target is in a checkout is refused",
