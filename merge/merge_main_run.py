@@ -195,30 +195,30 @@ def base_runs(host, base):
     return 0, load_clear_rule().within_full_lists(list(rows.values()), lambda r: r["id"], lambda r: r["path"].split("@")[0], MAIN_RUNS_READ)
 
 def covering_run(host, sha, runs):
-    """-> the push run of `runs` (newest first) that covers `sha`, a commit with no push run of its own there: the merge queue can push several merges at once, and one run, on the last of them, stands for all. It is the oldest push run whose head holds `sha`. None when no push run holds it.
-    Raises Stop when the answer cannot be read: a failed compare, a list GitHub cut (250 commits), a head that does not contain `sha`'s history, or no push run of that workflow from before `sha` (its own run may have left the page).
+    """-> (run, why): the push run of `runs` (newest first) that covers `sha`, a commit with no push run of its own there: the merge queue can push several merges at once, and one run, on the last of them, stands for all. It is the oldest push run whose head holds `sha`. (None, "") when no push run holds it.
+    (None, why) when the answer cannot be read: a failed compare, a list GitHub cut (250 commits), a head that does not contain `sha`'s history, or no push run of that workflow from before `sha` (its own run may have left the page).
     Cost: one compare read, of `sha` to the newest push run's head."""
     pushes = [r for r in runs if r["event"] == "push"]
     if not pushes:
-        return None
+        return None, ""
     c, out = host.api(f"compare/{sha}...{pushes[0]['head_sha']}")
     if c:
-        raise _m.Stop(f"the compare read that finds the run that covers it failed: {out}")
+        return None, f"the compare read that finds the run that covers it failed: {out}"
     read = _m.json.loads(out)
     if read["status"] == "diverged":
-        raise _m.Stop(f"the head of run {pushes[0]['id']} and that commit have diverged, so no run can be said to cover it")
+        return None, f"the head of run {pushes[0]['id']} and that commit have diverged, so no run can be said to cover it"
     if read["status"] != "ahead":
-        return None  # behind: the newest push run is older than the commit
+        return None, ""  # behind: the newest push run is older than the commit
     if read["total_commits"] > len(read["commits"]):
-        raise _m.Stop(f"GitHub cut the list of the {read['total_commits']} commits after it to {len(read['commits'])}, so the run that covers it cannot be told")
+        return None, f"GitHub cut the list of the {read['total_commits']} commits after it to {len(read['commits'])}, so the run that covers it cannot be told"
     after = {x["sha"] for x in read["commits"]}
     oldest = next((r for r in reversed(pushes) if r["head_sha"] in after), None)
     if oldest is None:
-        return None
+        return None, ""
     cover = next(r for r in pushes if r["head_sha"] == oldest["head_sha"] and r["path"] == oldest["path"])
     if not any(r["path"] == cover["path"] and r["head_sha"] not in after for r in pushes):
-        raise _m.Stop("no push run from before that commit is among the runs read, so its own run may have left the list")
-    return cover
+        return None, "no push run from before that commit is among the runs read, so its own run may have left the list"
+    return cover, ""
 
 def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None, shared=False):
     """-> (outcome, line): the verdict on the push run of commit `sha` on `base`, judged against the push run before it. `line` is `main run <sha9>: <outcome>. <detail>`, and `outcome` is one of RUN_OUTCOMES.
@@ -254,7 +254,9 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None, shared=False):
         runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in host.ignore]
         at = next((i for i, r in enumerate(runs) if (r["id"] == run_id if run_id else r["event"] == "push" and str(r.get("head_sha")).startswith(sha))), None)
         if at is None:
-            cover = None if run_id else covering_run(host, sha, runs)
+            cover, why = (None, "") if run_id else covering_run(host, sha, runs)
+            if why:
+                return unknown(why)
             if cover is None:
                 return line(RUN_UNKNOWN, f"no push run of that commit is among the runs read of {base}")
             got, said = main_run_verdict(host, cover["head_sha"], base, cover["id"], shared=True)
@@ -392,8 +394,8 @@ def main_run_covering(sha, cwd, ignore):
             runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in ignore]
             if any(r["event"] == "push" and str(r.get("head_sha")).startswith(sha) for r in runs):
                 return None, ""
-            cover = covering_run(host, sha, runs)
-            return (cover["head_sha"] if cover else None), ""
+            cover, why = covering_run(host, sha, runs)
+            return (cover["head_sha"] if cover else None), why
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError, ImportError) as e:
         return None, " ".join(str(e).split()) or type(e).__name__
 
