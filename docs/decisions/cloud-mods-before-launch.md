@@ -36,6 +36,21 @@ Measured in one cloud container on Dec 24, 2026, `claude -p` in a new config fol
 
 No new process type: Claude Code already ran the same install, behind the first turn.
 
+## Proof in real sessions
+
+New cloud sessions started after the merge, 17:12 to 17:19 CST Dec 24, 2026, one in each of `banchi_cloud`, Default, `home_cloud`, `mail_cloud` and `Claude Settings`. Each environment had built its copy after the merge (the file times in `~/.claude`). Each had the skill `frontend-design` and the tool `start_lane` in its list on its first turn. Owner, 17:19 CST Dec 24, 2026: "Yes ok mods work".
+
+One of these sessions waited 4.9 s before its first turn (`entry_joins` in its result event, 1 session).
+
+## What each mod does in a cloud session
+
+Read from the mods' code and from Claude's docs, which list the pane and the band above the prompt for the terminal, the desktop app and VS Code, not for the web or mobile app.
+
+- `frontend-design`: a skill, so it works in every app.
+- `token-weather`, `desktop-statusline`, `plain-diff`: they draw, so they are of use in the desktop app only.
+- `session-board`: `/board` and `/intercom` cover the sessions of one machine, and a cloud machine holds one session. `/brake` should still apply to that session (unmeasured).
+- `start-lane`: of no use there. The cloud's `start_session` tool gives the owner a card to press, and `create_session` starts a cloud session. It stays, by the owner's limit above.
+
 ## Rejected
 
 - Install the plugins in `cloud-setup.sh`, before Claude Code starts. The CLI can do it, and it costs no start time. But the environment snapshot keeps the copy for about two days, so the mods would lag main.

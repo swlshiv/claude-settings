@@ -444,8 +444,7 @@ def review_batch(top, read_tip, pairs, ask_pairs, started, preflight):
     if got.context:
         print(got.context, file=sys.stderr)
     if got.rule and not override_lifts(session, got.rule):
-        cite = call_judge.REPLY_CITE if got.rule == call_judge.REPLY_RULE else call_judge.QUESTION_CITE
-        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), cite, override.offer(got.rule)))
+        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), call_judge.cite_of(got.rule), override.offer(got.rule)))
 
 
 def with_ask_words(top, read_tip, entries):
