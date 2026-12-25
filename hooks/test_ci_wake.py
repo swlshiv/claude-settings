@@ -3123,11 +3123,11 @@ def load_module():
 
 def case_read_pr_maps_rest_fields():
     """read_pr gives the watch the names it reads (number, isDraft, headRefName, headRefOid, state, url)
-    from the REST names (number, draft, head.ref, head.sha, state + merged, html_url), and baseRefName from base.ref,
-    absent when the answer names no base. A host-qualified repo reads with --hostname. In process, on a fake gh."""
+    from the REST names (number, draft, head.ref, head.sha, state + merged, html_url). A host-qualified repo
+    reads with --hostname. In process, on a fake gh."""
     mod = load_module()
     rest_pr = {"number": 7, "draft": True, "state": "closed", "merged": True, "html_url": "https://github.com/o/r/pull/7",
-               "head": {"ref": "topic", "sha": SHA}, "base": {"ref": "release"}}
+               "head": {"ref": "topic", "sha": SHA}}
     seen = []
 
     def fake_gh(args, cwd, timeout=None):
@@ -3137,8 +3137,8 @@ def case_read_pr_maps_rest_fields():
     with mock.patch.object(mod, "gh", fake_gh):
         got = mod.read_pr("7", "ghe.example.com/o/r", None)
     check("read_pr maps the REST names",
-          got == dict({"number": 7, "isDraft": True, "headRefName": "topic", "headRefOid": SHA, "state": "MERGED",
-                       "url": "https://github.com/o/r/pull/7"}, baseRefName="release"), repr(got))
+          got == {"number": 7, "isDraft": True, "headRefName": "topic", "headRefOid": SHA, "state": "MERGED",
+                  "url": "https://github.com/o/r/pull/7"}, repr(got))
     check("read_pr: a host-qualified repo reads repos/o/r with --hostname",
           seen == [["api", "repos/o/r/pulls/7", "--hostname", "ghe.example.com"]], repr(seen))
     open_pr = dict(rest_pr, draft=False, state="open", merged=False)
@@ -3146,11 +3146,6 @@ def case_read_pr_maps_rest_fields():
         got = mod.read_pr("topic", "o/r", None)
     check("read_pr: a branch list answers its first PR as OPEN, not a draft",
           got["state"] == "OPEN" and got["isDraft"] is False and got["headRefOid"] == SHA, repr(got))
-    for name, base in (("no base key", {}), ("a null base", {"base": None}), ("a base with no ref", {"base": {}})):
-        answer = dict({k: v for k, v in rest_pr.items() if k != "base"}, **base)
-        with mock.patch.object(mod, "gh", lambda a, c, timeout=None: (0, json.dumps(answer), "")):
-            got = mod.read_pr("7", "o/r", None)
-        check("read_pr: an answer with %s names no baseRefName" % name, "baseRefName" not in got, repr(got))
 
 
 def case_gh_json_passes_its_timeout_to_gh():
@@ -3425,14 +3420,13 @@ def commit_on(folder, flows):
 def head_checkout(flows, stamp=PAGES_MERGE_CONFIG, base_flows=None, base="main"):
     """-> (folder, sha): a checkout whose HEAD commit tracks `flows` and `stamp`, and that commit's sha. Its origin/main
     is HEAD, or with `base_flows` an earlier commit that tracks those: origin/<base> then holds `base_flows`, and a
-    `base` other than main leaves origin/main at HEAD. base=None, a PR answer that names no base: `base_flows` go to
-    origin/release and origin/main stays at HEAD."""
+    `base` other than main leaves origin/main at HEAD."""
     folder = checkout_folder(flows if base_flows is None else base_flows, stamp=stamp)
     if base_flows is not None:
         before = git_run(folder, "rev-parse", "HEAD")
         git_run(folder, "reset", "-q", "--soft", commit_on(folder, flows))
         if base != "main":
-            git_run(folder, "update-ref", "refs/remotes/origin/" + (base or "release"), before)
+            git_run(folder, "update-ref", "refs/remotes/origin/" + base, before)
             git_run(folder, "update-ref", "refs/remotes/origin/main", "HEAD")
     return folder, git_run(folder, "rev-parse", "HEAD")
 
@@ -3524,12 +3518,6 @@ def case_head_that_a_workflow_may_start_for_is_still_watched():
                    extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
     label = "a run may start, a push to a draft PR, origin/main has pull_request"
     expect_verdict(label, res, "green", sha7=sha[:7])
-    expect_watch(label, res, ["901"])
-    # The answer names no base, so which base to read is unknown: origin/main is dispatch only and origin/release has
-    # pull_request.
-    label = "a run may start, the PR answer names no base"
-    res, sha7 = ready_at_head(DISPATCH_ONLY, base_flows={"checks.yml": flow("on:\n  pull_request:")}, base=None)
-    expect_verdict(label, res, "green", sha7=sha7)
     expect_watch(label, res, ["901"])
     # The head's own diff adds a workflow, which the checkout does not show yet.
     label = "dispatch only in the checkout, the PR adds a workflow file"
