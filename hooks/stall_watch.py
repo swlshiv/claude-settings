@@ -938,6 +938,7 @@ NOTICE_OUTPUT = re.compile(r"<output-file>(.*?)</output-file>", re.S)  # the out
 STOPPED = re.compile(r"\s*Successfully stopped task: (\S+)")
 RESTART_TASK = re.compile(r"\(task (\w+)\)")  # how a restart notice names each task it stopped
 RESTART_REMINDER = "are now stopped"  # the text before the list of tasks a container restart stopped
+STOP_KEYS = (b"Successfully stopped", RESTART_REMINDER.encode())  # a TaskStop result and a restart end a job with no notice
 TERMINAL = ("completed", "failed", "killed", "stopped")
 SUMMARY_OPEN, SUMMARY_CLOSE = "<summary>", "</summary>"
 # What follows a notice's own closing summary tag: the note, the result, or the end of the notice.
@@ -1242,7 +1243,7 @@ MERGED_LINE = None if NEXT_STEP_SUFFIX is None else re.compile("|".join(
 # The merge tool's lines that name a pull request it enqueued or found merged: (PR number). Each starts its line, bare or
 # after what a read-back puts first: a line number and a tab (the Read tool), a path, a line number, or both (grep).
 LANDED_LINE = None if NEXT_STEP_SUFFIX is None else re.compile(
-    r"^(?:[ ]*[0-9]+\t|(?:[^\s:]+:)?(?:[0-9]+:)?)(?:%s)([0-9]+)(?:%s)" % tuple(
+    r"^(?:[ ]*[0-9]+(?:\t|\u2192)|(?:(?:[A-Za-z]:)?[^\s:]+:)?(?:[0-9]+:)?)(?:%s)([0-9]+)(?:%s)" % tuple(
         "|".join(sorted({re.escape(line.split("{n}")[part].split("{")[0]) for line in
                          (MERGE_ENQUEUED_AT_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE)})) for part in (0, 1)), re.M)
 # The opening of the green, unqueued block, up to the PR number. The scan counts the rule's own blocks by it.
@@ -1960,8 +1961,9 @@ class Unqueued:
     merge tool's enqueued or merged line that names it in any tool result that is no error (LANDED_LINE), the enqueued or
     merged line of a `merge N --confirm`, a gh or MCP merge, close or return to draft, a push to it, or a red or unknown
     verdict on that head. A `merge N --confirm` with any other outcome, or none yet, makes it quiet until the next user
-    turn or the next CI verdict. One in the background keeps it quiet until its notice: `completed` ends the debt of that
-    head, any other status makes it loud. A call that a hook refused changes nothing. blocks counts this rule's own block feedback for each PR
+    turn or the next CI verdict. One in the background keeps it quiet until the job ends: a `completed` notice ends the
+    debt of that head when the merge call was the last of its line, and any other end makes it loud (a failed notice, a
+    TaskStop, a restart). A call that a hook refused changes nothing. blocks counts this rule's own block feedback for each PR
     since the turn began or the last CI verdict: at UNQUEUED_BLOCKS the PR is asked for no more."""
 
     def __init__(self):
@@ -1969,7 +1971,7 @@ class Unqueued:
         self.ready = {}  # PR number, or '' for a ready call that names none -> [call id, repo or None, folder or None]
         self.queued = set()  # PRs the merge tool enqueued or merged: a green line owes nothing until a new ready call
         self.calls = {}  # call id -> (what the call was, what it changed), until its result is read
-        self.running = {}  # call id of a background `merge N --confirm` -> N, until its notice
+        self.running = {}  # call id of a background `merge N --confirm` -> (N, the merge call is the last of its line, task id), until it ends
         self.done = {}  # PR number -> the head such a call ended well on, None until a green line names it
         self.blocks = {}  # PR number -> [hook_blocking_error attachments, feedback messages] of this rule's blocks
 
@@ -2001,10 +2003,10 @@ class Unqueued:
 
     def before(self, number):
         entry = self.owed.get(number)
-        return number, self.ready.get(number), entry and dict(entry), number in self.queued, dict(self.done)
+        return number, self.ready.get(number), entry and dict(entry), number in self.queued, dict(self.done), dict(self.running)
 
     def restore(self, saved):
-        number, ready, entry, queued, done = saved
+        number, ready, entry, queued, done, running = saved
         for table, value in ((self.ready, ready), (self.owed, entry)):
             table.pop(number, None)
             if value is not None:
@@ -2012,6 +2014,9 @@ class Unqueued:
         (self.queued.add if queued else self.queued.discard)(number)
         if number in done:
             self.done[number] = done[number]
+        for call_id, job in running.items():
+            if job[0] == number:
+                self.running.setdefault(call_id, job)
 
     def marked_ready(self, number, call_id, repo, folder):
         key = number if PR_NUMBER.match(number) else ""
@@ -2019,6 +2024,7 @@ class Unqueued:
         self.ready[key] = [call_id, repo, folder]
         self.queued.discard(key)
         self.done.pop(key, None)
+        self.running = {call: job for call, job in self.running.items() if job[0] != key}
 
     def see(self, ev, prs):
         """Take in one event of ci_events. prs is the scan's OpenedPRs, which ties a PR number to its branch."""
@@ -2046,17 +2052,21 @@ class Unqueued:
             self.ready.pop(ev[1], None)
         elif kind == "tried":
             entry = self.owed.get(ev[1])
-            self.calls[ev[2]] = ("tried", (ev[1], entry["quiet"] if entry else None))
+            self.calls[ev[2]] = ("tried", (ev[1], entry["quiet"] if entry else None, ev[3]))
             if entry:
                 entry["quiet"] = True
-            if ev[3]:
-                self.running[ev[2]] = ev[1]
-        elif kind == "ended" and ev[1] in self.running:
-            number = self.running.pop(ev[1])
-            if ev[2] == "completed":
-                self.done[number] = self.owed.pop(number, {}).get("sha")
-            elif number in self.owed:
-                self.owed[number]["quiet"] = False
+        elif kind == "launched" and self.calls.get(ev[1], ("",))[0] == "tried":
+            number, _, last = self.calls[ev[1]][1]
+            self.running[ev[1]] = (number, last, ev[2])
+        elif kind == "ended":
+            for call_id, (number, last, task) in list(self.running.items()):
+                if ev[1] not in (call_id, task):
+                    continue
+                del self.running[call_id]
+                if ev[2] == "completed" and last:
+                    self.done[number] = self.owed.pop(number, {}).get("sha")
+                elif number in self.owed:
+                    self.owed[number]["quiet"] = False
         elif kind == "green":
             ready = self.ready.get(ev[1]) or self.ready.get("")
             if ev[1] in self.done and (self.done[ev[1]] is None or sha_ties(ev[2], self.done[ev[1]])):
@@ -2082,8 +2092,7 @@ class Unqueued:
             return
         if refused or (how == "unowe" and is_error):  # the call never ran, or merged and closed nothing
             if how == "tried":
-                self.running.pop(call_id, None)
-                number, quiet = data
+                number, quiet, _ = data
                 if quiet is not None and number in self.owed:
                     self.owed[number]["quiet"] = quiet
             elif data is not None:
@@ -2128,7 +2137,7 @@ def unqueued_pr(queue, session, now):
     until one is askable: open, no draft, and based on the default branch. A PR whose read fails is skipped. With the
     newest askable that is one read, and with nothing to ask for it is none."""
     waiting = [(number, entry) for number, entry in reversed(list(queue.owed.items()))
-               if not entry["quiet"] and number not in queue.running.values()
+               if not entry["quiet"] and number not in {job[0] for job in queue.running.values()}
                and max(queue.blocks.get(number, (0,))) < UNQUEUED_BLOCKS]
     if not waiting:
         return None
@@ -2179,13 +2188,16 @@ def mcp_watched(name, create):
 
 
 def verdict_events(text):
-    """The 'verdict' events of a message's text, then its 'green' events, then the 'ended' events of its job notices."""
+    """The 'verdict' events of a message's text, then its 'green' events, then the 'ended' events of its job notices and
+    of a restart's list."""
     greens = [] if NEXT_STEP_LINE is None else [("green", m.group(2), m.group(1)) for m in NEXT_STEP_LINE.finditer(text)]
     ended = []
     for note in text.split(TASK_NOTIFICATION_TAG)[1:] if TASK_NOTIFICATION_TAG else ():
         call, status = NOTICE_CALL.search(note), TASK_STATUS.search(note)
         if call and status:
             ended.append(("ended", call.group(1).strip(), status.group(1).strip().lower()))
+    if RESTART_REMINDER in text:
+        ended += [("ended", task, "stopped") for task in RESTART_TASK.findall(text[text.index(RESTART_REMINDER):])]
     return [("verdict", *m.groups()) for m in CI_VERDICT.finditer(text)] + greens + ended
 
 
@@ -2198,8 +2210,9 @@ def ci_events(rec):
     ('verdict', word, what it names: a sha7, a PR or `?`), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
     track_events; an MCP create_pull_request is kind 'create_mcp', and a `merge N --ready` is kind 'markready' with data
     N), ('markfolder', call id, ready_folder's answer) for each such call, ('green', PR, sha) for the watcher's green line that names the next step (NEXT_STEP_LINE), after that line's
-    'verdict', ('ended', call id, status) for a background job's notice, ('tried', PR, call id, background) for a
-    `merge N --confirm`, where background is true for a background call whose exit status is that merge call's own, ('unowe', PR, call id) for a call that merges, closes or
+    'verdict', ('launched', call id, task id) for a call that runs in the background, ('ended', call id or task id,
+    status) for a background job's notice, a TaskStop or a restart, ('tried', PR, call id, last) for a
+    `merge N --confirm`, where last is true when the line's exit status is that merge call's own, ('unowe', PR, call id) for a call that merges, closes or
     returns to draft a PR by gh or MCP, ('blind', call id, 'ready' or 'draft') for a call that hooks/ci_wake.py is not started for on that route
     (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), ('result', call id, text, is_error, refused) for every
     tool result. A user or queued message holds a verdict line; only an assistant call holds the rest. A tool result
@@ -2227,8 +2240,13 @@ def ci_events(rec):
                    if b.get("type") == "tool_result" and b.get("is_error") is not True]
         results = [("result", b.get("tool_use_id"), text_of(b.get("content")), b.get("is_error") is True, refused_result(b))
                    for b in blocks if b.get("type") == "tool_result"]
+        results += [("ended", task, "stopped") for b in blocks if b.get("type") == "tool_result" and b.get("is_error") is not True
+                    for task in stopped_ids(b.get("content"))]
         if failed or "toolUseResult" in rec:
             res = rec.get("toolUseResult")
+            if isinstance(res, dict) and isinstance(res.get("backgroundTaskId"), str):  # before its result, which closes the call
+                results = [("launched", b.get("tool_use_id"), res["backgroundTaskId"]) for b in blocks
+                           if b.get("type") == "tool_result"] + results
             placed = []
             if not failed and isinstance(res, dict) and ("nextFireAt" in res or "scheduledFor" in res):
                 placed = [("placed", b.get("tool_use_id"), res.get("id"), res.get("nextFireAt") or res.get("scheduledFor"))
@@ -2319,7 +2337,7 @@ def ci_events(rec):
                     if pr:
                         events.append(("merge", pr, b.get("id"), "now" if "--confirm" in words else "dry", True))
                         if "--confirm" in words:
-                            events.append(("tried", pr, b.get("id"), inp.get("run_in_background") is True and index == len(calls) - 1))
+                            events.append(("tried", pr, b.get("id"), index == len(calls) - 1))
     return events
 
 
@@ -2574,7 +2592,8 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
 
     with open(transcript, "rb") as f:
         for line in f:
-            ci = any(k in line for k in CI_KEYS) or any(m in line for m in id_marks)
+            ci = any(k in line for k in CI_KEYS) or any(m in line for m in id_marks) \
+                or (unqueued is not None and bool(unqueued.running) and any(k in line for k in STOP_KEYS))
             # A prompt line holds no CI word. A tool result is never a prompt, so its bytes rule it out before any parse.
             if not ci and not (b'"user"' in line and not any(m in line for m in TOOL_RESULT_MARKS)):
                 continue
@@ -2593,7 +2612,7 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None):
             for ev in events:
                 if unqueued is not None:
                     unqueued.see(ev, prs)
-                if ev[0] in ("green", "tried", "ended", "unowe", "markfolder"):  # read by the green, unqueued check alone
+                if ev[0] in ("green", "tried", "launched", "ended", "unowe", "markfolder"):  # read by the green, unqueued check alone
                     continue
                 if ev[0] == "placed":
                     placed[ev[1]] = (ev[2], ev[3])
