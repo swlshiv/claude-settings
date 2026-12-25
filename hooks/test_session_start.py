@@ -5223,6 +5223,13 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
 
     def setUp(self):
         super().setUp()
+        # The fixture's git and the hook's git read one config: the machine's system config and an empty global one.
+        # With two configs, core.autocrlf in one of them makes a checkout that the other wrote look changed.
+        empty = os.path.join(self.root, "gitconfig-empty")
+        self.put(empty, "")
+        pinned = mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=empty)
+        pinned.start()
+        self.addCleanup(pinned.stop)
         self.make_origin()
 
     def fall_behind(self, fetched=False, **kwargs):
@@ -5252,7 +5259,7 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
         home = os.path.join(self.root, "home")
         os.makedirs(home, exist_ok=True)
         _argv, env, _payload, where = self.hook_launch(trace_file=trace_file)
-        env.update(HOME=home, GIT_CONFIG_NOSYSTEM="1")
+        env.update(HOME=home)
         env.pop("MAILBOX_REPO", None)  # the mail poll has its own network call, and the caller's mailbox is real
         body = {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "cwd": where.replace("\\", "/"),
                 "prompt": text}
@@ -5483,15 +5490,30 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
                 json.dumps(dict(record, timestamp="2026-01-01T00:00:%02d.000Z" % number)) + "\n"
                 for number, record in enumerate(records)))
 
-        for name, job, tool, result, said in jobs:
+        # A foreground agent that completed, then a SendMessage that resumes it: it now runs in the background. The
+        # resume has the shape of resume_records in test_stall_watch_stop.py.
+        resume = {"success": True, "message": "Resuming agent agent2", "resumedAgentId": "agent2",
+                  "pin": {"id": "agent2", "name": "agent2", "ref": "10a5fe"}}
+        send = [{"type": "assistant", "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t2", "name": "SendMessage",
+                     "input": {"to": "agent2", "summary": "Continue", "message": "Continue and report again."}}]}},
+                {"type": "user", "toolUseResult": resume, "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t2",
+                     "content": [{"type": "text", "text": json.dumps(resume)}]}]}}]
+        jobs = [(name, job, tool, {"run_in_background": True}, result, said, [])
+                for name, job, tool, result, said in jobs]
+        jobs.append(("a resumed foreground agent", "agent2", "Agent", {},
+                     {"status": "completed", "agentId": "agent2"}, "done", send))
+
+        for name, job, tool, given, result, said, later in jobs:
             with self.subTest(job=name):
                 vcs(self.primary, "checkout", "-q", "-B", "main", old)  # each job starts from the same place
                 self.put(output, "still working\n")
                 records = [
                     {"type": "assistant", "message": {"role": "assistant", "content": [
-                        {"type": "tool_use", "id": "t1", "name": tool, "input": {"run_in_background": True}}]}},
+                        {"type": "tool_use", "id": "t1", "name": tool, "input": given}]}},
                     {"type": "user", "toolUseResult": result, "message": {"role": "user", "content": [
-                        {"type": "tool_result", "tool_use_id": "t1", "content": said}]}}]
+                        {"type": "tool_result", "tool_use_id": "t1", "content": said}]}}] + later
                 write(records)
                 self.assert_held(self.prompt(transcript=transcript), old, "while %s runs" % name)
                 write(records + [{"type": "queue-operation", "operation": "enqueue", "content":
