@@ -65,7 +65,8 @@ def review_state(rec, head, earlier=()):
     A failed round is open. A failed final round (the row's last) is done when the row owes no net value, or
     when Net value is zero or positive, and open while a row that owes its net value has none.
     A fix verifier (rec["fix"], decision hold-unsafe-after-round-3) is not a round and is read after the negative net value rule. A FAIL is open, whatever the
-    rounds say, and its why names the next round (review_next_round), or none left after the final round. A non-sonnet fix verifier is open.
+    rounds say, and its why names the next round (review_next_round), or none left after the final round, or, when review had passed past its first round and short of its last
+    (failed_after_pass), a new pull request. A non-sonnet fix verifier is open.
     A PASS counts as the last recorded round passing, even when that round failed. With no round recorded it is done when the row owes a
     round after a pass (the fix verifier is the first passing reviewer), and open when the row owes none."""
     if rec is None:
@@ -86,6 +87,9 @@ def review_state(rec, head, earlier=()):
     owed, last, net_owed = review_policy()  # the model record's one review row
     if fix and fix[3] != "PASS":
         nxt = _m.review_next_round(rec, earlier, last)
+        if _m.failed_after_pass([*earlier, rec], last):
+            return "open", ("the fix verifier failed after review had passed, so this pull request owes no further round: land what works, and what still fails "
+                            "goes into a new pull request, which starts at round 1")
         return "open", (f"the fix verifier failed, so the next round is round {nxt}, a fresh review of the live head, which a clean merge of main does not replace"
                         if nxt else f"the fix verifier failed after round {last}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
     fix_model = review_round_model(_m.REVIEW_FIX_ROW) if fix else None
@@ -284,9 +288,13 @@ def restart_remedies(h, n, last, head, earlier=()):
     of `head`: a new pull request whose body says `Replaces #n` takes the record by tree (carry_source) and the lane lint by equal tree (lint_carried). When the trees differ and
     that record has no failed fix verifier, a fix verifier on the delta comes next; when it has one, the next round does, unless the earlier records already hold the final round
     (REVIEW_LAST_ROUND): then no round is left and the remedy is the ruling of decision hold-unsafe-after-round-3 alone: land what works, and put what still fails in a
-    new pull request with its own three rounds, named in the report. Otherwise a new branch with a new PR is the last resort. A tree read that
+    new pull request with its own three rounds, named in the report. A failed fix verifier after a pass past the first round and short of the last (failed_after_pass) has one
+    remedy, whatever the tree: a new pull request, whose review starts over. Otherwise a new branch with a new PR is the last resort. A tree read that
     cannot run offers neither, and says so. Cost: two commit reads (same_tree) when a record exists."""
     steps, unknown = [], ""
+    if last and _m.failed_after_pass([*earlier, last], review_policy()[1]):
+        return ("The fix verifier failed after review had passed, so this pull request owes no further round: land what works, and put what still fails "
+                "in a new pull request, which starts at round 1, and name that pull request in the report.")
     try:
         match = None if last is None else same_tree(h, last["head"], head)
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError) as e:

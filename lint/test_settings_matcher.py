@@ -335,14 +335,14 @@ class Matcher(unittest.TestCase):
     def test_guard_matcher_covers_artifact(self):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
         # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
-        # their writes too (db_write, db_str_replace and db_delete: guard.py reads a delete as a write). A cloud
-        # session publishes the page with publish_files or publish_version, which page-stale judges too.
+        # their writes too (db_write, db_write_files, db_str_replace and db_delete: guard.py reads a delete as a write).
+        # A cloud session publishes the page with publish_files or publish_version, which page-stale judges too.
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace",
-                     "mcp__claude-artifacts__db_delete", "mcp__claude-artifacts__publish_files",
-                     "mcp__claude-artifacts__publish_version"):
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_write_files",
+                     "mcp__claude-artifacts__db_str_replace", "mcp__claude-artifacts__db_delete",
+                     "mcp__claude-artifacts__publish_files", "mcp__claude-artifacts__publish_version"):
             with self.subTest(tool=tool):
                 self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                                 "no guard matcher covers %s: %r" % (tool, matchers))
@@ -814,7 +814,8 @@ class QuestionReviewer(unittest.TestCase):
         self.assertTrue(covers(entry, "Agent") and covers(entry, "AskUserQuestion"),
                         "call_judge.py lost a chat tool: matcher %r" % entry.get("matcher"))
         # The page writer's db tools write the same items, so the same hook reviews their writes.
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_write_files",
+                     "mcp__claude-artifacts__db_str_replace"):
             with self.subTest(tool=tool):
                 self.assertTrue(covers(entry, tool),
                                 "call_judge.py does not run on %s: matcher %r" % (tool, entry.get("matcher")))

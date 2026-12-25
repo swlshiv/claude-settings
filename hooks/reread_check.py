@@ -841,7 +841,7 @@ def fold(text):
 
 def _places(text, token):
     """Each place where `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:`, `lane:` or `plan:`
-    token also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it
+    token also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `sub-step:foo` does not hold it
     either. Every other token reads as it always did (a hyphen beside it still holds it: `lease-brake` holds `lease`), on
     the folded text (fold), so a quote, a dash or a line break that differs does not hide it."""
     if token.startswith(_ID_PREFIXES):
