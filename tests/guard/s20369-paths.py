@@ -257,7 +257,7 @@ def _writer(bind, target, top=""):
 
 
 # A test script of the shape of lint/test_ci_job.py: a test method that writes a test-named file into its own temp
-# folder, `self.root` (debt builder-script-test-alarm). The script is read as source text and never run.
+# folder, `self.root`. The script is read as source text and never run.
 TEST_SCRIPT = '''import os
 import unittest
 
@@ -389,7 +389,7 @@ sh("builder script file: a run named in a trailing # comment is allowed",
 sh("builder script file: a run named in a double-quoted string with an apostrophe is allowed",
    "echo \"don't run python3 probe.py\"", "allow", **SB)
 
-# A builder's run that writes no test file (debt builder-script-test-alarm): a test script run by name, and a
+# A builder's run that writes no test file: a test script run by name, and a
 # heredoc that rewrites a script before the run, so the old disk copy is not what runs.
 sh("builder script file: a plain run of a test script that writes into its own temp folder is allowed",
    "python3 lint/test_ci_probe.py Job", "allow", **SB)

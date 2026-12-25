@@ -511,7 +511,7 @@ def build_ro_checkout():
 
 lazy_fixture([RO_CHECKOUT], build_ro_checkout)
 
-# ---- F2. A descriptor duplicate before a `)` writes no file (debt readonly-write-paren-redirect).
+# ---- F2. A descriptor duplicate before a `)` writes no file.
 for _name, _command in (
         ("a loop with 2>&1 in a substitution", 'for f in a.txt b.txt; do out=$(grep -n x "$f" 2>&1); echo "$out"; done'),
         ("2>&1 before the ) of a substitution", "x=$(git status 2>&1)"),
@@ -526,7 +526,7 @@ ro_refuse("readonly-shell-write: a file redirect after 2>&1 inside a substitutio
           "x=$(ls 2>&1 > out.txt)")
 
 
-# ---- F3. A folder the same call makes in its own scratchpad (debt readonly-write-new-folder).
+# ---- F3. A folder the same call makes in its own scratchpad.
 def ro_made(name, folder, expected="deny", make=None):
     """One case: a reviewer in a checkout makes `folder`, moves into it and writes a file there."""
     command = "%s && cd %s && cat > f <<'EOF'\nx\nEOF" % (make or "mkdir -p " + folder, folder)
@@ -565,7 +565,7 @@ ro_refuse("readonly-shell-write: a redirect of a python heredoc's piped output i
           "python3 - <<'EOF' | wc -c >count.txt\nprint(1)\nEOF", cwd=RO_CHECKOUT, session=FAKE_SESSION)
 
 
-# ---- F5. A relative write inside a red-run copy (debt readonly-redrun-copy-refused). The copy is a throwaway.
+# ---- F5. A relative write inside a red-run copy. The copy is a throwaway.
 def ro_redrun(name, body, expected="deny"):
     """One case: a reviewer in a checkout runs `body` with bash -c in a red-run copy."""
     command = "~/.claude/bin/red-run 3241cf74f809 -- bash -c '%s'" % body
