@@ -8063,20 +8063,40 @@ def gu_call(repo, result=None, is_error=False, number=CI_PR, command=None):
 
 
 def gu_prefixed(line):
-    """line as a result that reads it from a file holds it, each (label, text): the Read tool's line number, `grep -n`,
-    and grep over files without and with -n."""
+    """line as a result that reads it from a file holds it, each (label, text): the Read tool's line number with a tab or
+    an arrow, `grep -n`, and grep over files without and with -n, a Windows path with a drive letter included."""
     path = "/tmp/tasks/bgu.output"
+    drive = "C:\\x\\m.log"
     return (("Read tool", "     1\tmerge: reading the run.\n     2\t%s\n" % line), ("grep -n", "2:%s\n" % line),
+            ("Read tool, arrow form", "     1\u2192merge: reading the run.\n     2\u2192%s\n" % line),
+            ("Windows path", "%s:%s\n" % (drive, line)), ("Windows path -n", "%s:2:%s\n" % (drive, line)),
             ("grep of files", "%s:%s\n" % (path, line)), ("grep -n of files", "%s:2:%s\n" % (path, line)))
 
 
-def gu_job(repo, job, number=CI_PR, then=""):
+def gu_job(repo, job, number=CI_PR, then="", timed_out=False):
     """A background `merge <number> --confirm` run in repo, and its launch result. Its tool_use id is the one the notice
-    of job names. then is what the command line runs after the merge call."""
+    of job names. then is what the command line runs after the merge call. timed_out True is a foreground call that its
+    timeout moved to the background."""
     call_id = "toolu_" + job
-    rec = call(call_id, "merge %s --confirm%s" % (number, then), background=True, desc="Merge the PR")
+    rec = call(call_id, "merge %s --confirm%s" % (number, then), background=not timed_out, desc="Merge the PR")
     rec["cwd"] = repo
-    return [rec, started(call_id, job, win_path(job), False)]
+    return [rec, started(call_id, job, win_path(job), timed_out)]
+
+
+def gu_task_ends(job):
+    """(label, records) for each way job ends with no completion notice: a TaskStop, whose result is the JSON string, a
+    text block or the bare text, and a container restart that lists the task, as a system reminder or a queued notice. No
+    line of them holds a CI word."""
+    said = 'The following background tasks were running and are now stopped: "sleep 600" (task %s).' % job
+    note = ("<task-notification>\n<status>stopped</status>\n<summary>The container running this session was restarted "
+            'before background work reported back: "sleep 600" (task %s).</summary>\n</task-notification>' % job)
+    stop = stop_call("toolu_stop_" + job, job)
+    call_id = "toolu_stop_" + job
+    return (("TaskStop, JSON result", [stop, stop_result(call_id, job)]),
+            ("TaskStop, text block", [stop, stop_result(call_id, job, blocks=True)]),
+            ("TaskStop, bare text", [stop, tool_result(call_id, "Successfully stopped task: %s (sleep 600)" % job)]),
+            ("restart reminder", [prompt("<system-reminder>\n%s\n</system-reminder>" % said)]),
+            ("restart queued notice", [queued(note)]))
 
 
 def gu_gh(per=None, fail=(), **pr):
@@ -8477,7 +8497,9 @@ def GU20_the_tool_ready_route_is_judged_by_the_folder_it_ran_in():
 def GU21_a_background_merge_that_has_not_ended_asks_nothing():
     """GU21. green-unqueued: a background `merge N --confirm` with no end notice asks nothing for N: not at a later user
     turn, not after a verdict, not after a notice of another call, and not when N's green line arrives after the call
-    started. Controls: the same session with no call blocks, and a background call a hook refused changes nothing"""
+    started. A foreground call that its timeout moved to the background counts the same. A new ready call for N forgets
+    the call, so a later green line owes. Controls: the same session with no call blocks, a background call a hook refused
+    changes nothing, a ready call a hook refused keeps the call, and a TaskStop or a restart of another task ends none"""
     repo = gu_repo()
     owed = gu_owed(repo)
     job = gu_job(repo, "bgu21")
@@ -8490,7 +8512,23 @@ def GU21_a_background_merge_that_has_not_ended_asks_nothing():
             ("another call's notice", owed + job + [notice("bgu21other")]),
             ("another call's queued notice, then a turn",
              owed + job + [attachment_notice("bgu21other", "failed"), prompt("go on")]))
+    moved_job = gu_job(repo, "bgu21", timed_out=True)
+    runs += (("timed out, next user turn", owed + moved_job + [prompt("go on")]),
+             ("timed out, another PR's verdict", owed + moved_job + [other, queued("CI red on 1a2b3c4: lint")]),
+             ("timed out, green line after the call", [owed[0]] + moved_job + [owed[1]]))
+    runs += tuple(("another task's end, %s" % label, owed + job + end + [prompt("go on")])
+                  for label, end in gu_task_ends("bgu21other"))
+    again = ready()
+    again["cwd"] = repo
+    no_mark = tool_result(again["message"]["content"][0]["id"], GU_HOOK_REFUSAL, is_error=True)
+    runs += (("a ready call a hook refused", owed + job + [again, no_mark, prompt("go on")]),
+             ("a ready call a hook refused, then green", owed + job + [again, no_mark, gu_green(sha="1a2b3c4")]))
     problems = ["control: " + p for p in gu_demand(owed + [prompt("go on")])]
+    said = "merge: the head of #%s is %s on %s.\n#%s is ready now.\n" % (CI_PR, GU_HEAD, OWN_HEAD, CI_PR)
+    tool_ready = gu_call(repo, said, command="merge %s --ready" % CI_PR) + [gu_green()]
+    for label, items in (("`gh pr ready` again", owed + job + gu_owed(repo)),
+                         ("`merge N --ready` again", owed + job + tool_ready)):
+        problems += ["%s: %s" % (label, p) for p in gu_demand(items)]
     for label, items in runs:
         problems += ["%s: %s" % (label, p) for p in gu_no_demand(items)]
     refused = [job[0], tool_result(job[0]["message"]["content"][0]["id"], GU_HOOK_REFUSAL, is_error=True)]
@@ -8504,8 +8542,9 @@ def GU22_a_completed_background_merge_ends_the_debt_of_that_head():
     """GU22. green-unqueued: the completed notice of a background `merge N --confirm`, as a user message or a
     queued_command attachment, ends the debt of that head with no output line read. A later green line on the same head
     owes nothing, and one on another head owes again. A job that ended before the first green line leaves that line
-    owing nothing. A new `gh pr ready` starts afresh. A background line that runs another command after the merge call
-    ends with that command's status, so its notice ends nothing"""
+    owing nothing. A new `gh pr ready` starts afresh. A foreground call that its timeout moved to the background ends the
+    same way. A background line that runs another command after the merge call asks nothing while it runs, and it ends
+    with that command's status, so its completed notice ends nothing and N is asked for again in the same turn"""
     repo = gu_repo()
     owed = gu_owed(repo)
     job = gu_job(repo, "bgu22")
@@ -8525,13 +8564,27 @@ def GU22_a_completed_background_merge_ends_the_debt_of_that_head():
         for then in (" | tail -5", " 2>&1 | tail -5", "; echo done"):
             items = owed + gu_job(repo, "bgu22", then=then) + [make("bgu22", "completed"), prompt("go on")]
             problems += ["%s notice, `%s` after the merge call: %s" % (form, then.strip(), p) for p in gu_demand(items)]
+            chained = owed + gu_job(repo, "bgu22", then=then)
+            problems += ["%s notice, `%s`, same turn: %s" % (form, then.strip(), p)
+                         for p in gu_demand(chained + [make("bgu22", "completed")])]
+            for label, items in (("next turn", chained + [prompt("go on")]),
+                                 ("green after the call", [owed[0]] + gu_job(repo, "bgu22", then=then) + [owed[1]])):
+                problems += ["`%s` still running, %s: %s" % (then.strip(), label, p) for p in gu_no_demand(items)]
+        moved_done = gu_job(repo, "bgu22", timed_out=True) + [make("bgu22", "completed")]
+        for label, items, owes in (("next turn", owed + moved_done + [prompt("go on")], False),
+                                   ("same head green again", owed + moved_done + [gu_green()], False),
+                                   ("another head green", owed + moved_done + [gu_green(sha="1a2b3c4")], True)):
+            check = gu_demand if owes else gu_no_demand
+            problems += ["%s notice, timed out call, %s: %s" % (form, label, p) for p in check(items)]
     return problems
 
 
 @case
 def GU23_a_background_merge_that_did_not_complete_is_owed_again():
     """GU23. green-unqueued: a failed, killed or stopped notice of the background `merge N --confirm` makes N owed and
-    asked for again in the same turn, as a user message or a queued_command attachment"""
+    asked for again in the same turn, as a user message or a queued_command attachment. A job that ends with no
+    completion notice does the same: a TaskStop of its task id, or a container restart that lists it. A foreground call
+    that its timeout moved to the background ends the same ways"""
     repo = gu_repo()
     owed = gu_owed(repo)
     job = gu_job(repo, "bgu23")
@@ -8541,7 +8594,13 @@ def GU23_a_background_merge_that_did_not_complete_is_owed_again():
             for label, items in (("after the green line", owed + job + [make("bgu23", status)]),
                                  ("before the green line", [owed[0]] + job + [make("bgu23", status), owed[1]])):
                 problems += ["%s %s notice, %s: %s" % (status, form, label, p) for p in gu_demand(items)]
-    return problems
+    for kind, made in (("background", job), ("timed out", gu_job(repo, "bgu23", timed_out=True))):
+        for how, end in gu_task_ends("bgu23"):
+            for label, items in (("after the green line", owed + made + end),
+                                 ("before the green line", [owed[0]] + made + end + [owed[1]])):
+                problems += ["%s call, %s, %s: %s" % (kind, how, label, p) for p in gu_demand(items)]
+    moved_failed = owed + gu_job(repo, "bgu23", timed_out=True) + [attachment_notice("bgu23", "failed")]
+    return problems + ["timed out call, failed notice: " + p for p in gu_demand(moved_failed)]
 
 
 @case
