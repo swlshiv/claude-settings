@@ -281,7 +281,8 @@ def case_bash_names_specific_file():
         path = write_transcript(session_dir, records)
         hook = {"transcript_path": path, "cwd": ROOT}
         reason = rh.run(hook) or ""
-        check("%s: blocks" % label, bool(reason), reason)
+        # Both names are written whole: a mutant row names the PowerShell one.
+        check("powershell_specific: blocks" if tool == "PowerShell" else "bash_specific: blocks", bool(reason), reason)
         check("%s: names the file the command named" % label, "named.md" in reason, reason)
         check("%s: does not name the other file" % label, "other.md" not in reason, reason)
 
