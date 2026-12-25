@@ -3050,7 +3050,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                            "needs.already-passed.outputs.skip != 'true'"),
                           ("design-check with the edit", self.QUEUE_TERM + self.BANCHI_RUN + ")")):
             with self.subTest(case=case):
-                self.judge(self.repo(self.banchi(run)), 0, "in shape", queue_ready="pass")
+                # The group reads unknown from the draft row alone: the cut jobs have no draft guard.
+                self.judge(self.repo(self.banchi(run)), 2, "unknown", queue_ready="pass", draft_skip="unknown")
         green_run = "github.event_name != 'push'"
         twice = 'echo "run=${RUN}" >> "$GITHUB_OUTPUT"\n          echo "run=false" >> "$GITHUB_OUTPUT"'
         behind_if = 'if [ -n "$X" ]; then\n            echo "run=${RUN}" >> "$GITHUB_OUTPUT"\n          fi'
