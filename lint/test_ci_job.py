@@ -83,6 +83,7 @@ from _test_standin import program_named, write_standin  # noqa: E402  the one ho
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
+import tracked_tree  # noqa: E402  the one home of a fixture's copy of a tool and its imports (testing/tracked_tree.py)
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, SUITES_TERM, drop_condition, drop_suites_term, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
@@ -1190,12 +1191,7 @@ class LintBase(Job):
                      **{"if": PR}, env={"BASE_REF": "${{ github.base_ref }}"})
 
     def lane_adds_narration(self, origin=True):
-        for rel in ("lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                    "hooks/_nowindow.py", "lint/code_check_standard.json"):
-            os.makedirs(os.path.join(self.root, os.path.dirname(rel)), exist_ok=True)
-            shutil.copy(os.path.join(HERE, "..", rel), os.path.join(self.root, rel))
-        os.makedirs(os.path.join(self.root, "hooks"), exist_ok=True)  # the narration check switches its streams through hooks/utf8_streams.py
-        shutil.copy(os.path.join(HERE, "..", "hooks", "utf8_streams.py"), os.path.join(self.root, "hooks", "utf8_streams.py"))
+        tracked_tree.copy_closure(self.root, ["lint/check_comment_narration.py"], data=("lint/layout.json", "lint/code_check_standard.json"))
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         if origin:
@@ -1653,6 +1649,29 @@ class LintFamily(LintFamilyFixture):
         self.assertEqual(rc, 2, "a merge.lintJobs that is no list did not exit 2: it read the default and passed\n" + out)
 
 
+    SHARED = "swlshiv/claude-settings/actions/%s@stable"
+
+    def test_a_shared_lint_action_outside_lint_jobs_is_named_with_the_fix(self):
+        """Each shared lint action in a job merge.lintJobs does not list gets a line that says how to list the job. A listed job gets
+        none, and its own suite step is named as unrun while its lint step is not."""
+        self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        outside = {"other": "ste-lint", "code": "code-check", "workflows": "zizmor", "cites": "claude-md-cites"}
+        jobs = [(job, "ubuntu-latest", [step("Shared %s" % action, uses=self.SHARED % action)])
+                for job, action in outside.items() if job != "other"]
+        family = [step("two lint", "python3 lint/check_clean.py"), step("two ste", uses=self.SHARED % "ste-lint"),
+                  step("two tests", "npm test")]
+        rc, lines, out = self.run_job(SuiteSteps.LINT_STEP, job="checks", args=("--lint", "--base", "main"),
+                                      other=[step("Shared ste-lint", uses=self.SHARED % "ste-lint")],
+                                      extra=[("checks-2", "ubuntu-latest", family), *jobs])
+        for job, action in outside.items():
+            named = [ln for ln in lines if 'add "%s" to merge.lintJobs' % job in ln]
+            self.assertEqual(len(named), 1, "job %s with %s has no line that names the fix\n%s" % (job, action, out))
+        self.assertEqual([ln for ln in lines if 'add "checks' in ln], [], out)
+        self.assertEqual([ln for ln in unrun_lines(lines) if ln.startswith("not run: checks")], ["not run: checks-2: two tests"], out)
+
+
 class CpuWait(LintFamilyFixture):
     """bin/ci-job --lint waits for the CPU once, as the caller `lint` (owner, 19:01 CST Dec 6 2026, "Lint and ready checks wait on
     CPU", and "every lint start waits: approved"; decision machine-load-brake). A --plan run and a run with no --lint do not wait.
@@ -2066,6 +2085,69 @@ class NotRunLines(Job):
         self.assertEqual((rc, by_step(lines)), (1, {"Checkout": "not run", "Make lint-py": "not run",
                                                     "Python lint": "FAIL"}), out)
 
+    INSTALL = step("Install", "npm ci")
+    PUSH_ONLY = step("Push only", "npm test", **{"if": "${{ github.event_name == 'push' }}"})
+
+    def commit_main(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base", "--allow-empty")
+
+    def test_each_run_step_no_lint_run_covers_is_named_with_its_job(self):
+        """A step merge.readyChecks runs is left out only when this lint itself ran it."""
+        os.makedirs(os.path.join(self.root, ".github"))
+        with open(os.path.join(self.root, ".github", "stamp.json"), "w", encoding="utf-8") as f:
+            json.dump({"merge": {"readyChecks": ["lane:Node tests", "other:Unit tests", "lane:Python lint"]}}, f)
+        self.commit_main()
+        rc, lines, out = self.run_job(self.DEGEN[0], self.INSTALL, self.DEGEN[2], step("Node tests", "npm test"), self.PUSH_ONLY,
+                                      other=[self.DEGEN[0], self.DEGEN[1], self.INSTALL, step("Unit tests", "npm test")],
+                                      args=("--lint", "--base", "main"), env=self.stub_path(npm=self.NPM_OK))
+        self.assertEqual(by_step(lines).get("Python lint"), "PASS", out)  # the scope: the lint ran
+        self.assertEqual(unrun_lines(lines), ["not run: lane: Node tests", "not run: other: Unit tests"], out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_job_with_an_unreadable_if_is_one_unknown_if_line_and_a_job_ci_skips_is_none(self):
+        self.commit_main()
+        two = [step("Gated one", "npm test"), step("Gated two", "npm run e2e")]
+        job_if = "ubuntu-latest\n    if: %s"  # the job's own if:, after its runs-on:
+        rc, lines, out = self.run_job(
+            self.DEGEN[2], other=two, other_runner=job_if % "github.repository_owner == 'someone'",
+            extra=(("pushonly", job_if % "github.event_name == 'push'", [step("Release", "npm publish")]),
+                   ("prs", job_if % "github.event_name == 'pull_request'", [step("Browser tests", "npm test")])),
+            args=("--lint", "--base", "main"))
+        self.assertEqual(by_step(lines).get("Python lint"), "PASS", out)
+        self.assertEqual(unrun_lines(lines), ["not run: other: unknown if", "not run: prs: Browser tests"], out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_job_gated_on_the_head_ref_has_no_step_left_unnamed(self):
+        """q_max gates each job on startsWith(github.head_ref, 'batch-'). A batch head names each step. Another head may name them
+        or leave the job out, but a bare `unknown if` names no step."""
+        self.commit_main()
+        two = [step("Gated one", "npm test"), step("Gated two", "npm run e2e")]
+        gated = "ubuntu-latest\n    if: startsWith(github.head_ref, 'batch-')"
+        for head, may_omit in (("batch-x", False), ("lane/x", True)):
+            with self.subTest(head):
+                self.git("checkout", "-q", "-B", head)
+                rc, lines, out = self.run_job(self.DEGEN[2], other=two, other_runner=gated, args=("--lint", "--base", "main"))
+                self.assertEqual((rc, by_step(lines).get("Python lint")), (0, "PASS"), out)
+                told = "\n".join(ln for ln in unrun_lines(lines) if ln.startswith("not run: other:"))
+                unnamed = [name for name in ("Gated one", "Gated two") if name not in told]
+                self.assertEqual(unnamed if told or not may_omit else [], [], "a step of the gated job is not named\n" + out)
+
+    def test_a_step_of_a_second_pull_request_workflow_is_not_silent_and_a_push_workflow_is(self):
+        """mailaudit's duo-ui.yml: the lint names it, its step, or says that other workflows were not read."""
+        folder = os.path.join(self.root, ".github", "workflows")
+        os.makedirs(folder)
+        for file, event, name in (("duo-ui.yml", "pull_request", "Duo UI tests"), ("nightly.yml", "push", "Nightly release")):
+            with open(os.path.join(folder, file), "w", encoding="utf-8", newline="\n") as f:
+                f.write("name: %s\non: %s\njobs:\n  ui:\n    runs-on: ubuntu-latest\n    steps:\n" % (file, event) + step(name, "npm test"))
+        self.commit_main()
+        rc, lines, out = self.run_job(self.DEGEN[2], other=[], args=("--lint", "--base", "main"))
+        self.assertEqual((rc, by_step(lines).get("Python lint")), (0, "PASS"), out)
+        told = unrun_lines(lines)
+        self.assertTrue([ln for ln in told if "Duo UI tests" in ln or "duo-ui" in ln or "workflow" in ln],
+                        "no `not run:` line tells of the second pull_request workflow\n" + out)
+        self.assertEqual([ln for ln in told if "Nightly release" in ln], [], out)
+
     NO_LINT = (DEGEN[0], DEGEN[1], DEGEN[3], DEGEN[4])  # DEGEN without its one lint step
 
     def test_a_lint_run_that_picks_no_lint_step_is_unknown_and_exits_two(self):
@@ -2089,6 +2171,11 @@ class NotRunLines(Job):
                                       args=("--lint", "--base", "origin/main"))
         self.assertEqual((rc, by_step(lines)), (0, {"Push-only lint": "skipped", "Python lint": "PASS"}), out)
 
+
+
+def unrun_lines(lines):
+    """The `not run: <job>: ...` lines of a --lint run, sorted: the run: steps CI runs that this lint did not."""
+    return sorted(ln for ln in lines if ln.startswith("not run: "))
 
 
 def suite_text(parts, code=0, stdin_fails=None):
@@ -2481,7 +2568,8 @@ class SuiteSteps(Job):
         self.assertEqual((rc, self.suite_runs()), (0, 1), "the suite must run once, and the job exit 0\n" + out)
         self.assertFalse(os.path.exists(os.path.join(self.root, "other-step-ran.txt")),
                          "the sibling pass ran a step of job other that holds no picked suite\n" + out)
-        self.assertNotIn("Other lint", out, "the sibling pass ran or printed a lint step of job other, which is CI's, not the lane lint's\n" + out)
+        self.assertEqual([ln for ln in out.splitlines() if "Other lint" in ln], ["not run: other: Other lint"],
+                         "the sibling pass ran a lint step of job other, or the step is not named as unrun\n" + out)
 
     def test_a_picked_suite_that_fails_in_another_ubuntu_job_reads_fail_and_the_job_exits_one(self):
         # the control is test_a_picked_suite_that_fails_reads_fail_and_the_job_exits_one: the same suite in the linted job
@@ -2498,8 +2586,8 @@ class SuiteSteps(Job):
                 rc, lines, out = self.run_job(self.DOCS, self.LINT_STEP, job="checks", other=[self.WIRING], other_runner=runner,
                                               args=self.LINT)
                 named = [ln for ln in lines if "Wiring suite" in ln or "hooks/test_wiring.py" in ln]
-                self.assertEqual(len(named), 1,
-                                 "--lint must print one line for a picked suite whose step is only in job other, never silence\n" + out)
+                self.assertEqual((len(named), named[1:]), (2, ["not run: other: Wiring suite"]),
+                                 "--lint must print the job's line and the step's `not run:` line for a picked suite whose step is only in job other\n" + out)
                 self.assertTrue(NOT_RUN.match(named[0]), "that line must start with `not run`\n" + out)
                 self.assertRegex(named[0], r"\bother\b", "that line must name job other\n" + out)
                 self.assertIn(runner, named[0], "that line must name the runner the job runs on\n" + out)
@@ -2608,7 +2696,8 @@ class SuiteSteps(Job):
                                       other=[step("Other tool", "touch other-step-ran.txt"), self.WIRING])
         self.assertEqual(by_step(lines).get("Wiring suite"), "would run",
                          "--plan must print `would run` for the picked suite step of another ubuntu job\n" + out)
-        self.assertNotIn("Other tool", out, "--plan must print no line for a step of job other that holds no picked suite\n" + out)
+        self.assertEqual([ln for ln in out.splitlines() if "Other tool" in ln], ["not run: other: Other tool"],
+                         "--plan must print only the `not run:` line for a step of job other that holds no picked suite\n" + out)
         self.assertEqual((rc, self.suite_runs(), os.path.exists(os.path.join(self.root, "other-step-ran.txt"))), (0, 0, False),
                          "a plan must exit 0 and run no step of any job\n" + out)
 
@@ -2930,7 +3019,7 @@ class ParallelLint(Job):
         rc, lines, out = self.run_lint(*steps, workers=3)
         self.assertEqual(list(by_step(lines).items()), [("first", "PASS"), ("second", "PASS"), ("third", "PASS")], out)
         self.assertEqual(rc, 0, out)
-        self.assertEqual((lines[-2], lines[-1][:4]), ("summary: ran 3 of 3 steps", "log="), out)
+        self.assertEqual((lines[-3], lines[-2], lines[-1][:4]), ("summary: ran 3 of 3 steps", "not run: other: step 1", "log="), out)
 
     def test_the_log_keeps_each_step_output_in_workflow_order(self):
         # alpha, first in workflow order, waits for beta's done marker. A log appended in finish order usually puts beta's
@@ -3061,7 +3150,7 @@ class ParallelLint(Job):
             proc = subprocess.run(argv, cwd=self.root, stdout=subprocess.PIPE, stderr=err, text=True, env=env)
         self.assertEqual(normal(proc.stdout.splitlines()),
                          ["PASS one: PASS SHELL (N)", "FAIL two: FAIL SHELL rc=1 (N) log=L",
-                          "PASS three: PASS SHELL (N)", "summary: ran 3 of 3 steps", "log=L"], proc.stdout)
+                          "PASS three: PASS SHELL (N)", "summary: ran 3 of 3 steps", "not run: other: step 1", "log=L"], proc.stdout)
         self.assertEqual(self.read("seen-one.txt"), "one:True two:False", "the second step's start line was out before the first ran")
         self.assertEqual(proc.returncode, 1, proc.stdout)
 
@@ -3666,7 +3755,7 @@ class CodeCheckFromCopiedInstall(Job):
         self.copied_action(cfg, "claude-md-cites")
         rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
         log = self.read_log()
-        self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
+        self.assertEqual(self.not_run(lines), ["not run: other: step 1"], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
         # copy-of: lint/compliance_probes.py: the action runs a subset of GROUPS, and each name must print its own line, so a renamed group fails here
         for probe in ("restates", "aligned", "facts", "supersede", "slugs", "hookpaths"):  # each of the six steps reached its probe
@@ -3685,7 +3774,7 @@ class CodeCheckFromCopiedInstall(Job):
         rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job,
                                       env={"CLAUDE_CONFIG_DIR": cfg, "FACTS_FIXTURE": facts})
         log = self.read_log()
-        self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
+        self.assertEqual(self.not_run(lines), ["not run: other: step 1"], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
         self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
         self.assertIn("pr 7 open", log, out + log)  # the copy's facts probe named the false claim
 
@@ -3696,7 +3785,7 @@ class CodeCheckFromCopiedInstall(Job):
         self.copied_action(cfg, "silent-undo")
         rc, lines, out = self.run_job(self.REMOTE_UNDO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
         log = self.read_log()
-        self.assertEqual(self.not_run(lines), [], "the remote silent-undo step printed not run, so its action did not run\n" + out)
+        self.assertEqual(self.not_run(lines), ["not run: other: step 1"], "the remote silent-undo step printed not run, so its action did not run\n" + out)
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
 
     def test_a_silent_undo_revert_fails_the_row(self):
@@ -3706,7 +3795,7 @@ class CodeCheckFromCopiedInstall(Job):
         self.copied_action(cfg, "silent-undo")
         rc, lines, out = self.run_job(self.REMOTE_UNDO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
         log = self.read_log()
-        self.assertEqual(self.not_run(lines), [], "the remote silent-undo step printed not run, so its action did not run\n" + out)
+        self.assertEqual(self.not_run(lines), ["not run: other: step 1"], "the remote silent-undo step printed not run, so its action did not run\n" + out)
         self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
         self.assertIn("rules.md", out + log, out + log)  # the reversal names the file it puts back
 
@@ -3896,6 +3985,18 @@ class LocalActionUnderLint(Job):
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS", "PASS"]), out)
         self.assert_one_line(lines, out)
         self.assertTrue(self.ran("pass.marker"), "the probe did not run\n" + out)
+
+    WARNS = ("print('chatter: a plain line of the probe')\n"
+             "print('::warning title=slugs (report only)::the added slug is too long')\n")  # the form of compliance_probes.report_only
+
+    def test_a_warning_a_local_action_prints_shows_in_the_lint_output(self):
+        self.lane({"lint/warns.py": self.WARNS,
+                   "actions/probe-check/action.yml": composite_action(action_step("Probe", "python3 ${{ github.action_path }}/../../lint/warns.py"))})
+        rc, lines, out = self.run_job(self.ACTION, args=self.LINT)
+        self.assertEqual((rc, self.verdicts([ln for ln in lines if not ln.startswith("::warning")])), (0, ["PASS"]), out)
+        self.assertEqual([ln for ln in lines if ln.startswith("::warning")],
+                         ["::warning title=slugs (report only)::the added slug is too long"], out)
+        self.assertEqual([ln for ln in lines if ln.startswith("chatter")], [], out)
 
     def test_a_failing_step_beats_an_unknown_step_in_one_action(self):
         self.commit_lane(composite_action(probe_step("Probe", 1, "fail.marker"),
@@ -6594,15 +6695,24 @@ class LintListedSuites(Job):
             missing = [bare for _, bare in entries if bare not in names]
             self.assertEqual(missing, [], "merge.lintSuites names steps that job %r lacks" % job)
 
-    def test_a_listed_step_the_change_does_not_reach_prints_only_its_not_run_line(self):
-        """Control, green now: a listed step the change does not reach is not run, and its one line is the not-run line an unreached suite prints."""
+    def test_a_listed_step_that_lint_ran_is_not_named_as_unrun(self):
+        self.base(self.declare(["Listed scanner suite"]))
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the listed node suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP, other=[step("Unit tests", "npm test")])
+        self.assertTrue(self.ran("listed-node"), out)
+        self.assertEqual(unrun_lines(lines), ["not run: other: Unit tests"], out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_listed_step_the_change_does_not_reach_is_named_for_the_pass(self):
+        """A listed step the change does not reach is not run. One `not run:` line names it, the form merge carries under a PASS."""
         self.base(self.declare(["Listed scanner suite"]))
         self.lane({"hooks/guard.py": "x = 1\n"})
         self.assert_code_on("a hooks/guard.py change")
         rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
         self.assert_not_run_in_ci(rc, lines, "listed-node", "lint/test_listed.mjs", out)
-        self.assertEqual(len([ln for ln in lines if "Listed scanner suite" in ln]), 1,
-                         "the listed step prints more than its one line\n" + out)
+        self.assertEqual([ln for ln in unrun_lines(lines) if "Listed scanner suite" in ln], ["not run: checks: Listed scanner suite"],
+                         "no `not run:` line names the listed step, so a merge PASS never names it\n" + out)
 
     def test_an_unlisted_shell_suite_the_change_reaches_keeps_its_unknown_line(self):
         """Control, green now: a shell suite the list does not name keeps the unknown line of the old read, since the change touches it."""
@@ -6861,13 +6971,14 @@ class LintPythonPin(Job):
 
     def test_a_local_python_at_the_pin_prints_no_line(self):
         """Control, green now: the local python3 is 3.11, the pin, so no line says interpreter. The run's lines are the setup step's
-        not-run line, the lint step's line and the summary."""
+        not-run line, the lint step's line, the summary and job other's unrun line."""
         path = self.fake_path({"python3": "3.11.9"})
         self.assertIsNone(shutil.which("python3.11", path=path), "scope: a python3.11 is on this case's PATH")
         rc, lines, out = self.lint_with(path, self.setup_step("3.11"), self.lint_step("Lint one", "check_one.py"))
         self.assertEqual(self.lint_runs("python3"), 1, "scope: the lint step did not run under python3\n" + out)
         self.assertEqual(self.interpreter_lines(out), [], "a line says interpreter though the local python3 is the pin\n" + out)
-        self.assertEqual(len(lines), 3, "the run did not print one line per step and the summary\n" + out)
+        self.assertEqual(len(lines), 4, "the run did not print one line per step, the summary and the unrun line\n" + out)
+        self.assertEqual(unrun_lines(lines), ["not run: other: step 1"], "job other's unrun step is not named\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_a_job_whose_setup_step_names_no_python_version_prints_no_line(self):
@@ -6876,7 +6987,8 @@ class LintPythonPin(Job):
         rc, lines, out = self.lint_with(path, self.setup_step(None), self.lint_step("Lint one", "check_one.py"))
         self.assertEqual(self.lint_runs("python3"), 1, "scope: the lint step did not run under python3\n" + out)
         self.assertEqual(self.interpreter_lines(out), [], "a line says interpreter though the job pins no Python version\n" + out)
-        self.assertEqual(len(lines), 3, "the run did not print one line per step and the summary\n" + out)
+        self.assertEqual(len(lines), 4, "the run did not print one line per step, the summary and the unrun line\n" + out)
+        self.assertEqual(unrun_lines(lines), ["not run: other: step 1"], "job other's unrun step is not named\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_a_job_with_no_setup_python_step_prints_no_line(self):
@@ -6885,7 +6997,8 @@ class LintPythonPin(Job):
         rc, lines, out = self.lint_with(path, self.lint_step("Lint one", "check_one.py"))
         self.assertEqual(self.lint_runs("python3"), 1, "scope: the lint step did not run under python3\n" + out)
         self.assertEqual(self.interpreter_lines(out), [], "a line says interpreter though no step pins a Python version\n" + out)
-        self.assertEqual(len(lines), 2, "the run did not print one line per step and the summary\n" + out)
+        self.assertEqual(len(lines), 3, "the run did not print one line per step, the summary and the unrun line\n" + out)
+        self.assertEqual(unrun_lines(lines), ["not run: other: step 1"], "job other's unrun step is not named\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_a_pin_that_only_another_job_holds_prints_no_line(self):

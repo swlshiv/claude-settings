@@ -3,8 +3,12 @@ name: compliance-check
 description: Use when the user asks how well a repo follows the global rules, or says "compliance check", "audit this repo against CLAUDE.md", or "bring this repo into shape". Not for ordinary code edits. Reads the repo, scores it per rule group, folder shape and screen readiness, and gives a ranked plan of lanes.
 ---
 
-Audit the current repo (the child) against the global rules (the parent). Read and report
-only. Never edit, commit, fetch, or run a `--fix` in the child.
+Audit the current repo (the child) against the global rules (the parent). Read and report. You write one file in the
+child, the scorecard of step 4. Commit it in a worktree of its own, on a new branch, and open a draft pull request. The
+strict command names the one other commit, for a private repo. Never fetch or run a `--fix` there, and edit nothing else.
+
+Most of claude-settings reaches a child with no act there. `arrives.md`, beside this file, says what does, and what a
+repo must hold for the rest. This check looks for the rest.
 
 ## 1. Find the parent
 
@@ -17,22 +21,25 @@ parent. If the line or `<dir>/.git` is missing, stop and report the audit as unk
 - Rule ids: the `<!-- rule:<id> -->` anchors in the parent's `CLAUDE.md` and
   `output-styles/shiv-stylisms.md`. `RULE_FILES` in `lint/rule_audit.py` names
   both files. Read them with `grep`, never the whole file.
-- Group: the id prefix. `outcomes`, `roles`, `parallelism`, `shared-trees`, `git`,
-  `verification`, `tokens`, `building`, `speak`, `output`, `reports`. These are the 11 bold
-  headings of `CLAUDE.md`. The style file adds `style`.
+- Group: the id prefix, such as `outcomes`, `shared-trees` or `git`. `gh-write-cloud` scores under `git`, and
+  `questions-go-to-owner` under `output`. The style file adds `style`.
 - Mechanism: `<parent>/lint/rule_mechanisms.json`, key `rules.<id>.mechanism.kind`.
 
-A `guard` or `check` rule has a mechanism in the parent. Mark that rule `parent-covered`, and
-do not probe it, only when both checks pass:
+A mechanism in the parent covers the child only when it acts there. Mark a rule `parent-covered`, and do not probe it,
+when both hold:
 
-- `python3 <parent>/lint/compliance_probes.py hooks <parent>` prints `in shape`. `out` is a finding in
-  the parent's install; `unknown` marks the rule `unknown`. The probe reads
-  `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`, the file `install.sh` writes.
-- `${CLAUDE_CONFIG_DIR:-~/.claude}/guard.log` has a verdict line from the last 7 days. Run
-  `lint/guard_log_report.py --days 7` from the parent to read it.
+1. The mechanism reaches the child. It is a guard rule, a hook that `settings.json` runs, or `merge/merge.py`. Or it is
+   a check that the child's own CI runs through a shared action: `actions/code-check` holds
+   `building-comments-say-why`, `actions/stamp` holds `git-slug-then-claim-number`, and `actions/ste-lint` holds
+   `output-write-in-ste`. Any other `check` or `ci`
+   mechanism reads claude-settings only. Probe the child for that rule, or list it as uncovered.
+2. The install on this machine is live. `python3 <parent>/lint/compliance_probes.py hooks <parent>` prints `in shape`;
+   it reads `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`, the file `install.sh` writes. And
+   `python3 ${CLAUDE_CONFIG_DIR:-~/.claude}/hooks/probe.py --command-file <file> --cwd <child>`, with
+   the line `git reset --hard origin/main` in that file, answers `deny shared-tree`. It judges the line and never runs it.
 
-If a check fails, the mechanism does not cover the child: report the rule as a finding in the
-parent's install. If a file is missing or unreadable, mark the rule `unknown`.
+If the install is not live, report the rule as a finding in the parent's install. If a read fails, mark the rule
+`unknown`. Say in the report that this proves the install of this one machine.
 
 Probe only what lives in the child's tree, from `probes.md` in this skill folder. A rule about
 session practice, with no trace in the tree, is `n/a (session)`.
@@ -45,15 +52,16 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `iOS`: drift from the iOS standard of the `ios-apps` skill. A child with no iOS app is `n/a`.
 - `Excel`: tracked workbook or VBA files graded on the declared kind `excel` and the shared hidden-starts and
   excel-checks actions. A child with no Excel file is `n/a`; an action that does not exist yet is `unknown`.
-- `Words`: each retired word the child uses, read live from the glossary check (`probes.md`, Words). Name the
+- `Words`: each retired word that the child's change adds, read live from the glossary check (`probes.md`, Words). Name the
   parent commit whose glossary the run read.
 - `Supersede`: child text that departs from a shared rule with no known exemption named (`probes.md`,
   Supersede). A claude-settings rule wins over it. The fix goes in the child.
-- `CI`: the child's workflow with an `all-jobs-passed` job, graded on its pull request run, draft skip and merge
-  queue readiness (`probes.md`, CI).
+- `CI`: the child's workflow with an `all-jobs-passed` job, graded on its pull request run, draft skip, merge
+  queue readiness, edited-tests job and hang stops (`probes.md`, CI).
+- `Facts`: each `Facts:` line in the child's records, read against GitHub (`probes.md`, Facts).
 - `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
   Test pick). A repo it cannot grade is `unknown`.
-- `Caution`: listing only, for the owner to prune. It has no grade. Run `python3 <parent>/lint/layout.py caution <child>`
+- `Caution`: listing only, for the owner to prune. It has no grade, so it goes in the report and never into `scorecard`. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
   restricts what Claude does with a password, a token, a login, a secret or a private datum, as
   `<file>: "<the rule, quoted>"`. Example: "Claude never types a password or token into a field". Mark a
@@ -71,13 +79,22 @@ not repeat its steps.
 
 ### The strict command
 
-`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard` and `lag` (strict does not count `lag` yet, and its no-test-on-merge, `readyChecks` and pinned-commit items have no other reader, so read them in the start line or with `lag`), and the copy
-probe, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
+Run it last, after step 4, with the scorecard committed and a clean tree. Its output is the verdict. It is not input for
+`scorecard`: pipe each probe's own output there.
+
+`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard` and `lag`, and the copy
+probe, in one call (decision `strict-run`). It does not count the `lag` group yet: read all of its items in the start
+line of the child, or with `lag`. It sets the base from the child's `origin/main` and reads `hooks`
 on the parent. It also reads the hand readings (below). It prints one line per miss and per unknown, then one
 line per `n/a` and per `ran` reading, then a last line with the child and parent commits.
-`strict: fail` exits 1: a gap, `not rolled out`, `partial`, a copy, no workflow, an exemption the child
+`strict: fail` exits 1: a gap, a `known gap`, `not rolled out`, `partial`, a copy, no workflow, an exemption the child
 wrote for itself, or a hand reading that is a miss. `strict: unknown` exits 2: no miss, and a row unread.
 `strict: pass` exits 0. The command writes no file.
+
+A private repo with `requiredChecks` "none" cannot pass as it stands. In a separate local
+clone, make the commit that turns CI on: the pull request and `merge_group` triggers, and `requiredChecks` `"first-proof"`.
+Read the hand rows and run strict on that commit (decision `strict-run`). Do not push it. On a pass, tell the owner, and
+push it on his word (decision `private-repos-no-ci`).
 
 ### Hand readings
 
@@ -97,7 +114,8 @@ hand: in shape - child <40-hex>, parent <40-hex>
   - <id>: gap - <what is missing> (<source>)
 ```
 
-`child` is the child's `HEAD` when you read the rows. `parent` is the parent's `HEAD`. Commit the scorecard.
+Keep the group line at `in shape`, also when a row is a gap: each row carries its own grade. `child` is the child's
+`HEAD` when you read the rows. `parent` is the parent's `HEAD`. Commit the scorecard.
 Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict checks a `pass` line:
 
 | Source | Strict checks |
@@ -105,7 +123,7 @@ Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict
 | `<path>:<line>` | a tracked file of the child, not the scorecard. The quote, 12 characters or more, is on the first cited line. Each other cited line exists |
 | `ran <command>` | the command and the quote are not empty. Strict never runs the command |
 | `commit <sha>` | each commit resolves in the child. Strict does not compare the subject |
-| `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN` |
+| `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN` or `GH_TOKEN` |
 | `n/a: <reason>` | the row's marker ends in `n/a` |
 
 The `waiter-loops` reading cites every line with `sleep` in the child's files that `WAITER_FILES` names
@@ -117,36 +135,33 @@ The reviewer of the child's pull request runs strict again on the same head, and
 
 ## 4. Scorecard
 
-One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Words, Supersede, CI, Test-pick and the Caution listing:
+One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick and Facts:
 
 ```
 <Group>: <in shape | partial | out | parent-covered | not rolled out | n/a | unknown> - <finding> (<file:line or command>)
 ```
 
 Each finding cites a file or a command result. A group with mixed probes takes its worst
-known score, and lists each unknown probe after it. Layout, Design, iOS, Words, Supersede, CI and Test-pick list each item under the
+known score, and lists each unknown probe after it. Layout, Design, iOS, Excel, Words, Supersede, CI, Test-pick and Facts list each item under the
 group line, with its own grade, so one score never hides a finding. A child with no extras file, or one without `"rolled-out": true`,
 scores Layout `not rolled out`, not `out`, and its preview lines feed the roll-out lane. Under the group lines, name each parent rule
 that no probe and no mechanism covers.
 
 Write the scorecard to one file, the layout's `scorecard` kind (`docs/health/compliance.md`) in the checked repo. Pipe the group
-lines into `python3 lint/compliance_probes.py scorecard <child root>`. It rewrites the file in place
+lines into `python3 <parent>/lint/compliance_probes.py scorecard <child root>`. It rewrites the file in place
 on each run. Never write a dated copy beside it. The file holds one table, with the columns
-Group, Score, Gold standard, Gap, Source. Gold standard is `in shape`. For a child with a UI file
-(`lint/ui_suffixes.py`), the script adds a row `STE lint on UI files`, scored `partial`: the lint does not
-read UI text, and that is a known gap. A child with no UI file gets no such row.
+Group, Score, Gold standard, Gap, Source. Gold standard is `in shape`.
 Write each item line after its group line. An indented item line, `- <item>: <grade> - <finding> (<source>)`, becomes its own row
-after the group row above it. Its grade is pass, gap or partial, not a group score. An indented line with no grade
+after the group row above it. Its grade is the one the probe prints, such as pass, gap, partial, known gap, unknown or n/a, not a group score. An indented line with no grade
 becomes a row scored `finding`. Raw probe output works too: each probe prints its group line first, then its
 item lines. The script keeps every other line, and every item line above the first group line, under
-Notes and drops none. Report the UI gap as a known
-gap. Do not build a UI linter.
+Notes and drops none.
 
 ## 5. Plan
 
 Rank the findings. First, a finding that can lose work or ship a wrong result to the person the repo
-serves. Next, a finding that hides defects. Last, cost and tidiness. Give each finding one lane the
-orchestrator can brief:
+serves. Next, a finding that hides defects. Last, cost and tidiness. Give each finding one lane that a
+coordinator can brief:
 
 ```
 <n>. <verb-first title> - rules: <id>, <id>
@@ -154,5 +169,7 @@ orchestrator can brief:
    done when: <one bounded command and its expected verdict>
 ```
 
-Keep each lane under 40 lines of change. Split a larger finding into lanes. A finding that needs an
-owner ruling is a question with options and a recommendation, not a lane.
+One lane holds one finding, or the findings that change the same files. A finding that needs an
+owner ruling is a question with options and a recommendation, not a lane. No lane turns CI on in a private repo before
+the owner is told (decision `private-repos-no-ci`). A finding that several repos share, and that one change in
+claude-settings could end for all of them, goes to claude-settings, not to a lane in each repo.

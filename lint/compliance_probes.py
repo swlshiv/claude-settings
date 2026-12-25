@@ -36,8 +36,8 @@ layout: lint/layout.json through lint/layout.py, plus the child's extras file. I
   lists the same findings as a preview.
 design: screen readiness against docs/design/. The shoot config names the screens, sizes and themes. The
   shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. One token
-  file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. Each item
-  has its own grade.
+  file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. ui copy:
+  ste_lint reads the text of every app screen file (lint/ui_suffixes.py screen_files). Each item has its own grade.
 lanecap: a guessed lane cap in a brief or a plan (rule parallelism-no-guessed-lane-cap). A line that
   cites its owner or ruling source, "(owner, ...)" or "owner ... <date>", passes. A cap inside a pair
   of quotes is cited, and passes.
@@ -212,11 +212,9 @@ lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, of
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
-  the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. For a child with a UI file
-  (ui_files), it adds the row for the STE lint's gap on UI files, a known gap.
+  the child, in place: one table, columns Group, Score, Gold standard, Gap, Source.
 strict: every group but scorecard and lag, and lint/find_copies.py, over one child in this process (decision
-  `strict-run`). strict does not count the `lag` group yet, and three of its items (no test on merge, readyChecks,
-  pinned commit) have no other reader, so read them in the start line or with `lag`.
+  `strict-run`). strict does not count the `lag` group yet: read all of its items in the start line or with `lag`.
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
   `aligned` gap is a miss. FACTS_FIXTURE and GITHUB_REPOSITORY are unset and FACTS_REPO is the repo of the child's own
@@ -266,7 +264,7 @@ import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
-from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
+from ui_suffixes import SCREEN_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
@@ -337,11 +335,6 @@ def read(root, rel):
             return handle.read()
     except (OSError, UnicodeDecodeError):
         return None
-
-
-def ui_files(files):
-    """The paths in `files` that hold UI copy (lint/ui_suffixes.py)."""
-    return [f for f in files if os.path.splitext(f)[1].lower() in UI_SUFFIXES]
 
 
 def finish(group, lines, verdict, code):
@@ -513,6 +506,63 @@ def own_screenshot_command(root, files):
     return found
 
 
+def unread_kinds(root, files):
+    """The kinds of screen text that no reader covers and that the app files of `root` hold, each named."""
+    own = app_files(root, files)
+
+    def held(*suffixes):
+        return [f for f in own if f.lower().endswith(suffixes)]
+
+    kinds = []
+    if held(".tsx", ".jsx"):
+        kinds.append("strings in .tsx or .jsx variables")
+    if any("<script" in (read(root, f) or "") for f in held(".vue")):
+        kinds.append("Vue <script> strings")
+    if held(".swift"):
+        kinds.append("one-word Swift strings")
+    if held(".storyboard", ".xib"):
+        kinds.append("storyboard and .xib text")
+    if any("UsageDescription" in (read(root, f) or "") for f in held("project.yml", ".pbxproj")):
+        kinds.append("usage text set in project.yml or .pbxproj")
+    return kinds
+
+
+def ui_copy_grade(root, files):
+    """(grade, why) of the screen text of `root`: every app screen file (screen_files) read by ste_lint. pass: all
+    read, no error. gap: an error, each named by file and line. unknown: a file that cannot be read, a lint that
+    crashed, or a screen kind with no reader. n/a: no app screen file."""
+    try:
+        shown = screen_files(root, files)
+        kinds = unread_kinds(root, files)
+        if not shown:
+            return "n/a", "no app screen file" + ("; no reader covers %s" % ", ".join(kinds) if kinds else "")
+        import ste_lint  # lazy: only a child with screen files loads the lint
+        linter = ste_lint.Linter(ste_lint.load_config(root))
+    except Exception as err:
+        return "unknown", "the screen text lint did not run: %s" % one_line(str(err))
+    unnamed = ". No reader covers %s" % ", ".join(
+        ["text that .js or .ts code builds", "text in braces", ".astro front matter"] + kinds)
+    errors, unread = [], []
+    for rel in shown:
+        if not has_reader(rel):
+            unread.append("%s: no reader for %s" % (rel, os.path.splitext(rel)[1].lower()))
+            continue
+        try:
+            found = linter.check_ui(rel, ste_lint.read_ui_text(os.path.join(root, *rel.split("/"))))
+        except (OSError, ValueError) as err:
+            unread.append("%s: cannot be read: %s" % (rel, one_line(str(err))))
+        except Exception as err:
+            unread.append("%s: the lint crashed: %s" % (rel, one_line(repr(err))))
+        else:
+            errors += ["%s:%d %s" % (rel, f.line, f.code) for f in found if f.severity == "error"]
+    if errors:
+        why = "%d error(s): %s" % (len(errors), "; ".join(errors))
+        return "gap", why + ("; not read: %s" % "; ".join(unread) if unread else "") + unnamed
+    if unread:
+        return "unknown", "%d file(s) not read: %s" % (len(unread), "; ".join(unread)) + unnamed
+    return "pass", "%d screen file(s) read, 0 errors%s" % (len(shown), unnamed)
+
+
 def probe_design(root):
     files = tracked(root)
     screens = [f for f in files if os.path.splitext(f)[1].lower() in SCREEN_SUFFIXES]
@@ -547,14 +597,9 @@ def probe_design(root):
         item("token file", "gap", "no tokens file")
     else:
         item("token file", "partial", "%d token sources: %s" % (len(sources), ", ".join(sources)))
-    copy = len(ui_files(files))
-    if copy:
-        lines.append("  ui copy: known gap - CI's STE step reads Markdown only, so %d UI file(s) get no sentence, bloat or double-negative check" % copy)
-    else:
-        kinds = sorted({os.path.splitext(f)[1].lower() for f in screens})
-        lines.append("  ui copy: n/a - the STE lint reads no file of this kind: %s" % ", ".join(kinds))
-    worst = "out" if "gap" in grades else "partial" if "partial" in grades else "in shape"
-    return finish("design", lines, worst, 0 if worst == "in shape" else 1)
+    item("ui copy", *ui_copy_grade(root, files))
+    worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
+    return finish("design", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
 
 def cited(text, match):
@@ -1514,10 +1559,6 @@ GROUP_LINE = re.compile(r"^([^:\s-][^:]*): (%s)(?:(?: - | )(.*?))?(?: \(([^()]*)
 ITEM_LINE = re.compile(r"^\s+(?:- )?([^:]+): (%s) - (.*)$" % GRADES)  # `split_source` reads the source off the end
 # A finding line with no grade ("  folder src/: neither ..."): the name ends at the first ": ".
 FINDING_LINE = re.compile(r"^\s+(?:- )?(.+?): (.*)$")
-UI_GAP_ROW = ("STE lint on UI files", "partial", "UI text the lint does not read: known gap, no UI linter",
-              "lint/ui_suffixes.py")
-
-
 def closing(text, at):
     """Index of the `)` that closes the `(` at `at`, not counting one the shell would read as quoted or escaped.
     None: no such `)`, or a quote before it is not closed."""
@@ -1580,8 +1621,6 @@ def scorecard(root):
                 rows.append(item_row(group, line))
         elif line.strip():
             notes.append(line.strip())
-    if ui_files(tracked(root)):
-        rows.append(UI_GAP_ROW)
     text = "# Compliance scorecard\n\nRewritten in place on each run by compliance-check.\n\n"
     text += "| Group | Score | Gold standard | Gap | Source |\n| --- | --- | --- | --- | --- |\n"
     for name, score, gap, source in rows:
