@@ -3353,11 +3353,14 @@ def _held_matcher(text: str, held: str):
 def _token_kind(added_text: str, held=None):
     """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load. HELD is
     HEAD's text of the same file: a match it already holds (`_held_matcher`) does not count, save for a shape of
-    ARCHIVE_ALWAYS_NEW_SHAPES."""
+    ARCHIVE_ALWAYS_NEW_SHAPES. With HELD, CRLF reads as LF in both texts: a checkout may write CRLF where the blob
+    holds LF."""
     loaded = _secret_shapes()
     if loaded is None:
         return None
     shapes, no_secret = loaded
+    if held is not None:
+        added_text, held = (text.replace("\r\n", "\n") for text in (added_text, held))
     holds = None if held is None else _held_matcher(added_text, held)
     for name, shape in shapes:
         if name in ARCHIVE_PERSONAL_SHAPES:
