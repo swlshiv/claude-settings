@@ -89,10 +89,10 @@ a turn end in these cases:
     log and cat-file, cached by time in Homes._history, shared with the filing check). Measured on the cases: the tip
     holds item n, 1 start; a deleted answer, 3; a read-back that answers first, 0. The bound is one grep plus two starts
     per distinct owner time. The transcript is already loaded. Each start waits at most ruling_home.GIT_TIMEOUT (10 s).
-    The repeat check's room after its call (one full hang stop) counts 54 s of reads; with two distinct owner times
-    every start timing out, these reads reach 1 + 2 x 2 = 5 starts, 50 s, on top of that, so the room does not hold in
-    that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its full wait,
-    and the margin row is itself unmeasured (its row in hooks/limits.json). No new process, file, log or timer;
+    The repeat check's room after its call (one full hang stop, 80 s) holds 54 s of reads; with every start timing
+    out, these reads add 1 + 2 x 1 = 3 starts, 30 s, for one owner time, on top of that, so the room does not hold in
+    that worst case. Accepted: it needs every start at its limit and the repeat call at its full wait,
+    and the room is itself unmeasured. No new process, file, log or timer;
   - page-chat-answer-lands. An owner block whose whole text is a chat answer to a page item
     (ANSWER: `<n> <letter>` with letters a to h, as `143 b`, `143b`, `143: b` or `143 b.`, an optional
     parenthetical, answers separated by commas or lines), in a repo whose extras name a waiting page

@@ -279,9 +279,9 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   deleted answer, 3; a read-back that answers first, 0. The bound, read by `case_held_refusal_git_starts_match_the_docs`
   in `hooks/test_feedback_inbox.py`, is one grep plus two starts per distinct owner time. Each waits at most 10 s
   (`ruling_home.GIT_TIMEOUT`). The room after the repeat check's call (one full hang stop, 80 s) holds 54 s of reads; with
-  two distinct owner times and every start timing out, these reads add at most 5 starts, 50 s, on top, so the room does
-  not hold in that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its
-  full wait, and the room is itself unmeasured. The transcript is already loaded. No process, file, log or timer.
+  every start timing out, these reads add 3 starts, 30 s, for one owner time, and 2 starts more for each further one, on
+  top, so the room does not hold in that worst case. Accepted: it needs every start at its limit and the repeat call at
+  its full wait, and the room is itself unmeasured. The transcript is already loaded. No process, file, log or timer.
   Risk kind: named incident: items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop
   from about 14:20 CST on Dec 11, 2026 after the page writer had answered them. Ask: owner, 16:20 CST Dec 11, 2026,
   "approved to land this right now" (typed in the coordinator chat). Cases: `hooks/test_feedback_inbox.py`, the
