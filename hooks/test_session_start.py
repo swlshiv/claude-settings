@@ -41,6 +41,7 @@ import git_reads  # noqa: E402  the one reader of the session records (hooks/git
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
 import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
+from shared_names import AGENT_WAITING_TEXT  # noqa: E402  the waiting notice's text (hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of the fixed limits, the live hooks/limits.json (hooks/limits.py)
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -5248,10 +5249,10 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
     def start(self, source="startup"):
         return "\n".join(self.run_hook(source=source))
 
-    def prompt(self, text=OWNER_PROMPT, transcript=None, trace_file=None):
-        """The output of every UserPromptSubmit command of this repo's settings.json, run as the harness runs them,
-        with the config folder's hooks and lint folders linked to this tree. The case names no script, so the move may
-        live in any of them."""
+    def fire(self, event, session_id=SESSION, reason=None, trace_file=None, **fields):
+        """The output of every command of this repo's settings.json for `event`, run as the harness runs them, with the
+        config folder's hooks and lint folders linked to this tree. The case names no script, so the behaviour may live
+        in any of them. `reason` is what a matcher of the event is tested against, such as "clear"."""
         for name in ("hooks", "lint"):
             link = os.path.join(self.config, name)
             if not os.path.islink(link):
@@ -5261,20 +5262,46 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
         _argv, env, _payload, where = self.hook_launch(trace_file=trace_file)
         env.update(HOME=home)
         env.pop("MAILBOX_REPO", None)  # the mail poll has its own network call, and the caller's mailbox is real
-        body = {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "cwd": where.replace("\\", "/"),
-                "prompt": text}
-        if transcript is not None:
-            body["transcript_path"] = transcript.replace("\\", "/")
+        env.pop("CLAUDE_CODE_SESSION_ID", None)  # the caller's own session
+        body = dict({"hook_event_name": event, "session_id": session_id, "cwd": where.replace("\\", "/")},
+                    **{key: value for key, value in fields.items() if value is not None})
+        if "transcript_path" in body:
+            body["transcript_path"] = body["transcript_path"].replace("\\", "/")
         with open(os.path.join(HERE, "..", "settings.json"), encoding="utf-8") as handle:
-            groups = json.load(handle)["hooks"]["UserPromptSubmit"]
-        commands = [hook["command"] for group in groups for hook in group["hooks"]]
-        self.assertTrue(commands, "scope: settings.json has no UserPromptSubmit command")
+            groups = json.load(handle)["hooks"][event]
+        commands = [hook["command"] for group in groups for hook in group["hooks"]
+                    if not group.get("matcher") or (reason and re.fullmatch(group["matcher"], reason))]
+        self.assertTrue(commands, "scope: settings.json has no %s command" % event)
         out = []
         for command in commands:
             answer = subprocess.run([sh_exe(), "-c", command], input=json.dumps(body), capture_output=True, text=True,
                                     env=env, cwd=where, timeout=120)
             out.append(answer.stdout)
         return "\n".join(out)
+
+    def prompt(self, text=OWNER_PROMPT, transcript=None, trace_file=None, session_id=SESSION):
+        return self.fire("UserPromptSubmit", session_id=session_id, trace_file=trace_file, prompt=text,
+                         transcript_path=transcript)
+
+    def write_records(self, transcript, records):
+        self.put(transcript, "".join(
+            json.dumps(dict(record, timestamp="2026-01-01T00:00:%02d.000Z" % number)) + "\n"
+            for number, record in enumerate(records)))
+
+    @staticmethod
+    def launch_records(tool, given, result, said):
+        """The two transcript records of one tool call that starts a job."""
+        return [{"type": "assistant", "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t1", "name": tool, "input": given}]}},
+                {"type": "user", "toolUseResult": result, "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": said}]}}]
+
+    @staticmethod
+    def ended_notice(job, summary=None):
+        """A completed notice as the transcript queues it, with `summary` when given."""
+        return {"type": "queue-operation", "operation": "enqueue", "content":
+                "<task-notification>\n<task-id>%s</task-id>\n<status>completed</status>\n%s</task-notification>"
+                % (job, "<summary>%s</summary>\n" % summary if summary else "")}
 
     def assert_held(self, output, old, why):
         self.assertEqual(self.head_sha(), old, "the checkout moved %s" % why)
@@ -5485,11 +5512,6 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
              "Workflow launched in background. Task ID: wflow1"),
         )
 
-        def write(records):
-            self.put(transcript, "".join(
-                json.dumps(dict(record, timestamp="2026-01-01T00:00:%02d.000Z" % number)) + "\n"
-                for number, record in enumerate(records)))
-
         # A foreground agent that completed, then a SendMessage that resumes it: it now runs in the background. The
         # resume has the shape of resume_records in test_stall_watch_stop.py.
         resume = {"success": True, "message": "Resuming agent agent2", "resumedAgentId": "agent2",
@@ -5509,17 +5531,61 @@ class SessionStartMovesCleanCheckoutTests(GitFixtureMixin, SessionStartAgentWork
             with self.subTest(job=name):
                 vcs(self.primary, "checkout", "-q", "-B", "main", old)  # each job starts from the same place
                 self.put(output, "still working\n")
-                records = [
-                    {"type": "assistant", "message": {"role": "assistant", "content": [
-                        {"type": "tool_use", "id": "t1", "name": tool, "input": given}]}},
-                    {"type": "user", "toolUseResult": result, "message": {"role": "user", "content": [
-                        {"type": "tool_result", "tool_use_id": "t1", "content": said}]}}] + later
-                write(records)
+                records = self.launch_records(tool, given, result, said) + later
+                self.write_records(transcript, records)
                 self.assert_held(self.prompt(transcript=transcript), old, "while %s runs" % name)
-                write(records + [{"type": "queue-operation", "operation": "enqueue", "content":
-                                  "<task-notification>\n<task-id>%s</task-id>\n<status>completed</status>\n"
-                                  "</task-notification>" % job}])
+                if "agent" in name:
+                    # The agent ended its turn, but its own background work still runs.
+                    records.append(self.ended_notice(job, 'Agent "x" %s' % AGENT_WAITING_TEXT))
+                    self.write_records(transcript, records)
+                    self.assert_held(self.prompt(transcript=transcript), old,
+                                     "while %s waits on its own background work" % name)
+                self.write_records(transcript, records + [self.ended_notice(job)])
                 self.assert_moved(self.prompt(transcript=transcript), old, new, "once %s had ended" % name)
+
+    def test_after_a_clear_an_owner_prompt_waits_for_a_job_the_same_process_still_runs(self):
+        # /clear gives the same process a new session id and a new transcript, which holds no launch record.
+        old, new = self.fall_behind(fetched=True)
+        project = os.path.join(self.config, "projects", "p")
+        output = os.path.join(self.root, "tasks", "shell2.output")
+        record_path = os.path.join(self.config, "sessions", "%d.json" % os.getpid())
+        started = git_reads._process_start_ms(os.getpid())  # this process stands for the session's process
+
+        def process_runs(session_id):
+            record = {"pid": os.getpid(), "sessionId": session_id, "cwd": self.primary, "startedAt": started}
+            self.put(record_path, json.dumps(record))
+            self.assertIs(git_reads.session_is_live(record), True, "scope: the session does not read as live")
+
+        jobs = (
+            ("a background command", "shell2", self.launch_records(
+                "Bash", {"run_in_background": True}, {"backgroundTaskId": "shell2", "backgroundOutputPath": output},
+                "Command running in background with ID: shell2. Output is being written to: %s. You will be notified "
+                "when it completes." % output)),
+            ("an agent", "agent1", self.launch_records(
+                "Agent", {"run_in_background": True},
+                {"isAsync": True, "status": "async_launched", "agentId": "agent1"}, "launched")),
+        )
+        for number, (name, job, records) in enumerate(jobs):
+            with self.subTest(job=name):
+                vcs(self.primary, "checkout", "-q", "-B", "main", old)  # each job starts from the same place
+                before, after = "before-clear-%d" % number, "after-clear-%d" % number
+                first, second = (os.path.join(project, sid + ".jsonl") for sid in (before, after))
+                self.put(output, "still working\n")
+                process_runs(before)
+                self.write_records(first, records)
+                self.fire("SessionEnd", session_id=before, reason="clear", transcript_path=first)
+                process_runs(after)
+                cleared = {"type": "user", "message": {"role": "user", "content": "/clear"}}
+                self.write_records(second, [cleared])
+                self.fire("SessionStart", session_id=after, reason="clear", source="clear", transcript_path=second)
+                self.assert_held(self.prompt(transcript=second, session_id=after), old,
+                                 "after a clear, while %s runs" % name)
+                # Control: the job ends. The notice stands in both transcripts, and the output file says so.
+                self.put(output, "done\n[exited with code 0]\n")
+                self.write_records(first, records + [self.ended_notice(job)])
+                self.write_records(second, [cleared, self.ended_notice(job)])
+                self.assert_moved(self.prompt(transcript=second, session_id=after), old, new,
+                                  "once %s had ended" % name)
 
 
 class SessionStartSharedCapCountTests(unittest.TestCase):
