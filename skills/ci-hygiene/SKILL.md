@@ -92,7 +92,7 @@ lint is owed.
    section 4 shows. A draft run skips the heavy jobs (step 11), so it must never cancel a ready run.
    Give a job no group that reads as its workflow's own group. GitHub then fails the job at its start, with no step and no
    log. In a workflow named `checks`, `${{ github.workflow }}-<ref>` and a job's `checks-<ref>` are one group.
-   So start a job's group with text that no workflow name holds, such as `checks-job-`.
+   So start a job's group with text that the workflow's group does not start with, such as `checks-job-`.
    Runners with a low concurrency cap, such as hosted macOS, queue first.
    With the draft state in the group, a return to draft cancels nothing, and neither does a close. Add the
    `cancel-on-close` workflow of `snippets.md`, section 4 (decision `ci-speed-no-time-targets`). It cancels that PR's
