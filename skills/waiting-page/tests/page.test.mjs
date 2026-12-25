@@ -1170,15 +1170,18 @@ for (const c of FAILS_AFTER_SEND) test("hosted page: reads that fail after a Sen
 
 // ---- a failed read on a phone
 
-// Today's "as of" grows nothing. One that names an earlier day may take one more line.
+// Today's "as of" grows nothing, save a sent card whose words cannot fit its row in this font: it may take one more line. One that names an earlier day may take one more line.
+// The page uses the machine's own font, so one fixture forces a wider one, in which some words cannot fit.
 const PHONE_READS = [
   { name: "the as of words of a failed read do not grow the list", clock: WAIT_NOW, failedAt: WAIT_NOW, says: /as\s+of\s+\d\d:/, lines: 0 },
+  { name: "the as of words of a failed read do not grow the list in a wider font", font: '"DejaVu Sans", Verdana', clock: WAIT_NOW, failedAt: WAIT_NOW, says: /as\s+of\s+\d\d:/, lines: 0 },
   { name: "the as of words of an earlier day add at most one line", clock: "2027-02-02T05:00:00Z", failedAt: "2027-02-02T06:30:00Z", says: /as\s+of\s+Feb\s+1,/, lines: 1 },
 ];
 for (const v of PHONE_READS) test("hosted page: at 390 px, " + v.name, async (t) => {
   const follow = mk("age-phone-follow", 622), ask = askSent("ask-phone-age");
   const store = waitStore({ items: [AGE_A, AGE_B, follow], taken: { [AGE_B.id]: sentAt(AGE_B), [follow.id]: followAt(follow, WAIT_SENT) }, mail: [pageMail("m-age-a", AGE_A, "a", WAIT_SENT)], asks: { [ask.id]: ask } });
   const page = await openWait(t, store, { timers: true, clock: v.clock, viewport: { width: 390, height: 844 } }); if (!page) return;
+  if (v.font) await page.addStyleTag({ content: `:root { --body: ${v.font} !important; }` });
   await openLine(page, follow);
   await openAskSheet(page);
   // A card that has just become a receipt off screen drops its old height on a timer, which this read runs.
@@ -1193,8 +1196,21 @@ for (const v of PHONE_READS) test("hosted page: at 390 px, " + v.name, async (t)
   assert.ok(await poll(page), "no poll after 30 s");
   assert.ok(await holds(page, (src) => new RegExp(src).test(document.getElementById("askList").textContent), v.says.source), "setup: the ask does not say as of the last good read");
   const after = await sizes();
-  const grew = Object.keys(before).filter((id) => !(after[id].h >= before[id].h && after[id].h <= before[id].h + v.lines * before[id].line)).map((id) => `${id} ${before[id].h} to ${after[id].h}`);
-  assert.deepEqual(grew, [], "the as of words changed a height by more than " + v.lines + " lines");
+  // The sent cards whose words are wider than the space their row gives them. Read from the words and the row, never from the words' own box, which a wrong layout can squeeze.
+  const cannotFit = await page.evaluate(() => [...document.querySelectorAll("article.card .receipt .line .read[data-age]")].filter((words) => {
+    const row = words.closest(".line"), cs = getComputedStyle(row);
+    const space = row.getBoundingClientRect().right - parseFloat(cs.paddingRight) - row.querySelector(":scope > .g").getBoundingClientRect().right - parseFloat(cs.columnGap);
+    const free = words.cloneNode(true);
+    free.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap; width: max-content; max-width: none";
+    row.appendChild(free);
+    const width = free.getBoundingClientRect().width;
+    free.remove();
+    return width > space;
+  }).map((words) => words.closest("article.card").id));
+  if (v.font) assert.ok(cannotFit.length, "setup: every sent card's words fit in the wider font, so the fixture does not show that state");
+  const extra = (id) => Math.max(v.lines, cannotFit.includes(id) ? 1 : 0);
+  const grew = Object.keys(before).filter((id) => !(after[id].h >= before[id].h && after[id].h <= before[id].h + extra(id) * before[id].line)).map((id) => `${id} ${before[id].h} to ${after[id].h}`);
+  assert.deepEqual(grew, [], "the as of words changed a height by more than its allowed lines");
 });
 
 test("times are 24-hour Chicago time with the zone named", async (t) => {
