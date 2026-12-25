@@ -985,6 +985,36 @@ def _stopped_work(path: str):
     return why, merge_heads
 
 
+def _held_by_stopped_work(root: str):
+    """`{branch: operation}` for each branch that a stopped rebase or bisect holds, in any worktree of ROOT's
+    clone, or None when a marker could not be read. `git branch -D` refuses such a branch, and neither
+    `git worktree list` nor `%(worktreepath)` names it: both read that worktree as detached. File reads only."""
+    common = git_reads.git_common_dir(root)
+    if common is None:
+        return None
+    held = {}
+    try:
+        linked = os.path.join(common, "worktrees")
+        admins = [common] + ([os.path.join(linked, name) for name in os.listdir(linked)]
+                             if os.path.isdir(linked) else [])
+        for admin in admins:
+            for marker, operation in (("rebase-merge/head-name", "a stopped rebase"),
+                                      ("rebase-apply/head-name", "a stopped rebase"),
+                                      ("rebase-merge/update-refs", "a stopped rebase"),
+                                      ("BISECT_START", "a stopped bisect")):
+                try:
+                    with open(os.path.join(admin, *marker.split("/")), encoding="utf-8",
+                              errors="surrogateescape") as handle:
+                        lines = handle.read().splitlines()
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                for line in lines:  # `update-refs` holds object ids between its refs: they name no branch
+                    held[_short_branch_ref(line.strip())] = operation
+    except OSError:
+        return None
+    return held
+
+
 def _idle_then_dirty(entry: dict, attended: bool):
     """(idle, path, dirty) for ENTRY. Idle is read first: `git status` can rewrite the index and
     make every tree look active."""
@@ -3306,10 +3336,20 @@ def append_restore_log(path: str, repo: str, branch: str, commit: str):
         handle.write(line + "\n")
 
 
-def reap_branch(root: str, branch: str, decision: dict, restore_log_path: str):
+def reap_branch(root: str, branch: str, decision: dict, restore_log_path: str, expected=None):
     """Write the tombstone, log it, THEN delete. In that order: a delete that ran before its
-    tombstone landed could lose the branch's only pointer to work the log has not recorded yet."""
+    tombstone landed could lose the branch's only pointer to work the log has not recorded yet.
+    EXPECTED is the only commit the branch may be deleted at, when the caller has one: the tip is compared
+    with it, and again just before the delete, and any other read makes DECISION a keep."""
+    def moved(read):
+        if expected is None or (read is not None and read.returncode == 0 and read.stdout.strip() == expected):
+            return False
+        decision.update(action="keep", reason="the branch is not at the archived commit")
+        return True
+
     tip = git_reads._git(root, "rev-parse", "refs/heads/" + branch)
+    if moved(tip):
+        return
     if tip is None or tip.returncode != 0:
         decision["error"] = "could not resolve the branch tip; branch left alone"
         return
@@ -3319,6 +3359,8 @@ def reap_branch(root: str, branch: str, decision: dict, restore_log_path: str):
         decision["error"] = "tombstone write failed; branch NOT deleted"
         return
     append_restore_log(restore_log_path, root, branch, commit)
+    if expected is not None and moved(git_reads._git(root, "rev-parse", "refs/heads/" + branch)):
+        return
     delete = git_reads._git(root, "branch", "-D", branch)
     if delete is None or delete.returncode != 0:
         decision["error"] = "delete failed after the tombstone landed: %s" % (
@@ -4175,11 +4217,32 @@ def _push(path: str, *args):
 NO_ANSWER = "git gave no answer"  # a push that got none: the free-branch archive then pushes nothing more in that repository
 
 
+def _name_leak(name: str):
+    """`(code, why)`, as `_leaks`, for the branch or folder NAME that an archive push would publish."""
+    kind = _token_kind(name)
+    if kind is None:
+        return "unreadable", NO_UNPUSHED
+    return ("keep", "a %s shape in the branch name" % kind) if kind else ("", "")
+
+
+def _masked(line: str) -> str:
+    """LINE with each token shape in it replaced, so that the report never prints a token-shaped name whole."""
+    loaded = _secret_shapes()
+    for name, shape in loaded[0] if loaded else ():
+        if name not in ARCHIVE_PERSONAL_SHAPES:
+            line = shape.sub("[%s]" % name, line)
+    return line
+
+
 def _push_archive(path: str, branch: str, sha: str):
     """Push commit SHA to `archive/<BRANCH>` on PATH's origin and read the ref back. A ref of that name whose commit
     SHA contains is moved forward, never forced. Any other commit keeps the name, so `-1`, `-2` and on are tried.
     `(archive/<name>, None)` when origin holds SHA there, else `(None, why)`. Nothing is pushed unless origin's one
-    push URL is its fetch URL: the secret scan and the read-back read the fetch URL."""
+    push URL is its fetch URL: the secret scan and the read-back read the fetch URL. A BRANCH that holds a
+    token shape is not pushed (`_name_leak`)."""
+    code, why = _name_leak(branch)
+    if code:
+        return None, "archive push refused: " + why
     fetched = git_reads._git(path, "remote", "get-url", "origin")
     pushed_to = git_reads._git(path, "remote", "get-url", "--push", "--all", "origin")
     if fetched is None or fetched.returncode != 0 or pushed_to is None or pushed_to.returncode != 0:
@@ -4373,8 +4436,8 @@ def archive_own_tree(where: str, entry: dict):
 # goes to `archive/<branch>` and is then deleted. Only `--archive-branches` turns it on, in a full run with no deadline.
 # `_free_branch_verdict` reads no commit; `_archive_free_branches` scans, pushes and cuts, longest idle first.
 # Cost per repository with a candidate: one `ls-remote`, and for each candidate one `remote get-url`, one
-# `for-each-ref`, one `rev-parse` and three `git log` runs; for each archived branch also the push and read-back of
-# `_push_archive` and the four starts of the cut. No file beyond the cut's tombstone and restore log line.
+# `for-each-ref`, one `rev-parse`, one `ls-tree` and three `git log` runs; for each archived branch also the push and
+# read-back of `_push_archive` and the five starts of the cut. No file beyond the cut's tombstone and restore log line.
 
 ARCHIVE_BRANCH_CAP = 50  # time-pinned-ok: a count of branches archived in one repository in one run, set by no outside system
 
@@ -4395,11 +4458,12 @@ def _free_branch_verdict(root: str, base: str, branch: str, origin_heads):
         return keep("an archive/ branch")
     if branch == default:
         return keep("it is the default branch")
-    optout = read_optout(root)
-    if optout is None:
-        return keep(NO_OPTOUT)
-    if optout.get("noArchive") is True:
-        return keep("noArchive is set for this repository")
+    primary = git_reads.primary_checkout(root)
+    if primary is None:
+        return keep(NO_PRIMARY)
+    opted_out, _optout = _archive_opt_out(root, primary)
+    if opted_out:
+        return keep(opted_out["reason"].split(": ", 1)[1])
     common = git_reads.git_common_dir(root)
     try:
         # The branch's reflog file, by its time: an empty log counts, and a commit's date says nothing of the branch.
@@ -4428,12 +4492,11 @@ def _free_branch_verdict(root: str, base: str, branch: str, origin_heads):
 
 
 def cut_at(root: str, branch: str, commit: str, decision: dict, restore_log_path: str, prefix: str):
-    """`reap_branch`, only when BRANCH still reads as COMMIT, the commit archived. Else DECISION is a keep."""
-    tip = git_reads._git(root, "rev-parse", "refs/heads/" + branch)
-    if tip is None or tip.returncode != 0 or tip.stdout.strip() != commit:
-        decision.update(action="keep", reason=prefix + ": the branch is not at the archived commit")
-        return
-    reap_branch(root, branch, decision, restore_log_path)
+    """`reap_branch`, only when BRANCH still reads as COMMIT, the commit archived. Else DECISION is a keep,
+    and its reason starts with PREFIX."""
+    reap_branch(root, branch, decision, restore_log_path, expected=commit)
+    if decision["action"] == "keep":
+        decision["reason"] = "%s: %s" % (prefix, decision["reason"])
 
 
 def _archive_free_branches(root: str, candidates, confirm: bool, origin_heads, restore_log_path: str):
@@ -4460,7 +4523,16 @@ def _archive_free_branches(root: str, candidates, confirm: bool, origin_heads, r
             keep("the branch tip could not be read")
             continue
         sha = tip.stdout.strip()
-        code, why = _unpushed_leaks(root, sha, origin_heads().values())
+        marked = git_reads._git(root, "ls-tree", "--full-tree", "--name-only", sha, "--", NO_ARCHIVE_MARKER)
+        if marked is None or marked.returncode != 0:
+            keep("its tip commit could not be read")
+            continue
+        if marked.stdout.strip():
+            keep("its tip commit holds %s" % NO_ARCHIVE_MARKER)
+            continue
+        code, why = _name_leak(branch)
+        if not code:
+            code, why = _unpushed_leaks(root, sha, origin_heads().values())
         if code:
             refused += 1
             keep(why)
@@ -5439,13 +5511,32 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
             listed.append(_origin_heads(root))
         return listed[0]
 
+    stopped = []  # one read of the stopped operations, for the first branch that could go
+
+    def held_keep(b, decision):
+        """DECISION, or a keep when a stopped operation holds B, or could: `git branch -D` would refuse it,
+        after an only-copy one was already pushed."""
+        only_copy = decision["reason"] == "only-copy"
+        if not (decision["action"] == "reap" or (archiving and only_copy)):
+            return decision
+        if not stopped:
+            stopped.append(_held_by_stopped_work(root))
+        held = stopped[0]
+        if held is None:
+            why = "%s: %s" % ("only-copy" if only_copy else "unreadable-subject", NO_STOPPED)
+        elif b in held:
+            why = "%s: %s holds it" % ("only-copy" if only_copy else "checked-out", held[b])
+        else:
+            return decision
+        return {"name": b, "action": "keep", "reason": why}
+
     def judge_branch(b):
         # The clock is read before the decision starts and again after it: a reap follows at
         # once, so a decision that ended past the deadline is not reaped.
         late = {"name": b, "action": "keep", "reason": "not judged: deadline"}
         if _past_deadline():
             return late
-        decision = decide_branch(root, base, b, protected_prefixes, checked_out_branches, batch)
+        decision = held_keep(b, decide_branch(root, base, b, protected_prefixes, checked_out_branches, batch))
         if archiving and decision["reason"] == "only-copy":
             decision = _free_branch_verdict(root, base, b, origin_heads)
         if decision["action"] == "reap":
@@ -5597,7 +5688,7 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
             line = "  branch    %-4s %-40s %s" % (tag, b["name"], b["reason"])
             if b.get("error"):
                 line += "  [ERROR: %s]" % b["error"]
-            print(line, file=out)
+            print(_masked(line), file=out)
         capped, refused = result.get("archive_left", (0, 0))
         if capped or refused:
             print("  archive   %d left by the cap of %d a run; %d kept by the secret checks, scanned again next run"
@@ -5608,7 +5699,7 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
             line = "  worktree  %-4s %-60s %s" % (tag, w["path"], w["reason"])
             if w.get("error"):
                 line += "  [ERROR: %s]" % w["error"]
-            print(line, file=out)
+            print(_masked(line), file=out)
         if result["listeners"] is None:
             unreadable_listener_repos.append(result["root"])
             print("  listener  UNREADABLE -- the machine-wide listener enumeration failed; "
