@@ -209,7 +209,7 @@ from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash l
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
 import pin_files  # noqa: E402  the one home of the read of bin/ste-changed's LINT_HAND (hooks/pin_files.py)
-from workflow_steps import is_wait_step, job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import is_wait_step, job_block, job_ids, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
@@ -2029,7 +2029,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     suites = [suite_paths(st) if lint and not k else [] for st, k in zip(steps, kind)]  # each step's suite lines
     elsewhere = {}  # each other job: the suites of its CI steps, which this run does not run
     reaching = set()  # each other job with a CI step that CI runs for this diff and that holds a suite the selector does not govern (owed_suites)
-    jobs = re.findall(r"^  ([\w-]+):\s*$", text.split("\njobs:", 1)[-1], re.M)
+    jobs = job_ids(text.split("\njobs:", 1)[-1])
     if lint and base and not sibling:
         for other in jobs:
             if other == job:
