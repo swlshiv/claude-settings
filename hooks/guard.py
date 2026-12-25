@@ -72,7 +72,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        missing pointer and the read tools pass. A shell write is not judged. The
                        reason names the EnterWorktree tool. An override lifts a direct pointer path. A
                        config-dir spelling of a pointer file is frozen (never_lifted calls is_frozen
-                       per target), so no override lifts it, as with frozen-path. It spawns no git.
+                       per target), so no override lifts it. A file of the installed names an override opens is left
+                       to frozen-path, whose refusal the owner's override lifts. It spawns no git.
   silent-write         deny. A git write whose own trace is silenced, by a null redirect, by
                        git's `-q`, or by a pipe stage after the write that drops lines: `grep`,
                        `egrep` or `fgrep` with an invert flag (`-v`, a short cluster holding `v`,
@@ -592,7 +593,8 @@ Only the owner's own agent-model cap write still asks: that decision puts the an
 next refused act through, or every refused act for a time. The narrower lift, the owner's typed words that name the
 model for a spawn (a held model), lifts only the refusal of a spawn on that model, and so does a step grant on the lane's
 roadmap step whose words name it (decision agent-model-cap).
-No override lifts `frozen-path`, `git-env-set`, a kill of pid 0, 1 or -1, the
+A `frozen-path` refusal is lifted only by an override scoped to that rule, typed in the session itself, and only for the
+installed paths the owner named (guard_frozen.is_never_opened). No override lifts `git-env-set`, a kill of pid 0, 1 or -1, the
 role and model guards (the settings-write ask of `agent-model-cap`,
 the no-model refusal of `agent-role-model`, `roles-third-round-steps-up`, `builder-test-edit` and the other role guards),
 or `worktree-home`. `agent-model-floor` reads no override: only the owner's typed word for the model lifts it
@@ -769,7 +771,7 @@ while True:
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
         from guard_frozen import (
-            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
+            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, FROZEN_LINK_HINT, frozen_write_hit, interpreter_write_hit, is_frozen, is_never_opened, left_to_frozen, is_opened_link, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
@@ -864,6 +866,7 @@ while True:
         from guard_model_cap import (
             SETTINGS_BASENAMES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AGENT_CAP_KEY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            cap_moves,
             AGENT_CAP_ASSIGN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             CAP_CONTENT_FIELDS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             CAP_MAX_VALUE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2073,9 +2076,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 7. A frozen path. The command is read as a shell reads it: a script's own strings are text, and its
     # shell spots are lines of their own (`shell_write_hit`).
-    matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)
+    matched = frozen_write_hit(raw, cwd)
     if matched:
-        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)
+        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)
 
     # 7a. A protected path (decision protected-path). The plain forms are read from the stripped command, and only
     # when it looks like a write (PROTECTED_WRITE_HINT), so a read-only call opens no extras file. A python or node
@@ -2145,7 +2148,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
 
 # judge() reads the first two tool names; DATA_TOOL is re-exported, and the page rules that read it live in hooks/guard_pages.py.
-from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402, F401  the one home of the tool name, shared with hooks/call_judge.py
+from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL, is_page_call  # noqa: E402, F401  the one home of the tool names, shared with hooks/call_judge.py
 
 
 # ------------------------------------------------------------------ SendMessage to a cloud session
@@ -2183,11 +2186,13 @@ def readonly_agent(payload) -> bool:
     return isinstance(kind, str) and kind.strip().lower().rsplit(":", 1)[-1] in roles
 
 
-def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
+def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: bool = False) -> bool:
     """True when the call holds an act no owner override lifts (decision owner-override): a
     git location variable, a frozen path, a kill of pid 0, 1 or -1, a role or model guard, or a
     worktree-home refusal. refuse() asks this before it spends an override, because a lifted act ends the
-    check, and the load brake asks it first, to leave such a shell or file write to its own rule."""
+    check, and the load brake asks it first, to leave such a shell or file write to its own rule.
+    `own_frozen` is set for the frozen-path rule's own refusal, so the owner's override opens the paths he named. For every
+    other rule a frozen write holds the veto: a lift of theirs never carries one."""
     POWERSHELL_CALL[0] = tool == "PowerShell"
     # role_model_check's above-row refusal is liftable (item 127 pick a); only its no-model refusal is never lifted.
     floor_model, floor_role = floor_call(tool, tool_input)  # the owner's own word for that model leaves the floor out of this list (step 9)
@@ -2198,14 +2203,23 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
     if tool in SHELL_TOOLS:
         raw = tool_input.get("command", "") or ""
         stripped = strip_heredoc_bodies(raw)
-        return bool(git_env_command_hit(raw, stripped) or shell_write_hit(raw, cwd, is_frozen, _holds_frozen)
+        return bool(git_env_command_hit(raw, stripped) or frozen_write_hit(raw, cwd, own_frozen)
                     or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))
                     or (shell_write_hit(raw, cwd, is_settings_file) and cap_change(raw))
                     or (agent_role(payload) == BUILDER_ROLE and builder_shell_test_hit(raw, stripped, cwd, tool)))
     role = agent_role(payload)
     for target in write_targets(tool_input) if tool in WRITE_TOOLS else ():
-        if (is_frozen(target, cwd) or (role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
-                or (is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input)))):
+        if own_frozen and is_frozen(target, cwd) and not is_never_opened(target, cwd):
+            # cap_moves reads the result, so an edit that only names an unchanged cap opens.
+            if is_opened_link(target, cwd) or (is_settings_file(target, cwd) and cap_moves(_resolved(target, cwd), tool_input)):
+                return True
+            cap_named = False
+        else:
+            cap_named = is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input))
+            if is_frozen(target, cwd):
+                return True
+        if ((role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
+                or cap_named):
             return True
     return False
 
@@ -2267,7 +2281,8 @@ def judge(payload) -> None:
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
-    if tool.startswith(CLAUDE_ARTIFACTS_DB):  # a claude-artifacts db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
+    sent_tool = tool
+    if tool != DATA_TOOL and is_page_call(tool, tool_input):  # a db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
         tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
@@ -2288,7 +2303,8 @@ def judge(payload) -> None:
     if filled:
         tool_input = filled
         guard_core.CALL_REWRITE.append(filled)
-    guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd))
+    guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd),
+                                 {"frozen-path": lambda: never_lifted(payload, tool, tool_input, cwd, own_frozen=True)})
     session_home_keep(payload, tool, cwd)  # rule session-home's record, kept before any refusal can end the call
     # 0, handoff-unread. After compaction, no call the guard judges runs from the main session until it reads its handoff.
     # Not in never_lifted: the owner may mean the call. A failed import of reread_check refuses as guard-crash at load.
@@ -2337,8 +2353,10 @@ def judge(payload) -> None:
         refuse(tool, "deny", "session-home", SESSION_HOME_REASON, session_hit)
     # 0, pointer-edit. A write into the pointer checkout's own files is live for every session. An override lifts it
     # when the target is a direct pointer path. never_lifted calls is_frozen per target, so a config-dir spelling of a
-    # pointer file is not liftable, as with frozen-path.
-    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd) if tool in WRITE_TOOLS else ""
+    # pointer file is not liftable. On a computer the install's links lead into the pointer checkout, the live pin. A file
+    # there that the owner's override opens is left to frozen-path, which refuses it and takes the override.
+    pointer_hit = pointer_edit_hit([target for target in write_targets(tool_input)
+                                    if not left_to_frozen(target, cwd)], cwd) if tool in WRITE_TOOLS else ""
     if pointer_hit:
         refuse(tool, "deny", "pointer-edit", POINTER_EDIT_REASON, "write target in the pointer checkout: " + pointer_hit)
 
@@ -2413,6 +2431,10 @@ def judge(payload) -> None:
     if (payload.get("agent_id") and tool.startswith("mcp__") and not tool.startswith(REMOTE_SERVER + "__")
             and not mcp_allow_covers(tool, mcp_allow_entries())):
         refuse(tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, tool)
+    # A page call now read as ArtifactData is judged by the name sent. A claude-artifacts call keeps its mapped name.
+    if (payload.get("agent_id") and tool == DATA_TOOL and sent_tool.startswith("mcp__")
+            and not sent_tool.startswith(CLAUDE_ARTIFACTS_DB) and not mcp_allow_covers(sent_tool, mcp_allow_entries())):
+        refuse(sent_tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, sent_tool)
 
     # 9. The agent model floor. A spawn that names a Haiku model is refused. The reason names no
     # model; the log holds what the call asked for. A lane start's floor is judged with the lane-start rules (8a).
@@ -2675,7 +2697,8 @@ def judge(payload) -> None:
 
         # 7. A frozen path. Only a writing tool reaches here, so a frozen path stays readable.
         if is_frozen(target, cwd):
-            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)
+            refuse(tool, "deny", "frozen-path", FROZEN_REASON + (FROZEN_LINK_HINT if is_opened_link(target, cwd) else ""), target,
+                   continue_on_lift=True)
 
         # 7a. The handoff rules (handoff-sections, handoff-too-big, handoff-checked-stamp, handoff-item-desc). Not in never_lifted:
         # the owner may mean the write.
@@ -2706,7 +2729,8 @@ def judge(payload) -> None:
         # asks, a permission string or a comment line included. That is an over-ask and it stays:
         # the alternative is a value test that a crafted spelling walks past. A write that does not
         # carry the name never fires, and no other file than a settings file reaches this rule.
-        if is_settings_file(target, cwd):
+        # A frozen settings file reaches here only when the owner's override lifted rule 7, which cap_moves had judged.
+        if is_settings_file(target, cwd) and not is_frozen(target, cwd):
             change = cap_change_parts(write_content_parts(tool_input))
             if change:
                 cap_decision = cap_verdict(payload)

@@ -8,7 +8,7 @@ This file never imports merge: under the guard the merge module is named merge_t
 _m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
 
 # The PR ledger (decision pr-ledger, part 1): each open pull request gets one next act, read from GitHub alone.
-PR_STATE_AGE_HOURS = {"batch": 24, "batch run": 24}  # hours a next act may wait before it reads RED, by act. Only the batch acts have a limit, an unmeasured first guess at one batch cycle (decision pr-ledger). An act with no key has no limit: the lane acts, waits on, blocked on
+PR_STATE_AGE_HOURS = {"batch": 24}  # hours a next act may wait before it reads RED, by act. Only `batch` has a limit, an unmeasured first guess at one batch cycle (decision pr-ledger). An act with no key has no limit: batch run, the lane acts, waits on, blocked on
 PR_HOLD_LABELS = ("held", "parked", "replaced")  # a label that holds a pull request when a `Waits on:` line names what it waits for
 PR_BATCH_LABEL = "batch"  # an integration pull request in a batch run
 PR_RECORD_STATES = ("done", "open", "stale")  # the review states that give a record act; bad gives none, so it falls to the label, blocked and draft rules

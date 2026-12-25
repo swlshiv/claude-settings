@@ -4,7 +4,8 @@ the HTTP method a `gh` call sends. merge/merge.py and the gh shim bin/gh both re
 
 The gh shim (bin/gh) hands a Claude session's REST read to `main`: a `gh api` GET of a repo route, `gh run list|view` or `gh pr diff` of a repo that an
 App lists runs with that App's installation token, on the App's own budget. Every other call, and any App read that GitHub refuses (HTTP 401, 403,
-404 or 429, or "Resource not accessible by integration"), runs with the owner's login.
+404 or 429, or "Resource not accessible by integration"), runs with the caller's own environment. A GH_TOKEN or GITHUB_TOKEN that the caller set does
+not stop an App read; CLAUDE_GH_OWNER does.
 
 The Apps are the folders under CLAUDE_GH_APPS_DIR (else ~/.config/claude-gh-apps): key.pem, app.json (app_id, installation_id, repos) and the cache
 token.json that this file writes. An App whose repos list the repo reads it, else the first App that lists "*", else none. The merge tool's own App
@@ -30,12 +31,8 @@ APP_API_ENV = "CLAUDE_GH_APP_API"  # the API base the mint POSTs to; a test poin
 APPS_ENV = "CLAUDE_GH_APPS_DIR"  # the folder of App folders
 
 
-def _refusal(codes):
-    return re.compile(r"\bHTTP[ /](?:\d(?:\.\d)? )?(%s)\b|Resource not accessible by integration" % codes)  # gh's "(HTTP 403)", a `-i` status line, an App's own refusal
-
-
-APP_REFUSED = _refusal("401|403|429")  # the merge tool's own App reads: a 404 is its answer and is not sent again
-SHIM_REFUSED = _refusal("401|403|404|429")  # the shim: a private repo outside an App's installation answers 404, so the owner reads it
+# gh's "(HTTP 403)", a `-i` status line, an App's own refusal. A private repo outside an App's installation answers 404, so the caller's own login reads it
+SHIM_REFUSED = re.compile(r"\bHTTP[ /](?:\d(?:\.\d)? )?(401|403|404|429)\b|Resource not accessible by integration")
 MINT_FAILED_WINDOW = 5 * 60  # after a failed mint, the next mint waits this long (the mint_failed file beside token.json)
 OWNER_ENV = "CLAUDE_GH_OWNER"  # set: every call goes with the owner's login (the merge tool sets it for its run)
 # copy-of: lint/report_guard.py: report_guard loads the guard's whole read side (about 290 ms to import), and a gh call must start fast; the check keeps this list inside its home

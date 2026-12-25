@@ -14,12 +14,16 @@ import {
   SECRET_NOTE,
   SHOW_LINES,
   TOO_LARGE_NOTE,
+  UNREADABLE_NOTE,
   applyNote,
   cacheKey,
   cutLines,
   diffBase,
   gitArgs,
   gitDiffArgs,
+  gitNewDiffArgs,
+  gitNewFilesArgs,
+  gitPrefixArgs,
   headerLine,
   isSecretPath,
   isTooLargeForModel,
@@ -29,13 +33,15 @@ import {
   modelPrompt,
   modelText,
   noteFromMessages,
+  norm,
   parseDiff,
+  parseNewFiles,
   sanitizeForCode,
   trimNote,
 } from './lib.mjs'
 
 const PANE = 'plain-diff'
-const EMPTY = { entries: [], files: 0, add: 0, del: 0, hiddenFiles: 0, truncated: false, error: '' }
+const EMPTY = { entries: [], files: 0, add: 0, del: 0, hiddenFiles: 0, unread: 0, truncated: false, error: '' }
 const report = atom({ plugin: 'plain-diff', key: 'report' }, EMPTY)
 const open = atom({ plugin: 'plain-diff', key: 'open' }, [])
 
@@ -99,7 +105,7 @@ export function register(on) {
       if (isShown && f.diff) {
         rows.push(h(Code, { source: f.diff, format: 'diff', path: f.path }))
         if (f.isCut) rows.push(h(Text, { dimColor: true }, `Diff cut at ${f.diff.split('\n').length} of ${f.lines} lines.`))
-      } else if (isShown) {
+      } else if (isShown && f.note !== UNREADABLE_NOTE) {
         rows.push(h(Text, { dimColor: true }, 'No line changes to show (binary file, rename, or mode change).'))
       }
     })
@@ -109,22 +115,77 @@ export function register(on) {
 
 const failed = text => ({ report: { ...EMPTY, error: text }, todo: [] })
 
+// The new files, as parseDiff entries. At most `room` are listed; `unread` counts the names not looked at.
+// `cut` holds the paths whose diff git cut short.
+async function newFiles($, root, room) {
+  const list = await $.process.run(['git', ...gitNewFilesArgs(root)])
+  if (list.exitCode !== 0) throw new Error(list.stderr.trim().split('\n')[0])
+  const truncated = list.isStdoutTruncated === true
+  const names = parseNewFiles(list.stdout, truncated)
+  const files = []
+  const cut = new Set()
+  // By folder: whether it is reached with no link on the way. Git for Windows lists the files behind a junction.
+  const dirs = new Map()
+  const isPlainDir = async dir => {
+    if (!dirs.has(dir)) {
+      const out = await $.process.run(['git', ...gitPrefixArgs(root, dir)]).catch(() => ({ exitCode: 128, stdout: '' }))
+      const [top = '', prefix = ''] = out.stdout.split(/\r?\n/)
+      dirs.set(dir, out.exitCode === 0 && norm(top) === norm(root) && prefix === `${dir}/`)
+    }
+    return dirs.get(dir)
+  }
+  let i = 0
+  // One at a time, until `room` files are listed.
+  for (; i < names.length && files.length < room; i++) {
+    const name = names[i]
+    // A symbolic link is skipped before git reads it: it may lead outside the repo.
+    // When stat fails, the checks on git's output below still drop a link.
+    let isLink = false
+    try {
+      isLink = (await $.fs.stat(`${root}/${name}`)).isLink
+    } catch {}
+    if (isLink) continue
+    const slash = name.lastIndexOf('/')
+    if (slash > 0 && !(await isPlainDir(name.slice(0, slash)))) continue
+    // A call that rejects is treated as a file git could not read.
+    const out = await $.process.run(['git', ...gitNewDiffArgs(root, name)]).catch(() => ({ exitCode: 128, stdout: '' }))
+    // --no-index exits 1 when the two sides differ.
+    const parsed = out.exitCode > 1 ? undefined : parseDiff(out.stdout)[0]
+    const file = { path: name, oldPath: name, label: name }
+    if (!parsed) {
+      files.push({ ...file, add: 0, del: 0, diff: '', isUnreadable: true })
+      continue
+    }
+    // git shows a link to a file as mode 120000, and follows a link to a folder to a path under it.
+    if (/^new file mode 120000$/m.test(out.stdout) || parsed.path.startsWith(`${name}/`)) continue
+    files.push({ ...parsed, ...file })
+    if (out.isStdoutTruncated === true) cut.add(name)
+  }
+  return { files, cut, unread: names.length - i, truncated }
+}
+
 // Read git, pair each file with a note from Claude's own turn text or the cache.
 async function build($) {
   let hasHead = false
   let root = ''
   let out
+  let all
+  let fresh = { files: [], cut: new Set(), unread: 0, truncated: false }
   try {
     hasHead = (await $.process.run(['git', ...gitArgs('rev-parse', '--verify', '--quiet', 'HEAD')])).exitCode === 0
     const top = await $.process.run(['git', ...gitArgs('rev-parse', '--show-toplevel')])
     if (top.exitCode === 0) root = top.stdout.trim()
     out = await $.process.run(['git', ...gitDiffArgs(diffBase(hasHead))])
+    if (out.exitCode === 0) {
+      all = parseDiff(out.stdout)
+      if (root) fresh = await newFiles($, root, Math.max(0, MAX_FILES - all.length))
+    }
   } catch (err) {
     return failed(`Could not run git: ${String(err && err.message ? err.message : err)}`)
   }
   if (out.exitCode !== 0) return failed(`git diff failed: ${out.stderr.trim().split('\n')[0]}`)
+  all.push(...fresh.files)
 
-  const all = parseDiff(out.stdout)
   let messages = []
   try {
     messages = await $.session.messages()
@@ -140,6 +201,7 @@ async function build($) {
     if (isSecretPath(f.path) || isSecretPath(f.oldPath) || looksSecret(clean)) {
       return { ...entry, note: SECRET_NOTE, source: 'secret' }
     }
+    if (f.isUnreadable) return { ...entry, note: UNREADABLE_NOTE }
     const cut = cutLines(clean)
     entry.diff = cut.text
     entry.isCut = cut.isCut
@@ -152,7 +214,8 @@ async function build($) {
     } else if (cache.has(entry.key)) {
       entry.note = cache.get(entry.key)
       entry.source = 'model'
-    } else if (clean && isTooLargeForModel(clean)) {
+    } else if (clean && (fresh.cut.has(f.path) || isTooLargeForModel(clean))) {
+      // A cut new file is not sent: the secret check did not see all of it.
       entry.note = TOO_LARGE_NOTE
       entry.source = 'large'
     } else if (clean && todo.length < MAX_MODEL_CALLS) {
@@ -165,11 +228,12 @@ async function build($) {
   })
   const rep = {
     entries,
-    files: all.length,
+    files: all.length + fresh.unread,
     add: all.reduce((n, f) => n + f.add, 0),
     del: all.reduce((n, f) => n + f.del, 0),
-    hiddenFiles: Math.max(0, all.length - MAX_FILES),
-    truncated: out.isStdoutTruncated === true,
+    hiddenFiles: Math.max(0, all.length - MAX_FILES) + fresh.unread,
+    unread: fresh.unread,
+    truncated: out.isStdoutTruncated === true || fresh.truncated || fresh.cut.size > 0,
     error: '',
   }
   return { report: rep, todo }
