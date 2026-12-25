@@ -1041,7 +1041,8 @@ class SessionStartChildRepoTests(SessionStartLaneRouteTests):
         self.put(os.path.join(self.primary, ".github", "workflows", "ci.yml"),
                  "jobs:\n  checks:\n    steps:\n      - name: Unit tests\n        run: true\n")
         vcs(self.primary, "add", "-f", ".claude/layout-extras.json", ".github")
-        vcs(self.primary, "commit", "-q", "-m", "setup")
+        # A second call may find every file as HEAD has it.
+        vcs(self.primary, "commit", "-q", "--allow-empty", "-m", "setup")
 
     def lag_lines(self, **run):
         lines = self.run_hook(**run)

@@ -3024,6 +3024,28 @@ class ChildLag(unittest.TestCase):
                       workflow=LAG_STEPS + above + "      - run: true\n" + fetch)
         self.one_item("a block above that gives no reason", "ci.yml",
                       workflow=LAG_STEPS + "      # fetch the lint script\n" + fetch)
+        # The reason may sit above the first line of the step that holds the pin, as two real workflows write it.
+        shared = ("      # The checker and its one reader come from claude-settings at the pinned commit in the raw URL below.\n"
+                  "      - name: Shared resources\n        env:\n          CS: %s\n"
+                  "        run: |\n          curl -fsS -O \"$CS\"\n" % LAG_RAW)
+        head = ("      - name: Fetch ios-ship\n        env:\n          IOS_SHIP_SHA: %s\n        run: |\n"
+                "          curl -fsSL -o s \"https://raw.githubusercontent.com/swlshiv/claude-settings/$IOS_SHIP_SHA/bin/ios-ship\"\n"
+                % LAG_PIN)
+        why = ("      # The tool is fetched at a full commit sha of claude-settings (public), so a change there reaches this job only\n"
+               "      # by a commit here. It lives under RUNNER_TEMP, outside the workspace.\n")
+        for case, step in (("comment above the step, says pinned", shared), ("comment above the step, says full commit sha", why + head)):
+            with self.subTest(case):
+                _, out = self.child(workflow=LAG_STEPS + step).run("lag")
+                self.assertTrue(out.startswith("lag: in shape"), "%s: still counted as a gap: %r" % (case, out))
+                self.assertIn("pinned on purpose", out, "%s: the pin is not listed: %r" % (case, out))
+        self.one_item("a block above the step before the pin's step", "ci.yml",
+                      workflow=LAG_STEPS + why + "      - name: Build\n        run: true\n" + head)
+        self.one_item("a block above the job", "ci.yml",
+                      workflow=LAG_STEPS + why.replace("      #", "  #") + "  ship:\n    steps:\n" + head)
+        self.one_item("a block that a blank line and another key cut off", "ci.yml",
+                      workflow=LAG_STEPS + "  ship:\n    steps:\n" + why + "\n    env:\n      A: b\n    other:\n" + head)
+        self.one_item("a comment above the right step that only names it", "ci.yml",
+                      workflow=LAG_STEPS + "      # Fetch ios-ship, the upload tool of claude-settings\n" + head)
 
     def test_a_ready_check_that_no_workflow_holds(self):
         self.one_item("no such step", "Typecheck", merge={"readyChecks": ["Unit tests", "Typecheck"]})
