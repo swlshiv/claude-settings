@@ -200,6 +200,17 @@ EXCLUDED_COUNT=$((${#RAW_FILES[@]} - ${#FILES[@]}))
 # escaping: data escapes % \r \n; a property also escapes : and ,.
 EMIT_DIR="$(new_temp -d)"
 cat > "$EMIT_DIR/ste_emit.py" <<'PYEOF'
+import json, sys
+
+def load(path):
+    """The linter's JSON. Output that is not it is unknown, and red."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except ValueError:
+        sys.stderr.write("ste-lint: unknown, the linter did not print its JSON, so the files were not checked.\n")
+        sys.exit(2)
+
 def _esc(s, prop=False):
     s = str(s).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     return s.replace(":", "%3A").replace(",", "%2C") if prop else s
@@ -324,10 +335,10 @@ if [ "$SCOPE" = "all" ]; then
   # sys.path, so a planted json.py or ste_emit.py there would run.
   AUDIT_PY="$EMIT_DIR/ste_audit.py"
   cat > "$AUDIT_PY" <<'PYEOF'
-import json, sys
-from ste_emit import emit
+import sys
+from ste_emit import emit, load
 sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
-d = json.load(open(sys.argv[1], encoding="utf-8"))
+d = load(sys.argv[1])
 s = d["summary"]
 excluded = int(sys.argv[2])
 print("### STE lint")
@@ -389,11 +400,11 @@ git -c core.quotepath=off diff --text -U0 "$FROM" "$WORK" -- ${FILES[@]+"${FILES
 # A finding without a line number counts as in-hunk.
 SPLIT_PY="$(new_temp)"
 cat > "$SPLIT_PY" <<'PYEOF'
-import json, sys
-from ste_emit import emit
+import sys
+from ste_emit import emit, load
 sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
 json_path, hunks_path, excluded, fail, log_path, failed_path = sys.argv[1:7]
-d = json.load(open(json_path, encoding="utf-8"))
+d = load(json_path)
 added = set()
 with open(hunks_path, encoding="utf-8", errors="surrogateescape") as f:
     for line in f:
