@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/mailaudit",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-25T04:24:40-06:00",
+ "id": "mailaudit-parked-feature-sets",
+ "title": "Decide the parked mailaudit feature sets",
+ "why": "565 ideas wait with no ruling.",
+ "source": "Compliance session mail 8ec236cfcee6, 04:23 CST Dec 25; waiting page card 1401.",
+ "note": "Also for later, with the question that switches home CI on: the ad-list image needs a read-only deploy key on ios-adblock saved in home (debt adlist-image-not-in-ci)."
+}
