@@ -7276,7 +7276,7 @@ class StrictSteps:
         self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
 
 class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
-    """`strict <child>`: every group but scorecard, and find_copies, over one child; a miss or an unknown is one line, then a
+    """`strict <child>`: every group but scorecard and lag, and find_copies, over one child; a miss or an unknown is one line, then a
     last line. It runs in this process with each probe of GROUPS stubbed, so a case states what a probe printed. A case that
     needs what a real probe reads keeps that probe (`real`). One case runs the whole command."""
 
