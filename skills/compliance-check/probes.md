@@ -10,7 +10,7 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | --- | --- | --- |
 | `ste_lint.py` | `$PY $P/lint/ste_lint.py --fail-on error --quiet <child *.md>` | STE errors in child prose |
 | `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters that the change adds |
-| `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter |
+| `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter; no agent file: n/a, do not run it |
 | `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history --window 0` | lost lines and reversals on main |
 
 The `slugs` group calls `check_record_slugs.py` on the child's root. It reads the child's own record folders and the files
@@ -28,7 +28,7 @@ session transcripts, not a repo.
 | Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose` <!-- hand:readme-serves-person --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the same child files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
 | Outcomes | `grep -c "rule:" CLAUDE.md`; look for a check per local rule | each local rule has a hook, test, or CI step <!-- hand:local-rule-checks n/a --> |
-| Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the child's `CLAUDE.md` files, `AGENTS.md` and `.claude/**/*.md` for text that departs from a shared rule (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
+| Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the files that `restates` reads for text that departs from a shared rule, and each tracked `.md` for a dead `rule:<id>` cite (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
 | Roles | `git log --oneline -40 origin/main` and `git branch -r` | test commits or `tests/*` branches land before product commits <!-- hand:tests-first --> |
 | Roles | `cat .claude/settings.local.json` | no stale model raise; any raise has `_agentCapUntil` in the future <!-- hand:model-raise n/a --> |
 | Parallelism | `git worktree list`; `grep -n worktrees .gitignore` | work runs in worktrees; `.claude/worktrees` is ignored <!-- hand:lane-worktrees --> |
@@ -36,7 +36,7 @@ session transcripts, not a repo.
 | Shared trees | `git stash list` | no output (0 entries) <!-- hand:stash-empty --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` <!-- probe:hooks --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` <!-- probe:hookpaths --> |
-| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests` and `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready`, `edited-tests` and `hang-stop` pass, or wait for compliance; `edited-tests` may be n/a <!-- probe:ci --> |
+| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests` and `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready`, `edited-tests`, `shared-checks` and `hang-stop` pass, or wait for compliance; `edited-tests` may be n/a <!-- probe:ci --> |
 | Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 <!-- probe:test-pick --> |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
 | Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR <!-- hand:main-by-pr --> |
@@ -214,8 +214,9 @@ is `unknown`, never `in shape`.
 `$PY $P/lint/compliance_probes.py supersede .` finds child text that departs from a shared rule and names
 no known exemption. A claude-settings rule wins over such text. The fix goes in the child: rewrite the
 text, or name the exemption.
-The probe reads the child's tracked `CLAUDE.md` files (any folder), the root
-`AGENTS.md` and `.claude/**/*.md`, a paragraph or list item at a time. Wrapped lines are joined. A list
+The probe reads the files that Restates reads (below): the child's tracked `CLAUDE.md` files (any folder), the root
+`AGENTS.md`, `.claude/**/*.md`, `docs/rules/**/*.md`, the shared rule files, the ci-hygiene skill files and the
+layout's rules folder, a paragraph or list item at a time. Wrapped lines are joined. A list
 item, a table row or a heading starts a new unit, and a heading or table row is one unit alone. A fenced
 code block is never read. A file reached twice, by a symlink, is read once. It reads Markdown only, and never
 edits or pushes to the child.
@@ -223,6 +224,10 @@ edits or pushes to the child.
 The probe holds no rule list. On each run it reads the live anchors through `rule_audit.claude_md_anchors`
 in the parent clone. A root that holds all the rule files, with at least 90% (`lint/compliance_probes.py: NA_SHARE = 0.9`) of the live anchors in them, is
 a claude-settings checkout: `n/a`.
+
+It also lists a dead cite: a `rule:<id>` in any tracked Markdown of the child, outside a code fence, that is no
+live anchor and no anchor of the child. The line names the file, the line, and the new id when the retired names
+table of `GLOSSARY.md` has one.
 
 Departure wording, in one sentence, in any case:
 
@@ -310,10 +315,15 @@ action, the `queue-scope` action at `@stable`, or a detect step: its script make
 each command in it is `git`, `echo`, `printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, `set`, `true`,
 `read`, or `bash` or `python3` running a script under
 `.github/scripts/` (not read), beside shell control words. Any other command, an unreadable script, or a `uses:` step
-whose action is not in the bookkeeping list is not excused. Any other job on a draft, such as a lint job, is
-unknown, and so is an `if:` whose answer depends on the value of an output that is not known. An output is known
+whose action is not in the bookkeeping list is not excused. Off a Mac, a shared lint or a setup action is light
+too (`CI_DRAFT_LIGHT_USES`), and so is a `run:` step when each command it resolves to, through the tracked
+`Makefile` and `package.json`, is a linter or a shell word (`CI_LIGHT_LINTERS`, `CI_LIGHT_SHELL`). A command
+resolved to a test or a build is a gap. Any other job on a draft is unknown, and so is an `if:` whose answer depends on the value of an output that is not known. An output is known
 in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
 action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
+
+`shared-checks` asks for the shared actions at `@stable`: `ste-lint` and `claude-md-cites` of a repo with Markdown,
+`zizmor` of a repo with a workflow, `code-check` of a repo with code the action reads. A missing one is a gap.
 
 `edited-tests` reads every tracked workflow. One job must run the pull request's edited test files on a draft push, with
 `actions/touched-tests` (skill `ci-hygiene` snippets, "Child's edited-tests job"). Its `profile:` is the child's replay

@@ -17,7 +17,8 @@ python3 $P/lint/find_copies.py . --parent $P
 | 2 | unknown: the child or the parent cannot be read |
 
 Each `skill` line is a vendored skill, with `same` or `drifted` and the count of files that
-differ. Each `file` line is a child file that is byte-equal or near-equal to a parent file, with
+differ. Each `file` line is a child file that is byte-equal or near-equal to a parent file, or says
+in its first lines that it is vendored or copied from claude-settings, with
 its score. A copy whose commit message states a reason, such as an owner ruling, is still a
 copy: list it, and name the reason.
 
