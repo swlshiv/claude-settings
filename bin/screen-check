@@ -69,6 +69,8 @@ STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "
               "--cellularBars", "4")  # a fixed clock, so one screen shot twice is one picture
 # The rows at the top of a picture that are the status bar's: 62 pt, the top safe-area inset of a Dynamic Island iPhone,
 # at 3x (both device types' CoreSimulator capabilities.plist: DeviceSupportsDynamicIsland, scale 3; simctl reports none).
+# On the Duo the marks reach lower, to row 472 folded and 314 open or half, but they sit in the right-hand 20% that blank()
+# leaves out. A wider read would take a blank Duo screen for a drawn one.
 STATUS_BAR_ROWS = 62 * 3
 
 
@@ -349,7 +351,8 @@ def worker(plan_path, role):
 
 def blank(path):
     """True when the PNG is one colour under the status bar and away from its edges: the left 80% of its rows from
-    STATUS_BAR_ROWS to 95% down. An app that has not drawn still has the status bar over it. A picture too small to be a
+    STATUS_BAR_ROWS to 95% down. An app that has not drawn still has the status bar over it;
+    the Duo's is in the right 20%, below STATUS_BAR_ROWS. A picture too small to be a
     screen skips a tenth at most. None when this cannot
     read the file (not 8 or 16 bit, interlaced, a palette, or broken). It stops at the first second colour."""
     try:
