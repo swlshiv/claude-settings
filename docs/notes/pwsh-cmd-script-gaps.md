@@ -1,1 +1,1 @@
-- pwsh-cmd-script-gaps: a lone `&` in a `cmd` script, `-EncodedCommand`, a substitution in a PowerShell script and the `iex` forms pass the kill, WSL and stream rules (hooks/guard_core.py). Rare and harmless, so no fix is planned.
+- pwsh-cmd-script-gaps: a lone `&` in a `cmd` script, `-EncodedCommand`, a substitution in a PowerShell script and the `iex` forms pass the kill, WSL and stream rules (hooks/guard_core.py). Rare and harmless, so no fix is planned. Seen: 2026-12-25 x1
