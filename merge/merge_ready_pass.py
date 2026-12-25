@@ -50,7 +50,9 @@ def ready_line_pattern(fmt):
 
 RECORDS_STEP = "Rules and records move together"  # the checks.yml step that uses $/actions/claude-md-cites; it reads the PR body, so a run with no body skips it (bin/cheap-lints)
 
-READY_JOB_PREFIX = _m.re.compile(r"^([a-z][a-z0-9_-]*):(.+)$")  # a `<job>:<step>` ready check; a step name that does not open this way is a step of job `checks`
+import workflow_steps  # noqa: E402  the one home of how a readyChecks name is read; merge.py has put lint/ on sys.path
+READY_JOB_PREFIX = workflow_steps.READY_JOB_PREFIX
+ready_job_groups = workflow_steps.ready_job_groups
 
 # The detail bin/ci-job prints for a listed (--step) step it cannot run because it is an action (its `uses:` key): bin/ci-job plan() says `an action (uses: X); CI runs it`
 # and its --step branch wraps it as `--step named it, but it did not run (<state>): <detail>`. The copy here is of that text; bin/ci-job is a script with no import, so the two files cannot share a constant.
@@ -144,15 +146,6 @@ def clash_verdict(root, n, base, host, info, draft_idle=True):
     shown = reports[:PRE_READY_REPORT_LINES]
     more = [f"  and {len(reports) - len(shown)} more clash(es) not counted"] if len(reports) > len(shown) else []  # cut-ok: the line says how many clashes the cut leaves out; hooks/cut_list.py would change the printed text (debt cut-lists-lack-totals)
     return "pass", name, "\n".join([f"{len(reports)} clash(es) not counted:", *shown, *more])
-
-def ready_job_groups(checks):
-    """-> {job: [(declared name, bare step name)]} of `merge.readyChecks` `checks`, jobs in first-appearance order. An entry `<job>:<step>` names its job;
-    any other entry is a step of job `checks`."""
-    groups = {}
-    for entry in checks:
-        m = READY_JOB_PREFIX.match(entry)
-        groups.setdefault(m.group(1) if m else "checks", []).append((entry, m.group(2) if m else entry))
-    return groups
 
 def ready_diff_rows(m):
     """-> the rows `bin/cheap-lints --diff` runs: every `merge.readyChecks` row (the one list, never a copy) except those named in `merge.readyDiffSkip`, the rows that cannot run on a lane's

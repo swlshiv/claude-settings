@@ -136,6 +136,19 @@ def folder_job_names(folder):
     return found
 
 
+READY_JOB_PREFIX = re.compile(r"^([a-z][a-z0-9_-]*):(.+)$")  # a `<job>:<step>` ready check; a step name that does not open this way is a step of job `checks`
+
+
+def ready_job_groups(checks):
+    """-> {job: [(declared name, bare step name)]} of `merge.readyChecks` `checks`, jobs in first-appearance order. An entry `<job>:<step>` names its job;
+    any other entry is a step of job `checks`. The merge tool and the `lag` group of lint/compliance_probes.py read a name with it."""
+    groups = {}
+    for entry in checks:
+        m = READY_JOB_PREFIX.match(entry)
+        groups.setdefault(m.group(1) if m else "checks", []).append((entry, m.group(2) if m else entry))
+    return groups
+
+
 def step_blocks(block):
     """Each `      - ` step of a job block, as raw text. Block scalars stay whole.
 
