@@ -4254,13 +4254,17 @@ class Supersede(unittest.TestCase):
         return max(code for code, _ in runs), [line for _, out in runs for line in out.splitlines()]
 
     def test_a_cite_of_a_rule_id_that_no_rule_holds_is_red(self):
-        gone = self.unlisted("git-one-entry-per-question")  # q_max d-289 cites it; the glossary's table renames it
+        renamed = "git-one-record-per-question"  # q_max d-289 cites the name the glossary's table retired for it
+        with open(os.path.join(os.path.dirname(HERE), "GLOSSARY.md"), encoding="utf-8") as handle:
+            table = re.findall(r"^\| `([\w-]+)` \| `%s` \|" % renamed, handle.read(), re.M)
+        self.assertEqual(len(table), 1, "the retired table lost the row this case reads")
+        gone = self.unlisted(table[0])
         for rel in ("docs/decisions/d-289-entry.md", "CLAUDE.md", "docs/a b/guide.md"):
             with self.subTest(rel=rel):
                 code, lines = self.cites(Repo(self).write(rel, "# A record\n\nHome: rule:%s\n" % gone))
                 found = [line for line in lines if "rule:" + gone in line and "%s:3" % rel in line]
                 self.assertTrue(found, lines)
-                self.assertIn("git-one-record-per-question", found[0], "the line lacks the new name")
+                self.assertIn(renamed, found[0], "the line lacks the new name")
                 self.assertEqual(code, 1, lines)
         with self.subTest(case="an id the retired table never held"):
             never = self.unlisted("no-such-rule-anywhere")
