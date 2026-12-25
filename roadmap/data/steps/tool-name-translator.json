@@ -5,8 +5,8 @@
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T16:51:31-06:00",
+ "updatedAt": "2026-12-25T01:31:00-06:00",
  "why": "Owner, 16:47 CST Dec 24: tool names keep changing across cloud, Mac, Windows and apps; he asked for a shared helper instead of hard-coded names.",
- "note": "Owner approved the three-part design at 16:50 CST Dec 24 (ruling own-tool-name-translator) and starts his own session for it; triage builds nothing. Phase 1: page database tools. Phase 2, after it lands: the same kind of translator for other tool families (page publish, step page-publish-unchecked-in-cloud; session send and start). Phase 1 builds on #5757 once it merges (same files).\nIt takes over #5757 first (step page-file-write-unchecked), then builds on it.",
+ "note": "Owner approved the three-part design at 16:50 CST Dec 24 (ruling own-tool-name-translator) and starts his own session for it; triage builds nothing. Phase 1: page database tools. Phase 2, after it lands: the same kind of translator for other tool families (page publish, step page-publish-unchecked-in-cloud; session send and start). Phase 1 builds on #5757 once it merges (same files).\nIt takes over #5757 first (step page-file-write-unchecked), then builds on it. Dec 25: the mail half (pick guard counts a mailed question) is already in held draft 5082 (decision mailbox-core-waits), so phase 2 does not build it; cloud lanes are refused once per mailed question.",
  "source": "owner, triage chat, 16:47 CST Dec 24"
 }
