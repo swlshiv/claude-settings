@@ -53,7 +53,16 @@
      file's identity.name and identity.brand. The GraphQL reply it reads is data.organization.repositories with
      pageInfo {hasNextPage, endCursor} and nodes {name, object}, where `object` is null or the blob {text, isTruncated}
      of roadmap:waiting/meta/page.json.
-   - GET /status of a repo with no status file (404) replies 200 {"none":true}.
+   - A store read (status, view, the page mark) that gets 404 asks GET /repos/{owner}/{repo} once. A repo the token sees
+     has only a missing file: GET /status replies 200 {"none":true} and a missing mark refuses a send with 403. A repo it
+     does not see, or that read failing, is 502 and writes nothing. A store read that hits makes no such call.
+   - POST /send reads GET /repos/{owner}/{repo} once, and writes only when `full_name` is the address's repo exactly. A
+     case variant, a renamed or a moved repo gets 400 that names the repo as GitHub does.
+   - No GitHub read follows a redirect. The fake models `redirect` as the Workers runtime does: "follow" by default,
+     "manual" hands back the 301, and "error" throws.
+   - POST /send and POST /undo write only when SEND_ONLY_ADDRS is `*` (every address) or lists the address. Unset or
+     empty refuses every write. world()'s env holds `*`.
+   - GET /repos needs the read App: with none set it is 500 that names the READ_ settings.
    - GET /threads[?before=] and GET /chat are the chat view (CHAT_KEY_HASHES). The fake answers the history query
      (aliases `tip` and `page`, variable `from`), the recursive tree REST read and the blob query (aliases b0..bN of
      `object(oid:"<sha>")`), from `state.chat`.
@@ -260,7 +269,9 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   // read has taken its copy of `state`, so a case can change the branch between the two.
   /* `meta` is STORE_REPO's page mark. `repos` holds the other store repos: "owner/name" -> {view, status, meta}, a
      missing one of which answers 404. `org` is what GET /repos reads: pages of GraphQL nodes, and `fail`. */
-  const state = { meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
+  /* The repos the token sees are STORE_REPO and `repos`, matched without case as GitHub does. `repoFails` is "throw" or
+     the status GET /repos/{owner}/{repo} answers. `moved` maps a repo's old "owner/name" to its new one. */
+  const state = { repoFails: false, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
   const answer = (response) => {
@@ -272,10 +283,8 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     if (fails === "throw") throw new TypeError("fetch failed");
     return answer(fails ? json({ message: "refused" }, fails) : serve());
   };
-  const fetch = async (url, init = {}) => {
-    const u = String(url);
-    const method = (init.method || "GET").toUpperCase();
-    calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null, cache: init.cache, cf: init.cf });
+  const repoNamed = (asked) => [STORE_REPO, ...Object.keys(state.repos)].find((name) => name.toLowerCase() === asked.toLowerCase());
+  const answerFetch = async (u, init, method) => {
     if (method === "POST" && /\/app\/installations\/\d+\/access_tokens$/.test(u)) {
       const token = `ghs_test_${tokens.length + 1}`;
       tokens.push(token);
@@ -304,7 +313,17 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
       return new Response(state.page, { status: 200, headers: { "cache-control": "max-age=300" } });
     }
     const fileAt = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/contents\/([^?]*)/.exec(u);
-    const inStore = method === "GET" && fileAt && (fileAt[1] === STORE_REPO || Object.hasOwn(state.repos, fileAt[1]));
+    const repoAt = /^https:\/\/api\.github\.com\/repos\/([^/?]+\/[^/?]+)(?=$|[/?])/.exec(u);
+    const held = repoAt && repoNamed(repoAt[1]);
+    if (method === "GET" && repoAt && repoAt[1] !== MAILBOX) {
+      if (u === repoAt[0]) {
+        if (state.repoFails === "throw") throw new TypeError("fetch failed");
+        if (state.repoFails) return json({ message: "refused" }, state.repoFails);
+        return held ? json({ name: held.split("/")[1], full_name: held }, 200) : json({ message: "Not Found" }, 404);
+      }
+      if (!held) return json({ message: "Not Found" }, 404);
+    }
+    const inStore = method === "GET" && fileAt && held;
     const served = (text) => {
       if (new Headers(init.headers).get("accept") === RAW_TYPE) return new Response(text, { status: 200 });
       return json({ type: "file", encoding: "base64", content: wrap64(text) }, 200);
@@ -313,7 +332,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     if (stored) {
       const kind = stored[1] === "meta/page" ? "meta" : stored[1];
       return storeRead(kind, () => {
-        const text = (fileAt[1] === STORE_REPO ? state : state.repos[fileAt[1]])[kind];
+        const text = (held === STORE_REPO ? state : state.repos[held])[kind];
         if (new URL(u).searchParams.get("ref") !== STORE_BRANCH || text === undefined) return json({ message: "Not Found" }, 404);
         return served(text);
       });
@@ -378,6 +397,23 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     }
     return json({ message: "unexpected call" }, 500);
   };
+  /* A moved repo answers its old name with a 301 to /repositories/<id>, whose body names no repo, as GitHub does. */
+  const fetch = async (url, init = {}) => {
+    const u = String(url);
+    const method = (init.method || "GET").toUpperCase();
+    calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null, cache: init.cache, cf: init.cf });
+    if (init.redirect === "error") throw new TypeError('Invalid redirect value, must be one of "follow" or "manual"');
+    const byId = /^https:\/\/api\.github\.com\/repositories\/(\d+)(.*)$/.exec(u);
+    if (byId) return answerFetch(`https://api.github.com/repos/${Object.values(state.moved)[byId[1]]}${byId[2]}`, init, method);
+    const prefix = (name) => `https://api.github.com/repos/${name}`;
+    const old = Object.keys(state.moved).find((name) => u.startsWith(prefix(name)) && /^($|[/?])/.test(u.slice(prefix(name).length)));
+    if (old === undefined) return answerFetch(u, init, method);
+    const location = `https://api.github.com/repositories/${Object.keys(state.moved).indexOf(old)}${u.slice(prefix(old).length)}`;
+    if (init.redirect === "manual") {
+      return new Response(JSON.stringify({ message: "Moved Permanently", url: location }), { status: 301, headers: { location } });
+    }
+    return fetch(location, init);
+  };
   const env = {
     DEVICE_KEY_HASHES: HASHES,
     CHAT_KEY_HASHES: CHAT_HASHES,
@@ -388,6 +424,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     INSTALLATION_ID: String(100 + worldNo),
     APP_PRIVATE_KEY: privateKey,
     STORE_REPOS: `${ADDR}=${STORE_REPO}@${STORE_BRANCH}`,
+    SEND_ONLY_ADDRS: "*",
   };
   const deps = { fetch, now: () => clock.t };
   // `bin/mail take` in one step: the file leaves mail/ and lands in done/ with its Taken-by line.
@@ -1284,6 +1321,8 @@ function assertStoreRead(w, kind, route) {
   assert.equal(read.headers.get("accept"), RAW_TYPE, `GET ${route}: ${kind} read accept`);
   assert.equal(read.cache, "no-store", `GET ${route}: ${kind} read cache mode`);
 }
+/* The GET /repos/{owner}/{repo} calls. */
+const repoReads = (w, repo = "[^/]+/[^/?]+") => w.calls.filter((c) => c.method === "GET" && new RegExp(`^https://api\\.github\\.com/repos/${repo}$`).test(c.url));
 const graphQL = (w) => w.calls.filter((c) => c.url === GRAPHQL && c.method === "POST");
 const etagOf = (res) => res.headers.get("etag") || "";
 /* The body each route serves, and a changed copy of it: the ETag must move when that body does. */
@@ -1768,6 +1807,7 @@ test("GET /state makes at most three subrequests: the token, the view and the ma
   const res = await run(w, readReq());
   assert.equal(res.status, 200, "GET /state: status");
   assert.ok(subrequests(w) <= 3, `GET /state: subrequest count is ${subrequests(w)}`);
+  assert.equal(repoReads(w).length, 0, "GET /state: a hit read the repo");
   assertStoreRead(w, "view", "/state");
 });
 
@@ -1843,6 +1883,7 @@ test("GET /status reads the status file once, for the address", async () => {
   const res = await run(w, readReq({ route: "/status" }));
   assert.equal(res.status, 200, "GET /status: status");
   assertStoreRead(w, "status", "/status");
+  assert.equal(repoReads(w).length, 0, "GET /status: a hit read the repo");
 });
 
 test("GET /status answers 502 that names the status when its read fails", async () => {
@@ -1863,6 +1904,7 @@ test("GET /status of a repo with no status file answers 200 none yet, not a fail
   const res = await run(w, readReq({ route: "/status" }));
   assert.equal(res.status, 200, "GET /status, no status file: status");
   assert.deepEqual(await res.json(), { none: true }, "GET /status, no status file: body");
+  assert.equal(repoReads(w).length, 1, "GET /status, no status file: repo reads");
 });
 
 /* ---------- POST /undo: delete an open mail the page wrote ---------- */
@@ -2743,15 +2785,16 @@ test("a STORE_REPOS entry maps a repo outside the org, with no other list", asyn
 
 /* ---------- POST /send: only to a repo that is marked hosted ---------- */
 
-/* The mark costs a send one extra read, the Contents API GET of waiting/meta/page.json, and with a read App one token
-   request more while that App's token is cold. */
-test("a send to a marked org repo in no list is written, at the cost of one extra read", async () => {
+/* The checks cost a send two reads, GET /repos/{owner}/{repo} and the Contents API GET of waiting/meta/page.json, and
+   with a read App one token request more while that App's token is cold. */
+test("a send to a marked org repo in no list is written, at the cost of two reads", async () => {
   const w = orgWorld();
   const res = await run(w, req({ body: { ...GOOD, addr: ORG_ADDR } }));
   assert.equal(res.status, 200, "send to a marked repo: status");
   assert.deepEqual(puts(w).map((c) => c.url), [MESSAGE_PATH.replace(ADDR, ORG_ADDR)], "send to a marked repo: PUT");
   const others = w.calls.filter((c) => c.method !== "PUT" && !c.url.includes("/access_tokens"));
-  assert.deepEqual(others.map((c) => c.url), [contentsOf(ORG_REPO, "waiting/meta/page.json")], "the extra reads of a send");
+  const reads = [`https://api.github.com/repos/${ORG_REPO}`, contentsOf(ORG_REPO, "waiting/meta/page.json")];
+  assert.deepEqual(others.map((c) => c.url).sort(), reads, "the extra reads of a send");
   assert.equal(tokenCalls(w).length, 1, "token requests of a send with no read App");
 });
 
@@ -2771,6 +2814,102 @@ for (const [what, meta] of Object.entries(UNMARKED)) {
     assert.ok(res.status >= 400 && res.status < 500 && res.status !== 401, `unmarked repo (${what}): status ${res.status}`);
     const { error } = await res.json();
     assert.ok(typeof error === "string" && error !== "", `unmarked repo (${what}): no reason in the reply`);
+    if (meta === undefined) {
+      assert.equal(res.status, 403, `unmarked repo (${what}): status`);
+      assert.equal(repoReads(w, ORG_REPO).length, 1, `unmarked repo (${what}): repo reads`);
+    }
+  });
+}
+
+/* ---------- a repo the token cannot see, or that has another name ---------- */
+
+const CANNOT_READ = /repo(sitory)?\b[^.]*cannot be read/i;
+const UNSEEN = {
+  "GET /status": () => readReq({ route: "/status", addr: ORG_ADDR }),
+  "GET /state": () => readReq({ addr: ORG_ADDR }),
+  "POST /send": () => req({ body: { ...GOOD, addr: ORG_ADDR } }),
+};
+for (const [what, ask] of Object.entries(UNSEEN)) {
+  test(`${what} of a repo the token cannot see gets 502 that says so, and writes nothing`, async () => {
+    const w = world(); // ORG_REPO is not a repo the token sees: every read of it is 404.
+    const res = await run(w, ask());
+    assert.equal(res.status, 502, `${what}, unseen repo: status`);
+    assert.match(String((await res.json()).error), CANNOT_READ, `${what}, unseen repo: error text`);
+    assert.equal(repoReads(w, ORG_REPO).length, 1, `${what}, unseen repo: repo reads`);
+    assert.equal(puts(w).length, 0, `${what}, unseen repo: PUT count`);
+  });
+}
+
+test("a missing status file whose repo read fails is 502, never none yet", async () => {
+  for (const how of ["throw", 403, 500]) {
+    const w = orgWorld(repoFiles({ status: undefined }));
+    w.state.repoFails = how;
+    const res = await run(w, readReq({ route: "/status", addr: ORG_ADDR }));
+    assert.equal(res.status, 502, `repo read ${how}: status`);
+  }
+});
+
+test("a send whose repo read fails gets 502 and writes nothing", async () => {
+  for (const how of ["throw", 403, 500]) {
+    const w = world();
+    w.state.repoFails = how;
+    const res = await run(w, req());
+    assert.equal(puts(w).length, 0, `repo read ${how}: PUT count`);
+    assert.equal(res.status, 502, `repo read ${how}: status`);
+  }
+});
+
+/* GitHub serves a repo's files under any case of its name, so only `full_name` tells the two apart. */
+test("a send to an address in another case than the repo's name gets 400 with the right name, and writes nothing", async () => {
+  const w = world();
+  w.state.repos["swlshiv/claude-settings"] = repoFiles();
+  const res = await run(w, req({ body: { ...GOOD, addr: "repo/swlshiv-Claude-SETTINGS" } }));
+  assert.equal(puts(w).length, 0, "other case: PUT count");
+  assert.equal(res.status, 400, "other case: status");
+  assert.match(String((await res.json()).error), /swlshiv[/-]claude-settings/, "other case: the reply names the repo");
+});
+
+for (const [what, to, named] of [["renamed", "swlshiv/degen-two", /degen-two/], ["moved to another owner", "other-org/degen", /other-org[/-]degen/]]) {
+  test(`a send to a repo that was ${what} gets 400 with the right name, and writes nothing`, async () => {
+    const w = world();
+    w.state.repos[to] = repoFiles();
+    w.state.moved = { [ORG_REPO]: to };
+    const res = await run(w, req({ body: { ...GOOD, addr: ORG_ADDR } }));
+    assert.equal(puts(w).length, 0, `${what}: PUT count`);
+    assert.equal(res.status, 400, `${what}: status`);
+    assert.match(String((await res.json()).error), named, `${what}: the reply names the repo`);
+  });
+}
+
+const MOVED_READS = [["/status", ORG_REPO, ORG_ADDR], ["/state", ORG_REPO, ORG_ADDR], ["/design", ORG_REPO, ORG_ADDR], ["/mail", MAILBOX, ADDR]];
+for (const [route, from, addr] of MOVED_READS) {
+  test(`GET ${route} of a moved repo gets 502: the read does not follow the redirect`, async () => {
+    const w = orgWorld();
+    const to = "swlshiv/moved-here";
+    // What a followed redirect would find: the other repo's files, or the other mailbox's open mail.
+    w.state.repos[to] = repoFiles();
+    w.store.set(MESSAGE_PATH.replace(MAILBOX, to), GOOD_TEXT);
+    w.state.moved = { [from]: to };
+    const res = await run(w, readReq({ route, addr }));
+    assert.equal(res.status, 502, `GET ${route} of a moved repo: status`);
+  });
+}
+
+/* ---------- a read App set wrong: every read route says the same ---------- */
+
+for (const [what, unset, extra] of [
+  ["set in part", "READ_APP_PRIVATE_KEY", {}],
+  ["holding a PKCS#1 key", null, { READ_APP_PRIVATE_KEY: pkcs1Key }],
+]) {
+  test(`GET /state with a read App ${what} gets the 500 and words of GET /status`, async () => {
+    const w = withReadApp(world());
+    const env = { ...w.env, ...extra };
+    if (unset) delete env[unset];
+    const status = await run(w, readReq({ route: "/status" }), env);
+    assert.equal(status.status, 500, "control, GET /status: status");
+    const state = await run(w, readReq(), env);
+    assert.equal(state.status, 500, `read App ${what}: GET /state status`);
+    assert.deepEqual(await state.json(), await status.json(), `read App ${what}: GET /state words`);
   });
 }
 
@@ -2788,7 +2927,7 @@ test("a send whose page mark cannot be read gets 502 and writes nothing", async 
 
 const HELD_TO = "repo/swlshiv-page-test";
 const mailUrl = (addr) => MESSAGE_PATH.replace(ADDR, addr);
-/* A world where ADDR, an org repo and HELD_TO would each take a write with the var unset: each is an allowed address of a
+/* A world where ADDR, an org repo and HELD_TO would each take a write with the var `*`: each is an allowed address of a
    marked repo and holds one open page mail, ans-1. */
 function heldWorld() {
   const w = orgWorld();
@@ -2806,7 +2945,7 @@ for (const [path, ask] of Object.entries(HELD_ROUTES)) {
   test(`POST ${path} with SEND_ONLY_ADDRS set refuses every other address and writes nothing`, async () => {
     for (const addr of [ADDR, ORG_ADDR]) {
       const control = heldWorld();
-      assert.equal((await run(control, ask(addr))).status, 200, `control, ${addr} with the var unset: status`);
+      assert.equal((await run(control, ask(addr))).status, 200, `control, ${addr} with the var *: status`);
       const w = heldWorld();
       const res = await run(w, ask(addr), { ...w.env, SEND_ONLY_ADDRS: HELD_TO });
       assert.equal(res.status, 400, `${addr}, not listed: status`);
@@ -2820,6 +2959,19 @@ for (const [path, ask] of Object.entries(HELD_ROUTES)) {
     assert.equal(res.status, 200, "listed address: status");
     assert.equal(writesOf(w).length, 1, "listed address: write count");
   });
+
+  for (const value of [undefined, "", "   ", ",", " , , "]) {
+    test(`POST ${path} with SEND_ONLY_ADDRS ${value === undefined ? "unset" : JSON.stringify(value)} refuses every address and writes nothing`, async () => {
+      for (const addr of [ADDR, ORG_ADDR, HELD_TO]) {
+        const w = heldWorld();
+        const env = { ...w.env, SEND_ONLY_ADDRS: value };
+        if (value === undefined) delete env.SEND_ONLY_ADDRS;
+        const res = await run(w, ask(addr), env);
+        assert.equal(res.status, 400, `${addr}: status`);
+        assert.equal(writesOf(w).length, 0, `${addr}: write count`);
+      }
+    });
+  }
 }
 
 test("the committed wrangler.toml holds POST /send and POST /undo to the test address alone", async () => {
@@ -2912,8 +3064,9 @@ const LISTED = [
   { addr: "repo/swlshiv-degen", name: "Degen desk", colour: "#0a7f5a" },
   { addr: "repo/swlshiv-frag-head-beta", name: "Frag head", colour: "#8844aa" },
 ];
+/* GET /repos needs the read App, so its world has one. */
 function listWorld(pages = [ORG_NODES], fail = null) {
-  const w = world();
+  const w = withReadApp(world());
   w.state.org = { pages, fail };
   return w;
 }
@@ -2937,14 +3090,19 @@ test("GET /repos lists only the org's marked repos, each with its address, name 
   assert.equal(more, undefined, "GET /repos of one page made a second GraphQL call");
   assert.match(call.body, /roadmap:waiting\/meta\/page\.json/, "the query names no mark file on roadmap");
   assert.match(call.body, /swlshiv/, "the query names no org");
-  assert.equal(w.installOf(call), w.installId, "with no read App, the mailbox App's token");
+  assert.equal(w.installOf(call), w.readInstall, "GET /repos: the read App's token");
 });
 
-test("GET /repos with a read App takes its token", async () => {
-  const w = withReadApp(listWorld());
-  const res = await run(w, reposReq());
-  assert.equal(res.status, 200, "GET /repos: status");
-  assertApps(w, graphQL(w), "GET /repos");
+test("GET /repos with no read App gets 500 that names the READ_ settings, never a short list", async () => {
+  const w = listWorld();
+  const env = { ...w.env };
+  const names = ["READ_APP_ID", "READ_INSTALLATION_ID", "READ_APP_PRIVATE_KEY"];
+  for (const name of names) delete env[name];
+  const res = await run(w, reposReq(), env);
+  assert.equal(res.status, 500, "GET /repos, no read App: status");
+  const body = await res.json();
+  assert.equal(body.repos, undefined, "GET /repos, no read App: a list was sent");
+  for (const name of names) assert.ok(String(body.error).includes(name), `GET /repos, no read App: the error does not name ${name}`);
 });
 
 test("GET /repos lists the repos of every page of the org", async () => {
