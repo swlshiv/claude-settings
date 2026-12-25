@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-25T00:54:10-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-25T00:58:03-06:00",
  "id": "session-whole-suite-run-unguarded",
  "title": "A session's own run of the whole guard suite is not refused",
  "why": "A cloud session ran it for an hour with no verdict while the merge queue ran the same suite.",
  "source": "Lane tool-name-translator mail 61a313811223, after the owner asked at 00:53 CST Dec 25 how it ran in both places.",
- "note": "agent-full-lint judges an agent's calls only; its record says the session's own call passes (Pick 4). Debt local-whole-suite-no-guard is about a busy Mac; this was an idle cloud container. Changing it needs the owner's answer (waiting page card 1394)."
+ "note": "Duplicate: PR 5787 already makes agent-full-lint judge a session's own calls (ruling own-no-own-caution-gate, 15:42 CST Dec 24). Card 1394 closed. Triage filed it without searching open pull requests."
 }
