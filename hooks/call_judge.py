@@ -953,8 +953,8 @@ def main():
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool, args = payload.get("tool_name"), payload.get("tool_input")
-        if tool not in JUDGES:  # a claude-artifacts db_write reads as the ArtifactData write it stands for
-            if isinstance(tool, str) and tool.startswith(shared_names.CLAUDE_ARTIFACTS_DB):
+        if tool not in JUDGES:  # a db_write reads as the ArtifactData write it stands for
+            if shared_names.is_page_call(tool, args):
                 tool, args = _artifact_data(tool, args)
             if tool not in JUDGES:
                 return 0
@@ -999,7 +999,7 @@ def main():
                     if why:
                         return refuse(payload, tool, args, guard_search_claim.CONSULT_RULE, why)
         elif tool == DATA_TOOL:
-            if payload.get("tool_name") == shared_names.CLAUDE_ARTIFACTS_DB + "write_files":
+            if shared_names.page_db_method(payload.get("tool_name")) == "write_files":
                 unread_files = _unread_files(args, payload.get("cwd") or "")
                 if unread_files:
                     return refuse(payload, tool, args, QUESTION_RULE, UNREAD_FILE % ", ".join(unread_files))

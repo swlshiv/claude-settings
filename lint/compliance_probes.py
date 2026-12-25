@@ -55,7 +55,8 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
   .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
   action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
-  A repo with no Excel or VBA file is n/a. Comments do not count.
+  A repo with no Excel or VBA file is n/a. So is a repo of another declared kind with no VBA export and no
+  workbook that can hold macros. Comments do not count.
 words: each retired word in a checked repo, one item per line: `  <word>: <file>:<line> <detail>`, with `-` for
   the line of a path hit. The word list is read live from lint/check_glossary.py and the GLOSSARY.md beside
   it: its path, identifier, rule anchor, record slug and hook message reads, run on what the child's change
@@ -159,7 +160,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES, QUEUE_SCOPE_USES or
   CI_DRAFT_LIGHT_USES (a shared lint or a setup, only in a job whose `runs-on:` is a non-empty one-line literal, a scalar or a flow
-  list, with no `${{`, no `macos` in any letter case and no `xcode-N` label) action or a detect step: a step
+  list, with no `${{`, no `macos` in any letter case and no `xcode-N` or `xcode-latest` label) action or a detect step: a step
   whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
   `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
   `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
@@ -223,6 +224,7 @@ import argparse
 import ast
 import bisect
 import contextlib
+import datetime
 import difflib
 import functools
 import http.client
@@ -263,6 +265,8 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 SHOOT_CONFIG = ".claude/shoot.json"
 # The pinned CI image of the iOS standard (skills/ios-apps). The starter writes the same name; its test pins the two equal.
 IOS_RUNNER = "macos-26"
+# The Xcode major that image holds. A preview image of a later major passes where the repo states the SDK it is for.
+IOS_RUNNER_XCODE = 26
 # The one CI exemption form of the iOS standard (skills/ios-apps): an app that needs a newer SDK than any macOS image holds.
 IOS_CI_EXEMPTION = "tools/ios-ci-exemption.json"
 # The one home of the test-pick check (skill ci-hygiene, step 22).
@@ -1012,10 +1016,11 @@ XCODEGEN = re.compile(r"(^|/)project\.yml$")
 SWIFT_VERSION = re.compile(r"\bSWIFT_VERSION\s*[:=]\s*\"?([0-9][0-9.]*)")
 TOOLS_VERSION = re.compile(r"^//\s*swift-tools-version:\s*([0-9][0-9.]*)", re.M)
 MODE_5 = re.compile(r"\bswift(LanguageModes|LanguageVersions)\s*:\s*\[[^\]]*\.v(ersion\(\"?)?5|\.swiftLanguageMode\(\s*\.v5\b")
-# A GitHub macOS image label: `macos-<name>`, or a preview image, `xcode-<number>`. names_macos and MACOS_IMAGE read it.
-MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-\d+(?![\w.-]))"
-# A macOS image on a runs-on line, or in a matrix `os:` or a `labels:` value. A job name is not an image.
-MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL, re.M)
+# A GitHub macOS image label: `macos-<name>`, or `xcode-<number>` or `xcode-latest`. names_macos, MACOS_IMAGE and probe_ios read it.
+MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-(?:\d+|latest)(?![\w.-]))"
+# A runs-on line, or a matrix `os:` or `labels:` line, that names a macOS image. A job name is not an image. The match
+# runs to the end of the line, so probe_ios reads every label on it.
+MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL + ".*", re.M)
 RUNS_ON = re.compile(r"\bruns-on:")
 PACKAGE_TESTS = re.compile(r"\bswift\s+test\b|\bmake\s+(\S+\s+)*kit-test\b|\bmake\s+(\S+\s+)*native-check\b")
 MAKE_COMPILE = re.compile(r"\bmake\s+(\S+\s+)*(app-build|native-check)\b")
@@ -1352,6 +1357,43 @@ def ci_exemption(root, files):
     return form["sdk"].strip(), None
 
 
+def newer_xcode(label):
+    """True for a preview image `xcode-<N>` whose Xcode major is greater than the pinned image's."""
+    major = label[len("xcode-"):]
+    return label.startswith("xcode-") and major.isdigit() and int(major) > IOS_RUNNER_XCODE
+
+
+def states_sdk(label, text):
+    """True when `text` holds the label, whole, and the word SDK."""
+    return bool(re.search(r"(?<![\w.-])%s(?![\w-]|\.\w)" % re.escape(label), text) and re.search(r"\bSDK\b", text))
+
+
+def comment_blocks(text):
+    """Each run of adjacent whole-line comments, joined. A `#` after code, a quoted one too, is in no block."""
+    lines = (line.strip() for line in text.splitlines())
+    return [" ".join(run) for comment, run in itertools.groupby(lines, lambda line: line.startswith("#")) if comment]
+
+
+def sdk_statement(root, files, flows, label):
+    """The first tracked file that states why the repo picks `label`, else None: one comment block of a workflow, or one
+    paragraph of a decision record."""
+    for rel in flows:
+        if any(states_sdk(label, block) for block in comment_blocks(read(root, rel) or "")):
+            return rel
+    try:
+        homes = tuple(where.strip("/") + "/" for where in layout.candidates(root, "decisions"))
+    except layout.LayoutError as err:
+        raise CannotRun(str(err))
+    for rel in files:
+        if not (rel.startswith(homes) and rel.endswith(".md")):
+            continue
+        text = read(root, rel) or ""
+        # Only a record that holds both is split, so another record's open fence does not stop the group.
+        if states_sdk(label, text) and any(states_sdk(label, unit) for _, unit in paragraphs(text, rel)):
+            return rel
+    return None
+
+
 def probe_ios(root):
     files = tracked(root)
     pbx = [f for f in files if PBXPROJ.search(f)]
@@ -1398,16 +1440,24 @@ def probe_ios(root):
     item("swift 6", "gap" if old else "pass", "; ".join(old) if old else "Swift 6 language mode")
     flows = [f for f in files if WORKFLOW.search(f)]
     # The pinned image, or a larger runner of it (macos-26-xlarge).
-    floating = ["%s: %s" % (f, r) for f in flows for r in sorted(set(MACOS_IMAGE.findall(text[f])))
-                if r != IOS_RUNNER and not r.startswith(IOS_RUNNER + "-")]
+    images = [(f, r) for f in flows for r in sorted(
+        {r for line in MACOS_IMAGE.finditer(text[f]) for r in re.findall(MACOS_LABEL, line.group())})]
+    on_pin = [r for _, r in images if r == IOS_RUNNER or r.startswith(IOS_RUNNER + "-")]
+    # One statement of the SDK serves every workflow that names the label.
+    stated = {r: sdk_statement(root, files, flows, r) for r in sorted({r for _, r in images if newer_xcode(r)})}
+    floating = ["%s: %s" % (f, r) for f, r in images if r not in on_pin and not stated.get(r)]
+    unstated = sorted(r for r, where in stated.items() if not where)
     pinned = any(RUNS_ON.search(text[f]) and MACOS_IMAGE.search(text[f]) for f in flows)
     exempt_sdk, exempt_problem = ci_exemption(root, files)
     if exempt_problem:
         item("ci runner", "gap", exempt_problem)
     elif floating:
-        item("ci runner", "gap", "; ".join(floating) + " (want %s)" % IOS_RUNNER)
+        hint = "".join("; to keep %s, say why in one workflow comment block or one decision record paragraph that holds"
+                       " %s and the word SDK" % (label, label) for label in unstated)
+        item("ci runner", "gap", "; ".join(floating) + " (want %s)%s" % (IOS_RUNNER, hint))
     else:
-        item("ci runner", "pass" if pinned else "gap", IOS_RUNNER if pinned else "no workflow runs on macOS")
+        passed = ([IOS_RUNNER] if on_pin else []) + ["%s (SDK stated in %s)" % (r, where) for r, where in stated.items()]
+        item("ci runner", "pass" if pinned else "gap", "; ".join(passed) if pinned else "no workflow runs on macOS")
     on_pr = [f for f in flows if PULL_REQUEST.search(text[f])]
     package_wants = (("runs the package tests", PACKAGE_TESTS.search),) * bool(packages)
     compile_wants = (("compiles the app", compiles_app),)
@@ -1461,6 +1511,7 @@ def probe_ios(root):
 
 
 EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls|xla|xlt)$", re.I)
+EXCEL_MACRO_BOOK = re.compile(r"\.(xlsm|xlsb|xlam|xltm|xls|xla|xlt)$", re.I)  # the workbooks that can hold macros
 # .bas, .frm and .cls also name Basic and LaTeX files, so they count only when they open like a VBA export.
 EXCEL_VBA_FILE = re.compile(r"\.(bas|frm|cls)$", re.I)
 EXCEL_VBA_HEAD = re.compile(rb"^(VERSION\s+\d+\.\d+(\s+CLASS)?|Attribute\s+VB_Name)\b", re.M)
@@ -1480,23 +1531,25 @@ def is_vba_export(root, rel):
 
 
 def excel_kind(root, files):
-    """(grade, why) for the declared kind. The extras file is read as JSON here, since layout rejects a kind it does not list."""
+    """(grade, why, kind) for the declared kind; `kind` is None where no tracked, readable file names one. The extras file
+    is read as JSON here, since layout rejects a kind it does not list."""
     full = os.path.join(root, *EXCEL_EXTRAS.split("/"))
     if not os.path.lexists(full):
-        return "gap", "no %s naming kind excel" % EXCEL_EXTRAS
+        return "gap", "no %s naming kind excel" % EXCEL_EXTRAS, None
     if EXCEL_EXTRAS not in files:
-        return "gap", "%s is untracked; add it to git" % EXCEL_EXTRAS
+        return "gap", "%s is untracked; add it to git" % EXCEL_EXTRAS, None
     text = read(root, EXCEL_EXTRAS)
     try:
         extras = json.loads(text) if text is not None else None
     except ValueError:
         extras = None
     if not isinstance(extras, dict):
-        return "unknown", "%s cannot be read as a JSON object" % EXCEL_EXTRAS
-    if extras.get("kind") == "excel":
-        return "pass", "%s names kind excel" % EXCEL_EXTRAS
+        return "unknown", "%s cannot be read as a JSON object" % EXCEL_EXTRAS, None
     kind = extras.get("kind")
-    return "gap", "%s names %s, not excel" % (EXCEL_EXTRAS, "kind %r" % kind if kind is not None else "no kind")
+    if kind == "excel":
+        return "pass", "%s names kind excel" % EXCEL_EXTRAS, kind
+    named = kind if isinstance(kind, str) and kind else None
+    return "gap", "%s names %s, not excel" % (EXCEL_EXTRAS, "kind %r" % kind if kind is not None else "no kind"), named
 
 
 def probe_excel(root):
@@ -1506,13 +1559,17 @@ def probe_excel(root):
     unopened = [f for f, found in vba.items() if found is None]
     if not (any(EXCEL_BOOK.search(f) for f in files) or any(vba.values()) or unopened):
         return finish("excel", [], "n/a - no Excel or VBA file", 0)
+    grade, why, kind = excel_kind(root, files)
+    # A repo of another kind may hold workbooks as data. A VBA export, or a book that can hold macros, keeps it in scope.
+    if kind not in (None, "excel") and not (unopened or any(vba.values()) or any(EXCEL_MACRO_BOOK.search(f) for f in files)):
+        return finish("excel", [], "n/a - kind %r, no VBA export and no workbook that can hold macros" % kind, 0)
     grades, lines = [], []
 
     def item(name, grade, why):
         grades.append(grade)
         lines.append("  %s: %s - %s" % (name, grade, why))
 
-    item("kind", *excel_kind(root, files))
+    item("kind", grade, why)
     if unopened:
         item("vba files", "unknown", "%s cannot be read, so it may be a VBA export" % ", ".join(unopened))
     flows = [f for f in files if WORKFLOW.search(f)]
@@ -3523,8 +3580,9 @@ def one_line(text):
     return " ".join(str(text).split())
 
 
-def judge(group, text):
-    """The (class, line) rows of what `group` printed."""
+def judge(group, text, exceptions=None):
+    """The (class, line) rows of what `group` printed. `exceptions` (Exceptions) may turn an item's miss into an
+    `excepted` row."""
     verdict, rows, ungraded = None, [], []
     for line in text.splitlines():
         head, item = GROUP_LINE.match(line), ITEM_LINE.match(line)
@@ -3533,20 +3591,30 @@ def judge(group, text):
         elif line.strip().startswith(EXEMPTION_PASSES + ": "):
             rows.append(("exemption", "%s: %s" % (group, one_line(line))))
         elif item:
-            if grade_class(group, item.group(2)):
-                rows.append((grade_class(group, item.group(2)), "%s: %s" % (group, one_line(line))))
+            kind, key = grade_class(group, item.group(2)), "%s: %s" % (group, item.group(1).strip())
+            row = (kind, "%s: %s" % (group, one_line(line)))
+            if exceptions:
+                row = exceptions.apply(key, item.group(2), item.group(3).rstrip(), row)
+            if kind:
+                rows.append(row)
         elif group == "words" and line.startswith("unread: "):  # a file no read judged
             rows.append(("unknown", "%s: %s" % (group, one_line(line))))
         elif line[:1].isspace() and line.strip():
             ungraded.append("\n  " + one_line(line))
+    if exceptions and (verdict is None or verdict[0] == "unknown"):
+        exceptions.unread_groups.add(group)
     if verdict is None:
         return rows + [("unknown", "%s: unknown - the probe printed no verdict" % group)]
+    kinds = [kind for kind, _ in rows]
+    # Excused items carry the group's miss when no other item missed. A `test-pick` that skips for no change is
+    # `partial` by that alone, which no item line says.
+    carried = "excepted" in kinds and "miss" not in kinds and not (group == "test-pick" and "skip-any: 0 of " in verdict[1])
     # The group line stands for a score that no item line carries, as an `out` with ungraded findings.
-    if verdict[0] and verdict[0] not in [kind for kind, _ in rows]:
+    if verdict[0] and verdict[0] not in kinds and not (verdict[0] == "miss" and carried):
         kind, line = verdict
         # The findings ride in the group's own row, so they show and the group counts once.
         rows.insert(0, (kind, line + "".join(ungraded) if kind == "miss" else line))
-    elif verdict[0] == "miss" and ungraded:
+    elif verdict[0] == "miss" and ungraded and "miss" in kinds:
         # The group line and its findings ride on the first graded miss, so they show and add nothing to the count.
         at = [kind for kind, _ in rows].index("miss")
         rows[at] = ("miss", verdict[1] + "".join(ungraded) + "\n" + rows[at][1])
@@ -3560,14 +3628,17 @@ def captured(run):
     return out.getvalue()
 
 
-def strict_group(group, root):
+def strict_group(group, root, exceptions=None):
     at = os.path.dirname(HERE) if group == "hooks" else root
     try:
-        return judge(group, captured(lambda: GROUPS[group](at)))
+        return judge(group, captured(lambda: GROUPS[group](at)), exceptions)
     except CannotRun as err:
-        return [("unknown", "%s: unknown - %s" % (group, one_line(err)))]
+        why = one_line(err)
     except (Exception, SystemExit) as err:
-        return [("unknown", "%s: unknown - the probe crashed: %s" % (group, one_line(repr(err))))]
+        why = "the probe crashed: %s" % one_line(repr(err))
+    if exceptions:
+        exceptions.unread_groups.add(group)
+    return [("unknown", "%s: unknown - %s" % (group, why))]
 
 
 def strict_copies(root):
@@ -3716,7 +3787,7 @@ def sleep_hits(root, card):
     return hits
 
 
-def strict_hand(root, repo):
+def strict_hand(root, repo, exceptions=None):
     """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings."""
     parent = os.path.dirname(HERE)
     marks = {}
@@ -3770,7 +3841,8 @@ def strict_hand(root, repo):
         else:
             grade, finding, source = got[0]
             if grade in HAND_MISS:
-                rows.append(("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source))))
+                row = ("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source)))
+                rows.append(exceptions.apply("hand: %s" % rid, grade, finding, row) if exceptions else row)
             elif grade != "pass":
                 fault = "`%s` is no grade of a reading: pass, gap, partial or out" % grade
             elif finding.startswith("n/a:"):
@@ -3792,7 +3864,116 @@ def strict_hand(root, repo):
                     notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
         if fault:
             rows.append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
+            if exceptions:
+                exceptions.unread.add("hand: %s" % rid)
     return rows, notes, len(marks)
+
+
+# The named exceptions of a strict run, beside this file (decision `strict-run`). Only the parent's copy is read.
+EXCEPTIONS_FILE = "compliance_exceptions.json"
+SHARED_ROW = "test-pick: shared"  # the one row that names files
+
+
+class Exceptions:
+    """The list's rows for one child, and what the run read of each row's item.
+
+    A row excuses a miss of its own item and grade in its own repo. A row with a fault excuses nothing and is a miss
+    in each run. A row of this child whose item passes is stale."""
+
+    def __init__(self, repo):
+        self.repo, self.rows, self.faults = repo, [], []
+        self.passed, self.missed, self.unread, self.unread_groups = set(), set(), set(), set()
+        try:
+            with open(os.path.join(HERE, EXCEPTIONS_FILE), "rb") as handle:
+                listed = json.loads(handle.read().decode("utf-8"))
+        except FileNotFoundError:
+            return  # no list reads as an empty one
+        except (OSError, ValueError) as err:
+            self.faults.append(" is not readable JSON: %s" % one_line(err))
+            return
+        if not isinstance(listed, list):
+            self.faults.append(" is not a JSON list")
+            return
+        for number, row in enumerate(listed, 1):
+            fault = self.fault(row)
+            if fault:
+                self.faults.append(" row %d: %s" % (number, fault))
+            elif repo and row["repo"].casefold() == repo.casefold():
+                self.rows.append(row)
+
+    @staticmethod
+    def fault(row):
+        """Why `row` is no exception row, or None."""
+        if not isinstance(row, dict):
+            return "not an object"
+        for name in ("row", "grade", "repo", "reason", "grant"):
+            if not isinstance(row.get(name), str) or not row[name].strip():
+                return "`%s` is missing or empty" % name
+        parent = os.path.dirname(HERE)
+        group, _, item = row["row"].partition(": ")
+        if group == "hand":
+            known = any(item in hand_rows(read(parent, rel) or "", heading, mark) for rel, heading, mark in HAND_FILES)
+        else:
+            known = bool(item) and group in GROUPS and group != "scorecard"
+        if not known:
+            return "no row is named `%s`" % row["row"]
+        if row["grade"] not in HAND_MISS:
+            return "grade `%s` is none of: %s" % (row["grade"], ", ".join(HAND_MISS))
+        import children  # the one home of the child list
+        path = os.path.join(parent, "docs", "children.txt")
+        try:
+            names = [name.casefold() for name, _ in children.parse(path, children.read_lines(path))]
+        except children.Refused as err:
+            return "the child list cannot be read: %s" % one_line(err)
+        if row["repo"].casefold() not in names:  # `all` is no child either
+            return "repo `%s` is not in docs/children.txt" % row["repo"]
+        if not grant_date(row["grant"]):
+            return "the grant has no date"
+        paths = row.get("paths")
+        if row["row"] == SHARED_ROW and not (isinstance(paths, list) and paths
+                                             and all(isinstance(p, str) and p for p in paths)):
+            return "`paths` does not name the files it excuses"
+        return None
+
+    def apply(self, key, grade, finding, row):
+        """`row`, the (class, line) of item `key` at `grade`, or the `excepted` row that replaces its miss."""
+        if row[0] != "miss":
+            (self.unread if row[0] == "unknown" else self.passed).add(key)
+            return row
+        self.missed.add(key)
+        for rule in self.rows:
+            if rule["row"] == key and rule["grade"] == grade and (key != SHARED_ROW or shared_within(finding, rule["paths"])):
+                return ("excepted", "excepted: %s (grant %s)" % (row[1], grant_date(rule["grant"])))
+        return row
+
+    def own_rows(self):
+        """The misses of the list itself: each faulty row, and each stale row of this child."""
+        lines = ["%s%s" % (EXCEPTIONS_FILE, fault) for fault in self.faults]
+        for rule in self.rows:
+            key = rule["row"]
+            group = key.partition(": ")[0]
+            if key not in self.missed | self.unread and (key in self.passed or group not in self.unread_groups):
+                lines.append("%s: `%s` passes in %s, so delete the row" % (EXCEPTIONS_FILE, key, self.repo))
+        return [("miss", "exceptions: miss - " + line) for line in lines]
+
+
+def grant_date(grant):
+    """The date, with its time and zone where given, of a grant's text; or None."""
+    found = re.search(r"\b(\d{4}-\d{2}-\d{2})(?: \d{1,2}:\d{2}(?: [A-Z]{2,4}\b)?)?", grant)
+    if not found:
+        return None
+    try:
+        datetime.date.fromisoformat(found.group(1))
+    except ValueError:
+        return None
+    return found.group(0)
+
+
+def shared_within(finding, paths):
+    """True when every file a `shared` finding prints is in `paths`. A cut list hides files, so it is never within."""
+    listed, _, count = finding.removesuffix(" (pick_check.py)").rpartition("; ")
+    hits = [hit.rpartition(" ")[0] for hit in listed.split(", ")]
+    return count == "total: %d" % len(hits) and all(hit in paths for hit in hits)
 
 
 def main_strict(argv):
@@ -3813,11 +3994,14 @@ def main_strict(argv):
         if lacked != "0":
             rows.append(("unknown", "head: unknown - HEAD is behind origin/main by %s commit(s)" % lacked if lacked
                          else "head: unknown - git cannot count the commits of origin/main that HEAD lacks"))
+    exceptions = Exceptions(repo)
     try:  # read before a probe runs the child's own code, which can rewrite the scorecard
-        hand, notes, read_rows = strict_hand(root, repo)
+        hand, notes, read_rows = strict_hand(root, repo, exceptions)
     except Exception as err:
         hand, notes, read_rows = [("unknown", "hand: unknown - %s" % one_line(repr(err)))], [], 0
     rows += hand
+    if any(line.startswith("hand: unknown") for _, line in hand):
+        exceptions.unread_groups.add("hand")
     before, bytecode = dict(os.environ), sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True  # a probe's late import writes no cache either
@@ -3831,14 +4015,16 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         for group in GROUPS:
             if group != "scorecard":  # it reads stdin and writes the child's scorecard file
-                rows += strict_group(group, root)
+                rows += strict_group(group, root, exceptions)
         rows += strict_copies(root)
     finally:
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
+    rows += exceptions.own_rows()
     for line in [line for _, line in rows] + notes:
         print(line)
+    rows = [row for row in rows if row[0] != "excepted"]  # shown above, and neither a miss nor an unknown
     misses = sum(1 for kind, _ in rows if kind == "miss")
     if misses:
         last, code = "fail - %d miss(es), %d unknown" % (misses, len(rows) - misses), 1

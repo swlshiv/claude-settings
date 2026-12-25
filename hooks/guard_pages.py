@@ -5,6 +5,11 @@ them: `data_tool_hit`, `page_stale_hit`, `page_design_hit`, `mockup_home_hit`), 
 and the crash refusal that loader prints (decision guard-split-by-family: a rule lives in its family's module).
 `hit` refuses the ArtifactData page rules. judge() in guard.py reads the other names it needs through the
 loader's import.
+
+Rule index:
+  page-call-unread  deny. A page database call (shared_names.is_page_call) whose method or input shape the checks cannot
+                    read (lint/_transcript.py page_call_problem). Judged before the other page rules. An override
+                    lifts it. (decision page-call-one-form)
 """
 import importlib
 import json
@@ -13,7 +18,12 @@ import sys
 
 import guard_core
 from guard_core import HOOKS_HOME as _HERE, cap_safe, record, refuse
-from shared_names import DATA_TOOL
+from shared_names import DATA_TOOL, is_page_call
+
+PAGE_CALL_UNREAD = (
+    "This page database call has a method or an input that the checks cannot read (%s), so it is refused. Send the "
+    "write with db_write: `slug`, and `ops` as a list of {op, path, data}, each path `collection/doc_id` and each data "
+    "an object. If the method only reads, use db_get, db_list or db_query. (decision page-call-one-form)")
 
 # INSTALL_ID = "uninstalled"
 
@@ -379,6 +389,14 @@ def page_design_hit(writes, tool_input, cwd):
 def hit(call):
     """Refuse an ArtifactData write that a page rule refuses."""
     payload, tool, tool_input, cwd = call.payload, call.tool, call.tool_input, call.cwd
+    sent_tool, sent_input = payload.get("tool_name"), payload.get("tool_input")  # the call as sent, before the mapping
+    if is_page_call(sent_tool, sent_input):
+        try:
+            problem = guard_core.transcript_module().page_call_problem(sent_tool, sent_input)
+        except ImportError:  # no lint/: the desktop tool is judged as before; judge() already failed for every other name
+            problem = ""
+        if problem:
+            refuse(tool, "deny", "page-call-unread", PAGE_CALL_UNREAD % problem, problem)
     if tool == DATA_TOOL:
         import override  # the writer's record id (cse_<x> read as session_<x>); the payload's id is a local UUID
         (rule, matched), item_writes = data_tool_judge(tool_input, cwd, override.remote_session_id())
