@@ -27,7 +27,7 @@ session transcripts, not a repo.
 | --- | --- | --- |
 | Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose`; no line of `CLAUDE.md` states a fact about merges, session roles or CI triggers that claude-settings or the child's own workflows have changed <!-- hand:readme-serves-person --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the child's rule files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
-| Outcomes | `grep -c "rule:" CLAUDE.md`; look for a check per local rule | each local rule has a hook, test, or CI step <!-- hand:local-rule-checks n/a --> |
+| Outcomes | `grep -c "rule:" CLAUDE.md`; look for a check per local rule | each local rule has a hook, test or CI step, or names the record that says why no check can see it (Local rules, below) <!-- hand:local-rule-checks n/a --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the files that `restates` reads for text that departs from a shared rule, and each tracked `.md` for a dead `rule:<id>` cite (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
 | Roles | `git log -40 --format='%h %s%n%b' origin/main` | each product change has a test commit before it, or a `Red-run:` line that names a run <!-- hand:tests-first --> |
 | Roles | `grep -snE -e 'SUBAGENT_MODEL' -e '_agentCapUntil' .claude/settings.json .claude/settings.local.json` | no hit, read as `pass - n/a: no raise`; or a raise of the agent model whose `_agentCapUntil` is in the future and at most 24 hours ahead <!-- hand:model-raise n/a --> |
@@ -46,7 +46,7 @@ session transcripts, not a repo.
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding <!-- none --> |
 | Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` <!-- hand:label-runs n/a --> |
 | Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup). A file it reads that cannot be read is named, and is unknown (exit 2) unless an apt install is found <!-- probe:playwright --> |
-| Verification | list the screens, if any, and the sizes and themes they ship in. Read `$P/docs/design/checklist.md` for each | a check per screen <!-- hand:screen-checks n/a --> |
+| Verification | list the screens, if any, and the sizes and themes they ship in. Read `$P/docs/design/checklist.md` for each | a check per screen that draws it at its sizes and themes, on a Mac too (Design, below) <!-- hand:screen-checks n/a --> |
 | Verification | `git grep -n sleep` in the CI files and tool scripts that `WAITER_FILES` names (`lint/compliance_probes.py`), tests aside; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not <!-- hand:waiter-loops --> |
 | Tokens | read the child `CLAUDE.md` section by section, and the front matter of each `.claude/rules/*.md` | a section that matters only under one folder is a path-scoped rule, unless a session needs it before its first file read (rule `tokens-folder-rules-load-by-path`) <!-- hand:folder-rules n/a --> |
 | Building | `git ls-files ':(icase)*test*'` against product files | each product module has a test <!-- hand:module-tests n/a --> |
@@ -58,6 +58,13 @@ session transcripts, not a repo.
 | Reports | none: `report_guard.py` covers it | `parent-covered` <!-- none --> |
 
 Each probe prints its group line first, then its item lines, the order the scorecard step writes.
+
+## Local rules
+
+- A local rule is a line of the child's CLAUDE.md or `.claude/rules/` that tells a session what to do in that repo.
+- The record gives a reason for each rule that it names, never one reason for several.
+- The one reason that counts is that no file, command or tool call shows whether the rule was kept. That a check would be hard is no reason.
+- A rule that a hook could see at the moment of the act stays a gap, such as one on a restart that a command starts.
 
 ## Layout
 
@@ -92,6 +99,8 @@ that the branch has none. `unknown - waiting copy: no record branch` says that t
 
 Then read `$P/docs/design/checklist.md` for each route in `shoot.json`, at each size and theme, and put the result in the
 `screen-checks` reading. Edit no file for it.
+
+A screen that only a Mac can draw, such as a widget, a control or a Live Activity, passes when the repo holds a test that draws it and one run of that test is green. CI need not run it. Until then the row is a gap, and a debt record names the screens that are left.
 
 ## iOS
 
