@@ -938,6 +938,54 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
+    "mailaudit-allow-auto-merge": {
+      "added": "2026-12-24T20:56:00-06:00",
+      "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
+      "context": "Goal: a finished mailaudit change merges with no step on your Mac.\nProblem (rule): GitHub refuses a cloud session's queue call while the setting is off, and no grant of yours covers that setting.\nBased on (notes): The compliance session reports GitHub answered \"Auto merge is not allowed for this repository\" for mailaudit pull request 501 at 20:52.\nBased on (notes): It reports the setting is on in claude-settings, degen and ios-adblock, and off in mailaudit and home.\nDeparts from: mailaudit has the setting off \u2014 it goes on.\nWaiting on: nothing stopped; your Mac session queues mailaudit changes meanwhile.\nThe required check still holds every merge either way.",
+      "home": "step mailaudit-allow-auto-merge",
+      "kind": "decision",
+      "n": 1391,
+      "options": [
+        {
+          "gain": "Cloud sessions queue mailaudit's changes themselves.",
+          "how": "A session switches the one setting on in mailaudit.",
+          "id": "turn-on",
+          "key": "a",
+          "label": "Yes, turn it on",
+          "lose": "GitHub also offers its own auto-merge button on mailaudit."
+        },
+        {
+          "gain": "mailaudit's settings stay as they are.",
+          "how": "No setting changes.",
+          "id": "leave-off",
+          "key": "b",
+          "label": "No, leave it off",
+          "lose": "Your Mac session must queue each mailaudit change."
+        }
+      ],
+      "rank": 35,
+      "rankAt": "2026-12-24T20:56:00-06:00",
+      "rankWhy": "It removes a manual step on your Mac.",
+      "recommended": "a",
+      "ref": "the GitHub setting Allow auto-merge in mailaudit",
+      "repo": "swlshiv/mailaudit",
+      "short": "mailaudit auto-merge",
+      "shown": [
+        {
+          "id": "turn-on",
+          "key": "a",
+          "label": "Yes, turn it on"
+        },
+        {
+          "id": "leave-off",
+          "key": "b",
+          "label": "No, leave it off"
+        }
+      ],
+      "status": "open",
+      "title": "May a session turn on \"Allow auto-merge\" in mailaudit, so cloud sessions can queue its changes?",
+      "why": "It matches your other repos, and the required check still holds every merge."
+    },
     "override-stop-everything": {
       "added": "2026-12-24T18:35:00-06:00",
       "context": "Goal: your override does what you mean, with no surprise.\nProblem (cannot undo): should your override also allow the commands that stop everything on the machine, since you said \"Never pass them\" on Oct 18 and later approved your override lifting the hard limits?\nBased on (read): the override record on main lists process numbers 0, 1 and -1 as never lifted (docs/decisions/owner-override.md).\nBased on (ruling): your later approval to lift the hard limits did not say whether it covers these; the Oct 18 words may be stale.\nDeparts from: main never lets your override through on these \u2014 option b would let it.\nWaiting on: this part of the override work only; the grants review acts on your pick.",
@@ -1120,7 +1168,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-25T01:44:35.573Z",
+    "lastSend": "2026-12-24T23:51:09.987Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
