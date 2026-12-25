@@ -504,16 +504,6 @@
       "note": "Seconds the log step of the mail check at a prompt may run (hooks/mail.py LOG_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so on POSIX a hung remote holds a prompt for at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
     },
     {
-      "id": "page-mail-overdue-seconds",
-      "value": 1800,
-      "unit": "s",
-      "imposer": "page mail take time, measured",
-      "source": "The mail ref of the mailbox, read 2026-12-24: seconds from the commit that added each repo page message to the commit that moved it to done/, n = 30 taken messages. 21 were taken within 1188 s and the next after 12757 s, so no take time lies between those two.",
-      "date": "2026-12-24",
-      "source_kind": "outside-measured",
-      "note": "Seconds page mail may wait before a turn start says so (hooks/mail.py page_overdue). It stops and alters no run. 1800 is the plan's choice inside the measured gap, not an owner ruling. 7 more page messages were open at the read and are not in n."
-    },
-    {
       "id": "mail-remote-seconds",
       "value": 10,
       "unit": "s",
