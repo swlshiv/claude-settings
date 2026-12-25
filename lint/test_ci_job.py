@@ -2118,6 +2118,19 @@ class NotRunLines(Job):
         self.assertEqual(unrun_lines(lines), ["not run: other: unknown if", "not run: prs: Browser tests"], out)
         self.assertEqual(rc, 0, out)
 
+    def test_a_job_key_with_quotes_or_a_comment_keeps_its_own_steps(self):
+        self.commit_main()
+        rc, lines, out = self.run_job(
+            self.DEGEN[2], other=[step("Unit tests", "npm test")],
+            extra=(('"double-q"', "ubuntu-latest", [step("Double tests", "npm test")]),
+                   ("'single-q'", "ubuntu-latest", [step("Single tests", "npm test")]),
+                   ("prs:  # the pull request job", "ubuntu-latest", [step("Browser tests", "npm test")])),
+            args=("--lint", "--base", "main"))
+        self.assertEqual(by_step(lines).get("Python lint"), "PASS", out)  # the scope: the lint ran
+        self.assertEqual(unrun_lines(lines), ["not run: double-q: Double tests", "not run: other: Unit tests",
+                                              "not run: prs: Browser tests", "not run: single-q: Single tests"], out)
+        self.assertEqual(rc, 0, out)
+
     def test_a_job_gated_on_the_head_ref_has_no_step_left_unnamed(self):
         """q_max gates each job on startsWith(github.head_ref, 'batch-'). A batch head names each step. Another head may name them
         or leave the job out, but a bare `unknown if` names no step."""

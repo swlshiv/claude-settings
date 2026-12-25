@@ -350,7 +350,9 @@ remote action and a local action that no job uses are not read.
 For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
 that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a
 bookkeeping or `queue-scope@stable` action, or a script of light commands with no `.github/scripts/` call. A step only
-for after `failure()` or `cancelled()` is excused. A diff base
+for after `failure()` or `cancelled()` is excused. So are a step for a push only whose outputs nothing reads, a step
+that one leg of a literal matrix runs, and a step narrowed by a scope output that an empty or `true` answer runs, where
+the job that computes it expands a base that is set on `merge_group` (the pass line says its script is not read). A diff base
 that is empty there passes when the step's own script reads it only behind a guard: `if [ -n "$BASE" ]`, a test that
 the event is another one, or an `&&` list after either. The variable is one of the step's `env:` or
 `GITHUB_BASE_REF`. Each command is light, not a script, each `git` command only reads and prints (`git -C dir` and

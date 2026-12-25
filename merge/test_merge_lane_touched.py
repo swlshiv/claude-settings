@@ -534,7 +534,10 @@ class TouchedTests(tl.LaneFixture):
     DROPPED = ["ios/AppTests/ProbeTests.swift", "web/sub dir/deep.test.js"]  # tests the profile `home` does not pick
 
     def test_a_child_names_and_counts_each_edited_test_its_profile_does_not_pick(self):
-        self.child_lane("", also={path: "// a test\n" for path in self.DROPPED})
+        key = '  "touched":  # the draft job\n'  # a quoted and commented job key still names the profile
+        self.assertIn("  touched:\n", self.CHILD_WORKFLOW)
+        self.child_lane("", also={path: "// a test\n" for path in self.DROPPED},
+                        workflow=self.CHILD_WORKFLOW.replace("  touched:\n", key))
         rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests")
         self.assertEqual(rc, 0, text)
         self.assertEqual(len(self.ran("tools/test_probe.py")), 1, text)  # the scope: the picked test still ran
@@ -610,6 +613,24 @@ class TouchedTests(tl.LaneFixture):
         self.assertEqual(rc, 1, "--lint-unknown-ok lifted a hung child test: " + text)
         self.assertRegex(text, r"(?i)hang", text)
         self.assertEqual(tl.pass_lines(text), [], text)
+
+    def test_a_child_read_that_breaks_after_a_failed_test_keeps_the_fail_and_the_unpicked_lines(self):
+        self.child_lane("raise AssertionError('the child test fails')\n",
+                        also={"tools/test_zz.py": "# second suite\n", self.DROPPED[0]: "// a test\n"})
+        import mutate_shared
+        real = mutate_shared.run_in_group
+
+        def run(command, *rest, **kwargs):
+            if any(str(a).endswith("test_zz.py") for a in command):
+                raise RuntimeError("the reader broke")
+            return real(command, *rest, **kwargs)
+        with unittest.mock.patch.object(mutate_shared, "run_in_group", run):
+            rc, text = self.flagged("--lane-lint", "lane-h", "--touched-tests", "--lint-unknown-ok", "the box lacks it")
+        self.assertEqual(len(self.ran("tools/test_probe.py")), 1, text)  # the scope: the failing test ran first
+        self.assertIn("the reader broke", text, "the second suite's break was not reached: " + text)
+        self.assertEqual(rc, 1, "a reason lifted a failed test, so the FAIL became an unknown: " + text)
+        self.assertIn("the child test fails", text)
+        self.assertIn(self.DROPPED[0], text, "the unpicked edited test lost its line: " + text)
 
     def test_a_child_test_that_cannot_start_is_still_lifted_by_a_reason(self):  # control: green on the old code
         self.child_lane("")
