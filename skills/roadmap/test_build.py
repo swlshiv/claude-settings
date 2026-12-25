@@ -2226,8 +2226,8 @@ class ItemsFromStore(UpkeepFixture):
         row = dict(self.item(12, home="step c1", status="open", lane="x"), owner="session_a")
         return row, dict(row, title="A question")
 
-    def store(self, docs):
-        items = pathlib.Path(self.tmp.name) / "waiting" / "items"
+    def store(self, docs, name="waiting"):
+        items = pathlib.Path(self.tmp.name) / name / "items"
         items.mkdir(parents=True)
         for doc_id, data in docs.items():
             (items / (doc_id + ".json")).write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
@@ -2264,6 +2264,31 @@ class ItemsFromStore(UpkeepFixture):
         self.assertIsNone(live["pageItems"], "an unreadable doc left a list of items")
         self.assertIsNone(stalled["items"], "an unreadable doc left a list of stalled items")
         self.assertTrue(str(stalled.get("itemsWhy")).startswith("unknown"), stalled)
+        doc = self.row_and_doc()[1]
+        del doc["home"]  # only `lane` has a default
+        live, stalled = self.live_blocks(self.store({"q": doc}, name="homeless"))
+        self.assertIsNone(live["pageItems"], "a doc with no home key left a list of items")
+        self.assertEqual(stalled.get("itemsWhy"), "unknown (an items row has the wrong shape)", stalled)
+
+    def test_a_doc_with_no_lane_key_reads_as_an_unrouted_item(self):
+        self.publish(sessions=[])
+        row, doc = self.row_and_doc()
+        del doc["lane"]
+        routed = self.item(13, home="step c1", status="open", lane="y")  # control: lane y has no work, so it is stalled
+        live, stalled = self.live_blocks(self.store({"q": doc, "r": routed}))
+        self.assertEqual(live["pageItems"], [dict(row, lane=None), routed], "a missing lane does not read as null")
+        self.assertEqual((stalled["items"], stalled.get("itemsWhy")), ([{"n": 13, "lane": "y"}], None),
+                         "a doc with no lane key is not judged as an unrouted item")
+
+    def test_items_from_without_live_is_refused(self):
+        self.on_main()
+        code, out, err = run_build_streams("--repo", str(self.repo), "--out", str(self.out),
+                                           "--items-from", self.store({"q": self.row_and_doc()[1]}))
+        self.assertEqual(code, 2, "--items-from with no --live is not refused:\n" + out + err)
+        lines = err.strip().splitlines()
+        self.assertEqual(len(lines), 1, "the refusal is not one line:\n" + err)
+        self.assertRegex(lines[0], r"--live\b")
+        self.assertFalse(self.out.exists(), "a refused build wrote the page")
 
 
 class StalledItem(UpkeepFixture):
