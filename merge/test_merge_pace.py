@@ -84,13 +84,12 @@ class PaceEnv(unittest.TestCase):
         with open(os.path.join(self.config, "guard.log"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
-    def run_after_lock(self, pace):
+    def run_after_lock(self, pace, judge=None, where_else=None, code=0):
+        """after_lock with the sweep stubbed (self.sweep). The judges' checks are the real ones: with no plan, neither runs."""
         said = []
         with mock.patch.object(merge, "say", side_effect=lambda *a: said.extend(a)), \
-                mock.patch.object(merge, "run_safe_sweep"), \
-                mock.patch.object(merge, "prose_judge_run", return_value=[]), \
-                mock.patch.object(merge, "where_else_run", return_value=[]):
-            code = merge.after_lock(self.repo, {}, 7, mock.Mock(), {"base": "main"}, self.commit, None, None, 0, pace=pace)
+                mock.patch.object(merge, "run_safe_sweep") as self.sweep:
+            code = merge.after_lock(self.repo, {}, 7, mock.Mock(), {"base": "main"}, self.commit, judge, where_else, code, pace=pace)
         return code, said
 
     def lines(self, plan_base="same", merged_at=LANDED_AT):
@@ -220,6 +219,32 @@ class AfterLock(PaceEnv):
             code, said = self.run_after_lock((self.sha, self.plan_base, LANDED_AT))
         self.assertEqual(code, 0)
         self.assertIn("pace: unknown: the pace reader failed (RuntimeError: boom)", said)
+        # A judge's check whose model call raises, times out or finds nothing loses nothing else: the other check's lines, the pace lines,
+        # the sweep and the exit code stand.
+        import decision_watch
+        prose_plan = [(["a.md"], [("a.md", 1)], "prose prompt", {})]
+        where_plan = [("where-else", "where prompt")]
+        stale = ({"verdicts": [{"path": "a.md", "line": 1, "verdict": "stale", "why": "old"}]}, None)
+        place = ({"places": [{"path": "b.py", "why": "same mistake"}]}, None)
+        timed_out = (None, decision_watch.MODEL_TIMEOUT_ERROR)
+        for case, prose, where, wanted in (
+                ("the prose judge raises", RuntimeError("boom"), place, ("1 model error", "b.py: same mistake")),
+                ("the where-else call raises", stale, RuntimeError("boom"), ("a.md:1", "where-else UNKNOWN")),
+                ("the prose judge times out", timed_out, place, ("1 timed out", "b.py: same mistake")),
+                ("the where-else check finds nothing", stale, ({"places": []}, None), ("a.md:1",))):
+            with self.subTest(case):
+                def answer(prompt, *args, row=None, _prose=prose, _where=where, **kwargs):
+                    given = _where if row == "merge where-else judge" else _prose
+                    if isinstance(given, Exception):
+                        raise given
+                    return given
+                with mock.patch.object(decision_watch, "invoke_model", answer):
+                    code, said = self.run_after_lock((self.sha, self.plan_base, LANDED_AT), judge=prose_plan, where_else=where_plan, code=1)
+                self.assertEqual(code, 1, said)
+                for text in wanted:
+                    self.assertTrue(any(text in line for line in said), f"no report line holds {text!r}: {said}")
+                self.assertEqual(sum(1 for x in said if x.startswith("pace: wall-clock:")), 1, said)
+                self.assertEqual(self.sweep.call_count, 1, said)
 
 
 if __name__ == "__main__":
