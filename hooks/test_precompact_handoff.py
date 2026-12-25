@@ -19,6 +19,7 @@ import ast
 import collections
 import datetime
 import importlib.util
+import builtins
 import json
 import os
 import re
@@ -3563,7 +3564,14 @@ AUDIT_WRAPPER = "\n".join([
 ]) + "\n"
 
 
-def as_coordinator(c, tags, sid=None):
+def as_coordinator(c, sid=None):
+    """Make the session a coordinator: lease/coordinator in the case checkout names it (or sid, the record id it is known
+    by). Returns no transcript lines, so a caller adds its own after it."""
+    put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", sid or c.session_id))
+    return []
+
+
+def tag_record(c, tags, sid=None):
     """A get_session result for the own session (or for sid, the record id it is known by), carrying these tags."""
     record_id = sid or c.session_id
     body = json.dumps({"ccr": {"id": record_id, "tags": tags}})
@@ -3598,7 +3606,7 @@ def refused_act(tu, command, description=None):
 
 def coord_refusal(c, command=REFUSED_CMD):
     """A coordinator's transcript with one unanswered refused Bash call of this command."""
-    return as_coordinator(c, [COORD_TAG]) + refused_act("tu-r", command)
+    return as_coordinator(c) + refused_act("tu-r", command)
 
 
 def owner_handoff(section, rest=None):
@@ -3623,10 +3631,10 @@ def stop_reason(proc):
 
 
 def owner_stop(c, lines, handoff, active=False, extra=None, via=None):
-    """One Stop with this transcript. handoff None writes no handoff."""
+    """One Stop with this transcript, its payload `cwd` the case checkout. handoff None writes no handoff."""
     if handoff is not None:
         put(c.handoff_path(), handoff)
-    return nudge(c, 0, active=active, lines=lines, extra=extra, via=via)
+    return nudge(c, 0, active=active, lines=lines, extra=dict({"cwd": c.repo}, **(extra or {})), via=via)
 
 
 def coordinator_scope(make_lines):
@@ -3688,22 +3696,18 @@ def case_prompt_owner_waits_section():
 
 
 def case_owner_waits_heading_missing_blocks():
-    for name, label, make in (
-            ("ow_heading_get", "get_session tags", lambda c: as_coordinator(c, [COORD_TAG])),
-            ("ow_heading_set", "set_session_tags add", lambda c: tagged_by_call(c, [COORD_TAG]))):
-        c = Case(name)
-        try:
-            proc = owner_stop(c, make(c), handoff=owner_handoff(None))
-            reason = stop_reason(proc)
-            check("owner waits heading (%s): exits 0" % label, proc.returncode == 0,
-                  "rc=%r" % proc.returncode)
-            check("owner waits heading (%s): a coordinator's Stop blocks when the handoff lacks %r"
-                  % (label, OWNER_HEADING), reason is not None, "stdout: %r" % (proc.stdout or "")[:200])
-            low = squash(reason)
-            check("owner waits heading (%s): the block names the heading and step 4" % label,
-                  OWNER_TITLE.lower() in low and "step 4" in low, "reason: %r" % reason)
-        finally:
-            c.cleanup()
+    c = Case("ow_heading")
+    try:
+        proc = owner_stop(c, as_coordinator(c), handoff=owner_handoff(None))
+        reason = stop_reason(proc)
+        check("owner waits heading: exits 0", proc.returncode == 0, "rc=%r" % proc.returncode)
+        check("owner waits heading: a coordinator's Stop blocks when the handoff lacks %r" % OWNER_HEADING,
+              reason is not None, "stdout: %r" % (proc.stdout or "")[:200])
+        low = squash(reason)
+        check("owner waits heading: the block names the heading and step 4",
+              OWNER_TITLE.lower() in low and "step 4" in low, "reason: %r" % reason)
+    finally:
+        c.cleanup()
 
 
 def case_owner_waits_refused_act_blocks():
@@ -3729,7 +3733,7 @@ def case_owner_waits_none_with_refusal_blocks():
     for count in (1, 60):  # one refused act, then a full transcript of sixty
         c = Case("ow_none_%d" % count)
         try:
-            lines = as_coordinator(c, [COORD_TAG])
+            lines = as_coordinator(c)
             for i in range(count):
                 lines += refused_act("tu-%d" % i, "echo step-%02d" % i)
             reason = stop_reason(owner_stop(c, lines, handoff=owner_handoff("none")))
@@ -3768,7 +3772,7 @@ def case_owner_waits_cleared_by_later_success():
         c.cleanup()
     c = Case("ow_clean")
     try:
-        reason = stop_reason(owner_stop(c, as_coordinator(c, [COORD_TAG]), handoff=owner_handoff("none")))
+        reason = stop_reason(owner_stop(c, as_coordinator(c), handoff=owner_handoff("none")))
         check("owner waits none, nothing refused: section none with no unanswered refusal does not block",
               reason is None, "reason: %r" % reason)
     finally:
@@ -3779,7 +3783,7 @@ def case_owner_waits_plain_error_is_not_refusal():
     coordinator_scope(coord_refusal)
     c = Case("ow_plain_error")
     try:
-        lines = as_coordinator(c, [COORD_TAG]) + [bash_call("tu-e", "ls /nope"),
+        lines = as_coordinator(c) + [bash_call("tu-e", "ls /nope"),
                                                   tool_result("Exit code 2", OWNER_TS, tool_use_id="tu-e")]
         reason = stop_reason(owner_stop(c, lines, handoff=owner_handoff("none")))
         check("owner waits plain error: a failed call that no hook or permission refused is not an "
@@ -3834,7 +3838,11 @@ def case_owner_waits_agent_payload_stays_quiet():
 
 def case_owner_waits_non_coordinator_stays_quiet():
     for name, label, make in (
-            ("ow_lane", "lane tag", lambda c: as_coordinator(c, [LANE_TAG]) + refused_act("tu-r", REFUSED_CMD)),
+            ("ow_lane", "lane tag", lambda c: tag_record(c, [LANE_TAG]) + refused_act("tu-r", REFUSED_CMD)),
+            ("ow_tag_record", "coordinator tag in its get_session record, no lease",
+             lambda c: tag_record(c, [COORD_TAG]) + refused_act("tu-r", REFUSED_CMD)),
+            ("ow_tag_set", "coordinator tag added by set_session_tags, no lease",
+             lambda c: tagged_by_call(c, [COORD_TAG]) + refused_act("tu-r", REFUSED_CMD)),
             ("ow_untagged", "no tag", lambda c: refused_act("tu-r", REFUSED_CMD)),
             ("ow_tag_elsewhere", "tag set on another session",
              lambda c: tagged_by_call(c, [COORD_TAG], sid="sess-other") + refused_act("tu-r", REFUSED_CMD))):
@@ -3854,27 +3862,29 @@ def put_lease(c, hat, text):
 
 
 def case_owner_waits_lease_holder_is_coordinator():
-    """A session that holds lease/coordinator is a coordinator with no tag (departure: tag OR lease). The transcript holds no
-    tag text, only one refused act, so the handoff with no heading blocks only when the lease is read. The controls beside it
-    stay quiet: another holder, a released lease, another hat, and a checkout whose refs cannot be read."""
+    """A session that holds lease/coordinator is a coordinator, whatever tag it carries. The transcript holds one refused
+    act, so the handoff with no heading blocks only when the lease is read. The controls beside it stay quiet: another
+    holder, a released lease, another hat, and a checkout whose refs cannot be read."""
     coordinator_scope(coord_refusal)
-    for name, label, hat, text, want_block, live in (
+    for name, label, hat, text, want_block, live, tags in (
             ("ow_lease_self", "held by this session", "coordinator",
-             lease_fixture.lease_text("coordinator", "sess-ow_lease_self"), True, True),
+             lease_fixture.lease_text("coordinator", "sess-ow_lease_self"), True, True, None),
+            ("ow_lease_lane_tag", "held by this session, which carries the lane tag", "coordinator",
+             lease_fixture.lease_text("coordinator", "sess-ow_lease_lane_tag"), True, True, [LANE_TAG]),
             ("ow_lease_other", "held by another session", "coordinator",
-             lease_fixture.lease_text("coordinator", "sess-other-holder"), False, True),
-            ("ow_lease_released", "released", "coordinator", lease_fixture.released_text("coordinator"), False, False),
+             lease_fixture.lease_text("coordinator", "sess-other-holder"), False, True, None),
+            ("ow_lease_released", "released", "coordinator", lease_fixture.released_text("coordinator"), False, False, None),
             ("ow_lease_triage", "lease/triage held by this session, not coordinator", "triage",
-             lease_fixture.lease_text("triage", "sess-ow_lease_triage"), False, True)):
+             lease_fixture.lease_text("triage", "sess-ow_lease_triage"), False, True, None)):
         c = Case(name)
         try:
             put_lease(c, hat, text)
             rows = own_session._lease_rows(c.repo, ("coordinator", "triage"))
             check("owner waits lease (%s): scope: the fixture's lease ref reads" % label,
                   rows is not None and bool(rows) == live, "rows: %r" % (rows,))
-            reason = stop_reason(owner_stop(c, refused_act("tu-r", REFUSED_CMD), handoff=owner_handoff(None),
-                                            extra={"cwd": c.repo}))
-            check("owner waits lease (%s): a Stop with no tag and no heading %s" % (
+            lines = (tag_record(c, tags) if tags else []) + refused_act("tu-r", REFUSED_CMD)
+            reason = stop_reason(owner_stop(c, lines, handoff=owner_handoff(None)))
+            check("owner waits lease (%s): a Stop with no heading %s" % (
                 label, "blocks" if want_block else "stays quiet"),
                   (reason is not None) == want_block, "reason: %r" % reason)
         finally:
@@ -3894,7 +3904,7 @@ def case_owner_waits_lease_holder_is_coordinator():
 
 def case_owner_waits_lease_command_moves_the_coordinator_verdict():
     """A coordinator hat taken or given back mid-session with the real command changes the Stop verdict at once, with no
-    session start between: no tag, only the tracking ref the command keeps."""
+    session start between: only the tracking ref the command keeps."""
     coordinator_scope(coord_refusal)
     c = Case("ow_lease_cmd")
     try:
@@ -3992,8 +4002,10 @@ def case_owner_waits_fails_open():
     coordinator_scope(coord_refusal)
     c = Case("ow_open_transcript")
     try:
+        as_coordinator(c)
+        put(c.handoff_path(), owner_handoff(None))
         payload = {"session_id": c.session_id, "transcript_path": os.path.join(c.root, "missing.jsonl"),
-                   "hook_event_name": "Stop", "stop_hook_active": False}
+                   "hook_event_name": "Stop", "stop_hook_active": False, "cwd": c.repo}
         proc = c.run(["--nudge"], payload)
         check("owner waits fails open: an unreadable transcript exits 0 and does not block",
               proc.returncode == 0 and stop_reason(proc) is None,
@@ -4005,7 +4017,7 @@ def case_owner_waits_fails_open():
         os.makedirs(os.path.dirname(c.handoff_path()), exist_ok=True)
         with open(c.handoff_path(), "wb") as f:
             f.write(b"## Goal\n\xff\xfe not UTF-8\n")
-        proc = nudge(c, 0, lines=coord_refusal(c))
+        proc = nudge(c, 0, lines=coord_refusal(c), extra={"cwd": c.repo})
         check("owner waits fails open: an undecodable handoff exits 0 and does not block",
               proc.returncode == 0 and stop_reason(proc) is None,
               "rc=%r stdout=%r" % (proc.returncode, (proc.stdout or "")[:200]))
@@ -4013,7 +4025,7 @@ def case_owner_waits_fails_open():
         c.cleanup()
 
 
-def case_owner_waits_writes_no_file_and_starts_no_process():
+def case_owner_waits_writes_no_file_and_starts_one_git_read():
     coordinator_scope(coord_refusal)
     c = Case("ow_cost")
     try:
@@ -4022,22 +4034,25 @@ def case_owner_waits_writes_no_file_and_starts_no_process():
         # else leaves the config dir exactly as it was.
         put(c.nudge_path(), json.dumps({"bucket": -1}))
         before = config_state(c.cfg)
-        proc = nudge(c, 0, lines=coord_refusal(c), via=lambda args, payload: run_audited(c, args, payload))
+        proc = nudge(c, 0, lines=coord_refusal(c), extra={"cwd": c.repo},
+                     via=lambda args, payload: run_audited(c, args, payload))
         check("owner waits cost: the coordinator's Stop blocks on this run",
               stop_reason(proc) is not None, "stdout: %r" % (proc.stdout or "")[:200])
         after = config_state(c.cfg)
-        changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+        # The session's `.dir` record of the payload cwd is the nudge's own write.
+        changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and not k.endswith(".dir"))
         check("owner waits cost: the run changes no file in the config dir", not changed,
               "changed: %r" % changed)
         started = audit_events(c)
-        check("owner waits cost: the run starts no process", not started, "started: %r" % started)
+        check("owner waits cost: the run starts one process, the local git read of the lease refs",
+              len(started) == 1 and "'git'" in started[0] and "'for-each-ref'" in started[0], "started: %r" % started)
     finally:
         c.cleanup()
 
 
 # --- owner waits: cloud record id, act-keyed answers, scan cost, fenced sections ------------------
-# A cloud session names itself three ways: the Stop payload by UUID, its env by cse_<x>, and its
-# get_session record and set_session_tags calls by session_<x>. The hook must read the record id.
+# A cloud session names itself three ways: the Stop payload by UUID, its env by cse_<x>, and a lease
+# record by session_<x>. The hook must match the lease holder in that form.
 REMOTE_PAYLOAD_ID = "5f2b8c1e-3d4a-4b6e-9c7f-0a1b2c3d4e5f"
 REMOTE_CSE = "cse_Hq3vN8rT"
 REMOTE_SESSION = "session_Hq3vN8rT"
@@ -4071,23 +4086,11 @@ def case_owner_waits_cloud_record_id_blocks():
     coordinator_scope(coord_refusal)
     c = cloud_case("ow_cloud_get")
     try:
-        proc = owner_stop(c, as_coordinator(c, [COORD_TAG], sid=REMOTE_SESSION), handoff=owner_handoff(None))
+        proc = owner_stop(c, as_coordinator(c, sid=REMOTE_SESSION), handoff=owner_handoff(None))
         reason = stop_reason(proc)
-        check("owner waits cloud id (get_session): a cloud coordinator whose record is session_<x> blocks when "
+        check("owner waits cloud id (lease): a cloud coordinator whose lease names session_<x> blocks when "
               "its handoff lacks the heading", reason is not None and proc.returncode == 0,
               "rc=%r stdout: %r" % (proc.returncode, (proc.stdout or "")[:200]))
-    finally:
-        c.cleanup()
-
-
-def case_owner_waits_cloud_set_tags_blocks():
-    coordinator_scope(coord_refusal)
-    c = cloud_case("ow_cloud_set")
-    try:
-        reason = stop_reason(owner_stop(c, tagged_by_call(c, [COORD_TAG], sid=REMOTE_SESSION),
-                                        handoff=owner_handoff(None)))
-        check("owner waits cloud id (set_session_tags): a set_session_tags call that names session_<x> tags a "
-              "cloud coordinator, and its Stop blocks", reason is not None, "reason: %r" % reason)
     finally:
         c.cleanup()
 
@@ -4096,9 +4099,9 @@ def case_owner_waits_cloud_other_record_stays_quiet():
     coordinator_scope(coord_refusal)
     c = cloud_case("ow_cloud_other")
     try:
-        reason = stop_reason(owner_stop(c, as_coordinator(c, [COORD_TAG], sid=OTHER_SESSION),
+        reason = stop_reason(owner_stop(c, as_coordinator(c, sid=OTHER_SESSION),
                                         handoff=owner_handoff(None)))
-        check("owner waits cloud id (other record): a coordinator record for another session does not make "
+        check("owner waits cloud id (other holder): a coordinator lease held by another session does not make "
               "this cloud session a coordinator", reason is None, "reason: %r" % reason)
     finally:
         c.cleanup()
@@ -4108,7 +4111,7 @@ def case_owner_waits_answer_key_is_the_act():
     coordinator_scope(coord_refusal)
     c = Case("ow_answer_key")
     try:
-        lines = as_coordinator(c, [COORD_TAG]) + refused_act("tu-r", MERGE_PR12, description="Merge PR 12") + [
+        lines = as_coordinator(c) + refused_act("tu-r", MERGE_PR12, description="Merge PR 12") + [
             bash_call("tu-ok", MERGE_PR12, description="Merge pull request 12 now"),
             tool_result("merged", OWNER_TS, is_error=False, tool_use_id="tu-ok")]
         reason = stop_reason(owner_stop(c, lines, handoff=owner_handoff("none")))
@@ -4118,7 +4121,7 @@ def case_owner_waits_answer_key_is_the_act():
         c.cleanup()
     c = Case("ow_answer_other")
     try:
-        lines = as_coordinator(c, [COORD_TAG]) + refused_act("tu-r", MERGE_PR12, description="Merge PR 12") + [
+        lines = as_coordinator(c) + refused_act("tu-r", MERGE_PR12, description="Merge PR 12") + [
             bash_call("tu-ok", "gh pr merge 13", description="Merge PR 12"),
             tool_result("merged", OWNER_TS, is_error=False, tool_use_id="tu-ok")]
         reason = stop_reason(owner_stop(c, lines, handoff=owner_handoff("none")))
@@ -4129,7 +4132,7 @@ def case_owner_waits_answer_key_is_the_act():
 
 
 def plain_lines(pairs):
-    """Bash calls and their successful results. No coordinator tag text anywhere."""
+    """Bash calls and their successful results. No role tag text anywhere."""
     lines = []
     for i in range(pairs):
         tu = "tu-p%d" % i
@@ -4139,8 +4142,8 @@ def plain_lines(pairs):
 
 
 def gap_with_decodes(c, lines):
-    """owner_waits_gap over these transcript lines, in-process, as (reason, error, JSON decodes it made).
-    Every json.loads reaches JSONDecoder.raw_decode, so counting there sees a parse in any module."""
+    """owner_waits_gap over these transcript lines, in-process, as (reason, error, JSON decodes it made, opens of the
+    transcript). Every json.loads reaches JSONDecoder.raw_decode, so counting there sees a parse in any module."""
     tp = os.path.join(c.root, "cost-transcript.jsonl")
     write_transcript(tp, lines)
     decodes = [0]
@@ -4150,13 +4153,23 @@ def gap_with_decodes(c, lines):
         decodes[0] += 1
         return original(self, s, idx)
 
+    opens = [0]
+    real_open = builtins.open
+
+    def counting_open(file, *args, **kwargs):
+        opens[0] += file == tp
+        return real_open(file, *args, **kwargs)
+
     json.decoder.JSONDecoder.raw_decode = counting
+    builtins.open = counting_open
     try:
         with Env(CLAUDE_CONFIG_DIR=c.cfg, CLAUDE_CODE_REMOTE_SESSION_ID=None):
-            reason, err = call_under_test("owner_waits_gap", {"session_id": c.session_id, "transcript_path": tp})
+            reason, err = call_under_test("owner_waits_gap", {"session_id": c.session_id, "transcript_path": tp,
+                                                              "cwd": c.repo})
     finally:
+        builtins.open = real_open
         json.decoder.JSONDecoder.raw_decode = original
-    return reason, err, decodes[0]
+    return reason, err, decodes[0], opens[0]
 
 
 def case_owner_waits_cost_skips_plain_transcripts():
@@ -4166,15 +4179,14 @@ def case_owner_waits_cost_skips_plain_transcripts():
         # A handoff must exist, or the hook returns before it reads the transcript at all.
         put(c.handoff_path(), owner_handoff(None))
         plain = plain_lines(COST_PAIRS)
-        reason, err, decodes = gap_with_decodes(c, plain)
+        reason, err, decodes, opens = gap_with_decodes(c, plain)
         check("owner waits cost (parse): the owner waits check runs without error on a plain transcript",
               err is None, "error: %r" % err)
-        check("owner waits cost (parse): a session with no coordinator tag text gets no reason",
+        check("owner waits cost (parse): a session with no coordinator lease gets no reason",
               not reason, "reason: %r" % reason)
-        check("owner waits cost (parse): a plain transcript of %d lines is not decoded line by line "
-              "(%d decodes)" % (len(plain), decodes), decodes * 10 < len(plain),
-              "%d decodes for %d lines" % (decodes, len(plain)))
-        coord_reason, coord_err, _ = gap_with_decodes(c, as_coordinator(c, [COORD_TAG]) + plain)
+        check("owner waits cost (parse): a session with no coordinator lease reads no transcript "
+              "(%d opens, %d decodes)" % (opens, decodes), opens == 0, "%d opens of the transcript" % opens)
+        coord_reason, coord_err, _, _ = gap_with_decodes(c, as_coordinator(c) + plain)
         check("owner waits cost (parse): a coordinator's transcript of the same size still blocks when the "
               "handoff lacks the heading", coord_err is None and bool(coord_reason),
               "error: %r reason: %r" % (coord_err, coord_reason))
@@ -4203,7 +4215,7 @@ def case_owner_waits_fenced_comment_keeps_section():
         c.cleanup()
 
 
-# --- owner waits: act names, odd transcript lines, tag spelling -----------------------------------
+# --- owner waits: act names and odd transcript lines ----------------------------------------------
 # The handoff check names a refused act by the whole first line of its command. Two commands that
 # share their first 60 characters must each be named, or one name would cover both.
 SAME_HEAD = "cd /home/user/claude-settings/.claude/worktrees/agent-release-candidate && npm publish"
@@ -4212,15 +4224,11 @@ PUBLISH_B = SAME_HEAD + " b --force"
 ONLY_A_SECTION = "- Gate: `%s` waits for the owner's yes." % PUBLISH_A
 ONLY_B_SECTION = "- Gate: `%s` waits for the owner's yes." % PUBLISH_B
 ODD_MESSAGE_LINE = json.dumps({"type": "system", "message": "hello"})
-SPELLED_TAG = "CS-Build:Coordinator "
-NEAR_MISS_TAG = "cs-build:coordinatorx"
-# An assistant text line with the lowercase tag text. The raw read finds it; no record or call carries it.
-TAG_TEXT_LINE = transcript_line("assistant", [{"type": "text", "text": "Tagged cs-build:coordinator on the record."}])
 
 
 def two_refusals(c):
     """A coordinator's transcript with two unanswered refusals of commands that share their first 60 characters."""
-    return as_coordinator(c, [COORD_TAG]) + refused_act("tu-a", PUBLISH_A) + refused_act("tu-b", PUBLISH_B)
+    return as_coordinator(c) + refused_act("tu-a", PUBLISH_A) + refused_act("tu-b", PUBLISH_B)
 
 
 def case_owner_waits_same_head_acts():
@@ -4266,62 +4274,12 @@ def case_owner_waits_odd_message_line_still_blocks():
     coordinator_scope(coord_refusal)
     c = Case("ow_odd_message")
     try:
-        lines = as_coordinator(c, [COORD_TAG]) + [ODD_MESSAGE_LINE] + refused_act("tu-r", REFUSED_CMD)
+        lines = as_coordinator(c) + [ODD_MESSAGE_LINE] + refused_act("tu-r", REFUSED_CMD)
         proc = owner_stop(c, lines, handoff=owner_handoff("none"))
         reason = stop_reason(proc)
         check("owner waits odd line: a transcript line whose message is a string does not switch the check off, "
               "so a coordinator's unnamed refusal after it blocks", reason is not None,
               "reason: %r stderr: %r" % (reason, (proc.stderr or "")[-200:]))
-    finally:
-        c.cleanup()
-
-
-def case_owner_waits_tag_precheck_reads_any_spelling():
-    coordinator_scope(coord_refusal)
-    c = Case("ow_tag_precheck")
-    try:
-        put(c.handoff_path(), owner_handoff("none"))
-        lines = as_coordinator(c, [SPELLED_TAG]) + plain_lines(50) + refused_act("tu-r", REFUSED_CMD)
-        reason, err, decodes = gap_with_decodes(c, lines)
-        check("owner waits tag spelling (pre-check): a record tagged 'CS-Build:Coordinator ' is read, so the "
-              "transcript is parsed", err is None and decodes > 0,
-              "error: %r decodes: %r reason: %r" % (err, decodes, reason))
-    finally:
-        c.cleanup()
-
-
-def case_owner_waits_tag_spelling_record_blocks():
-    coordinator_scope(coord_refusal)
-    c = Case("ow_tag_record")
-    try:
-        lines = [TAG_TEXT_LINE] + as_coordinator(c, [SPELLED_TAG]) + refused_act("tu-r", REFUSED_CMD)
-        reason = stop_reason(owner_stop(c, lines, handoff=owner_handoff("none")))
-        check("owner waits tag spelling (record): a get_session record tagged 'CS-Build:Coordinator ' makes the "
-              "session a coordinator, so its unnamed refusal blocks", reason is not None, "reason: %r" % reason)
-    finally:
-        c.cleanup()
-
-
-def case_owner_waits_tag_spelling_set_tags_blocks():
-    coordinator_scope(coord_refusal)
-    c = Case("ow_tag_set")
-    try:
-        lines = [TAG_TEXT_LINE] + tagged_by_call(c, [SPELLED_TAG]) + refused_act("tu-r", REFUSED_CMD)
-        reason = stop_reason(owner_stop(c, lines, handoff=owner_handoff("none")))
-        check("owner waits tag spelling (set_session_tags): a call that adds 'CS-Build:Coordinator ' makes the "
-              "session a coordinator, so its unnamed refusal blocks", reason is not None, "reason: %r" % reason)
-    finally:
-        c.cleanup()
-
-
-def case_owner_waits_near_miss_tag_stays_quiet():
-    coordinator_scope(coord_refusal)
-    c = Case("ow_tag_near")
-    try:
-        lines = [TAG_TEXT_LINE] + as_coordinator(c, [NEAR_MISS_TAG]) + refused_act("tu-r", REFUSED_CMD)
-        reason = stop_reason(owner_stop(c, lines, handoff=owner_handoff("none")))
-        check("owner waits tag near miss: a record tagged 'cs-build:coordinatorx' is no coordinator, so its "
-              "refusal stays quiet", reason is None, "reason: %r" % reason)
     finally:
         c.cleanup()
 
@@ -4338,7 +4296,7 @@ PUSH_FORCE_LINE = "- Gate: `%s` waits for the owner's yes." % PUSH_FORCE
 
 def two_pushes(c):
     """A coordinator's transcript with two unanswered refusals: a command, and a longer command that holds it as text."""
-    return as_coordinator(c, [COORD_TAG]) + refused_act("tu-push", PUSH_PLAIN) + refused_act("tu-force", PUSH_FORCE)
+    return as_coordinator(c) + refused_act("tu-push", PUSH_PLAIN) + refused_act("tu-force", PUSH_FORCE)
 
 
 def case_owner_waits_substring_act_blocks():
@@ -5920,19 +5878,14 @@ def main() -> int:
     case_owner_waits_lease_read_cost_of_a_plain_stop()
     case_owner_waits_no_handoff_stays_quiet()
     case_owner_waits_fails_open()
-    case_owner_waits_writes_no_file_and_starts_no_process()
+    case_owner_waits_writes_no_file_and_starts_one_git_read()
     case_owner_waits_cloud_record_id_blocks()
-    case_owner_waits_cloud_set_tags_blocks()
     case_owner_waits_cloud_other_record_stays_quiet()
     case_owner_waits_answer_key_is_the_act()
     case_owner_waits_cost_skips_plain_transcripts()
     case_owner_waits_fenced_comment_keeps_section()
     case_owner_waits_same_head_acts()
     case_owner_waits_odd_message_line_still_blocks()
-    case_owner_waits_tag_precheck_reads_any_spelling()
-    case_owner_waits_tag_spelling_record_blocks()
-    case_owner_waits_tag_spelling_set_tags_blocks()
-    case_owner_waits_near_miss_tag_stays_quiet()
     case_owner_waits_substring_act_blocks()
     case_owner_waits_alone_on_line_names_act()
     case_owner_waits_prose_line_names_no_act()
