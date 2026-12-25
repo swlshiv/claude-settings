@@ -6,7 +6,7 @@ Swift, .entitlements and zsh files have rows and zsh skips ShellCheck, an Xcode 
 standard's table is whole (every layer runs or has a one-line reason). The comment check reads only added
 lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown, never red.
 Every package.json and package-lock.json in the repo states the typescript version lint/code_check_standard.json pins, exactly, and no overrides or resolutions entry names typescript at another version.
-A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
+A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .jsx file's broken import is red, and its markup, extensionless and JSON imports are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
 The tools run from PATH (CODE_CHECK_TOOLS=path), so ruff, mypy, shellcheck (the --pins specs, via pipx) and
 astro-check (the tools/ lockfile, via npm ci, bin on PATH) must be installed. Without astro-check the Astro tests
 skip and say so, except under CI, where they fail.
@@ -172,10 +172,12 @@ class CodeCheck(unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_language_with_no_row_is_red(self):
-        rc, out = check({".code-check.json": config([]), "main.rs": "fn main() {}\n"})
+        # .j2 too: a Jinja template can hold logic, so the shared table gives it no row.
+        rc, out = check({".code-check.json": config([]), "main.rs": "fn main() {}\n", "a.conf.j2": "{% if a %}b{% endif %}\n"})
         self.assertNotEqual(rc, 0, out)
-        self.assertIn("no row", out)
-        self.assertIn("main.rs", out)
+        for name in ("main.rs", "a.conf.j2"):
+            with self.subTest(file=name):
+                self.assertTrue(one_line_with(out, name, "no row"), "%s does not read as a gap:\n%s" % (name, out))
 
     def test_web_app_data_and_image_files_have_rows(self):
         # A web app repo's own non-code files: env template, worktree list, web manifest, CSV fixture, images.
@@ -187,10 +189,16 @@ class CodeCheck(unittest.TestCase):
 
     def test_archive_sheet_model_and_node_config_files_have_rows(self):
         # A data app repo's binary and dotfile kinds; .nvmrc and .npmrc match by whole name, as .gitignore does.
-        rc, out = check({".code-check.json": config([]), "data/a.csv.gz": "x", "reports/r.xlsx": "x",
-                         "models/m.onnx": "x", "data/w.npz": "x", ".nvmrc": "20\n", ".npmrc": "save-exact=true\n"})
+        # .gitkeep and .keep are a whole dotfile name or an extension, and both forms have a row.
+        files = {"data/a.csv.gz": "x", "reports/r.xlsx": "x", "models/m.onnx": "x", "data/w.npz": "x", ".nvmrc": "20\n",
+                 ".npmrc": "save-exact=true\n", "App/Info.plist": "<plist/>\n", "logs/.gitkeep": "", "tmp/.keep": "",
+                 "tmp/dir.keep": "", "data/rows.tsv": "a\tb\n", "rules/names.regex": "^a$\n",
+                 "App/Package.resolved": "{}\n", "deploy/app.service": "[Unit]\n"}
+        rc, out = check({".code-check.json": config([]), **files})
+        for name in files:
+            with self.subTest(file=name):
+                self.assertFalse(one_line_with(out, name, "no row"), "%s reads as a gap:\n%s" % (name, out))
         self.assertEqual(rc, 0, out)
-        self.assertNotIn("no row", out)
 
     def test_unknown_shebang_with_no_row_is_red(self):
         rc, out = check({".code-check.json": config([]), "bin/tool": "#!/usr/bin/env ruby\nputs 1\n"})
@@ -462,14 +470,21 @@ class CodeCheck(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("app.mjs", out)
         self.assertIn("gone.mjs", out)
+        # A .jsx file alone, with no .mjs beside it: it must be read, not passed over as having nothing to run.
+        rc, out = check({".code-check.json": config([]),
+                         "page.jsx": 'import App from "./gone.jsx";\nexport default () => <App />;\n'})
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(one_line_with(out, "page.jsx", "gone.jsx"), "the broken .jsx import is not named:\n" + out)
 
     @NEEDS_TSC
     def test_mjs_named_import_the_sibling_does_not_export_is_red(self):
         rc, out = check({".code-check.json": config([]), "lib.mjs": "export const a = 1;\n",
-                         "app.mjs": 'import { b } from "./lib.mjs";\nexport default b;\n'})
+                         "app.mjs": 'import { b } from "./lib.mjs";\nexport default b;\n',
+                         "page.jsx": 'import { c } from "./lib.mjs";\nexport default () => <p>{c}</p>;\n'})
         self.assertEqual(rc, 1, out)
         self.assertIn("app.mjs", out)
         self.assertIn("lib.mjs", out)
+        self.assertTrue(one_line_with(out, "page.jsx", "lib.mjs"), "the missing export in the .jsx file is not named:\n" + out)
 
     @NEEDS_TSC
     def test_mjs_side_effect_import_of_missing_file_is_red(self):
@@ -482,7 +497,14 @@ class CodeCheck(unittest.TestCase):
     def test_mjs_imports_that_resolve_or_are_out_of_scope_are_green(self):
         # Node builtins, a bare package that is not installed, a JSON file with an import attribute, a .cjs file by
         # default import, and a type error (checkJs reports it; the import check drops it): none is a broken import.
+        # A .jsx file is bundled, not run by Node: markup, a JSON import with no attribute and an extensionless import pass.
+        view = ('import React from "react";\n'
+                'import data from "./d.json";\n'
+                'import View from "./view";\n'
+                'const n = 1;\nn.foo;\n'
+                'export default () => <View data={data} react={React}><p>Don\'t {n}</p></View>;\n')
         rc, out = check({".code-check.json": config([]), "d.json": '{"a": 1}\n',
+                         "view.jsx": "export default ({ children }) => <div>{children}</div>;\n", "page.jsx": view,
                          "c.cjs": "module.exports = { a: 1 };\n",
                          "app.mjs": ('import fs from "node:fs";\n'
                                      'import x from "somepkg";\n'
