@@ -191,11 +191,12 @@ def _result_text(block):
 
 def _opened_or_merged(call, output):
     """True when the call `call` (a tool_use block), which did not fail, opened or merged a pull request."""
+    from shared_names import MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SHELL_TOOLS
     name, given = str(call.get("name")), call.get("input")
     if name.endswith("__merge_pull_request"):
         return True
     command = given.get("command") if isinstance(given, dict) else None
-    shell = name in ("Bash", "PowerShell") and isinstance(command, str)
+    shell = name in SHELL_TOOLS and isinstance(command, str)
     if not (name.endswith("__create_pull_request")
             or shell and any(word in command for word in ("create", "pulls", "merge"))):
         return False
@@ -204,7 +205,6 @@ def _opened_or_merged(call, output):
         return bool(stall_watch.PR_FULL_URL.search(output))
     import ci_wake  # its command split: the one home of it
     from guard_merge import GH_PULLS_ROUTE, gh_api_parts, gh_call_of
-    from shared_names import MERGED_AS_LINE, MERGED_BY_QUEUE_LINE
     merged = "|".join(re.sub(r"\\\{\w+\\\}", r"\\w+", re.escape(line)) for line in (MERGED_AS_LINE, MERGED_BY_QUEUE_LINE))
     if "merge" in command and re.search("^(?:%s)" % merged, output, re.MULTILINE):
         return True
