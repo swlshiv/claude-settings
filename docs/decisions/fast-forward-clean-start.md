@@ -15,7 +15,7 @@ Owner, 2026-11-12 21:59 CST: at session start, a session fast-forwards its own c
 
 ## Cost
 
-No timer, no long-lived process, no file written but git's own. A start: one python start and local git reads. An owner prompt: local git reads, and one `git fetch` of origin/main when no local hold applies. Unmeasured in seconds.
+No timer, no long-lived process, no file written but git's own. A start runs a python process and reads local git. An owner prompt reads local git, and runs `git fetch` of origin/main when no local hold applies. The time it takes is unmeasured.
 
 ## Known gaps
 
