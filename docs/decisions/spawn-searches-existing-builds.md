@@ -76,7 +76,7 @@ An Agent or Task spawn needs no `Prior work:` line: the guard runs the search it
 - No block on `start_session` or `start_lane`. No check can refuse one before the call. `hooks/start_session_audit.py` prints a note after a lane start whose brief has no backed line: fix the brief before the card runs, or send the hits to the new session. It is never a reason to stop the session. A start that is no lane is not judged.
 - Lane starts (`create_session`) and lane briefs by a cloud or desktop `send_message` get the block, and need no line, when `lane_target` in `hooks/guard_inject.py` names them. The words come from the brief's `## Task` section when it has one, else from the text less its Grant, brief, switch and lease lines.
 - A lane start or lane brief gets no block, and keeps the line-and-run refusal, when its body names no work, its working folder is in no git repo, its text already holds the block's first line, a lane brief holds a clock mark, or a lane start names another repo than the caller's.
-- A lane brief by `SendMessage` gets no block, so it needs its line. The app forwards it as the desktop send, which would judge the block's text again.
+- A `SendMessage` call that is a lane brief gets no block, so it needs its line. When the app forwards it as the desktop send, that call gets the block.
 - A lane brief names no repo, so it is searched in the sender's repo.
 - A lane call with the block runs the search an Agent spawn runs. The block and the repo-tag rule share the read of the repo (`checkout_repo`).
 - One hook's rewrite reaches a call, and `hooks/send_fill.py` rewrites a send that holds a clock mark. So a lane brief with a mark gets no block.

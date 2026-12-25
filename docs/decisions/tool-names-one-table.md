@@ -13,14 +13,14 @@ Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`): "expand its s
 | Act | Table and reader, in `hooks/shared_names.py` unless named | What changed |
 |---|---|---|
 | Page database call | `PAGE_HOOK_TOOLS`, `is_page_call` | decision `page-call-one-form` |
-| Session send | `SESSION_SENDS`, `session_send` | A lane brief sent with the desktop send meets the prior-work rule and the bare-id rule, and gets the hits block. A `SendMessage` that opens as a lane brief meets both rules and gets no block. |
+| Session send | `SESSION_SENDS`, `session_send` | A lane brief sent with the desktop send meets the prior-work rule and the bare-id rule, and gets the hits block. A `SendMessage` that opens as a lane brief meets both rules and gets no block itself; its forward by the app is a desktop send. |
 | Session start | `SESSION_STARTS` | A desktop lane start with no backed `Prior work:` line gets a note after the call. |
 | Page publish | `PAGE_PUBLISH_VERBS` | The guard and the page export read one list. No verdict changed. |
 | Check-in | `CI_CHECKIN_TOOLS`, `checkin_tool` | The Stop reads the fire time that a `CronCreate` result gives. |
 | GitHub write | the lists in `hooks/guard_merge.py` and `hooks/guard_run_cancel.py` | A close by the GitHub connector ends the CI wait, as `gh pr close` does. |
 | Archive, title, browser | their own files | Nothing. The search of Dec 24, 2026 found no missed name. |
 
-- The desktop send is judged by `lane-one-topic` and `lane-step-dup` only on evidence that it can read: a live step lease, or an open pull request, that shows other work. A source that cannot be read passes with one line on stderr. The cloud send still refuses there.
+- The desktop send is judged by `lane-one-topic` and `lane-step-dup` only on evidence that it can read: a live step lease, or an open pull request, that shows other work. A source that cannot be read passes with one line on stderr. The cloud send still refuses there. Its Grant line is judged as on the cloud send.
 - The GitHub lists are not joined. `update_pull_request_branch` is a push to one reader and an edit to another, and one table would change a verdict.
 
 ## Mistake and harm
@@ -35,6 +35,7 @@ Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`): "expand its s
 - A start that is no lane, with no prior-work run.
 - A lane that a desktop session started and that holds no step lease: the topic and step rules know no work for it.
 - A wrong target id typed by hand on the desktop: `target-id-in-roster` refuses on missing evidence, so it stays with the cloud send.
+- A bare session id in a desktop send that is no lane brief, such as a role brief (decision `brief-ids-in-roster`).
 - A brief sent by `send_later` or written by a script.
 - A send by git mail. Pull request 5082 holds that reader, and decision `mailbox-core-waits` holds the pull request.
 - A GitHub write through a connector with another server name.
