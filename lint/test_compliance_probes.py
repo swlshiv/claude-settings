@@ -728,6 +728,19 @@ class Ios(unittest.TestCase):
             with self.subTest(gap=name, definitions=definitions):
                 repo = self.edit(self.gold(), "Makefile", "phone:\n\tios-ship install\n", definitions + "phone:\n\t%s install\n" % name)
                 self.red(repo, "ship path: gap - Makefile target does not call ios-ship: phone")
+        # A tool the reader cannot resolve is unknown: a `$(shell ...)` value, or a variable an included file may set.
+        for case, definitions, name in (
+                ("a shell value", "SHIP ?= $(shell command -v ios-ship || echo ios-ship)\n", "$(SHIP)"),
+                ("set in an included file", "include ship.mk\n", "$(SHIP_TOOL)")):
+            with self.subTest(unknown=case):
+                repo = self.edit(self.gold(), "Makefile", "phone:\n\tios-ship install\n", definitions + "phone:\n\t%s install\n" % name)
+                repo.write("ship.mk", "SHIP_TOOL := ios-ship\n")
+                self.assertEqual(self.grade(repo, "ship path"), "unknown")
+        for definitions, name in (("include ship.mk\nSHIP_TOOL := tools/ship.sh\n", "$(SHIP_TOOL)"),
+                                  ("include ship.mk\n", "tools/ship.sh")):
+            with self.subTest(gap_beside_an_include=name):
+                repo = self.edit(self.gold(), "Makefile", "phone:\n\tios-ship install\n", definitions + "phone:\n\t%s install\n" % name)
+                self.red(repo.write("ship.mk", "OTHER := 1\n"), "ship path: gap - Makefile target does not call ios-ship: phone")
 
     def test_hand_kept_project_file_is_partial(self):
         repo = self.gold().write("native/Tally.xcodeproj/project.pbxproj", "SWIFT_VERSION = 6.0;\n")
@@ -757,6 +770,22 @@ class Ios(unittest.TestCase):
                              "-scheme Tally -only-testing:TallyTests -collect-test-diagnostics never")
             self.assertIn("ci checks: gap - no workflow compiles the app", self.line(repo, "ci checks"))
 
+        def matrix(values, command="${{ matrix.cmd }}"):
+            repo = self.edit(self.gold(), self.FLOW, "run: make app-build", "run: " + command)
+            return self.edit(repo, self.FLOW, "    runs-on: macos-26\n",
+                             "    runs-on: macos-26\n    strategy:\n      matrix:\n        cmd: %s\n" % values)
+
+        with self.subTest("a matrix command whose list holds the compile is no gap"):
+            self.assertIn(self.grade(matrix("[make app-build]"), "ci checks"), ("pass", "unknown"))
+        with self.subTest("a matrix command that cannot be read is unknown"):
+            self.assertEqual(self.grade(matrix("${{ fromJSON(vars.COMMANDS) }}"), "ci checks"), "unknown")
+        with self.subTest(control="a matrix value as an argument is no command"):
+            repo = matrix("${{ fromJSON(vars.COMMANDS) }}", "echo ${{ matrix.cmd }}")
+            self.assertIn("ci checks: gap - no workflow compiles the app", self.line(repo, "ci checks"))
+        with self.subTest(control="an unread command beside a compile"):
+            repo = matrix("${{ fromJSON(vars.COMMANDS) }}", "${{ matrix.cmd }}\n      - run: make app-build")
+            self.assertEqual(self.grade(repo, "ci checks"), "pass")
+
     def test_a_compile_that_no_unlabeled_ready_pull_request_starts_is_no_ci_check(self):
         job_if = "    if: ${{ needs.scope.outputs.macos == 'true' }}\n"
         types = "    types: [opened, synchronize, reopened, ready_for_review]\n"
@@ -773,6 +802,36 @@ class Ios(unittest.TestCase):
                     repo = self.edit(repo, self.FLOW, old, new)
                 self.assertIn("ci checks: gap - no workflow runs the package tests; no workflow compiles the app",
                               self.line(repo, "ci checks"))
+        lacks = "ci checks: gap - no workflow runs the package tests; no workflow compiles the app"
+        main = "github.ref == 'refs/heads/main'"
+        merged = "github.event.pull_request.merged == true"
+        for expr in (main, "github.event_name == 'push' && " + main, merged):  # read, and false on a ready pull request
+            with self.subTest(false_on_a_ready_pull_request=expr):
+                repo = self.edit(self.gold(), self.FLOW, job_if, "    if: %s\n" % expr)
+                self.assertIn(lacks, self.line(repo, "ci checks"))
+        for expr in ("github.ref != 'refs/heads/main'", "github.event.pull_request.merged != true"):
+            with self.subTest(true_on_a_ready_pull_request=expr):
+                repo = self.edit(self.gold(), self.FLOW, job_if, "    if: %s\n" % expr)
+                self.assertEqual(self.grade(repo, "ci checks"), "pass")
+        for case, new in (("a >- block", "    if: >-\n      github.event_name == 'push'\n"),  # a gap when the block is read
+                          ("a label through join", "    if: ${{ contains(join(github.event.pull_request.labels.*.name, ','), 'ios') }}\n")):
+            with self.subTest(never_a_pass=case):
+                repo = self.edit(self.gold(), self.FLOW, job_if, new)
+                self.assertIn(self.grade(repo, "ci checks"), ("gap", "unknown"))
+        unread = "    if: ${{ startsWith(vars.RUN_MAC, 'y') }}\n"
+        with self.subTest(unread="a job"):
+            repo = self.edit(self.gold(), self.FLOW, job_if, unread)
+            self.assertRegex(self.line(repo, "ci checks"), r"^ci checks: unknown - .*\bmacos\b")
+        with self.subTest(unread="a step"):
+            repo = self.edit(self.gold(), self.FLOW, "- name: Compile the app\n",
+                             "- name: Compile the app\n        if: ${{ startsWith(vars.RUN_MAC, 'y') }}\n")
+            self.assertRegex(self.line(repo, "ci checks"), r"^ci checks: unknown - .*\bmacos\b")
+        with self.subTest(control="an unread job beside a job that runs both"):
+            repo = self.edit(self.gold(), self.FLOW, job_if, unread)
+            repo = self.edit(repo, self.FLOW, "  all-jobs-passed:\n",
+                             "  plain:\n    runs-on: macos-26\n    steps:\n      - run: make kit-test\n"
+                             "      - run: make app-build\n  all-jobs-passed:\n")
+            self.assertEqual(self.grade(repo, "ci checks"), "pass")
 
     def test_ui_tests_on_each_pull_request_are_red(self):
         repo = self.edit(self.gold(), ".github/workflows/ios.yml", "run: make app-build",
@@ -3087,7 +3146,14 @@ class Playwright(unittest.TestCase):
         with self.subTest(control="a file the probe does not read"):
             code, out = spoiled("docs/old note.md").run("playwright")
             self.assertEqual((code, head(out).startswith("playwright: n/a")), (0, True), out)
-        for rel in ("scripts/ci setup.sh", "app/package.json", self.WORKFLOW):
+        with self.subTest("a PNG under .devcontainer is no text file to read"):
+            repo = Repo(self).write(self.WORKFLOW, "      - run: npx playwright install chromium\n")
+            repo.write(".devcontainer/app icon.png")
+            with open(os.path.join(repo.root, ".devcontainer", "app icon.png"), "wb") as handle:
+                handle.write(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01")
+            code, out = repo.git("add", ".devcontainer/app icon.png").run("playwright")
+            self.assertEqual((code, out.strip()), (0, "playwright: in shape - no apt step"))
+        for rel in ("scripts/ci setup.sh", "app/package.json", self.WORKFLOW, ".devcontainer/devcontainer.json"):
             with self.subTest(rel=rel):
                 repo = spoiled(rel)
                 code, out = repo.run("playwright")
