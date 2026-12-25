@@ -8,11 +8,13 @@ relayed-head (a run with --head), standing-refusal (a standing or other-lane clo
 main-run, open-head, head-checks, record-claim (a run that pushes a claim), prove, merge-call. No debt-check phase: ruling R2 (owner, 14:07 CST Nov 10) moved the Retire run into CI.
 The after-merge steps are phases too, in this order: after-merge-lock (the wait only, not the steps under the lock), local-base,
 install (afterMerge), branch-delete, prose-judge, where-else, pace, safe-sweep. A step that does not run prints no line.
+The two judges' checks (prose-judge, where-else) run at once, and pace and safe-sweep run while they wait, so the lines of those phases may
+interleave: each still prints its own start then done. Every other phase keeps its place.
 The most lines a run prints: 38 (a cloud PUT run that claims and merges in one run, 19 phases), 18 for a queue-merged pull request (9), 16 for an enqueue with --head (8).
 Cases 1 and 2 drive the helper with a fake clock (merge.time.time), so no case sleeps. Cases 3 and 4 run merge.main through the
 scripted host of merge/test_merge.py: the Env fixture and its model guard come from there, a case extends it, and nothing is copied.
 Importing test_merge runs none of its cases.
-Cost per case: a successful run prints two lines a phase, starts no thread, and leaves no file in its temp root or in its clone.
+Cost per case: a successful run prints two lines a phase, starts a thread only for a judge's check, leaves none alive, and leaves no file in its temp root or in its clone.
 No case calls a model, installs or sweeps: the judges and the pace reader are stubs, afterMerge is `exit 0`, and tm.Env stubs the sweep.
 Temp files: each case's folder comes from tm.Env, which takes this run's folder (lint/_test_temp.py) and removes it at exit.
 """
@@ -67,6 +69,39 @@ def phase_pairs(text):
     return [(name, kind) for name, kind, _ in phase_forms(text)]
 
 
+CHECKS = ("prose-judge", "where-else")  # the judges' checks: they run at once, so their lines have no fixed place among the others
+OVERLAPPING = CHECKS + ("pace", "safe-sweep")  # the phases that may be open at the same time as another
+
+
+def split_checks(text):
+    """-> (the (name, kind) pairs of every phase but CHECKS, in print order; {check: its own kinds, in print order})."""
+    pairs = phase_pairs(text)
+    return [p for p in pairs if p[0] not in CHECKS], {c: [k for n, k in pairs if n == c] for c in CHECKS}
+
+
+def in_order(names):
+    """-> what split_checks gives for a run whose phases are `names`, each run to its end."""
+    return ([(p, k) for p in names if p not in CHECKS for k in ("start", "done")],
+            {c: ["start", "done"] if c in names else [] for c in CHECKS})
+
+
+class Overlap:
+    """Events the stand-ins of one run meet on, with no sleep and no clock read. The first wait that runs out is recorded, and every later
+    wait returns at once, so a run whose steps do not overlap ends red after one BOUND and never hangs."""
+    BOUND = 10  # seconds: a hang guard well above a run whose stand-ins do overlap, which waits for none of it
+
+    def __init__(self):
+        self.events = collections.defaultdict(threading.Event)
+        self.missed = []
+
+    def set(self, name):
+        self.events[name].set()
+
+    def wait(self, who, name):
+        if not self.missed and not self.events[name].wait(self.BOUND):
+            self.missed.append(f"{who} waited for {name}, which did not come while it ran")
+
+
 class TimedPhaseLines(unittest.TestCase):
     """timed_phase prints one start line, then one done or stopped line, with whole seconds of the fake clock. The clock is tm.Clock: the
     block moves it on, so no case sleeps and no assert reads the real clock."""
@@ -94,6 +129,37 @@ class TimedPhaseLines(unittest.TestCase):
                 self.assertIsNone(err, f"the block raised {err!r} with no fault set")
                 self.assertEqual(phase_forms(text), [("lock", "start", None), ("lock", "done", want)],
                                  f"the block advanced the clock {advance} s; the printed phase lines are wrong")
+        # Two phases open at once on two threads, the first one opened ending first: each has its own time and its own owner calls, and a
+        # call made after both have ended is under none.
+        clock, meet = tm.Clock(1000.0), Overlap()
+        host = merge.Host(repo="o/r", pause=lambda s: None)
+        call = lambda n: host.count_call(["api", "repos/o/r/pulls/7"], n)
+
+        def first():
+            with phase("prose-judge"):
+                meet.set("first open")
+                meet.wait("prose-judge", "second open")
+                call(1)
+
+        out = io.StringIO()
+        with unittest.mock.patch.object(merge.time, "time", clock.now), contextlib.redirect_stdout(out):
+            thread = threading.Thread(target=first)
+            thread.start()
+            meet.wait("the case", "first open")
+            clock.t = 1002.0
+            with phase("safe-sweep"):
+                clock.t = 1005.0
+                meet.set("second open")
+                thread.join(Overlap.BOUND)
+                call(2)
+                clock.t = 1012.0
+            call(4)
+        self.assertEqual(meet.missed, [], "the two phases did not overlap, so the case proves nothing")
+        self.assertEqual(sorted(f for f in phase_forms(out.getvalue()) if f[1] == "done"), [("prose-judge", "done", 5), ("safe-sweep", "done", 10)],
+                         "overlapping phases did not each print their own time")
+        self.assertEqual(host.phase_counts, {"prose-judge": 1, "safe-sweep": 2},
+                         "with two phases open, a call was not counted under the phase of the step that made it, or a call after both "
+                         "ended was counted under a phase")
 
     def test_a_block_that_raises_prints_stopped_and_reraises_the_same_exception(self):
         boom = merge.Stop("the head's own checks are not green")
@@ -199,6 +265,8 @@ NOT_PHASES = {
         "_m.os.path.join": at(C=2), "_m.os.path.exists": at(C=2), "_m.os.makedirs": at(C=2), "_m.os.getpid": at(C=2),},
     "a stop or a failure path, run only when the merge does not go on": {
         "_m.revert_claim": at(C=2), "_m.shutil.rmtree": at(C=2),},
+    "builds a thread object, which does no I/O and starts nothing; its target is scanned by this case itself, call by call": {
+        "_m.threading.Thread": at(A=1),},
     "scanned by this case itself, call by call": {
         "confirm_merged": at(C=1), "_m.after_landed": at(C=1, M=1), "_m.after_lock": at(C=1, M=1),},
     "times itself: its wait is the after-merge-lock phase inside it, which ConfirmPhases pins": {
@@ -377,23 +445,75 @@ class ConfirmPhases(tm.CloudSession):
             self.leave_no_pending_record()
 
     def test_a_successful_run_prints_each_phase_start_then_done_in_order(self):
+        # The stand-ins prove the overlap: each check returns only after the other has started and the sweep has run, and where-else ends
+        # first, so the report's order is not the order the checks ended in. Each step counts its owner calls as the real Host would.
         self.set_steps()
-        rc, out = self.run_merge_once("7", "--confirm")
+        meet, posted = Overlap(), []
+        counter = merge.Host(repo="o/r", pause=lambda s: None)
+        call = lambda n: counter.count_call(["api", "repos/o/r/pulls/7"], n)
+        real_sweep = merge.run_safe_sweep
+
+        def prose(plan, n):
+            meet.set("prose start")
+            meet.wait("the prose judge", "where start")
+            meet.wait("the prose judge", "sweep")
+            meet.wait("the prose judge", "where end")
+            call(1)
+            return ["stub prose 1", "stub prose 2"]
+
+        def where(plan, n):
+            meet.set("where start")
+            meet.wait("the where-else check", "prose start")
+            meet.wait("the where-else check", "sweep")
+            call(2)
+            meet.set("where end")
+            return ["stub where 1"]
+
+        def swept(root):
+            meet.wait("the safe sweep", "prose start")
+            meet.wait("the safe sweep", "where start")
+            call(3)
+            real_sweep(root)
+            merge.say("stub sweep line")
+            meet.set("sweep")
+
+        def post(n, body):
+            call(4)
+            posted.append(body)
+
+        with unittest.mock.patch.object(merge, "prose_judge_run", prose), unittest.mock.patch.object(merge, "where_else_run", where), \
+                unittest.mock.patch.object(merge, "run_safe_sweep", swept), unittest.mock.patch.object(self.host, "post_comment", post):
+            rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(meet.missed, [], "the two checks did not run at once with the pace lines and the safe sweep: " + out)
         self.assertEqual(rc, 0, out)  # scope first: the run merged, so every phase ran
         self.assertTrue(getattr(self.host, "merged", False), out)
         self.assertEqual(len(self.sweep_runs), 1, out)
-        self.assertEqual(phase_pairs(out), [(p, k) for p in PHASES + AFTER_PHASES for k in ("start", "done")],
+        self.assertEqual(split_checks(out), in_order(PHASES + AFTER_PHASES),
                          "the phase lines of a successful run are not each phase's start then done, in confirm's order, and no others")
+        report = ["stub prose 1", "stub prose 2", "stub where 1"]
+        self.assertEqual(out.count("\n".join(report) + "\n"), 1, "the report is not printed once, whole, prose judge then where-else: " + out)
+        self.assertEqual(posted, ["\n".join([merge.JUDGE_FLAGS_MARKER, *report])], "the saved judge flags are not the printed report")
+        self.assertEqual(counter.phase_counts, {"prose-judge": 1, "where-else": 2, "safe-sweep": 3},
+                         "a step's owner calls are not counted under its own phase, or the report's post is counted under one")
 
     def stopped_in(self, name, target, attribute, fault, merged=True, argv=(), **steps):
         """Run a confirm in which `target.attribute` is `fault`, which raises Stopped inside the step `name`. `merged`: the step comes after the merge."""
         self.set_steps(**steps)
         out = io.StringIO()
+        threads_before = set(threading.enumerate())
         with unittest.mock.patch.object(target, attribute, fault), self.assertRaises(Stopped):
             self.run_merge_once("7", "--confirm", *argv, stdout=out)
+        self.assertEqual([t.name for t in threading.enumerate() if t not in threads_before], [], "the stopped run left a thread alive")
         self.assertEqual(bool(getattr(self.host, "merged", False)), merged, out.getvalue())  # scope first: the fault came on the expected side of the merge
-        self.assertEqual(phase_pairs(out.getvalue())[-2:], [(name, "start"), (name, "stopped")],
-                         f"a fault inside the {name} step did not leave that phase's start and stopped lines as the last two")
+        pairs = phase_pairs(out.getvalue())
+        if name not in OVERLAPPING:
+            self.assertEqual(pairs[-2:], [(name, "start"), (name, "stopped")],
+                             f"a fault inside the {name} step did not leave that phase's start and stopped lines as the last two")
+        self.assertEqual([k for n, k in pairs if n == name], ["start", "stopped"],
+                         f"a fault inside the {name} step did not leave that phase with one start line and one stopped line")
+        if name in CHECKS:
+            self.assertEqual([body for _n, body in self.host.posted if merge.JUDGE_FLAGS_MARKER in body], [],
+                             "an interrupted check still saved a judge report")
 
     def test_a_run_that_claims_and_merges_prints_the_most_lines_a_run_can_print(self):
         self.set_steps(claim=True)
@@ -405,7 +525,7 @@ class ConfirmPhases(tm.CloudSession):
         self.assertRegex(out, r"merge: Record-claim: .* pushed to feat")
         ran = ("relayed-head", "standing-refusal", "lint-check", "queue-hint", "lock", "main-run", "open-head", "head-checks", "record-claim",
                "prove", "merge-call") + AFTER_PHASES
-        self.assertEqual(phase_pairs(out), [(p, k) for p in ran for k in ("start", "done")],
+        self.assertEqual(split_checks(out), in_order(ran),
                          "a one-run claim and merge does not print each step's start then done, record-claim between head-checks and prove")
         self.assertEqual(len(phase_pairs(out)), 38, out)
 
@@ -450,7 +570,7 @@ class ConfirmPhases(tm.CloudSession):
         self.assertEqual(rc, 0, out)  # scope first: the after-merge steps ran and passed
         self.assertIn("#7 was merged by the queue", out)
         ran = ("open-head",) + AFTER_PHASES
-        self.assertEqual(phase_pairs(out), [(p, k) for p in ran for k in ("start", "done")],
+        self.assertEqual(split_checks(out), in_order(ran),
                          "a queue-merged pull request's phase lines are not open-head and then the after-merge steps")
 
     def test_a_fault_in_the_after_merge_lock_wait_prints_its_stopped_line(self):
@@ -501,9 +621,21 @@ class ConfirmPhases(tm.CloudSession):
         tmp_root = os.path.join(self.t, "run-tmp")  # the run's own temp root: the worktree tree is made under it, and removed by the run
         os.makedirs(tmp_root)
         threads_before = set(threading.enumerate())  # a set, not a count: a daemon thread of an earlier case may end during the run
-        with unittest.mock.patch.object(tempfile, "tempdir", tmp_root):
+        starts, ran_after_lock = [], []
+        real_start, real_after_lock = threading.Thread.start, merge.after_lock
+
+        def after_lock(*args, **kwargs):
+            def counting_start(thread):
+                starts.append(thread.name)
+                return real_start(thread)
+            ran_after_lock.append(True)
+            with unittest.mock.patch.object(threading.Thread, "start", counting_start):
+                return real_after_lock(*args, **kwargs)
+        with unittest.mock.patch.object(tempfile, "tempdir", tmp_root), unittest.mock.patch.object(merge, "after_lock", after_lock):
             rc, out = self.run_merge_once("7", "--confirm")
         self.assertEqual(rc, 0, out)  # scope first: the run merged
+        self.assertEqual(ran_after_lock, [True], "scope first: after_lock did not run through merge.after_lock, so no thread start was counted")
+        self.assertEqual(starts, [], "with no judge plan and no where-else plan, after_lock started a thread")
         new_threads = [t.name for t in threading.enumerate() if t not in threads_before]
         self.assertEqual(new_threads, [], "the run left a thread alive that was not alive before it")
         self.assertEqual(os.listdir(tmp_root), [], "the run left a file in its temp root")
