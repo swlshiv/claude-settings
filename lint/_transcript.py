@@ -40,7 +40,10 @@ _page_db_method = getattr(_SHARED_NAMES, "page_db_method", lambda name: None)
 is_page_call = getattr(_SHARED_NAMES, "is_page_call", lambda name, inp: name in (DATA_TOOL, "mcp__" + DATA_TOOL))
 _checkin_tool = getattr(_SHARED_NAMES, "checkin_tool", lambda name: None)
 
-SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
+# The keys of shared_names.SESSION_SENDS. The literal is a copy for a missing or old shared_names.py, without which no
+# send would be judged; hooks/test_shared_names.py holds it equal to the table.
+SEND_TOOLS = tuple(getattr(_SHARED_NAMES, "SESSION_SENDS", ())) or (
+    "mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
 
 
 def send_remedy():

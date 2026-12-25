@@ -66,13 +66,15 @@ def steppr_create(name, expected, env_path, prompt=LANE_PROMPT, tags=STEPPR_TAGS
         source_url=fields.get("source_url", LANE_SOURCE_URL))
 
 
-def steppr_send(name, expected, env_path, message, carries=(), rule=STEPPR_RULE, prefix="lane-step-dup: ", transcript=None):
+def steppr_send(name, expected, env_path, message, carries=(), rule=STEPPR_RULE, prefix="lane-step-dup: ", transcript=None,
+                tool=SEND_MESSAGE, target=STEPDUP_NEW):
     """A send_message the pull request rule judges. The target is a lane on the brief's topic, and the transcript holds
     its record, so lane-one-topic passes the brief and only this rule decides it. An allow must print nothing. `rule`,
-    `prefix` and `transcript` work as in steppr_create (the empty step-dup read when `transcript` is None)."""
-    add(prefix + name, expected, rule=None if expected == "allow" else rule, tool=SEND_MESSAGE,
+    `prefix` and `transcript` work as in steppr_create (the empty step-dup read when `transcript` is None). `tool` is the send
+    tool; the built-in SendMessage names its target in `to`."""
+    add(prefix + name, expected, rule=None if expected == "allow" else rule, tool=tool,
         cwd=NOGIT, transcript=transcript or role_path("stepdup-send-empty"), env=ROLE_ENV, silent=expected == "allow",
-        carries=carries, env_path=env_path, session_id=STEPDUP_NEW, message=message)
+        carries=carries, env_path=env_path, message=message, **{"to" if tool == "SendMessage" else "session_id": target})
 
 
 # Refused: an open lane pull request on the step's slug. The refusal names the pull request.
@@ -179,6 +181,31 @@ steppr_create("a lane start whose Prior work line says none found for its words 
 steppr_send("a lane brief whose body says none found for its words is allowed while the slug's pull request is closed, both searches ran and a --prior-work run ran",
             "allow", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF + "\n" + PW_NONE_FOR, prefix="prior-work: ",
             transcript=STEPPR_SEARCHED_SEND)
+
+# ---- Prior work on the other session sends (ruling own-translator-every-family). The desktop app's send is judged as the
+# cloud send. The built-in SendMessage is judged only when its first non-blank line, after an optional Grant line, is the
+# lane brief line. The step rules and target-id-in-roster stay on the cloud send in this part.
+STEPPR_DESKTOP_SEND = "mcp__ccd_session_mgmt__send_message"
+steppr_send("a desktop lane brief with no Prior work line, in a folder with no git repo, is refused", "deny",
+            fake_gh_path(ARCHCLOSED), STEPPR_BRIEF, rule=PW_RULE, prefix="prior-work: ", carries=PW_LINE,
+            tool=STEPPR_DESKTOP_SEND)
+steppr_send("a SendMessage lane brief with no Prior work line is refused", "deny", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF,
+            rule=PW_RULE, prefix="prior-work: ", carries=PW_LINE, tool="SendMessage", target="lane-worker")
+# The target is in no roster, holds no lease, and its step has an open pull request: each cloud target rule would refuse it.
+steppr_send("a desktop lane brief with a backed Prior work line passes, and no cloud target rule reads it", "allow",
+            fake_gh_path(ARCHOPEN), STEPPR_BRIEF + "\n" + PW_NONE_FOR, prefix="prior-work: ",
+            transcript=STEPPR_SEARCHED_SEND, tool=STEPPR_DESKTOP_SEND, target="session_01NotOnAnyRoster9")
+steppr_send("a SendMessage lane brief with a backed Prior work line passes", "allow", fake_gh_path(ARCHCLOSED),
+            STEPPR_BRIEF + "\n" + PW_NONE_FOR, prefix="prior-work: ", transcript=STEPPR_SEARCHED_SEND, tool="SendMessage",
+            target="lane-worker")
+steppr_send("a SendMessage whose lane brief line is not its first line is a plain message and passes", "allow",
+            fake_gh_path(ARCHCLOSED), "Status: the step is done.\n" + STEPPR_BRIEF, prefix="prior-work: ",
+            tool="SendMessage", target="lane-worker")
+steppr_send("a lane brief on another server's send_message is allowed: a made-up new send tool is not caught until it joins "
+            "the send table", "allow", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF, prefix="prior-work: ",
+            tool="mcp__other__send_message")
+steppr_send("a lane brief text on send_later is allowed: a check-in is no session send", "allow", fake_gh_path(ARCHCLOSED),
+            STEPPR_BRIEF, prefix="prior-work: ", tool="mcp__claude-code-remote__send_later")
 
 # A parenthesised qualifier after n/a, or after a bare none, names nothing in a lane start either: the constants are section
 # 40805's, and the lane start is judged by the same parser as a builder spawn.

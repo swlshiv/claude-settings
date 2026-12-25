@@ -1664,6 +1664,14 @@ class GuardCodeNamesListed(unittest.TestCase):
                 self.fail("the guard matcher does not list %s, which %s names"
                           % (name, ", ".join(sorted(found[name]))))
 
+    def test_the_scan_reads_the_send_names_from_the_shared_table(self):
+        # A send name that moves into hooks/shared_names.py must stay in the scan, or the matcher check goes blind to it.
+        found = guard_code_mcp_names()
+        for name in ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message"):
+            with self.subTest(name=name):
+                self.assertIn("shared_names.py", found.get(name, set()),
+                              "the scan does not read %s from the shared send table" % name)
+
     def test_guard_matcher_lists_the_six_browser_tools_by_exact_name(self):
         # Rule agent-browser-file-open judges the URL-opening calls of the built-in browser and of the cloud session's
         # mcp__remote-devices__ browser. Each of the six names must be an exact entry of the guard's list: a regex that

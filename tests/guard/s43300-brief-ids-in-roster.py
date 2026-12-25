@@ -172,15 +172,16 @@ def _bad_ids(bad):
     return (bad,) if isinstance(bad, str) else tuple(bad)
 
 
-def roster_send(name, expected, message, cwd=ROSTER_REPO, target=ROSTER_RUNNER, bad=None, **kw):
-    """A send_message the guard judges. A deny names its rule, and never the bad id."""
+def roster_send(name, expected, message, cwd=ROSTER_REPO, target=ROSTER_RUNNER, bad=None, tool=ROSTER_SEND, **kw):
+    """A send the guard judges. A deny names its rule, and never the bad id. The built-in SendMessage names its target in
+    `to`."""
     kw.setdefault("session", RELAY_SENDER)
     kw.setdefault("config", RELAY_CFG)
     if expected == "deny":
-        add(name, "deny", rule=ROSTER_RULE, tool=ROSTER_SEND, cwd=cwd, session_id=target, message=message,
-            lacks=_bad_ids(bad), **kw)
+        kw.update(rule=ROSTER_RULE, lacks=_bad_ids(bad))
     else:
-        add(name, "allow", tool=ROSTER_SEND, cwd=cwd, session_id=target, message=message, silent=True, **kw)
+        kw.update(silent=True)
+    add(name, expected, tool=tool, cwd=cwd, message=message, **{"to" if tool == "SendMessage" else "session_id": target}, **kw)
 
 
 def roster_start(name, expected, prompt, cwd=ROSTER_REPO, bad=None):
@@ -344,3 +345,25 @@ roster_send("brief-ids-in-roster: an empty roster, placeholders only, refuses a 
 # An unreadable roadmap ref: it resolves to nothing readable.
 roster_send("brief-ids-in-roster: an unreadable roadmap ref refuses a bare wrong id", "deny",
             GRANT_TASK + "Runner 10 is " + ROSTER_WRONG + ".", cwd=ROSTER_UNREADABLE, bad=ROSTER_WRONG)
+
+# ---- The other session sends (ruling own-translator-every-family). The desktop app's send is read as the cloud send: any
+# Grant, Lane brief or role-word line. The built-in SendMessage is read only when its first non-blank line, after an
+# optional Grant line, is the lane brief line.
+ROSTER_DESKTOP_SEND = "mcp__ccd_session_mgmt__send_message"
+ROSTER_LANE_BRIEF = "Lane brief: icon-a. Topic: icons."
+roster_send("brief-ids-in-roster: a desktop Lane brief that names a bare wrong id is refused", "deny",
+            ROSTER_LANE_BRIEF + "\nRunner 10 is " + ROSTER_WRONG + ".", bad=ROSTER_WRONG, tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: a desktop Grant and Task message that names a bare local id is refused", "deny",
+            GRANT_TASK + "Runner 10 is " + BRIEF_LOCAL_ID + ".", bad=BRIEF_LOCAL_ID, tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: a SendMessage Lane brief after a Grant line that names a bare wrong id is refused", "deny",
+            ROSTER_GRANT + "\n\n" + ROSTER_LANE_BRIEF + "\nRunner 10 is " + ROSTER_WRONG + ".", bad=ROSTER_WRONG,
+            tool="SendMessage", target="lane-worker")
+roster_send("brief-ids-in-roster: a desktop Lane brief with its id in backticks is allowed", "allow",
+            ROSTER_LANE_BRIEF + "\nThe incident id was `" + ROSTER_WRONG + "`.", tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: a plain desktop message that names an id is allowed", "allow",
+            "Status: PR 12 merged. Runner 10 is " + ROSTER_WRONG + ".", tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: a SendMessage with a role-word opener and an id is allowed: only a lane brief line counts",
+            "allow", "Brief: wake " + ROSTER_WRONG + ".", tool="SendMessage", target="lane-worker")
+roster_send("brief-ids-in-roster: a lane brief with an id on another server's send_message is allowed: a made-up new send "
+            "tool is not caught until it joins the send table", "allow",
+            ROSTER_LANE_BRIEF + "\nRunner 10 is " + ROSTER_WRONG + ".", tool="mcp__other__send_message")
