@@ -2,7 +2,8 @@
   "added": "2026-12-25T07:15:30Z",
   "alone": true,
   "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
-  "context": "Goal: every repo passes the strict check, so that degen's test runs can go on again\nProblem (rule): your exception for wide test picks was read back to you as server/api.py and server/db.py only, and server/media.py needs one too\nBased on (read): two refuters say a split only moves media.py's problem into a new file that still runs 204 to 217 of 319 test files\nBased on (measured): a change to media.py runs 218 of the 319 test files today\nDeparts from: main names api.py and db.py only \u2014 media.py becomes a third named file\nWaiting on: degen's strict check; the compliance session adds the row or leaves it\nSource: degen docs/decisions/shared-server-files.md on main at b7f77fd1b8. Both refuters and the CI speed session would say yes.",
+  "closed": "2026-12-25T10:56:00Z",
+  "context": "Closed with no exception, on the compliance session's measurement of 04:55 CST Dec 25: 105 of 319 test files catch every fault in media.py that any test catches, under half, so neither media.py nor api.py needs one.",
   "home": "test-map-design",
   "kind": "decision",
   "n": 1395,
@@ -47,7 +48,7 @@
       "label": "No, only the two"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May degen's server/media.py be the third file with a named exception?",
   "why": "A choice that loosens a shared check is never the one recommended, although both refuters would say yes."
 }
