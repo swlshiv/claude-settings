@@ -3278,6 +3278,8 @@ ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix ho
 ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
 ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
 ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
+ARCHIVE_ALWAYS_NEW_SHAPES = ("private-key",)  # the shape matches the header line only, and the key body below can be long
+ARCHIVE_HELD_LINES_AFTER = 5  # lines under a match that HEAD must hold too: `password: |` puts its value below the name
 ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janitor@localhost.invalid",
                  "GIT_COMMITTER_NAME": "janitor sweep", "GIT_COMMITTER_EMAIL": "janitor@localhost.invalid"}
 _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
@@ -3318,8 +3320,24 @@ def _secret_shapes():
     return _SECRET_SHAPES["loaded"]
 
 
-def _token_kind(added_text: str):
-    """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load."""
+def _held_match(text: str, match, held: str):
+    """True when HELD holds, as one run of whole lines, the lines of TEXT that MATCH touches and the
+    ARCHIVE_HELD_LINES_AFTER lines after them (fewer at the end of TEXT)."""
+    start = text.rfind("\n", 0, match.start()) + 1
+    end = text.find("\n", max(match.start(), match.end() - 1))
+    for _line in range(ARCHIVE_HELD_LINES_AFTER):
+        if end < 0:
+            break
+        end = text.find("\n", end + 1)
+    run = text[start:] if end < 0 else text[start:end + 1]
+    ended = lambda lines: lines if lines.endswith("\n") else lines + "\n"
+    return "\n" + ended(run) in "\n" + ended(held)
+
+
+def _token_kind(added_text: str, held=None):
+    """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load. HELD is
+    HEAD's text of the same file: a match it already holds (`_held_match`) does not count, save for a shape of
+    ARCHIVE_ALWAYS_NEW_SHAPES."""
     loaded = _secret_shapes()
     if loaded is None:
         return None
@@ -3328,7 +3346,9 @@ def _token_kind(added_text: str):
         if name in ARCHIVE_PERSONAL_SHAPES:
             continue
         skip = no_secret.get(name, lambda match: False)
-        if any(not skip(match) for match in shape.finditer(added_text)):
+        old = None if name in ARCHIVE_ALWAYS_NEW_SHAPES else held
+        if any(not skip(match) and (old is None or not _held_match(added_text, match, old))
+               for match in shape.finditer(added_text)):
             return name
     return ""
 
@@ -3342,7 +3362,7 @@ def _blob_reads(path: str, blobs):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
 
     def run(mode, wanted):
-        done = _nowindow.run(["git", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
+        done = _nowindow.run(["git", "--no-replace-objects", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
                              capture_output=True, env=env)
         return done.stdout if done.returncode == 0 else None
 
@@ -3371,16 +3391,53 @@ def _blob_reads(path: str, blobs):
         return None
 
 
-def _content_scan(path: str, names, blobs=()):
+def _head_blobs(path: str, head: str):
+    """`{name: sha}` for the regular files commit HEAD holds; empty when the read failed."""
+    listed = _git_ok(path, ["--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", head])
+    found = {}
+    for entry in (listed or "").split("\0"):
+        meta, _, name = entry.partition("\t")
+        parts = meta.split()
+        if len(parts) == 3 and parts[0] in ("100644", "100755"):
+            found[name] = parts[2]
+    return found
+
+
+def _content_scan(path: str, head: str, names, blobs=(), fresh=()):
     """`(kind, name)` for the first file whose content holds a token shape, `("unscanned", name)` for the first
     one not read (over the size caps, not a regular file, unreadable), `("", None)` when all were read and clean,
     `(None, None)` when the shapes cannot load. NAMES are paths under PATH: the untracked files and the changed
     tracked files the archive would hold, read whole as bytes, binary or not, and matched as latin-1: the shapes
     are ASCII. BLOBS are `(name, sha)` pairs, the index blobs that differ from HEAD, read from git under the same
-    caps. A link is not followed: its target text is scanned, as git stores it."""
+    caps. A link is not followed: its target text is scanned, as git stores it. A match that commit HEAD's
+    version of the same path already holds does not count (`_token_kind`), unless the path is in FRESH, the
+    untracked files. A HEAD version counts toward the total cap, and one that is not read excuses nothing."""
     if _secret_shapes() is None:
         return None, None
     total = 0
+    in_head, held = None, {}  # both read only once a file holds a shape
+
+    def held_text(name):
+        nonlocal total, in_head
+        if name not in held:
+            if in_head is None:
+                in_head = _head_blobs(path, head)
+            sha = in_head.get(name)
+            read = None if sha is None else _blob_reads(path, [(name, sha)])
+            content = None if read is None else read.get(sha)
+            if content is not None and total + len(content) <= ARCHIVE_SCAN_TOTAL_BYTES:
+                total += len(content)
+                held[name] = content.decode("latin-1")
+            else:
+                held[name] = None
+        return held[name]
+
+    def new_kind(name, text):
+        kind = _token_kind(text)
+        if not kind or not head or name in fresh:
+            return kind
+        return _token_kind(text, held_text(name))
+
     for name in sorted(names):
         full = os.path.join(path, name)
         try:
@@ -3397,7 +3454,7 @@ def _content_scan(path: str, names, blobs=()):
                     text = handle.read(ARCHIVE_SCAN_FILE_BYTES + 1).decode("latin-1")
         except OSError:
             return "unscanned", name
-        kind = _token_kind(text)
+        kind = new_kind(name, text)
         if kind:
             return kind, name
     read = _blob_reads(path, blobs)
@@ -3406,7 +3463,7 @@ def _content_scan(path: str, names, blobs=()):
         total += 0 if content is None else len(content)
         if content is None or total > ARCHIVE_SCAN_TOTAL_BYTES:
             return "unscanned", name
-        kind = _token_kind(content.decode("latin-1"))
+        kind = new_kind(name, content.decode("latin-1"))
         if kind:
             return kind, name
     return "", None
@@ -3479,7 +3536,7 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     new_names = untracked + [name for status, name, *_ in changed + staged if status == "A"]
     names = untracked + [name for status, name in changed if status != "D"]
     blobs = [(name, sha) for status, name, sha in staged if status != "D"]
-    code, why = _file_leaks(path, new_names, names, blobs)
+    code, why = _file_leaks(path, head, new_names, names, blobs, set(untracked))
     if code:
         return code, why
     if not head:
@@ -3490,16 +3547,16 @@ def _leaks(path: str, head: str, untracked, changed, staged):
     return _unpushed_leaks(path, head, heads)
 
 
-def _file_leaks(path: str, new_names, names, blobs):
+def _file_leaks(path: str, head: str, new_names, names, blobs, fresh=()):
     """`(code, why)`, as `_leaks`, for files: the secret names and token shapes in NEW_NAMES, and the content of
-    NAMES (files on disk) and BLOBS (`(name, sha)` pairs) under `_content_scan`'s caps."""
+    NAMES (files on disk) and BLOBS (`(name, sha)` pairs) under `_content_scan`'s caps, against commit HEAD."""
     for name in new_names:
         secret = _names_secret_file(os.path.basename(name))
         if secret is None:
             return "unreadable", NO_DIRTY
         if secret:
             return "keep", "secret-named file %s" % name
-    kind, found = _content_scan(path, names, blobs)
+    kind, found = _content_scan(path, head, names, blobs, fresh)
     if kind is None:
         return "unreadable", NO_DIRTY
     if kind == "unscanned":
@@ -3531,7 +3588,7 @@ def _tree_leaks(path: str, head: str, trees):
                 new_names.add(name)
             if parts[4] != "D":
                 blobs.add((name, parts[3]))
-    return _file_leaks(path, sorted(new_names), [], blobs)
+    return _file_leaks(path, head, sorted(new_names), [], blobs)
 
 
 def _archive_name(entry: dict):
