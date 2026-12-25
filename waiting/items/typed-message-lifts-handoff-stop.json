@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-25T09:45:30Z",
+  "alone": true,
+  "context": "Goal: a request you type is worked on without a wait, and no session acts on a handoff that lost one of your rulings\nProblem (rule): may a message you type lift the check's stop for that turn, when you ruled on 2026-12-16 to keep the stop as it is?\nBased on (notes): the CI speed lane reports the stop lasts a median of 3.7 minutes over 54 checks\nBased on (notes): the lane reports the local banchi session saw it hold up a request you had just typed at 03:15 CST Dec 25, unmeasured\nBased on (read): you can already lift the stop once by typing override compaction-audit\nDeparts from: main the stop lifts only on the check's report or your typed override \u2014 a message you type also lifts it for that turn\nWaiting on: nothing stopped; the lane corrects the stop's misleading text either way",
+  "home": "typed-message-lifts-handoff-stop",
+  "kind": "decision",
+  "n": 1398,
+  "options": [
+    {
+      "gain": "You never wait for the check.",
+      "how": "A message you type lets the session work on it for that one turn.",
+      "id": "typed-lifts",
+      "key": "a",
+      "label": "Yes, my message lifts it",
+      "lose": "The session may act before it learns of a ruling its handoff dropped."
+    },
+    {
+      "gain": "No session acts on a handoff that lost a ruling.",
+      "how": "Only the check's report or your typed override lifts it.",
+      "id": "keep-stop",
+      "key": "b",
+      "label": "No, keep the stop",
+      "lose": "A request you type in those minutes waits unless you add the override."
+    }
+  ],
+  "port": false,
+  "rank": 35,
+  "rankAt": "2026-12-25T09:45:30Z",
+  "rankWhy": "A session reported that your own request had to wait.",
+  "recommended": "b",
+  "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
+  "repo": "swlshiv/claude-settings",
+  "short": "Typed message and stop",
+  "shown": [
+    {
+      "id": "typed-lifts",
+      "key": "a",
+      "label": "Yes, my message lifts it"
+    },
+    {
+      "id": "keep-stop",
+      "key": "b",
+      "label": "No, keep the stop"
+    }
+  ],
+  "status": "open",
+  "title": "When you type while a session checks its handoff, may it work on it at once?",
+  "why": "Your override already covers an urgent request."
+}
