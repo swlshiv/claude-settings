@@ -174,7 +174,7 @@ MUTATIONS = [
      'sweep',
      '"the index holds an unmerged path"',
      '""',
-     'test_an_unmerged_path_keeps_the_tree_as_dirty'),
+     'test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree'),
     ('failed read not named: git status',
      'sweep',
      '"git status could not be read"',
@@ -227,6 +227,72 @@ MUTATIONS = [
      '            decision["reason"] += ": fetch failed"\n'
      '        result["worktrees"].append(decision)\n        if entry.get("pushed_head"):',
      'test_a_failed_fetch_is_reported_once_and_is_no_trees_reason'),
+    # ---- what a keep's line says: the archive, the failed lock read, the unscanned counts ----
+    ('kept line: no keep names the archive',
+     'sweep',
+     'decision["reason"] += words',
+     'pass',
+     'test_a_live_lock_taken_after_the_listing_keeps_the_tree'),
+    ('kept line: a removal keep does not name the archive',
+     'sweep',
+     '    _remove_worktree(root, path, decision)\n    _name_archive(decision)\n',
+     '    _remove_worktree(root, path, decision)\n',
+     'test_a_hidden_edit_keep_puts_back_a_lock_already_lifted'),
+    ('kept line: a keep made in the sweep pass does not name the archive',
+     'sweep',
+     '_name_archive(decision)  # a keep from any step above',
+     'pass  # a keep from any step above',
+     'test_a_dirty_archive_that_does_not_happen_names_the_unpushed_archive'),
+    ('kept line: an unread idle time behind a lock is not named',
+     'sweep',
+     'else NO_IDLE if own is True',
+     'else "" if own is True',
+     'test_an_unreadable_ancestor_read_keeps_the_own_lock'),
+    ('kept line: a refused repository counts its leftover folders',
+     'sweep',
+     'and not sum(husk_counts.values()):',
+     'and False:',
+     'test_fast_run_gives_no_stray_count_for_a_repository_it_refuses'),
+    ('kept line: a lock date that cannot be parsed is not named',
+     'sweep',
+     '            return NO_LOCK\n    return NO_PROCESSES',
+     '            return ""\n    return NO_PROCESSES',
+     'test_unreadable_lock_start_keeps'),
+    ('kept line: an unread process start is not named',
+     'sweep',
+     '            return NO_LOCK\n    return NO_PROCESSES',
+     '            return NO_LOCK\n    return ""',
+     'test_unreadable_process_start_is_unknown_not_stale'),
+    ('kept line: an unread parent process is not named',
+     'sweep',
+     'else NO_PARENT if own is None',
+     'else "" if own is None',
+     'test_an_unreadable_ancestor_read_keeps_the_own_lock'),
+    ('kept line: an unread merged check behind a lock is not named',
+     'sweep',
+     'else NO_MERGED if ready is None else None)',
+     'else "" if ready is None else None)',
+     'test_an_unreadable_ancestor_read_keeps_the_own_lock'),
+    ('kept line: a live holder gains a failed-read phrase',
+     'sweep',
+     'else NO_MERGED if ready is None else None)',
+     'else NO_MERGED if ready is None else NO_PROCESSES)',
+     'test_running_agent_lock_keeps'),
+    ('kept line: a --branches run does not mark its counts unscanned',
+     'sweep',
+     'result["strays_unscanned"] = True',
+     'result["strays_unscanned"] = mode == "fast"',
+     'test_fast_run_says_the_strays_were_not_scanned'),
+    ('kept line: the unscanned leftover folders print as a count',
+     'sweep',
+     '    elif unscanned:\n        print("  leftover folders: %s" % unscanned, file=out)\n',
+     '',
+     'test_fast_run_says_the_strays_were_not_scanned'),
+    ('kept line: a full sweep prints unknown',
+     'sweep',
+     'for r in results if r.get("strays_unscanned")), None)',
+     'for r in results), None)',
+     'test_fast_run_says_the_strays_were_not_scanned'),
     # ---- agent end and the archive push: why nothing went, one push URL, a stopped read ----
     ('agent end: a failed status read gives no reason',
      "sweep",
@@ -435,11 +501,18 @@ MUTATIONS = [
      '        holder = entry.get("locked_reason") or "locked"\n'
      '        stale_agent_lock = finish_gated_lock_verdict(holder, finished_host_lock)\n'
      '        if stale_agent_lock is not True:\n'
-     '            own_lock = (own_lock_rule and own_agent_lock_verdict(holder) is True\n'
-     '                        and (not fast or batch is not None)\n'
-     '                        and _own_lock_ready(where, path, batch, lock_idle))\n'
+     '            own = own_lock_rule and own_agent_lock_verdict(holder)\n'
+     '            ready = False\n'
+     '            if own is True and (not fast or batch is not None):\n'
+     '                ready = _own_lock_ready(where, path, batch, lock_idle)\n'
+     '            own_lock = ready is True\n'
      '            if not own_lock:\n'
-     '                return {"path": path, "action": "keep", "reason": "locked: %s" % holder}\n'
+     '                unread = (_unread_lock_start(holder) if stale_agent_lock is None\n'
+     '                          else NO_PARENT if own is None or host_ours is None\n'
+     '                          else NO_IDLE if own is True and lock_idle is None\n'
+     '                          else NO_MERGED if ready is None else None)\n'
+     '                return {"path": path, "action": "keep",\n'
+     '                        "reason": "locked: %s%s" % (holder, "; " + unread if unread else "")}\n'
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if live is None:\n'
@@ -468,11 +541,18 @@ MUTATIONS = [
      '        holder = entry.get("locked_reason") or "locked"\n'
      '        stale_agent_lock = finish_gated_lock_verdict(holder, finished_host_lock)\n'
      '        if stale_agent_lock is not True:\n'
-     '            own_lock = (own_lock_rule and own_agent_lock_verdict(holder) is True\n'
-     '                        and (not fast or batch is not None)\n'
-     '                        and _own_lock_ready(where, path, batch, lock_idle))\n'
+     '            own = own_lock_rule and own_agent_lock_verdict(holder)\n'
+     '            ready = False\n'
+     '            if own is True and (not fast or batch is not None):\n'
+     '                ready = _own_lock_ready(where, path, batch, lock_idle)\n'
+     '            own_lock = ready is True\n'
      '            if not own_lock:\n'
-     '                return {"path": path, "action": "keep", "reason": "locked: %s" % holder}\n'
+     '                unread = (_unread_lock_start(holder) if stale_agent_lock is None\n'
+     '                          else NO_PARENT if own is None or host_ours is None\n'
+     '                          else NO_IDLE if own is True and lock_idle is None\n'
+     '                          else NO_MERGED if ready is None else None)\n'
+     '                return {"path": path, "action": "keep",\n'
+     '                        "reason": "locked: %s%s" % (holder, "; " + unread if unread else "")}\n'
      '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
      '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if False:\n'
@@ -578,45 +658,11 @@ MUTATIONS = [
      "test_mismatched_start_time_reads_as_unreadable_not_dead"),
 
     # ---- the tombstone (plan, "Phase 2") ----
-    ("tombstone: write the ref AFTER the delete instead of before",
-     "sweep",
-     'def reap_branch(root: str, branch: str, decision: dict, restore_log_path: str):\n'
-     '    """Write the tombstone, log it, THEN delete. In that order: a delete that ran before its\n'
-     '    tombstone landed could lose the branch\'s only pointer to work the log has not recorded yet."""\n'
-     '    tip = git_reads._git(root, "rev-parse", "refs/heads/" + branch)\n'
-     '    if tip is None or tip.returncode != 0:\n'
-     '        decision["error"] = "could not resolve the branch tip; branch left alone"\n'
-     '        return\n'
-     '    commit = tip.stdout.strip()\n'
-     '    tomb = git_reads._git(root, "update-ref", TOMBSTONE_REF_PREFIX + branch, commit)\n'
-     '    if tomb is None or tomb.returncode != 0:\n'
-     '        decision["error"] = "tombstone write failed; branch NOT deleted"\n'
-     '        return\n'
-     '    append_restore_log(restore_log_path, root, branch, commit)\n'
-     '    delete = git_reads._git(root, "branch", "-D", branch)\n'
-     '    if delete is None or delete.returncode != 0:\n'
-     '        decision["error"] = "delete failed after the tombstone landed: %s" % (\n'
-     '            delete.stderr.strip() if delete is not None else "git gave no answer"\n'
-     '        )',
-     'def reap_branch(root: str, branch: str, decision: dict, restore_log_path: str):\n'
-     '    """MUTATED: delete first, tombstone after -- the ordering this mutant breaks."""\n'
-     '    tip = git_reads._git(root, "rev-parse", "refs/heads/" + branch)\n'
-     '    if tip is None or tip.returncode != 0:\n'
-     '        decision["error"] = "could not resolve the branch tip; branch left alone"\n'
-     '        return\n'
-     '    commit = tip.stdout.strip()\n'
-     '    delete = git_reads._git(root, "branch", "-D", branch)\n'
-     '    if delete is None or delete.returncode != 0:\n'
-     '        decision["error"] = "delete failed after the tombstone landed: %s" % (\n'
-     '            delete.stderr.strip() if delete is not None else "git gave no answer"\n'
-     '        )\n'
-     '        return\n'
-     '    tomb = git_reads._git(root, "update-ref", TOMBSTONE_REF_PREFIX + branch, commit)\n'
-     '    if tomb is None or tomb.returncode != 0:\n'
-     '        decision["error"] = "tombstone write failed; branch NOT deleted"\n'
-     '        return\n'
-     '    append_restore_log(restore_log_path, root, branch, commit)',
-     "test_a_failed_delete_still_leaves_the_tombstone_and_the_branch"),
+    ('tombstone: write the ref AFTER the delete instead of before',
+     'sweep',
+     '    commit = tip.stdout.strip()\n    tomb = git_reads._git(root, "update-ref", TOMBSTONE_REF_PREFIX + branch, commit)\n    if tomb is None or tomb.returncode != 0:\n        decision["error"] = "tombstone write failed; branch NOT deleted"\n        return\n    append_restore_log(restore_log_path, root, branch, commit)\n    if expected is not None and moved(git_reads._git(root, "rev-parse", "refs/heads/" + branch)):\n        return\n    delete = git_reads._git(root, "branch", "-D", branch)\n    if delete is None or delete.returncode != 0:\n        decision["error"] = "delete failed after the tombstone landed: %s" % (\n            delete.stderr.strip() if delete is not None else "git gave no answer"\n        )\n',
+     '    commit = tip.stdout.strip()\n    delete = git_reads._git(root, "branch", "-D", branch)\n    if delete is None or delete.returncode != 0:\n        decision["error"] = "delete failed after the tombstone landed: %s" % (\n            delete.stderr.strip() if delete is not None else "git gave no answer"\n        )\n        return\n    tomb = git_reads._git(root, "update-ref", TOMBSTONE_REF_PREFIX + branch, commit)\n    if tomb is None or tomb.returncode != 0:\n        decision["error"] = "tombstone write failed; branch NOT deleted"\n        return\n    append_restore_log(restore_log_path, root, branch, commit)\n',
+     'test_a_failed_delete_still_leaves_the_tombstone_and_the_branch'),
     ("tombstone: read the purge age from the ref's own mtime, not the restore log",
      "sweep",
      '        age_ms = now_ms - when',
@@ -2214,6 +2260,247 @@ MUTATIONS = [
      'return False\n',
      'test_a_changed_value_under_a_matched_name_line_keeps_the_tree',
      'posix'),
+    ('stopped merge: MERGE_HEAD need not be on origin',
+     'sweep',
+     '    if beyond.stdout.strip():\n        return "keep", "origin does not',
+     '    if False:\n        return "keep", "origin does not',
+     'test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree'),
+    ('stopped merge: a failed read of origin passes',
+     'sweep',
+     'if live is None:\n        return "keep", "origin\'s branches could not be read"',
+     'if live is None:\n        return "", ""',
+     'test_a_stopped_merge_is_kept_when_origin_cannot_be_read'),
+    ('stopped merge: a conflict stage in neither parent passes',
+     'sweep',
+     'if at == stage and held.get(name) != sha:',
+     'if False:',
+     'test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree'),
+    ('stopped merge: the stage check runs before the gitlink check',
+     'sweep',
+     'if gitlinks or any(name.endswith("/") for name in untracked):\n',
+     'if (gitlinks or any(name.endswith("/") for name in untracked)) and not _merge_keep(\n            path, _stopped_work(path)[1], stages)[0]:\n',
+     'test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree'),
+    ('stopped merge: a rebase or an am passes',
+     'sweep',
+     'if names.intersection(git_reads.REBASE_STATE_DIRS):',
+     'if False:',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: a cherry-pick passes',
+     'sweep',
+     'ref not in ("MERGE_HEAD", "REBASE_HEAD")]',
+     'ref not in ("MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD")]',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: a revert passes',
+     'sweep',
+     'ref not in ("MERGE_HEAD", "REBASE_HEAD")]',
+     'ref not in ("MERGE_HEAD", "REBASE_HEAD", "REVERT_HEAD")]',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: a series between two commits passes',
+     'sweep',
+     'elif "sequencer" in names:',
+     'elif False:',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: a bisect passes',
+     'sweep',
+     'elif "BISECT_LOG" in names:',
+     'elif False:',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: an autostash passes',
+     'sweep',
+     'elif "MERGE_AUTOSTASH" in names:',
+     'elif False:',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: the clean tree skips the stopped-operation test',
+     'sweep',
+     '    if stopped and stopped[0]:\n',
+     '    if stopped and stopped[0] and (dirty or dirty_tree):\n',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: an open merge with a clean status is not dirty',
+     'sweep',
+     'if stopped and stopped[1] and not dirty:',
+     'if False:',
+     'test_a_staged_uncommitted_merge_keeps_its_merge_parent'),
+    ('stopped merge: MERGE_HEAD is no parent of a conflicted merge',
+     'sweep',
+     'for merged in merge_heads:\n',
+     'for merged in ([] if stages else merge_heads):\n',
+     'test_an_unmerged_path_is_archived_with_its_merge_parent_then_removed'),
+    ('stopped merge: MERGE_HEAD is no parent of a staged merge',
+     'sweep',
+     'for merged in merge_heads:\n',
+     'for merged in (merge_heads if stages else []):\n',
+     'test_a_staged_uncommitted_merge_keeps_its_merge_parent'),
+    ('stopped merge: a conflicted name is no new name',
+     'sweep',
+     ' + sorted(set(conflicted))',
+     '',
+     'test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree'),
+    ('stopped merge: no check between the archive and the removal',
+     'sweep',
+     'return decision.get("archive_state") is not None and _fingerprint(path, excludes) == decision["archive_state"]',
+     'return True',
+     'test_a_merge_that_changes_after_the_archive_keeps_the_tree'),
+    ('stopped merge: an unreadable marker is no stopped operation',
+     'sweep',
+     '        return None\n    why = ""\n',
+     '        return "", []\n    why = ""\n',
+     'test_stopped_work_keeps_the_tree_dirty_or_clean'),
+    ('stopped merge: a conflicted octopus is checked against one head',
+     'sweep',
+     'if len(merge_heads) != 1:',
+     'if False:',
+     'test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree'),
+    ('stopped merge: only the first merge head is a parent',
+     'sweep',
+     'for merged in merge_heads:\n',
+     'for merged in merge_heads[:1]:\n',
+     'test_a_staged_uncommitted_merge_keeps_its_merge_parent'),
+    # ---- the archive of a free only-copy branch (--archive-branches) ----
+    ('free branch: no idle test',
+     'sweep',
+     'if common is None or idle < STRICT_UNMERGED_IDLE_SECONDS:',
+     'if common is None:',
+     'test_a_branch_idle_under_24_hours_by_its_reflog_file_is_kept'),
+    ('free branch: idle by the commit date',
+     'sweep',
+     'idle = time.time() - os.stat(os.path.join(common or "", "logs", "refs", "heads", *branch.split("/"))).st_mtime\n',
+     'idle = time.time() - int(git_reads._git(root, "log", "-1", "--format=%ct", "refs/heads/" + branch).stdout)\n',
+     'test_a_branch_idle_under_24_hours_by_its_reflog_file_is_kept'),
+    ('free branch: no scan',
+     'sweep',
+     'code, why = _unpushed_leaks(root, sha, origin_heads().values())\n',
+     'code, why = "", ""\n',
+     'test_a_token_in_a_commit_a_message_or_a_file_name_keeps'),
+    ('free branch: no same-name test',
+     'sweep',
+     '    if "refs/heads/" + branch in heads:\n',
+     '    if False:\n',
+     'test_names_origin_holds_and_live_upstreams_keep'),
+    ('free branch: no upstream test',
+     'sweep',
+     'if remote == "origin" and ref != "refs/heads/" + default and ref in heads:',
+     'if False:',
+     'test_names_origin_holds_and_live_upstreams_keep'),
+    ('free branch: the default branch goes',
+     'sweep',
+     'if branch == default:\n',
+     'if False:\n',
+     'test_the_resolved_default_branch_keeps_when_it_is_not_main'),
+    ('free branch: an archive/ branch goes',
+     'sweep',
+     'if branch.startswith("archive/"):\n',
+     'if False:\n',
+     'test_names_that_never_go_and_checked_out_branches_keep'),
+    ('free branch: the read-back is ignored',
+     'sweep',
+     'if _remote_ref(path, ref) != sha:\n',
+     'if False:\n',
+     'test_a_read_back_that_differs_keeps'),
+    ('free branch: the expected tip is ignored',
+     'sweep',
+     'cut_at(root, branch, sha, decision, restore_log_path, "only-copy")',
+     'reap_branch(root, branch, decision, restore_log_path)',
+     'test_a_tip_that_moves_after_the_push_keeps'),
+    ('free branch: cut_at compares nothing',
+     'sweep',
+     'if expected is None or (read is not None',
+     'if True or (read is not None',
+     'test_a_tip_that_moves_after_the_push_keeps'),
+    ('free branch: delete before the push',
+     'sweep',
+     '        ref, why = _push_archive(root, branch, sha)\n',
+     '        reap_branch(root, branch, decision, restore_log_path)\n        ref, why = _push_archive(root, branch, sha)\n',
+     'test_a_refused_push_keeps'),
+    ('free branch: a preview pushes',
+     'sweep',
+     '        if not confirm:\n            continue\n',
+     '',
+     'test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted'),
+    ('free branch: a --branches run pushes',
+     'sweep',
+     'archiving = _ARCHIVE_BRANCHES and archive_dirty\n',
+     'archiving = _ARCHIVE_BRANCHES and (archive_dirty or mode == "branches")\n',
+     'test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted'),
+    ('free branch: a deadline run pushes',
+     'sweep',
+     'archiving = _ARCHIVE_BRANCHES and archive_dirty\n',
+     'archiving = _ARCHIVE_BRANCHES and mode == "full"\n',
+     'test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted'),
+    ('free branch: a push without the flag',
+     'sweep',
+     '_ARCHIVE_BRANCHES = args.archive_branches and not args.session_end',
+     '_ARCHIVE_BRANCHES = not args.session_end',
+     'test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted'),
+    ('free branch: --session-end archives',
+     'sweep',
+     '_ARCHIVE_BRANCHES = args.archive_branches and not args.session_end',
+     '_ARCHIVE_BRANCHES = args.archive_branches',
+     'test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted'),
+    ('free branch: noArchive is ignored',
+     'sweep',
+     '    if opted_out:\n        return keep(opted_out',
+     '    if False:\n        return keep(opted_out',
+     'test_noarchive_keeps'),
+    ('free branch: pushes go on after no answer',
+     'sweep',
+     '        if silent:\n',
+     '        if False:\n',
+     'test_a_push_with_no_answer_stops_the_later_pushes_in_that_repo'),
+    ('free branch: no cap',
+     'sweep',
+     'if confirm and archived >= ARCHIVE_BRANCH_CAP:',
+     'if False:',
+     'test_the_cap_takes_the_longest_idle_first_and_the_report_counts_the_rest'),
+    ('free branch: the cap takes the youngest first',
+     'sweep',
+     'key=lambda d: (-d["idle_seconds"], d["name"])',
+     'key=lambda d: (d["idle_seconds"], d["name"])',
+     'test_the_cap_takes_the_longest_idle_first_and_the_report_counts_the_rest'),
+    ('free branch: a refused push counts toward the cap',
+     'sweep',
+     '            silent = why.endswith(NO_ANSWER)\n',
+     '            silent = why.endswith(NO_ANSWER)\n            archived += 1\n',
+     'test_the_cap_takes_the_longest_idle_first_and_the_report_counts_the_rest'),
+    ('free branch: no released-holder session read',
+     'sweep',
+     'decision = _free_branch_verdict(root, base, b, origin_heads)\n',
+     'return _free_branch_verdict(root, base, b, origin_heads)\n',
+     'test_the_branch_of_a_tree_removed_in_this_run_stays_while_its_holder_session_is_live'),
+    ('free branch: no compare just before the delete',
+     'sweep',
+     'if expected is not None and moved(git_reads._git(root, "rev-parse", "refs/heads/" + branch)):',
+     'if False:',
+     'test_a_commit_made_just_before_the_delete_keeps_the_branch'),
+    ('free branch: the tips .no-archive is ignored',
+     'sweep',
+     '        if marked.stdout.strip():\n',
+     '        if False:\n',
+     'test_a_no_archive_file_at_the_root_of_the_tip_commit_keeps'),
+    ('free branch: a token-shaped name is pushed',
+     'sweep',
+     'return ("keep", "a %s shape in the branch name" % kind) if kind else ("", "")',
+     'return "", ""',
+     'test_a_branch_name_with_a_token_shape_keeps_and_is_not_printed_whole'),
+    ('free branch: a token-shaped name is printed',
+     'sweep',
+     'print(_masked(line), file=out)\n        capped',
+     'print(line, file=out)\n        capped',
+     'test_a_branch_name_with_a_token_shape_keeps_and_is_not_printed_whole'),
+    ('free branch: a stopped rebase holds no branch',
+     'sweep',
+     '("rebase-merge/head-name", "a stopped rebase"),',
+     '("no-such-marker", "a stopped rebase"),',
+     'test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag'),
+    ('free branch: a stopped bisect holds no branch',
+     'sweep',
+     '("BISECT_START", "a stopped bisect")',
+     '("no-such-marker", "a stopped bisect")',
+     'test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag'),
+    ('free branch: a held redundant branch is deleted',
+     'sweep',
+     'if not (decision["action"] == "reap" or (archiving and only_copy)):',
+     'if not (archiving and only_copy):',
+     'test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag'),
 ]
 
 

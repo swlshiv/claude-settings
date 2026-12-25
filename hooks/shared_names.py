@@ -22,10 +22,20 @@ MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
 # The line before it, which names the pull request ({n}) and its head's first nine characters ({sha}). merge/merge_queue.py
 # prints it, and hooks/stall_watch.py reads it in any tool result.
 MERGE_ENQUEUED_AT_LINE = "merge: #{n} enqueued at {sha}."
+# The line of a `merge N --confirm` that pushed a claim commit and merged nothing: PR {n}, its branch, and the claim's full sha.
+# merge/merge_confirm.py prints it. hooks/ci_wake.py starts the watch of that sha from it, hooks/stall_watch.py reads it as not
+# merged, and bin/verdict keeps it by its prefix. MERGE_CLAIM_PUSHED_READ finds it at a line start: group 1 the PR, group 2 the sha.
+MERGE_CLAIM_PUSHED_PREFIX = "merge: the claim of #"
+MERGE_CLAIM_PUSHED_LINE = (MERGE_CLAIM_PUSHED_PREFIX + "{n} is pushed to {branch} at {sha}. Nothing was merged. "
+                           "Run --confirm again when the new head is green.")
+MERGE_CLAIM_PUSHED_READ = "^" + re.escape(MERGE_CLAIM_PUSHED_PREFIX) + r"(\d+) is pushed to \S+ at ([0-9a-f]{40})\. Nothing was merged\."
 
 # The head of an integration branch. CI reads a batch by the head ref `batch-*`: merge/merge_freeze.py names the branch with it, and
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
 BATCH_PREFIX = "batch-"
+
+# The tools that run a shell command line. A rule that reads a command reads it from each of them.
+SHELL_TOOLS = ("Bash", "PowerShell")
 
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
