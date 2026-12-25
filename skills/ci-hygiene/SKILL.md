@@ -90,6 +90,9 @@ lint is owed.
    that a newer push replaces is cancelled before any job starts, so a red is blamed on a span of pull
    requests until the earlier run finishes. Put the PR draft state in the group, as `snippets.md`,
    section 4 shows. A draft run skips the heavy jobs (step 11), so it must never cancel a ready run.
+   Give a job no group that reads as its workflow's own group. GitHub then fails the job at its start, with no step and no
+   log. In a workflow named `checks`, `${{ github.workflow }}-<ref>` and a job's `checks-<ref>` are one group.
+   So start a job's group with text that the workflow's group does not start with, such as `checks-job-`.
    Runners with a low concurrency cap, such as hosted macOS, queue first.
    With the draft state in the group, a return to draft cancels nothing, and neither does a close. Add the
    `cancel-on-close` workflow of `snippets.md`, section 4 (decision `ci-speed-no-time-targets`). It cancels that PR's
@@ -509,7 +512,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    PR can then never turn it red. Read that job's `if:`. A job off `needs:` that can run on a PR is a no. Three jobs are
    no finding: `ci-done`; the marker job `queue-deferred`, when its `if:` is the one in `snippets.md`; and the
    edited-tests job, which has a workflow file of its own and runs on drafts only. A workflow of its own that starts no
-   test is no finding either: the `cancel-on-close` one (step 4) and the `claude-md-cites` one.
+   test is no finding either: the `cancel-on-close` one (step 4) and the `claude-md-cites` one. Nor is a test job that
+   only a label starts (step 4), when no rollup needs it.
    A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
@@ -531,7 +535,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    person adds, tested by the label's name: that person asked for the run. <!-- hand:ci-heavy-on-draft -->
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a running
    default-branch run? Read the block. Compare it with `snippets.md`, section 4. Does a close or a return to draft
-   cancel the PR's runs (step 4)? <!-- hand:ci-run-groups -->
+   cancel the PR's runs (step 4)? Does no job's group read as its workflow's own group (the `ci` probe's
+   `group-clash` item)? <!-- hand:ci-run-groups -->
 7. Does no job or step set `timeout-minutes`, does each `run:` step run under a hang-shell line, and does each
    checkout have git's silence stop (decision `hang-stop`)? The `ci` probe's `hang-stop` item reads each tracked workflow and each local action
    that a job uses. Item 20 holds what it does not read. <!-- probe:ci -->
