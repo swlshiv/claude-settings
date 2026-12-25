@@ -54,6 +54,7 @@ sweeping it a second time as its own "repository" would apply the keep rule agai
 tree entirely.
 """
 import argparse
+import bisect
 import calendar
 import concurrent.futures
 import contextlib
@@ -3279,7 +3280,10 @@ ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name 
 ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
 ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
 ARCHIVE_ALWAYS_NEW_SHAPES = ("private-key",)  # the shape matches the header line only, and the key body below can be long
-ARCHIVE_HELD_LINES_AFTER = 5  # lines under a match that HEAD must hold too: `password: |` puts its value below the name
+ARCHIVE_HELD_LINES_AFTER = 5  # time-pinned-ok: a count of lines under a match, set by no outside system: `password: |` puts its value below the name
+# A line that ends, before trailing space or a comment, in a mark that puts the value below it. The `:` of a URL's
+# `://` is not one.
+ARCHIVE_VALUE_BELOW_RE = re.compile(r"(?:[|>][-+]?|[(\[{=\\]|:(?!//|#))(?=\s*(?:$|#|//|/\*|--\s))")
 ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janitor@localhost.invalid",
                  "GIT_COMMITTER_NAME": "janitor sweep", "GIT_COMMITTER_EMAIL": "janitor@localhost.invalid"}
 _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
@@ -3320,34 +3324,48 @@ def _secret_shapes():
     return _SECRET_SHAPES["loaded"]
 
 
-def _held_match(text: str, match, held: str):
-    """True when HELD holds, as one run of whole lines, the lines of TEXT that MATCH touches and the
-    ARCHIVE_HELD_LINES_AFTER lines after them (fewer at the end of TEXT)."""
-    start = text.rfind("\n", 0, match.start()) + 1
-    end = text.find("\n", max(match.start(), match.end() - 1))
-    for _line in range(ARCHIVE_HELD_LINES_AFTER):
-        if end < 0:
-            break
-        end = text.find("\n", end + 1)
-    run = text[start:] if end < 0 else text[start:end + 1]
+def _held_matcher(text: str, held: str):
+    """A test of a match in TEXT: True when HELD holds, as one run of whole lines, the lines the match touches
+    and the ARCHIVE_HELD_LINES_AFTER lines after them (fewer at the end of TEXT). False when the last line it
+    touches opens a value that continues below (ARCHIVE_VALUE_BELOW_RE), at any distance. Each pair of first
+    and last line is judged once."""
+    breaks = [found.start() for found in re.finditer("\n", text)]
     ended = lambda lines: lines if lines.endswith("\n") else lines + "\n"
-    return "\n" + ended(run) in "\n" + ended(held)
+    padded, judged = "\n" + ended(held), {}
+
+    def holds(match):
+        pair = (bisect.bisect_left(breaks, match.start()),
+                bisect.bisect_left(breaks, max(match.start(), match.end() - 1)))
+        if pair not in judged:
+            first, last = pair
+            start_of = lambda line: breaks[line - 1] + 1 if line else 0
+            after = last + ARCHIVE_HELD_LINES_AFTER
+            run = text[start_of(first):breaks[after] + 1] if after < len(breaks) else text[start_of(first):]
+            line = text[start_of(last):breaks[last] if last < len(breaks) else len(text)]
+            judged[pair] = (not any(line.count(quote) % 2 for quote in ('"""', "'''"))
+                            and not ARCHIVE_VALUE_BELOW_RE.search(line)
+                            and "\n" + ended(run) in padded)
+        return judged[pair]
+
+    return holds
 
 
 def _token_kind(added_text: str, held=None):
     """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load. HELD is
-    HEAD's text of the same file: a match it already holds (`_held_match`) does not count, save for a shape of
+    HEAD's text of the same file: a match it already holds (`_held_matcher`) does not count, save for a shape of
     ARCHIVE_ALWAYS_NEW_SHAPES."""
     loaded = _secret_shapes()
     if loaded is None:
         return None
     shapes, no_secret = loaded
+    holds = None if held is None else _held_matcher(added_text, held)
     for name, shape in shapes:
         if name in ARCHIVE_PERSONAL_SHAPES:
             continue
         skip = no_secret.get(name, lambda match: False)
-        old = None if name in ARCHIVE_ALWAYS_NEW_SHAPES else held
-        if any(not skip(match) and (old is None or not _held_match(added_text, match, old))
+        old = None if name in ARCHIVE_ALWAYS_NEW_SHAPES else holds
+        # the held test first: a skip can read the rest of the match's line, and the held test is judged once a line
+        if any(not (old and old(match)) and not skip(match)
                for match in shape.finditer(added_text)):
             return name
     return ""
