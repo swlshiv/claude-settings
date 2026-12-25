@@ -5,4 +5,4 @@
 - **Decision.** `shared-savings-every-surface` (the saved prior-work index, whose cases these are).
 - **Retire.** The two cases pass on a Windows PC, because the stand-in logs the git calls the tool starts, or because the cases fake the start as `test_prior_work_reads_commits_with_the_tips_on_input_not_as_arguments` does. The suite passes there.
 
-Seen: 2026-12-18 x1
+Seen: 2026-12-18 x1; 2026-12-25 x1 (merge queue run 51748697339, job "Windows: CI wake and lease suites": case "merge 4399 --confirm in two folders" in `hooks/test_ci_wake.py` failed. The call log held calls for one of two folders: `judged` held one commit, 12 calls logged. The same case passed in the queue runs of pull requests 5840, 5842 and 5843 the same hour. Partial log, not empty; same cause unverified.)

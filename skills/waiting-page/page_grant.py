@@ -68,8 +68,8 @@ fetched first, then the record branch. Rule 1's URL test and rules 3 to 9 apply,
   b. done/<addr>/<mail id>.md exists at the tip of the mail branch. An answer the page took back has no such file.
   c. No open mail at the address names the item.
   d. The mail is of kind answer, its `from` starts with `page/`, and its body is the stored answer.
-  e. The commit that added the mail carries PAGE_BOT, the App's bot name. While PAGE_BOT is unset, the best verdict is
-     `unknown`.
+  e. The author of the commit that added the mail is PAGE_BOT, the App's bot name. While PAGE_BOT is unset, the best
+     verdict is `unknown`.
 A mailbox or record branch that cannot be read is `unknown`. A counted mail answer is followed by NO_GRANT_YET on a
 second line: it is no grant yet.
 
@@ -103,9 +103,9 @@ COMMAND = " ".join(["python3 ~/.claude/skills/waiting-page/page_grant.py"] +
                    ["%s %s" % (flag, value) for flag, value, _ in CHECK_FLAGS])
 COUNTED_LINE = "counted item=<id> n=<n> choice=<key> at=<time> label=<label>"
 STAMP, USED = ".stamp", ".stamp.used"
-# The App's bot name on the commit that adds a page mail. None until a live test names it. The field is not measured
-# either: the author is read, as the Worker does (host/core.mjs), so a wrong field counts nothing.
-PAGE_BOT = None
+# The App's bot name, as the author of the commit that adds a page mail. The author is read, as the Worker does
+# (host/core.mjs); the committer is GitHub.
+PAGE_BOT = "swlshiv-waiting-page[bot]"
 NO_GRANT_YET = ("This is no grant yet: a mail answer is a grant only after the owner types the reword of the "
                 "Relayed Grant entry in settings.json.")
 
@@ -474,7 +474,7 @@ def judge_mail(args):
         raise not_counted("mail %s was added by %s, not by the App's bot" % (mid, json.dumps(author)))
     line = judge_answer(args, answer, item)
     if PAGE_BOT is None:
-        raise unknown("the App's bot name is not set (PAGE_BOT waits for a live test), so no mail answer counts")
+        raise unknown("the App's bot name is not set (PAGE_BOT is unset), so no mail answer counts")
     return line
 
 

@@ -256,12 +256,31 @@ def _writer(bind, target, top=""):
     return RUN_FOLDER_WRITER.replace("__TOP__", top).replace("__BIND__", bind).replace("__TARGET__", target)
 
 
+# A test script of the shape of lint/test_ci_job.py: a test method that writes a test-named file into its own temp
+# folder, `self.root`. The script is read as source text and never run.
+TEST_SCRIPT = '''import os
+import unittest
+
+
+class Job(unittest.TestCase):
+    def test_the_suite_step(self):
+        os.makedirs(os.path.join(self.root, "hooks"))
+        with open(os.path.join(self.root, "hooks", "test_mutate_ci.py"), "w", encoding="utf-8") as f:
+            f.write("import os\\n")
+'''
+# An old script a builder left in its scratchpad, outside every repository: its disk copy writes a test path.
+STALE_SCRIPT = os.path.join(ROOT, FAKE_SESSION, "scratchpad", "edit.py")
+# A script named like a test that a builder left there: its disk copy writes a test of SCRIPTREPO.
+SCRATCH_TEST = os.path.join(os.path.dirname(STALE_SCRIPT), "test_apply.py")
+
+
 def _build_scriptrepo():
     """SCRIPTREPO: the scripts the script-file cases run, committed in one real checkout."""
     make_repo(SCRIPTREPO, {
         "probe.py": "open('tests/test_x.py', 'w').write('x')\n",
         "probe.js": "const fs = require('fs');\nfs.writeFileSync('tests/test_x.js', 'x');\n",
         "tools/probe_abs.py": "open('tests/test_x.py', 'w').write('x')\n",
+        "lint/test_ci_probe.py": TEST_SCRIPT,
         "sub/probe_cd.py": "open('tests/test_x.py', 'w').write('x')\n",
         "tools/reads_test.py": "import tests.helper\nprint(open('tests/test_x.py').read())\n",
         "tools/names_test.py": "print('tests/test_x.py is named here, and not written')\n",
@@ -308,8 +327,17 @@ def _build_scriptrepo():
     })
     run_vcs(SCRIPTREPO, "worktree", "add", "-q", SCRIPTWT, "-b", "scriptlane")
     os.makedirs(SCRIPTFRESH, exist_ok=True)
+    write(STALE_SCRIPT, "open('tests/test_x.py', 'w').write('x')\n")
+    write(SCRATCH_TEST, "open('%s', 'w').write('x')\n" % slash(os.path.join(SCRIPTREPO, "tests", "test_a.py")))
+    if LINKS_MADE:   # a link in the repo that leaves it, and one outside that leads into it
+        os.symlink(os.path.dirname(SCRATCH_TEST), os.path.join(SCRIPTREPO, "linkout"), target_is_directory=True)
+        os.symlink(os.path.join(SCRIPTREPO, "lint"), os.path.join(os.path.dirname(SCRATCH_TEST), "lintlink"),
+                   target_is_directory=True)
     # The scope before the subject: a case expects these to be there, or to be absent.
     if (os.listdir(SCRIPTFRESH) or os.path.exists(os.path.join(SCRIPTREPO, "tools", "missing.py"))
+            or not os.path.isfile(os.path.join(SCRIPTREPO, "lint", "test_ci_probe.py"))
+            or not os.path.isfile(STALE_SCRIPT)
+            or not os.path.isfile(SCRATCH_TEST)
             or not os.path.isfile(os.path.join(SCRIPTREPO, "probe.py"))
             or not os.path.isdir(os.path.join(SCRIPTREPO, "probe_dir.py"))
             or not os.path.isfile(os.path.join(SCRIPTWT, "tools", "build.py"))
@@ -368,6 +396,51 @@ sh("builder script file: a run named in a trailing # comment is allowed",
    "ls  # python3 probe.py", "allow", **SB)
 sh("builder script file: a run named in a double-quoted string with an apostrophe is allowed",
    "echo \"don't run python3 probe.py\"", "allow", **SB)
+
+# A builder's run that writes no test file: a test script run by name, and a
+# heredoc that rewrites a script before the run, so the old disk copy is not what runs.
+sh("builder script file: a plain run of a test script that writes into its own temp folder is allowed",
+   "python3 lint/test_ci_probe.py Job", "allow", **SB)
+sh("builder script file: a heredoc that rewrites a scratchpad script over a disk copy that writes a test path, then runs it, is allowed",
+   "cat > %s <<'EOF'\nopen('docs/out.md', 'w').write('x')\nEOF\npython3 -I %s"
+   % (slash(STALE_SCRIPT), slash(STALE_SCRIPT)), "allow", **SB)
+# A test_* name outside every repository is no test file, so its disk copy is read.
+for _name, _command in (
+        ("by name after a cd", "cd %s && python3 test_apply.py" % slash(os.path.dirname(SCRATCH_TEST))),
+        ("by its absolute path", "python3 " + slash(SCRATCH_TEST))):
+    sh("builder script file: a scratchpad test_apply.py on disk that writes a repo test, run %s, is refused" % _name,
+       _command, "deny", rule=BT, **SB)
+# A link decides nothing: where the script really lies does.
+if LINKS_MADE:
+    sh("builder script file: a scratchpad test_apply.py reached through a link inside the repo is refused",
+       "python3 linkout/test_apply.py", "deny", rule=BT, **SB)
+    sh("builder script file: a repo test script reached through a link outside the repo is allowed",
+       "python3 %s/lintlink/test_ci_probe.py Job" % slash(os.path.dirname(SCRATCH_TEST)), "allow", **SB)
+# The near twins: each still runs a text that writes a test path.
+_HARMLESS = "<<'EOF'\nprint(1)\nEOF\n"
+_EDIT = "<<'EOF'\nopen('tests/test_x.py', 'w').write('x')\nEOF\n"
+sh("builder script file: a heredoc that rewrites a harmless script with a test write, then runs it, is refused",
+   "cat > tools/writes_doc.py " + _EDIT + "python3 tools/writes_doc.py", "deny", rule=BT, **SB)
+sh("builder script file: a heredoc that writes a test edit into a scratchpad script named like a test, then runs it, is refused",
+   "cat > %s/test_fix.py %spython3 %s/test_fix.py"
+   % (slash(os.path.dirname(STALE_SCRIPT)), _EDIT, slash(os.path.dirname(STALE_SCRIPT))), "deny", rule=BT, **SB)
+sh("builder script file: a script that writes a test path, run before the heredoc that rewrites it, is refused",
+   "python3 probe.py\ncat > probe.py " + _HARMLESS, "deny", rule=BT, **SB)
+sh("builder script file: a heredoc that writes another file does not hide the disk copy that runs",
+   "cat > other.py " + _HARMLESS + "python3 probe.py", "deny", rule=BT, **SB)
+sh("builder script file: a heredoc into a variable path does not hide the disk copy that runs",
+   'cat > "$OUT" ' + _HARMLESS + "python3 probe.py", "deny", rule=BT, **SB)
+
+# A rewrite that may not happen, or is undone before the run: the disk copy still counts.
+_REWRITE = "cat > probe.py " + _HARMLESS
+for _name, _command in (
+        ("that a failed grep skips", "grep -q zzz probe.js && " + _REWRITE + "python3 probe.py"),
+        ("after false &&", "false && " + _REWRITE + "python3 probe.py"),
+        ("inside a function never called", "f() {\n" + _REWRITE + "}\npython3 probe.py"),
+        ("undone by git checkout --", _REWRITE + "git checkout -- probe.py && python3 probe.py"),
+        ("undone by cp", _REWRITE + "cp tools/writes_doc.py probe.py && python3 probe.py")):
+    sh("builder script file: a script that writes a test path, run after a heredoc rewrite %s, is refused" % _name,
+       _command, "deny", rule=BT, **SB)
 
 # RED, a heredoc that adds to a script file: the file's own body on disk is judged, and each body the
 # command writes to it is judged, not the first one only. A heredoc body never hides the file it adds to.
@@ -856,6 +929,37 @@ add("builder-test: a bash -k test run deleted from checks.yml is refused", "deny
     file_path=WF, old_string=LINT + R3_BASH_K, new_string=LINT, carries=("test-author", "Report"), **B)
 add("builder-test: a bash -p test run deleted from checks.yml is refused", "deny", rule=BT, tool="Edit",
     file_path=WF, old_string=LINT + R3_BASH_P, new_string=LINT, carries=("test-author", "Report"), **B)
+
+# A shell `case` pattern (the words before its `)`) is no command, so deleting one drops no test, though a glob in it
+# has a test path's shape. What follows the `)` is a command, and each line outside a pattern is read as before.
+def _case_step(*lines):
+    return "      - name: Pick\n        run: |\n" + "".join("          %s\n" % line for line in lines)
+
+
+CASE_OPEN = ('case "$f" in', "  docs/*) docs=true ;;")
+CASE_KEPT = _case_step(*CASE_OPEN, "esac")
+for _form, _arm in (
+    ("a one-line pattern", ("  tests/fixtures/*|tokens.json) native=true ;;",)),
+    ("a pattern with its body on the next line",
+     ("  tests/fixtures/*|tokens.json|app/src/*.ts|app/src/*.tsx|app/public/*.svg|docs/specs/*.md)",
+      "    native=true ;;")),
+    ("a pattern over several lines", ("  tokens.json|\\", "  tests/fixtures/*|\\", "  app/src/*.ts)",
+                                      "    native=true ;;")),
+    ("a pattern with an opening bracket", ("  (tokens.json|tests/fixtures/*) native=true ;;",)),
+):
+    add("builder-test: a shell case arm, %s, deleted from checks.yml is allowed" % _form, "allow", tool="Edit",
+        file_path=WF, old_string=LINT + _case_step(*CASE_OPEN, *_arm, "esac"), new_string=LINT + CASE_KEPT, **B)
+for _form, _old, _new in (
+    ("a test run in a shell case arm's body", _case_step(*CASE_OPEN, "  tests/*) python3 tests/test_a.py ;;", "esac"),
+     CASE_KEPT),
+    ("a test run piped to tee, with no shell case", "      - name: Unit\n        run: bash tests/run.sh | tee log\n", ""),
+    ("a test run after the esac of a shell case", _case_step(*CASE_OPEN, "esac", "python3 tests/test_a.py"), CASE_KEPT),
+    ("a test run after a quoted shell case opener and a comment with a lone quote",
+     _case_step('echo "case $f in # /* //"', "# don't read case x in", "python3 tests/test_a.py"),
+     _case_step('echo "case $f in # /* //"', "# don't read case x in")),
+):
+    add("builder-test: %s, deleted from checks.yml is refused" % _form, "deny", rule=BT, tool="Edit",
+        file_path=WF, old_string=LINT + _old, new_string=LINT + _new, carries=("test-author", "Report"), **B)
 
 # ---- test-path shapes: one table on the builder's early warning. Each row is one path, judged by
 # a Write, for one role (the builder). A test shape is refused, a near miss is allowed. Shapes, with

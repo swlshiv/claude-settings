@@ -272,7 +272,7 @@ for _label, _command in (("lint/test_ci_job.py narrowed to a class", "python3 li
 
 # The session itself is judged as an agent is (owner, 15:42 CST Dec 24, 2026), in PowerShell and in a cloud session too.
 al_suite_add("agent-full-lint: a whole-file run of hooks/test_guard.py from the session itself is refused", "deny", "Bash",
-             "python3 hooks/test_guard.py", False, carries=SUITE_GUARD + AL_NO_OWN, agent=False)
+             "python3 hooks/test_guard.py", False, carries=SUITE_GUARD + AL_NO_OWN + ("own run where main has no queue",), agent=False)
 al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py from the session itself is refused", "deny", "Bash",
              "python3 lint/test_ci_job.py", False, carries=("<Class>",) + AL_NO_OWN, agent=False, cwd=AL_TABLE_CWD)
 al_suite_add("agent-full-lint: a PowerShell whole-file run of hooks/test_guard.py from the session is refused", "deny", "PowerShell",
@@ -354,7 +354,6 @@ AL_NO_CASE_FILES = (
     ("python3 hooks/test_stall_watch.py", "hooks/test_stall_watch.py"),
     ("python3 hooks/test_stall_watch_stop.py", "hooks/test_stall_watch_stop.py"),
     ("python3 hooks/test_scratchpad_owner.py", "hooks/test_scratchpad_owner.py"),
-    ("python3 hooks/test_ci_wake.py", "hooks/test_ci_wake.py"),
     ("python3 actions/ste-lint/test_action.py", "actions/ste-lint/test_action.py"),
     ("node --test skills/roadmap/tests/page.test.mjs", "skills/roadmap/tests/page.test.mjs"),
 )
@@ -369,6 +368,9 @@ al_suite_add("agent-full-lint: a run of merge/test_install_from_main.sh with a c
 # run stays refused.
 al_suite_add("agent-full-lint: a run of hooks/test_handoff_wave2.py with a case name from an agent is allowed", "allow",
              "Bash", "python3 hooks/test_handoff_wave2.py case_safe_stop_entry_pinned", False, cwd=AL_TABLE_CWD)
+# hooks/test_ci_wake.py takes case names too (its main reads them).
+al_suite_add("agent-full-lint: a run of hooks/test_ci_wake.py with a case name from an agent is allowed", "allow",
+             "Bash", "python3 hooks/test_ci_wake.py case_the_watch_reads_the_folder_the_call_runs_in", False, cwd=AL_TABLE_CWD)
 al_suite_add("agent-full-lint: a whole-file run of hooks/test_handoff_wave2.py from an agent is refused", "deny", "Bash",
              "python3 hooks/test_handoff_wave2.py", False, carries=("a whole-file run",), cwd=AL_TABLE_CWD)
 # Its row says `cases` true, so a word after the file narrows its run, --list included, and the guard allows it.

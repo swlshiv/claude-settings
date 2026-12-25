@@ -89,10 +89,10 @@ a turn end in these cases:
     log and cat-file, cached by time in Homes._history, shared with the filing check). Measured on the cases: the tip
     holds item n, 1 start; a deleted answer, 3; a read-back that answers first, 0. The bound is one grep plus two starts
     per distinct owner time. The transcript is already loaded. Each start waits at most ruling_home.GIT_TIMEOUT (10 s).
-    The repeat check's 90 s margin row (judge-margin-repeat-check) counts 54 s of reads; with two distinct owner times
-    every start timing out, these reads reach 1 + 2 x 2 = 5 starts, 50 s, on top of that, so the margin does not hold in
-    that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its full wait,
-    and the margin row is itself unmeasured (its row in hooks/limits.json). No new process, file, log or timer;
+    The repeat check's room after its call (one full hang stop, 80 s) holds 54 s of reads; with every start timing
+    out, the reads of one owner time (1 + 2 starts, 30 s) are enough to pass that room, so it does not hold in
+    that worst case. Accepted: it needs every start at its limit and the repeat call at its full wait,
+    and the room is itself unmeasured. No new process, file, log or timer;
   - page-chat-answer-lands. An owner block whose whole text is a chat answer to a page item
     (ANSWER: `<n> <letter>` with letters a to h, as `143 b`, `143b`, `143: b` or `143 b.`, an optional
     parenthetical, answers separated by commas or lines), in a repo whose extras name a waiting page
@@ -187,7 +187,7 @@ Repeats (decision owner-feedback-inbox, "Repeats"): on every Stop, `stop_hook_ac
 guard judges the well-formed, open items, except `[repo]` items (feedback for another repo), whose ids
 the turn state's `judged` list does not hold. A
 state file that predates the key counts every item there as judged. One model call per Stop covers
-all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
+all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left, limits.judge_seconds_left, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
 characters: roadmap steps at the local `origin` record-branch ref (`git ls-tree`, then `git cat-file --batch`, each stopped only on a hang, never fetched), the layout's backlog files
@@ -1612,7 +1612,6 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
 
 
 # ---------------------------------------------------------------------------- repeats
-REPEAT_MARGIN_ROW = "judge-margin-repeat-check"
 HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the repeat check waits the time left after it
 REPEAT_CUT = 300  # characters of one candidate in the prompt
 REPEAT_MAX = 400  # candidates in the prompt: roadmap, backlog, inbox blocks; open steps and newest first
@@ -1865,7 +1864,7 @@ def judge(homes, inbox, blocks, new):
               + "\nCANDIDATES\n" + "".join("[%s] %s\n" % (ref, text) for ref, _, text in found if ref in used))
     import limits  # the one home of the judge's time left
     started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
-    answer, err = invoke_model(prompt, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
+    answer, err = invoke_model(prompt, timeout=limits.judge_seconds_left(started),
                                shape=REPEAT_SHAPE, row="feedback guard", log_as=("Stop", sid))
     if err is not None or not isinstance(answer, dict) or not isinstance(answer.get("repeats"), list):
         return [], " ".join(str(err or "odd answer").split())
