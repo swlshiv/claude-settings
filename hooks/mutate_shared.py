@@ -1165,7 +1165,7 @@ def format_report(rows, gold=None) -> str:
 # "suite_filter": {"paths": regex, "keep": a SUITE_FILTERS name} (optional); a changed file that "tests" matches
 # and "paths" matches is a suite only when the filter reads its text as one,
 # "sparse_skip": top folders left out of each checkout}. A profile of {"parts": {name: profile}} runs
-# each part and keeps the rows that hold something.
+# each part and keeps the rows that hold something. A part with "pick_only": True is skipped, and named on `progress`.
 
 _MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from ")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -1776,9 +1776,15 @@ def replay_profile(repo: str, sha: str, profile: dict, **options) -> list:
         return [safely(profile)]
     rows = []
     for name, part in profile["parts"].items():
+        if part.get("pick_only"):
+            if options.get("progress"):
+                options["progress"]("part %s skipped: it is pick_only, so no mutant of it is made or counted" % name)
+            continue
         row = safely(part)
         row["part"] = name
         rows.append(row)
+    if not rows:  # every part is pick_only
+        return []
     live = [row for row in rows if row["status"] != "NO_PRODUCT"]
     if live:
         return live

@@ -2556,6 +2556,8 @@ class PickOnlyPartTests(unittest.TestCase):
                             argv=[sys.executable, "{suite}"], classify="fail_line", install=None, sparse_skip=[],
                             select=[sys.executable, "-c", "print('check_%s.py')" % name, "{path}"])
                  for name, folder in folders.items()}
+        for key in ("argv", "classify", "install"):  # a real pick_only part cannot run a suite
+            del parts["swift"][key]
         parts["swift"]["pick_only"] = True
         profile = os.path.join(fresh(), "profile.json")
         with open(profile, "w", encoding="utf-8") as handle:
@@ -2569,6 +2571,15 @@ class PickOnlyPartTests(unittest.TestCase):
         self.assertFalse(os.path.exists(logs["swift"]), "the pick_only part's suite ran:\n" + said)
         self.assertNotIn("swift/code.py:", said, "a mutant of the pick_only part's file is counted:\n" + said)
         self.assertRegex(said, r"(?im)^.*\bswift\b.*(skip|pick.only|refus)", "the skipped part is not named:\n" + said)
+        # `--known-defects` reads every part, so it must pass over the keys a pick_only part does not hold.
+        defects = os.path.join(fresh(), "known-defects.json")
+        with open(defects, "w", encoding="utf-8") as handle:
+            json.dump([{"id": "kb", "name": "kb", "file": "replayed/code.py", "old": "value > 5", "new": "value > 50",
+                        "argv": [sys.executable, "check_replayed.py"], "classify": "fail_line"}], handle)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "mutate_guard.py"), "--known-defects", defects,
+                               "--repo", repo, "--profile-file", profile], capture_output=True, text=True, timeout=300)
+        said = done.stdout + done.stderr
+        self.assertEqual((done.returncode, "CAUGHT kb" in said), (0, True), "--known-defects did not run:\n" + said)
 
 
 class FixtureSanityTests(unittest.TestCase):
