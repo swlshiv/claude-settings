@@ -220,6 +220,8 @@ PUNCT = ";&|<>"  # the shell's command separators and redirects: shlex gives eac
 ENV_WORD = re.compile(r"[A-Za-z_]\w*=")  # the start of an `NAME=value` word in front of a command
 SUITE_RUNNERS = {"sh", "bash", "node", "pwsh", "powershell", "python3", "python"}  # a command word whose operand may be a suite file (suite_files)
 TEST_FILE = re.compile(r"test_[\w.-]+|[\w.-]+\.test\.\w+|[\w.-]+-tests?\.\w+")  # the basename of a test file in any language: what a suite step's run: line names
+TOOL_MISSING = "tool missing: "  # starts the detail of a step that this machine lacks a tool or a shell for
+JOB_SETTING = re.compile(r"^    (?:env|defaults):", re.M)  # a job-level key this runner does not read, so it runs no step of that job
 USAGE = "usage: ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]... [--scoped] [--cheap-first [--hold-suites]]"
 CHEAPER_FAILED = "a cheaper ready check failed first"  # the detail of a suite step that --cheap-first did not start; merge/merge_ready_pass.py READY_CHEAPER_FAILED_DETAIL is a copy (the two files share no import)
 SUITE_HELD = "held until the cheaper ready checks of every job have passed"  # the detail of a suite step that --hold-suites left for a later run; merge/merge_ready_pass.py READY_HELD_DETAIL is a copy
@@ -269,8 +271,8 @@ def under(top, path):
 def no_shell(name, nt=None):
     """The detail of a step whose shell is missing."""
     if os.name == "nt" if nt is None else nt:
-        return "tool missing: Git Bash (on Windows this runner never uses the WSL launcher System32\\bash.exe)"
-    return "tool missing: %s" % name
+        return TOOL_MISSING + "Git Bash (on Windows this runner never uses the WSL launcher System32\\bash.exe)"
+    return TOOL_MISSING + name
 
 
 def git(*args, cwd=None):
@@ -702,7 +704,7 @@ def plan(step, pr, values, top, lint=False, pinned=False):
         if not shell_argv(None):
             return "unknown", no_shell("bash"), None, None, None
         if not shutil.which("pipx"):
-            return "unknown", "tool missing: pipx", None, None, None
+            return "unknown", TOOL_MISSING + "pipx", None, None, None
         path, looked = pinned_file(step, ZIZMOR_RUN) if pinned else (False, None)
         if path is None:
             return "unknown", looked, None, None, None
@@ -724,7 +726,7 @@ def plan(step, pr, values, top, lint=False, pinned=False):
         if not shell_argv(None):
             return "unknown", no_shell("bash"), None, None, None
         if not shutil.which("python3"):
-            return "unknown", "tool missing: python3", None, None, None
+            return "unknown", TOOL_MISSING + "python3", None, None, None
         if action == "code-check":  # the action.yml's own command
             path, looked = code_check(top, step, pinned)
             if not path:
@@ -761,7 +763,7 @@ def plan(step, pr, values, top, lint=False, pinned=False):
     need = [argv[0]] + (commands(scanned) if shell in (None, "bash", "sh") else [])
     gone = sorted({w for w in need if not shutil.which(w)})
     if gone:
-        return "unknown", "tool missing: %s" % ", ".join(gone), None, None, None
+        return "unknown", TOOL_MISSING + ", ".join(gone), None, None, None
     return "run", body, argv, env, step_key(step, "working-directory")
 
 
@@ -1841,6 +1843,14 @@ def wait_for_cpu_as_lint():
         print("note: the CPU wait did not run (%s: %s); the lint starts now" % (type(e).__name__, " ".join(str(e).split())[:120]))
 
 
+def local_values(base, base_ref, head_sha, base_sha):
+    """The ${{ }} values a local run gives a step."""
+    return {"base": base, "github.base_ref": base_ref, "github.event.pull_request.head.sha": head_sha,
+            **({"github.event.pull_request.base.sha": base_sha} if base_sha else {}),  # a base that does not resolve leaves the expression unread
+            "github.event.merge_group.base_ref": "",  # a local run is no merge group run
+            "github.token": ""}  # no runner token here (RUNNER_UNSET): a step that maps it into GH_TOKEN reads gh's own login
+
+
 def main(argv, sibling=False, ran_suites=None, family=None):
     """sibling: this run is the second pass over another job of the workflow that holds a picked suite (see the tail of this function); it runs
     that job's picked suite steps only, and takes no sibling of its own. ran_suites: the suite paths already run in this process, so a suite two jobs hold runs once.
@@ -1893,7 +1903,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     if block is None:
         print("unknown  no job %r in %s" % (job, workflow))
         return 2
-    if re.search(r"^    (?:env|defaults):", block, re.M):
+    if JOB_SETTING.search(block):
         print("unknown  job %r sets a job-level env: or defaults:, which this runner does not read" % job)
         return 2
     steps = [st for st in step_blocks(block) if not is_wait_step(st)]  # this runner starts each background step in turn, so a wait has nothing to do
@@ -1924,11 +1934,8 @@ def main(argv, sibling=False, ran_suites=None, family=None):
             base = "origin/main"
             print(said, file=sys.stderr)  # not a verdict line
     base_sha = git("rev-parse", "--verify", "-q", base + "^{commit}", cwd=top) if base else None
-    values = {"base": base or "", "github.base_ref": branch or (base.split("/", 1)[1] if base and "/" in base else (base or "")),
-              "github.event.pull_request.head.sha": os.environ.get(HEAD_SHA_ENV, "").strip() or git("rev-parse", "HEAD", cwd=top) or "",
-              **({"github.event.pull_request.base.sha": base_sha} if base_sha else {}),  # a base that does not resolve leaves the expression unread
-              "github.event.merge_group.base_ref": "",  # a local run is no merge group run
-              "github.token": ""}  # no runner token here (RUNNER_UNSET): a step that maps it into GH_TOKEN reads gh's own login
+    values = local_values(base or "", branch or (base.split("/", 1)[1] if base and "/" in base else (base or "")),
+                          os.environ.get(HEAD_SHA_ENV, "").strip() or git("rev-parse", "HEAD", cwd=top) or "", base_sha)
     if not sibling:
         COVERED.clear()
         WARNED.clear()

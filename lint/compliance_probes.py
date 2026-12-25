@@ -54,7 +54,8 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
   shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
-  one that turns on an `if:`, a command or a Make variable that cannot be resolved.
+  one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
+  with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
   .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
   action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
@@ -176,7 +177,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   build is heavy. A linter's config and plugins are not read. A `startsWith(github.head_ref, ...)` in an `if:` is tried
   as true and as false. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
-  command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
+  command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready (with no
+  merge_group trigger, the same private child with no pull_request trigger is a known gap): a merge_group
   trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
   `scope-skips` names it, no step of such a job that may not run on merge_group and is not light (else unknown; a
   CI_DRAFT_LIGHT_USES action is not light there). Three steps with an unread `if:` pass: one narrowed by a scope
@@ -220,8 +222,8 @@ lag: the setup a child repo lacks, one `  <short name>: <fix>` line per item, of
   command that cannot be read, with no test step beside it, is unknown); a tracked workflow or script that fetches a
   claude-settings file at a fixed 40-hex commit (a URL, a `ref:` or an env value; a `uses:` line is ci's); a readyChecks
   name that no workflow step has. A pinned line whose comment (on it, directly above it, or directly above its step) says
-  `pin` or `at a full commit sha`, and gives a reason (`pinned: <reason>`, or a sentence with so, because, until or
-  since), in at least four words, is shown as `pinned on purpose` and is not an item. claude-settings and another
+  `pin` or `at a full commit sha`, and gives a reason (`pinned: <reason>` of one word or more, or a sentence with so,
+  because, until or since, in at least four words), is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
@@ -255,6 +257,8 @@ import datetime
 import difflib
 import functools
 import http.client
+import importlib.machinery
+import importlib.util
 import io
 import itertools
 import json
@@ -1725,11 +1729,10 @@ def probe_ios(root):
     lacks = missing(wants)
     app_compile_missing = bool(exempt_sdk) and not lacks and missing(compile_wants)
     waiting, waiting_unread = False, None
-    if not on_pr:
-        try:
-            waiting = ci_waiting(root, files)
-        except CannotRun as err:
-            waiting_unread = str(err)
+    try:
+        waiting = ci_off(root, files, on_pr)
+    except CannotRun as err:
+        waiting_unread = str(err)
     if exempt_problem:
         item("ci checks", "gap", exempt_problem)
     elif waiting_unread:
@@ -2627,8 +2630,8 @@ CI_NOT_HEAVY = re.compile(
     r"|cargo (?:check|clippy|install)|go (?:vet|install)|deno (?:lint|check|install)|pre-commit \S+|git clone|g?make")
 CI_EVENT_TYPES = ("opened", "synchronize", "reopened", "ready_for_review")
 CI_OUTPUT_REF = re.compile(r"\b(?:needs|steps)\.[\w-]+\.outputs\.[\w-]+")
-# The whole of an `if:` this group evaluates. Anything else is unread, and never reaches eval.
 CI_OUTPUT_READ = re.compile(r"\b(?:needs\.[\w-]+\.(?:outputs\.|result\b)|steps\.[\w-]+\.outputs\.)")
+# The whole of an `if:` this group evaluates. Anything else is unread, and never reaches eval.
 CI_IF_FORM = re.compile(r"(?:\s|'[^']*'|github\.event_name\b|github\.event\.pull_request\.draft\b|github\.event\.action\b"
                         r"|needs\.[\w-]+\.result\b|needs\.scope\.outputs\.\w+|(?:always|success|failure|cancelled)\(\)"
                         r"|contains\b|True\b|False\b|==|!=|&&|\|\||!|\(|\)|,)*")
@@ -3512,6 +3515,12 @@ def ci_waiting(root, files):
     return declared == ["private", "none"]
 
 
+def ci_off(root, files, on_pr):
+    """True when CI waits for compliance here: nothing runs on a pull request (`on_pr`), and ci_waiting. A repo whose CI
+    runs on pull requests keeps its gaps."""
+    return not on_pr and ci_waiting(root, files)
+
+
 def ci_items(root, files, rel, flow):
     """(item lines, grades) for one workflow that holds the rollup."""
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup  # lazy, as in ci_eval
@@ -3521,7 +3530,7 @@ def ci_items(root, files, rel, flow):
         items.append(("pull-request", "unknown", "`on:` has a shape that is not read"))
     elif "pull_request" not in events:
         try:
-            if ci_waiting(root, files):
+            if ci_off(root, files, False):
                 items.append(("pull-request", "known gap", "waits for compliance: private repo, no required check"))
             else:
                 items.append(("pull-request", "gap", "no pull_request trigger"))
@@ -3559,7 +3568,7 @@ def ci_items(root, files, rel, flow):
         items.append(("queue-ready", "unknown", "`on:` has a shape that is not read"))
     elif "merge_group" not in events:
         try:
-            if ci_waiting(root, files):
+            if ci_off(root, files, "pull_request" in events):
                 items.append(("queue-ready", "known gap", "waits for compliance: private repo, no required check"))
             else:
                 items.append(("queue-ready", "gap", "no merge_group trigger"))
@@ -4341,30 +4350,48 @@ def lag_step_runs_test(root, step):
     return False if CI_DRAFT_LIGHT_USES.fullmatch(uses) or uses.startswith(CI_LIGHT_USES) else None
 
 
-def lag_ci_job_runs(step):
-    """False when the step takes a `matrix`, `strategy` or `needs` value. bin/ci-job runs one job alone: it reads the
-    first two as unknown, and a `needs` output as empty. bin/ci-job is a script with no import, so this is its own read."""
-    from workflow_steps import step_map, step_value
-    texts = [*step_map(step, "env").values(), ci_script(step), "${{ %s }}" % (step_value(step, "if") or "")]
-    return not any(re.search(r"(?<![\w.-])(matrix|strategy)\.", expr) for text in texts for expr in CI_EXPR.findall(text)) \
-        and not any(re.search(r"(?<![\w.-])needs\.", expr) for text in texts[:-1] for expr in CI_EXPR.findall(text))
+@functools.lru_cache(maxsize=1)
+def lag_ci_job():
+    """bin/ci-job as a module. Its file has no .py suffix, so the loader is named, and its entry point is
+    __main__-guarded. Loaded only when a repo has the item, so the start line of any other repo pays nothing."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "ci-job")
+    loader = importlib.machinery.SourceFileLoader("ci_job_for_lag", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
 
 
-def lag_merge_fix(root, steps):
-    """What makes a merge run a test, from the workflows' steps."""
+def lag_ci_job_runs(root, step):
+    """True when bin/ci-job would run the step, by its own `plan`; a tool this machine lacks does not count against it.
+    One rule is added: ci-job reads a `needs` value in `env:` as empty, so such a step runs without its value."""
+    from workflow_steps import step_env, step_key
+    ci_job = lag_ci_job()
+    if any(re.search(r"(?<![\w.-])needs\.", expr) for raw in step_env(step).values() for expr in ci_job.EXPR.findall(raw)):
+        return False
+    if ci_job.LOCAL_ACTION.fullmatch(ci_job.uses(step)) and not ci_job.known_action(step):
+        return ci_job.if_held(step, True) is None  # `--step` runs a local action, which `plan` leaves to its caller
+    state, why = ci_job.plan(step, True, ci_job.local_values("origin/main", "main", "HEAD", "HEAD"), root)[:2]
+    return state == "run" or why.startswith(ci_job.TOOL_MISSING)
+
+
+def lag_merge_fix(root, steps, homes):
+    """What makes a merge run a test. `steps` are the workflows' steps; `homes` gives, for each, the own lines of the
+    jobs that hold it."""
     tests = [step for step in {step for found in steps.values() for step in found} if lag_step_runs_test(root, step) is True]
-    if tests and not any(lag_ci_job_runs(step) for step in tests):
-        return ("each step that runs a test takes a matrix, strategy or needs value, which bin/ci-job cannot run - add a "
-                "named step that runs the tests without one, and list it in merge.readyChecks")
-    return ("name a step that runs the tests with no matrix, strategy or needs value, and list it in "
+    if tests and not any(lag_ci_job_runs(root, step) and not all(map(lag_ci_job().JOB_SETTING.search, homes[step]))
+                         for step in tests):
+        return ("bin/ci-job cannot run any step that runs a test (it reads no job-level env: or defaults:, not every if:, "
+                "and no matrix, strategy or needs value in env or script) - add a named step that it can run, and list it "
+                "in merge.readyChecks")
+    return ("name a step that runs the tests with no matrix, strategy or needs value in its env or script, and list it in "
             "merge.readyChecks")
 
 
 def lag_steps(root, files):
-    """({name: [step blocks]}, why a workflow was not read, or None): `<job>:<step>` names its job, a bare name is a step
-    of any job."""
+    """({name: [step blocks]}, why a workflow was not read, or None, {step block: [own lines of each job that holds
+    it]}): `<job>:<step>` names its job, a bare name is a step of any job."""
     from workflow_steps import step_value, workflow_parts
-    steps, unread = {}, None
+    steps, unread, homes = {}, None, {}
     for rel in files:
         if not WORKFLOW.match(rel):
             continue
@@ -4377,12 +4404,13 @@ def lag_steps(root, files):
                 if not raw and any(line.startswith("    steps:") for line in own):
                     raise ValueError("job %s: its steps are at an indent that is not read" % job)
                 for step in raw:
+                    homes.setdefault(step, []).append("\n".join(own))
                     name = ci_scalar(step_value(step, "name"))
                     for key in (name, "%s:%s" % (job, name)):
                         steps.setdefault(key, []).append(step)
         except ValueError as err:
             unread = "%s cannot be read: %s" % (rel, one_line(err))
-    return steps, unread
+    return steps, unread, homes
 
 
 def lag_items(root):
@@ -4437,7 +4465,7 @@ def lag_items(root):
         for key, value in (("readyChecks", ready), ("lintSuites", suites)):
             if value is not None and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
                 raise CannotRun(".github/stamp.json: merge.%s is not a list of names" % key)
-        steps, unread_flow = lag_steps(root, files)
+        steps, unread_flow, homes = lag_steps(root, files)
         missing = [name for name in ready or [] if name not in steps]
         if missing and unread_flow:
             raise CannotRun(unread_flow)
@@ -4451,7 +4479,7 @@ def lag_items(root):
                 unread = "no test on merge: a listed step's command cannot be read"
             elif True not in answers:
                 item("no test on merge", 'requiredChecks is "none" and no step of readyChecks or lintSuites runs a test, so '
-                     "a merge runs no test - %s" % lag_merge_fix(root, steps))
+                     "a merge runs no test - %s" % lag_merge_fix(root, steps, homes))
         for name in missing:
             item("readyChecks", "no workflow step is named '%s' - name a step that exists" % name)
     for rel, number, why in lag_pins(root, files):
