@@ -579,10 +579,12 @@ def _parent_pid(pid: int):
 def _started_later(parent_start: int, child_start: int) -> bool:
     """True when the process named as a parent started after its child, so it is not the parent:
     Windows keeps the number of an ended parent and may give it to a new process."""
-    # Windows stores each start in milliseconds. The POSIX read is whole seconds, and Linux `ps` adds them to a boot time
-    # it reads again on each run, so a true parent can read one second after its child.
-    step_ms = 0 if sys.platform.startswith("win") else 1000
-    return parent_start - child_start > step_ms
+    gap_ms = parent_start - child_start
+    if sys.platform.startswith("win"):
+        return gap_ms > 0  # Windows stores each start in milliseconds
+    # The POSIX read is whole seconds, and Linux `ps` adds them to a boot time it reads again on each run, so a true
+    # parent can read one step after its child.
+    return gap_ms > limits.limit("ps-lstart-step") * 1000
 
 
 def own_agent_lock_verdict(reason: str):
