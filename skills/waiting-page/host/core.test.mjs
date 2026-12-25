@@ -2784,6 +2784,61 @@ test("a send whose page mark cannot be read gets 502 and writes nothing", async 
   }
 });
 
+/* ---------- SEND_ONLY_ADDRS: the writes held to the listed addresses ---------- */
+
+const HELD_TO = "repo/swlshiv-page-test";
+const mailUrl = (addr) => MESSAGE_PATH.replace(ADDR, addr);
+/* A world where ADDR, an org repo and HELD_TO would each take a write with the var unset: each is an allowed address of a
+   marked repo and holds one open page mail, ans-1. */
+function heldWorld() {
+  const w = orgWorld();
+  for (const addr of [ADDR, ORG_ADDR, HELD_TO]) w.store.set(mailUrl(addr), GOOD_TEXT);
+  w.env = { ...w.env, ALLOWED_ADDRS: `${ADDR},${HELD_TO}`, STORE_REPOS: `${w.env.STORE_REPOS},${HELD_TO}=${STORE_REPO}@${STORE_BRANCH}` };
+  return w;
+}
+const writesOf = (w) => w.calls.filter((c) => (c.method === "PUT" || c.method === "DELETE") && c.url.includes("/contents/"));
+const HELD_ROUTES = {
+  "/send": (addr) => req({ body: { ...GOOD, addr, id: "ans-2" } }),
+  "/undo": (addr) => undo({ body: { addr, id: "ans-1" } }),
+};
+
+for (const [path, ask] of Object.entries(HELD_ROUTES)) {
+  test(`POST ${path} with SEND_ONLY_ADDRS set refuses every other address and writes nothing`, async () => {
+    for (const addr of [ADDR, ORG_ADDR]) {
+      const control = heldWorld();
+      assert.equal((await run(control, ask(addr))).status, 200, `control, ${addr} with the var unset: status`);
+      const w = heldWorld();
+      const res = await run(w, ask(addr), { ...w.env, SEND_ONLY_ADDRS: HELD_TO });
+      assert.equal(res.status, 400, `${addr}, not listed: status`);
+      assert.equal(writesOf(w).length, 0, `${addr}, not listed: write count`);
+    }
+  });
+
+  test(`POST ${path} with SEND_ONLY_ADDRS set writes for the listed address`, async () => {
+    const w = heldWorld();
+    const res = await run(w, ask(HELD_TO), { ...w.env, SEND_ONLY_ADDRS: HELD_TO });
+    assert.equal(res.status, 200, "listed address: status");
+    assert.equal(writesOf(w).length, 1, "listed address: write count");
+  });
+}
+
+test("the committed wrangler.toml holds POST /send and POST /undo to the test address alone", async () => {
+  const toml = readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8");
+  // Each `NAME = "value"` line, comments left out.
+  const vars = Object.fromEntries([...toml.matchAll(/^([A-Z_]+) = "([^"]*)"/gm)].map((m) => [m[1], m[2]]));
+  const listedTo = (vars.SEND_ONLY_ADDRS || "").split(",").filter(Boolean);
+  assert.equal(listedTo.length, 1, "wrangler.toml: the number of addresses SEND_ONLY_ADDRS holds sends to");
+  assert.match(listedTo[0], /-page-test$/, "wrangler.toml: SEND_ONLY_ADDRS holds sends to an address that is no test address");
+  for (const [path, ask] of Object.entries(HELD_ROUTES)) {
+    for (const addr of [ADDR, ORG_ADDR]) {
+      const w = heldWorld();
+      const res = await run(w, ask(addr), { ...w.env, SEND_ONLY_ADDRS: vars.SEND_ONLY_ADDRS });
+      assert.equal(res.status, 400, `POST ${path} to ${addr} under the committed var: status`);
+      assert.equal(writesOf(w).length, 0, `POST ${path} to ${addr} under the committed var: write count`);
+    }
+  }
+});
+
 /* ---------- the two Apps: store reads take the read App's token, mail takes the mailbox App's ---------- */
 
 /* `w` with the read App set. Its installation id is the case's own, so no token cache is shared. */
