@@ -2,6 +2,8 @@
 
 Status: plan only, nothing built. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
 
+Refuter: refuter (model not recorded), 2026-12-24, revise (run a70401c7ad8ea5a08). It read the first draft, not this text; its changes are in this text.
+
 ## Design
 
 Owner's condition (ruling `own-old-page-checks-at-switch`, owner, 2026-12-24 19:26 CST): the old page checks go at the switch only if every repo and session, present and new, makes its page with no effort, in one go.
@@ -24,7 +26,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 
 ## Order of work (tests red first, `test-practices`)
 
-1. **Probe, on his Mac, read-only.** Read the shared read App's Contents permission and repository selection. Read one private repo's file with its token. Done: 200, Contents read, selection "all". If not, he changes that App on GitHub once.
+1. **Probe, on his Mac, read-only.** Waits on a command he runs there. Read the shared read App's Contents permission and repository selection. Read one private repo's file with its token. Done: 200, Contents read, selection "all". If not, he changes that App on GitHub once.
 2. **Worker** (`host/core.mjs`, `wrangler.toml`, `host/README.md`). Red in `core.test.mjs`:
    - an org repo in no list serves `/state`; another owner's address gets 400 with no GitHub call;
    - `/repos` with no key gets 401; an unmarked repo is absent; a partial reply gets 502;
@@ -42,18 +44,17 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 
 In the first pull request, rewrite decision `page-moves-off-claude-artifacts` in place: slice 4, its device-key sentence, and its open questions Q2 and Q8.
 
-## Open with the owner (asked 19:42 CST Dec 24, 2026)
+## Owner's answers and open questions
 
-1. **One device key for all repos, private ones included?** Recommend yes. Departs from: decision `page-moves-off-claude-artifacts`, slice 4 ("each repo gets its own device key"). Waits on it: the key case in step 2, the key paste in step 5, and that record sentence. Steps 1, 3 and 4 do not wait. A key per repo means a hand act per repo, which breaks his condition.
-2. **May the page hold the shared read App's key?** Recommend yes. Otherwise he makes a new read App. Waits on it: the deploy in step 6 and live private reads. Step 1 runs from his Mac and does not wait.
-3. **One grant for the roll-out** to all repos, future ones included, in place of a grant per repo. Recommend yes. Waits on it: step 10.
-   **q_max**, outside the org: its page needs a read App on `compassdc` and one config line, which is one deploy. Until then "every repo" is not fully true. Recommend leaving it for later. Ask whether step 11 may wait for it. Waits on it: step 11 only.
+- owner, 2026-12-24 19:44 CST: one key, pasted once per device, opens every repo's page (ruling `own-one-page-key-all-repos`, card 1386), and the page may hold the shared read-only App's key (ruling `own-page-holds-shared-read-key`, card 1387).
+- Open: one grant for step 10, the roll-out to all repos, future ones included, in place of one per repo. Recommend yes.
+- Open: q_max, outside the org. Its page needs a read App on `compassdc` and one config line, which is one deploy; until then "every repo" is not fully true. Recommend leaving it; ask whether step 11 may wait for it.
+- He runs two commands: step 1 (probe on his Mac) and step 6 (the App key as a secret). Nothing else waits on him.
 
 ## Risks
 
 - One leaked key reaches every repo's page, private ones included. It could already forge answers for its own repo.
 - The read App's key sits in Cloudflare and reads all his org code. It cannot write.
 - Who refreshes `status.json` is unpinned. Slice 3 of the decision must settle it, or each new repo's Status tab goes stale.
-- With no session in a repo, an answer waits for the next one.
 - A fork shares its origin's address, so its own page is not covered. Gap; not designed here.
 - Unmeasured: Worker CPU for `/repos`; mailbox reach from his second GitHub account.

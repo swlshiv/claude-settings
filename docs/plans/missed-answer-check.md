@@ -2,6 +2,8 @@
 
 Status: plan only, nothing built. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Ruling `own-missed-answer-with-page-move` (owner, 2026-12-24 18:28 CST): the missed-answer check is part of the move of the page off claude artifacts. Step `return-path-p3` closes into `page-moves-off-artifacts` when this lands. Lane `missed-answer-check-tests` writes the tests listed below.
 
+Refuter: refuter (model not recorded), 2026-12-24, revise (run a03ed436e924c2e31). It read the first draft, not this text; its changes are in this text.
+
 ## Cases still missed
 
 | Case | Caught today by | Caught after this plan by |
@@ -44,11 +46,11 @@ Time in tests is synthetic.
 - `test_mail.py`: old page mail gives one line; fresh page mail gives none; another repo's gives none; an unknown age prints as unknown; an unmoved mailbox costs one git process and writes no file.
 - `test_stale_pages.py` stays green. Merge under `merge-practices` M3 and M6.
 
-## Risks and his choice
+## Risks and the pick
 
 - Several sessions may print act 1's line at once; the lease and the one-time take stop double handling.
 - Old open answers stay hidden only through the start date. Fix that date before the build.
-- His choice: no top notice when no session is live. Recommend accept; the card shows the age. A phone alert needs a Worker timer, which the timer rule (`outcomes-mechanize-rules`) bars unless its record shows it saves more than it costs.
+- Pick (this lane; a refuter's simpler route, not an open question): no top notice when no session is live. The card shows the age. A phone alert needs a Worker timer, which the timer rule (`outcomes-mechanize-rules`) bars unless its record shows it saves more than it costs.
 
 ## Retire
 
