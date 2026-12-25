@@ -19721,15 +19721,35 @@ for (const viewport of SIZES_REPO) {
     assert.deepEqual(await held(), { pick: false, note: "", listed: false, typed: "" }, "items stored before the change show in another repo");
     await gotoRepo(page, HERE_ADDR);
     assert.deepEqual(await held(), kept, "back in their repo, the items stored before the change are gone");
+
+    // The repo already holds newer words under its own name: they show, and the older ones are not thrown away.
+    const draft = (choice, note) => JSON.stringify({ [DECISION.id]: { choice, note } });
+    const both = { "waiting.draft": draft("b", "Old comment"), "waiting.askDraft": "Old half typed",
+      ["waiting.draft." + HERE_ADDR]: draft("a", "New comment"), ["waiting.askDraft." + HERE_ADDR]: "New half typed" };
+    const two = await openRepo(t, repoStore(), { viewport, storage: both }); if (!two) return;
+    await openSheetAny(two);
+    assert.deepEqual([await two.inputValue("#n-" + DECISION.id), await two.inputValue("#askText")], ["New comment", "New half typed"], "the newer words do not show");
+    const stored = await two.evaluate(() => Object.values(localStorage).join("\n"));
+    assert.deepEqual(["Old comment", "Old half typed", "New comment", "New half typed"].filter((w) => !stored.includes(w)), [], "these typed words are gone from storage after the bare visit");
   });
 
   const kept = mk("kept", 28, { reply: "Which shade?", replied: WAIT_READ });
-  const CONTROLS = "#send, .csend, #askFab, #askNew, #askSend, .replybtn, [id^='add-send-'], [id^='keptreply-'], [id^='keptclose-'], [id^='rsreply-']";
+  // A comment with no pick: the question waits on triage, as one line that opens to its Add to your question box.
+  const waiting = mk("waiting", 29);
+  const openWaiting = async (page) => {
+    await page.locator("#wl-" + waiting.id).click();
+    await page.locator("#wlb-" + waiting.id).waitFor();
+  };
+  // What the page says, less whatever is left out or hidden where it is drawn.
+  const said = (page) => page.evaluate(() => { const b = document.body.cloneNode(true); b.querySelectorAll("[hidden], script, style, template").forEach((e) => e.remove()); return b.textContent; });
+  const CONTROLS = "#send, .csend, #askFab, #askNew, #askSend, .replybtn, [id^='add-'], [id^='keptreply-'], [id^='keptclose-'], [id^='rsreply-']";
   const shown = (page) => page.evaluate((sel) => [...new Set([...document.querySelectorAll(sel)].filter((e) => e.checkVisibility()).map((e) => e.id.replace(/-.*/, "") || e.className))].sort(), CONTROLS);
   // A store of one address with a kept answer, so every control that sends is drawn. viewMarked and marked: whether the view and the mark file say hosted.
-  const make = ({ addr = HERE_ADDR, viewMarked = true, ...host } = {}) => {
+  const make = ({ addr = HERE_ADDR, viewMarked = true, asks = REPLIED_ASK, parked = null, ...host } = {}) => {
     const store = repoStore({ config: { addr }, ...host });
-    const view = repoView(HERE_ADDR, { asks: REPLIED_ASK, hosted: viewMarked });
+    const view = repoView(HERE_ADDR, { asks, hosted: viewMarked });
+    if (parked) view.meta.page.parked = parked;
+    view.items[waiting.id] = waiting; view.answers[waiting.id] = { ...held(waiting, "none", WAIT_SENT), note: "Which one is cheaper?", commentOnly: true };
     view.items[kept.id] = kept; view.answers[kept.id] = { ...held(kept, "a", WAIT_SENT), note: "Kept it.", followup: true };
     store.views[addr] = view;
     return store;
@@ -19737,6 +19757,7 @@ for (const viewport of SIZES_REPO) {
   const noControls = async (page) => {
     assert.ok((await page.locator("#list").textContent()).includes("Question of claude-settings"), "a repo that takes no sends does not show its questions");
     await choose(page, DECISION, "b");
+    await openWaiting(page);
     assert.deepEqual(await shown(page), [], "a repo that takes no sends still offers these controls");
     // Each control is left out, or hidden, where it is drawn: one style rule over a list of them would miss a new one.
     assert.deepEqual(await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => !e.closest("[hidden]")).map((e) => e.id || e.className), CONTROLS), [], "these controls are not hidden at their own source");
@@ -19755,10 +19776,25 @@ for (const viewport of SIZES_REPO) {
   test("not hosted: the questions show, with no Send, Ask or Reply, and the bar says this repo takes no answers here yet" + at, async (t) => {
     const on = await openRepo(t, make(), { viewport }); if (!on) return;
     await choose(on, DECISION, "b");
+    await openWaiting(on);
     const offered = await shown(on);
-    for (const id of ["send", "reply", "keptclose"]) assert.ok(offered.includes(id), `setup: a hosted repo shows no ${id} control, so this case proves nothing: ${offered}`);
+    for (const id of ["send", "reply", "keptclose", "add"]) assert.ok(offered.includes(id), `setup: a hosted repo shows no ${id} control, so this case proves nothing: ${offered}`);
     const page = await openRepo(t, make({ viewMarked: false, marked: false }), { viewport }); if (!page) return;
     await noControls(page);
+  });
+
+  test("not hosted: no words point at sending, with no ask open, lines parked and an option picked" + at, async (t) => {
+    const POINTERS = [/A new ask and its reply show here/, /Each waits for Send/, /ready to send/];
+    const pointing = async (opts) => {
+      const page = await openRepo(t, make({ asks: {}, parked: [PARK_A], ...opts }), { viewport }); if (!page) return null;
+      await choose(page, DECISION, "b");
+      assert.ok((await said(page)).includes(PARK_A.ref) && (await said(page)).includes("No ask is open"), "setup: the parked line or the empty Ask area is not drawn");
+      const words = await said(page);
+      return POINTERS.filter((re) => re.test(words)).map(String);
+    };
+    const on = await pointing(); if (!on) return;
+    assert.deepEqual(on, POINTERS.map(String), "setup: a repo that takes sends does not say all of these, so this case proves nothing");
+    assert.deepEqual(await pointing({ viewMarked: false, marked: false }), [], "a repo that takes no sends says these words, which point at sending");
   });
 
   test("not hosted: a marked repo whose address the committed SEND_ONLY_ADDRS does not name shows its questions and no Send" + at, async (t) => {
@@ -19780,7 +19816,7 @@ for (const viewport of SIZES_REPO) {
     await takesAnswer(page, store, HERE_ADDR);
   });
 
-  test("not hosted: no Mark read is offered, and opening a reply or an answer sends nothing to the Worker" + at, async (t) => {
+  test("not hosted: no Mark read or Close is offered, and opening a reply or an answer sends nothing to the Worker" + at, async (t) => {
     // A filed answer draws as one line with Mark read; a routed ask's Show answer press and a reply strip row each mark read on opening.
     const line = mk("zz-line", 911);
     const routed = askSent("q2", { reply: "Routed.", answered: "2026-11-10T18:01:00Z", home: "step:x" });
@@ -19800,12 +19836,23 @@ for (const viewport of SIZES_REPO) {
     const onStore = marking();
     const on = await openRepo(t, onStore, { viewport }); if (!on) return;
     assert.ok((await markRead(on).count()) > 0, "setup: a repo that takes sends offers no Mark read, so this case proves nothing");
+    // Close on a New replies row is Mark read, and the head's sentence names it.
+    const stripHeadSays = (page) => page.locator("#rstrip .rs-h").textContent();
+    const closes = (page) => page.locator("[id^='rsx-']:visible").count();
     await openBoth(on);
+    assert.equal(await closes(on), 1, "a repo that takes sends offers no Close on an open reply");
+    assert.match(await stripHeadSays(on), /It leaves once you close it/, "a repo that takes sends no longer says a reply leaves once closed");
     assert.ok(await onStore.until(() => onStore.writes.length >= 2), "setup: opening the two answers on a repo that takes sends marks nothing");
     const store = marking({ viewMarked: false, marked: false });
     const page = await openRepo(t, store, { viewport }); if (!page) return;
     assert.equal(await markRead(page).count(), 0, "a repo that takes no sends offers Mark read");
     await openBoth(page);
+    const row = page.locator("#rsb-a-q1");
+    assert.equal(await row.getAttribute("aria-expanded"), "true", "a New replies row does not open where no send is taken");
+    assert.equal(await closes(page), 0, "a repo that takes no sends offers Close on a reply, which cannot mark it read");
+    assert.doesNotMatch(await stripHeadSays(page), /leaves once you close/, "a repo that takes no sends says a reply leaves once closed");
+    await row.click();
+    assert.equal(await row.getAttribute("aria-expanded"), "false", "a New replies row does not fold where no send is taken");
     assert.deepEqual(store.writes.map((w) => w.path + " " + w.input.kind), [], "a repo that takes no sends was sent these");
   });
 }
