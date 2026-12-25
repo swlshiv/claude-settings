@@ -69,8 +69,9 @@ words: each retired word in a checked repo, one item per line: `  <word>: <file>
   GLOSSARY.md line, unless the word is tagged (this sense). An unreadable child GLOSSARY.md makes the group unknown. After WORDS_DEADLINE
   seconds the group is `unknown - stopped at <file>, N of M read`. That limit is a bandaid for file shapes
   the read is not yet fast on.
-supersede: text in the child that departs from a shared rule and names no known exemption. It reads the tracked
-  `CLAUDE.md` files (any folder), the root `AGENTS.md` and `.claude/**/*.md`: Markdown only, a paragraph or list
+supersede: text in the child that departs from a shared rule and names no known exemption. It reads the files that
+  restates reads: the tracked `CLAUDE.md` files (any folder), the root `AGENTS.md`, `.claude/**/*.md` and the rest of
+  rule_scope. Markdown only, a paragraph or list
   item at a time (wrapped lines joined; a heading and a table row are each a unit of their own; a fenced code block
   is never read), and a file reached twice is read once. Departure wording, in one sentence, is a cue ("overrides",
   "overriding", "overrode", "instead of", "unlike", "do/does not apply") beside a shared rule (global, shared or
@@ -167,7 +168,10 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   for, while, until, do, done, `!`, braces and parentheses. Any other command (`exit`, `case`, `[[`), a `shell:`
   that is not bash or sh, and a script not read in full (a folded `>` script, a value over several lines, an open
   quote) leave the step unexcused. A `uses:` step is excused only by the three lists above. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
-  CI_NOT_HEAVY does not match. A job is a gap when such a step runs, or when it is on macOS and another step that
+  CI_NOT_HEAVY does not match. Off a Mac, a `run:` step is also light when ci_run_weight resolves each of its commands,
+  through the tracked Makefile and package.json, to CI_LIGHT_LINTERS or CI_LIGHT_SHELL; one resolved to a test or a
+  build is heavy. A linter's config and plugins are not read. A `startsWith(github.head_ref, ...)` in an `if:` is tried
+  as true and as false. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
   trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
@@ -176,6 +180,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
   env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded passes the step's own
   script (a step's own `env:` variable or GITHUB_BASE_REF only).
+  shared-checks: a gap for each action of CI_SHARED_CHECKS that the child's files ask for and that no step which can
+  run calls at `@stable`, in any tracked workflow or local action. claude-settings is n/a.
   edited-tests, over every tracked workflow: a job with a TOUCHED_TESTS_ACTION step (claude-settings: or its local
   action or draft selector) runs on a `synchronize` pull_request while a draft. The action's `profile:` is the child's
   replay profile: another or none is a gap, an expression unknown. One passing job passes. With none, an
@@ -202,6 +208,7 @@ test-pick: how well the child picks the tests of a change. It runs skills/ci-hyg
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source.
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision `strict-run`).
+  It also runs lint/check_agent_models.py on each tracked `.claude/agents/*.md` of the child.
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
   `aligned` gap is a miss. FACTS_FIXTURE and GITHUB_REPOSITORY are unset and FACTS_REPO is the repo of the child's own
@@ -260,6 +267,7 @@ from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy c
 from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+from workflow_steps import ci_block, ci_triggers, uncommented  # noqa: E402  the one home of the reader of a workflow's lines and `on:`
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -836,13 +844,52 @@ def rule_scope(root):
 EXEMPTION_PASSES = "known exemption, passes"  # the line strict counts as a miss: no list grants a child's exemption
 
 
+CHILD_CITE = re.compile(r"\brule:([a-z0-9]+(?:-[a-z0-9]+)*(?:_[a-z0-9]+)*)(?![\w*<-])")
+
+
+def retired_names():
+    """{old name: new name} of the retired names table in this checkout's GLOSSARY.md."""
+    import check_retired_names  # the one home of the table's read
+    text = read(os.path.dirname(HERE), check_retired_names.GLOSSARY)
+    if text is None:
+        raise CannotRun("the claude-settings glossary cannot be read")
+    try:
+        return {row[0]: row[1] for row in check_retired_names.retired_rows(text)}
+    except check_retired_names.Unknown as err:
+        raise CannotRun(one_line(err))
+
+
+def dead_cites(root, live):
+    """One line per `rule:<id>` in the child's tracked Markdown, outside a fence, whose id is no live anchor and no anchor
+    of the child."""
+    own, cites = set(), []
+    for rel in tracked(root):
+        if not rel.lower().endswith(".md") or ALIGNED_SKIP & set(rel.split("/")[:-1]):
+            continue
+        if not os.path.exists(os.path.join(root, *rel.split("/"))):  # deleted and not yet committed, or a dead link
+            continue
+        text = read(root, rel)
+        if text is None:
+            raise CannotRun("cannot read %s" % rel)
+        own.update(rule_audit.claude_md_anchors(text))
+        fence = None
+        for number, line in enumerate(text.split("\n"), 1):
+            if not fence:
+                cites += [(name, rel, number) for name in CHILD_CITE.findall(line)]
+            fence = fence_after(fence, line)
+    dead = [cite for cite in dict.fromkeys(cites) if cite[0] not in live and cite[0] not in own]
+    renamed = retired_names() if dead else {}
+    return ["  dead cite rule:%s: %s:%d%s" % (name, rel, number, " (now rule:%s)" % renamed[name] if name in renamed else "")
+            for name, rel, number in dead]
+
+
 def probe_supersede(root):
     live = live_anchors()
     if is_settings(root, live):
         print("supersede: n/a - this is claude-settings")
         return 0
     hits, passes = [], []
-    units, files = child_units(root)
+    units, files = child_units(root, rule_scope(root))
     for rel, number, paragraph in units:
         at, shown, departure = "%s:%d" % (rel, number), paragraph[:160], departs(paragraph)
         if KNOWN_EXEMPTION.search(paragraph):
@@ -859,6 +906,7 @@ def probe_supersede(root):
         for anchor in dict.fromkeys(rule_audit.claude_md_anchors(paragraph)):
             if anchor in live:
                 hits.append("  redefines rule:%s: %s" % (anchor, at))
+    hits += dead_cites(root, live)
     lines = hits + passes
     if hits:
         return finish("supersede", lines, "out - %d line(s) to read in %d file(s)" % (len(hits), files), 1)
@@ -947,43 +995,7 @@ def probe_restates(root):
 
 PW_FILE = re.compile(r"(^|/)(\.github/workflows/[^/]+\.ya?ml|action\.ya?ml|(GNU)?[Mm]akefile|[^/]+\.sh"
                      r"|Dockerfile[^/]*|[^/]+\.Dockerfile|[Jj]ustfile|Taskfile[^/]*\.ya?ml|\.devcontainer/[^/]+)$")
-FOLDED = re.compile(r"^(\s*)(- )?[\w-]+:\s*>[+-]?\d?\s*$")
 PW_APT = re.compile(r"\bplaywright\b[^\n;&|]*\s(--with-deps\b|install-deps\b)")
-
-
-def uncommented(text):
-    """`text` with each `#` comment cut, one pass that skips quoted strings. Backslash-continued
-    lines join, so a flag on a continuation line stays with its command."""
-    out = []
-    for line in text.replace("\\\n", " ").splitlines():
-        quote, cut = None, len(line)
-        for i, ch in enumerate(line):
-            if quote:
-                if ch == quote:
-                    quote = None
-            elif ch in "\"'" and not (i and line[i - 1].isalnum()):
-                quote = ch  # a quote after a letter is an apostrophe in text, as in "don't"
-            elif ch == "#" and (i == 0 or line[i - 1].isspace()):
-                cut = i
-                break
-        out.append(line[:cut])
-    return folded(out)
-
-
-def folded(lines):
-    """A YAML folded scalar (`run: >`) is one command over several lines, so its lines join onto
-    the key's line, and the line count stays the same."""
-    out, key, indent = [], None, 0
-    for line in lines:
-        if key is not None and (not line.strip() or len(line) - len(line.lstrip()) > indent):
-            out[key] += " " + line.strip()
-            out.append("")
-            continue
-        key, match = None, FOLDED.match(line)
-        if match:
-            key, indent = len(out), len(match[1])
-        out.append(line)
-    return out
 
 
 def probe_playwright(root):
@@ -1658,6 +1670,8 @@ def scorecard(root):
                 rows.append(item_row(group, line))
         elif line.strip():
             notes.append(line.strip())
+    if not rows:  # an empty or failed pipe must not replace the readings with an empty table
+        raise CannotRun("no group line came in on stdin, so the scorecard is left as it was")
     text = "# Compliance scorecard\n\nRewritten in place on each run by compliance-check.\n\n"
     text += "| Group | Score | Gold standard | Gap | Source |\n| --- | --- | --- | --- | --- |\n"
     for name, score, gap, source in rows:
@@ -2339,7 +2353,7 @@ TOUCHED_TESTS_ACTION = "actions/touched-tests"
 # The lint and setup actions that are light on a draft only, and only where ci_runner_off_mac holds. In the queue, a lint
 # that may skip stays unknown.
 CI_DRAFT_LIGHT_USES = re.compile(r"actions/setup-(?:python|node)@.+|%s/actions/(?:code-check|zizmor|ste-lint"
-                                 r"|claude-md-cites|silent-undo|readme-links|ruling-kind)@stable" % re.escape(SETTINGS_REPO))
+                                 r"|claude-md-cites|silent-undo|readme-links|ruling-kind|stamp)@stable" % re.escape(SETTINGS_REPO))
 # A cpu_heavy_hits hit that does not show a test or a build: a lint, an install, a clone, or a bare `make` whose target the
 # hit does not name. A script with only such hits is not shown to be heavy or light.
 CI_NOT_HEAVY = re.compile(
@@ -2358,6 +2372,8 @@ CI_BASE_REF = re.compile(r"github\.event\.pull_request\.base\.\w+|github\.base_r
 CI_BASE_KEY = re.compile(r"^(?:(?:diff|merge)[_-])?base(?:[_-](?:sha|ref|branch|commit))?$", re.I)
 CI_BASE_VAR = re.compile(r"\$(?:GITHUB_BASE_REF\b|\{GITHUB_BASE_REF\})")  # a `${GITHUB_BASE_REF:-x}` fallback is not one
 CI_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
+# A branch-name test: true or false by the branch, so ci_eval tries it both ways, as it does an output.
+CI_HEAD_REF_TEST = re.compile(r"startsWith\(\s*github\.head_ref\s*,\s*'[^']*'\s*\)")
 CI_MAX_OUTPUTS = 5  # time-pinned-ok: a count of outputs one `if:` reads, no time
 # The only commands that leave a detect step light, each matched as the exact word, so `./test` is not `test`.
 CI_LIGHT_COMMANDS = frozenset(("git", "echo", "printf", "test", "[", "grep", "sed", "awk", "jq", "cut", "cat",
@@ -2370,110 +2386,6 @@ CI_GIT_READS = frozenset(("diff", "log", "show", "rev-parse", "rev-list", "merge
                           "cat-file", "diff-tree", "status", "name-rev", "describe"))  # git commands that only read and print
 CI_SHELL_WORDS = LOOP_KEYWORDS | {"fi", "done", "!", "}", ")"}  # words that stand before a command and run nothing
 CI_FD_AMP = re.compile(r"(?<=[<>])&(?=[\d-])|&(?=>)")  # the `&` of `2>&1` and `&>`, which backgrounds nothing
-
-
-def ci_block(text, key):
-    """(inline value, body lines) of the top-level `key:` of an uncommented workflow, or None."""
-    found = re.search(r"""^(["']?)%s\1:[ \t]*(.*?)[ \t]*$""" % key, text, re.M)
-    if not found:
-        return None
-    body = []
-    for line in text[found.end():].split("\n")[1:]:
-        if line.strip() and not line.startswith((" ", "- ")):
-            break
-        body.append(line)
-    return found.group(2), [line for line in body if line.strip()]
-
-
-def ci_list(inline, body):
-    """The names of a YAML list: a flow list, one scalar, or `- item` lines. None for another shape."""
-    if inline.startswith("[") and inline.endswith("]"):
-        words = inline[1:-1].split(",")
-    elif inline:
-        words = [inline]
-    else:
-        words = [line.strip()[2:] for line in body if line.strip().startswith("- ")]
-        if len(words) != len(body):
-            return None
-    words = [word.strip().strip("\"'") for word in words if word.strip()]
-    return words if all(re.fullmatch(r"[\w-]+", word) for word in words) else None
-
-
-def ci_group_types(value, lines):
-    """The `types` of a `merge_group` event, from its inline `value` and its body `lines`: a list, None when it names none,
-    False when unreadable."""
-    if value:
-        if lines:
-            return False
-        if value in ("{}", "null", "~"):
-            return None
-        pair = r"""[ \t]*([\w-]+):[ \t]*(\[[^][{}]*\]|[^][{},]+)[ \t]*"""
-        if not re.fullmatch(r"\{%s(,%s)*\}" % (pair, pair), value):
-            return False
-        types = dict(re.findall(pair, value[1:-1])).get("types")
-        if types is None:
-            return None
-        names = ci_list(types.strip(), [])
-        return False if names is None else names
-    types, at = None, 0
-    depth = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
-    while at < len(lines):
-        entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", lines[at].strip())
-        if not entry or len(lines[at]) - len(lines[at].lstrip()) != depth:
-            return False
-        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith(("- ", "]")),
-                                         lines[at + 1:]))
-        if entry.group(1) == "types":
-            flow = " ".join([entry.group(2), *(line.strip() for line in under)]).strip()  # a flow list may run over several lines
-            types = ci_list(flow, []) if flow.startswith("[") else ci_list(entry.group(2), under)
-            if types is None or (entry.group(2) and under and not flow.startswith("[")):
-                return False
-        at += 1 + len(under)
-    return types
-
-
-def ci_triggers(text):
-    """{event: its `types` list, or None when it names none}. None when `on:` has a shape this does not read."""
-    found = ci_block(text, "on")
-    if found is None:
-        return None
-    inline, body = found
-    if inline or not body or body[0].lstrip().startswith("- "):
-        names = ci_list(inline, body)
-        return None if names is None else dict.fromkeys(names)
-    indent = len(body[0]) - len(body[0].lstrip())
-    events, values, event = {}, {}, None
-    for line in body:
-        if len(line) - len(line.lstrip()) == indent:
-            entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", line.strip())
-            if not entry or (entry.group(1) == "pull_request" and entry.group(2).startswith(("{", "*", "&"))):
-                return None
-            event = entry.group(1)
-            events[event], values[event] = [], entry.group(2)
-        elif event is None:
-            return None
-        else:
-            events[event].append(line)
-    for name, lines in events.items():
-        if name == "merge_group":
-            events[name] = ci_group_types(values[name], lines)
-            if events[name] is False:
-                return None
-            continue
-        types = None
-        for at, line in enumerate(lines):
-            entry = re.fullmatch(r"(\s*)types:[ \t]*(.*?)[ \t]*", line)
-            if entry:
-                depth, items = len(entry.group(1)), []
-                for later in lines[at + 1:]:
-                    if len(later) - len(later.lstrip()) < depth or not later.lstrip().startswith("- "):
-                        break
-                    items.append(later)
-                types = ci_list(entry.group(2), items)
-                if types is None and name == "pull_request":
-                    return None
-        events[name] = types
-    return events
 
 
 def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, unlabeled=False):
@@ -2490,12 +2402,15 @@ def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, un
         inner = LABEL_TEST.sub("False", inner)
     refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
     # Both queue states, each with its own values: the outputs of one run stay together.
-    fixed = [[known(ref, queued) if known else None for ref in refs] for queued in (False, True)]
+    head_tests = list(dict.fromkeys(CI_HEAD_REF_TEST.findall(inner)))
+    fixed = [[known(ref, queued) if known else None for ref in refs] + [None] * len(head_tests) for queued in (False, True)]
     if any(row.count(None) > CI_MAX_OUTPUTS for row in fixed):
         return None
-    values = list(dict.fromkeys(["true", "false", ""] + re.findall(r"'([^']*)'", inner)))
     for number, ref in enumerate(refs):
         inner = re.sub(re.escape(ref) + r"(?![\w-])", "needs.scope.outputs.o%d" % number, inner)
+    for number, test in enumerate(head_tests, len(refs)):
+        inner = inner.replace(test, "(needs.scope.outputs.o%d == 'true')" % number)
+    values = list(dict.fromkeys(["true", "false", ""] + re.findall(r"'([^']*)'", inner)))
     inner = re.sub(r"'[^']*'|\b(true|false)\b", lambda m: m.group(1).title() if m.group(1) else m.group(0), inner)
     if not CI_IF_FORM.fullmatch(inner):
         return None
@@ -2750,6 +2665,138 @@ def ci_heavy(step):
     return any(not CI_NOT_HEAVY.fullmatch(hit) for hit in ci_heavy_hits(step))
 
 
+# The commands that start no test, no build and no browser: linters, and the shell words around them. A `run:` step on
+# a draft passes only when each command it resolves to is one of these.
+CI_LIGHT_LINTERS = frozenset(("actionlint", "black", "eslint", "flake8", "markdownlint", "mypy", "prettier", "pylint",
+                              "pyright", "ruff", "shellcheck", "stylelint", "yamllint"))
+CI_LIGHT_SHELL = frozenset(("echo", "printf", "true", "test", "[", "exit", "set", ":"))
+# Makefile text that changes what a target runs, or runs a command of its own, and is not followed.
+CI_UNREAD_MAKE = re.compile(r"^[ \t]*[-s]?include\b|^[ \t]*(?:define|ifn?eq|ifn?def)\b|\$[({](?:shell|eval)\b|^[\w.-]+[ \t]*!="
+                            r"|^\.(?:DEFAULT|RECIPEPREFIX)\b|^(?:(?:export|override)[ \t]+)*(?:SHELL|\.SHELLFLAGS|MAKEFLAGS)"
+                            r"[ \t]*[:+?]*=", re.M)
+
+
+def ci_hit_heavy(command):
+    """True when the CPU brake's read shows that `command` tests or builds."""
+    return any(not CI_NOT_HEAVY.fullmatch(hit) for hit in cpu_heavy_hits([command]))
+
+
+def ci_folder(folder, step):
+    """`step` from `folder`, both relative to the child's root, "" for the root. None when it leaves the root."""
+    path = posixpath.normpath(posixpath.join(folder, step))
+    if path.startswith(("/", "..")) or "$" in path:
+        return None
+    return "" if path == "." else path
+
+
+def ci_worst(weights):
+    """One weight of many: "heavy" when one is, else None (not read) when one is or there is none, else "light"."""
+    if "heavy" in weights:
+        return "heavy"
+    return "light" if weights and None not in weights else None
+
+
+def ci_run_weight(script, root, files, folder="", seen=()):
+    """"light", "heavy" or None (not read) for the shell `script` run in `folder`. A `make` target is read from the
+    tracked Makefile and an `npm run` script from the tracked package.json, down to the commands they start."""
+    texts, too_deep = _substitutions(strip_heredoc_bodies("\n".join(uncommented(script))), arithmetic=False)
+    weights = [None] if too_deep or "${{" in script else []
+    for text, _ in texts:
+        for segment in split_segments(text):
+            for part in _ampersand_split(CI_FD_AMP.sub("", segment)):
+                words = segment_tokens(strip_redirections(part))
+                if words is None:
+                    weights.append(None)
+                    continue
+                while words and (words[0] in CI_SHELL_WORDS or ASSIGNMENT.match(words[0])):
+                    words = words[1:]
+                if not words:
+                    continue
+                command = GLUED_OPEN.sub("", words[0])
+                if command == "make":
+                    weights.append(ci_make_weight(words[1:], root, files, folder, seen))
+                elif ci_hit_heavy(part):
+                    weights.append("heavy")
+                elif command == "npm":
+                    weights.append(ci_npm_weight(words[1:], root, files, folder, seen))
+                else:
+                    weights.append("light" if command in CI_LIGHT_LINTERS | CI_LIGHT_SHELL else None)
+    return ci_worst(weights)
+
+
+def ci_npm_weight(words, root, files, folder, seen):
+    """The weight of `npm <words>`: of the `run` script it names and its `pre` and `post` scripts, else None."""
+    args = [word for word in words if word not in ("-s", "--silent")]
+    if "--prefix" in args[:-1]:
+        at = args.index("--prefix")
+        folder = ci_folder(folder or ".", args[at + 1])
+        del args[at:at + 2]
+    if folder is None or len(args) != 2 or args[0] not in ("run", "run-script"):
+        return None
+    rel, name = posixpath.join(folder, "package.json"), args[1]
+    if rel not in files or (rel, name) in seen:
+        return None
+    try:
+        scripts = json.loads((read(root, rel) or "").lstrip("\ufeff"))["scripts"]
+        found = [scripts[key] for key in ("pre" + name, name, "post" + name) if key == name or key in scripts]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not all(isinstance(script, str) for script in found):
+        return None
+    return ci_worst([ci_run_weight(script, root, files, folder, seen + ((rel, name),)) for script in found])
+
+
+def ci_make_weight(words, root, files, folder, seen):
+    """The weight of `make <words>`: of the recipe of each target and of its prerequisites. None for another option, a
+    variable on the command line, no named target, or a Makefile with CI_UNREAD_MAKE text."""
+    args, targets = list(words), []
+    while args:
+        word = args.pop(0)
+        if word == "-C" and args:
+            folder = ci_folder(folder or ".", args.pop(0))
+        elif word in ("-s", "--silent", "--no-print-directory"):
+            continue
+        elif word.startswith("-") or "=" in word:
+            return None
+        else:
+            targets.append(word)
+    if folder is None or not targets:
+        return None
+    rel = next((path for name in ("GNUmakefile", "makefile", "Makefile")
+                for path in [posixpath.join(folder, name)] if path in files), None)
+    text = read(root, rel) if rel else None
+    if text is None:
+        return None
+    text = text.replace("$(MAKE)", "make").replace("${MAKE}", "make")
+    weights = [None] if CI_UNREAD_MAKE.search("\n".join(uncommented(text))) else []
+    expanded = MAKE_CONTINUATION.sub(" ", expand_make_vars(text))
+    recipes, needs = make_recipes(expanded), {}
+    for line in uncommented(expanded):
+        rule = re.match(r"^([\w. -]+?)\s*::?(?![:=])([^;]*)", line)
+        if rule and not line.startswith("\t"):
+            for name in rule.group(1).split():
+                needs.setdefault(name, []).extend(word for word in rule.group(2).split() if word != "|")
+    done, queue = set(), [(name, True) for name in targets]
+    while queue:
+        name, goal = queue.pop()
+        if name in done:
+            continue
+        done.add(name)
+        if name not in recipes:
+            if goal or posixpath.join(folder, name) not in files:  # a tracked file needs no rule
+                weights.append(None)
+            continue
+        queue += [(word, False) for word in needs.get(name, [])]
+        script = "\n".join(line.strip().lstrip(MAKE_RECIPE_PREFIXES + " ") for line in recipes[name].split("\n"))
+        if not script.strip():
+            weights += [] if needs.get(name) else [None]
+        elif (rel, name) in seen:
+            weights.append(None)
+        else:
+            weights.append(ci_run_weight(script.replace("$$", "$"), root, files, folder, seen + ((rel, name),)))
+    return ci_worst(weights)
+
+
 class CiWorkflow:
     """One uncommented workflow and the run state of its jobs."""
 
@@ -2858,9 +2905,27 @@ class CiWorkflow:
             return None
         return (queue_scope_outputs(ACTIONS_DIR, event, draft, queued) or {}).get(output)
 
-    def draft_load(self, job):
+    def step_weight(self, job, step, root, files):
+        """ci_run_weight of the step's script, in its `working-directory`. None when a `defaults:` or job-level one
+        moves it, or the script cannot be read whole."""
+        from all_jobs_passed_rules import step_key, yaml_scalar
+        script = ci_whole_script(step)
+        if script is None:
+            return None
+        folder = step_key(step, "working-directory")
+        if folder is None:
+            head = re.split(r"^    steps:[ \t]*$", self.block(job), flags=re.M)[0]
+            defaults = ci_block(self.text, "defaults")
+            moved = "working-directory:" in "\n".join([head, *(defaults[1] if defaults else [])])
+            folder = None if moved else ""
+        else:
+            folder = ci_folder(".", yaml_scalar(folder))
+        return None if folder is None else ci_run_weight(script, root, files, folder)
+
+    def draft_load(self, job, root, files):
         """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script
-        on macOS. What is neither that nor shown to be light is unknown."""
+        on macOS. What is neither that nor shown to be light is unknown. Off a Mac, a `run:` step whose every resolved
+        command is a linter or a shell word is light. A linter's own config and plugins are not read."""
         from all_jobs_passed_rules import job_key, step_key, yaml_scalar
         if job_key(self.block(job), "uses"):
             return "unknown", "calls a reusable workflow, which is not read"
@@ -2885,19 +2950,24 @@ class CiWorkflow:
                 continue
             if off_mac and not script and CI_DRAFT_LIGHT_USES.fullmatch(yaml_scalar(step_key(step, "uses") or "")):
                 continue
+            weight = self.step_weight(job, step, root, files) if script and not macos else None
+            if weight == "light" and off_mac:
+                continue
+            label = yaml_scalar(step_key(step, "name") or "") or (ci_script(step).strip().split("\n")[0][:60] if script
+                                                                 else yaml_scalar(step_key(step, "uses") or ""))
             if answer is None:
-                hidden = "has a step `if:` that cannot be read"
-            elif macos or (script and ci_heavy(step)):
-                heavy = True
+                hidden = "has a step `if:` that cannot be read (step %s)" % label
+            elif macos or weight == "heavy" or (script and ci_heavy(step)):
+                heavy = heavy or label
             elif script:
-                hidden = "has a `run:` step that is not shown to be heavy or light"
+                hidden = "has a `run:` step that is not shown to be heavy or light (step %s)" % label
             else:
-                hidden = "runs an action of unknown weight"
+                hidden = "runs an action of unknown weight (step %s)" % label
         if heavy:
-            return "gap", "runs on a draft%s" % (" on macOS" if macos else " with a test or build step")
+            return "gap", "runs on a draft%s" % (" on macOS" if macos else " with a test or build step (step %s)" % heavy)
         if hidden:
             return "unknown", "may run on a draft and %s" % hidden
-        return "pass", "only detect steps and bookkeeping, lint or setup actions run on a draft"
+        return "pass", "only detect steps, lint commands and bookkeeping, lint or setup actions run on a draft"
 
     def skips_named(self):
         """The jobs the rollup step's `scope-skips` input names: a skip of one of them may pass."""
@@ -3039,7 +3109,7 @@ def ci_items(root, files, rel, flow):
         if state is None:
             items.append(("draft-skip", "unknown", "job %s: its `if:` or a job it needs cannot be read, or depends on an output" % job))
         elif state:
-            grade, why = flow.draft_load(job)
+            grade, why = flow.draft_load(job, root, files)
             if grade != "pass":
                 items.append(("draft-skip", grade, "job %s %s" % (job, why)))
 
@@ -3429,6 +3499,95 @@ def ci_edited_tests(root, files, workflows, parent):
     return "gap", "no job runs the test files a pull request edits", where
 
 
+# The shared checks of claude-settings that a repo calls at @stable, and what in its tree asks for each.
+CI_SHARED_CHECKS = (("ste-lint", "Markdown"), ("claude-md-cites", "Markdown"), ("zizmor", "a workflow"),
+                    ("code-check", "code"))
+CODE_CHECK = os.path.join(os.path.dirname(HERE), "actions", "code-check")
+
+
+def ci_used_actions(root, files, workflows):
+    """(the `uses:` values of every step that can run, in the tracked workflows and the local actions they use, and what
+    was not read)."""
+    from all_jobs_passed_rules import job_key
+    from workflow_steps import job_block, step_value, workflow_parts
+    used, unread, seen, queue = set(), [], set(), []
+
+    def take(steps):
+        for step in steps:
+            if ci_scalar(step_value(step, "if")) in ("false", "${{ false }}"):
+                continue
+            uses = ci_scalar(step_value(step, "uses"))
+            used.add(uses)
+            if uses.startswith(("./", "$/")):
+                queue.append(posixpath.normpath(uses[2:] or "."))
+
+    for rel in workflows:
+        text = read(root, rel)
+        if text is None:
+            unread.append(rel)
+            continue
+        try:
+            cleaned = ci_jobs_text("\n".join(line.rstrip() for line in uncommented(text.lstrip("\ufeff"))))
+            for job, _, _ in workflow_parts(cleaned)[1]:
+                block = job_block(cleaned, job) or ""
+                if (job_key(block, "if") or "") not in ("false", "${{ false }}"):
+                    take(ci_job_steps(block))
+        except ValueError:
+            unread.append(rel)
+    while queue:
+        folder = queue.pop()
+        if folder in seen:
+            continue
+        seen.add(folder)
+        rel = next((path for name in ("action.yml", "action.yaml")
+                    for path in [posixpath.normpath(posixpath.join(folder, name))] if path in files), None)
+        text = read(root, rel) if rel else None
+        try:
+            if text is None:
+                raise ValueError("no action file")
+            take(ci_action_steps(text))
+        except ValueError:
+            unread.append(rel or folder)
+    return used, unread
+
+
+def ci_has_code(root, files):
+    """True when a tracked file has a language of the code-check action's table."""
+    path = list(sys.path)
+    sys.path.insert(0, CODE_CHECK)
+    try:
+        import code_check  # the one home of which file is code
+    finally:
+        sys.path[:] = path
+    try:
+        std = code_check.load_standard()
+        here = [rel for rel in files if os.path.isfile(os.path.join(root, *rel.split("/")))]
+        return bool(code_check.classify(root, here, std)[0])
+    except (OSError, ValueError, KeyError) as err:
+        raise CannotRun("code cannot be told from other files: %s" % one_line(err))
+
+
+def ci_shared_checks(root, files, workflows, parent):
+    """[(grade, why)] of the `shared-checks` item."""
+    if parent:
+        return [("n/a", "claude-settings holds the shared checks")]
+    try:
+        asked = {"Markdown": any(rel.lower().endswith(".md") for rel in files), "a workflow": True,
+                 "code": ci_has_code(root, files)}
+    except CannotRun as err:
+        return [("unknown", str(err))]
+    used, unread = ci_used_actions(root, files, workflows)
+    found = []
+    for name, shape in CI_SHARED_CHECKS:
+        action = "%s/actions/%s@stable" % (SETTINGS_REPO, name)
+        if asked[shape] and action not in used:
+            if unread:
+                found.append(("unknown", "%s is not seen, and %s cannot be read" % (action, cut_list.joined(unread, 3))))
+            else:
+                found.append(("gap", "no step calls %s, asked of a repo with %s" % (action, shape)))
+    return found or [("pass", "each shared check that this repo's files ask for is called")]
+
+
 def probe_ci(root):
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup
     files = set(tracked(root))
@@ -3456,6 +3615,10 @@ def probe_ci(root):
     lines.append("  edited-tests: %s - %s (%s)" % edited)
     if edited[0] != "n/a":
         grades.add(edited[0])
+    for grade, why in ci_shared_checks(root, files, workflows, parent):
+        lines.append("  shared-checks: %s - %s (.github/workflows)" % (grade, why))
+        if grade != "n/a":
+            grades.add(grade)
     lines += ["  hang-stop: %s - %s (%s)" % item for item in hang]
     grades |= {grade for grade, _, _ in hang}
     if not hang:
@@ -3651,6 +3814,32 @@ def strict_copies(root):
                    for f in found["files"]])
     except (Exception, SystemExit) as err:  # output that is not JSON is its own `unknown:` line
         return [("unknown", "copies: unknown - find_copies gave no answer: %s" % one_line(repr(err)))]
+
+
+AGENT_FILE = re.compile(r"\.claude/agents/[^/]+\.md")
+
+
+def strict_agents(root):
+    """The rows of check_agent_models over the child's tracked agent files; none when it tracks no agent file."""
+    rows = []
+    try:
+        import check_agent_models  # the one home of what an agent file must hold
+        for rel in (rel for rel in tracked(root) if AGENT_FILE.fullmatch(rel)):
+            path = os.path.join(root, *rel.split("/"))
+            out, code = io.StringIO(), None
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = check_agent_models.main([path])
+            except (OSError, UnicodeError) as err:
+                rows.append(("unknown", "agents: unknown - %s cannot be read: %s" % (rel, type(err).__name__)))
+                continue
+            if code:
+                said = out.getvalue().replace(path, rel).splitlines() or ["%s: exit %d" % (rel, code)]
+                rows += [("miss" if code == 1 else "unknown", "agents: %s - %s" % ("miss" if code == 1 else "unknown",
+                                                                                    one_line(line))) for line in said]
+    except (Exception, SystemExit) as err:
+        rows.append(("unknown", "agents: unknown - the agent check crashed: %s" % one_line(repr(err))))
+    return rows
 
 
 def strict_child(root):
@@ -4017,6 +4206,7 @@ def main_strict(argv):
             if group != "scorecard":  # it reads stdin and writes the child's scorecard file
                 rows += strict_group(group, root, exceptions)
         rows += strict_copies(root)
+        rows += strict_agents(root)
     finally:
         os.environ.clear()
         os.environ.update(before)
