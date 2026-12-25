@@ -178,7 +178,8 @@ sh("delete-archive: archive push of open-work, then --delete joined by ; keeps t
 
 # The refusal prints the whole line to run, with <name> as its placeholder. The case fills that line, as an agent would,
 # and the guard allows it.
-DELARC_LINE = ("git push origin origin/<name>:refs/heads/archive/<name> "
+DELARC_LINE = ("git fetch origin +<name>:refs/remotes/origin/<name> && "
+               "git push origin origin/<name>:refs/heads/archive/<name> "
                "&& git push origin --delete <name>")
 
 
