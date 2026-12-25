@@ -164,13 +164,18 @@ def body_paragraphs(pr_body):
     <!-- --> comments drop out, and any run of blank lines separates two paragraphs. A fenced block with blank lines
     on both sides leaves an empty paragraph, which nothing below skips past. Then closing paragraphs that hold only the Claude Code attribution line, the session URL
     line after it (its own paragraph or the attribution's next line), or the posting footer (a --- rule, then the
-    Generated-by line, as one paragraph or two) are skipped. The last paragraph left is the one that counts."""
+    Generated-by line, as one paragraph or two) are skipped. The posting tool turns the attribution line into that footer,
+    so in a body that holds the footer anywhere, a session URL paragraph is skipped with no attribution above it. The last
+    paragraph left is the one that counts."""
     prose = FENCE.sub(FENCE_MARK, pr_body.replace(FENCE_MARK, ""))
     prose = re.sub(r"<!--.*?(?:-->|\Z)", "", prose, flags=re.S).replace("\r\n", "\n")
     prose = re.sub(r"\A[\s\0]+|[\s\0]+\Z", "", prose)  # a fence at either end bounds nothing
     paras = []
     for block in re.split(r"\n(?:[ \t]*\n)+", prose):  # a fence inside a block still splits it; a block of fences alone is ""
         paras += [p.strip("\n") for p in block.split(FENCE_MARK) if p.strip()] or [""]
+    kept = [[n for n in map(norm, p.splitlines()) if n] for p in paras]
+    posted = any(POSTED_BY.fullmatch(here[-1] if here else "") and (here[:-1] == ["---"] or (len(here) == 1 and above == ["---"]))
+                 for above, here in zip([[], *kept], kept))
     while len(paras) > 1:
         lines = [n for n in map(norm, paras[-1].splitlines()) if n]
         if not lines:  # where a fenced block stood: a boundary, no text to skip past
@@ -181,8 +186,8 @@ def body_paragraphs(pr_body):
             del paras[-2:]
         elif is_attribution(" ".join(lines)) or (len(lines) == 2 and is_attribution(lines[0]) and SESSION_URL.fullmatch(lines[1])):
             paras.pop()
-        elif len(lines) == 1 and SESSION_URL.fullmatch(lines[0]) and is_attribution(([n for n in map(norm, paras[-2].splitlines()) if n] or [""])[-1]):
-            paras.pop()  # the URL's own paragraph: only an attribution ending the paragraph above makes it closing text
+        elif len(lines) == 1 and SESSION_URL.fullmatch(lines[0]) and (posted or is_attribution(([n for n in map(norm, paras[-2].splitlines()) if n] or [""])[-1])):
+            paras.pop()  # the URL's own paragraph: closing text only under an attribution, or in a body with the posted footer
         else:
             break
     return paras
