@@ -3,7 +3,9 @@
 
 Run it from the repository root:
 
-    python hooks/test_ci_wake.py
+    python hooks/test_ci_wake.py                    every case
+    python hooks/test_ci_wake.py <case_name>...     only the named `case_` functions, on the same fixtures
+    python hooks/test_ci_wake.py --list             the names
 
 The hook is a PostToolUse command hook for the Bash and PowerShell tools, registered with
 `asyncRewake: true`. Claude Code runs it in the background. Exit 2 wakes the session, and its
@@ -5328,9 +5330,25 @@ def case_the_watch_reads_the_folder_the_call_runs_in():
         expect_verdict("%s: the session's folder is read" % name, folder_case(command)[0], "red", sha7=SHA7_B)
 
 
-def main():
+def case_names():
+    return sorted(name for name, value in globals().items() if name.startswith("case_") and callable(value))
+
+
+def main(args=()):
+    """Every case, or only the `case_` functions that `args` names. `--list` prints the names and runs none."""
+    if list(args) == ["--list"]:
+        print("\n".join(case_names()))
+        return 0
+    unknown = [name for name in args if name not in case_names()]
+    if unknown:
+        print("unknown case name, so nothing ran: %s (--list prints the names)" % ", ".join(unknown))
+        return 2
     hook_exists = os.path.isfile(MODULE)
     check("module under test exists (missing module = red for this reason)", hook_exists, MODULE)
+    if args:
+        for name in args:
+            globals()[name]()
+        return finish()
 
     # Watch starts: only gh pr ready.
     res = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]))
@@ -5649,6 +5667,11 @@ def main():
 
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
+    return finish()
+
+
+def finish():
+    """The end of a run, whole or named: the sweep of the gh calls, then the counts. -> the exit code."""
     check_api_reads()
 
     print()
@@ -5659,4 +5682,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
