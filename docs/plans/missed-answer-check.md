@@ -1,6 +1,6 @@
 # Plan: missed-answer check on the hosted page
 
-Status: plan only, nothing built. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Ruling `own-missed-answer-with-page-move` (owner, 2026-12-24 18:28 CST): the missed-answer check is part of the move of the page off claude artifacts. Step `return-path-p3` closes into `page-moves-off-artifacts` when this lands. Lane `missed-answer-check-tests` writes the tests listed below.
+Status: plan only, nothing built. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Ruling `own-missed-answer-with-page-move` (owner, 2026-12-24 18:28 CST): the missed-answer check can be part of the move of the page off claude artifacts. Building it before the cutover is this lane's own choice. Step `return-path-p3` closes into `page-moves-off-artifacts` when this lands. Lane `missed-answer-check-tests` writes the tests listed below.
 
 Refuter: refuter (model not recorded), 2026-12-24, revise (run a03ed436e924c2e31). It read the first draft, not this text; its changes are in this text.
 

@@ -12,7 +12,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 
 - **Registry.** A repo is on the page when `waiting/meta/page.json` on its `roadmap` branch has `hosted: true`. That is the only new field. Name and colour stay in `identity`.
 - **Repo list.** New route `GET /repos` (device key needed). One GraphQL call with the shared read App lists the org's repos and reads that file from each `roadmap` branch. It returns address, name and colour. A partial reply gets 502, never a short list. Nothing stores the list.
-- **Address.** `repo/swlshiv-<name>` maps to `swlshiv/<name>` by rule. `ALLOWED_ADDRS` goes. `STORE_REPOS` stays only for repos outside the org (q_max).
+- **Address.** `repo/swlshiv-<name>` maps to `swlshiv/<name>` by rule. `ALLOWED_ADDRS` goes. `STORE_REPOS` stays only for repos outside the org (q_max, whose reach by the shared App is unread).
 - **Session address.** The hosted origin is one key in `lint/layout.json`. `layout.waiting_page` builds the address for a marked repo. This lands before the switch, so `page_link_check` accepts the hosted link.
 - **Cost of the mark read.** `layout.waiting_page` reads the mark from the record branch: one git process per call, from the turn-start and Stop hooks. It writes no file. An unfetched branch reads as unknown, never as "no page".
 - **Setup, in `store_write.py`.** No new script. A missing record branch starts from an empty tip; a failed fetch stays an error. The first write also sets `meta/page`. Triage start and the store writer's first item both run it. No timer.
@@ -26,7 +26,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 
 ## Order of work (tests red first, `test-practices`)
 
-1. **Probe, on his Mac, read-only.** Done (owner, 2026-12-24 19:48 CST). The shared read App lists all 18 of his repos. It read the contents of two private repos (HTTP 200). Its key file is PKCS#1 (`BEGIN RSA PRIVATE KEY`). The paste held no app id or installation id; both are still unread.
+1. **Probe, on his Mac, read-only.** Done (owner, 2026-12-24 19:48 CST). The App is installed on all repositories of the swlshiv account: 18 of them. It read the contents of two private repos (HTTP 200). Its key file is PKCS#1 (`BEGIN RSA PRIVATE KEY`). The paste held no app id or installation id; both are still unread.
 2. **Worker** (`host/core.mjs`, `wrangler.toml`, `host/README.md`). Red in `core.test.mjs`:
    - an org repo in no list serves `/state`; another owner's address gets 400 with no GitHub call;
    - `/repos` with no key gets 401; an unmarked repo is absent; a partial reply gets 502;
@@ -40,16 +40,16 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 8. **Cloud mail.** Widen `mail_line` to any swlshiv origin; merge rights stay as they are. Red: an unlisted org origin prints the line. The line adds only mailbox access and the plain `mail wait`; `skills/waiting-page/SKILL.md` already tells a page writer to read its repo's mail.
 9. **Proof of his condition.** One new private test repo, one session there. Done: it appears on the phone, a Send returns to the session, and no deploy, key or act by him was needed.
 10. **Roll-out.** Repos with no page run setup. Repos with an artifact page (banchi, mailaudit, degen, home; q_max not checked) freeze the old Send, take the last export, move open mockups to the design folder, then run setup. Done: `/repos` lists each; open-item counts match.
-11. **Retire old checks**, only after the last artifact page switches. They are shared hooks; removing them at claude-settings' switch would uncover the other four repos.
+11. **Retire old checks** after the last artifact page switches, not at claude-settings' own switch. Departs from: ruling `own-old-page-checks-at-switch` (card 1351) and decision `page-moves-off-claude-artifacts` slice 3, which retire them at the switch. Reason: the old checks are shared hooks; removing them at claude-settings' switch would uncover the four other repos still on artifact pages.
 
-In the first pull request, rewrite decision `page-moves-off-claude-artifacts` in place: slice 4, its device-key sentence, and its open questions Q2 and Q8.
+In the first pull request, rewrite decision `page-moves-off-claude-artifacts` in place: slices 3 and 4, its device-key sentence, and its open questions Q2, Q4 and Q8.
 
 ## Owner's answers and open questions
 
 - owner, 2026-12-24 19:44 CST: one key, pasted once per device, opens every repo's page (ruling `own-one-page-key-all-repos`, card 1386), and the page may hold the shared read-only App's key (ruling `own-page-holds-shared-read-key`, card 1387).
 - Open: one grant for step 10, the roll-out to all repos, future ones included, in place of one per repo. Recommend yes.
-- Open: q_max, outside the org. Its page needs a read App on `compassdc` and one config line, which is one deploy; until then "every repo" is not fully true. Recommend leaving it; ask whether step 11 may wait for it.
-- He runs one command: step 6 (the App key converted and put in as a secret). Nothing else waits on him.
+- Open: q_max, on the `compassdc` account, outside the org. Whether the shared App reaches it is unread. Its page needs a read App there and one config line, which is one deploy; until then "every repo" is not fully true. Recommend leaving it; ask whether step 11 may wait for it.
+- Still his: the deploy grant; his typed reword of the Relayed Grant entry (Q3) before slice 3; the grant for each repo's roll-out; the open questions above; the cloud access act, if step 9 shows it is needed. No deploy and no roll-out is granted. His one command is step 6 (the App key converted and put in as a secret).
 
 ## Risks
 
