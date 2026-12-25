@@ -7191,6 +7191,7 @@ def jobs_route(number, jobs, total=None):
     10:00, or (name, None, None) for a skipped job. `total`: a total_count past the jobs sent."""
     at = lambda clock: clock and "2026-12-20T10:%sZ" % clock
     return json_route(200, {"total_count": total or len(jobs), "jobs": [
+        # copy-of: tests/guard/s43884-run-cancel.py: GitHub names these job fields, and that guard fixture module is no import for a lint suite
         {"id": number * 100 + i, "run_id": number, "name": name, "status": "completed",
          "conclusion": "success" if start else "skipped", "started_at": at(start), "completed_at": at(end)}
         for i, (name, start, end) in enumerate(jobs)]})
