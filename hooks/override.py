@@ -1089,7 +1089,7 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
 # `override`, `override <n>[m|h]`, `override off`, or `override: <reason>`.
 FENCED = re.compile(r"```.*?```|```.*|~~~.*?~~~|~~~.*", re.S)
 INDENTED = re.compile(r"(?: {4}|\t)")  # markdown's code block: a line that starts with 4 spaces or a tab
-KEYWORD_LINE = re.compile(r"override(?:\s*:\s*(\S.*)|\s+(off|\d+[mh]?)|\s+[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+(?:\s+\d+[mh]?)?)?", re.I)
+KEYWORD_LINE = re.compile(r"override(?:\s*:\s*(\S.*)|\s+(off|\d+[mh]?)|\s+[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?:\s+\d+[mh]?)?)?", re.I)
 NAMED_ASK = re.compile(r"\boverride\s+([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)(?![\w-])", re.I)  # the rule a plain ask names
 
 

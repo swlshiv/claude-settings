@@ -67,7 +67,7 @@ from guard_core import (
     resolve_command, segment_tokens, segment_with_vars as _segment_with_vars, shell_abs, split_segments,
     strip_heredoc_bodies,
 )
-from guard_frozen import MUTATING_COMMAND, _shell_write_hit, interpreter_may_write, interpreter_write_hit, left_to_frozen
+from guard_frozen import MUTATING_COMMAND, _shell_write_hit, frozen_write_hit, interpreter_may_write, interpreter_write_hit, left_to_frozen
 from guard_merge import CREATE_SESSION_TOOL, dir_the_call_names
 from guard_shared_tree import (
     SESSION_ID_RE, STASH_READ_ACTIONS, clean_deletes_files, in_any_session_scratchpad, stash_action,
@@ -735,7 +735,13 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
     def written(target, at, *verb):
         # On a computer the installed links lead into the live pin, another checkout. A file there that the owner's override
         # opens is left to frozen-path, which refuses it and takes the override. A `cd` or a git verb there is still judged.
-        return not left_to_frozen(target, at) and elsewhere(target, at, *verb)
+        if not elsewhere(target, at, *verb):
+            return False
+        if left_to_frozen(target, at):
+            left.append(target)
+            return False
+        return True
+    left = []
 
     for move in moves:
         if elsewhere(move, where) and not _own_red_run(payload, roots[0], move):
@@ -744,6 +750,8 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
         hit = _shell_write_hit(command, where, written, follow_cd=True, predicate_command=True) if writes else ""
         if not hit and interpreter_may_write(raw):
             hit = interpreter_write_hit(raw, where, written)
+        if not hit and left and not frozen_write_hit(raw, where):
+            hit = left[0]   # a write form frozen-path does not read stays with this rule
         if not hit:
             # A git verb that changes files, run in another checkout or a separate clone of this one,
             # or from a stranded cwd. The one reader of such verbs is session_home_git_hit; only the

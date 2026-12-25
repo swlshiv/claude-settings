@@ -1506,6 +1506,8 @@ OVF_FORMS = (
     "python3 -c \"import shutil; shutil.copytree('/tmp/x', 'C', dirs_exist_ok=True)\"",
     "python3 -c \"import shutil; shutil.copy('/tmp/n/settings.json', 'C')\"", "find C -name '*.json' -delete",
     "find C -name '*.pyc' -o -name '*.py' -delete",
+    "find C/hooks -delete -name '*.pyc'", "find C -name '*.pyc' -exec rm -rf /tmp/a C/hooks ';'",
+    "find C/hooks -type f -exec rm -f {} ';' -name '*.pyc'",
     "cd C && python3 - <<'EOF'\nopen('settings.json','w')\nEOF\ncd /tmp && ls",
 )
 # Reads and nearby writes that stay allowed with no override.
@@ -1513,7 +1515,7 @@ OVF_READS = ("cat C/settings.json", "cp C/settings.json /tmp/s.json", "cp -r C/h
              "cd C && cp settings.json /tmp/x", "cd C/hooks && cp guard.py /tmp/x", "cd C && cp -r projects /tmp/p",
              "python3 -c \"open('settings.json','w').write('1')\" && cd C && ls",
              "python3 - <<'EOF' && cd C/hooks && ls\nopen('out.txt','w')\nEOF", "dd if=/tmp/a of=big.img && cd C/hooks && ls",
-             "find C -name '*.pyc' -delete", "cd C && find . -name '*.tmp' -delete",
+             "find C -name '*.pyc' -delete", "cd C && find . -name '*.tmp' -delete", "find C -name '__pycache__' -exec rm -rf {} +",
              "python3 -c \"import shutil; shutil.copy('/tmp/notes.txt', 'C')\"", "cp /tmp/a C/", "mv /tmp/x.json C/", "chmod 700 C", "cp -r /tmp/plugin C/", "ln -s C/hooks /tmp/h",
              "find C/hooks -name '*.py' -exec cp {} /tmp/ \\;", "d=$(mktemp -d); cd C && cp settings.json $d/",
              "cd C/hooks && ls > \"$OUT\"", "cd C && ls hooks > hooks.txt", "cd C && cat settings.json > settings.json.bak",
@@ -1701,6 +1703,10 @@ def ovf_pin_check():
             ok, why = ov_story([("%s from %s" % (route, place), lambda: act(20), "allow", "frozen-path")], note)
             if not ok:
                 return False, why
+        unread = "cd " + slash(os.path.dirname(clone)) + " && find /tmp/x -type f -exec cp {} settings-clone-live/hooks/ ';'"
+        got, reason = ov_call("Bash", {"command": unread}, cwd, config, "ovf-pin-find", 0)
+        if got != "deny":
+            return False, "a find that copies into the pin from %s: got %s (%s)" % (place, got, reason[:160])
         got, reason = ov_call("Bash", {"command": "git -C " + slash(tree) + "/hooks checkout -- ."}, cwd, config, "ovf-pin-git", 0)
         if got != "deny" or "other-checkout" not in reason:
             return False, "a git verb in the pin from %s: got %s (%s)" % (place, got, reason[:160])
@@ -1716,6 +1722,12 @@ def ovf_line_check():
     """`override frozen-path 15m` as a line of a longer message opens the frozen paths, and leaves another rule standing."""
     config, session = ov_config("frozen-line"), "ovf-line"
     note = ov_type(config, session, "Fix the hook please.\n" + OVF_TIMED + "\nThen tell me.")
+    ovf_write(config, "ovf-line-words", "hooks/guard.py", 0)
+    ov_restamp(config, 0)
+    ov_type(config, "ovf-line-words", "Look at this.\noverride 5-minute\nThanks.")
+    got, reason = ovf_write(config, "ovf-line-words", "hooks/guard.py", 10)
+    if got != "deny":
+        return False, "a line that names no rule opened a frozen path: got %s (%s)" % (got, reason[:160])
     return ov_story([("a named path", lambda: ovf_write(config, session, "hooks/guard.py", 10), "allow", "frozen-path"),
                      ("a kill by name", lambda: ovf_shell(config, session, "pkill -f foo", 10), "deny", "machine-wide-kill")],
                     note)

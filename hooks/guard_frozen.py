@@ -13,7 +13,7 @@ from guard_core import (
     CD_WORDS, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
     PowerShellScript, _expanded, _resolved, _split_heredocs, _strip_heredoc_bodies_unconditionally, basename,
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
-    segment_tokens, split_segments, strip_heredoc_bodies,
+    segment_dirs, segment_tokens, split_segments, strip_heredoc_bodies,
 )
 from guard_env import INLINE_HOME, INLINE_UNREAD, _JS_NAME, _quoted_words, _substitutions, script_spots
 
@@ -323,6 +323,21 @@ _WHOLE_FOLDER = re.compile(r"\b(?:copytree|rmtree|move|rename|renames|replace|cp
 _FIND_REMOVES = ("rm", "rmdir", "shred", "mv", "truncate", "sed", "perl", "tee")
 
 
+def _only_leftovers(words) -> bool:
+    """True when a `find` removes only names that match _LEFTOVER: such a `-name` stands before the first action, no `-o`
+    or `!` widens it, and each command it runs names no path but the one found."""
+    acts = [at for at, word in enumerate(words) if word == "-delete" or word.startswith(("-exec", "-ok"))]
+    names = [words[at + 1] for at in range(acts[0] if acts else 0) if words[at] in ("-name", "-iname")]
+    if not any(map(_LEFTOVER.fullmatch, names)) or {"-o", "-or", "!", "-not", ","}.intersection(words):
+        return False
+    for at in acts:
+        run = [] if words[at] == "-delete" else list(
+            itertools.takewhile(lambda word: word not in (";", "\\;", "+"), words[at + 2:]))
+        if any(word != "{}" and not word.startswith("-") for word in run):
+            return False
+    return True
+
+
 def _folder_write(verb: str, words, where: str, named, shut_folder) -> str:
     """The word of one command that writes the frozen files of a folder, or a frozen file by its place as the destination,
     else ''. `words` follow the command name `verb`. `named(path, where)` tells a frozen file, and `shut_folder(rel)`
@@ -334,8 +349,7 @@ def _folder_write(verb: str, words, where: str, named, shut_folder) -> str:
         runs = [words[at + 1] for at, word in enumerate(words[:-1]) if word in ("-exec", "-execdir", "-ok", "-okdir")]
         if "-delete" not in words and not any(basename(run) in _FIND_REMOVES for run in runs):
             return ""
-        names = [words[at + 1] for at, word in enumerate(words[:-1]) if word in ("-name", "-iname")]
-        if names and not {"-o", "-or", "!", "-not", ","}.intersection(words) and any(map(_LEFTOVER.fullmatch, names)):
+        if _only_leftovers(words):
             return ""
         walked = itertools.takewhile(lambda word: not word.startswith("-"), words)
         return next((word for word in walked if _folder_counts(word, where, shut_folder)), "")
@@ -430,11 +444,11 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
     try:
         ends = []
         segments = split_segments(_resolve_vars(shell_text), ends)
-        for number, segment in enumerate(segments):
+        for segment, folder in zip(segments, segment_dirs(segments, cwd, ends)):
             tokens = segment_tokens(segment)
             index = resolve_command(tokens) if tokens else None
             if index is not None:
-                where = dir_before_segment(segments, number, cwd, ends) or cwd
+                where = folder or cwd
                 hit = _folder_write(basename(tokens[index]), [str(word) for word in tokens[index + 1:]], where, named, shut_folder)
                 if hit:
                     return hit
@@ -1428,6 +1442,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
     quiet = all(kind in ("printer", "cd") or not words for kind, words in zip(kinds, parsed))
     inner = []
     taken = _output_may_be_taken(parsed, scans)
+    folders = list(segment_dirs(segments, cwd, ends)) if follow_cd else []   # one walk, so a long command stays linear
     for number, raw in enumerate(parsed):
         linked = _cp_link_source(raw, holds, cwd)
         if linked:
@@ -1475,7 +1490,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                 kept = scripts[number][index]
                 script.extend(_words_of(kept) if _has_quote(kept) else [kept])
         text = " ".join(shown)
-        at = (dir_before_segment(segments, number, cwd, ends) or cwd) if follow_cd else cwd
+        at = (folders[number] or cwd) if follow_cd else cwd
         verb = _segment_command(words)[0] if predicate_command else ""
         position = ("grep", ()) if searches else _segment_command(script) if command_position else ()
         for nested in _powershell_scripts_of(segments[number]):
@@ -2991,13 +3006,14 @@ def interpreter_scripts(raw: str, cwd: str, follow_cd: bool = False):
         seen = set()
         ends = []
         segments = split_segments(_strip_heredoc_bodies_unconditionally(raw), ends) if follow_cd else []
+        folders = list(segment_dirs(segments, cwd, ends))
         for reading in (False, True):   # bash's own walk, and the one where a contraction's `'` is text
             used = set()
             for _quote, body, header in _split_heredocs(raw, reading)[1]:
                 number = next((n for n, segment in enumerate(segments)
                                if n not in used and "<<" in segment and segment.strip() in header), None)
                 used.add(number)
-                where = cwd if number is None else dir_before_segment(segments, number, cwd, ends) or cwd
+                where = cwd if number is None else folders[number] or cwd
                 if (header, body) in seen:
                     continue
                 seen.add((header, body))
