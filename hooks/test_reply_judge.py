@@ -29,6 +29,7 @@ rules only (`new_rules_only`).
 Route-row cases give each run its own rows file and point GUARD_ROUTE_ROWS at it, so no run reads the
 repo's rows file. The stub logs each read of that file in the hook process to RJ_OPENS.
 """
+import inspect
 import json
 import importlib.util
 import os
@@ -37,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -130,6 +132,15 @@ def _fake_run(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 0, json.dumps({"result": json.dumps({"ok": True})}), "")
     if scenario == "timeout":
         raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+    if scenario == "too_long" or (scenario == "too_long_with_reads"
+                                  and "Reads by this session and its agents" in (stdin or "")):
+        # A prompt over the model's window: exit 1, empty stderr, the cause in the envelope on stdout. Measured with
+        # `claude -p` 2.1.358, model haiku, on a 2 MB prompt, 2026-12-24.
+        return subprocess.CompletedProcess(argv, 1, json.dumps(
+            {"type": "result", "subtype": "success", "is_error": True, "api_error_status": 400,
+             "api_error_type": "invalid_request_error", "terminal_reason": "prompt_too_long",
+             "result": "Prompt is too long - the request is ~1044338 tokens (limit 1000000) but this conversation "
+                       "is only ~514514 tokens"}), "")
     if scenario == "error":
         return subprocess.CompletedProcess(argv, 1, "", "first stderr line\\nsecond stderr line\\n")
     if scenario == "nonjson_envelope":
@@ -453,6 +464,44 @@ def case_model_failure_fails_open():
 # the reply. stderr must carry neither, and must say the call timed out, not failed to start.
 # The reply check uses a sentinel, which survives repr() escaping. The prompt check tests both
 # the raw and the repr-escaped form of the prompt.
+
+def case_prompt_too_long_retries_once_without_the_reads():
+    # Stop 1 sends the older rules' prompt and Stop 2 the newer two, so both prompts retry.
+    config = sample_config("too-long-retry")
+    reads = read_records([read_of("docs/too-long-read.md")])
+    answer = two_field_answer(False, BLOCK_REASON, [new_entry(NEW_FINDING_RULE, NEW_FINDING_REASON)])
+    for stop, wanted in ((1, BLOCK_REASON), (2, NEW_FINDING_REASON)):
+        run = run_hook(MARK, scenario="too_long_with_reads", answer=answer, config=config, session="too-long-retry",
+                       transcript=reads)
+        prompts = [call.get("stdin") or "" for call in run.calls]
+        check("too long, Stop %d, control: the first prompt carries the session's read" % stop,
+              bool(prompts) and "docs/too-long-read.md" in prompts[0], len(prompts))
+        check("too long, Stop %d: the model is called a second time" % stop, len(prompts) == 2, len(prompts))
+        retry = prompts[1] if len(prompts) == 2 else ""
+        check("too long, Stop %d: the retry carries the reply and its rules" % stop,
+              MARK in retry and NEW_FINDING_RULE in retry.split("\n\nReply:\n", 1)[0], retry[:200])
+        check("too long, Stop %d: the retry carries no read and no instruction to use a Reads list" % stop,
+              bool(retry) and "docs/too-long-read.md" not in retry and "Reads list" not in retry, retry[-300:])
+        note = note_of(run)
+        check("too long, Stop %d: the retry's finding is the note, exit 0" % stop,
+              run.code == 0 and isinstance(note, str) and wanted in note, (run.code, run.out))
+        check("too long, Stop %d: the Stop does not fail open" % stop, "failed open" not in run.err, run.err)
+    check("too long, Stop 2: with no list on the retry, an ok false prints no older reason",
+          BLOCK_REASON not in (note_of(run) or ""), run.out)
+
+
+def case_only_a_too_long_prompt_with_reads_is_retried_once():
+    reads = read_records([read_of("docs/too-long-read.md")])
+    both = run_hook(MARK, scenario="too_long", transcript=reads)
+    check("still too long: one retry and no more", len(both.calls) == 2, len(both.calls))
+    check("still too long: the Stop fails open, exit 0 with one stderr line",
+          both.code == 0 and "failed open" in both.err and len(both.err.strip().splitlines()) == 1,
+          (both.code, both.err))
+    bare = run_hook(MARK, scenario="too_long")
+    check("too long with no reads: the same prompt is not sent again", len(bare.calls) == 1, len(bare.calls))
+    other = run_hook(MARK, scenario="error", transcript=reads)
+    check("another model error: no retry", len(other.calls) == 1, len(other.calls))
+
 
 TIMEOUT_SENTINEL = "SENTINEL-timeout-5d0e"
 
@@ -3401,8 +3450,6 @@ def case_the_prompt_does_not_keep_a_model_switch_for_the_owner():
 # Each read is an assistant record holding one tool_use, and the tool_result that answers it follows.
 
 BARE_REPLY = "Done. The ruleset requires no status checks, so a merge needs no CI run."
-# A reply that shares no content word with a read of .github/rulesets/main.json (keyword rank passes it over).
-NO_SHARED_WORD_REPLY = "Done. The build passed, so the merge can go ahead."
 BACKED_REPLY = "Done. The ruleset requires no status checks, as .github/rulesets/main.json shows."
 BARE_FLAG = ("verification-report-unknown-reads: the ruleset requires no status checks is a bare claim; "
              "no read in the Reads list backs it.")
@@ -3436,7 +3483,7 @@ def read_records(reads, sidechain=False, stamp=None, failed=()):
     return records
 
 
-AGENT_FILES_CAP_BYTES = 20 * 1024 * 1024  # the decision's cap on the agents' files, as a literal: the red on old code stays an assert
+OLD_AGENT_FILES_CAP_BYTES = 20 * 1024 * 1024  # the removed cap on the agents' files (ruling own-reply-check-cuts-go)
 
 
 def write_jsonl(path, records):
@@ -3456,7 +3503,7 @@ def session_files(name, main, agents=()):
 
 
 def long_reads(count=20):
-    """`count` reads of long paths, oldest first: each is longer than READ_ITEM_CHARS, so each is cut to it."""
+    """`count` reads of long paths, oldest first: each is longer than the removed per-entry cap."""
     return [read_of("docs/long/entry-%02d/%s" % (n, "p" * 240)) for n in range(1, count + 1)]
 
 
@@ -3641,42 +3688,27 @@ def case_reads_claim_backed_by_a_listed_read_sends_that_read():
     check("backed claim: not flagged, exit 0 with nothing printed", run.code == 0 and run.out.strip() == "", run.out)
 
 
-# The Reads list's size bounds, as the reply judge decision states them: the list holds at most READS_CAP_CHARS
-# characters, and each entry is cut to READ_ITEM_CHARS.
-READS_CAP_CHARS = 3000
-READ_ITEM_CHARS = 200
+# The removed caps on the Reads list (ruling own-reply-check-cuts-go): 3000 characters in all, 200 for one entry.
+OLD_READS_CAP_CHARS = 3000
+OLD_READ_ITEM_CHARS = 200
 
 
-def case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap():
-    short = read_of("docs/old-short.md")  # the oldest read; the gap the cut-off leaves would fit it
+def case_reads_list_keeps_every_entry_whole():
+    short = read_of("docs/old-short.md")  # the oldest read
     longs = long_reads()
     run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([short] + longs))
-    check("cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("whole list: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
     entries = reads_in_prompt(run, BARE_REPLY)
-    newest = entries[-1] if entries else ""
-    numbers = [int(e[len("docs/long/entry-"):][:2]) for e in entries if e.startswith("docs/long/entry-")]
-    check("cap: the newest entry rides the list, cut to the item cap and ending in ...",
-          newest.startswith("docs/long/entry-20") and len(newest) == READ_ITEM_CHARS and newest.endswith("..."),
-          newest)
-    check("cap: the list runs oldest first, from the oldest entry the cap leaves in, with no gap",
-          numbers == list(range(7, 21)), numbers)
-    check("cap: the short entry older than the cut-off stays out", "docs/old-short.md" not in entries, entries[:1])
-    check("cap: every long entry is cut and ends in ...",
-          all(e.endswith("...") for e in entries if e.startswith("docs/long/")), entries)
-    check("cap: every entry is at most the item cap", all(len(e) <= READ_ITEM_CHARS for e in entries),
+    wanted = [given["file_path"] for _, given in [short] + longs]
+    check("whole list, control: the reads are longer than the two removed caps",
+          sum(map(len, wanted)) > OLD_READS_CAP_CHARS and len(wanted[-1]) > OLD_READ_ITEM_CHARS,
+          (sum(map(len, wanted)), len(wanted[-1])))
+    check("whole list: every read rides, oldest first, none left out for the list's size",
+          [e[:25] for e in entries] == [w[:25] for w in wanted], [e[:25] for e in entries])
+    check("whole list: no entry is cut to an item size", entries[-1:] == wanted[-1:] and set(entries) <= set(wanted),
           [len(e) for e in entries])
-    total = sum(len(e) + 1 for e in entries)
-    check("cap: the list holds at most the list cap", total <= READS_CAP_CHARS, total)
-    check("cap: the next older entry would not fit the list cap", total + READ_ITEM_CHARS + 1 > READS_CAP_CHARS,
-          total)
-    check("cap: a read the cap dropped makes the list partial", "partial, some reads left out" in run.prompt(),
+    check("whole list: a list with every read is not partial", "partial, some reads left out" not in run.prompt(),
           run.prompt()[-300:])
-    check("cap: a partial list bars the judge from saying that no read backs the claim",
-          "never say that no read backs it" in prompt_head(run.prompt()), prompt_head(run.prompt())[-300:])
-    fits = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([short]))
-    check("cap, control: a list that drops no read is not partial",
-          "partial, some reads left out" not in fits.prompt() and "never say that no read backs it"
-          not in prompt_head(fits.prompt()), fits.prompt()[-300:])
 
 
 def case_readable_transcript_with_no_reads_still_carries_the_sentence():
@@ -3739,21 +3771,6 @@ def case_transcript_with_unparseable_lines_gives_a_partial_list():
           "partial, some reads left out" not in good_agent.prompt(), good_agent.prompt()[-300:])
 
 
-def case_related_older_read_is_kept_over_a_newer_unrelated_one():
-    oldest = read_of(".github/rulesets/main.json")  # the reply names this path, so the list keeps it
-    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
-    check("related read: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
-    entries = reads_in_prompt(run, BACKED_REPLY)
-    check("related read: the oldest read, which the reply names, rides the list over the newer unrelated reads",
-          ".github/rulesets/main.json" in entries, entries[:2])
-    check("related read: the newest unrelated read still rides the list",
-          any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
-    run = run_hook(NO_SHARED_WORD_REPLY, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
-    check("related read, control: a reply that shares no word with the oldest read cuts that same oldest read",
-          ".github/rulesets/main.json" not in reads_in_prompt(run, NO_SHARED_WORD_REPLY),
-          reads_in_prompt(run, NO_SHARED_WORD_REPLY)[:2])
-
-
 def case_agent_read_backs_a_claim_and_rides_the_list():
     transcript = read_records([read_of("hooks/reply_judge.py")]) + read_records(
         [read_of(".github/rulesets/main.json")], sidechain=True)
@@ -3778,24 +3795,15 @@ def case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file
           "hooks/reply_judge.py" in entries, entries)
 
 
-def case_agent_file_over_the_byte_cap_makes_the_list_partial():
+def case_agent_file_over_the_old_byte_cap_is_read():
     main = read_records([read_of("hooks/reply_judge.py")])
-    agent = read_records([read_of("docs/agent-read.md")], sidechain=True)
-    path = session_files("reads-agent-cap", main, [("agent-1.jsonl", agent)])
-    # One valid record, then the file is extended to one byte over the cap: a sparse hole, so no bytes are written.
-    os.truncate(os.path.join(ROOT, "reads-agent-cap", "subagents", "agent-1.jsonl"), AGENT_FILES_CAP_BYTES + 1)
+    agent = read_records([read_of("docs/agent-read.md")], sidechain=True) + [padding_record(OLD_AGENT_FILES_CAP_BYTES)]
+    path = session_files("reads-agent-big", main, [("agent-1.jsonl", agent)])
     run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
-    check("agent over cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
-    entries = reads_in_prompt(run, BARE_REPLY)
-    check("agent over cap: the file left out for size adds no read to the list",
-          "docs/agent-read.md" not in entries, entries)
-    check("agent over cap: the list header says it is partial",
-          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
-    under = session_files("reads-agent-under-cap", main, [("agent-1.jsonl", agent)])
-    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=under)
-    check("agent under cap, control: the agent's read rides the list",
+    check("big agent file: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("big agent file: the read of a file over 20 MiB rides the list",
           "docs/agent-read.md" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
-    check("agent under cap, control: the list is not partial",
+    check("big agent file: no file is left out for size, so the list is not partial",
           "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
 
 
@@ -3821,8 +3829,7 @@ def case_agent_record_before_the_last_compact_boundary_is_dropped():
 
 
 TAIL_CHUNK_BYTES = 1024 * 1024  # the tail reader's chunk, as a literal: a red stays an assert, not a moved name
-MAIN_CAP_BYTES = 8 * 1024 * 1024  # the cap on the main transcript's tail (MAIN_TRANSCRIPT_BYTES_MAX), as a literal
-RULESET_CLAIM = "Done. The ruleset requires no checks."  # a bare claim: it shares "ruleset" with a read of the rules file
+OLD_MAIN_CAP_BYTES = 8 * 1024 * 1024  # the removed cap on the main transcript's tail (ruling own-reply-check-cuts-go)
 
 
 def tail_bytes_line(record):
@@ -3839,63 +3846,89 @@ def boundary_record():
     return {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-13T00:20:00Z"}
 
 
-def case_bare_claim_keeps_the_read_its_words_name():
-    oldest = read_of(".github/rulesets/main.json")  # the oldest read; the bare claim shares "ruleset" with it
-    run = run_hook(RULESET_CLAIM, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
-    check("bare claim words: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
-    entries = reads_in_prompt(run, RULESET_CLAIM)
-    check("bare claim words: the read that shares a word with a bare claim rides over newer unrelated reads",
-          ".github/rulesets/main.json" in entries, entries[:2])
-    check("bare claim words: the newest unrelated read still rides the list",
-          any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
-
-
-def case_read_cut_by_the_main_cap_makes_the_list_partial():
-    big = padding_record(MAIN_CAP_BYTES)  # one record of the cap's size: the tail window cuts it, so no record starts it
-    path = write_jsonl(os.path.join(ROOT, "reads-main-cap.jsonl"), [big] + read_records([read_of("docs/cap-after.md")]))
+def case_read_before_the_old_main_cap_is_kept():
+    records = (read_records([read_of("docs/cap-before.md")]) + [padding_record(OLD_MAIN_CAP_BYTES)]
+               + read_records([read_of("docs/cap-after.md")]))
+    path = write_jsonl(os.path.join(ROOT, "reads-main-big.jsonl"), records)
     run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
-    check("main cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
-    check("main cap: the read after the cut rides the list",
-          "docs/cap-after.md" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
-    check("main cap: a cut by the byte cap makes the list partial",
-          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
-    small = session_files("reads-main-small", read_records([read_of("docs/cap-after.md")]))
-    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=small)
-    check("main cap, control: a transcript under the cap is not partial",
+    check("big transcript: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("big transcript, control: the newest read rides the list", "docs/cap-after.md" in entries, entries)
+    check("big transcript: a read more than 8 MiB from the end rides the list", "docs/cap-before.md" in entries,
+          entries)
+    check("big transcript: nothing is left out for size, so the list is not partial",
           "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
+
+
+def tail_read(path):
+    """(records, bad) of the tail reader, with no byte cap: the whole file's size stands in for a cap that a reader
+    still asks for."""
+    args = (path,)
+    if "max_bytes" in inspect.signature(_transcript.read_transcript_tail_counted).parameters:
+        args = (path, os.path.getsize(path))
+    return _transcript.read_transcript_tail_counted(*args)[:2]
+
+
+class PeakPerRead:
+    """A binary file that records, at each read, how far traced memory rose since the read before it: what the reader
+    allocated to take in one chunk."""
+
+    def __init__(self, f, rises):
+        self.f, self.rises, self.held = f, rises, None
+
+    def read(self, *args):
+        if self.held is not None:
+            self.rises.append(tracemalloc.get_traced_memory()[1] - self.held)
+        chunk = self.f.read(*args)
+        tracemalloc.reset_peak()
+        self.held = tracemalloc.get_traced_memory()[0]
+        return chunk
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return self.f.__exit__(*exc)
+
+
+def case_tail_reader_does_not_recopy_what_it_holds_at_each_chunk():
+    # A very long transcript is slow when each new chunk copies all the chunks already read. Memory shows it with no
+    # clock: between two reads, such a reader allocates as much as it holds, and a linear one about one chunk.
+    pads = [padding_record(64 * 1024) for _ in range(512)]  # 32 MiB and no boundary, so the walk reads all of it
+    path = write_jsonl(os.path.join(ROOT, "tail-long.jsonl"), pads)
+    rises = []
+    _transcript.open = lambda *a, **k: PeakPerRead(open(*a, **k), rises)  # shadows the built-in in that module only
+    tracemalloc.start()
+    try:
+        records, bad = tail_read(path)
+    finally:
+        tracemalloc.stop()
+        del _transcript.open
+    check("long tail, control: every record is read", len(records) == len(pads) and bad == 0, (len(records), bad))
+    worst = max(rises, default=0)
+    check("long tail: between two reads the walk allocates a few chunks at most, not all it holds",
+          worst <= 4 * TAIL_CHUNK_BYTES, "%d bytes in one step over %d reads" % (worst, len(rises) + 1))
 
 
 def case_tail_reader_without_a_boundary_reads_a_small_transcript_whole():
     reads = read_records([read_of("docs/tail-first.md"), read_of("docs/tail-second.md")])
     path = write_jsonl(os.path.join(ROOT, "tail-no-boundary.jsonl"), reads)
-    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    records, bad = tail_read(path)
     check("tail, no boundary: every record of a small transcript is read", records == reads, len(records))
-    check("tail, no boundary: a small transcript is not cut and holds no bad line", cut is False and bad == 0,
-          (cut, bad))
+    check("tail, no boundary: a small transcript holds no bad line", bad == 0, bad)
 
 
 def case_tail_reader_with_a_boundary_reads_from_it_on():
     before = read_records([read_of("docs/tail-before.md")])
     after = read_records([read_of("docs/tail-after.md")])
     path = write_jsonl(os.path.join(ROOT, "tail-boundary.jsonl"), before + [boundary_record()] + after)
-    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    records, bad = tail_read(path)
     check("tail, boundary: the records run from the boundary, itself first, to the end, and the reads before it are not read",
           records == [boundary_record()] + after, [r.get("type") for r in records])
-    check("tail, boundary: a boundary inside the cap is not cut and holds no bad line", cut is False and bad == 0,
-          (cut, bad))
-
-
-def case_tail_reader_cut_by_the_cap_drops_the_partial_first_line():
-    lines = read_records([read_of("docs/cut-%d.md" % n) for n in range(1, 4)])
-    path = write_jsonl(os.path.join(ROOT, "tail-cut.jsonl"), lines)
-    last = len(tail_bytes_line(lines[-1]))
-    before_last = len(tail_bytes_line(lines[-2]))
-    # The window ends half-way into the record before the last one, so its first line starts inside that record.
-    records, bad, cut = _transcript.read_transcript_tail_counted(path, last + before_last // 2)
-    check("tail cut: a window that ends inside a line reports the cut", cut is True, cut)
-    check("tail cut: the partial first line is dropped, not counted as a bad line", bad == 0, bad)
-    check("tail cut: the records are the whole lines the window holds", records == lines[-1:],
-          [r.get("type") for r in records])
+    check("tail, boundary: no bad line", bad == 0, bad)
 
 
 def case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge():
@@ -3912,11 +3945,10 @@ def case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge():
     path = os.path.join(ROOT, "tail-straddle.jsonl")
     with open(path, "wb") as f:
         f.write(head + boundary + after_bytes + tail_bytes_line(pad))
-    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    records, bad = tail_read(path)
     check("tail straddle: the boundary is found across the chunk edge, so the reads before it are not read",
           records == [boundary_record()] + after + [pad], [r.get("type") for r in records])
-    check("tail straddle: a boundary found across the edge is not cut and holds no bad line", cut is False and bad == 0,
-          (cut, bad))
+    check("tail straddle: no bad line", bad == 0, bad)
 
 
 def case_tail_reader_skips_a_line_that_only_names_the_marker():
@@ -3924,11 +3956,10 @@ def case_tail_reader_skips_a_line_that_only_names_the_marker():
     after = read_records([read_of("docs/decoy-after.md")])
     decoy = {"type": "user", "message": {"role": "user", "content": "The compact_boundary marker is only text here."}}
     path = write_jsonl(os.path.join(ROOT, "tail-decoy.jsonl"), before + [boundary_record()] + after + [decoy])
-    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    records, bad = tail_read(path)
     check("tail decoy: the records run from the real boundary, past the decoy line",
           records == [boundary_record()] + after + [decoy], [r.get("type") for r in records])
-    check("tail decoy: a line that names the marker in its text is not a boundary, so no cut and no bad line",
-          cut is False and bad == 0, (cut, bad))
+    check("tail decoy: a line that names the marker in its text is not a boundary, and is no bad line", bad == 0, bad)
 
 
 # --------------------------------------------------------------------------- the keep-going wake
@@ -4071,6 +4102,8 @@ CASES = (
     case_model_finding_emits_note_not_block,
     case_finding_without_reason_is_still_a_note,
     case_model_failure_fails_open,
+    case_prompt_too_long_retries_once_without_the_reads,
+    case_only_a_too_long_prompt_with_reads_is_retried_once,
     case_timeout_leaks_no_reply_text,
     case_prompt_carries_reply_and_rules,
     case_owner_step_in_prose_prompt_asks_for_fenced_block,
@@ -4198,20 +4231,18 @@ CASES = (
     case_unsampled_finding_on_another_rule_is_ignored,
     case_reads_list_keeps_a_failed_path_probe,
     case_absence_demand_needs_a_full_reads_list,
-    case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
+    case_reads_list_keeps_every_entry_whole,
     case_readable_transcript_with_no_reads_still_carries_the_sentence,
     case_partial_list_never_says_no_read_backs_it,
     case_transcript_with_unparseable_lines_gives_a_partial_list,
-    case_related_older_read_is_kept_over_a_newer_unrelated_one,
     case_agent_read_backs_a_claim_and_rides_the_list,
     case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file,
-    case_agent_file_over_the_byte_cap_makes_the_list_partial,
+    case_agent_file_over_the_old_byte_cap_is_read,
     case_agent_record_before_the_last_compact_boundary_is_dropped,
-    case_bare_claim_keeps_the_read_its_words_name,
-    case_read_cut_by_the_main_cap_makes_the_list_partial,
+    case_read_before_the_old_main_cap_is_kept,
+    case_tail_reader_does_not_recopy_what_it_holds_at_each_chunk,
     case_tail_reader_without_a_boundary_reads_a_small_transcript_whole,
     case_tail_reader_with_a_boundary_reads_from_it_on,
-    case_tail_reader_cut_by_the_cap_drops_the_partial_first_line,
     case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge,
     case_tail_reader_skips_a_line_that_only_names_the_marker,
     case_prompt_flags_a_state_claim_with_no_read,
