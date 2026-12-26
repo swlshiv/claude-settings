@@ -13,7 +13,11 @@ concurrency:
   # Draft state is in the group, so a skipped draft run never cancels the real run on the same ref.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-draft{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# No job sets a time cap. The shell stops a run step only on a hang.
+# No job sets a time cap. The shell stops a run step only on a hang. git ends a transfer that gets
+# no byte, so a stalled checkout fetch is tried again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_TIME: "600"
 defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}

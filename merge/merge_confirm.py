@@ -272,7 +272,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
             with _m.timed_phase("prove"):
                 prove(fail)
             if pushed and not no_ci:  # the first step of two: the pushed commit's own checks start now, and the merge call waits for the next confirm
-                _m.say(f"merge: the claim is pushed to {branch} at {claim_sha[:9]}. Nothing was merged. Run --confirm again when the new head is green. {CLAIM_STEP_CITE}")
+                _m.say(_m.MERGE_CLAIM_PUSHED_LINE.format(n=n, branch=branch, sha=claim_sha) + " " + CLAIM_STEP_CITE)
                 return 0
             if queue:  # the one lock span of a queue run: the queue-entry read, the merge-trees, the guard section number reads and the enqueue call, so no other enqueue slips in between them. The claim, its push, prove and every wait ran unlocked above, and the fetch of the branch heads runs before the take
                 _m.fetch_branch_heads(wt)  # a head it fails to bring in reads as unknown in queue_clash, which refuses
@@ -321,7 +321,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
         except Exception as e:
             fail(f"unexpected {type(e).__name__} after the claim was pushed: {e}")
         _m.say(_m.MERGED_AS_LINE.format(n=n, commit=commit[:9]))
-        code, judge, where_else = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock)
+        code, judge, where_else, root = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock)
     finally:
         if wt:
             _m.drop_worktree(root, tmp, wt)
@@ -356,7 +356,7 @@ def confirm_merged(root, cfg, n, host, info):
                     c, names = _m.git(wt, "diff", "--name-only", "--no-renames", "-z", f"{plan_base}...{sha}")
                 except (_m.subprocess.TimeoutExpired, OSError):
                     c, names = 1, ""
-        code, judge, where_else = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
+        code, judge, where_else, root = _m.after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c)
     finally:
         if wt:
             _m.drop_worktree(root, tmp, wt)

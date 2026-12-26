@@ -594,6 +594,23 @@ def carried(fragment, reason):
 INSTALLED_TOOL_DIR = "~/.claude/bin/"
 
 
+# Rule waiter refused every pause when "sleep" joined the list above. It now allows one pause under its limit (decision
+# agents-wait-with-monitor), so its reason may name that one, once. Any other `sleep` in the reason stays forbidden,
+# and so does a sentence that puts the pause in a loop.
+ONE_SHORT_PAUSE = re.compile(r"\bone `sleep (\d+)`")
+LOOP_WORD = re.compile(r"(?<![-\w])(?:loop|loops|repeat|until|while|again|every|each)(?![-\w])", re.IGNORECASE)
+
+
+def without_one_short_pause(reason):
+    """The reason with its first short-pause mention removed, when its sentence names no loop."""
+    import guard_stream  # the one home of the pause limit (hooks/guard_stream.py)
+    for sentence in re.split(r"(?<=\.)\s+", reason):
+        named = ONE_SHORT_PAUSE.search(sentence)
+        if named and int(named.group(1)) < guard_stream.SLEEP_LIMIT and not LOOP_WORD.search(sentence):
+            return reason.replace(named.group(0), " ", 1)
+    return reason
+
+
 def names_the_target(reason, rule=None):
     """Return the first forbidden fragment the printed reason carries, else ''.
 
@@ -602,6 +619,8 @@ def names_the_target(reason, rule=None):
     """
     permitted = REASON_MAY_NAME.get(rule or "", ())
     reason = reason.replace(INSTALLED_TOOL_DIR, " ")
+    if rule == "waiter":
+        reason = without_one_short_pause(reason)
     for fragment in FORBIDDEN_IN_A_REASON:
         if fragment and fragment not in permitted and fragment in reason:
             return fragment
@@ -619,6 +638,26 @@ def installed_tool_path_case():
 
 
 FIXTURELESS_CHECKS.add(installed_tool_path_case)
+
+
+def waiter_pause_reason_case():
+    """A waiter reason may name one pause under the limit. A long pause, a second one, or a looped one is refused."""
+    for reason, rule, want in (
+            ("For a short pause use one `sleep 20`, or wait-until with a literal time.", "waiter", ""),
+            ("Loop on one `sleep 20` until the file shows.", "waiter", "sleep"),
+            ("While the job runs, use one `sleep 20`.", "waiter", "sleep"),
+            ("Run `until [ -s f ]; do sleep 5; done` instead.", "waiter", "sleep"),
+            ("For a short pause use one `sleep 25`.", "waiter", "sleep"),
+            ("For a short pause use one `sleep 300`.", "waiter", "sleep"),
+            ("Use one `sleep 20`, check, and use one `sleep 20`.", "waiter", "sleep"),
+            ("For a short pause use one `sleep 20`.", "detached-launch", "sleep")):
+        got = names_the_target(reason, rule)
+        if got != want:
+            return False, "rule %s, reason %r: want the forbidden fragment %r, got %r" % (rule, reason, want, got)
+    return True, "one short pause passes for rule waiter only"
+
+
+FIXTURELESS_CHECKS.add(waiter_pause_reason_case)
 
 
 def stack_reason_hygiene_case():

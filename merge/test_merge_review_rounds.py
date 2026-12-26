@@ -425,8 +425,45 @@ class ReviewFixBase(tm.ReviewEnv):
     MID_HEAD = "3e" * 20  # a head that a middle record reviewed, between the oldest record and the newest
     LATER_HEAD = "4e" * 20  # the head of a later review log, which FAILed a round or a fix verifier, and is not the base
 
-    def review_with_base(self, base, host, flags=tm.REVIEW_FLAGS):
-        return self.run_args("7", "--review-record", "--head", tm.REVIEW_HEAD, *flags, "--fix-check", f"{base}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS", host=host)
+    def review_with_base(self, base, host, flags=tm.REVIEW_FLAGS, verdict="PASS"):
+        return self.run_args("7", "--review-record", "--head", tm.REVIEW_HEAD, *flags, "--fix-check", f"{base}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:{verdict}", host=host)
+
+    def two_rounds(self, first="PASS"):
+        return ("--round", f"1:reviewer:sonnet:{first}", "--round", "2:reviewer:sonnet:PASS")
+
+    def test_a_failed_fix_verifier_in_a_log_with_a_later_round_is_refused(self):
+        # A FAIL fix verifier from A, in one log with a newer round, reads as the last word and shuts out any later PASS one. The refusal names both logs to post.
+        for first in ("PASS", "FAIL"):
+            with self.subTest(round_one=first):
+                host = self.record_host(tm.review_comment(1, 7, tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=(f"Round 1: reviewer, sonnet, {first}",))))
+                rc, out, err = self.review_with_base(tm.REVIEW_OLD_HEAD, host, flags=self.two_rounds(first), verdict="FAIL")
+                self.assert_refused(rc, out, err)
+                self.assertIn(tm.REVIEW_OLD_HEAD[:9], err, "the refusal does not name the head the failed fix check read from:\n" + err)
+                self.assertIn("no Fix check line", err, "the refusal does not name the new round's log with no Fix check line:\n" + err)
+        with self.subTest("the newer round's log is already posted"):
+            host = self.record_host(tm.review_comment(1, 7, tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=tm.REVIEW_FAILED_THREE[:1])),
+                                    tm.review_comment(2, 7, tm.record_text(head=self.MID_HEAD, rounds=tm.ROUNDS_PASSED_TWO)))
+            rc, out, err = self.review_with_base(tm.REVIEW_OLD_HEAD, host, flags=self.two_rounds("FAIL"), verdict="FAIL")
+            self.assert_refused(rc, out, err)
+            self.assertIn("post nothing more", err.lower(), "the refusal does not say that the posted newer round answers the failed one:\n" + err)
+
+    def test_the_logs_that_keep_a_failed_fix_verifier_before_its_next_round_are_accepted(self):
+        first = tm.review_comment(1, 7, tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=tm.REVIEW_PASS))
+        failed = tm.review_comment(2, 7, tm.record_text(head=self.MID_HEAD, rounds=tm.REVIEW_PASS, fix=(tm.fix_verifier_line("FAIL"),)))
+        second = tm.review_comment(3, 7, tm.record_text(head=self.EARLIER_HEAD, rounds=tm.ROUNDS_PASSED_TWO))
+        with self.subTest("the failed fix check in a log of its own, with no newer round"):
+            rc, out, err = self.review_with_base(tm.REVIEW_OLD_HEAD, self.record_host(first), verdict="FAIL")
+            self.assertEqual(rc, 0, "a FAIL fix check with no newer round was refused:\n" + out + err)
+        with self.subTest("the next round's log with no Fix check line"):
+            rc, out, err = self.run_args("7", "--review-record", "--head", tm.REVIEW_HEAD, *self.two_rounds("FAIL"), host=self.record_host(first, failed))
+            self.assertEqual(rc, 0, "round 2 with no Fix check line was refused:\n" + out + err)
+        with self.subTest("a passing fix check after the next round"):
+            rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(first, failed, second), flags=self.two_rounds("FAIL"))
+            self.assertEqual(rc, 0, "a PASS fix check after round 2 was refused:\n" + out + err)
+        with self.subTest("a log with no Round line sits between the round and the failed one"):
+            passed = tm.review_comment(2, 7, tm.record_text(head=self.MID_HEAD, rounds=(), fix=(tm.fix_verifier_line(),)))
+            rc, out, err = self.review_with_base(self.MID_HEAD, self.record_host(first, passed, commits={tm.REVIEW_HEAD: []}), verdict="FAIL")
+            self.assertEqual(rc, 0, "a FAIL fix check with no newer round, after a log with no Round line, was refused:\n" + out + err)
 
     def assert_refused(self, rc, out, err):
         self.assertEqual(rc, 2, "the fix check was not refused:\n" + out + err)

@@ -1,0 +1,38 @@
+# Mutant rows for two Stop forms of hooks/stall_watch.py (decision stall-watch): the connector close of a pull request
+# (ci_events) and the fire time a CronCreate result gives (checked_in).
+# Row shape: (label, old text, new text, target, required case name).
+
+ROWS = [
+    ('stall-close: a connector close ends no CI wait',
+     'elif tool == "update_pull_request" and inp.get("state") == "closed":',
+     'elif tool == "update_pull_request" and False:',
+     "stall", 'CI50.'),
+    ('stall-close: an update_pull_request with any state ends the CI wait',
+     'elif tool == "update_pull_request" and inp.get("state") == "closed":',
+     'elif tool == "update_pull_request" and inp.get("state"):',
+     "stall", 'CI50.'),
+    ('stall-close: a close that also carries draft false is read as a ready',
+     'elif tool == "update_pull_request" and inp.get("state") == "closed":',
+     'elif tool == "update_pull_request" and inp.get("state") == "closed" and inp.get("draft") is not False:',
+     "stall", 'CI50.'),
+    ('stall-close: a connector close reads as a merge',
+     'events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", False))',
+     'events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", True))',
+     "stall", 'CI141.'),
+    ('stall-close: a connector close leaves the green pull request unqueued',
+     'events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", False))\n                events.append(("unowe", str(inp["pullNumber"]), b.get("id")))\n',
+     'events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", False))\n',
+     "stall", 'GU06.'),
+    ('stall-cron: the fire time a CronCreate result gives is ignored',
+     'if ev[1] in crons and ev[1] in checkins and',
+     'if False and ev[1] in crons and ev[1] in checkins and',
+     "stall", 'A18k.'),
+    ('stall-cron: a result line that holds only nextFireAt is not read',
+     'b\'"is_error": true\', b"nextFireAt")\n# The watcher\'s',
+     'b\'"is_error": true\')\n# The watcher\'s',
+     "stall", 'A13c.'),
+    ('stall-cron: the minutes ahead are not rounded, so a cron at the limit can miss it',
+     'fire, ahead = placed, round((placed - when) / 60)',
+     'fire, ahead = placed, (placed - when) / 60',
+     "stall", 'A18k.'),
+]

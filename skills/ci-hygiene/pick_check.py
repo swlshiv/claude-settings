@@ -2,12 +2,17 @@
 """Check how well a repository picks the tests of a change (skill ci-hygiene). Standard library only.
 
     python3 skills/ci-hygiene/pick_check.py --root <repo> [--profile NAME | --profile-file JSON] [--count 20]
-                                            [--replay-only]
+                                            [--replay-only] [--also PATH]...
 
 It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
 changed file that is not `.md`, one run per core at most. The stored runs share those answers. The profile is a replay
 profile of hooks/mutate_guard.py. The tests of its `pick_only` parts cover a path, and do not count in the totals of
 `shared` and `skip-any`. A path of `NEEDS_NO_TEST`, a profile's own lockfile aside, is no `no-rule`.
+`--also PATH` picks a path whether or not a change holds it, once, and judges it as `shared` does: `also: <path>
+<picked>/<total> wide` or `narrow`, `also: <path> no rule` when the path runs every test because no part names a test
+for it or the picker answers `all:`, or `also: <path> gone` when HEAD does not hold it. A listed test that does not
+exist gives `missing-test`, as for a changed path. It changes no other line. A failed select gives `select-failed` and
+no `also` line.
 It also replays the stored red runs of that profile, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`:
 `pick-miss` when today's pick of the run's changes leaves a failed test out, `stale-case` when a stored test or
 changed path is gone. claude_settings picks by the checkout's `queue_pick`, any other profile by its `select`,
@@ -81,7 +86,7 @@ print(json.dumps({"picks": picks, "always": list(mutate_guard.WHOLE_TREE_SUITES)
 
 # Every `kind: ...` line a report prints. lint/compliance_probes.py reads a line of any other kind as unknown.
 LINE_KINDS = ("changes", "skip-any", "no-rule", "shared", "checked-by", "gone", "every-test", "whole-tree",
-              "select-failed", "missing-test", "pick-miss", "stale-case", "note", "replayed")
+              "select-failed", "missing-test", "pick-miss", "stale-case", "note", "replayed", "also")
 WORKFLOW_PATH = r"\.github/workflows/[^/]+\.ya?ml"
 # The config paths that a shared check reads: (path pattern, the check).
 CHECKED_BY = (
@@ -608,10 +613,12 @@ def judge(args, selects):
     counted = {path for path in every if any(is_test(part, path) for part in parts if not part.get("pick_only"))} or every
     said = set()  # (path, `all:` line) of each path that the picker gave every test
     held = set(mutate_shared._git(args.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
+    also = sorted(set(args.also))
     defects, no_defects = planted_defects(args.root)
     asked, unread = defect_plan(defects, held, every)
     # All asks start before the first answer is read, so they run side by side. `selects` runs each path once.
-    for path in [path for change in history for path in change] + [path for _, path, _ in asked]:
+    for path in ([path for change in history for path in change] + [path for path in also if path in held]
+                 + [path for _, path, _ in asked]):
         for part in parts:
             selects.ask(tuple(part["select"]), path)
     for number, change in enumerate(history, 1):
@@ -644,32 +651,54 @@ def judge(args, selects):
     locks = {part["lockfile"] for part in parts if part.get("lockfile")}
     locks |= {lock[:-len("-lock.json")] + ".json" for lock in locks
               if lock.rsplit("/", 1)[-1] == "package-lock.json"}
-    whole = [path for path, chosen in picks.items()
-             if path in locks and path in held and chosen is not None and chosen >= counted]
+
+    def every_test(path, chosen):
+        return path in locks and path in held and chosen is not None and chosen >= counted
+
+    def wide(path, chosen):  # the rule of `shared`
+        return (chosen is not None and 2 * len(chosen & counted) > len(counted) and path in held
+                and not every_test(path, chosen))
+
+    whole = [path for path, chosen in picks.items() if every_test(path, chosen)]
     out += ["no-rule: %s" % path for path, chosen in picks.items()
             if chosen is None and path in held and path not in failed_paths and path not in checked
             and (path in locks or not needs_no_test(args.root, path))]
     out += ["shared: %s %d/%d" % (path, len(chosen & counted), len(counted)) for path, chosen in picks.items()
-            if chosen is not None and 2 * len(chosen & counted) > len(counted) and path in held and path not in whole]
+            if wide(path, chosen)]
     out += ["checked-by: %s %s" % item for item in checked.items()]
     gone = sum(1 for path in picks if path not in held)
     if gone:
         out.append("gone: %d" % gone)
     out += ["every-test: %s" % path for path in whole]
+    also_failed = []  # of the --also paths that no change holds: a failed select of a changed one is in `failed`
+    for path in also:
+        if path not in held:
+            out.append("also: %s gone" % path)
+            continue
+        if path in picks:
+            chosen, broke = picks[path], path in failed_paths
+        else:
+            tests, why, lost = path_tests(args.root, parts, path, is_test, selects.answer)
+            chosen, broke = None if tests is None else tests & every, bool(why)
+            also_failed += why
+            missing |= lost
+        if not broke:
+            out.append("also: %s no rule" % path if chosen is None else "also: %s %d/%d %s" % (
+                path, len(chosen & counted), len(counted), "wide" if wide(path, chosen) else "narrow"))
     if name == OWN_PROFILE:
         out += ["whole-tree: %s" % suite for suite in mutate_guard.WHOLE_TREE_SUITES]
     else:
         out.append("whole-tree: none known for this profile")
     misses, broke, lost = defect_misses(args.root, parts, asked, is_test, every, selects, said)
     # A file that the history changed too has its failed and missing lines already.
-    broke = [line for line in dict.fromkeys(broke) if line not in failed]
-    out += failed + broke + sorted(missing | lost)
+    broke = [line for line in dict.fromkeys(broke) if line not in failed + also_failed]
+    out += failed + also_failed + broke + sorted(missing | lost)
     if failed:
         out.append("ERROR %d select run(s) failed, so there is no skip-any score" % len(failed))
     replayed, code, _ = replay(args.root, name, parts, is_test, every, selects, said)
     out += misses + unread + ([no_defects] if no_defects else [])
     out += ["note: %s %s" % item for item in sorted(said)]
-    if failed or broke or missing or lost or misses:
+    if failed or also_failed or broke or missing or lost or misses:
         code = 1
     elif not code and (unread or (no_defects or "").startswith("ERROR ")):
         code = 2
@@ -684,7 +713,11 @@ def main(argv=None):
     which.add_argument("--profile-file", metavar="JSON")
     parser.add_argument("--count", type=int, default=20, help="how many changes to judge")
     parser.add_argument("--replay-only", action="store_true", help="replay the stored red runs and read no history")
+    parser.add_argument("--also", action="append", default=[], metavar="PATH",
+                        help="a path to judge as `shared` does, whether or not a change holds it")
     args = parser.parse_args(argv)
+    if args.also and args.replay_only:
+        parser.error("--replay-only picks no --also path")
     if args.count < 1:
         parser.error("--count must be 1 or more")
     args.root = os.path.abspath(args.root)

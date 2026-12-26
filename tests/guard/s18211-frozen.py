@@ -1011,6 +1011,9 @@ sh("frozen shell: pwsh-c-text-mode, a Bash echo of an escaped quote with no Powe
 sh("frozen shell: pwsh-c-text-mode pin, cmd /c runs a smart-quoted config settings write after a `&` inside "
    "double quotes and denies [pwsh-c-text-mode pin]",
    "cmd /c \"echo don’t & copy NUL " + SMART_CFG_SETTINGS + "\"", "deny", "frozen-path", cwd=NOGIT)
+sh("frozen shell win-form: cmd //c runs a smart-quoted config settings write after a `&` inside double quotes "
+   "and denies",
+   "cmd //c \"echo don’t & copy NUL " + SMART_CFG_SETTINGS + "\"", "deny", "frozen-path", cwd=NOGIT)
 sh("frozen shell: pwsh-c-text-mode pin, iex runs a smart-quoted config settings write whose comment holds a "
    "double quote, and denies [pwsh-c-text-mode pin]",
    "iex 'Set-Content -Path " + SMART_CFG_SETTINGS + " -Value 1 # don\"t'", "deny", "frozen-path", cwd=NOGIT)

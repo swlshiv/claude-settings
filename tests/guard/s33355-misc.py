@@ -34,6 +34,8 @@ LOG_CHECKS = (
     ("stack: the refusal never names the action it refused", stack_reason_hygiene_case),
     ("remedy: an installed tool's path is not the forbidden target, another .claude path is",
      installed_tool_path_case),
+    ("remedy: a waiter reason may name one short pause, never a long or looped one",
+     waiter_pause_reason_case),
     ("playwright: the refusal names the stale __dirlock and pgrep, and no other path",
      playwright_remedy_case),
     ("hand-made worktree: the refusal text points to isolation and EnterWorktree, names no target",
