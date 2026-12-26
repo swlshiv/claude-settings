@@ -1211,10 +1211,12 @@ class ScriptMain(ScriptCase):
                 self.assertIn("unknown", err + self.out, "main printed no 'unknown' for events it could not read")
 
     def test_a_draft_pr_with_no_converted_to_draft_event_cancels_nothing_and_reports_unknown(self):
-        # Only an event file that reads and says "closed" tells a reopened draft from a missing event.
+        # A reopened draft takes an event file that says "closed" and a "reopened" event. The row "closed, no reopened event"
+        # is a stale PR read right after a real close.
         for name, event in (("no event file", {}), ("converted to draft", {"event_action": "converted_to_draft"}),
                             ("empty file", {"event_bytes": b""}), ("not UTF-8", {"event_bytes": b'{"action": "closed\xff"}'}),
-                            ("a JSON list", {"event_bytes": b'["closed"]'})):
+                            ("a JSON list", {"event_bytes": b'["closed"]'}),
+                            ("closed, no reopened event", {"event_action": "closed"})):
             with self.subTest(name):
                 err, fake, rc = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
                                               states=("open",), pr=pr_with_draft(True),
