@@ -368,10 +368,11 @@ class PickCase(unittest.TestCase):
     def test_py_bare_name_that_two_files_bear(self):
         files = dict(two_named("run.sh"), **{py("a"): "NAME = 'run.sh'\n",
                                              py("ok"): "SH = 'addon/homeapp-push/run.sh'\n"})
-        # both are asked: a picker that takes either bearer takes one by set order
-        for folder, want in (("homeapp-push", [py("ok")]), ("adlist-publish", [])):
-            with self.subTest(folder):
-                self.check(files, f"addon/{folder}/run.sh", want, [], profile="home")
+        # one call asks both: a picker that takes either bearer takes one by set order, which differs per process
+        pushed, listed = "addon/homeapp-push/run.sh", "addon/adlist-publish/run.sh"
+        got = self.answer(pick(plant(files), pushed, listed, profile="home"))
+        self.assertNotIn(py("a"), got, "the picker took a bearer of an ambiguous name")
+        self.assertEqual(got, ["== " + pushed, py("ok"), "== " + listed], "wrong suites beside the bare name")
 
     def test_py_a_folder_name_given_twice_joins_by_the_value_at_each_use(self):
         files = {"app/a.txt": "x\n", "tools/fixtures/b.txt": "x\n", py("a"):
