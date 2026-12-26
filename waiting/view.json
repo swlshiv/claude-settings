@@ -1245,6 +1245,71 @@
       ],
       "title": "Add the checks key on the Windows PC and in your cloud settings"
     },
+    "reply-checker-remaining-limits": {
+      "added": "2026-12-26T19:28:30Z",
+      "alone": true,
+      "context": "Goal: no limit in the reply checker stands without your yes\nProblem (rule): four limits that save cost remain, and only you can name one as an exception\nBased on (notes): the checker reads every reply, but runs all 13 rules on only 1 reply in 5 or on a reply with a warning sign\nBased on (notes): one warning sign, a search word beside a total, counts only when the two are within 120 characters of each other\nBased on (notes): you approved the 1 in 5 share on Oct 13, and no record shows a yes for the other three limits\nDeparts from: main keeps all four limits \u2014 the recommended pick removes only the 120 character distance\nWaiting on: nothing stopped; a later pull request acts on your answer\nThe second limit: after the checker restarts a stopped session once, it does not restart it again until a new prompt arrives.\nThe fourth limit: the checker's log cuts each line short, to 120, 64 or 200 characters.",
+      "home": "fixed-number-limits-census",
+      "kind": "decision",
+      "n": 1405,
+      "options": [
+        {
+          "gain": "The one limit with no yes and no measure goes, and the cost-saving ones stay.",
+          "how": "A search word and a total count as a warning sign however far apart they are.",
+          "id": "drop-window",
+          "key": "a",
+          "label": "Keep three, drop the distance",
+          "lose": "A second stall before your next prompt still gets only a note.",
+          "source": "hooks/reply_judge.py:902"
+        },
+        {
+          "gain": "No new cost and no code change.",
+          "how": "Nothing changes, and each is written down as your named exception.",
+          "id": "keep-all",
+          "key": "b",
+          "label": "Keep all four",
+          "lose": "A search total far from its search word does not get the full check on most replies.",
+          "source": "hooks/test_reply_judge.py:2800"
+        },
+        {
+          "gain": "No limit is left without your yes.",
+          "how": "Every reply gets every rule, any stall can restart the session, and log lines are kept whole.",
+          "id": "drop-all",
+          "key": "c",
+          "label": "Remove all four",
+          "lose": "More restarts, each costing a model turn, when about 2 warnings in 5 were wrong.",
+          "source": "docs/decisions/keep-going-check-one-concept.md:60"
+        }
+      ],
+      "port": false,
+      "rank": 45,
+      "rankAt": "2026-12-26T19:28:30Z",
+      "rankWhy": "You asked to see every limit nobody approved.",
+      "recommended": "a",
+      "ref": "step:fixed-number-limits-census, the census of fixed limits",
+      "repo": "swlshiv/claude-settings",
+      "short": "Reply checker limits",
+      "shown": [
+        {
+          "id": "drop-window",
+          "key": "a",
+          "label": "Keep three, drop the distance"
+        },
+        {
+          "id": "keep-all",
+          "key": "b",
+          "label": "Keep all four"
+        },
+        {
+          "id": "drop-all",
+          "key": "c",
+          "label": "Remove all four"
+        }
+      ],
+      "status": "open",
+      "title": "Which of the reply checker's four remaining limits stay?",
+      "why": "The distance has no yes and no measure, and the other three each hold back a cost."
+    },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
