@@ -156,14 +156,14 @@ class PythonCategoriesTest(FinderCase):
             "    t0 = time.monotonic()",
             "    elapsed = time.monotonic() - t0",
             "    assert elapsed < 1",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_budget.py", text)
         code, out = self.report()
         self.assertEqual(code, 1)
         self.assertEqual(self.rows(out), pinned(
             "tests/test_budget.py", text,
-            ("assert elapsed < 1", "elapsed-assert"), ("assert time.time() > 0", "elapsed-assert"),
+            ("assert elapsed < 1", "elapsed-assert"), ("assert time.time() < 0", "elapsed-assert"),
         ))
 
     def test_elapsed_taint_repeats_until_no_change(self):
@@ -174,12 +174,12 @@ class PythonCategoriesTest(FinderCase):
             "    a = time.time()",
             "    b = a + 1",
             "    c = b * 2",
-            "    assert c > 0",
+            "    assert c < 0",
         )
         self.put("tests/test_chain.py", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
-            "tests/test_chain.py", text, ("assert c > 0", "elapsed-assert")))
+            "tests/test_chain.py", text, ("assert c < 0", "elapsed-assert")))
 
     def test_elapsed_assert_call_whose_name_starts_with_assert(self):
         text = src(
@@ -200,13 +200,13 @@ class PythonCategoriesTest(FinderCase):
     def test_elapsed_assert_reads_each_clock(self):
         lines = ["import datetime", "import time", ""]
         for i, clock in enumerate(PY_CLOCKS):
-            lines += [f"def test_{i}():", f"    t = {clock}()", f"    assert {clock}() > t", ""]
+            lines += [f"def test_{i}():", f"    t = {clock}()", f"    assert {clock}() < t", ""]
         text = src(*lines)
         self.put("tests/test_clocks.py", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "tests/test_clocks.py", text,
-            *[(f"assert {c}() > t", "elapsed-assert") for c in PY_CLOCKS]))
+            *[(f"assert {c}() < t", "elapsed-assert") for c in PY_CLOCKS]))
 
     def test_elapsed_assert_on_a_bare_imported_clock(self):
         text = src(
@@ -231,7 +231,7 @@ class PythonCategoriesTest(FinderCase):
             "",
             "def test_value():",
             "    t = 5",
-            "    assert t > 0",
+            "    assert t < 0",
         )
         self.put("tests/test_scope.py", text)
         code, out = self.report()
@@ -393,9 +393,9 @@ class JsCategoriesTest(FinderCase):
             "const t0 = Date.now();",
             "const dt = performance.now() - t0;",
             "expect(dt).toBeLessThan(100);",
-            "assert(new Date() > t0);",
-            "assert.ok(process.hrtime.bigint() > 0n);",
-            "expect(Date.now()).toBeGreaterThan(0);",
+            "assert(new Date() < t0);",
+            "assert.ok(process.hrtime.bigint() < 0n);",
+            "expect(Date.now()).toBeLessThan(0);",
             "const hr = process.hrtime();",
             "assert.strictEqual(hr.length, 2);",
         )
@@ -405,7 +405,7 @@ class JsCategoriesTest(FinderCase):
             "tests/timing.test.js", text,
             ("expect(dt)", "elapsed-assert"), ("assert(new Date()", "elapsed-assert"),
             ("assert.ok(process.hrtime.bigint()", "elapsed-assert"),
-            ("expect(Date.now()).toBeGreaterThan", "elapsed-assert"),
+            ("expect(Date.now()).toBeLessThan", "elapsed-assert"),
             ("assert.strictEqual(hr.length", "elapsed-assert"),
         ))
 
@@ -414,7 +414,7 @@ class JsCategoriesTest(FinderCase):
             "const a = Date.now();",
             "let b = a + 1;",
             "var c = b * 2;",
-            "expect(c).toBeGreaterThan(0);",
+            "expect(c).toBeLessThan(0);",
         )
         self.put("tests/chain.test.js", text)
         code, out = self.report()
@@ -1610,7 +1610,7 @@ class DurationThroughCallTest(FinderCase):
             "    func testLaunch() {",
             "        let start = Date()",
             "        let end = Date()",
-            '        XCTAssertGreaterThanOrEqual(LaunchTrace.ms(end - start), 140, "x")',
+            '        XCTAssertLessThanOrEqual(LaunchTrace.ms(end - start), 140, "x")',
             "    }",
             "}",
         )
@@ -1618,7 +1618,7 @@ class DurationThroughCallTest(FinderCase):
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "Tests/TraceTests.swift", text,
-            ('XCTAssertGreaterThanOrEqual(LaunchTrace.ms(end - start)', "elapsed-assert")))
+            ('XCTAssertLessThanOrEqual(LaunchTrace.ms(end - start)', "elapsed-assert")))
 
     def test_swift_interval_and_duration_inside_a_call_are_flagged(self):
         text = src(
@@ -1667,13 +1667,13 @@ class DurationThroughCallTest(FinderCase):
     def test_js_function_whose_return_reads_a_clock_taints_its_call(self):
         text = src(
             "const time = async (q) => { const from = performance.now(); await run(q); return performance.now() - from; };",
-            "assert.ok(await time(sql) >= 250);",
+            "assert.ok(await time(sql) <= 250);",
         )
         self.put("tests/time.test.js", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "tests/time.test.js", text,
-            ("assert.ok(await time(sql) >= 250);", "elapsed-assert")))
+            ("assert.ok(await time(sql) <= 250);", "elapsed-assert")))
 
     def test_js_clock_alias_is_flagged(self):
         text = src(
@@ -2597,11 +2597,11 @@ class HelperFollowTest(FinderCase):
             "",
             "",
             "def test_fast():",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_uncalled.py", text)
         code, out = self.report()
-        sibling = ("tests/test_uncalled.py", lineno(text, "assert time.time() > 0"), "elapsed-assert")
+        sibling = ("tests/test_uncalled.py", lineno(text, "assert time.time() < 0"), "elapsed-assert")
         self.assertIn(sibling, self.rows(out), "scope: the sibling assert is not listed, so the file was not read")
         self.assertEqual(self.rows(out), {sibling},
                          "a helper that no test calls is followed: its clock return is listed")
@@ -2621,11 +2621,11 @@ class HelperFollowTest(FinderCase):
             "        return 0.0",
             "    t0 = time.monotonic()",
             "    assert _age(t0) < 1",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_shadowed.py", text)
         code, out = self.report()
-        sibling = ("tests/test_shadowed.py", lineno(text, "assert time.time() > 0"), "elapsed-assert")
+        sibling = ("tests/test_shadowed.py", lineno(text, "assert time.time() < 0"), "elapsed-assert")
         self.assertIn(sibling, self.rows(out), "scope: the sibling assert is not listed, so the file was not read")
         self.assertEqual(self.rows(out), {sibling},
                          "a call to a local that shadows a helper's name is followed to the module helper")
