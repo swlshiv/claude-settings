@@ -571,10 +571,30 @@ class Excused(ReportCase):
                    "server/uv.lock", "a/npm-shrinkwrap.json", "b/yarn.lock", "c/pnpm-lock.yaml", "d/poetry.lock",
                    "e/Cargo.lock", "f/Package.resolved"]
         named = ["src/lock.py", "src/gitignore.py", "web/index.html"]  # real source, beside them
+        # An .html file anywhere below the design folder is a mockup, whatever its folders are named.
+        excused += ["docs/design/step one/a b.html", "docs/design/x/deep/a.html", "docs/design/top.html"]
+        named += ["docs/design/x/a.js", "docs/design/x/data.json", "docs/design/x/a.html.py",
+                  "docs/designs/x/a.html", "src/docs/design/a.html"]
         fixture = Fixture("excused", {})
         fixture.squash(*excused + named)
         done = self.report(fixture, 1)
-        self.assertEqual(lines(done, "no-rule"), sorted(named), done.stdout)
+        with self.subTest(case="the design folder"):
+            self.assertEqual(lines(done, "no-rule"), sorted(named), done.stdout)
+        with self.subTest(case="a design folder the repo's layout moved"):
+            fixture = Fixture("excused-moved", {})
+            fixture.put(".claude/layout-extras.json",
+                        json.dumps({"kinds": {"design": {"path": "art/drawn"}}, "rolled-out": True}))
+            fixture.commit([], "the layout")
+            fixture.squash("art/drawn/x/a.html", "art/other/x/a.html")
+            done = self.report(fixture, 1)
+            self.assertEqual(lines(done, "no-rule"), ["art/other/x/a.html"], done.stdout)
+        with self.subTest(case="a layout that cannot be read excuses nothing"):
+            fixture = Fixture("excused-unread", {})
+            fixture.put(".claude/layout-extras.json", "{not json")
+            fixture.commit([], "a broken layout")
+            fixture.squash("docs/design/x/a.html", "docs/design/mockups/a.html")
+            done = self.report(fixture, 1)
+            self.assertEqual(lines(done, "no-rule"), ["docs/design/mockups/a.html", "docs/design/x/a.html"], done.stdout)
 
 
 # A select that notes each ask and each overlap: it holds a marker file in `folder` while it runs.
@@ -786,8 +806,10 @@ class AlsoPaths(ReportCase):
     def test_also_judges_a_path_and_joins_no_other_count(self):
         fixture = Fixture("also", {"src/hub.py": TESTS[:3], "src/my hub.py": TESTS, "src/half.py": TESTS[:2],
                                    "src/one.py": [TESTS[0], "cover/test_e.py"], "src/bare.py": [],
-                                   "src/stale.py": ["t/test_gone.py"]})
-        fixture.commit(["src/hub.py", "src/my hub.py", "src/half.py", "src/bare.py", "src/stale.py", "cover/test_e.py"],
+                                   "src/stale.py": ["t/test_gone.py"],
+                                   "src/odd.py": ["all: the map is stale"]})
+        fixture.commit(["src/hub.py", "src/my hub.py", "src/half.py", "src/bare.py", "src/stale.py", "cover/test_e.py",
+                        "src/odd.py"],
                        "old files")
         fixture.squash("src/one.py")  # the one change judged: no --also path is in it
         fixture.publish()
@@ -795,7 +817,7 @@ class AlsoPaths(ReportCase):
         profile = fixture.profile({"parts": {
             "app": {"code": r"\.py$", "tests": r"^t/test_[^/]*\.py$", "select": select},
             "cover": {"code": r"\.py$", "tests": r"^cover/", "select": select, "pick_only": True}}})
-        asked = ["src/hub.py", "src/my hub.py", "src/half.py", "src/nope.py", "src/bare.py"]
+        asked = ["src/hub.py", "src/my hub.py", "src/half.py", "src/nope.py", "src/bare.py", "src/odd.py"]
         plain = run(fixture.root, "--count", "1", "--profile-file", profile)
         done = run(fixture.root, "--count", "1", "--profile-file", profile,
                    *[word for path in asked for word in ("--also", path)])
@@ -806,8 +828,12 @@ class AlsoPaths(ReportCase):
                              "an --also path got no missing-test line:\n" + stale.stdout)
         # A path that no part names a test for runs every test: it is not narrow.
         self.assertEqual(lines(done, "also"), ["src/bare.py no rule", "src/half.py 2/4 narrow", "src/hub.py 3/4 wide",
-                                               "src/my hub.py 4/4 wide", "src/nope.py gone"], done.stdout)
-        self.assertEqual([line for line in done.stdout.splitlines() if not line.startswith("also: ")],
+                                               "src/my hub.py 4/4 wide", "src/nope.py gone",
+                                               "src/odd.py no rule"], done.stdout)
+        # A path that the picker answered `all:` for says why, as a changed path does.
+        self.assertEqual([note for note in lines(done, "note") if note.startswith("src/")], ["src/odd.py all: the map is stale"],
+                         done.stdout)
+        self.assertEqual([line for line in done.stdout.splitlines() if not line.startswith(("also: ", "note: src/odd.py "))],
                          plain.stdout.splitlines(), "an --also path changed another line of the report")
         self.assertIn("also", pick_check.LINE_KINDS, "the probe reads a kind outside LINE_KINDS as unknown")
 
