@@ -19,7 +19,7 @@ It covers `gh pr close`, `gh issue close` on a pull request, the REST and GraphQ
 
 Risk kind: seen (the counts above).
 
-Cost: a substring test on each shell call. Only a close loads the merge tool. It reads GitHub only when the call's own comment names no reason: the comment pages, one issue read for an `issues` form, and the number of a branch selector. No file is written beyond the guard's log, and no timer or process is kept.
+Cost: a substring test on each shell call. Only a close loads the merge tool. It reads GitHub only when the call's own comment names no reason: the comment pages, the issue for an `issues` form, and the number of a branch selector. No file is written beyond the guard's log, and no timer or process is kept.
 
 Kind: process
 Home: hooks/guard_pr_close.py

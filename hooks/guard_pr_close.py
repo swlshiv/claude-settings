@@ -19,7 +19,7 @@ import re
 
 from guard_core import segment_tokens, split_segments
 import guard_core  # attribute call keeps `refuse` readable by rule_audit
-from guard_merge import _gh_mark, _gh_root_repo_flag, gh_api_parts, gh_call_of, gh_root_repo_value, merge_module, read_cause
+from guard_merge import READY_PAGE_MCP_TOOL as PR_TOOL, _gh_mark, _gh_root_repo_flag, gh_api_parts, gh_call_of, gh_root_repo_value, merge_module, read_cause
 from guard_push_delete import push_target
 from guard_run_cancel import _repo_name
 
@@ -27,7 +27,6 @@ from guard_run_cancel import _repo_name
 # Cost: a substring test per shell call. Only a close loads the merge tool; it reads GitHub only when the call's own comment
 # names no reason: the comment pages, one `issues/<n>` read for an issue form, and the number of a branch selector. No file
 # beyond the guard log, no timer, no process beside those reads.
-PR_TOOL = "mcp__github__update_pull_request"
 ISSUE_TOOL = "mcp__github__issue_write"
 CLOSE_HINTS = ("close", "CLOSED", "--input", "graphql")
 REST_ROUTE = re.compile(r"^(?:https?://api\.github\.com)?/?(?:repos/([^/\s]+)/([^/\s]+)/)?(pulls|issues)/([^/\s?#]+)/?(?:[?#].*)?$")
