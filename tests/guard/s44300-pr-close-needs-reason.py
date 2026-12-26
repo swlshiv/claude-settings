@@ -39,6 +39,7 @@ PCNR_COMMENTS = {
     "14": ["Dead end:"],
     "15": ["I think Dead end: no, on reflection"],
     "16": ["Replaced by #9, which carries this work.", PCNR_REOPEN],
+    "17": ["Dead end: <why>"],
     "21": ["Dead end: the design was rejected."],
     "22": ["Replaced by #9, which carries this work."],
     "23": ["Merged in #7 as 1a2b3c4d5."],
@@ -62,13 +63,13 @@ def _build_pcnr():
 lazy_fixture([PCNR_GH, PCNR_BROKEN, PCNR_NOREAD, PCNR_CLOSE_JSON, PCNR_BODY_JSON], _build_pcnr)
 
 
-def _pcnr_expect(expected):
-    return dict(rule=PCNR_RULE, carries=PCNR_FORMS, lacks=PCNR_NOT_NAMED) if expected == "deny" else {}
+def _pcnr_expect(expected, says=()):
+    return dict(rule=PCNR_RULE, carries=PCNR_FORMS + says, lacks=PCNR_NOT_NAMED) if expected == "deny" else {}
 
 
-def pcnr_bash(name, command, expected, fake=PCNR_GH, cwd=RPR_NOSEL):
+def pcnr_bash(name, command, expected, fake=PCNR_GH, cwd=RPR_NOSEL, says=()):
     sh("pr-close-needs-reason: " + name, command, expected, cwd=cwd, env_path=_rpr_env(fake), env=PCNR_ENV, config=MERGECFG,
-       **_pcnr_expect(expected))
+       **_pcnr_expect(expected, says))
 
 
 def pcnr_mcp(name, expected, tool, fake=PCNR_GH, **tool_input):
@@ -111,7 +112,8 @@ pcnr_bash("a comments read that fails, after the issue read passed, refuses", "g
 
 # The comments decide: the newest status line, on any page.
 for _number, _what in ((13, "free words"), (14, "a bare `Dead end:`"), (15, "a form in the middle of a line"),
-                       (16, "a reason that a later reopen comment cancels"), (32, "a reason cancelled by a reopen on the third page")):
+                       (16, "a reason that a later reopen comment cancels"),
+                       (17, "the printed `Dead end: <why>` placeholder"), (32, "a reason cancelled by a reopen on the third page")):
     pcnr_bash("gh pr close of a pull request whose comments hold %s is refused" % _what, "gh pr close %d" % _number, "deny")
 for _number, _what in ((22, "Replaced by"), (23, "Merged in"), (24, "Dead end on a later line"),
                        (25, "a reason and a later plain comment"), (26, "a new reason after a reopen"),
@@ -137,8 +139,24 @@ for _what, _flags in (("free words", '--comment "closing"'), ("a bare `Dead end:
                       ("`Dead end:` and only spaces", '--comment "Dead end:   "'),
                       ("`Replaced by` with no number", '-c "Replaced by the other one"'),
                       ("a variable", '--comment "$REASON"'),
+                      ("the placeholder `Dead end: <why>`", '-c "Dead end: <why>"'),
                       ("a later --comment that replaces the reason", '-c "Dead end: x" -c "bye"')):
     pcnr_bash("gh pr close with a comment of %s is refused" % _what, "gh pr close 12 " + _flags, "deny")
+
+# A ROUTE WHOSE REPO IS A VARIABLE names no repo the guard can read. 21 holds a reason in the folder's own repo, so a read
+# of that repo would allow it.
+for _what, _command in (
+        ("pulls/ under one variable for OWNER/NAME", "REPO=o/r; gh api -X PATCH repos/${REPO}/pulls/21 -f state=closed"),
+        ("issues/ under one variable for OWNER/NAME", "REPO=o/r; gh api -X PATCH repos/${REPO}/issues/21 -f state=closed"),
+        ("a quoted pulls/ with a variable repo and number", 'gh api -X PATCH "repos/$REPO/pulls/$n" -f state=closed'),
+        ("a quoted issues/ with a variable repo and number", 'gh api -X PATCH "repos/$REPO/issues/$n" -f state=closed')):
+    pcnr_bash("a close by %s is refused" % _what, _command, "deny")
+
+# THE REFUSAL names the way out of the two calls a reason comment alone does not fix.
+pcnr_bash("a comment and a close chained in one call are refused, and told to use a separate call",
+          "gh pr comment 12 --body 'Dead end: x' && gh pr close 12", "deny", says=("separate call",))
+pcnr_bash("a close whose number is a variable is refused, and told to write the number",
+          "for n in 1 2; do gh pr close $n; done", "deny", says=("write the number",))
 
 # GRAPHQL names no pull request number, so a close by it is refused.
 for _what, _query in (("closePullRequest", 'mutation { closePullRequest(input: {pullRequestId: "PR_kw1"}) { clientMutationId } }'),
@@ -206,7 +224,8 @@ def pcnr_quiet_case():
     """A call that closes nothing reads nothing."""
     materialize(PCNR_BODY_JSON)
     for command in ("gh pr view 12", "gh pr reopen 12", "gh api -X PATCH repos/y/x/pulls/12 -f body=x",
-                    "gh api repos/y/x/pulls/12", "gh pr list --state closed", 'echo "gh pr close 12"'):
+                    "gh api repos/y/x/pulls/12", "gh pr list --state closed", 'echo "gh pr close 12"',
+                    'gh api -X PATCH "repos/$REPO/pulls/$n" -f body=x', "gh api repos/${REPO}/issues/12"):
         got, reason, rows = _pcnr_run(command)
         if got != "allow" or rows:
             return False, "%s is %s with %d gh call(s), want allow and none: %s" % (command, got, len(rows), reason[:80])
