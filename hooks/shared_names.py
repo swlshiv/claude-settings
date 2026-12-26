@@ -36,6 +36,10 @@ BATCH_PREFIX = "batch-"
 
 # The tools that run a shell command line. A rule that reads a command reads it from each of them.
 SHELL_TOOLS = ("Bash", "PowerShell")
+# The desktop app's terminal. guard.py judges its `command` as a background Bash command (decision agent-no-remote-tools).
+TERMINAL_RUN_TOOL = "mcp__terminal__run_in_terminal"
+# The iOS Simulator `control` actions that boot a device that is off. guard.py and sim_boot_record.py read them.
+SIM_BOOT_ACTIONS = ("launch", "attach")
 
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")

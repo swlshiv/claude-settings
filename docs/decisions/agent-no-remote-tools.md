@@ -24,6 +24,12 @@ Lane picks the owner may reverse:
 - The claude-code-remote outward tools stay with `agent-no-remote-tools`.
 - The owner's typed override lifts it.
 
+## Terminal commands
+
+- `mcp__terminal__run_in_terminal` gets the shell rules: the guard judges its `command` as a background Bash call, in the input's `cwd` when it names one, else the session's folder. This covers the session and an agent. Grant: owner, 2026-12-26 13:48 CST; the guardrails that question named include "`run_in_terminal` gets the shell checks".
+- The sent tool name stays, so `agent-no-mcp-tools` and `agent-mcp-kind` still judge an agent's terminal call.
+- `background-end` alone skips a terminal call (lane pick the owner may reverse): the call has no field for the `until:` note, so `npm run dev` in the terminal passes.
+
 ## The opening change
 
 The owner makes it, and it is not made: delete guard rule `agent-no-mcp-tools` (8c); in the agent files replace the MCP part of `disallowedTools` with `mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*`; re-point the lints and tests that pin 8c. The PermissionRequest entry stays.
@@ -58,6 +64,7 @@ The owner makes it, and it is not made: delete guard rule `agent-no-mcp-tools` (
 ## Cost
 
 - The mod starts a `python3` for each agent MCP call, reads included, and none for the session's own call (`mods/session-board/session-board.test.mjs` pins the latter). An allowed call writes no file, and a refusal appends a guard log line (`amk_cost_case`, tests/guard/s44300-agent-mcp-kind.py).
+- A terminal command costs one guard process start, in every session, and writes what a shell call writes.
 - One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins the one guard entry.
 - One `rm_prompt_answer.py` process start per MCP permission prompt, in every session, from the PermissionRequest entry; class `PermissionRequestMatchers` in `lint/test_settings_matcher.py` pins that entry. The hook reads the override file, if any, and writes no file, since an agent's call cannot spend a one-act override. A refused prompt appends no guard log line.
 - An agent MCP call reads settings.json at most twice: once, or twice when the first copy cannot be read or has no permissions key. The cost case `agent_mcp_cost_case` pins it. Its file is tests/guard/s43811-agent-no-mcp-tools.py.
@@ -68,6 +75,7 @@ The owner makes it, and it is not made: delete guard rule `agent-no-mcp-tools` (
 - The mod fails open: a failed or slow python run lets the call through. Home Assistant writes and any unknown connector write rest on the mod alone, since the matcher does not name them.
 - A read is judged by its name. A tool that writes under a read name passes, and a read that returns a secret passes.
 - Writes by other routes stay: clicks or script on a signed-in site, computer use, and shell commands beyond today's guards.
+- Terminal: text typed into a running program is judged as a shell command. A call with no `cwd` runs in the tab's folder, which the guard cannot read. Only the guard's rules run: the other shell hooks of settings.json (`stall_watch.py`, `sim_boot_record.py` and the rest) do not see a terminal call. A Windows terminal is judged as bash.
 - The mod has not been measured inside a Workflow agent.
 - In Bypass mode no prompt is raised, so the PermissionRequest entry never runs. An agent's MCP call that the PreToolUse matcher does not name then runs unguarded, the session-start tool included. Only the agent files stop it, for the twelve roles above.
 - The remote-session read tools that are not outward pass the guard. Outside Bypass mode, a prompt for one that no allow entry covers is refused.

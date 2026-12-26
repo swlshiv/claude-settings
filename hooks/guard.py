@@ -401,6 +401,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (guard-hooks-fail-closed)
 
 Other tools, in `judge` order:
+  A desktop terminal call (`run_in_terminal`) meets the shell rules above as a background Bash call, in its own
+  `cwd` when it names one, for the session and for an agent. `background-end` alone skips it: it has no field for
+  the `until:` note. The MCP rules below judge its sent name. (agent-no-remote-tools)
   worktree-home        deny. Text: hooks/guard_checkout.py
   protected-path       deny. A write to a path the repo that holds it lists under "protected-paths" in its layout
                        extras file, and to that file itself: a Write family call, a shell write (redirect, `tee`,
@@ -1463,7 +1466,7 @@ def __getattr__(name):
 
 
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
-    AGENT_ONLY_MATCHED_TOOLS, CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+    AGENT_ONLY_MATCHED_TOOLS, CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, SIM_BOOT_ACTIONS, TERMINAL_RUN_TOOL, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
 
 
@@ -1864,7 +1867,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched = agent_full_lint_hit(stripped, cwd)
     if matched:
         refuse(tool, "deny", "agent-full-lint", agent_full_lint_reason(matched), matched)
-    matched = background_end_hit(split_segments(stripped), background, description)
+    # A terminal call counts as background and has no description to hold the `until:` note, so it is exempt from this rule alone.
+    matched = "" if (payload or {}).get("tool_name") == TERMINAL_RUN_TOOL else \
+        background_end_hit(split_segments(stripped), background, description)
     if matched:
         refuse(tool, "deny", "background-end", BACKGROUND_END_REASON, matched)
 
@@ -2298,14 +2303,23 @@ def judge(payload) -> None:
     sent_tool = tool
     if tool != DATA_TOOL and is_page_call(tool, tool_input):  # a db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
         tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
+    cwd = payload.get("cwd", "") or os.getcwd() or ""
+    if not isinstance(cwd, str):
+        cwd = ""
+    keep_cwd = cwd  # the folder of the session itself, which a terminal call's own `cwd` never replaces
+    # A terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
+    # keeps the sent tool name, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
+    if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
+        own = tool_input.get("cwd")
+        if isinstance(own, str) and own:
+            cwd = os.path.join(cwd, os.path.expanduser(own))
+        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
+        payload = dict(payload, tool_input=tool_input, cwd=cwd)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
     # `.env*` at any depth, `.env.example` carved out), and a frozen path stays readable.
     if tool in READ_ONLY_TOOLS:
         return
-    cwd = payload.get("cwd", "") or os.getcwd() or ""
-    if not isinstance(cwd, str):
-        cwd = ""
     # The fill comes before every check, so each one, the veto below included, judges the input the call will run with.
     # A fill that fails leaves the input as the call sent it, and every rule still runs.
     del guard_core.CALL_REWRITE[:]
@@ -2319,7 +2333,7 @@ def judge(payload) -> None:
         guard_core.CALL_REWRITE.append(filled)
     guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd),
                                  {"frozen-path": lambda: never_lifted(payload, tool, tool_input, cwd, own_frozen=True)})
-    session_home_keep(payload, tool, cwd)  # rule session-home's record, kept before any refusal can end the call
+    session_home_keep(payload, tool, keep_cwd)  # rule session-home's record, kept before any refusal can end the call
     # 0, handoff-unread. After compaction, no call the guard judges runs from the main session until it reads its handoff.
     # Not in never_lifted: the owner may mean the call. A failed import of reread_check refuses as guard-crash at load.
     unread = reread_check.unread_handoff(payload)
@@ -2442,9 +2456,10 @@ def judge(payload) -> None:
     # 8c. agent-no-mcp-tools. An agent's call to an MCP tool that the allow list does not cover would raise a permission
     # prompt that no one answers. The claude-code-remote server is judged by 8b, which refuses its outward tools first;
     # its read tools pass here, as they did before this rule. An override lifts it.
-    if (payload.get("agent_id") and tool.startswith("mcp__") and not tool.startswith(REMOTE_SERVER + "__")
-            and not mcp_allow_covers(tool, mcp_allow_entries())):
-        refuse(tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, tool)
+    mcp_name = TERMINAL_RUN_TOOL if sent_tool == TERMINAL_RUN_TOOL else tool  # a terminal call is judged here as sent
+    if (payload.get("agent_id") and mcp_name.startswith("mcp__") and not mcp_name.startswith(REMOTE_SERVER + "__")
+            and not mcp_allow_covers(mcp_name, mcp_allow_entries())):
+        refuse(mcp_name, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, mcp_name)
     # A page call now read as ArtifactData is judged by the name sent. A claude-artifacts call keeps its mapped name.
     if (payload.get("agent_id") and tool == DATA_TOOL and sent_tool.startswith("mcp__")
             and not sent_tool.startswith(CLAUDE_ARTIFACTS_DB) and not mcp_allow_covers(sent_tool, mcp_allow_entries())):
@@ -2675,7 +2690,7 @@ def judge(payload) -> None:
         # `udid` is an alias of `device`: judge each non-empty name, so one field hides no other.
         names = list(dict.fromkeys(v for v in map(tool_input.get, ("device", "udid"))
                                    if isinstance(v, str) and v))
-        if tool_input.get("action") == "launch" and names:
+        if tool_input.get("action") in SIM_BOOT_ACTIONS and names:
             sid = payload.get("session_id") if isinstance(payload, dict) else ""
             sim_boot_refusal(tool, names, None, sid if isinstance(sid, str) else "")
         return
