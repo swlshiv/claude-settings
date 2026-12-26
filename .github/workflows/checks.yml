@@ -1124,7 +1124,7 @@ jobs:
       - name: One-home UTF-8 check
         background: true
         if: ${{ !cancelled() }}
-        run: python3 lint/check_one_utf8_home.py
+        run: python3 lint/check_one_home.py
 
       - name: UTF-8 stream function suite
         background: true

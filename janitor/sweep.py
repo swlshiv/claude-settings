@@ -2395,6 +2395,7 @@ def _owner_dead(pid: int) -> bool:
     if sys.platform.startswith("win"):
         return _pid_running_windows(pid) is False
     try:
+        # system-home: the sweep's POSIX reads work with no helper beside them
         os.kill(pid, 0)
     except ProcessLookupError:
         return True
@@ -3214,6 +3215,7 @@ def pid_alive(pid: int) -> bool:
     if sys.platform.startswith("win"):
         return _pid_running_windows(pid) is True
     try:
+        # system-home: the sweep's POSIX reads work with no helper beside them
         os.kill(pid, 0)
         return True
     except ProcessLookupError:

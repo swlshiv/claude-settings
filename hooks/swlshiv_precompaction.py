@@ -1061,7 +1061,10 @@ def run_session_end(payload):
     import file_lock  # lazy: only a write reaches here
     import git_reads  # the one home of the read cap
     # The app cuts this event before replace_file's own window ends, so the write takes the total-time cap of a SessionEnd read.
-    file_lock.replace_file(tmp, path, give_up_at=time.monotonic() + git_reads.READ_TOTAL_SECONDS)
+    if hasattr(git_reads, "READ_TOTAL_SECONDS"):
+        file_lock.replace_file(tmp, path, give_up_at=time.monotonic() + git_reads.READ_TOTAL_SECONDS)
+    else:  # an older git_reads.py beside this file: replace_file's own window, so the pointer is still written
+        file_lock.replace_file(tmp, path)
     return 0
 
 
