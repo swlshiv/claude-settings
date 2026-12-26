@@ -472,29 +472,54 @@ class Windows(MailCase):
     """A git call with a named bound ends at it, and reads as a timeout. The child is a fake, run through CPython's own
     run(), so nothing waits."""
 
-    def test_control_timed_out_git_on_posix_returns_timeout_without_communicate_after_kill(self):
-        made = []
+    def timed_out_git(self, windows):
+        """mail.git with a named bound on a child that outlives it. -> (the fake children, the pids whose tree was ended, the error text)."""
+        made, trees, env, error = [], [], fixture_env(self.case), None
 
         def factory(args, *rest, **kwargs):
-            child = FakeChild(args, *rest, **kwargs)
-            made.append(child)
-            return child
+            made.append(FakeChild(args, *rest, **kwargs))
+            return made[-1]
 
-        error = None
         with mock.patch.object(subprocess, "Popen", factory), \
                 mock.patch.object(subprocess, "_mswindows", False), \
-                mock.patch.object(mail_mod, "WINDOWS", False):
+                mock.patch.object(mail_mod, "WINDOWS", windows), \
+                mock.patch.object(mail_mod._nowindow, "taskkill_tree", lambda pid, *a, **k: trees.append(pid)), \
+                mock.patch.object(os, "name", "nt" if windows else "posix"):
             try:
-                mail_mod.git(["ls-remote", "file:///nowhere", mail_mod.REF], fixture_env(self.case), timeout=3)
+                mail_mod.git(["ls-remote", "file:///nowhere", mail_mod.REF], env, timeout=3)
             except mail_mod.MailError as caught:
-                error = caught
-        self.assertEqual(len(made), 1, "control: the helper started no child, so the timeout path never ran")
+                error = str(caught)
+        self.assertEqual(len(made), 1, "scope: the helper started %d children, so the timeout path is not the one read" % len(made))
+        return made, trees, error
+
+    def test_control_timed_out_git_on_posix_returns_timeout_without_communicate_after_kill(self):
+        made, trees, error = self.timed_out_git(windows=False)
         events = made[0].events
         self.assertIn(("kill", None), events, "control: the timed-out child was never killed")
         after_kill = [name for name, _ in events[events.index(("kill", None)) + 1:]]
         self.assertNotIn("communicate", after_kill, "control: the POSIX path called communicate() after kill")
-        self.assertEqual(str(error), "timeout in ls-remote",
+        self.assertEqual(trees, [], "control: the POSIX path ended a process tree with taskkill")
+        self.assertEqual(error, "timeout in ls-remote",
                          "control: the POSIX timeout raised %r, expected MailError('timeout in ls-remote')" % (error,))
+
+    def test_on_windows_a_timed_out_git_ends_its_whole_process_tree(self):
+        made, trees, error = self.timed_out_git(windows=True)
+        self.assertEqual(error, "timeout in ls-remote", "scope: the Windows timeout raised %r" % (error,))
+        self.assertEqual(trees, [FAKE_PID],
+                         "a timed-out git on Windows ended no process tree, so git's own child lives on and holds the pipe")
+
+    @unittest.skipUnless(os.name == "nt", "a real Windows process tree: the Windows CI job runs this")
+    def test_on_windows_a_real_grandchild_of_a_timed_out_git_is_ended(self):
+        """git runs an alias that starts Python. That grandchild ends only by itself after 60 s (the hang guard), and marks it."""
+        script, started, outlived = (os.path.join(self.case, name).replace("\\", "/") for name in ("hang.py", "started", "outlived"))
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("import sys, time\nopen(sys.argv[1], 'w').close()\ntime.sleep(60)\nopen(sys.argv[2], 'w').close()\n")
+        alias = "alias.hang=!'%s' '%s' '%s' '%s'" % (sys.executable.replace("\\", "/"), script, started, outlived)
+        with self.assertRaisesRegex(mail_mod.MailError, "timeout in"):
+            mail_mod.git(["-c", alias, "hang"], fixture_env(self.case), timeout=20)
+        self.assertTrue(os.path.exists(started), "scope: the grandchild never started, so no tree was there to end")
+        self.assertFalse(os.path.exists(outlived),
+                         "git's grandchild ran to its own end: the timeout on git did not end the process tree")
 
 
 class FakeKernel32:
