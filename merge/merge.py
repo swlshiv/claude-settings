@@ -953,7 +953,8 @@ def beating(fn):
 
 def pid_alive(pid):
     """False only when this pid is read as dead. Unknown reads as alive, the safe side: the merge lock still ends at its expiry."""
-    return _nowindow.pid_running(pid) is not False  # ponytail: a reused pid reads alive. A start-time check would close it.
+    running = getattr(_nowindow, "pid_running", None)  # absent when the helper did not load, or is older
+    return running is None or running(pid) is not False  # ponytail: a reused pid reads alive. A start-time check would close it.
 
 # ------------------------------------------------------------------ the GitHub half (the seam)
 

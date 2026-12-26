@@ -65,7 +65,7 @@ Owner, 13:16 CST Dec 26, 2026, on what comes next: "first just adapter capabilit
 - A PowerShell write to the memory folder by a path with backslashes.
 - `sim_boot_record.py` reads Bash alone, because the settings send it no PowerShell call.
 - A lease keeps its own read of a dead holder. A lease has no expiry, so an unknown answer read as alive would hold it until someone lifts it.
-- `bin/wait-pid`, `bin/sim-lease` and `bin/verdict` read a process their own way, and `bin/wait-pid` does not cover Windows.
+- `bin/wait-pid`, `bin/sim-lease`, `bin/verdict` and `hooks/compile_queue.py` read a process their own way, and `bin/wait-pid` does not cover Windows.
 - Reads of a parent, a command line and a working folder still have copies in `hooks/guard_kill.py`, `hooks/git_reads.py` and `janitor/sweep.py`.
 
 ## Cost
