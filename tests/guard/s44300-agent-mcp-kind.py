@@ -154,6 +154,12 @@ AMK_NEWLY_MATCHED = (
     "mcp__ccd_host__sync_with_base_branch", "mcp__terminal__stop_terminal_tab",
     "mcp__github__add_reply_to_pull_request_comment", "mcp__github__resolve_review_thread",
 )
+# Matched for rule one-driver (section 44400) and, for the terminal, for an agent's shell rules (the owner's grant is
+# guardrails around agents). The session's own call meets no other rule and no hold.
+AMK_NEWLY_MATCHED += (
+    "mcp__terminal__run_in_terminal", "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__navigate",
+    "mcp__computer-use__left_click", "mcp__computer-use__computer_batch",
+)
 for _name in AMK_NEWLY_MATCHED:
     add("agent-mcp-kind: the session's %s passes while its handoff is unread" % _name, "allow", tool=_name, cwd=NOGIT,
         session=HU_SID, config=HU_BOTH, silent=True)
@@ -204,8 +210,13 @@ def amk_cost_case():
     own = mcp_call("mcp__ccd_session_mgmt__delete_session", {})
     main_opens = probe_run("amk-main", AMK_GUARD, own)
     main_starts = probe_run("amk-main-starts", AMK_GUARD, own, event="subprocess.Popen")
-    if None in (allowed, refused, main_opens, main_starts):
+    terminal = mcp_call("mcp__terminal__run_in_terminal", {"command": "git stash"})
+    term_opens = probe_run("amk-term", AMK_GUARD, terminal)
+    term_starts = probe_run("amk-term-starts", AMK_GUARD, terminal, event="subprocess.Popen")
+    if None in (allowed, refused, main_opens, main_starts, term_opens, term_starts):
         return False, "a probe did not finish"
+    if term_opens[0].strip() or any(is_write_open(e) for e in term_opens[1]) or term_starts[1]:
+        return False, "the session's terminal call printed, wrote or started a process"
     if allowed[0].strip() or any(is_write_open(e) for e in allowed[1]):
         return False, "an allowed agent call printed or wrote"
     if AMK_RULE + ": " not in refused[0]:
@@ -225,8 +236,9 @@ LOG_FAMILY[AMK_COST_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((AMK_COST_LABEL, amk_cost_case),)
 
 
-# A terminal command gets the shell rules, as a Bash command does, for the session and for an agent. Its own `cwd` is the
-# folder judged, and it counts as a background call. Uses from earlier sections: VCS, SUBJCLEANWT, SUBJDIRTY (00442).
+# An agent's terminal command gets the shell rules, as a Bash command does. Its own `cwd` is the folder judged, and it
+# counts as a background call. The session's own terminal call gets no new refusal: the owner's grant is guardrails
+# around agents. Uses from earlier sections: VCS, SUBJCLEANWT, SUBJDIRTY (00442).
 AMK_TERMINAL = "mcp__terminal__run_in_terminal"
 AMK_STASH = VCS + " stash"
 
@@ -239,19 +251,25 @@ def amk_terminal(command, cwd, tool_cwd=None, agent_id=None):
     return json.dumps(dict(json.loads(mcp_call(AMK_TERMINAL, tool_input, agent_id)), cwd=cwd))
 
 
-add("terminal shell rules: the session's stash in a terminal is refused", "deny", rule="shared-tree",
-    raw=amk_terminal(AMK_STASH, NOGIT))
-add("terminal shell rules: the session's echo in a terminal is allowed", "allow", raw=amk_terminal("echo hi", NOGIT))
-add("terminal shell rules: an agent's stash in a terminal is refused", "deny", guard=AMK_GUARD, rule="shared-tree",
-    raw=amk_terminal(AMK_STASH, NOGIT, agent_id=AGENT_ID_VALUE))
+add("terminal shell rules: the session's stash in a terminal is allowed", "allow", raw=amk_terminal(AMK_STASH, NOGIT),
+    silent=True)
+
+
+def amk_agent_terminal(name, expected, command, cwd, tool_cwd=None, rule=None, guard=AMK_GUARD):
+    add("terminal shell rules: " + name, expected, guard=guard, rule=rule,
+        raw=amk_terminal(command, cwd, tool_cwd, AGENT_ID_VALUE))
+
+
+amk_agent_terminal("an agent's stash in a terminal is refused", "deny", AMK_STASH, NOGIT, rule="shared-tree")
+amk_agent_terminal("an agent's echo in a terminal is allowed", "allow", "echo hi", NOGIT)
 # The control of the MCP rules: with the real settings.json, a command no shell rule hits is judged on the sent name.
-add("terminal shell rules: an agent's echo in a terminal is still refused as an unlisted MCP tool", "deny",
-    rule=AGENT_NO_MCP, raw=amk_terminal("echo hi", NOGIT, agent_id=AGENT_ID_VALUE))
-add("terminal shell rules: a hard reset is judged in the payload folder when the input names none", "deny",
-    rule="shared-tree", raw=amk_terminal(VCS + " reset --hard", SUBJDIRTY))
-add("terminal shell rules: a hard reset is judged in the input's dirty cwd, not the clean payload folder", "deny",
-    rule="shared-tree", raw=amk_terminal(VCS + " reset --hard", SUBJCLEANWT, SUBJDIRTY))
-add("terminal shell rules: a hard reset in the input's clean cwd is allowed from a dirty payload folder", "allow",
-    raw=amk_terminal(VCS + " reset --hard", SUBJDIRTY, SUBJCLEANWT))
-add("terminal shell rules: a checks watch passes, since a terminal call counts as background", "allow",
-    raw=amk_terminal("gh pr checks 1 --watch", NOGIT))
+amk_agent_terminal("an agent's echo in a terminal is still refused as an unlisted MCP tool", "deny", "echo hi", NOGIT,
+                   rule=AGENT_NO_MCP, guard=None)
+amk_agent_terminal("an agent's hard reset is judged in the payload folder when the input names none", "deny",
+                   VCS + " reset --hard", SUBJDIRTY, rule="shared-tree")
+amk_agent_terminal("an agent's hard reset is judged in the input's dirty cwd, not the clean payload folder", "deny",
+                   VCS + " reset --hard", SUBJCLEANWT, SUBJDIRTY, rule="shared-tree")
+amk_agent_terminal("an agent's hard reset in the input's clean cwd is allowed from a dirty payload folder", "allow",
+                   VCS + " reset --hard", SUBJDIRTY, SUBJCLEANWT)
+amk_agent_terminal("an agent's checks watch passes, since a terminal call counts as background", "allow",
+                   "gh pr checks 1 --watch", NOGIT)

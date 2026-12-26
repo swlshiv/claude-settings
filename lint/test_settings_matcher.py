@@ -1303,6 +1303,15 @@ ACTING_MCP_TOOLS = tuple("mcp__" + name for name in (
 ACTING_MCP_TOOLS += ("mcp__ccd_session_mgmt__archive_session", "mcp__ccd_session_mgmt__send_message",
                      "mcp__claude-artifacts__db_delete")
 CARD_PREFIXES = ("mcp__ccd_session__", "mcp__start-lane__")
+# The Chrome and computer-use input calls, which the guard matcher names for rule one-driver.
+# copy-of: hooks/shared_names.py: written out, so a name dropped from the code's list still fails this matcher case
+DRIVER_MCP_TOOLS = tuple("mcp__claude-in-chrome__" + short for short in (
+    "computer", "navigate", "form_input", "javascript_tool", "browser_batch", "tabs_close_mcp"))
+# copy-of: hooks/shared_names.py: written out, so a name dropped from the code's list still fails this matcher case
+DRIVER_MCP_TOOLS += tuple("mcp__computer-use__" + short for short in (
+    "computer_batch", "open_application", "left_click", "double_click", "triple_click", "right_click", "middle_click",
+    "left_click_drag", "left_mouse_down", "left_mouse_up", "hold_key", "key", "type", "scroll", "app_click", "app_type",
+    "app_key", "app_drag", "app_scroll", "app_menu", "app_batch"))
 
 
 class ActingToolMatcher(unittest.TestCase):
@@ -1311,6 +1320,12 @@ class ActingToolMatcher(unittest.TestCase):
         self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
         self.assertEqual(unlisted_mcp_names(ACTING_MCP_TOOLS, matchers[0]), [],
                          "the guard matcher does not list these acting tools, so the guard never judges them")
+
+    def test_guard_matcher_lists_each_driving_tool_by_exact_name(self):
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        self.assertEqual(unlisted_mcp_names(DRIVER_MCP_TOOLS, matchers[0]), [],
+                         "the guard matcher does not list these driving tools, so rule one-driver never judges them")
 
     def test_guard_matcher_names_no_session_start_or_start_lane_tool(self):
         matchers = guard_matchers()
@@ -1325,7 +1340,7 @@ class ActingToolMatcher(unittest.TestCase):
 GENERIC_MCP_TOOLS = (
     "mcp__an-unlisted-server__any_tool",
     "mcp__Claude_Browser_evil__navigate",
-    "mcp__computer-use__app_click",
+    "mcp__computer-use__app_screenshot",  # a read of the screen: the input calls start the guard (one-driver)
     "mcp__rea__list_names",
 )
 IOS_CONTROL_TOOL = "mcp__Claude_Code_iOS_Simulator__control"
