@@ -5464,7 +5464,7 @@ const askNotReadWords = (a) => notReadWords(a.id, ts(a.at), Date.parse(a.read) >
 const askWaitWords = (a) => {
   if (moved()) return typeof a.owner === "string" && a.owner.trim() && validT(a.read) ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), "."] : [];
   if (askNotReadWords(a)) return ["Waiting for " + askWriter() + ": ", ageSpan(() => askNotReadWords(a)), "."];
-  return typeof a.owner === "string" && a.owner.trim() && validT(a.read)
+  return validT(a.read)
     ? ["Read by " + askOwner(a) + " ", h("span", { class: "t" }, fmt(a.read, false)), ". Waiting for its answer."]
     : ["Waiting for " + askWriter() + " to read it."];
 };
