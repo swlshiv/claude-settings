@@ -12,16 +12,16 @@
 
 ## The mistake it stops
 
-Two sessions or agents tap, type or click on the same device, tab or screen, and each reads the other's state as its own. No recorded incident: the rule stands on the grant.
+Two sessions or agents tap, type or click the same device, tab or screen, and each reads the other's state as its own. No recorded incident: the rule stands on the grant.
 
 ## Cost
 
-- State: one file, `<config>/state/one-driver.json`, and its lock file beside it (`hooks/file_lock.py`). A holder's own hold is rewritten only when it is 60 s old. A new or taken hold writes at once, and SubagentStop writes when it drops one. A read and a refused call write no hold. The case `one-driver: a read writes no hold, and a hold is rewritten at most about once a minute` (tests/guard/s44400-one-driver.py) pins it.
-- Processes: one guard start per Chrome or computer-use input call, in every session, since the matcher now names those tools. The simulator tool was matched already. The time of one start is not measured. Class `McpGuardStarts` in `lint/test_settings_matcher.py` pins that an unlisted MCP tool starts none.
+- State: one file under `<config>/state/` and its lock file beside it, not pinned by name. A holder's own hold is rewritten only when it is old enough, and a read and a refused call write no hold. The case `one-driver: a read writes no hold, and a hold is rewritten at most about once a minute` (tests/guard/s44400-one-driver.py) pins it.
+- Processes: at most one guard start per Chrome or computer-use input call, in every session, since the matcher now names those tools. The simulator tool was matched already. The time of a start is unmeasured. Class `McpGuardStarts` in `lint/test_settings_matcher.py` pins that an unlisted MCP tool starts none.
 
 ## Gaps
 
-- A hold may end up to 60 s early, since its time is the last write.
+- A hold may expire as much as 60 s early, since its time is the last write.
 - A state file that cannot be read or parsed holds nothing, and the next input rewrites it.
 - A simulator named by device name and by UDID counts as two targets.
 - A Chrome call with no `tabId` takes no hold. `select_browser` is not judged.

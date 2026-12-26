@@ -23,7 +23,7 @@ from shared_names import (
 
 HOLD_SECONDS = 600
 # A holder's own hold is rewritten only when it is this old, so a run of input calls writes about once a minute.
-REWRITE_SECONDS = 60
+REWRITE_SECONDS = 60  # time-pinned-ok: only how often a holder's own state is rewritten; it refuses nothing
 
 HELD_REASON = (
     "Another holder drives this %s. Use your own simulator or Chrome tab, or wait. Its hold ends when that agent ends, "

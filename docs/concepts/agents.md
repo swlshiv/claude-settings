@@ -7,6 +7,7 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 - record: agent-model-cap
 - record: agents-get-standing-rules
 - record: agent-no-remote-tools
+- record: one-driver
 - record: agent-powershell-tool
 - record: design-agents
 - record: plan-refuter

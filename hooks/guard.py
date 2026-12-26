@@ -2294,21 +2294,20 @@ def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict,
 
 def judge(payload) -> None:
     if payload.get("hook_event_name") == "SubagentStop":
-        guard_holder.release(payload)  # rule one-driver: before judge_stop, which may end the process
         judge_stop(payload)
+        guard_holder.release(payload)  # rule one-driver: a stop that judge_stop refused keeps its holds
         return
     tool = payload.get("tool_name", "") or ""
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
-    if not payload.get("agent_id"):
-        # A tool the matcher names for the rules on agents alone: the session's own call meets no rule and no hold.
-        if tool in AGENT_ONLY_MATCHED_TOOLS:
-            return
-        # A tool the matcher names for rule one-driver: the session's own call meets that rule alone, in main().
-        if tool in DRIVER_TOOLS:
-            guard_core.set_override_veto(lambda: False)  # an input call holds no act that no override lifts
-            return
+    # A tool the matcher names for the rules on agents alone: the session's own call meets no rule and no hold.
+    if tool in AGENT_ONLY_MATCHED_TOOLS and not payload.get("agent_id"):
+        return
+    # A tool the matcher names for rule one-driver: the session's own call meets that rule alone, in main().
+    if tool in DRIVER_TOOLS and not payload.get("agent_id"):
+        guard_core.set_override_veto(lambda: False)  # an input call holds no act that no override lifts
+        return
     sent_tool = tool
     if tool != DATA_TOOL and is_page_call(tool, tool_input):  # a db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
         tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
@@ -2823,8 +2822,8 @@ def main() -> None:
         pass  # a guard_core without the setter has no override: every refusal stands
     try:
         judge(payload)
-        guard_holder.hold_check(payload)  # rule one-driver, last: a call an earlier rule refused records no hold
         audit_flag_clear_after_allow(payload)
+        guard_holder.hold_check(payload)  # rule one-driver, last: a call an earlier rule refused records no hold
         reread_check.agent_rewrite(payload)
     except SystemExit:
         raise
