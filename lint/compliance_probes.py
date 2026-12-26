@@ -34,6 +34,13 @@ layout: lint/layout.json through lint/layout.py, plus the child's extras file. I
   folder that is neither a layout kind nor an extra, and each core kind the child lacks. A child
   with no extras file, or none marked "rolled-out": true, is "not rolled out": it exits 0, and
   lists the same findings as a preview.
+  It also names each file that holds many records, one item each: a tracked `<record folder>.md` that is no layout
+  kind, and a .md file in a record folder with two or more level-one headings outside fenced code and HTML comments. It reads the
+  child's `shared-resources` key with layout.shared_resources: an entry that function refuses is one item, and so is
+  a `holds` path that the owner repo does not track. `holds` is judged only where the child is the entry's owner:
+  a path in another repo is not judged. With entries and no GitHub origin, whether the child is the owner cannot be
+  told, so they are unknown. In a child that is not rolled out these are preview lines too, with no grade: `strict`
+  counts them in its one miss for the roll-out.
 design: screen readiness against docs/design/. The shoot config names the screens, sizes and themes. The
   shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. One token
   file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. ui copy:
@@ -93,9 +100,13 @@ supersede: text in the child that departs from a shared rule and names no known 
   an unreadable child file, or a code fence still open at the end of a file makes the group unknown. Not read: a
   conflict with no departure wording, a departure split over two sentences, hook and code text (it needs a
   parser), and which rule an exemption id belongs to (any live id passes; "no known exemption" reads as one).
-slugs: a record file this change adds against origin/main, in the child's own record folders (the layout's),
-  with a slug over 32 characters is one item line. Long slugs already on main are one note line: the count
-  and the first three. No origin/main makes the group unknown. It calls lint/check_record_slugs.py.
+slugs: each tracked record or note file in the child's own record and notes folders (the layout's) with a slug
+  over 32 characters is one item line, whether main already holds it or a change adds it. No origin/main makes the
+  group unknown. It calls lint/check_record_slugs.py. The old notes file takes deletes only: each line it holds at
+  HEAD and did not hold in the commit that brought the first one-file note (first parent of origin/main, else of
+  HEAD) is one item line. A moved or deleted line is none. No old notes file, or no note file ever, has none. A
+  shallow clone, or a git read of that history that fails, is unknown. With no record file, no note file and no
+  item the group is n/a. A run that judges one change takes `--report-only`, so an old name fails no pull request.
 restates: a unit of the child's rule Markdown that copies the text of a claude-settings record (decision
   child-cites-not-copies). It reads the units of supersede's files, plus every docs/rules file, each
   rule_audit.RULE_FILES entry and the layout's rules folder, and the records of the decisions folder of this
@@ -281,6 +292,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
 import argparse
 import ast
 import bisect
+import collections
 import contextlib
 import datetime
 import difflib
@@ -312,6 +324,7 @@ if __name__ == "__main__":
     guard_pointer.run_from_pointer(__file__)  # before the reads that an installed copy cannot make
 import children  # noqa: E402  the one reader of the child list
 import layout  # noqa: E402  the one home of every kind's path
+import git_reads  # noqa: E402  the one home of the shallow probe (hooks/git_reads.py)
 import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
@@ -484,18 +497,100 @@ def probe_layout(root):
     if waiting and waiting.startswith("missing"):
         lines.append("  " + waiting)
     unread = waiting if waiting and waiting.startswith("unknown") else None
+    waits = ["  " + unread] if unread else []
+    unread_items = []  # graded, so that `strict` counts each beside another finding
+    for rel, why in many_records(root, files, homes):
+        if why:
+            unread_items.append("  %s: unknown - %s" % (rel, why))
+        else:
+            lines.append("  %s: gap - holds many records" % rel)
+    faults, why = shared_faults(root, files)
+    lines += ["  %s: gap - %s" % (extras, fault) for fault in faults]
+    if why:
+        unread_items.append("  %s: unknown - %s" % (extras, why))
+    if not unread and unread_items:
+        unread = "unknown - " + unread_items[0].strip().replace(": unknown - ", ": ")
     if not rolled:
         if unread and not lines:
-            return finish("layout", [], unread, 2)  # an unread branch is never a clear preview
-        lines = ["  preview" + line[1:] for line in lines]
+            return finish("layout", unread_items, unread, 2)  # an unread branch is never a clear preview
+        # A preview carries no grade: `strict` counts the roll-out once, and each finding rides on it.
+        lines = ["  preview" + line[1:].replace(": gap - ", ": ") for line in lines]
         total = len(lines)
-        return finish("layout", lines + (["  " + unread] if unread else []),
+        return finish("layout", lines + waits + unread_items,
                       "not rolled out (no %s with rolled-out: true); %d preview finding(s)" % (extras, total), 0)
     if lines:
-        return finish("layout", lines + (["  " + unread] if unread else []), "out - %d finding(s)" % len(lines), 1)
+        return finish("layout", lines + waits + unread_items, "out - %d finding(s)" % len(lines), 1)
     if unread:
-        return finish("layout", [], unread, 2)  # an unread branch is never a pass
+        return finish("layout", unread_items, unread, 2)  # an unread branch is never a pass
     return finish("layout", lines, "in shape", 0)
+
+
+def level_one_headings(text):
+    """The count of level-one headings of the Markdown `text`, outside front matter, fenced code and HTML comments."""
+    rows = text.splitlines()
+    if rows[:1] == ["---"] and "---" in rows[1:]:
+        rows = rows[rows.index("---", 1) + 1:]
+    found, fence, comment, above = 0, None, False, ""
+    for line in rows:
+        opened = fence_after(fence, line)
+        if comment:
+            comment, above = "-->" not in line, ""
+        elif fence or opened:
+            fence, above = opened, ""
+        elif line.lstrip().startswith("<!--"):
+            comment, above = "-->" not in line, ""
+        else:
+            # `# Title`, or a line of `=` under a paragraph's line.
+            if re.match(r" {0,3}#(\s|$)", line) or (above and re.match(r" {0,3}=+\s*$", line)):
+                found += 1
+                above = ""
+            else:
+                above = "" if LIST_ITEM.match(line) or re.match(r"\s*([#>|]|$)", line) else line
+    return found
+
+
+def many_records(root, files, homes):
+    """(path, None) for each file of `files` that holds many records, and (path, why) for each that cannot be read.
+    `homes` are the paths of the layout's kinds: a file that is a kind of its own is none."""
+    try:
+        folders = layout.folders(root, "record")
+    except layout.LayoutError as err:
+        raise CannotRun(str(err))
+    out = []
+    for rel in files:
+        if rel in homes or not rel.endswith(".md"):
+            continue
+        if rel[:-3] in folders:
+            out.append((rel, None))
+        elif rel.startswith(tuple(folder + "/" for folder in folders)):
+            text = read(root, rel)
+            if text is None:
+                out.append((rel, "cannot be read"))
+            elif level_one_headings(text) > 1:
+                out.append((rel, None))
+    return out
+
+
+def shared_faults(root, files):
+    """(faults, why unknown or None) of the child's shared-resources declaration (decision shared-resource-owner)."""
+    try:
+        entries = layout.shared_resources(root)
+    except layout.LayoutError as err:
+        return [one_line(err)], None
+    if not entries:
+        return [], None
+    name = layout.repo_name(root)
+    if name is None:
+        return [], "no GitHub origin, so the owner repo's preflight cannot be judged"
+    faults = []
+    for entry in entries:
+        if "holds" not in entry or entry["owner"].lower() != name:
+            continue  # a path of another repo's tree is not judged here
+        held = posixpath.normpath(entry["holds"])
+        if held != "." and not any(f == held or f.startswith(held + "/") for f in files):
+            faults.append("shared-resources %s: holds %s is missing in the owner repo"
+                          % (one_line(entry["name"]), one_line(entry["holds"])))
+    return faults, None
 
 
 def shoot_config(root):
@@ -1907,7 +2002,8 @@ SCORES = "in shape|partial|out|parent-covered|n/a|unknown|not rolled out"
 GRADES = "pass|gap|known gap|" + SCORES  # an item line's grade, as item() in the probes prints it
 # A probe's own group line may end at its score ("design: out"), or go on with no " - ".
 GROUP_LINE = re.compile(r"^([^:\s-][^:]*): (%s)(?:(?: - | )(.*?))?(?: \(([^()]*)\))?$" % SCORES)
-ITEM_LINE = re.compile(r"^\s+(?:- )?([^:]+): (%s) - (.*)$" % GRADES)  # `split_source` reads the source off the end
+# A name holds a `:` only before a line number. `split_source` reads the source off the end.
+ITEM_LINE = re.compile(r"^\s+(?:- )?((?:[^:]|:(?=\d))+): (%s) - (.*)$" % GRADES)
 # A finding line with no grade ("  folder src/: neither ..."): the name ends at the first ": ".
 FINDING_LINE = re.compile(r"^\s+(?:- )?(.+?): (.*)$")
 def closing(text, at):
@@ -2013,23 +2109,73 @@ def glossary_uncommitted(root, name):
     return bool(ruled_store.uncommitted_paths(root, [name]))
 
 
+def late_old_notes(root, files):
+    """[(old notes file, line number)] of each line that file holds at HEAD and did not hold in the commit that brought
+    the child's first one-file note. Raises check_record_slugs.Unknown when the history cannot be read."""
+    import check_record_slugs as slugs
+    old = layout.candidates(root, "debt-notes")
+    present = [rel for rel in old if rel in files]
+    if not present:
+        return []
+    if git_reads.is_shallow(root) is not False:
+        raise slugs.Unknown("a shallow clone, or git cannot say: the history of the notes folder cannot be read")
+    folders = tuple(folder + "/" for folder in layout.candidates(root, "notes"))
+    first = None
+    # A note has landed when it is on main, so main's own line of history is read before a branch's.
+    for ref in ("origin/main", "HEAD"):
+        log = slugs.git_text(root, "-c", "core.quotepath=false", "log", ref, "--first-parent", "--reverse", "--no-renames",
+                             "--diff-filter=A", "--name-only", "--format=%x01%H", "--", *folders)
+        commit = None
+        for line in log.splitlines():
+            if line.startswith("\x01"):
+                commit = line[1:]
+            elif any(slugs.note_files([line], folder) for folder in folders):
+                first = commit
+                break
+        if first:
+            break
+    if not first:
+        return []
+    held = collections.Counter()
+    for rel in slugs.git_names(root, "ls-tree", "-z", "--name-only", first, "--", *old):
+        held.update(slugs.show(root, first, rel))
+    seen, late = collections.Counter(), []
+    for rel in present:
+        for number, line in enumerate(slugs.show(root, "HEAD", rel), 1):
+            seen[line] += 1
+            if line.strip() and seen[line] > held[line]:
+                late.append((rel, number))
+    return late
+
+
 def probe_slugs(root):
     try:
         import check_record_slugs  # the one home of the slug rule and of how the added files are read
         dirs = check_record_slugs.record_dirs(root) + (check_record_slugs.note_dir(root),)  # a note file is a slug too
-        new = check_record_slugs.added(root)
+        check_record_slugs.added(root)  # no origin/main is unknown: the history below is read from it
         every = check_record_slugs.tracked(root)
+        old = layout.candidates(root, "debt-notes")
     except ImportError as err:
         raise CannotRun("check_record_slugs: %s" % err)
     except (layout.LayoutError, check_record_slugs.Unknown) as err:
         raise CannotRun(str(err))
-    bad = check_record_slugs.too_long(new, dirs)
-    old = [f for f in check_record_slugs.too_long(every, dirs) if f not in new]
-    lines = ["  %s: gap - slug over %d characters" % (f, check_record_slugs.MAX) for f in bad]
-    if old:
-        lines.append("old slugs over %d characters on main: %d, %s"
-                     % (check_record_slugs.MAX, len(old), cut_list.joined(old, 3)))
-    return finish("slugs", lines, "out" if bad else "in shape", 1 if bad else 0)
+    lines = ["  %s: gap - slug over %d characters" % (f, check_record_slugs.MAX)
+             for f in check_record_slugs.too_long(every, dirs)]
+    why = None
+    try:
+        lines += ["  %s:%d: gap - added or edited after the notes folder came" % at for at in late_old_notes(root, every)]
+    except check_record_slugs.Unknown as err:
+        why = one_line(err)
+    if why and lines:  # graded, so that `strict` counts it beside the gaps
+        lines.append("  %s: unknown - %s" % (old[0], why))
+        return finish("slugs", lines, "out", 1)
+    if why:
+        return finish("slugs", [], "unknown - " + why, 2)
+    if lines:
+        return finish("slugs", lines, "out", 1)
+    records = any(f.startswith(dirs) and f.endswith(".md") and f not in old and posixpath.basename(f) != "README.md"
+                  for f in every)
+    return finish("slugs", [], "in shape" if records else "n/a", 0)
 
 
 def hooks_of(path, text, side):
