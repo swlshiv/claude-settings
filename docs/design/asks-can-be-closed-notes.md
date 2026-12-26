@@ -35,7 +35,7 @@ Not drawn: the Questions list and the send bar. They do not change, except the c
 - The rule: a thread is off the list when `dismissed` is at or after every `answered` in it, and, while a record waits, only when `dismissed`
   equals that newest time. So a mark made by opening a reply closes no waiting thread.
 - A record that has a reply and whose `at` equals `dismissed` waited at the press. The thread shows, though the reply has no `answered` or an
-  earlier one. "New replies" reads the same rule.
+  earlier one. "New replies" reads the same rule, except it drops a row whose `answered` is earlier than the ask's `at`.
 - The spec sentence this changes is in SKILL.md, "The database".
 - Gain: a waiting ask can leave. A later reply, his or a session's, is newer than the mark, so it brings the thread back.
 - Loss: a reply he sends on one device just before he opens the same ask on another can stay hidden until its answer lands.

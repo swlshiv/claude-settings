@@ -1,0 +1,1 @@
+- folded-ask-hides-undo: 2026-12-26, design review of pull request 5934. A folded ask whose reply is still sending shows "Off until Undo ends." while the Undo button is folded away, for the 8 seconds. `askItem`, `closePress` in `skills/waiting-page/page.html`.
