@@ -1061,57 +1061,6 @@
       "title": "Go on, starting with the failed ad-list publish?",
       "why": "It costs one message and gets the failure to its owner."
     },
-    "mac-mail-waiter-restarts": {
-      "added": "2026-12-26T19:38:00Z",
-      "alone": true,
-      "context": "Goal: messages between sessions get read with no session having to remember anything\nProblem (rule): your Dec 16 ruling holds back work on the mail store until all else lands, so building this now needs your yes\nBased on (ruling): you ruled at 23:45 CST Dec 16 that work on the git mail store waits until all else lands\nBased on (read): main reminds only a cloud session to restart its watcher, and only once; a session on your computer gets no reminder\nDeparts from: main reminds cloud sessions only \u2014 every session's watcher would come back by itself\nWaiting on: nothing stopped; the load brake session builds it on your yes\nThe load brake session asked you the same question in its chat. An answer in either place closes this.",
-      "home": "mail-waiter-restarts-itself",
-      "kind": "decision",
-      "n": 1406,
-      "options": [
-        {
-          "gain": "Mail stops sitting unread because a session forgot.",
-          "how": "Your Dec 16 wait is lifted for this one change, and the load brake session builds it.",
-          "id": "build-now",
-          "key": "a",
-          "label": "Yes, build it now",
-          "lose": "Another change lands in the mail code while two sessions already edit it.",
-          "source": "roadmap/data/steps/mail-waiter-restarts-itself.json"
-        },
-        {
-          "gain": "Your Dec 16 order of work holds.",
-          "how": "Nothing is built until the other work lands.",
-          "id": "keep-waiting",
-          "key": "b",
-          "label": "No, it waits with the rest",
-          "lose": "A forgotten watcher still leaves mail unread.",
-          "source": "roadmap/data/steps/triage-mail-unread-ten-hours.json"
-        }
-      ],
-      "port": false,
-      "rank": 44,
-      "rankAt": "2026-12-26T19:38:00Z",
-      "rankWhy": "A session that misses mail stalls other work.",
-      "recommended": "a",
-      "ref": "step:mail-waiter-restarts-itself, the watcher that comes back by itself",
-      "repo": "swlshiv/claude-settings",
-      "short": "Self-restarting watcher",
-      "shown": [
-        {
-          "id": "build-now",
-          "key": "a",
-          "label": "Yes, build it now"
-        },
-        {
-          "id": "keep-waiting",
-          "key": "b",
-          "label": "No, it waits with the rest"
-        }
-      ],
-      "status": "open",
-      "title": "Build a mail watcher that restarts itself, on the Mac too?",
-      "why": "You asked for it today, and it removes a failure that repeats."
-    },
     "mailaudit-allow-auto-merge": {
       "added": "2026-12-24T20:56:00-06:00",
       "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
