@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 521788243babc1c79cb336ac880ef62e16dbab3e
+Built from commit db61f31756affe670ba5a5df5474e9b3a5e9c157
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -730,6 +730,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `merge-silent-exit` | Twice on 2026-10-20 (#527 in the afternoon, #538 at 00:08 CDT on 10-21), the background shell that ran `bin/merge <pr> --confirm` exited rc 1 mid-wait and printed no reason. | [`docs/debts/merge-silent-exit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-silent-exit.md) |
 | `merge-stale-texts-and-cites` | The merge tool still prints removed things. | [`docs/debts/merge-stale-texts-and-cites.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-stale-texts-and-cites.md) |
 | `merge-test-func-rename-lost` | A parent's rename of a `test_*` function still reads `lost` in a builder merge. | [`docs/debts/merge-test-func-rename-lost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-test-func-rename-lost.md) |
+| `merge-title-line-role-title` | A session that holds a role and merges a pull request is asked for `<code> [<repo>] <Kind>: <same words>`, but a role title has no words. | [`docs/debts/merge-title-line-role-title.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-title-line-role-title.md) |
 | `merge-tree-leftovers-kept` | Two trees of killed merge runs in another repo are never removed. | [`docs/debts/merge-tree-leftovers-kept.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-tree-leftovers-kept.md) |
 | `merge-waits-for-own-ci` | The merge tool can merge a PR before the PR head's own required CI run finishes, on a proof that checks less than CI does. | [`docs/debts/merge-waits-for-own-ci.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-waits-for-own-ci.md) |
 | `mockup-shown-unreviewed` | On 2026-12-12 the waiting-page lane published a mockup to the owner with no design review. | [`docs/debts/mockup-shown-unreviewed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mockup-shown-unreviewed.md) |
