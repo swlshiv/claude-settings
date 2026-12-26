@@ -2,7 +2,10 @@
 """Fails when a merge or branch silently drops or reverts earlier work. Stdlib and git only.
 
     python3 lint/check_silent_undo.py [--upstream BASE] [--head HEAD] [--strict]   # no BASE: the branch's tracked upstream; its own pushed copy, a gone upstream or none: origin/main
-    python3 lint/check_silent_undo.py --history [REV] [--window 60]   # audit, always exit 0
+    python3 lint/check_silent_undo.py --history [REV] [--window 60] [--jobs N]   # audit, always exit 0
+
+--jobs N reads the audit's commits in N processes (default: the processors this process may use; 1 starts none). The
+output is that of --jobs 1. Progress goes to stderr.
 
 Four reads, one verdict. Design: docs/decisions/silent-undo-check-design.md.
 
@@ -74,6 +77,7 @@ import collections
 import contextlib
 import contextvars
 import difflib
+import functools
 import json
 import os
 import re
@@ -81,6 +85,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import own_session  # noqa: E402  the one home of the `Session:` line a PR body names its session by
@@ -431,6 +436,18 @@ def wrapped(line, new):
     return False
 
 
+@functools.lru_cache(maxsize=256)  # a pair of minified lines takes minutes, and many merges hold the same pair
+def full_ratio_reaches(a, b, limit):
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= limit
+
+
+def alike(a, b, limit):
+    """True when ratio() of the two lines is at least limit. difflib documents both quick ratios as upper bounds of
+    ratio(), so a pair one of them puts under the limit is under it, and the slow read is not made."""
+    m = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    return m.real_quick_ratio() >= limit and m.quick_ratio() >= limit and full_ratio_reaches(a, b, limit)
+
+
 def rewritten(line, hs, base=(), modified=False, path=None):
     """True when the merge rewrote this line inside its hunk, so it is no silent drop. Either the
     whole line is a re-wrapped run of the hunk's new lines (`wrapped`), or a new line reads 0.9
@@ -457,7 +474,7 @@ def rewritten(line, hs, base=(), modified=False, path=None):
             gnum, gops, gneg = kinds(g)
             if (gops, gneg) != (ops, neg) or (gnum != num and not modified):
                 continue
-            if difflib.SequenceMatcher(None, line, g, autojunk=False).ratio() >= (0.8 if modified else 0.9):
+            if alike(line, g, 0.8 if modified else 0.9):
                 return True
     return False
 
@@ -1408,24 +1425,106 @@ def check_run(cwd, upstream, head, blobs, default, tool, pr_body, run_state, ret
     return bad, notes
 
 
-def history(cwd, rev, window):
-    """(commits read, [problem line]) over a rev's first-parent line and every merge in it."""
+def merge_hits(cwd, m):
+    """The audit's problem lines for merge commit m."""
+    return ["%s %s" % (m[:9], t) for t in judge([(x[0], fmt_lost(m, *x)) for x in lost_lines(cwd, m)], allowed(cwd, m + "^!"))[0]]
+
+
+def reversal_hits(cwd, line, window, i):
+    """The audit's problem lines for commit i of the first-parent `line`, against the commits before it."""
+    c = line[i]
+    if not c.parent:
+        return []
+    files = {p: v for p, v in c.files.items()}
+    ok_paths = allowed(cwd, c.sha + "^!")
+    _, parents = git(cwd, "rev-list", "--parents", "-n", "1", c.sha)
+    if len(parents.split()) > 2:
+        ok_paths.update(allowed(cwd, "%s^1..%s^2" % (c.sha, c.sha)))
+    found = reversals(cwd, c.parent, c.sha, files, line[i + 1:i + 1 + window] if window else line[i + 1:])
+    return ["%s %s" % (c.sha[:9], t) for t in judge([(x[0], fmt_rev(*x)) for x in found], ok_paths)[0]]
+
+
+def unread(name, why):
+    return Unknown("commit %s was not read: %s" % (name, why))
+
+
+def audit_item(cwd, line, window, task):
+    """(problem lines, seconds) for one task: a merge's sha, or an index into `line`. A failed read is Unknown and
+    names the commit."""
+    start = time.monotonic()
+    try:
+        hits = merge_hits(cwd, task) if isinstance(task, str) else reversal_hits(cwd, line, window, task)
+    except Exception as e:
+        raise unread(task_name(line, task), e)
+    return hits, time.monotonic() - start
+
+
+def task_name(line, task):
+    return (task if isinstance(task, str) else line[task].sha)[:9]
+
+
+_audit = ()  # (cwd, line, window) of a worker process, set by audit_init: a spawned worker copies no global of its parent
+
+
+def audit_init(*state):
+    global _audit
+    _audit = state
+
+
+def audit_task(task):
+    return audit_item(*_audit, task)
+
+
+SLOW_ITEM = 60  # seconds: an item over this gets a progress line of its own
+
+
+def report_item(done, total, name, seconds):
+    if seconds > SLOW_ITEM:
+        print("silent-undo: commit %s took %d s" % (name, seconds), file=sys.stderr, flush=True)
+    if done % 100 == 0:
+        print("silent-undo: %d of %d items read" % (done, total), file=sys.stderr, flush=True)
+
+
+def default_jobs():
+    """The processors this process may use."""
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
+def history(cwd, rev, window, jobs=1):
+    """(commits read, [problem line]) over a rev's first-parent line and every merge in it. With `jobs` over 1, that many
+    processes read the commits, one commit per task; the lines and their order are those of one process."""
     if git(cwd, "rev-parse", "--is-shallow-repository")[1].strip() != "false":
         raise ShallowUnknown("the history is shallow; fetch with depth 0")
     line = first_parent(cwd, rev)
+    tasks = git(cwd, "rev-list", "--merges", rev)[1].split() + list(range(len(line)))
     out = []
-    for m in git(cwd, "rev-list", "--merges", rev)[1].split():
-        out += ["%s %s" % (m[:9], t) for t in judge([(x[0], fmt_lost(m, *x)) for x in lost_lines(cwd, m)], allowed(cwd, m + "^!"))[0]]
-    for i, c in enumerate(line):
-        if not c.parent:
-            continue
-        files = {p: v for p, v in c.files.items()}
-        ok_paths = allowed(cwd, c.sha + "^!")
-        _, parents = git(cwd, "rev-list", "--parents", "-n", "1", c.sha)
-        if len(parents.split()) > 2:
-            ok_paths.update(allowed(cwd, "%s^1..%s^2" % (c.sha, c.sha)))
-        found = reversals(cwd, c.parent, c.sha, files, line[i + 1:i + 1 + window] if window else line[i + 1:])
-        out += ["%s %s" % (c.sha[:9], t) for t in judge([(x[0], fmt_rev(*x)) for x in found], ok_paths)[0]]
+    if jobs <= 1:
+        for done, task in enumerate(tasks, 1):
+            hits, seconds = audit_item(cwd, line, window, task)
+            out += hits
+            report_item(done, len(tasks), task_name(line, task), seconds)
+        return len(line), out
+    import concurrent.futures as futures  # lazy: hooks import this module, and only the audit starts processes
+    # an executor, not multiprocessing.Pool: a worker that dies fails its task here, where a Pool waits for it for ever
+    pool = futures.ProcessPoolExecutor(jobs, initializer=audit_init, initargs=(cwd, line, window))
+    try:
+        sent = [pool.submit(audit_task, t) for t in tasks]
+        names = {f: task_name(line, t) for f, t in zip(sent, tasks)}
+        read = 0  # the tasks, in order, whose lines are in `out`; a failed one raises here, so the first in order is named
+        for done, f in enumerate(futures.as_completed(sent), 1):
+            report_item(done, len(tasks), names[f], 0 if f.exception() else f.result()[1])
+            while read < len(sent) and sent[read].done():
+                try:
+                    out += sent[read].result()[0]
+                except Unknown:
+                    raise
+                except Exception as e:  # a dead worker
+                    raise unread(names[sent[read]], e)
+                read += 1
+    finally:
+        pool.shutdown(cancel_futures=True)
     return len(line), out
 
 
@@ -1475,17 +1574,23 @@ def main(argv):
     ap.add_argument("--upstream", help="the base to compare against; default: the branch's tracked upstream, else origin/main")
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--window", type=int, default=60, help="history mode only")
+    ap.add_argument("--jobs", type=int, help="history mode only: worker processes; default: the processors this process may use")
     ap.add_argument("--strict", action="store_true", help="unknown exits 2 (also when env CI is set); a finding exits 1")
     ap.add_argument("--history", nargs="?", const="HEAD", metavar="REV")
     ap.add_argument("--repo", default=os.getcwd())
     a = ap.parse_args(argv)
+    if a.jobs is not None and a.jobs < 1:
+        ap.error("--jobs takes 1 or more")
     try:
         if a.upstream is None and not a.history:
             a.upstream, why = default_base(a.repo, a.head)
             used = resolve_upstream(a.repo, a.upstream)  # the ref check() will read: local main when there is no origin
             say("silent-undo: base: %s (%s)" % (re.sub("^refs/(heads|remotes)/", "", used), why))
         if a.history:
-            n, hits = history(a.repo, a.history, a.window)
+            jobs = a.jobs or default_jobs()
+            if sys.platform == "win32":
+                jobs = min(jobs, 61)  # the most that Windows waits on
+            n, hits = history(a.repo, a.history, a.window, jobs)
             say("\n".join(hits))
             say("silent-undo: %d commit(s) read, %d hit(s)." % (n, len(hits)))
             return 0

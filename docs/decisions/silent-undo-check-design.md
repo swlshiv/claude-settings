@@ -70,6 +70,14 @@ an unflagged close gets no run read. It starts no long-lived process.
 - **Verdict.** When the check finds a dropped line, `bin/merge preview` prints one `BLOCKED: <reason>`
   line and exits 1. An unreadable history is a plain refusal with no BLOCKED line.
 
+**The history audit runs in parallel.** `--history --jobs N` reads one commit per task (merges first, then the
+first-parent line) in N processes, by default the processors the process may use. The output is that of `--jobs 1`,
+which starts no process. A commit that cannot be read is named and ends the audit as UNKNOWN. Stderr gets one line
+per 100 items, and one for each item that took over 60 s. A line is compared by `ratio()` only when both quick
+ratios, its upper bounds, reach the limit, and once per pair in a process. A pair of very long lines stays slow: no
+faster read is used that is not a proven bound of `ratio()`. Why: the serial audit of one repo did not end in an
+hour. Cost: N worker processes for the run, and no file.
+
 **The window starts at the fork point,** not at the plain merge-base, which moves to main's tip once the
 branch merges main. There is no `--since` time. Reason: a commit-time window let the same shape pass or
 fail by its timestamp, and a commit-count floor read old main work that a branch may remove on purpose.
