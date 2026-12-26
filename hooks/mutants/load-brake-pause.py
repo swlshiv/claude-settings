@@ -25,7 +25,7 @@ ROWS = [
      '        return CPU_STAYED\n', '        return CPU_LIFTED\n',
      "guard", "the pause: a CPU that stays Full is refused after 420 s, with the word to send the call again"),
     ("load-brake pause: a heavy command waits before its refusal",
-     '            if later[0]:\n                return later\n', '            if False:\n                return later\n',
+     '        if reason:\n            return reason, matched\n', '        if False:\n            return reason, matched\n',
      "guard", "the pause: a heavy command never waits, because a later brake rule refuses it"),
     ("load-brake pause: a lifted wait still stops at full memory",
      '        if ended == CPU_LIFTED:', '        if False:',

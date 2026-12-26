@@ -888,9 +888,11 @@ def full_machine_hit(payload, tool: str, reading, stop_reason: str, held_end: st
     other, cpu = load_full(reading, critical=False), cpu_full(reading)
     if cpu and not other and cpu_hold_seconds():
         given = payload.get("tool_input")
-        for later in (queue_required_hit(tool, given), cpu_shell_hit(tool, given, payload.get("agent_id"))):
-            if later[0]:
-                return later
+        reason, matched = queue_required_hit(tool, given)
+        if not reason:
+            reason, matched = cpu_shell_hit(tool, given, payload.get("agent_id"))
+        if reason:
+            return reason, matched
         ended = wait_out_full_cpu()
         if ended == CPU_LIFTED:   # the grant is spent, so no second rule of the brake may ask for it
             return "", ""
@@ -1117,7 +1119,7 @@ def cpu_shell_hit(tool: str, tool_input, agent_id=None) -> tuple:
     """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, or, for an
     agent's call (`agent_id`), while the memory pressure is critical; else ("", "").
     A build or a test the queue requires is left to queue_required_hit, which guard.py asks after the other shell rules, so a
-    narrower refusal wins. A platform with no CPU row, an unread load and a call that cannot be read are never refused.
+    narrower refusal wins (a call that CPU Full would hold gets it at once, full_machine_hit). A platform with no CPU row, an unread load and a call that cannot be read are never refused.
     Never raises."""
     try:
         segments = _shell_segments(tool, tool_input)

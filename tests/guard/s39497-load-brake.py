@@ -1723,7 +1723,7 @@ for _what, _command in (("a heavy command", "npm install"), ("a test run outside
     lb_add("the pause: %s never waits, because a later brake rule refuses it" % _what,
            lb_hold_check([LB_HOT, LB_HOT, LB_HOT, LB_COOL], "deny", (0, 0), names=(LB_COMPILE_QUEUE,), lacks=(LB_STOP_AGENT,), given={"command": _command}))
     lb_add("the pause: %s runs at once under the owner's override" % _what,
-           lb_hold_check([LB_HOT, LB_COOL], "allow", (0, 0), lift="before", given={"command": _command}))
+           lb_hold_check([LB_HOT, LB_HOT, LB_HOT, LB_COOL], "allow", (0, 0), lift="before", given={"command": _command}))
 lb_add("the pause: a started session's shell waits too, then runs",
        lb_hold_check([LB_HOT, LB_COOL], "allow", (10, 45), agent=None, desktop=LB_STARTED, hat=LB_NO_HAT))
 lb_add("the pause: a started session at a CPU that stays Full is told to send the call again",
