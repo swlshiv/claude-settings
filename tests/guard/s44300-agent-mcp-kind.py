@@ -40,6 +40,7 @@ AMK_READS = tuple(AMK_CONNECTOR + short for short in (
                       "mcp__scheduled-tasks__list_scheduled_tasks")
 # An act on the allowed list.
 AMK_ACTS = (
+    # copy-of: hooks/shared_names.py: written out, so a tool dropped from AGENT_ACTS fails its allow case here
     tuple("mcp__Claude_Browser__" + short for short in (
         "computer", "navigate", "form_input", "javascript_tool", "browser_batch", "tabs_create", "preview_start",
         "preview_stop", "preview_click"))
@@ -47,12 +48,16 @@ AMK_ACTS = (
     + (AMK_SIM + "build",)
     + tuple("mcp__terminal__" + short for short in (
         "run_in_terminal", "open_terminal_tab", "read_terminal", "list_terminal_tabs"))
+    # copy-of: hooks/shared_names.py: written out, so a tool dropped from AGENT_ACTS fails its allow case here
     + tuple("mcp__computer-use__" + short for short in (
         "screenshot", "left_click", "type", "open_application", "computer_batch", "app_click", "app_type"))
+    # copy-of: hooks/shared_names.py: written out, so a tool dropped from AGENT_ACTS fails its allow case here
     + tuple("mcp__claude-in-chrome__" + short for short in (
         "computer", "navigate", "form_input", "javascript_tool", "browser_batch", "tabs_create_mcp"))
+    # copy-of: hooks/shared_names.py: written out, so a tool dropped from AGENT_ACTS fails its allow case here
     + tuple("mcp__claude-artifacts__" + short for short in (
         "db_write", "db_write_files", "db_str_replace", "publish_files", "publish_version"))
+    # copy-of: hooks/shared_names.py: written out, so a tool dropped from AGENT_ACTS fails its allow case here
     + tuple(AMK_DOCS + short for short in ("batch", "create", "update", "read", "guide", "query"))
     + (AMK_DOCS_APP + "update",)
     + ("mcp__visualize__show_widget", "mcp__6f616b42-0ed8-571e-823f-ee4aca6b7ce9__show_widget",
@@ -106,6 +111,7 @@ AMK_REFUSED = tuple((name, {}) for name in (
     # an unlisted connector: a write, and names that only look like reads
     AMK_CONNECTOR + "delete_thing", AMK_CONNECTOR + "get_or_create_label", AMK_CONNECTOR + "mark_as_read",
     AMK_CONNECTOR + "delete_saved_search", AMK_CONNECTOR + "find_and_replace", AMK_CONNECTOR + "getaway",
+    AMK_CONNECTOR + "read_and_archive",
 ))
 # These inputs pass the page, merge and draft rules, so the session's control reads this rule alone.
 AMK_REFUSED += (("mcp__claude-artifacts__db_delete", AMK_PAGE),
@@ -117,6 +123,13 @@ for _name, _input in AMK_REFUSED:
         rule=AMK_RULE, carries=AMK_CARRIES, raw=mcp_call(_name, _input, AGENT_ID_VALUE, "general-purpose"))
     add("agent-mcp-kind: the session's own %s %s is allowed" % (_name, _input.get("action", "call")), "allow",
         guard=AMK_GUARD, raw=mcp_call(_name, _input))
+# A browser batch passes only when each item it names does.
+add("agent-mcp-kind: an agent's browser_batch holding a file_upload is refused", "deny", guard=AMK_GUARD, rule=AMK_RULE,
+    carries=AMK_CARRIES, raw=mcp_call("mcp__claude-in-chrome__browser_batch",
+                                      {"actions": [{"name": "navigate"}, {"name": "file_upload"}]}, AGENT_ID_VALUE))
+add("agent-mcp-kind: an agent's browser_batch of listed acts is allowed", "allow", guard=AMK_GUARD,
+    raw=mcp_call("mcp__claude-in-chrome__browser_batch", {"actions": [{"name": "navigate"}, {"name": "computer"}]},
+                 AGENT_ID_VALUE))
 # Any non-empty agent_id counts, whatever its shape and with no agent_type.
 add("agent-mcp-kind: a delete from an agent_id that fails the AGENT_ID shape is refused", "deny", guard=AMK_GUARD,
     rule=AMK_RULE, carries=AMK_CARRIES, raw=mcp_call(AMK_CONNECTOR + "delete_thing", {}, "agent:1"))
@@ -210,3 +223,35 @@ AMK_COST_LABEL = ("agent-mcp-kind: an allowed call writes nothing, a refusal wri
                   "newly matched call writes nothing and starts no process")
 LOG_FAMILY[AMK_COST_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((AMK_COST_LABEL, amk_cost_case),)
+
+
+# A terminal command gets the shell rules, as a Bash command does, for the session and for an agent. Its own `cwd` is the
+# folder judged, and it counts as a background call. Uses from earlier sections: VCS, SUBJCLEANWT, SUBJDIRTY (00442).
+AMK_TERMINAL = "mcp__terminal__run_in_terminal"
+AMK_STASH = VCS + " stash"
+
+
+def amk_terminal(command, cwd, tool_cwd=None, agent_id=None):
+    """mcp_call with the payload's own folder and, beside the command, the terminal tool's `cwd`."""
+    tool_input = {"command": command}
+    if tool_cwd:
+        tool_input["cwd"] = tool_cwd
+    return json.dumps(dict(json.loads(mcp_call(AMK_TERMINAL, tool_input, agent_id)), cwd=cwd))
+
+
+add("terminal shell rules: the session's stash in a terminal is refused", "deny", rule="shared-tree",
+    raw=amk_terminal(AMK_STASH, NOGIT))
+add("terminal shell rules: the session's echo in a terminal is allowed", "allow", raw=amk_terminal("echo hi", NOGIT))
+add("terminal shell rules: an agent's stash in a terminal is refused", "deny", guard=AMK_GUARD, rule="shared-tree",
+    raw=amk_terminal(AMK_STASH, NOGIT, agent_id=AGENT_ID_VALUE))
+# The control of the MCP rules: with the real settings.json, a command no shell rule hits is judged on the sent name.
+add("terminal shell rules: an agent's echo in a terminal is still refused as an unlisted MCP tool", "deny",
+    rule=AGENT_NO_MCP, raw=amk_terminal("echo hi", NOGIT, agent_id=AGENT_ID_VALUE))
+add("terminal shell rules: a hard reset is judged in the payload folder when the input names none", "deny",
+    rule="shared-tree", raw=amk_terminal(VCS + " reset --hard", SUBJDIRTY))
+add("terminal shell rules: a hard reset is judged in the input's dirty cwd, not the clean payload folder", "deny",
+    rule="shared-tree", raw=amk_terminal(VCS + " reset --hard", SUBJCLEANWT, SUBJDIRTY))
+add("terminal shell rules: a hard reset in the input's clean cwd is allowed from a dirty payload folder", "allow",
+    raw=amk_terminal(VCS + " reset --hard", SUBJDIRTY, SUBJCLEANWT))
+add("terminal shell rules: a checks watch passes, since a terminal call counts as background", "allow",
+    raw=amk_terminal("gh pr checks 1 --watch", NOGIT))

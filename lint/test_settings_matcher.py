@@ -1266,6 +1266,7 @@ class PermissionsAllow(unittest.TestCase):
 MCP_TOOLS = (
     "mcp__claude-code-remote__create_session",
     "mcp__ccd_session_mgmt__archive_session",  # the desktop app's archive tool: lane-closes-after-records judges it too
+    "mcp__terminal__run_in_terminal",  # its command gets the shell rules
 )
 
 
@@ -1289,15 +1290,18 @@ class McpToolMatcher(unittest.TestCase):
 # The acting tools that can do irreversible or outside harm, which the guard matcher newly names for rule agent-mcp-kind
 # (decision agent-no-remote-tools; owner, 13:48 CST Dec 26 2026). A matcher entry for a session-start or start-lane
 # name makes the app show a card, so the guard entry names none of them.
+# copy-of: hooks/shared_names.py: written out, so a name dropped from AGENT_ONLY_MATCHED_TOOLS still fails this matcher case
 ACTING_MCP_TOOLS = tuple("mcp__" + name for name in (
     "ccd_session_mgmt__stop_session", "ccd_session_mgmt__delete_session", "ccd_session_mgmt__clear_session",
-    "ccd_session_mgmt__archive_session", "ccd_session_mgmt__send_message",
     "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
-    "scheduled-tasks__delete_scheduled_task", "claude-artifacts__delete_artifact", "claude-artifacts__db_delete",
+    "scheduled-tasks__delete_scheduled_task", "claude-artifacts__delete_artifact",
     "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
     "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
-    "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__sync_with_base_branch",
-    "terminal__stop_terminal_tab"))
+    "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
+    "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab"))
+# The acting tools a rule of the session's own judges too.
+ACTING_MCP_TOOLS += ("mcp__ccd_session_mgmt__archive_session", "mcp__ccd_session_mgmt__send_message",
+                     "mcp__claude-artifacts__db_delete")
 CARD_PREFIXES = ("mcp__ccd_session__", "mcp__start-lane__")
 
 
