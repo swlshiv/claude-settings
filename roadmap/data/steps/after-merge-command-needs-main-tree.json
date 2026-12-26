@@ -1,0 +1,12 @@
+{
+ "id": "after-merge-command-needs-main-tree",
+ "title": "The after-merge command runs where its script exists, whatever folder the merge ran from",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T15:24:57-06:00",
+ "why": "A merge run from the record checkout reports the after-merge step as failed, since the script is not on that branch.",
+ "source": "Triage, merge of PR 5916, 15:22 CST Dec 26: \"bash: merge/install_from_main.sh: No such file or directory\", exit 127.",
+ "note": "Not built. The merge itself landed and the hooks reinstalled at turn start."
+}
