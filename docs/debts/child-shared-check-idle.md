@@ -1,8 +1,8 @@
-# Strict counts a shared check that no pull request starts as wired
+# A shared check that no pull request starts counted as wired
 
-- **What.** The rule: Each shared check runs on the child's pull requests and merge queue. A breach that passes today: A workflow with only `on: workflow_dispatch` calls code-check and zizmor; shared-checks passes. Seen on 2026-12-26: ios-adblock and degen checks.yml start only by workflow_dispatch, and their code-check calls still count. strict would still fail them on the pull-request item.
-- **Where.** ci probe item shared-checks (ci_used_actions).
+- **What.** Fixed by the item `shared-checks` of the strict `ci` probe: a shared check counts only in a job that the rollup needs, which a ready pull request and the merge queue start. This record waits for its closing test to stand on main.
+- **Where.** ci probe item shared-checks (`ci_action_calls`, `ci_wiring_faults`).
 - **Decision.** `strict-run` (what a strict run checks).
-- **Retire.** Require each shared check in a job that the rollup needs and that runs on pull_request. A case in `lint/test_compliance_probes.py` shows the breach red.
+- **Retire.** Closed when `lint/test_compliance_probes.py::ChildCiSharedWiring` passes: it holds a red case for a check that no pull request starts.
 
 Holes: 33
