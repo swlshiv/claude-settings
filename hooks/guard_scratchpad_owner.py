@@ -39,14 +39,16 @@ SCRATCHPAD_WORD = "scratchpad"
 SCRATCHPAD_OWNER_REASON = (
     "Rule (scratchpad-owner): this script was written by another agent of this session, and running it "
     "runs code this agent did not write. "
-    "Remedy: read the file, write your own copy of the script under a fresh file name, and run that copy. "
+    "Remedy: read the file, write your own copy of the script under a fresh file name "
+    "in your own folder in the scratchpad (your start rules name it), and run that copy. "
     "If this refusal looks wrong for your task, comply anyway and say so in your report. "
     "(decision scratchpad-owner, an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)"
 )
 SCRATCHPAD_OVERWRITE_REASON = (
     "Rule (scratchpad-owner): this file was written by another agent of this session, and removing, moving or writing over it "
     "destroys work that agent may still need. "
-    "Remedy: write your own file under a fresh file name in the scratchpad. "
+    "Remedy: write your own file under a fresh file name "
+    "in your own folder in the scratchpad (your start rules name it). "
     "If this refusal looks wrong for your task, comply anyway and say so in your report. "
     "(decision scratchpad-owner, an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)"
 )
