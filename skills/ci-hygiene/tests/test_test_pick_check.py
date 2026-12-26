@@ -565,6 +565,15 @@ class ChildParts(ReportCase):
                                  "only the file whose select names no test has no rule:\n" + done.stdout)
 
 
+# Python that runs pick_check where legacy-repos holds the design folder at art/drawn. Only that list moves a
+# layout kind, and it sits in this repo's lint/layout.json, which no fixture repository can state.
+MOVED_DESIGN = ("import os, runpy, sys; sys.argv = sys.argv[1:]; "
+                "sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(sys.argv[0])), '..', '..', 'lint')); "
+                "import layout; data = dict(layout.layout()); "
+                "data['legacy-repos'] = {'o/held': {'design': 'art/drawn'}}; "
+                "layout.layout = lambda: data; runpy.run_path(sys.argv[0], run_name='__main__')")
+
+
 class Excused(ReportCase):
     def test_a_gitignore_a_mockup_and_a_lock_file_need_no_test(self):
         excused = [".gitignore", "web/.gitignore", "docs/design/mockups/big screen.html", "web/package-lock.json",
@@ -586,7 +595,12 @@ class Excused(ReportCase):
                         json.dumps({"kinds": {"design": {"path": "art/drawn"}}, "rolled-out": True}))
             fixture.commit([], "the layout")
             fixture.squash("art/drawn/x/a.html", "art/other/x/a.html")
-            done = self.report(fixture, 1)
+            fixture.publish()
+            done = subprocess.run([sys.executable, "-c", MOVED_DESIGN, SCRIPT, "--root", fixture.root, "--count", "1",
+                                   "--profile-file", fixture.profile()], cwd=RUN_FOLDER, capture_output=True,
+                                  text=True, encoding="utf-8",
+                                  env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+            self.assertEqual(done.returncode, 0, "a complete report exits 0:\n%s%s" % (done.stdout, done.stderr))
             self.assertEqual(lines(done, "no-rule"), ["art/other/x/a.html"], done.stdout)
         with self.subTest(case="a layout that cannot be read excuses nothing"):
             fixture = Fixture("excused-unread", {})
