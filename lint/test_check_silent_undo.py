@@ -5,7 +5,7 @@ Every case builds a throwaway repo with a local `origin` and asks the check for 
 Red cases: a squash that carries the pre-deletion copy of a file (a revert nobody wrote), and a
 merge that drops a parent's added line.
 """
-import atexit, contextlib, inspect, io, json, os, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+import atexit, contextlib, difflib, inspect, io, json, multiprocessing.process, os, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -1589,6 +1589,231 @@ class History(unittest.TestCase):
         r.sh("merge", "-q", "--no-ff", "-m", "Merge pull request #2", "stale")
         n, hits = C.history(r.dir, "main", 60)
         self.assertTrue(any("app.txt" in h and "whole file" in h for h in hits), hits)
+
+
+def history_repo(stale=3):
+    """A main with one of each thing the audit sorts: a clean merge (`side`), an allowed drop (`ok.txt`), a reverted commit
+    (`rev.txt`) and, newest, `stale` branches that merged main keeping their own side, each dropping the line main added to
+    its `f<i>.txt`."""
+    r = base_repo()
+    r.sh("checkout", "-q", "-b", "side")
+    r.commit("side work", side_txt="side\n")
+    r.sh("checkout", "-q", "main")
+    r.commit("main work", main_txt="main\n")
+    r.sh("merge", "-q", "--no-ff", "-m", "clean merge", "side")
+    for name in ("ok", "rev"):
+        r.commit("add " + name, **{name + "_txt": "%s one\n%s two\n" % (name, name)})
+        r.sh("revert", "--no-edit", "HEAD")
+        if name == "ok":
+            r.sh("commit", "-q", "--amend", "-m", "take ok back\n\nDrops-lines: ok.txt -- not wanted")
+    for i in range(stale):
+        r.commit("start f%d" % i, **{"f%d_txt" % i: "kept %d\n" % i})
+        r.sh("checkout", "-q", "-b", "stale%d" % i)
+        r.sh("checkout", "-q", "main")
+        r.commit("main adds to f%d" % i, **{"f%d_txt" % i: "kept %d\nadded by main %d\n" % (i, i)})
+        r.sh("checkout", "-q", "stale%d" % i)
+        r.commit("wording %d" % i, **{"w%d_txt" % i: "w\n"})
+        r.sh("merge", "-q", "-s", "ours", "--no-edit", "main")
+        r.sh("checkout", "-q", "main")
+        r.sh("merge", "-q", "--no-ff", "-m", "Merge stale%d" % i, "stale%d" % i)
+    return r
+
+
+def audit(r, *extra, script=None, env=None):
+    """The --history CLI on repo r, as a user runs it. -> (exit code, stdout bytes, stderr text). CI is unset."""
+    env = dict(os.environ if env is None else env)
+    env.pop("CI", None)
+    got = subprocess.run([sys.executable, script or os.path.join(HERE, "check_silent_undo.py"), "--history", "main", "--repo", r.dir, *extra],
+                         capture_output=True, env=env, timeout=300)  # a hang guard, far above the run
+    return got.returncode, got.stdout, got.stderr.decode("utf-8", "replace")
+
+
+# Runs main() with the start method set to spawn, and names the class of each worker process it starts on stderr.
+SPAWN_RUNNER = """import multiprocessing, multiprocessing.process, sys
+sys.path.insert(0, %r)
+import check_silent_undo as C
+
+if __name__ == "__main__":
+    multiprocessing.set_start_method("spawn", force=True)
+    real = multiprocessing.process.BaseProcess.start
+
+    def start(self):
+        sys.stderr.write("worker-class " + type(self).__name__ + "\\n")
+        real(self)
+    multiprocessing.process.BaseProcess.start = start
+    sys.exit(C.main(sys.argv[1:]))
+"""
+
+# A `git` first on PATH. It holds the `diff <parent> <merge>` of the merge HOLD until that of the merge RELEASE starts.
+# With two workers, the other one reaches RELEASE only after it ended every task before it, so HOLD ends after them.
+HOLDING_GIT = """#!%(python)s
+import os, subprocess, sys, time
+args = sys.argv[1:]
+if "diff" in args and args[-1] == %(release)r:
+    open(%(flag)r, "w").close()
+if "diff" in args and args[-1] == %(hold)r and not os.path.exists(%(held)r):
+    end = time.monotonic() + 60  # a hang guard: no verdict reads the time
+    while not os.path.exists(%(flag)r) and time.monotonic() < end:
+        time.sleep(0.02)
+    with open(%(held)r, "a") as f:
+        f.write("released\\n" if os.path.exists(%(flag)r) else "timeout\\n")
+sys.exit(subprocess.call([%(git)r, *args]))
+"""
+
+
+class HistoryJobs(unittest.TestCase):
+    """--history --jobs N: each commit is one task in a worker process, and the user sees what --jobs 1 prints."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = history_repo()
+
+    def one(self):
+        """What --jobs 1 prints on the fixture, after the check that it holds each kind of thing."""
+        rc, out, err = audit(self.r, "--jobs", "1")
+        self.assertEqual(rc, 0, "--history --jobs 1 did not exit 0: " + err)
+        text = out.decode("utf-8")
+        self.assertIn("added by main 0", text, "premise: no lost line in the fixture")
+        self.assertIn("rev.txt", text, "premise: no reversal in the fixture")
+        self.assertNotIn("ok.txt", text, "premise: the allowed drop was reported")
+        self.assertNotIn("side.txt", text, "premise: the clean merge was reported")
+        return out
+
+    def test_three_jobs_print_the_bytes_that_one_job_prints(self):
+        want = self.one()
+        rc, out, err = audit(self.r, "--jobs", "3")
+        self.assertEqual(rc, 0, "--jobs 3 did not exit 0: " + err)
+        self.assertEqual(out, want, "--jobs 3 printed other bytes than --jobs 1")
+        self.assertLessEqual(len(err.splitlines()), 1, "under 100 items, stderr holds more than one line: " + err)
+
+    def test_spawned_workers_print_the_bytes_that_one_job_prints(self):
+        want = self.one()
+        runner = os.path.join(self.r.tmp.name, "spawn_runner.py")
+        with open(runner, "w", encoding="utf-8") as f:
+            f.write(SPAWN_RUNNER % HERE)
+        rc, out, err = audit(self.r, "--jobs", "3", script=runner)
+        self.assertEqual(rc, 0, "--jobs 3 under spawn did not exit 0: " + err)
+        classes = [l.split()[1] for l in err.splitlines() if l.startswith("worker-class ")]
+        self.assertTrue(classes, "--jobs 3 started no worker process: " + err)
+        self.assertEqual(set(classes), {"SpawnProcess"}, "a worker did not start by spawn: %r" % classes)
+        self.assertEqual(out, want, "spawned workers printed other bytes than --jobs 1")
+
+    @unittest.skipUnless(os.name == "posix", "the fixture is a `git` script on PATH, which Windows does not start")
+    def test_the_output_order_holds_when_a_later_commit_ends_first(self):
+        want = self.one().decode("utf-8")
+        # rev-list order, which the output follows: merges 1 and 3 have a finding, and merge 4 is a task after both
+        _, first, _, later, after = self.r.sh("rev-list", "--merges", "main").split()[:5]
+        for m in (first, later):
+            self.assertIn("merge %s drops" % m[:9], want, "premise: a merge the case orders has no finding")
+        bin_dir = tempfile.mkdtemp(dir=RUN)
+        flag, held = os.path.join(bin_dir, "flag"), os.path.join(bin_dir, "held")
+        fake = os.path.join(bin_dir, "git")
+        with open(fake, "w", encoding="utf-8") as f:
+            f.write(HOLDING_GIT % {"python": sys.executable, "git": shutil.which("git"), "hold": first, "release": after,
+                                   "flag": flag, "held": held})
+        os.chmod(fake, 0o755)
+        rc, out, err = audit(self.r, "--jobs", "2", env=dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"]))
+        self.assertEqual(rc, 0, "--jobs 2 did not exit 0: " + err)
+        with open(held, encoding="utf-8") as f:
+            self.assertEqual(f.read().split()[0], "released", "the later task did not start while the earlier one was held, so the order was not tested")
+        self.assertEqual(out.decode("utf-8"), want, "the output order followed the order the tasks ended in")
+
+    def test_a_commit_no_worker_can_read_is_named_and_is_not_clear(self):
+        r = history_repo(stale=1)
+        r.sh("checkout", "-q", "-b", "evil")
+        r.commit("evil side", e_txt="e\n")
+        r.sh("checkout", "-q", "main")
+        r.sh("merge", "-q", "--no-ff", "--no-commit", "evil")
+        r.put("e.txt", "a text only this merge holds\n")
+        r.sh("add", "-A")
+        r.sh("commit", "-q", "-m", "evil merge")
+        bad = r.sh("rev-parse", "HEAD")
+        blob = r.sh("rev-parse", "HEAD:e.txt")
+        path = os.path.join(r.dir, ".git", "objects", blob[:2], blob[2:])
+        os.chmod(path, 0o644)
+        os.remove(path)
+        for jobs in ("1", "3"):
+            with self.subTest(jobs=jobs):
+                rc, out, err = audit(r, "--jobs", jobs, "--strict")
+                text = out.decode("utf-8", "replace")
+                self.assertIn("UNKNOWN", text, "an unreadable commit printed no UNKNOWN: " + text + err)
+                self.assertIn(bad[:9], text, "the UNKNOWN does not name the commit that was not read")
+                self.assertNotIn("commit(s) read", text, "a commit was not read, and the audit still printed its total")
+                self.assertEqual(rc, 2, "--strict with an unread commit did not exit 2")
+
+    def starts(self, *extra, processors=3):
+        """How many processes main() starts on the fixture through multiprocessing, on a machine that lets this process use
+        `processors` of its 8. git children are not counted."""
+        made, real = [], multiprocessing.process.BaseProcess.start
+
+        def start(proc):
+            made.append(proc)
+            real(proc)
+        out = io.StringIO()
+        with unittest.mock.patch.object(multiprocessing.process.BaseProcess, "start", start), \
+                unittest.mock.patch.object(os, "sched_getaffinity", lambda pid: set(range(processors)), create=True), \
+                unittest.mock.patch.object(os, "cpu_count", lambda: 8), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                rc = C.main(["--history", "main", "--repo", self.r.dir, *extra])
+            except SystemExit as e:
+                self.fail("main(--history %s) exited %s" % (" ".join(extra), e.code))
+        self.assertEqual(rc, 0, out.getvalue())
+        return len(made)
+
+    def test_one_job_starts_no_process(self):
+        self.assertGreater(self.starts("--jobs", "3"), 0, "control: --jobs 3 started no process, so this count sees none")
+        self.assertEqual(self.starts("--jobs", "1"), 0, "--jobs 1 started a process")
+
+    @unittest.skipUnless(hasattr(os, "sched_getaffinity"), "this platform counts its processors with os.cpu_count")
+    def test_the_default_job_count_is_the_processors_this_process_may_use(self):
+        self.assertEqual(self.starts(processors=1), 0, "with 1 usable processor of 8, the default started a process")
+        self.assertEqual(self.starts(processors=3), 3, "with 3 usable processors of 8, the default did not start 3 workers")
+
+
+class RatioLimits(unittest.TestCase):
+    """rewritten() asks whether a new line reads at least 0.9 (0.8 for a line both sides changed) like the lost line. The
+    lines are one word each, so ratio() alone decides: 2 * matched / 40."""
+    LINE = "abcdefghijklmnopqrst"
+
+    def reads_as_rewrite(self, line, new, modified):
+        return C.rewritten(line, [((line,), (new,))], modified=modified)
+
+    def test_each_limit_keeps_its_verdict_on_both_sides(self):
+        for changed_chars, modified, want in ((2, False, True), (3, False, False), (4, True, True), (5, True, False)):
+            new = self.LINE[:-changed_chars] + "UVWXYZ"[:changed_chars]
+            with self.subTest(ratio=1 - changed_chars / 20, modified=modified):
+                self.assertIs(self.reads_as_rewrite(self.LINE, new, modified), want)
+        self.assertIs(self.reads_as_rewrite(self.LINE, self.LINE[::-1], True), False,
+                      "the same letters in another order read as a rewrite: an upper bound of ratio() was used as ratio()")
+
+    def ratio_calls(self, *pairs):
+        """(verdicts, calls of SequenceMatcher.ratio) for rewritten() over `pairs` of (line, new, modified)."""
+        calls, real = [], difflib.SequenceMatcher.ratio
+
+        def ratio(matcher):
+            calls.append(1)
+            return real(matcher)
+        with unittest.mock.patch.object(difflib.SequenceMatcher, "ratio", ratio):
+            got = [self.reads_as_rewrite(*p) for p in pairs]
+        return got, len(calls)
+
+    def test_a_pair_that_quick_ratio_rules_out_never_reaches_ratio(self):
+        # lines no other case holds: a kept comparison would hide the call
+        got, calls = self.ratio_calls(("ghijklmnopqrstuvwxyz", "ghijklmnopqrstuvwxAB", False))
+        self.assertEqual((got, calls > 0), ([True], True), "control: a pair over the limit did not call ratio()")
+        for modified in (False, True):
+            with self.subTest(modified=modified):
+                got, calls = self.ratio_calls(("cdefghijklmnopqrstuv", "ABCDEFGHIJKLMNOPQRST", modified))
+                self.assertEqual(got, [False])
+                self.assertEqual(calls, 0, "quick_ratio() is under the limit, and ratio() was still called")
+
+    def test_the_same_pair_is_compared_once_and_each_limit_keeps_its_own_verdict(self):
+        line, new = "mnopqrstuvwxyzabcdef", "mnopqrstuvwxyzabcGHI"  # ratio 0.85: over 0.8, under 0.9
+        got, calls = self.ratio_calls((line, new, True), (line, new, True))
+        self.assertEqual(got, [True, True])
+        self.assertEqual(calls, 1, "one pair at one limit was compared more than once in this process")
+        self.assertEqual(self.ratio_calls((line, new, False))[0], [False], "the verdict at 0.8 was reused at 0.9")
 
 
 class MergeTool(unittest.TestCase):
