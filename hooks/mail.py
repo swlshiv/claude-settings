@@ -22,6 +22,9 @@ and `mail read` or `take` with no --addr add the three role folders of the check
 while such mail is open: one local git start per hat, and for the session whose tracking ref names it, one lease read of
 origin (at most four git starts, hooks/lease.py read).
 
+`mail peek` (the session-board mod's check for a local session) costs one ls-remote; a moved tip adds one fetch, one ls-tree
+and one grep, and a wake what a `mail wait` wake costs. `mail mark` writes the seen file and starts no git.
+
 send, read, take and wait name no bound, so each of their git starts runs under the hang stop (decision hang-stop), which
 makes 3 temp files. A turn start names every bound and makes none, except the lease read of a role's holder, which runs under the hang stop.
 """
@@ -669,6 +672,78 @@ def _write_seen(path, known, named):
 def _wait_stem(env, addr):
     """The path of `addr`'s waiter files, without the suffix: the one home of their name."""
     return os.path.join(cache_path(env), "wait-%s" % addr.replace("/", "_"))
+
+
+def _session_stem(env, addr, session_id):
+    """The waiter file stem that holds `addr`'s ids for this local session: the one `mail wait` uses in that repo."""
+    parts = addr.split("/")
+    slug = parts[2] if parts[0] == "pc" else parts[1]
+    return _wait_stem(env, "pc/%s/%s/%s" % (host_slug(), slug, session_id))
+
+
+def _session_files(env, session_id, suffix):
+    """This session's waiter files of `suffix`, one per repo it has waited in."""
+    head, tail = "wait-pc_%s_" % host_slug(), "_%s%s" % (session_id, suffix)
+    try:
+        names = os.listdir(cache_path(env))
+    except OSError:
+        return []
+    return [os.path.join(cache_path(env), n) for n in names if n.startswith(head) and n.endswith(tail)]
+
+
+def peek(env, session_id, cwd, now, known_tip=None):
+    """One check for a local session, run by the session-board mod on its beat (decision session-messages, "The doorbell:
+    mail wait"). Returns {tip, lines, keys}: the wake lines of open mail no waiter or mark has named, and their
+    `<addr>/<id>` keys for `mark`. None when a live `mail wait` of this session holds its lock. Raises MailError.
+    The session's addresses are found by its id under every repo of this host, so a change of folder loses no mail. The
+    shared repo address takes a quiet baseline, as `mail wait` does: its open mail wakes no new session.
+    Cost: one ls-remote, and no more while the tip is `known_tip`. A moved tip adds one fetch, one ls-tree and one grep."""
+    for lock in _session_files(env, session_id, ".lock"):
+        if not _lock_is_stale(_read_lock(lock), now, _pid_alive, _start_time):
+            return None
+    tip = remote_tip(env, bound=None)
+    nothing = {"tip": tip, "lines": [], "keys": []}
+    if not tip or tip == known_tip:
+        return nothing
+    fetch(env)
+    host = "pc/%s" % host_slug()
+    listed = must(["ls-tree", "-d", "--name-only", tip, "--", "mail/%s/" % host], env, cache_path(env)).split()
+    addrs = ["%s/%s/%s" % (host, path.rpartition("/")[2], session_id) for path in listed]
+    slug, page = repo_slug(cwd), page_addr(cwd)
+    shared = "%s/%s" % (host, slug) if slug else None
+    if slug:
+        own = "%s/%s" % (shared, session_id)
+        addrs += [shared] + role_addrs(cwd) + ([] if own in addrs else [own])
+        if _holds_role(env, session_id, cwd, "triage"):
+            addrs.append(page)
+    if not addrs:
+        return nothing
+    found = open_messages(env, tip, addrs, grep_bound=None, log_bound=None)
+    found, problem = keep_own_roles(env, session_id, cwd, found)
+    known = {}
+    for path in _session_files(env, session_id, ".seen"):
+        for addr, ids in _read_seen(path).items():
+            known.setdefault(addr, set()).update(ids)
+    if shared and shared not in known:
+        here = {m["id"] for m in found if m["addr"] == shared}
+        stem = _session_stem(env, shared, session_id)
+        write_json(stem + ".seen", dict({a: sorted(i) for a, i in _read_seen(stem + ".seen").items()}, **{shared: sorted(here)}))
+        known[shared] = here
+    fresh = [m for m in found if m["id"] not in known.get(m["addr"], ())]
+    named, lines = _wake_lines(env, tip, fresh, None)
+    if problem:
+        tip = known_tip  # an unjudged hat: the next check reads this tip again
+    return {"tip": tip, "lines": lines, "keys": ["%s/%s" % (m["addr"], m["id"]) for m in named]}
+
+
+def mark(env, session_id, keys):
+    """Record that the host took these `<addr>/<id>` messages as a prompt, in the seen files `mail wait` reads."""
+    for key in keys:
+        addr, _, mid = key.rpartition("/")
+        path = _session_stem(env, addr, session_id) + ".seen"
+        record = {a: set(i) for a, i in _read_seen(path).items()}
+        record.setdefault(addr, set()).add(mid)
+        write_json(path, {a: sorted(i) for a, i in record.items()})
 
 
 def lacks_waiter(env, session_id, cwd, now):
