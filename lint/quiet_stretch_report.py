@@ -65,12 +65,12 @@ def one(read, path, calls, log=False):
 
 
 def collect(read, per_event, calls):
-    """-> ({(job, step, command): [longest stretch of each run]}, the keys that beat, {(job, command): steps seen in one log},
+    """-> ({(job, step, command): [longest stretch of each run]}, the keys that beat, {(job, command): (most steps with no line, of how many)},
     {workflow: [runs read, job logs read]})."""
     verdict = _nowindow.load_verdict()
     line = re.compile(re.escape(verdict.LONGEST_WORDS) + r"(\d+)( beats)? step=(\S+) run=(.*)")
     prefix = merge_module().LOG_PREFIX
-    stretches, beat, headers, counts = {}, set(), {}, {w: [0, 0] for w in WORKFLOWS}
+    stretches, beat, unmeasured, counts = {}, set(), {}, {w: [0, 0] for w in WORKFLOWS}
     for workflow in WORKFLOWS:
         for event in EVENTS:
             runs = one(read, "repos/{owner}/{repo}/actions/workflows/%s/runs?status=success&event=%s&per_page=%d"
@@ -101,14 +101,16 @@ def collect(read, per_event, calls):
                             longest[key] = max(longest.get(key, 0), int(m.group(1)))
                             if m.group(2):
                                 beat.add(key)
-                    for command, n in shown.items():
-                        headers[command] = max(headers.get(command, 0), n)
+                    for command, n in shown.items():  # counted within one log: a step id can change between runs
+                        silent = n - sum(1 for job_name, _step, run_name in longest if (job_name, run_name) == command)
+                        if silent > 0:
+                            unmeasured[command] = max(unmeasured.get(command, (0, 0)), (silent, n))
                     for key, seconds in longest.items():
                         stretches.setdefault(key, []).append(seconds)
-    return stretches, beat, headers, counts
+    return stretches, beat, unmeasured, counts
 
 
-def rows(stretches, beat, headers, counts):
+def rows(stretches, beat, unmeasured, counts):
     out = []
     for key, found in sorted(stretches.items(), key=lambda kv: (-max(kv[1]), kv[0])):
         note = " (its output beats: not a window)" if key in beat else ""
@@ -119,10 +121,8 @@ def rows(stretches, beat, headers, counts):
         out.append("longest of any step: %ds window=%ds" % (top, math.ceil(WINDOW * top)))
     else:
         out.append("no run read carries the stretch line: nothing is measured")
-    for (job, command), n in sorted(headers.items()):
-        have = sum(1 for key in stretches if (key[0], key[2]) == (job, command))
-        if have < n:
-            out.append("unmeasured: %s | %s%s" % (job, command, " (%d of %d steps)" % (n - have, n) if n > 1 else ""))
+    for (job, command), (silent, n) in sorted(unmeasured.items()):
+        out.append("unmeasured: %s | %s%s" % (job, command, " (%d of %d steps)" % (silent, n) if n > 1 else ""))
     out += ["read: %s %d runs, %d job logs" % (workflow, *found) for workflow, found in counts.items()]
     return out
 

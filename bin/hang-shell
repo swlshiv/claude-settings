@@ -78,7 +78,7 @@ def main(args):
     if longest:
         with open(path, "rb") as f:
             beats = any(line.startswith(verdict.BEAT_WORDS.encode()) for line in f)
-            f.seek(max(0, f.tell() - 1))
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 1))
             unended = f.read(1) not in (b"", b"\n")
         try:
             if unended:

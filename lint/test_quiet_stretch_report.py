@@ -83,6 +83,22 @@ class Report(unittest.TestCase):
         self.assertIn("90s window=135s runs=1 checks | set -u [__run_5]", out)
         self.assertIn("unmeasured: checks | set -u (1 of 3 steps)", out)
 
+    def test_a_step_renumbered_between_runs_does_not_hide_a_step_with_no_line(self):
+        inner = reader(log="\n".join(WHEN + x for x in ("##[group]Run set -u", "##[group]Run set -u",
+                                                        "verdict: longest quiet stretch: seconds=4 step=__run_4 run=set -u")))
+
+        def two_runs(args):
+            if "checks.yml" in args[-1] and "event=push" in args[-1]:
+                return 0, json.dumps({"workflow_runs": [{"id": 1}, {"id": 2}]}), ""
+            rc, out, err = inner(args)
+            if args[-1].endswith("/logs") and sum(a[-1].endswith("/logs") for a in inner.calls) > 1:
+                out = out.replace("__run_4", "__run_5")
+            return rc, out, err
+
+        two_runs.calls = inner.calls
+        rc, out = printed(two_runs)
+        self.assertIn("unmeasured: checks | set -u (1 of 2 steps)", out)
+
     def test_the_output_says_what_it_read(self):
         rc, out = printed(reader())
         self.assertIn("read: checks.yml 1 runs, 1 job logs", out)

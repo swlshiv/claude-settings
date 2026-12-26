@@ -415,6 +415,13 @@ def hang_wait(proc, f, hang, beat=False, longest=None):
             quiet.record(time.monotonic()); gap_out(); return _nowindow.HANG_EXIT, tree
         quiet.record(time.monotonic()); gap_out(); return rc, None
 def main(argv):
+    after = []  # stderr lines that follow the verdict: the first line of the output stays the verdict's, which a reader of both streams takes
+    try: return run_and_judge(argv, after)
+    finally:
+        for line in after:
+            try: sys.stdout.flush(); print(line, file=sys.stderr, flush=True)
+            except OSError: pass
+def run_and_judge(argv, after):
 
     utf8_streams.force_utf8_streams(errors="replace")  # a cp1252 pipe cannot print the excerpt
     if not argv: sys.exit("usage: verdict <cmd...>")
@@ -494,9 +501,7 @@ def main(argv):
                     proc.wait(timeout=5)
                 except (subprocess.TimeoutExpired, KeyboardInterrupt): pass
                 finally: _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM), alive(proc, reached)); proc.kill(); proc.wait()
-            if stretch and not disk and say:
-                try: print(stretch_line(stretch.longest, run_label(name)), file=sys.stderr, flush=True)
-                except OSError: pass
+            if stretch and not disk and say: after.append(stretch_line(stretch.longest, run_label(name)))
         f.flush(); end = f.tell()
     secs = f"{time.time() - t:.1f}s"
     if disk:

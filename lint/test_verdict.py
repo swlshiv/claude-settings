@@ -3337,6 +3337,12 @@ class LongestQuietStretch(unittest.TestCase):
         self.assertGreaterEqual(int(found[0][0]), 2, "the 2 s silence is missing from the gap: %r" % (found,))
         self.assertTrue(found[0][1].startswith(sys.executable), "the line does not name the command: %r" % (found,))
 
+    def test_the_verdict_line_stays_first_when_both_streams_are_read_together(self):
+        r = run("print('a')", extra={"VERDICT_HANG_SECONDS": "60"}, shell="{cmd} 2>&1")
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines and lines[0].startswith("PASS "), lines)
+        self.assertTrue(lines[-1].startswith("verdict: longest quiet stretch: "), lines)
+
     def test_a_run_with_the_stop_off_prints_no_line(self):
         r = run("print('a')")
         self.assertEqual(self.LINE.findall(r.stderr), [], r.stderr)

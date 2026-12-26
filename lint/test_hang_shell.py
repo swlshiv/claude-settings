@@ -522,7 +522,7 @@ class HangShellBehaviour(unittest.TestCase):
     def test_a_step_whose_output_beats_says_so_on_its_line(self):
         # Named failure: a heartbeat ends every stretch, so the figure reads short and nothing says it.
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-            proc = self.start(d, "echo 'verdict: still running, 120s'\n", {"GITHUB_ACTION": "__run_8"})
+            proc = self.start(d, "echo 'verdict: still running, 120s'\nprintf 'no-newline'\n", {"GITHUB_ACTION": "__run_8"})
             out, _ = proc.communicate(timeout=HANG_CAP)
             self.assertRegex(out.decode("utf-8", "replace"), r"(?m)^verdict: longest quiet stretch: seconds=\d+ beats step=__run_8 ")
 
