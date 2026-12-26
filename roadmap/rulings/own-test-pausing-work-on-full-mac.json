@@ -1,0 +1,11 @@
+{
+ "id": "own-test-pausing-work-on-full-mac",
+ "at": "2026-12-26T14:34:00-06:00",
+ "title": "Test pausing work in place on a full Mac",
+ "ruling": "Owner, 14:34 CST Dec 26, on waiting-page card 1411: option a, test holding a command until there is room.",
+ "quote": "Yes, test it (option a of card 1411)",
+ "source": "waiting page answer saved 14:34 CST Dec 26",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "agent-start-wait"
+}

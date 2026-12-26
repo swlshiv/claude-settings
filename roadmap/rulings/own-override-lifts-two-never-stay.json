@@ -1,0 +1,11 @@
+{
+ "id": "own-override-lifts-two-never-stay",
+ "at": "2026-12-26T14:34:00-06:00",
+ "title": "The typed override lifts two limits; the two Never limits stay",
+ "ruling": "Owner, 14:34 CST Dec 26, on waiting-page card 1409: option a. The typed override lifts the git-location-variable limit and the role and model guards. The kill of pid 0, 1 or -1 and the worktree-home guard stay never lifted.",
+ "quote": "Lift two, keep the Never ones (option a of card 1409)",
+ "source": "waiting page answer saved 14:34 CST Dec 26",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "typed-override-lifts-hard-limits"
+}

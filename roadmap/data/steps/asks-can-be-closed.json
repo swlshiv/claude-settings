@@ -1,0 +1,12 @@
+{
+ "id": "asks-can-be-closed",
+ "title": "An ask on the waiting page has a That answers it button",
+ "status": "doing",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T14:35:26-06:00",
+ "why": "The owner can only fold an ask; he cannot dismiss it.",
+ "source": "Ask ask-my4vo6fzux, 14:34 CST Dec 26: \"I need a \\\"that answers it\\\" type setup here just like other areas else all I can do here is just fold it doesn't seem like theres a way to dismiss from here?\"",
+ "note": "Lane asks-can-be-closed. Earlier work: step ask-dismiss (done, pull request 1308) reads an answered ask away; a waiting ask has no dismiss. The new press covers every ask."
+}
