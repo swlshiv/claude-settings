@@ -9796,7 +9796,10 @@ class ChildSuites(unittest.TestCase):
                 ("composite action", {".github/actions/t/action.yml": "runs:\n  using: composite\n  steps:\n"
                                       "    - run: python3 tests/test_x.py\n      shell: bash\n"}, None, rel),
                 ("working-directory", {self.WORKFLOW: "jobs:\n  t:\n    steps:\n      - run: python3 test_x.py\n"
-                                       "        working-directory: tests\n"}, None, rel)):
+                                       "        working-directory: tests\n"}, None, rel),
+                ("-m module beside pytest", {}, "python3 -m tests.test_x\npython3 -m pytest", rel),
+                ("-m module of any name", {}, "python3 -m checks.unit", "checks/unit.py"),
+                ("-m package", {}, "python3 -m checks", "checks/__main__.py")):
             with self.subTest(label):
                 self.gap(self.repo(dict(files, **{path: py_suite()}), run), path)
 
@@ -9831,7 +9834,13 @@ class ChildSuites(unittest.TestCase):
                 ("discover", {}, "python -m unittest discover -s tests"),
                 ("pytest folder", {}, "pytest tests"),
                 ("pytest bare", {}, "python3 -m pytest"),
-                ("own runner", {"tests/run.py": CHILD_LOADER, "Makefile": "test:\n\tpython3 tests/run.py\n"}, "make test")):
+                ("own runner", {"tests/run.py": CHILD_LOADER, "Makefile": "test:\n\tpython3 tests/run.py\n"}, "make test"),
+                ("own runner by ./", {"tests/run.py": CHILD_LOADER}, "./tests/run.py"),
+                ("own runner by -m", {"tests/run.py": CHILD_LOADER}, "python3 -m tests.run"),
+                ("cd in an earlier step", {self.WORKFLOW: "jobs:\n  t:\n    steps:\n      - run: cd web\n"
+                                           "      - run: python3 -m pytest\n"}, None),
+                ("cd in another job", {self.WORKFLOW: "jobs:\n  a:\n    steps:\n      - run: cd web\n"
+                                       "  b:\n    steps:\n      - run: python3 -m pytest\n"}, None)):
             with self.subTest(label):
                 self.in_shape(self.repo(dict(files, **{"tests/test_x.py": py_suite()}), run), 1, 1)
 
@@ -9841,7 +9850,8 @@ class ChildSuites(unittest.TestCase):
                 ("never compares its count", "tests/test_x.py", {"tests/run.py": uncounted}, "python3 tests/run.py"),
                 ("default pattern skips x_test", "tests/x_test.py", {}, "python3 -m unittest discover -s tests"),
                 ("subfolder with no __init__", "tests/sub/test_x.py", {}, "python3 -m unittest discover -s tests"),
-                ("pytest with python_files", "tests/test_x.py", {"pytest.ini": "[pytest]\npython_files = check_*.py\n"}, "pytest tests")):
+                ("pytest with python_files", "tests/test_x.py", {"pytest.ini": "[pytest]\npython_files = check_*.py\n"}, "pytest tests"),
+                ("pytest testpaths leave it out", "other/test_x.py", {"pytest.ini": "[pytest]\ntestpaths = tests\n"}, "pytest")):
             with self.subTest(label):
                 self.unknown(self.repo(dict(files, **{rel: py_suite()}), run), "  no known start: unknown - ", rel)
 
@@ -9898,6 +9908,14 @@ class ChildSuites(unittest.TestCase):
             with open(os.path.join(repo.root, "tests", "test_x.py"), "wb") as handle:
                 handle.write(b"# caf\xe9\n")
             self.unknown(repo, "  tests/test_x.py: unknown - cannot be read or parsed (", "Fix the file")
+        for label, rel, data, code, start in (
+                ("a script that is not UTF-8", "bin/tool", b"#!/bin/sh\n# caf\xe9\n", 2, "suites: unknown - 1 not told"),
+                ("a binary is no script", "bin/tool", b"\x7fELF\x02\x01\x01\x00\x00\x00\xff\xfe", 0, "suites: n/a - ")):
+            with self.subTest(label):
+                repo = self.repo({rel: ""})
+                with open(os.path.join(repo.root, *rel.split("/")), "wb") as handle:
+                    handle.write(data)
+                self.grade(repo, code, start)
 
     def flag_hit(self, rel, text, line, flag):
         out = self.grade(self.repo({rel: text}), 1, "suites: out - 1 gap(s), 0 unknown")
@@ -9925,13 +9943,20 @@ class ChildSuites(unittest.TestCase):
                 (self.WORKFLOW, "jobs:\n  t:\n    steps:\n      # playwright test --pass-with-no-tests\n"
                                 "      - run: npx vitest run --passWithNoTests=false\n      - run: echo '--pass-with-no-tests'\n"),
                 ("vitest.config.ts", "// passWithNoTests: true\n/* passWithNoTests: true */\nconst note = 'passWithNoTests: true'\n"
-                                     "const help = `\n  passWithNoTests: true\n`\nexport default { test: { passWithNoTests: false } }\n")):
+                                     "const help = `\n  passWithNoTests: true\n`\nexport default { test: { passWithNoTests: false } }\n"),
+                ("tests/t.sh", "cat > ci.sh <<'EOF'\nnpx jest --passWithNoTests\nEOF\n"),
+                ("scripts/if guard.sh", "if grep -q -- --passWithNoTests package.json; then exit 1; fi\n"),
+                ("scripts/while guard.sh", "while ! grep -q -- --passWithNoTests log; do break; done\n"),
+                ("vite.config.ts", "const keys = ['passWithNoTests', 'x']\nexport default {}\n"),
+                ("jest.config.js", "const [passWithNoTests, other] = process.argv\nmodule.exports = {}\n")):
             with self.subTest(rel):
                 self.grade(self.repo({rel: text}), 0, "suites: n/a - no Python test file, and no flag that lets zero cases pass")
 
     def test_a_flag_set_to_an_expression_is_unknown(self):
         repo = self.repo({"vitest.config.ts": "export default {\n  test: { passWithNoTests: !process.env.CI },\n}\n"})
         self.unknown(repo, "  vitest.config.ts: unknown - line 2 sets passWithNoTests to an expression. Write false, or remove it")
+        repo = self.repo({"vitest.config.ts": "const passWithNoTests = !process.env.CI\nexport default { test: { globals: true, passWithNoTests } }\n"})
+        self.unknown(repo, "  vitest.config.ts: unknown - line 2 sets passWithNoTests to an expression")
 
 
 def tearDownModule():
