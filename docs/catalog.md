@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 8fbd86771d4924625a6551a43fd31c1441b3c765
+Built from commit 9867dbd94a3ef7940d42d39c5195f3569c09a337
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -86,7 +86,7 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 | `mods/token-weather` | mod | - | - | - | not listed | not listed | A live forecast of the context window, drawn above the prompt: a weather icon, the fill percentage, and a chart of the last turns. |
 | `mods/desktop-statusline` | mod | - | - | - | not listed | not listed | Status band above the prompt in the Claude Desktop app's Code tab: folder, git branch and state, session age, prompt count and cost, 5-hour and weekly plan usage limit meters with reset countdowns, last-turn model, duration and cache hit rate, idle time against the prompt-cache TTL, compactions, and running agents. Draws only on the desktop surface, so a CLI statusLine is left alone. |
 | `mods/plain-diff` | mod | - | - | - | not listed | not listed | A mod. It adds one command, `/plain-diff`. It draws nothing else. The command opens a pane. The pane lists each changed file. Each file has a short note in plain English above its diff. The note says what changed and why it matters. |
-| `mods/session-board` | mod | - | - | - | not listed | not listed | A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, sets either one, and opens a pane with a bar for the usage brake and a switch for the load brake. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. Beyond the two panes it draws nothing. It calls no model. |
+| `mods/session-board` | mod | - | - | - | not listed | not listed | A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, sets either one, and opens a pane with a bar for the usage brake and a switch for the load brake. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. It also watches a local session's git mail. Beyond the two panes it draws nothing. It calls no model. |
 | `mods/start-lane` | mod | - | - | - | not listed | not listed | A mod. It adds one tool, `start_lane`, to the session. The tool starts a session by calling the desktop app's `start_session` tool from installed code. The Coordinator calls `start_lane` in place of `start_session` to start a lane. Every session that loads the mod is offered the tool, by intent, not only the Coordinator (owner ruling, 16:41 CST Dec 10, 2026; ruling `own-4481-start-lane-open-to-any-session`). Why: the app refuses `mcp__ccd_session__start_session` on a turn the owner's own message did not open. A start made by installed code is allowed on such a turn. Record: `docs/decisions/start-lane-mod.md`. |
 
 ## Skills
