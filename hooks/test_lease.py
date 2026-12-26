@@ -1167,6 +1167,14 @@ class LeaseHatTrackingRefTest(LeaseCase):
                 self.assertIn("UNKNOWN", run.stderr, "scope: the %s did not read UNKNOWN" % verb)
                 self.assert_current("a %s that read UNKNOWN left the hat's tracking ref missing" % verb)
 
+    def test_a_take_of_each_hat_the_load_brake_spares_writes_its_tracking_ref(self):
+        """The brake reads the tracking ref only, so a hat that no take refreshes would spare nobody."""
+        self.need()
+        for hat in lease.BRAKE_HATS:
+            with self.subTest(hat=hat):
+                self.ran(0, "take", hat, "--holder", ALPHA)
+                self.assertIs(own_session.lease_held_by(self.repo, hat, (ALPHA,)), True, "the take left the hat unread here")
+
     def test_the_ref_fetch_starts_no_auto_maintenance(self):
         """Git's auto maintenance detaches, so it would outlive the command. The env turns it on last, over a CI job that turns it off."""
         self.need()
