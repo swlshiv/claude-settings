@@ -515,7 +515,8 @@ Other tools, in `judge` order:
                        before printing. (agent-model-cap, The lane start in one pass)
   load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
                        machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
-                       it stops a background lint start at full and a heavy shell command at a busy CPU. The record's
+                       it stops a background lint start at full, a heavy shell command at a busy CPU, and at full every one in a
+                       session that another session started and that holds no hat of lease.BRAKE_HATS (on a Mac only). The record's
                        bullet Cloud sessions says what a cloud session keeps. An override lifts it, and
                        the later rules still judge the call. A shell or file write that `never_lifted` names skips it.
                        (machine-load-brake)
@@ -1315,6 +1316,7 @@ while True:
             RUNNING_AGENT_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_LANE_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             running_agent_hit,
+            started_session_hit,
             cpu_shell_hit, queue_required_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2471,12 +2473,15 @@ def judge(payload) -> None:
     if role_reason:
         refuse(tool, "deny", "agent-role-model", role_reason, role_matched)
 
-    # 9c. The machine-load brake: one read on a start call, and one on an agent's shell or file write.
+    # 9c. The machine-load brake: one read on a start call, and one on a shell or file write of an agent or, on a Mac,
+    # of a session with a desktop id.
     # A lift skips only the brake, and every later rule still judges the call. A shell or file-write call that no override
     # lifts (never_lifted) skips the brake too, so its own rule refuses it. A veto that cannot be read keeps the brake.
     load_reason, load_matched = load_hit(tool, tool_input)
     if not load_reason and not lint_start_hit_of(tool, tool_input):   # a lint start was read once by load_hit
         load_reason, load_matched = running_agent_hit(payload, tool)
+    if not load_reason and not lint_start_hit_of(tool, tool_input):
+        load_reason, load_matched = started_session_hit(payload, tool)
     if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
         load_reason, load_matched = cpu_shell_hit(tool, tool_input, payload.get("agent_id"))
     brake_lifted = False
