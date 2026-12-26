@@ -787,7 +787,8 @@ def main(argv=None):
             return 1
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
         paths = role_paths(args.name)
-        for line in _role_lines(args.name) + (_bullet(*paths[:2]) if paths else []):
+        mail_lines = ["mail to this role: `~/.claude/bin/mail read`"] if args.name in STANDING_HATS else []
+        for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []):
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))
         if args.name in DELEGATE_HATS:
