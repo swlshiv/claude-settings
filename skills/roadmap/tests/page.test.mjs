@@ -43,7 +43,7 @@ const stepOf = (title, status, order) => ({ title, status, phase: "cleanup", ord
 const NO_ITEMS = { itemsWhy: "" };
 
 async function open(t, html, width = 1280) {
-  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(Number(process.env.WP_TIMEOUT) || 5000);
