@@ -116,7 +116,7 @@ lint is owed.
    step that has no output and no CPU, or only repeated lines, for 600 s, and the run reads red. A composite action's run step
    gets the same stop. A third-party `uses:` step gets none. One stall still ends: a workflow with `actions/checkout` sets
    git's silence stop in its top-level `env:` (the same snippet), so a fetch that gets no byte for 600 s ends and checkout
-   tries again. A step whose line finds no `bin/hang-shell` gets a
+   tries again. It ends a dead connection, never a slow download. A step whose line finds no `bin/hang-shell` gets a
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
    to GitHub's 360-minute job limit, which `merge.deadlineMinutes` in `.github/stamp.json` matches.
    Decision `ci-job-caps` holds what each cap was. The merge tool's `warn` mode and `job_caps` read a
@@ -304,6 +304,7 @@ lint is owed.
     those jobs. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
     skipped job it needs, and it does not need those jobs.
+    Where the repo has a merge queue, a gate on a step is true there: `github.event_name == 'merge_group' || (...)`.
     Audit item 12 lists every form that a job-level `if:` may take. Any other scope flag there skips a needed job.
     The draft guard of a heavy job is `needs.scope.outputs.pr_full != 'false'`. The records-only condition is
     `needs.scope.outputs.records_only_skip != 'true'`. A records-only run skips those
@@ -329,6 +330,7 @@ lint is owed.
     when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
     a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
     job keeps the default depth, which fetches one commit. Full history costs time per job, and a repo with many branches pays more. Decision `ci-checkout-cut` (checkout depth follows the reader) holds the measure.
+    When a job does not read a large folder, leave it out with a sparse checkout: `sparse-checkout: |` with the lines `/*` and `!/<folder>/`, and `sparse-checkout-cone-mode: false`. Measured in banchi, Dec 25, 2026, 12 browser shards in one run each: median 15 s with the full download (banchi run 51779840107), 6 s without its 290 MB demo folder (banchi run 51780141984). Add a check that fails when a step needs a left-out folder. The files then come in a second fetch, which has no retry of its own. Not in a job that reads history: git then fetches old files one by one when a step reads them (unmeasured).
 22. **Run the test-pick check.** The check is how this skill ensures that a repo's tests are split
     and mapped. Every run of this skill on a repo runs
     `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
@@ -353,7 +355,9 @@ lint is owed.
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
     | `pick-miss: <run>: <test>` | today's pick of a stored red run's changes leaves out a test that failed it | Fix `select`, or the queue's pick, until the stored run replays clean |
+    | `pick-miss: <defect id>: <file>: <suite>` | the pick of a planted defect's file leaves out the suite its `argv` catches | Fix `select`, or repair the defect's entry in `.github/known-defects.json` |
     | `stale-case: <run>: <path or test>` | a stored test or changed path is gone, so the run is not proven | Re-point the name in `skills/ci-hygiene/red_runs/<run>.json` in the checked repo's own checkout, never under `~/.claude`, or delete the file |
+    | `stale-case: <defect id>: its file or catcher cannot be read` | a planted defect's `file` is not in the checkout, or its `argv` names no suite | Repair the entry in `.github/known-defects.json`. A defect has no `red_runs/<run>.json` |
     | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a regex of test paths) and `select` (an argument list that holds `{path}`; it prints one test path per line, from the repo root, and exits 0), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
     | `ERROR ... stale` or `... shallow` | the checkout lacks commits | Run it on a checkout at `origin/HEAD` with full history |
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |

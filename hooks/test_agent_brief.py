@@ -204,7 +204,8 @@ READER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: False, HABIT_READERS: True, H
 PUSH_KEY = "Push only with"
 TRAILER_KEY = "End each commit message with"
 RECORD_KEY = "Name no record path"
-LINE_LIMIT = 21  # a brief stays under this many lines
+LINE_LIMIT = 22  # a brief stays under this many lines
+FOLDER_KEY = "mkdir -p"  # the stable fragment of the scratchpad folder line; its own cases pin it
 PRINCIPLE_ID = "outcomes-decision-is-argument"  # the anchor whose sentences every brief reiterates
 PRINCIPLE_LEAD = "- Principle (rule:%s): " % PRINCIPLE_ID
 PRINCIPLE_GLOSS = "a decision is an argument, not law"  # the fallback text when the home cannot be read
@@ -544,6 +545,7 @@ def line_set_check(expected, staged=False, code_read=None, role=None, habit=None
         rules = [line for line in rules if not any(key in line for key in EVIDENCE_KEYS)]  # its own cases: commit evidence
         rules = [line for line in rules if not any(key in line for key in HABIT_KEYS)]  # its own check: habit_problem
         rules = [line for line in rules if TIME_KEY not in line]  # its own cases: the local time line
+        rules = [line for line in rules if FOLDER_KEY not in line]  # its own cases: the scratchpad folder line
         rules = [line for line in rules if PRINCIPLE_ID not in line]  # its own cases: the principle line
         rules = [line for line in rules if CODE_READ_KEY not in line]  # its own check: code_read_problem
         noted = rendered_rules()  # the note rules have their own cases below, so a line that holds one is left out here
@@ -1001,6 +1003,112 @@ def shared_tree_control_check():
 
 add("control: with guard_shared_tree working, the builder gets the stash line and a reset line through the same runner",
     "custom", fn=shared_tree_control_check)
+
+# SCRATCHPAD FOLDER: every agent of a session shares one scratchpad, so each is told to keep its files in a folder of
+# its own there, named by the payload's agent_id (decision scratchpad-owner). The id is checked by the constant AGENT_ID
+# of guard_checkout, never a copy; no valid id, no line.
+def folder_payload(agent_type, agent_id=MISSING):
+    body = json.loads(payload(agent_type))
+    del body["agent_id"]
+    if agent_id is not MISSING:
+        body["agent_id"] = agent_id
+    return json.dumps(body)
+
+
+def folder_line_problem(text, agent_id):
+    """None when exactly one line of the brief tells the agent to make its own folder, named `agent_id`, and says why."""
+    lines = [line for line in text.split("\n") if FOLDER_KEY in line]
+    if len(lines) != 1:
+        return "want one scratchpad folder line (it holds %r), got %d" % (FOLDER_KEY, len(lines))
+    missing = [part for part in (agent_id, "scratchpad", "share", "own") if part not in lines[0]]
+    if missing:
+        return "the scratchpad folder line lacks %r: %r" % (missing[0], lines[0][:200])
+    return None
+
+
+def folder_every_type_check():
+    for number, agent_type in enumerate(TYPES + ["Plan", "some-new-agent", MISSING]):
+        agent_id = "agent-%02d-9f3c" % number
+        text, problem = context_for(folder_payload(agent_type, agent_id))
+        problem = problem or folder_line_problem(text, agent_id)
+        if problem:
+            return "agent type %r: %s" % (agent_type, problem)
+    return None
+
+
+def folder_bad_id_check():
+    """The longest valid id gets the line first (scope before the subject); no id and each bad id get none, and the
+    rest of the brief still prints."""
+    longest = "b" * 64
+    text, problem = context_for(folder_payload("builder", longest))
+    problem = problem or folder_line_problem(text, longest)
+    if problem:
+        return "the control, a 64-character id: %s" % problem
+    for agent_id in (MISSING, "", "../x", "a b", "b" * 65, 7, ["a1b2c3"], None):
+        text, problem = context_for(folder_payload("builder", agent_id))
+        if problem:
+            return "agent_id %r: %s" % (agent_id, problem)
+        if FOLDER_KEY in text:
+            return "agent_id %r still gets a scratchpad folder line" % (agent_id,)
+        problem = line_set_check(WRITER_RULES, staged=True)(text)
+        if problem:
+            return "agent_id %r: the rest of the brief changed: %s" % (agent_id, problem)
+    return None
+
+
+# A stand-in AGENT_ID that refuses the usual id and takes one other: only a hook that reads the constant follows it.
+PATCHED_AGENT_ID = ("import re, sys\nsys.path.insert(0, %r)\nimport guard_checkout\n"
+                    "guard_checkout.AGENT_ID = re.compile(r'^only-this-id$')\n" % HERE)
+BROKEN_CHECKOUT = "import sys\nsys.modules['guard_checkout'] = None\n"
+
+
+def folder_run(prelude, agent_id):
+    """(context, None) of a builder run after `prelude`, or (None, problem)."""
+    result = run_hook_after(prelude, folder_payload("builder", agent_id))
+    if result.returncode != 0:
+        return None, "exit %d: %s" % (result.returncode, last_stderr_line(result))
+    if not result.stdout.strip():
+        return None, "the hook prints no context"
+    return context_of(result.stdout)
+
+
+def folder_constant_check():
+    text, problem = folder_run(PATCHED_AGENT_ID, "only-this-id")
+    problem = problem or folder_line_problem(text, "only-this-id")
+    if problem:
+        return "with AGENT_ID patched, the id it takes: %s" % problem
+    text, problem = folder_run(PATCHED_AGENT_ID, "a1b2c3")
+    if problem:
+        return problem
+    if FOLDER_KEY in text:
+        return "with AGENT_ID patched to refuse a1b2c3, the line still prints: the hook does not read the constant"
+    return None
+
+
+def folder_load_failure_check():
+    """A guard_checkout that fails to load drops the folder line only."""
+    text, problem = folder_run("", "a1b2c3")
+    problem = problem or folder_line_problem(text, "a1b2c3")
+    if problem:
+        return "the control, guard_checkout working: %s" % problem
+    broken, problem = folder_run(BROKEN_CHECKOUT, "a1b2c3")
+    if problem:
+        return "with guard_checkout failing on import: %s" % problem
+    want = [line for line in text.split("\n") if FOLDER_KEY not in line and TIME_KEY not in line]
+    got = [line for line in broken.split("\n") if TIME_KEY not in line]
+    if got != want:
+        return "with guard_checkout failing on import, more than the folder line changed: %d lines, want %d" % (
+            len(got), len(want))
+    return None
+
+
+add("scratchpad folder: every agent type gets one line that names a folder of its own by its agent id", "custom",
+    fn=folder_every_type_check)
+add("scratchpad folder: the longest valid id gets the line, and no id or a bad id gets none", "custom",
+    fn=folder_bad_id_check)
+add("scratchpad folder: the id is checked by guard_checkout.AGENT_ID, never a copy", "custom", fn=folder_constant_check)
+add("scratchpad folder: a guard_checkout that fails on import drops that line only", "custom",
+    fn=folder_load_failure_check)
 
 # TIME ALONE ON BAD INPUT: junk or empty stdin makes the brief fail open. It prints the time line alone, exit 0, and at
 # most one stderr line that starts `agent_brief:`. The clock is pinned by TIME_ENV (see dispatch).

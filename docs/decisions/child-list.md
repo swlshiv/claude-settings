@@ -17,7 +17,6 @@ An earlier relay from Sim Manager's chat, 14:12 CST, Nov 25, 2026, not typed in 
 - The list is read only through `lint/children.py`, the one reader.
 - The file holds names only. It holds no repo id. The reader matches each child by name.
 - Three other lists of repos exist in the repo. This decision does not move them.
-- The branch that carries the list merges as it is. Its early commits hold repo ids and entry names, which the ruling above allows.
 
 ## Known limits
 
