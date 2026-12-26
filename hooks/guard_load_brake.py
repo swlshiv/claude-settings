@@ -804,11 +804,42 @@ def _runs_a_substitution(text: str) -> bool:
     return bool(quote)
 
 
+# A commit message as a heredoc: `<<'EOF'` or `<<EOF` at the end of a line, alone (read from stdin) or as `"$(cat <<'EOF'`.
+MESSAGE_HEREDOC = re.compile(r"""(?P<cat>"\$\(cat )?(?<=\s)<<(?P<quote>['"]?)(?P<word>\w+)(?P=quote)[ \t]*\n""")
+
+
+def _without_message_heredocs(command: str) -> str:
+    """`command` with each heredoc of the two forms above taken out, so that what is left is the commands bash runs. A heredoc whose text
+    bash could run, or whose place or end is in doubt, stays in, and the caller refuses it: one inside a quote or a comment, one with
+    no quote on its word whose text holds `$`, a backtick or a backslash, and one with a line that only starts with its word."""
+    while True:
+        head = MESSAGE_HEREDOC.search(command)
+        if not head:
+            return command
+        before, lines = command[:head.start()], command[head.end():].split("\n")
+        end = next((at for at, line in enumerate(lines) if line.lstrip().startswith(head["word"])), None)
+        if end is None or lines[end] != head["word"] or "#" in before or _runs_a_substitution(before):
+            return command
+        if not head["quote"] and re.search(r"[$`\\]", "\n".join(lines[:end])):
+            return command
+        after = "\n".join(lines[end + 1:])
+        if head["cat"]:
+            close = re.match(r'\s*\)"', after)
+            if not close:
+                return command
+            command = before + "'message'" + after[close.end():]
+        else:
+            command = before + "\n" + after
+
+
 def last_commit_call(tool: str, tool_input) -> bool:
-    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. A pipe, a
-    redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
+    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. The message may
+    be a heredoc (_without_message_heredocs). A pipe, any other redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if tool != "Bash" or not isinstance(command, str) or _runs_a_substitution(command):   # bash-only: read with bash's shlex; fails closed
+    if tool != "Bash" or not isinstance(command, str):   # bash-only: read with bash's shlex; fails closed
+        return False
+    command = _without_message_heredocs(command)
+    if _runs_a_substitution(command):
         return False
     ends = []
     segments = [s for s in split_segments(command, ends) if s.strip()]
