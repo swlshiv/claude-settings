@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-26T21:07:00Z",
+  "alone": true,
+  "context": "Goal: a question a session mails counts as asked, and you can check what happened to a message\nProblem (rule): this pull request is held by your Dec 16 ruling, so it moves only on your word\nBased on (read): docs/decisions/mailbox-core-waits.md:8\nBased on (notes): the pull request's own title says hold until you switch to git messaging\nDeparts from: main has no mail status and no counting of mailed questions \u2014 the held change adds them\nWaiting on: nothing stopped; a session rechecks the change and merges it after your answer",
+  "home": "mailbox-core-rebuild-on-main",
+  "kind": "decision",
+  "n": 1417,
+  "options": [
+    {
+      "gain": "Your Dec 16 order of work stays as it is.",
+      "how": "It stays a draft until the rest of the work has landed.",
+      "id": "keep-hold",
+      "key": "a",
+      "label": "Keep the hold",
+      "lose": "The change falls further behind main and needs more rework.",
+      "source": "unmeasured: checked the pull request's state only; no conflict count"
+    },
+    {
+      "gain": "Mailed questions count, and mail status works.",
+      "how": "A session brings it up to date, has it reviewed and merges it.",
+      "id": "lift-hold",
+      "key": "b",
+      "label": "Lift the hold",
+      "lose": "Time goes to mailbox work before the other work is done.",
+      "source": "docs/decisions/mailbox-core-waits.md:8"
+    }
+  ],
+  "port": false,
+  "rank": 46,
+  "rankAt": "2026-12-26T21:07:00Z",
+  "rankWhy": "It has waited since December 16.",
+  "recommended": "b",
+  "ref": "#5082, mail status and counting a mailed question as sent, held since your Dec 16 ruling",
+  "repo": "swlshiv/claude-settings",
+  "short": "Hold on #5082",
+  "shown": [
+    {
+      "id": "keep-hold",
+      "key": "a",
+      "label": "Keep the hold"
+    },
+    {
+      "id": "lift-hold",
+      "key": "b",
+      "label": "Lift the hold"
+    }
+  ],
+  "status": "open",
+  "title": "Lift the hold on the finished mailbox pull request (#5082)?",
+  "why": "Mail between your cloud sessions is now in daily use."
+}

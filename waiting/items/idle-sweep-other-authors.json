@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-26T21:07:00Z",
+  "alone": true,
+  "context": "Goal: your merge queue stays clear of failing pull requests without touching work that is not yours\nProblem (goal): the daily pass drafts any long-failing pull request in a repo you can push to, whoever opened it\nBased on (read): merge/idle_prs.py:12\nDeparts from: main drafts and comments on any author's idle failing pull request \u2014 only pull requests from your accounts\nWaiting on: nothing stopped; a session builds it after your answer",
+  "home": "idle-sweep-other-authors",
+  "kind": "decision",
+  "n": 1416,
+  "options": [
+    {
+      "gain": "Nobody else gets their pull request drafted or commented on.",
+      "how": "The pass leaves a pull request alone when someone else opened it.",
+      "id": "yours-only",
+      "key": "a",
+      "label": "Only your accounts",
+      "lose": "Another person's failing pull request stays ready.",
+      "source": "merge/idle_prs.py:12"
+    },
+    {
+      "gain": "Every failing pull request leaves the ready list.",
+      "how": "No change to the pass.",
+      "id": "everyone",
+      "key": "b",
+      "label": "Keep drafting all",
+      "lose": "Other people's pull requests are changed without them asking.",
+      "source": "merge/idle_prs.py:12"
+    }
+  ],
+  "port": false,
+  "rank": 45,
+  "rankAt": "2026-12-26T21:07:00Z",
+  "rankWhy": "It touches other people's work every day it runs.",
+  "recommended": "a",
+  "ref": "step:idle-sweep-other-authors, the daily pass that drafts idle failing pull requests",
+  "repo": "swlshiv/claude-settings",
+  "short": "Others' red PRs",
+  "shown": [
+    {
+      "id": "yours-only",
+      "key": "a",
+      "label": "Only your accounts"
+    },
+    {
+      "id": "everyone",
+      "key": "b",
+      "label": "Keep drafting all"
+    }
+  ],
+  "status": "open",
+  "title": "Should the daily cleanup also draft other people's failing pull requests?",
+  "why": "Other people's work should not change under them."
+}

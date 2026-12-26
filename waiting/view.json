@@ -982,6 +982,224 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
+    "idle-sweep-other-authors": {
+      "added": "2026-12-26T21:07:00Z",
+      "alone": true,
+      "context": "Goal: your merge queue stays clear of failing pull requests without touching work that is not yours\nProblem (goal): the daily pass drafts any long-failing pull request in a repo you can push to, whoever opened it\nBased on (read): merge/idle_prs.py:12\nDeparts from: main drafts and comments on any author's idle failing pull request \u2014 only pull requests from your accounts\nWaiting on: nothing stopped; a session builds it after your answer",
+      "home": "idle-sweep-other-authors",
+      "kind": "decision",
+      "n": 1416,
+      "options": [
+        {
+          "gain": "Nobody else gets their pull request drafted or commented on.",
+          "how": "The pass leaves a pull request alone when someone else opened it.",
+          "id": "yours-only",
+          "key": "a",
+          "label": "Only your accounts",
+          "lose": "Another person's failing pull request stays ready.",
+          "source": "merge/idle_prs.py:12"
+        },
+        {
+          "gain": "Every failing pull request leaves the ready list.",
+          "how": "No change to the pass.",
+          "id": "everyone",
+          "key": "b",
+          "label": "Keep drafting all",
+          "lose": "Other people's pull requests are changed without them asking.",
+          "source": "merge/idle_prs.py:12"
+        }
+      ],
+      "port": false,
+      "rank": 45,
+      "rankAt": "2026-12-26T21:07:00Z",
+      "rankWhy": "It touches other people's work every day it runs.",
+      "recommended": "a",
+      "ref": "step:idle-sweep-other-authors, the daily pass that drafts idle failing pull requests",
+      "repo": "swlshiv/claude-settings",
+      "short": "Others' red PRs",
+      "shown": [
+        {
+          "id": "yours-only",
+          "key": "a",
+          "label": "Only your accounts"
+        },
+        {
+          "id": "everyone",
+          "key": "b",
+          "label": "Keep drafting all"
+        }
+      ],
+      "status": "open",
+      "title": "Should the daily cleanup also draft other people's failing pull requests?",
+      "why": "Other people's work should not change under them."
+    },
+    "lanes-clash-planned-files": {
+      "added": "2026-12-26T21:07:00Z",
+      "alone": true,
+      "context": "Goal: a new session sees who is already in its files\nProblem (goal): a check of pushed work alone would not have seen today's two sessions, and seeing more goes past your note that this is only a remold\nBased on (notes): the planning session reports that a session's lock on a step records a topic line and no file list\nBased on (notes): today two sessions changed the mail code at once, and one had to wait for the other\nDeparts from: main records only a topic for a step's lock \u2014 it also records the folders the session plans to change\nWaiting on: the planning session finishes its plan after your answer; it acts next\nAn answer in the planning session's chat closes this too.",
+      "home": "lanes-clash-same-files",
+      "kind": "decision",
+      "n": 1414,
+      "options": [
+        {
+          "gain": "The next session sees work that is not pushed yet.",
+          "how": "Each session writes down the folders it expects to change when it takes a step.",
+          "id": "record-folders",
+          "key": "a",
+          "label": "Record planned folders",
+          "lose": "One more line to keep right, and a session with no step stays unseen.",
+          "source": "docs/debts/lane-lease-never-given-back.md"
+        },
+        {
+          "gain": "A smaller change that uses only what exists today.",
+          "how": "The check reads only what is already pushed.",
+          "id": "pushed-only",
+          "key": "b",
+          "label": "Pushed work only",
+          "lose": "Two sessions started together do not see each other until later.",
+          "source": "unmeasured: checked today's mail-code pair only; no count of how often two sessions start together"
+        }
+      ],
+      "port": false,
+      "rank": 43,
+      "rankAt": "2026-12-26T21:07:00Z",
+      "rankWhy": "A planning session is waiting on this answer.",
+      "recommended": "a",
+      "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
+      "repo": "swlshiv/claude-settings",
+      "short": "Planned folders",
+      "shown": [
+        {
+          "id": "record-folders",
+          "key": "a",
+          "label": "Record planned folders"
+        },
+        {
+          "id": "pushed-only",
+          "key": "b",
+          "label": "Pushed work only"
+        }
+      ],
+      "status": "open",
+      "title": "Should a new session also see work another session has planned but not pushed?",
+      "why": "Only this option would have caught today's case."
+    },
+    "mail-short-names": {
+      "added": "2026-12-26T21:07:00Z",
+      "alone": true,
+      "context": "Goal: you name a job, not a session id, and whoever holds the job gets the mail\nProblem (rule): your Dec 16 ruling holds git mailbox work, so building more of it needs your word\nBased on (read): docs/decisions/mailbox-core-waits.md:8\nBased on (notes): mail to a role already reaches whoever holds that role, as of today, but you still type the full address\nDeparts from: the mailbox hold on main \u2014 this one part is built now\nWaiting on: nothing stopped; the mail session acts next",
+      "home": "mail-short-names",
+      "kind": "decision",
+      "n": 1415,
+      "options": [
+        {
+          "gain": "A wrong address fails at once instead of being lost.",
+          "how": "Sending to \"triage\" works, and an address nobody reads is refused.",
+          "id": "short-names",
+          "key": "a",
+          "label": "Short names now",
+          "lose": "Mailbox work starts again before the rest is done.",
+          "source": "docs/decisions/mailbox-core-waits.md:8"
+        },
+        {
+          "gain": "Mail about one job reaches its current session.",
+          "how": "Option A, and mail can also be sent to whoever holds a roadmap step.",
+          "id": "names-and-step",
+          "key": "b",
+          "label": "Short names and step mail",
+          "lose": "A larger change to held work.",
+          "source": "unmeasured: checked the lane's message only; it gave no size"
+        },
+        {
+          "gain": "Your Dec 16 order of work stays as it is.",
+          "how": "The hold stays for this.",
+          "id": "not-now",
+          "key": "c",
+          "label": "Nothing now",
+          "lose": "A mistyped address is still accepted and read by nobody.",
+          "source": "unmeasured: checked the lane's message only; no count of lost mail"
+        }
+      ],
+      "port": false,
+      "rank": 44,
+      "rankAt": "2026-12-26T21:07:00Z",
+      "rankWhy": "It follows the role mail that merged today.",
+      "recommended": "a",
+      "ref": "step:mail-short-names, send mail to \"triage\" instead of a full address",
+      "repo": "swlshiv/claude-settings",
+      "short": "Short mail names",
+      "shown": [
+        {
+          "id": "short-names",
+          "key": "a",
+          "label": "Short names now"
+        },
+        {
+          "id": "names-and-step",
+          "key": "b",
+          "label": "Short names and step mail"
+        },
+        {
+          "id": "not-now",
+          "key": "c",
+          "label": "Nothing now"
+        }
+      ],
+      "status": "open",
+      "title": "Build short mail names now, while other mailbox work is on hold?",
+      "why": "It is small and stops mail going nowhere."
+    },
+    "mailbox-pr-5082-hold": {
+      "added": "2026-12-26T21:07:00Z",
+      "alone": true,
+      "context": "Goal: a question a session mails counts as asked, and you can check what happened to a message\nProblem (rule): this pull request is held by your Dec 16 ruling, so it moves only on your word\nBased on (read): docs/decisions/mailbox-core-waits.md:8\nBased on (notes): the pull request's own title says hold until you switch to git messaging\nDeparts from: main has no mail status and no counting of mailed questions \u2014 the held change adds them\nWaiting on: nothing stopped; a session rechecks the change and merges it after your answer",
+      "home": "mailbox-core-rebuild-on-main",
+      "kind": "decision",
+      "n": 1417,
+      "options": [
+        {
+          "gain": "Your Dec 16 order of work stays as it is.",
+          "how": "It stays a draft until the rest of the work has landed.",
+          "id": "keep-hold",
+          "key": "a",
+          "label": "Keep the hold",
+          "lose": "The change falls further behind main and needs more rework.",
+          "source": "unmeasured: checked the pull request's state only; no conflict count"
+        },
+        {
+          "gain": "Mailed questions count, and mail status works.",
+          "how": "A session brings it up to date, has it reviewed and merges it.",
+          "id": "lift-hold",
+          "key": "b",
+          "label": "Lift the hold",
+          "lose": "Time goes to mailbox work before the other work is done.",
+          "source": "docs/decisions/mailbox-core-waits.md:8"
+        }
+      ],
+      "port": false,
+      "rank": 46,
+      "rankAt": "2026-12-26T21:07:00Z",
+      "rankWhy": "It has waited since December 16.",
+      "recommended": "b",
+      "ref": "#5082, mail status and counting a mailed question as sent, held since your Dec 16 ruling",
+      "repo": "swlshiv/claude-settings",
+      "short": "Hold on #5082",
+      "shown": [
+        {
+          "id": "keep-hold",
+          "key": "a",
+          "label": "Keep the hold"
+        },
+        {
+          "id": "lift-hold",
+          "key": "b",
+          "label": "Lift the hold"
+        }
+      ],
+      "status": "open",
+      "title": "Lift the hold on the finished mailbox pull request (#5082)?",
+      "why": "Mail between your cloud sessions is now in daily use."
+    },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
       "command": {

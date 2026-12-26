@@ -1,0 +1,65 @@
+{
+  "added": "2026-12-26T21:07:00Z",
+  "alone": true,
+  "context": "Goal: you name a job, not a session id, and whoever holds the job gets the mail\nProblem (rule): your Dec 16 ruling holds git mailbox work, so building more of it needs your word\nBased on (read): docs/decisions/mailbox-core-waits.md:8\nBased on (notes): mail to a role already reaches whoever holds that role, as of today, but you still type the full address\nDeparts from: the mailbox hold on main \u2014 this one part is built now\nWaiting on: nothing stopped; the mail session acts next",
+  "home": "mail-short-names",
+  "kind": "decision",
+  "n": 1415,
+  "options": [
+    {
+      "gain": "A wrong address fails at once instead of being lost.",
+      "how": "Sending to \"triage\" works, and an address nobody reads is refused.",
+      "id": "short-names",
+      "key": "a",
+      "label": "Short names now",
+      "lose": "Mailbox work starts again before the rest is done.",
+      "source": "docs/decisions/mailbox-core-waits.md:8"
+    },
+    {
+      "gain": "Mail about one job reaches its current session.",
+      "how": "Option A, and mail can also be sent to whoever holds a roadmap step.",
+      "id": "names-and-step",
+      "key": "b",
+      "label": "Short names and step mail",
+      "lose": "A larger change to held work.",
+      "source": "unmeasured: checked the lane's message only; it gave no size"
+    },
+    {
+      "gain": "Your Dec 16 order of work stays as it is.",
+      "how": "The hold stays for this.",
+      "id": "not-now",
+      "key": "c",
+      "label": "Nothing now",
+      "lose": "A mistyped address is still accepted and read by nobody.",
+      "source": "unmeasured: checked the lane's message only; no count of lost mail"
+    }
+  ],
+  "port": false,
+  "rank": 44,
+  "rankAt": "2026-12-26T21:07:00Z",
+  "rankWhy": "It follows the role mail that merged today.",
+  "recommended": "a",
+  "ref": "step:mail-short-names, send mail to \"triage\" instead of a full address",
+  "repo": "swlshiv/claude-settings",
+  "short": "Short mail names",
+  "shown": [
+    {
+      "id": "short-names",
+      "key": "a",
+      "label": "Short names now"
+    },
+    {
+      "id": "names-and-step",
+      "key": "b",
+      "label": "Short names and step mail"
+    },
+    {
+      "id": "not-now",
+      "key": "c",
+      "label": "Nothing now"
+    }
+  ],
+  "status": "open",
+  "title": "Build short mail names now, while other mailbox work is on hold?",
+  "why": "It is small and stops mail going nowhere."
+}

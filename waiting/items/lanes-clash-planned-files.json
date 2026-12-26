@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-26T21:07:00Z",
+  "alone": true,
+  "context": "Goal: a new session sees who is already in its files\nProblem (goal): a check of pushed work alone would not have seen today's two sessions, and seeing more goes past your note that this is only a remold\nBased on (notes): the planning session reports that a session's lock on a step records a topic line and no file list\nBased on (notes): today two sessions changed the mail code at once, and one had to wait for the other\nDeparts from: main records only a topic for a step's lock \u2014 it also records the folders the session plans to change\nWaiting on: the planning session finishes its plan after your answer; it acts next\nAn answer in the planning session's chat closes this too.",
+  "home": "lanes-clash-same-files",
+  "kind": "decision",
+  "n": 1414,
+  "options": [
+    {
+      "gain": "The next session sees work that is not pushed yet.",
+      "how": "Each session writes down the folders it expects to change when it takes a step.",
+      "id": "record-folders",
+      "key": "a",
+      "label": "Record planned folders",
+      "lose": "One more line to keep right, and a session with no step stays unseen.",
+      "source": "docs/debts/lane-lease-never-given-back.md"
+    },
+    {
+      "gain": "A smaller change that uses only what exists today.",
+      "how": "The check reads only what is already pushed.",
+      "id": "pushed-only",
+      "key": "b",
+      "label": "Pushed work only",
+      "lose": "Two sessions started together do not see each other until later.",
+      "source": "unmeasured: checked today's mail-code pair only; no count of how often two sessions start together"
+    }
+  ],
+  "port": false,
+  "rank": 43,
+  "rankAt": "2026-12-26T21:07:00Z",
+  "rankWhy": "A planning session is waiting on this answer.",
+  "recommended": "a",
+  "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
+  "repo": "swlshiv/claude-settings",
+  "short": "Planned folders",
+  "shown": [
+    {
+      "id": "record-folders",
+      "key": "a",
+      "label": "Record planned folders"
+    },
+    {
+      "id": "pushed-only",
+      "key": "b",
+      "label": "Pushed work only"
+    }
+  ],
+  "status": "open",
+  "title": "Should a new session also see work another session has planned but not pushed?",
+  "why": "Only this option would have caught today's case."
+}
