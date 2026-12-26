@@ -1,0 +1,11 @@
+{
+ "id": "own-page-db-writes-auto-allow",
+ "at": "2026-12-26T14:23:00-06:00",
+ "title": "Every page database write is allowed in auto mode",
+ "ruling": "Owner, 14:23 CST Dec 26, typed in triage's chat: add an auto mode allow entry for all database write tools of the waiting page.",
+ "quote": "how the heck is something so essential blocked in auto made please add a allowlist permission for all db write type items in auto mode",
+ "source": "triage chat",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "page-write-no-card"
+}
