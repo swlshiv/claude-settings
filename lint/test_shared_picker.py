@@ -331,6 +331,17 @@ class PickCase(unittest.TestCase):
     def test_python_suite_that_does_not_parse_is_always_picked(self):
         self.unparsable(py("broken"), "def f(:\n", (py("a"), "P = '../chrome/src/a.js'\n"), "home")
 
+    def test_home_kit_manifest_and_sources_pick_every_kit_test(self):
+        kit = "ios/HomeAppKit/"
+        tests = [kit + "Tests/HomeAppKitTests/%sTests.swift" % name for name in ("One", "Two")]
+        sources = [kit + "Package.swift", kit + "Sources/HomeAppKit/Replies.swift"]
+        app = "ios/HomeApp/Bare.swift"
+        root = plant({path: "let x = 1\n" for path in tests + sources + [app]})
+        for path, want in [(source, tests) for source in sources] + [(app, [])]:
+            with self.subTest(path):
+                self.assertEqual(sorted(self.answer(pick(root, path, profile="home"))), want,
+                                 "wrong kit suites for " + path)
+
     def test_a_stale_reads_entry_in_a_python_suite(self):
         root = plant({py("a"): "# reads: data/gone.txt\n", "data/d1.txt": "x\n"})
         run = pick(root, "data/d1.txt", profile="home")
