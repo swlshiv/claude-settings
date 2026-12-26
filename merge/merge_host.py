@@ -304,7 +304,7 @@ class Host:
 
     def can_push(self):
         """-> permissions.push of the repository for the owner's login: True, False, or None when the read failed or holds no such boolean.
-        With no Host.repo, gh fills the route, so the repository judged is the one a draft call would hit (a fork's parent included)."""
+        With no Host.repo, gh fills the route, so the repository judged is the one whose pull requests open_pulls lists (a fork's parent included)."""
         try:
             c, out = self.api("", owner=True, memo=False)
             push = None if c else _m.json.loads(out)["permissions"]["push"]
