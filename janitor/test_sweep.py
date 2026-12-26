@@ -12326,6 +12326,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertEqual(self.archive_refs(self.repo), [], "this run pushed an archive")
         out = self.run_sweep(5)
         self.assertArchived(tree, sha, out)
+        return out
 
     def test_preview_archives_nothing(self):
         tree = self.agent("pv", "local")
@@ -12333,9 +12334,13 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
 
     def test_session_end_run_archives_nothing(self):
         tree, pushed = self.agent("se", "local"), self.agent("se-pushed")
+        dirty = self.dirty_agent("se-dirty")
+        sha = self.head(dirty)
         out = self.run_sweep(5, flags=("--confirm", "--session-end", "--deadline-seconds", "3600"))
         self.assertRemoved(pushed, out)  # the run judged and removed: it was not past its deadline
-        self.assertArchivesNothingThenTheFullRunDoes(tree, out)
+        self.assertKept(dirty, out)
+        full = self.assertArchivesNothingThenTheFullRunDoes(tree, out)
+        self.assertArchivedDirty(dirty, sha, full, "se-dirty")
 
     def test_fast_run_archives_nothing(self):
         tree, ahead = self.agent("fa", "local"), self.agent("fa-ahead", "ahead")
@@ -13444,9 +13449,9 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
 
 
 class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
-    """A full `--confirm --archive-branches` run pushes a local branch with no worktree, which is the only
-    copy of its commits, to `archive/<branch>` on origin, reads the ref back, and only then deletes it (rule
-    `shared-trees-archive-then-delete`). Without the flag it stays `only-copy`. The idle clock is the modified
+    """A full `--confirm` run with no deadline, given no archive flag, pushes a local branch with no worktree,
+    which is the only copy of its commits, to `archive/<branch>` on origin, reads the ref back, and only then
+    deletes it (rule `shared-trees-archive-then-delete`). `--no-archive-branches` keeps it `only-copy`. The idle clock is the modified
     time of the branch's reflog file, 24 hours, read against `time.time` (run HOURS ahead, as
     AgentWorktreeReapTests does). Each keep case holds a control branch that goes, in that run or in a later
     one, so a run that did nothing cannot pass."""
@@ -13464,6 +13469,7 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
     on_main = AgentWorktreeReapTests.on_main
 
     FLAG = "--archive-branches"
+    OFF = "--no-archive-branches"
     TOKEN = AgentWorktreeReapTests.TOKEN
 
     # ---- fixtures
@@ -13496,10 +13502,11 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
     # ---- the run
 
     def archiving(self, *extra, hours=25, flags=("--confirm",)):
-        """A run with the flag. A sweep that does not know the flag exits from its parser: that reads
-        as a run that did nothing, so the case fails on its own assert."""
+        """A run that archives by default: no archive flag unless EXTRA holds one. A sweep that does not know
+        a flag exits from its parser: that reads as a run that did nothing, so the case fails on its own
+        assert."""
         try:
-            return self.run_sweep(hours, flags=(*flags, self.FLAG, *extra))
+            return self.run_sweep(hours, flags=(*flags, *extra))
         except SystemExit as stop:
             return "the sweep exited %s before it judged anything" % stop.code
 
@@ -13543,25 +13550,27 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
             self.assertArchivedThenCut(branch, tip, out)
             self.assertIn("archive/" + branch, self.line(out, branch)[1], "the report does not name the archive")
 
-    def test_without_the_flag_and_in_a_narrower_run_nothing_is_pushed_or_deleted(self):
+    def test_the_opt_out_and_a_narrower_run_push_and_delete_nothing(self):
         tip = self.free("lone")
-        self.run_sweep(25)
+        out = self.archiving(self.OFF)
+        self.assertEqual(self.line(out, "lone"), ("KEEP", "only-copy"), "%s did not keep the branch" % self.OFF)
         self.assertNothingPushed("lone", tip)
-        self.assertEqual(self.line(self.run_sweep(25), "lone"), ("KEEP", "only-copy"))
-        for label, run in (("--fast", lambda: self.archiving("--fast")),
-                           ("--branches", lambda: self.archiving("--branches")),
-                           ("--tier1", lambda: self.archiving("--tier1")),
-                           ("a deadline", lambda: self.archiving("--session-end", "--deadline-seconds", "3600")),
-                           ("--session-end with no deadline", lambda: self.archiving("--session-end")),
-                           ("a deadline with no --session-end", lambda: self.archiving("--deadline-seconds", "3600")),
-                           ("a preview", lambda: self.archiving(flags=()))):
-            with self.subTest(run=label):
-                out = run()
-                self.assertNotIn("before it judged", out, "the run with the flag never ran")
-                self.assertNothingPushed("lone", tip)
+        narrower = (("--fast", ("--fast",), ("--confirm",)),
+                    ("--branches", ("--branches",), ("--confirm",)),
+                    ("--tier1", ("--tier1",), ("--confirm",)),
+                    ("a deadline", ("--session-end", "--deadline-seconds", "3600"), ("--confirm",)),
+                    ("--session-end with no deadline", ("--session-end",), ("--confirm",)),
+                    ("a deadline with no --session-end", ("--deadline-seconds", "3600"), ("--confirm",)),
+                    ("a preview", (), ()))
+        for label, extra, flags in narrower:
+            for flag in ((), (self.FLAG,)):
+                with self.subTest(run=label, flag=flag):
+                    out = self.archiving(*extra, *flag, flags=flags)
+                    self.assertNotIn("before it judged", out, "the run never ran")
+                    self.assertNothingPushed("lone", tip)
         self.assertArchivedThenCut("lone", tip, self.archiving())
 
-    def test_a_preview_with_the_flag_names_what_would_go(self):
+    def test_a_preview_names_what_would_go(self):
         goes = self.free("lone")
         stays = self.free("secret", text="token = %s\n" % self.TOKEN)
         out = self.archiving(flags=())
@@ -13669,7 +13678,7 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
             out = self.archiving()
         self.assertArchivedThenCut("held-live", held, out)
 
-    def test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_and_without_the_flag(self):
+    def test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_archiving_on_and_off(self):
         """The tree's HEAD is detached, so the worktree list names no branch. `-pushed` is on origin, the
         redundant-branch path; `-local` is the only copy, the archive path."""
         held = {}
@@ -13681,11 +13690,11 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
         self.free("spare")
         self.git("push", "-q", "origin", "spare:refs/heads/spare-copy")
 
-        out = self.run_sweep(25)
+        out = self.archiving(self.OFF)
         self.assertIsNone(self.local("spare"), "control: a redundant branch no tree holds stayed: %s"
                           % self.line(out, "spare")[1])
         for branch, (tip, _word) in held.items():
-            with self.subTest(branch=branch, run="without the flag"):
+            with self.subTest(branch=branch, run="archiving off"):
                 tag, said = self.line(out, branch)
                 self.assertEqual((self.local(branch), tag), (tip, "KEEP"), said)
                 self.assertNotIn("ERROR", said, "the run tried to delete a branch git holds")
@@ -13694,7 +13703,7 @@ class ArchiveOnlyCopyBranchTests(_BareOriginReads, unittest.TestCase):
         out = self.archiving()
         self.assertArchivedThenCut("control", control, out)
         for branch, (tip, word) in held.items():
-            with self.subTest(branch=branch, run="with the flag"):
+            with self.subTest(branch=branch, run="archiving on"):
                 tag, said = self.line(out, branch)
                 self.assertEqual((self.local(branch), tag), (tip, "KEEP"), said)
                 self.assertNotIn("ERROR", said, "the run tried to delete a branch git holds")
@@ -14049,6 +14058,24 @@ class StrayFolderTests(unittest.TestCase):
                 self.assertEqual(len(leftovers), 1, "no single leftover folders line: %r" % out.getvalue())
                 self.assertRegex(leftovers[0], r"^leftover folders: unknown\b",
                                  "a refused repository was never scanned, yet its leftover folders are counted")
+        with self.subTest(arm="beside a scanned repository that has folders, the count is not the whole"):
+            write(os.path.join(self.root, ".claude", "janitor.json"), json.dumps({"huskNames": ["notes.txt"]}))
+            other = os.path.join(self.base, "refused")
+            make_repo(other, {"f.txt": "x\n"})
+            write(os.path.join(other, ".claude", "janitor.json"), json.dumps({"sweep": False}))
+            results = [sweep.sweep_repo(root, False, self.log) for root in (self.root, other)]
+            self.assertEqual([r["refused"] for r in results], [None, "opted-out"], "scope: one of each")
+            self.assertEqual([h["action"] for h in results[0]["husks"]], ["husk"], "scope: no leftover folder")
+            self.assertEqual(self._stray_names(results[0]), ["stray-folder", "x.bak"], "scope: no strays")
+            out = io.StringIO()
+            sweep.print_sweep_report(results, False, out=out)
+            text = [ln.strip() for ln in out.getvalue().splitlines()]
+            for head, count in (("leftover folders", r": 1\b"), ("strays under .claude/worktrees", r": 2\b")):
+                with self.subTest(line=head):
+                    lines = [ln for ln in text if ln.startswith(head)]
+                    self.assertEqual(len(lines), 1, "no single %s line: %r" % (head, out.getvalue()))
+                    self.assertRegex(lines[0], count, "the count of the scanned repository is lost")
+                    self.assertIn("not scanned", lines[0], "the count reads as whole beside a refused repository")
 
     def test_unreadable_worktrees_base_does_not_abort_the_run(self):
         """find_strays must not let a PermissionError on <root>/.claude/worktrees escape
@@ -16521,6 +16548,19 @@ class OwnAgentLockTests(unittest.TestCase):
             self.assertEqual(decision["action"], "keep", "reaped on an unreadable idle time: %s" % decision["reason"])
             self.assertTrue(decision["reason"].startswith("locked: " + entry["locked_reason"]), decision["reason"])
             self.assertIn(sweep.NO_IDLE, decision["reason"], "the line does not say which read failed")
+        with self.subTest(arm="a finished host lock on a dirty tree"):
+            write(os.path.join(path, "new.txt"), "uncommitted\n")
+            dirty = dict(entry, archive_dirty=True)
+            judge = lambda: sweep.decide_worktree(root, dirty, own_lock_rule=False, finished_host_lock=True)
+            freed = judge()
+            self.assertEqual(freed["action"], "reap", "control: kept with a readable parent: %s" % freed["reason"])
+            self.assertTrue(freed.get("dirty_plan"), "control: the dirty tree has no archive plan")
+            with mock.patch.object(sweep, "_parent_pid", return_value=None) as read:
+                decision = judge()
+            self.assertTrue(read.called, "the ancestor read was never made")
+            self.assertEqual(decision["action"], "keep", "reaped on an unreadable host: %s" % decision["reason"])
+            self.assertIn(sweep.NO_PARENT, decision["reason"], "the line does not say which read failed")
+            self.assertFalse(decision.get("dirty_plan"), "a kept tree was given an archive plan")
 
 
 # ------------------------------------------------ leftover temp folders (janitor/sweep.py)

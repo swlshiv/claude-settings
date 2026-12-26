@@ -2007,7 +2007,9 @@ def export_check(cwd, transcript_path, session_id):
     "Triage (session_x)". A writer named there decides
     alone. Only when none is named does an interpreter run of export_page.py (EXPORT_RUN) before the write
     make this session the writer. A session that is not the writer, or whose writer cannot be told, passes
-    with no note. `note` is the systemMessage text only after a page write was found and a read of the repo
+    with no note. A repo whose page is hosted (layout.hosted_page) passes: git is its store and export_page.py refuses
+    it. That read runs only where the check would block, so a passing Stop starts no git for it, and page_link_check
+    shares it. `note` is the systemMessage text only after a page write was found and a read of the repo
     or the layout failed: that is never a block. A transcript that cannot be read gives neither. The whole
     transcript is read and timestamps decide, so a write in an earlier turn still counts."""
     try:
@@ -2041,7 +2043,9 @@ def export_check(cwd, transcript_path, session_id):
     out = run.stdout.strip()
     if run.returncode != 0 or (out and not out.isdigit()):
         return None, FAIL_OPEN_EXPORT % ("origin/%s cannot be read" % branch)
-    return (None, None) if int(out or 0) >= newest else (EXPORT_REASON % (branch, folder), None)
+    if int(out or 0) >= newest or layout.hosted_page(root):  # git is a switched repo's store: no export is owed
+        return None, None
+    return EXPORT_REASON % (branch, folder), None
 
 
 def _owner_typed(rec, notice_tags=()):

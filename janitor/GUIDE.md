@@ -4,8 +4,8 @@ This guide is for the owner of a repository on this machine. It states what
 the sweep does to your repository, how you change that, and how you add a tier
 of your own.
 
-`janitor/sweep.py` reaps local branches that hold no unique work. When asked, it
-also archives and reaps a branch that holds the only copy of its work. It removes
+`janitor/sweep.py` reaps local branches that hold no unique work. It also
+archives and reaps a branch that holds the only copy of its work. It removes
 worktrees that no session still uses. It also signals an orphaned TCP listener
 left behind inside a repository it covers. It prunes stale worktree
 registrations. It deletes leftover folders. It runs against every repository on
@@ -56,10 +56,10 @@ See decision `default-branch-read-order` (the default-branch read order).
 
 ## Only-copy branches
 
-A branch with no worktree that holds the only copy stays, unless the run has
-`--archive-branches`. The daily job does not pass it. With it, a full run with no
-deadline pushes the branch to `archive/<branch>` on origin, reads the ref back,
-then deletes the local branch. A preview names what would go and pushes nothing.
+A full run with no deadline takes a branch with no worktree that holds the only
+copy, unless the run has `--no-archive-branches`. It pushes the branch to
+`archive/<branch>` on origin, reads the ref back, then deletes the local branch.
+A preview names what would go and pushes nothing.
 It takes at most 50 branches a repository a run, longest idle first. `noArchive`
 or `protectedPrefixes` in `.claude/janitor.json`, or a `.no-archive` file in the
 primary checkout or in the branch's tip commit, keeps a branch out. `git gc`
@@ -442,6 +442,10 @@ do your own work:
 
 Preview first. The sweep deletes nothing without `--confirm`, and the preview
 names every decision with its reason.
+
+This run also pushes: an only-copy branch goes to `archive/<branch>` on origin
+before it is deleted here ("Only-copy branches"). From a session-end hook, add
+`--session-end`. To keep such branches here, add `--no-archive-branches`.
 
 Three rules your own tier must meet, because the generic half already meets
 them:

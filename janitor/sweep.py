@@ -2,7 +2,7 @@
 """The machine-wide janitor sweep.
 
 Governed by the-janitor-is-one-machine-wide-sweep. Reaps local branches that hold no unique work
-(with `--archive-branches`, also an only-copy one, once origin holds it) and removes git worktrees that no session still uses, across every repository the sweep is
+(also an only-copy one, once origin holds it) and removes git worktrees that no session still uses, across every repository the sweep is
 pointed at, or discovers. Removal limits: when-a-worktree-may-be-removed. The orphan stop:
 unattended-sweep-stops-proven-orphans.
 
@@ -14,8 +14,8 @@ orchestration: which repositories, which branches, which order, the preview repo
 tombstone, and the one-year purge.
 
 Preview is the default. The run fetches and prunes remote-tracking refs; no branch or worktree is
-deleted until `--confirm` is passed. The sweep pushes to a remote only to `archive/` on a repository's own origin: with
-`--archive-branches`, a full `--confirm` run with no deadline pushes each idle only-copy branch that has no worktree
+deleted until `--confirm` is passed. The sweep pushes to a remote only to `archive/` on a repository's own origin: unless
+`--no-archive-branches`, a full `--confirm` run with no deadline pushes each idle only-copy branch that has no worktree
 before it deletes it (`_archive_free_branches`); a full
 `--confirm` run with no deadline pushes a dirty tree's state, or a worktree's unpushed commits, before it removes that
 tree (`archive_dirty_tree`, `_archive_unpushed`), and the agent-end reap pushes the ended agent's own unpushed
@@ -4435,7 +4435,7 @@ def archive_own_tree(where: str, entry: dict):
 # ------------------------------------------------------------------ archiving a branch with no worktree
 #
 # Rule `shared-trees-archive-then-delete`: a local branch that is the only copy of its commits, checked out nowhere,
-# goes to `archive/<branch>` and is then deleted. Only `--archive-branches` turns it on, in a full run with no deadline.
+# goes to `archive/<branch>` and is then deleted. A full run with no deadline does this unless `--no-archive-branches`.
 # `_free_branch_verdict` reads no commit; `_archive_free_branches` scans, pushes and cuts, longest idle first.
 # Cost per repository with a candidate: one `ls-remote`, and for each candidate one `remote get-url`, one
 # `for-each-ref`, one `rev-parse`, one `ls-tree` and three `git log` runs; for each archived branch also the push and
@@ -5189,7 +5189,7 @@ MODES = ("full", "tier1", "branches")
 DEADLINE_TAIL_ROW = limits.MIN_USEFUL_SWEEP_ROW  # the id has one home, hooks/limits.py
 _now = time.monotonic  # `main` reads it at a pass's start; the cases replace it with their own clock
 _DEADLINE = None  # a `_now()` time while `main` runs; None means no deadline
-_ARCHIVE_BRANCHES = False  # True while a `main` run given `--archive-branches` runs; the SessionEnd run never sets it
+_ARCHIVE_BRANCHES = False  # True while a `main` run without `--no-archive-branches` runs; the SessionEnd run never sets it
 _LAST_RUN = None  # a function while a preview prints its report: a root to its last --confirm run line
 
 
@@ -5740,6 +5740,7 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
         print("    %-5s %-20s %d" % (action, reason, n), file=out)
     unscanned = next(("unknown (not scanned in %s mode)" % r.get("unscanned_mode")
                       for r in results if r.get("strays_unscanned")), None)
+    partial = " (a refused repository was not scanned)" if any(r.get("refused") for r in results) else ""
     if any(r.get("husks") is None and not r.get("refused") for r in results):
         print("  leftover folders: unknown (folder unreadable, or the deadline came first)",
               file=out)
@@ -5748,8 +5749,8 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
     elif any(r.get("refused") for r in results) and not sum(husk_counts.values()):
         print("  leftover folders: unknown (a refused repository was not scanned)", file=out)
     else:
-        print("  leftover folders: %d, kept: %d"
-              % (husk_counts["husk"], husk_counts["keep"]), file=out)
+        print("  leftover folders: %d, kept: %d%s"
+              % (husk_counts["husk"], husk_counts["keep"], partial), file=out)
     if any(r.get("strays") is None and not r.get("refused") for r in results):
         print("  strays under .claude/worktrees (kept): unknown (folder unreadable)", file=out)
     elif unscanned:
@@ -5757,8 +5758,8 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
     elif any(r.get("refused") for r in results) and not any(r.get("strays") for r in results):
         print("  strays under .claude/worktrees (kept): unknown (a refused repository was not scanned)", file=out)
     else:
-        print("  strays under .claude/worktrees (kept): %d"
-              % sum(len(r.get("strays") or []) for r in results), file=out)
+        print("  strays under .claude/worktrees (kept): %d%s"
+              % (sum(len(r.get("strays") or []) for r in results), partial), file=out)
     print("  stale worktree registrations: %d" % sum(
         len(r["pruned"]["names"] or []) for r in results if r.get("pruned")), file=out)
     if unreadable_listener_repos:
@@ -5839,8 +5840,8 @@ def main(argv=None) -> int:
                               "(session_end_sweep.py passes it). Without it there is none: the "
                               "scheduled job and a person's run, with or without --confirm, judge "
                               "every tree" % DEADLINE_TAIL_ROW)
-    parser.add_argument("--archive-branches", action="store_true",
-                         help="push each local branch with no worktree that is the only copy of its commits, "
+    parser.add_argument("--archive-branches", action=argparse.BooleanOptionalAction, default=True,
+                         help="on by default: push each local branch with no worktree that is the only copy of its commits, "
                               "idle 24 hours, to archive/<branch> on origin, then delete it. A full run with no "
                               "deadline only; a preview names them and pushes nothing")
     parser.add_argument("--purge", action="store_true",
