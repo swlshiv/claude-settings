@@ -4511,7 +4511,7 @@ def _desktop_unheld(record):
                                                   "refs/heads/" + ARCHIVE_PREFIX + name + "-*")],
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     answered = listing is not None and listing.returncode == 0
-    wanted = re.compile("refs/heads/" + re.escape(ARCHIVE_PREFIX) + "(?:" + "|".join(map(re.escape, names)) + ")"
+    wanted = re.compile("refs/heads/" + re.escape(ARCHIVE_PREFIX) + "(?:" + "|".join(re.escape(name) for name in names) + ")"
                         + ARCHIVE_COPY_SUFFIX)
     copies = [sha for sha, _, ref in (line.partition("\t") for line in (listing.stdout.splitlines() if answered else []))
               if wanted.fullmatch(ref)]
