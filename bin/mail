@@ -6,6 +6,10 @@
 # and stays open, as is one whose address is not this checkout's repo/ address (decision page-moves-off-claude-artifacts, "Capture"; skills/waiting-page/store_write.py).
 # mail wait [--interval <s>] [--max-seconds <s>] [--also <addr>]...   block until new mail for the session's address, then print one line per new message
 # --also adds one address to the wait, after the session's own; the wait lock stays on the first own address.
+# A role's mail goes to repo/<owner>-<repo>/<coordinator|triage|consultant>: read, take and wait in that repo's checkout
+# see it while this session holds that lease (decision session-messages, "Mail to a role").
+# mail peek --session <id> [--tip <sha>]   one check for a local session, as JSON; mail mark --session <id> <addr/id>...   record
+# what the host took as a prompt. The session-board mod runs both.
 # --addr names the folder the message sits in, as the turn-start line prints it. Without it, the session's own address.
 # The git mailbox (decision session-messages). The plumbing and the addresses live in hooks/mail.py.
 # send, read, take and wait put no total time bound on a git call, since no prompt waits on them: only the hang stop ends one (decision hang-stop). The turn-start check keeps the short bounds.
@@ -52,8 +56,23 @@ def send(env, args, addrs):
     return 1
 
 
-def show(env, addrs, mid):
+def held_roles(env, tip):
+    """The role addresses of this checkout that hold open mail and whose lease this session holds (hooks/mail.py)."""
+    cwd = os.getcwd()
+    roles = mail.role_addrs(cwd)
+    if not tip or not roles:
+        return []
+    found = mail.open_messages(env, tip, roles, grep_bound=None, log_bound=None)
+    kept, problem = mail.keep_own_roles(env, env.get("CLAUDE_CODE_SESSION_ID"), cwd, found)
+    if problem:
+        print("mail unknown: %s" % problem, file=sys.stderr)
+    return sorted({message["addr"] for message in kept})
+
+
+def show(env, addrs, mid, named=False):
     tip = mail.sync(env, None)
+    if not named:
+        addrs = addrs + held_roles(env, tip)
     if not tip:
         print("no open messages" if not mid else "no open message %s" % mid)
         return 0 if not mid else 1
@@ -64,7 +83,9 @@ def show(env, addrs, mid):
     # An open message first, then a taken one: done/ holds the same body plus its Taken-by line.
     found = []
     for folder in ("mail", "done"):
-        paths = ["%s/%s/%s.md" % (folder, addr, mid) for addr in addrs]
+        # A taken role message is shown to any reader in the repo, as `--addr` shows it.
+        where = addrs if named or folder == "mail" else addrs + mail.role_addrs(os.getcwd())
+        paths = ["%s/%s/%s.md" % (folder, addr, mid) for addr in where]
         found = mail.must(["ls-tree", "--name-only", tip, "--"] + paths, env, mail.cache_path(env)).split()
         if found:
             break
@@ -134,10 +155,13 @@ def capture(text, mid, branch, addr, session_id):
     return True
 
 
-def take(env, addrs, mid, store_branch=None):
+def take(env, addrs, mid, store_branch=None, named=False, taker=None):
     captured = False
+    taker = taker or addrs[0]
+    own = addrs
     for _ in range(TRIES):
         tip = mail.sync(env, None)
+        addrs = own if named else own + held_roles(env, tip)
         paths = ["mail/%s/%s.md" % (addr, mid) for addr in addrs]
         left = mail.must(["ls-tree", "--name-only", tip, "--"] + paths, env, mail.cache_path(env)).split() if tip else []
         if not left:
@@ -156,7 +180,7 @@ def take(env, addrs, mid, store_branch=None):
                 return 1
             captured = True
         moved = "done/" + left[0][len("mail/"):]
-        text = text.rstrip("\n") + "\nTaken-by: %s %s %s\n" % (addrs[0], stamp(), secrets.token_hex(4))
+        text = text.rstrip("\n") + "\nTaken-by: %s %s %s\n" % (taker, stamp(), secrets.token_hex(4))
         if mail.push(env, mail.commit_tree(env, tip, {moved: text}, [left[0]], "take %s" % mid)):
             print("taken %s" % mid)
             return 0
@@ -185,8 +209,31 @@ def main(argv):
     one.add_argument("--interval", type=int, default=mail.WAIT_INTERVAL)
     one.add_argument("--max-seconds", type=int, default=mail.WAIT_MAX_SECONDS)
     one.add_argument("--also", action="append", default=[])
+    one = sub.add_parser("peek")
+    one.add_argument("--session", required=True)
+    one.add_argument("--tip")
+    one = sub.add_parser("mark")
+    one.add_argument("--session", required=True)
+    one.add_argument("keys", nargs="+")
     args = parser.parse_args(argv)
     env = dict(os.environ)
+    if args.command in ("peek", "mark"):
+        keys = getattr(args, "keys", [])
+        if not env.get("MAILBOX_REPO") or mail.held(env) or not all(mail.safe(v) for v in [args.session] + keys):
+            print("mail unknown: MAILBOX_REPO unset, mail held, or a bad id", file=sys.stderr)
+            return 2
+        try:
+            if args.command == "mark":
+                mail.mark(env, args.session, keys)
+                return 0
+            found = mail.peek(env, args.session, os.getcwd(), time.time(), known_tip=args.tip)
+        except (mail.MailError, OSError) as error:
+            print("mail unknown: %s" % error, file=sys.stderr)
+            return 2
+        if found is None:
+            return 3  # this session's own `mail wait` is running
+        print(json.dumps(found))
+        return 0
     if args.command == "wait":
         # The 7000 s ceiling keeps a run under the 2 h background cap, which would end it with no line for the session.
         for name, value, top in (("--interval", args.interval, None), ("--max-seconds", args.max_seconds, WAIT_CEILING)):
@@ -198,7 +245,8 @@ def main(argv):
             return 2
         addrs = mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env) if env.get("MAILBOX_REPO") else []
         addrs = addrs + [value for value in args.also if addrs and value not in addrs]
-        return mail.wait(env, addrs, clock=time.time, sleep=time.sleep, interval=args.interval, max_seconds=args.max_seconds)
+        return mail.wait(env, addrs, clock=time.time, sleep=time.sleep, interval=args.interval, max_seconds=args.max_seconds,
+                         cwd=os.getcwd())
     if not env.get("MAILBOX_REPO"):
         print("MAILBOX_REPO is not set", file=sys.stderr)
         return 2
@@ -214,10 +262,18 @@ def main(argv):
     if not all(mail.safe(value) for value in named):
         print("bad address or id", file=sys.stderr)
         return 2
+    named_addr = bool(getattr(args, "addr", None))
     try:
         if args.command == "send":
+            if mail.bad_role(args.to):
+                print("not sent: no role %s (coordinator, triage or consultant)" % args.to, file=sys.stderr)
+                return 1
             return send(env, args, addrs)
-        return show(env, addrs, args.id) if args.command == "read" else take(env, addrs, args.id, args.store_branch)
+        if args.command == "read":
+            return show(env, addrs, args.id, named_addr)
+        # A role address names no session, so Taken-by names the taker's own.
+        own = mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env) if addrs[0] in mail.role_addrs(os.getcwd()) else []
+        return take(env, addrs, args.id, args.store_branch, named_addr, own[0] if own else None)
     except mail.MailError as error:
         print(("not sent: %s" if args.command == "send" else "mail unknown: %s") % error, file=sys.stderr)
         return 1

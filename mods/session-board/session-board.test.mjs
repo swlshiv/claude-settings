@@ -5746,6 +5746,74 @@ await test('intercom not taken yet: a due message with no ack reads so for one b
   assert.ok(kids(tree).some(n => n.name === 'Text' && words(n.props.children) === mark.glyph && n.props.color === mark.color), 'the pane draws no glyph of not taken yet')
 })
 
+// The mail check on the beat (decision session-messages, "The doorbell: mail wait"): the mod is a local session's watcher.
+const MAIL_KEY = 'pc/box/o-r/' + ID + '/0a1b2c3d4e01'
+const mailLine = 'mail: new 0a1b2c3d4e01 from x kind inform; read: `mail read`'
+async function mailHost(opts = {}) {
+  const answer = { tip: 't1', lines: [mailLine], keys: [MAIL_KEY] }
+  const h = await start({ env: { MAILBOX_REPO: 'repo', HOME: '/home/u' }, python: argv => ({ exitCode: 0, stdout: argv.includes('peek') ? JSON.stringify(answer) + '\n' : '', stderr: '' }), ...opts })
+  await fire(h, 'session.start', {})
+  await settle()
+  return h
+}
+const mailCalls = (h, verb) => h.pythonCalls.filter(a => a.includes(verb))
+
+await test('mail: an idle beat sends new mail as one plugin prompt, marks it after, and reads nothing again while the tip stands', async () => {
+  const h = await mailHost()
+  await tickBeat(h)
+  same(h.submits.map(s => [s.text.includes(mailLine), s.asUser]), [[true, undefined]], 'one prompt, not as the person')
+  same(mailCalls(h, 'mark').map(a => a.at(-1)), [MAIL_KEY], 'the id is marked after the submit')
+  same(h.store.get('mailtip'), { tip: 't1', at: NOW }, 'the tip is shared')
+  await tickBeat(h)
+  same(mailCalls(h, 'peek').length, 1, 'a fresh equal tip starts no process')
+  h.now = NOW + lib.HEARTBEAT_MS
+  await tickBeat(h)
+  same(mailCalls(h, 'peek').length, 2, 'a stale tip is checked again')
+  same(mailCalls(h, 'peek')[1].slice(-2), ['--tip', 't1'], 'the last tip goes with the check')
+})
+
+await test('mail: a refused submit marks nothing and the next beat tries again', async () => {
+  const h = await mailHost({ submitFails: true })
+  await tickBeat(h)
+  same(mailCalls(h, 'mark'), [], 'nothing marked')
+  h.submitFails = false
+  await tickBeat(h)
+  same(h.submits.length, 1, 'sent on the next beat')
+})
+
+await test('mail: nothing is checked in a working turn, a cloud session, with no mailbox, after a stop, or over the wind-down line', async () => {
+  const usage = { at: NOW, windows: [{ kind: 'seven_day', percentUsed: 95, resetsAt: '2999-01-01T00:00:00Z' }] }
+  const cases = {
+    working: await mailHost(),
+    cloud: await mailHost({ env: { MAILBOX_REPO: 'repo', HOME: '/home/u', CLAUDE_CODE_REMOTE: 'true' } }),
+    nobox: await mailHost({ env: { HOME: '/home/u' } }),
+    stopped: await mailHost({ seed: [['stopped:' + ID, { at: NOW }]] }),
+    braked: await mailHost({ seed: [['usage:' + OTHER, usage]] }),
+  }
+  await fire(cases.working, 'turn.start', { text: '', turnId: 't1' })
+  for (const [name, h] of Object.entries(cases)) {
+    await tickBeat(h)
+    same([mailCalls(h, 'peek').length, h.submits.length], [0, 0], name)
+  }
+})
+
+await test('mail: a check that cannot read (exit 2) sends nothing and keeps looking', async () => {
+  const h = await mailHost({ python: () => ({ exitCode: 2, stdout: '', stderr: 'mail unknown: x' }) })
+  await tickBeat(h)
+  await tickBeat(h)
+  same([mailCalls(h, 'peek').length, h.submits.length], [2, 0], 'two checks, no prompt')
+})
+
+await test('mail: a turn may change the session\'s folder or leases, so the check after it asks again with no last tip', async () => {
+  const h = await mailHost()
+  await tickBeat(h)
+  await fire(h, 'turn.start', { text: '', turnId: 't1' })
+  await fire(h, 'turn.complete', { durationMs: 1000, isAborted: false, turnId: 't1' })
+  await settle()
+  await tickBeat(h)
+  same(mailCalls(h, 'peek').map(a => a.includes('--tip')), [false, false], 'no tip goes with the check after a turn')
+})
+
 const fails =results.filter(r => r.startsWith('FAIL')).length
 console.log(results.join('\n'))
 console.log(`session-board pins: ${results.length - fails} pass, ${fails} fail of ${results.length}`)

@@ -553,7 +553,7 @@ def judge_mail(args):
         if not mail.must(["ls-tree", "--name-only", mail_tip, "--", done], env, cache).strip():
             raise not_counted("no %s at the mail tip: the mail is not taken, or the page took it back" % done)
         word = "(^|[^A-Za-z0-9_.-])%s([^A-Za-z0-9_.-]|$)" % args.item.replace(".", "[.]")
-        code, out, err = mail.git(["grep", "-a", "-l", "-E", "-e", word, mail_tip, "--", "mail/%s/" % addr], env, cache)
+        code, out, err = mail.git(["grep", "-a", "-l", "-E", "-e", word, mail_tip, "--", ":(glob)mail/%s/*" % addr], env, cache)
         if code not in (0, 1):  # 1 is no match
             raise mail.MailError(mail.reason(err))
         if code == 0:

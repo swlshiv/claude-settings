@@ -1,0 +1,1 @@
+- mail-role-second-take-text: with no `--addr`, a second `mail take` of a taken role message says "no open message", not "taken by another" (`take` in `bin/mail` looks up `done/` without the role folders). Found by the review of PR 5908. Seen: 2026-12-26 x1
