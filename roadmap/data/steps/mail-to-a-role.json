@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "doing",
- "updatedAt": "2026-12-26T13:25:24-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-26T14:45:47-06:00",
  "id": "mail-to-a-role",
  "title": "Mail sent to a role reaches whoever holds that role's lease",
  "why": "Mail to an old session's address is stranded when another session takes the role over.",
  "source": "Owner, triage chat, 13:24 CST Dec 26: \"Is there a way the message could be tied to a lease rather than a actual session? ... if so, spawn a separate session underneath you to tackle this with me\"",
- "note": "Lane lane/mail-to-a-role, a child of triage."
+ "note": "Lane lane/mail-to-a-role, a child of triage.\nDone check green on main: #5908"
 }
