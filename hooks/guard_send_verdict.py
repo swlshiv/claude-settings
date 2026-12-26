@@ -30,7 +30,7 @@ import sys
 
 import shared_names
 from shared_names import SHELL_TOOLS
-from guard_core import basename, refuse, resolve_command, segment_tokens, split_segments
+from guard_core import ASSIGNMENT, basename, refuse, resolve_command, segment_tokens, split_segments
 from send_text import send_texts
 
 RULE = "verdict-claim-needs-run"
@@ -317,20 +317,31 @@ def word_files(word):
     return names
 
 
+def run_words(tokens):
+    """(assignments, words): the program a tokenized segment runs, with its arguments, less each wrapper ahead of it
+    (guard_core.resolve_command's and RUN_WRAPPERS), and the `VAR=value` words that stood among those wrappers. The one
+    home of the wrapper strip: runs_file and hooks/guard_verified.py read it."""
+    assignments, words = [], list(tokens)
+    while words:
+        index = resolve_command(words)
+        if index is None:
+            return assignments + [w for w in words if ASSIGNMENT.match(w)], []
+        assignments += [w for w in words[:index] if ASSIGNMENT.match(w)]
+        words = words[index:]
+        if basename(words[0]) not in RUN_WRAPPERS:
+            break
+        while words and basename(words[0]) in RUN_WRAPPERS:
+            words = words[1:]
+        while words and words[0] == "--":  # `compile-queue run -- python3 file`: the `--` ends the wrapper's flags
+            words = words[1:]
+    return assignments, words
+
+
 def runs_file(command, files):
     """True when a segment of `command` runs one of `files`: a runner word over it, or the file itself as the program. A
     cat, a Read-like command and `python -m py_compile` name the file and run nothing."""
     for segment in split_segments(command):
-        tokens = segment_tokens(segment)
-        index = resolve_command(tokens) if tokens else None
-        if index is None:
-            continue
-        words = tokens[index:]
-        wrapped = False
-        while words and basename(words[0]) in RUN_WRAPPERS:
-            words, wrapped = words[1:], True
-        while wrapped and words and words[0] == "--":  # `compile-queue run -- python3 file`: the `--` ends the wrapper's flags
-            words = words[1:]
+        words = run_words(segment_tokens(segment) or [])[1]
         if not words or any(w in READ_ONLY_WORDS for w in words):
             continue
         named = any(n == f or n.endswith("/" + f) or basename(n) == basename(f)

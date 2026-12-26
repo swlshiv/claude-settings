@@ -93,6 +93,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   cite-by-id          deny. Text: hooks/guard_cite.py
   lane-by-slug         deny. Text: hooks/guard_cite.py
   scratchpad-commit-msg-owner  deny. Text: hooks/guard_cite.py
+  verified-needs-run  deny. Text: hooks/guard_verified.py
   machine-wide-kill   deny. A kill by name or pattern, or of a literal pid this session does not own.
                        A pid is owned when it descends from this session, when its environment holds
                        this session's tag and its parent or grandparent is init (a re-parented job),
@@ -627,7 +628,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_verified", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -1378,6 +1379,8 @@ while True:
         import guard_send_verdict  # noqa: F401  its hit(call) and shell_hit(call) run through guard_core.run_family_hits
         _loading = "guard_relay_grant"
         import guard_relay_grant  # noqa: F401  its hit(call) runs through guard_core.run_family_hits
+        _loading = "guard_verified"
+        import guard_verified  # noqa: F401  its shell_hit(call) runs through guard_core.run_family_hits
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
         # path (decision install-hooks-whole), never a fallback that judges with the read missing.
         # guard_kill imports proc_env above, so its failure surfaces under guard_kill's name.
