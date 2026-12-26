@@ -12,7 +12,7 @@ each one select_runs picks. A closed PR loses every unfinished run of its head b
 that review started has no reader, while a lane-touched-tests run, which draft starts, keeps going. An open ready PR loses
 nothing. It fails safe: any other state, another open PR on the same head branch, a read it cannot parse or a gh call that
 fails cancels nothing, and an unreadable input exits non-zero so the run shows red; the draft path names such a read
-"unknown".
+"unknown". A draft that was closed and opened again, with no return to draft, cancels nothing and exits 0.
 
 GitHub does not cancel a queue run when the queue replaces its group. The queue deletes a group's branch when the group
 merges or is replaced, and that delete event is the signal. With --deleted-queue it cancels the unfinished `checks` queue
@@ -242,6 +242,17 @@ def list_pr_events(repo, pr_number):
                         "--jq", ".[]"])
 
 
+def event_action():
+    """The action of the event that started this run, or None when its file cannot be read. It only tells a reopened draft
+    from a failed read: what is cancelled comes from the API reads alone."""
+    try:
+        with open(os.environ.get("GITHUB_EVENT_PATH", ""), encoding="utf-8") as f:
+            event = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return event.get("action") if isinstance(event, dict) else None
+
+
 def list_open_prs_on_head(repo, pr):
     owner = pr["head"]["repo"]["full_name"].split("/")[0]
     return _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/pulls", "-f", "state=open",
@@ -359,6 +370,9 @@ def main(argv):
             # One read, before the run list: a PR that went to draft has the event; a PR with none has no cut-off.
             draft_at = newest_draft_time(list_pr_events(repo, pr_number))
             if draft_at is None:
+                if event_action() == "closed":  # a close of a draft that is open again: it was never ready, so no run is stale
+                    print(f"PR {pr_number} is an open draft that was closed and opened again, with no return to draft: nothing cancelled")
+                    return 0
                 raise ReadError(f"the PR has no {' or '.join(DRAFT_EVENTS)} event, so there is no cut-off time")
         runs = list_active_runs(repo)
         if draft_mode:
