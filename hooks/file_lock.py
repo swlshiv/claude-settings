@@ -56,7 +56,8 @@ def replace_file(temp, path, clock=None, sleep=None, give_up_at=None):
 
     Windows: the replace fails while another process holds `path` open, so it is tried again. With no `give_up_at`
     the tries end after the silence window of a hook read (git_reads.READ_SILENCE_ROW of hooks/limits.json): a
-    refusal that long is a hang (decision hang-stop).
+    refusal that long is a hang (decision hang-stop). A folder at `path`, or a `path` that is not writable (the read-only
+    attribute), refuses every try, so it raises at once.
     Elsewhere: a reader does not block a replace, so a PermissionError raises at once.
     A caller that sets `give_up_at`, a `clock()` time or math.inf, is retried until then on every system.
     """
@@ -70,6 +71,8 @@ def replace_file(temp, path, clock=None, sleep=None, give_up_at=None):
             if give_up_at is None:
                 if os.name != "nt":
                     raise
+                if os.path.isdir(path) or (os.path.exists(path) and not os.access(path, os.W_OK)):
+                    raise  # no wait ends this refusal
                 import git_reads  # lazy: only a refused replace pays for these two
                 import limits
                 give_up_at = clock() + limits.limit(git_reads.READ_SILENCE_ROW) - REPLACE_RETRY_SECONDS

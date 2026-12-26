@@ -7269,6 +7269,16 @@ class PidAlive(unittest.TestCase):
         kill.assert_called_once_with(1234, 0)
         self.assertIs(alive, True, "an OSError that proves nothing did not read as alive: %r" % (alive,))
 
+    def test_a_helper_with_no_pid_running_reads_alive(self):
+        for label, helper, expected in (("the helper did not load", subprocess, True), ("an older helper", types.SimpleNamespace(), True),
+                                        ("control: a helper that reads it dead", types.SimpleNamespace(pid_running=lambda pid: False), False)):
+            with self.subTest(label), unittest.mock.patch.object(merge, "_nowindow", helper):
+                try:
+                    alive = merge.pid_alive(1234)
+                except AttributeError as error:
+                    alive = "raised %r" % (error,)
+                self.assertIs(alive, expected, "%s: pid_alive read %r, expected %r" % (label, alive, expected))
+
     def test_a_process_that_exited_reads_dead_and_its_handle_is_closed(self):
         alive, k = self.probe(77, exit_code=1)
         self.assertFalse(alive)

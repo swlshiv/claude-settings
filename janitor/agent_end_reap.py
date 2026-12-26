@@ -92,7 +92,7 @@ except ImportError:  # a hook never dies for a missing helper (it lands a moment
 
 AGENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_LOG_LINES = 200  # the payload log keeps the last 200 runs
-LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock, the read or the replace
+LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock or the read; file_lock.replace_file pauses on its own  # time-pinned-ok: the caller's deadline ends the wait
 CURSOR_MAX_CHARS = 4096  # the cursor file holds one path; a longer read is cut
 
 
@@ -295,8 +295,8 @@ def log(record: dict, replace_run=None, give_up_at=None):
     - a read of the log fails with any other OSError but a missing file; the row drops at once
     - the folder, the lock file or the temp file cannot be written
     - the replace is refused with an OSError other than PermissionError
-    A read refused with PermissionError is retried every LOG_RETRY_SECONDS until GIVE_UP_AT, as the
-    replace is, so a refusal that passes lets the row land.
+    A read refused with PermissionError is retried every LOG_RETRY_SECONDS until GIVE_UP_AT, and the
+    replace is retried until then too, so a refusal that passes lets the row land.
     A drop does not raise out of log(), so the hook's exit stays 0. A record that cannot be serialised
     raises before any write, and no drop row is written for it. A drop goes as one JSON line (`at`, `run`,
     `error`) to the drops file, drops_path(), and then to stderr. The append comes first, so a closed
