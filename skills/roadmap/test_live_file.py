@@ -48,7 +48,6 @@ class LiveFileFixture(tb.UpkeepFixture):
         self.ledger = folder / "ledger.json"
         self.target = folder / "out" / "live.json"
         self.target.parent.mkdir()
-        self.titles = None  # the --titles file, named only when a case sets it
 
     def pull(self, number, branch, draft=False, body=None):
         """A GitHub list row (rest_draft) with the fields the added keys are read from. body None is GitHub's null."""
@@ -65,8 +64,7 @@ class LiveFileFixture(tb.UpkeepFixture):
         return value
 
     def argv(self):
-        argv = ["--repo", str(self.repo), "--ledger", str(self.ledger), "--out", str(self.target)]
-        return argv if self.titles is None else argv + ["--titles", str(self.titles)]
+        return ["--repo", str(self.repo), "--ledger", str(self.ledger), "--out", str(self.target)]
 
     def command(self):
         """(exit code, stderr) of live_file.py run as __main__ with the three flags."""
@@ -82,13 +80,6 @@ class LiveFileFixture(tb.UpkeepFixture):
             err.write(code)
             code = 1
         return code or 0, err.getvalue()
-
-    def use_titles(self, value=None):
-        """Name a --titles file holding `value`: text as it is, None for a file that does not exist."""
-        self.titles = self.ledger.with_name("titles.json")
-        self.titles.unlink(missing_ok=True)
-        if value is not None:
-            self.titles.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
 
     def written(self):
         code, err = self.command()
@@ -160,28 +151,13 @@ class GoodFile(LiveFileFixture):
         self.assertEqual(len(urls), 1, "the open pulls were not read exactly once: %s" % urls)
         self.assertIn("/repos/other/name/pulls?", urls[0], "the extras' github name was not used")
 
-    def test_session_titles_hold_only_the_named_ids_that_have_a_text_title(self):
-        number_titled = "session_01NumberTitle"
-        self.write_ledger()
-        self.serve_pulls([self.pull(3, "feat-three", body=BODY % CLOUD), self.pull(9, "feat-nine", body=LOCAL),
-                          self.pull(11, "feat-eleven", body=BODY % number_titled)])
-        self.use_titles({CLOUD: "Cloud lane", LOCAL: "", number_titled: 5, "session_01NoPullNames": "Other lane"})
-        self.assertEqual(self.written().get("sessionTitles"), {CLOUD: "Cloud lane"})
-
-
-class BuildCarriesTitles(LiveFileFixture):
-    def test_build_carries_session_titles_unchanged_and_a_wrong_shape_drops_only_that_key(self):
-        value = self.publish(pulls=[self.live_pull(3, "feat-three")])
-        titles = {CLOUD: "Cloud lane"}
-        cases = {"an object": (titles, titles), "absent": (None, None), "a list": (["Cloud lane"], None),
-                 "a text": ("Cloud lane", None)}
-        for name, (given, carried) in cases.items():
-            with self.subTest(sessionTitles=name):
-                self.write_live(value if given is None else dict(value, sessionTitles=given))
-                page, _ = self.build_from_main("--live", str(self.live), expect=(0, 1, None))
-                live = tb.build_info(page)["live"]
-                self.assertEqual([p["number"] for p in live.get("pulls") or []], [3], "the pulls are lost")
-                self.assertEqual(("sessionTitles" in live, live.get("sessionTitles")), (carried is not None, carried))
+class StatusFile(LiveFileFixture):
+    def test_the_status_file_carries_each_session_and_url_but_no_head_or_created_at(self):
+        self.publish(pulls=[dict(self.live_pull(3, "feat-three"), session=CLOUD, url=URL % 3, head=SHA, createdAt=CREATED)])
+        pulls = json.loads(self.status_from_main("--live", str(self.live))[0])["build"]["live"].get("pulls") or []
+        self.assertEqual([p["number"] for p in pulls], [3], "the pull is lost")
+        self.assertEqual({k: pulls[0].get(k) for k in ("session", "url")}, {"session": CLOUD, "url": URL % 3})
+        self.assertEqual([k for k in ("head", "createdAt") if k in pulls[0]], [], "a private key is published")
 
 
 class Refusals(LiveFileFixture):
@@ -217,14 +193,6 @@ class Refusals(LiveFileFixture):
                 if value is not None:
                     self.write_ledger(value)
                 self.assert_refused("ledger")
-
-    def test_a_missing_or_wrong_shape_titles_file_writes_nothing(self):
-        self.write_ledger()
-        self.serve_pulls([self.pull(3, "feat-three", body=BODY % CLOUD)])
-        for name, value in {"missing": None, "not JSON": "{", "a list": [], "a text": '"titles"'}.items():
-            with self.subTest(titles=name):
-                self.use_titles(value)
-                self.assert_refused("titles")
 
     def test_run_as_a_script_with_no_token_it_exits_1_and_writes_nothing(self):
         self.assertTrue(COMMAND.is_file(), "skills/roadmap/live_file.py does not exist")
@@ -291,6 +259,12 @@ class AddedPullKeys(LiveFileFixture):
             "local then cloud": ("%s\n%s" % (LOCAL, BODY % CLOUD), CLOUD),
             "no id": ("Words of the description.", None),
             "a null body": (None, None),
+            "look-alike words": ("test_session_start.py session_queue session_start", None),
+            "19 characters after session_": (CLOUD[:-1], None),
+            "a word character before": ("x" + CLOUD, None),
+            "a word character after": (CLOUD + "_x", None),
+            "a local id that is not a full uuid": (LOCAL[:-1], None),
+            "an id then look-alike words": (BODY % CLOUD + "test_session_start.py", CLOUD),
         }
         for name, (body, session) in cases.items():
             with self.subTest(body=name):
