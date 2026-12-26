@@ -4476,7 +4476,8 @@ class ChildTableTests(unittest.TestCase):
             "lint/check_d.py": "",
             "lint/check_e.py": "",
             "lint/test_check_a.py": "",
-            "lint/compliance_probes.py": 'SHARED_ROW = "test-pick: shared"\n',
+            # `a` and `def` stand in this text by chance: no group prints either as an item
+            "lint/compliance_probes.py": 'SHARED_ROW = "test-pick: shared"\ndef probe():\n    return "a def"\n',
             "skills/compliance-check/probes.md":
                 "## Probes per group\n\n| Roles | read the log | a test first <!-- hand:tests-first --> |\n",
             "actions/probe/action.yml": "name: probe\n",
@@ -4525,12 +4526,18 @@ class ChildTableTests(unittest.TestCase):
                 self.assert_one_problem(section, name, **{section: {name: entry}})
 
     def test_a_row_that_does_not_resolve_fails_and_names_it(self):
-        for row in ("nogroup", "words: text the probes file never holds", "hand:no-such-id", "scorecard", "hooks"):
+        for row in ("nogroup", "words: text the probes file never holds", "words: ", "words: a", "ci: def",
+                    "hand:no-such-id", "scorecard", "hooks"):
             with self.subTest(row):
                 self.assert_new_check_refused(rows(row), row)
 
     def test_an_open_slug_with_no_debt_file_fails(self):
-        self.assert_new_check_refused(gaps("no-such-debt"), "no-such-debt")
+        for what, slug, files in (("no file", "no-such-debt", {}), ("the folder's readme", "README", {}),
+                                  ("a path below the folder", "sub/gap", {"docs/debts/sub/gap.md": "What: a gap.\n"}),
+                                  ("a path out of the folder", "../decisions/a-record", {})):
+            with self.subTest(what):
+                self.assert_one_problem("checks", "check_x", slug, checks={"check_x": gaps(slug)},
+                                        files=dict(files, **{"lint/check_x.py": ""}))
 
     def test_a_debt_that_lists_gaps_and_that_no_entry_names_fails(self):
         self.assert_one_problem("lost-hole", "docs/debts/", files={"docs/debts/lost-hole.md": "Holes: 56\n"})
@@ -4541,6 +4548,29 @@ class ChildTableTests(unittest.TestCase):
                                     ("a file that is not there", "hooks/gone.py", 'READS = "hooks/gone.py"\n')):
             with self.subTest(what):
                 self.assert_new_check_refused(no_row("parent-only", names), "parent-only", source=source)
+
+    def test_parent_only_refuses_the_check_s_own_files_and_a_mention_that_reads_nothing(self):
+        for what, names, source in (
+                ("its own source", "lint/check_x.py", 'ME = "lint/check_x.py"\n'),
+                ("its own test", "lint/test_check_x.py", 'TEST = "lint/test_check_x.py"\n'),
+                ("its own short-named test", "lint/test_x.py", 'TEST = "lint/test_x.py"\n'),
+                ("a comment", PARENT_FILE, "READS = None  # not %s\n" % PARENT_FILE),
+                ("a usage line in the docstring", PARENT_FILE,
+                 '"""A check.\n\nUsage: python3 lint/check_x.py %s\n"""\n' % PARENT_FILE),
+                ("a printed usage line", PARENT_FILE, 'print("usage: check_x.py [%s]")\n' % PARENT_FILE)):
+            with self.subTest(what):
+                files = {"lint/check_x.py": source}
+                if names != "lint/check_x.py":
+                    files[names] = ""
+                self.assert_one_problem("checks", "check_x", "parent-only",
+                                        checks={"check_x": no_row("parent-only", names)}, files=files)
+
+    def test_parent_only_refuses_a_file_of_the_action_s_own_folder(self):
+        for names in ("actions/fresh/action.yml", "actions/fresh/run.py"):
+            with self.subTest(names):
+                self.assert_one_problem("actions", "fresh", "parent-only",
+                                        actions={"fresh": no_row("parent-only", names)},
+                                        files={"actions/fresh/action.yml": "name: fresh\n", "actions/fresh/run.py": ""})
 
     def test_no_file_on_a_check_fails(self):
         self.assert_new_check_refused(no_row("no-file"), "no-file")
