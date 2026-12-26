@@ -4290,6 +4290,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
+    # hooks/guard_pr_close.py holds the pr-close-needs-reason rule. Its mutants meet that family's section.
+    "hooks/guard_pr_close.py": ["pr-close-needs-reason"],
     # hooks/guard_pages.py holds the question-form loader the page rules call, the family copy of the crash refusal it prints,
     # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
