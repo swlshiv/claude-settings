@@ -5,7 +5,7 @@ Every case builds a throwaway repo with a local `origin` and asks the check for 
 Red cases: a squash that carries the pre-deletion copy of a file (a revert nobody wrote), and a
 merge that drops a parent's added line.
 """
-import atexit, contextlib, difflib, inspect, io, json, multiprocessing.process, os, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+import atexit, contextlib, difflib, inspect, io, json, multiprocessing.process, os, shutil, signal, subprocess, sys, tempfile, time, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -1660,6 +1660,76 @@ if "diff" in args and args[-1] == %(hold)r and not os.path.exists(%(held)r):
 sys.exit(subprocess.call([%(git)r, *args]))
 """
 
+# A `git` first on PATH. At the `diff <parent> <merge>` of the merge DOOMED it logs its parent, the worker, and kills it.
+KILLING_GIT = """#!%(python)s
+import os, signal, subprocess, sys
+args = sys.argv[1:]
+if "diff" in args and args[-1] == %(doomed)r:
+    with open(%(log)r, "a") as f:
+        f.write("%%d\\n" %% os.getppid())
+    os.kill(os.getppid(), signal.SIGKILL)
+    sys.exit(1)
+sys.exit(subprocess.call([%(git)r, *args]))
+"""
+
+# A `git` first on PATH. At the `diff <parent> <merge>` of any of MERGES it logs its parent, the worker, and waits for the
+# file `release`, so the worker is in a read for as long as the case needs.
+WAITING_GIT = """#!%(python)s
+import os, subprocess, sys, time
+args = sys.argv[1:]
+if "diff" in args and args[-1] in %(merges)r:
+    with open(%(log)r, "a") as f:
+        f.write("%%d\\n" %% os.getppid())
+    end = time.monotonic() + 120  # a hang guard for a case that died: no verdict reads the time
+    while not os.path.exists(%(release)r) and time.monotonic() < end:
+        time.sleep(0.02)
+    sys.exit(1)
+sys.exit(subprocess.call([%(git)r, *args]))
+"""
+
+
+def fake_git(script, **slots):
+    """Writes `script` as a `git` in a new folder. -> (the folder, an environment with it first on PATH)."""
+    bin_dir = tempfile.mkdtemp(dir=RUN)
+    slots = {k: os.path.join(bin_dir, v[1]) if isinstance(v, tuple) else v for k, v in slots.items()}
+    fake = os.path.join(bin_dir, "git")
+    with open(fake, "w", encoding="utf-8") as f:
+        f.write(script % dict(slots, python=sys.executable, git=shutil.which("git")))
+    os.chmod(fake, 0o755)
+    return bin_dir, dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"])
+
+
+def in_folder(name):
+    """A fake_git slot: the path of `name` in the fake's own folder."""
+    return ("in folder", name)
+
+
+def logged_pids(path):
+    """The process ids a fake git logged, one a line. A line still being written is left for the next read."""
+    if not os.path.exists(path):
+        return set()
+    with open(path, encoding="utf-8") as f:
+        return {int(l) for l in f.read().split("\n")[:-1]}
+
+
+def running(pid):
+    """Whether process `pid` still runs. A zombie has ended, and waits only for its parent to read its exit."""
+    if not _test_temp.pid_alive(pid):
+        return False
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as f:
+            return f.read().rpartition(")")[2].split()[0] != "Z"
+    except FileNotFoundError:
+        return not os.path.isdir("/proc")
+
+
+def wait_for(done, cap=30):
+    """Polls `done()` until it is true, or for `cap` seconds (a hang guard, far above the wait). -> the last answer."""
+    end = time.monotonic() + cap
+    while not done() and time.monotonic() < end:
+        time.sleep(0.02)
+    return done()
+
 
 class HistoryJobs(unittest.TestCase):
     """--history --jobs N: each commit is one task in a worker process, and the user sees what --jobs 1 prints."""
@@ -1705,16 +1775,10 @@ class HistoryJobs(unittest.TestCase):
         _, first, _, later, after = self.r.sh("rev-list", "--merges", "main").split()[:5]
         for m in (first, later):
             self.assertIn("merge %s drops" % m[:9], want, "premise: a merge the case orders has no finding")
-        bin_dir = tempfile.mkdtemp(dir=RUN)
-        flag, held = os.path.join(bin_dir, "flag"), os.path.join(bin_dir, "held")
-        fake = os.path.join(bin_dir, "git")
-        with open(fake, "w", encoding="utf-8") as f:
-            f.write(HOLDING_GIT % {"python": sys.executable, "git": shutil.which("git"), "hold": first, "release": after,
-                                   "flag": flag, "held": held})
-        os.chmod(fake, 0o755)
-        rc, out, err = audit(self.r, "--jobs", "2", env=dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"]))
+        bin_dir, env = fake_git(HOLDING_GIT, hold=first, release=after, flag=in_folder("flag"), held=in_folder("held"))
+        rc, out, err = audit(self.r, "--jobs", "2", env=env)
         self.assertEqual(rc, 0, "--jobs 2 did not exit 0: " + err)
-        with open(held, encoding="utf-8") as f:
+        with open(os.path.join(bin_dir, "held"), encoding="utf-8") as f:
             self.assertEqual(f.read().split()[0], "released", "the later task did not start while the earlier one was held, so the order was not tested")
         self.assertEqual(out.decode("utf-8"), want, "the output order followed the order the tasks ended in")
 
@@ -1740,6 +1804,45 @@ class HistoryJobs(unittest.TestCase):
                 self.assertIn(bad[:9], text, "the UNKNOWN does not name the commit that was not read")
                 self.assertNotIn("commit(s) read", text, "a commit was not read, and the audit still printed its total")
                 self.assertEqual(rc, 2, "--strict with an unread commit did not exit 2")
+
+    @unittest.skipUnless(os.name == "posix", "the fixture is a `git` script on PATH, which Windows does not start")
+    def test_a_worker_that_dies_leaves_the_audit_unknown_with_no_total(self):
+        doomed = self.r.sh("rev-list", "--merges", "main").split()[0]
+        bin_dir, env = fake_git(KILLING_GIT, doomed=doomed, log=in_folder("killed"))
+        rc, out, err = audit(self.r, "--jobs", "3", "--strict", env=env)
+        text = out.decode("utf-8", "replace")
+        self.assertTrue(logged_pids(os.path.join(bin_dir, "killed")), "premise: no worker read the merge, so none was killed: " + err)
+        self.assertNotIn("commit(s) read", text, "a worker died, and the audit still printed its total")
+        self.assertRegex(text, r"UNKNOWN: commit [0-9a-f]{9} was not read", "a dead worker printed no UNKNOWN that names a commit: " + text + err)
+        self.assertEqual(rc, 2, "--strict with a dead worker did not exit 2: " + err)
+
+    @unittest.skipUnless(os.name == "posix", "Windows has no SIGTERM to deliver (terminate() is TerminateProcess) and does not start the `git` script on PATH")
+    def test_sigterm_to_the_audit_alone_leaves_no_worker(self):
+        merges = self.r.sh("rev-list", "--merges", "main").split()
+        bin_dir, env = fake_git(WAITING_GIT, merges=merges, log=in_folder("workers"), release=in_folder("release"))
+        env.pop("CI", None)
+        log, said = os.path.join(bin_dir, "workers"), os.path.join(bin_dir, "said")
+        with open(said, "wb") as f:  # a file, not a pipe: a worker left alive would hold a pipe open
+            proc = subprocess.Popen([sys.executable, os.path.join(HERE, "check_silent_undo.py"), "--history", "main", "--repo",
+                                     self.r.dir, "--jobs", "2"], stdout=f, stderr=f, env=env)
+
+        def end_all():
+            open(os.path.join(bin_dir, "release"), "w").close()
+            for pid in logged_pids(log):
+                if running(pid):
+                    os.kill(pid, signal.SIGKILL)
+            proc.kill()
+            proc.wait()
+        self.addCleanup(end_all)
+        wait_for(lambda: len(logged_pids(log)) == 2 or proc.poll() is not None)
+        workers = logged_pids(log)
+        with open(said, encoding="utf-8", errors="replace") as f:
+            self.assertEqual((len(workers), proc.poll()), (2, None), "premise: two workers are not waiting in git: " + f.read())
+        self.assertNotIn(proc.pid, workers, "premise: the audit's own process made the read")
+        proc.terminate()
+        self.assertTrue(wait_for(lambda: proc.poll() is not None), "SIGTERM did not end the audit")
+        wait_for(lambda: not any(map(running, workers)))
+        self.assertEqual([p for p in workers if running(p)], [], "workers still run after SIGTERM ended the audit")
 
     def starts(self, *extra, processors=3):
         """How many processes main() starts on the fixture through multiprocessing, on a machine that lets this process use
