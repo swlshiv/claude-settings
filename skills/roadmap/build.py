@@ -1287,12 +1287,12 @@ def render_block(data, info):
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
 
-STATUS_THREADS_WHY = "unknown (thread titles are not published: the status file is public)"
+STATUS_THREADS_WHY = "unknown (the status file carries no thread list)"
 
 
 def status_build(info, slug):
-    """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. The file is public, so
-    each field is taken by name. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
+    """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. Each field is
+    taken by name, so a new one goes in only on purpose. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
     counts it with no detail of the row. A list whose every row was left out is None, never empty."""
     def only(row, *keys):
         return {k: row[k] for k in keys if k in row}

@@ -46,7 +46,7 @@ This skill never calls `Artifact` for a page.
 
 On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), the Status tab takes a file, not a page write:
 
-1. Build to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live <live file> --items-from <scratch>/waiting --status-json <scratch file>`. `<scratch>/waiting` is the `waiting` folder of `origin/roadmap`, from `git archive` (skill waiting-page, "On a moved repo: git in place of ArtifactData"). `--items-from` needs `--live`. Leave `items` out of the live file: the store's items replace it.
+1. Build to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live <live file> --items-from <scratch>/waiting --status-json <scratch file>`. `<scratch>/waiting` is the `waiting` folder of `origin/roadmap`, from `git archive` (skill waiting-page, "On a moved repo: git in place of ArtifactData"). `--items-from` needs `--live`. `<live file>` is what `live_file.py` writes ("Live work"). It holds no `items`: the store's items take that place.
 2. The lease holder commits it: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --status <scratch file>`. It commits `waiting/status.json` only when a field other than `build.builtAt` changed.
 
 Neither step calls ArtifactData.
