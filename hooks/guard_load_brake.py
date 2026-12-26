@@ -12,6 +12,7 @@ import importlib
 import os
 import collections
 import json
+import random
 import re
 import shlex
 import stat
@@ -426,7 +427,7 @@ def _wait_row(text):
 
 
 def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=None, poll=CPU_POLL_S, limit_s=None, lift=None,
-                 read_critical=None):
+                 read_critical=None, judge=None):
     """The one wait for the CPU and for critical memory (owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU";
     the lane lint, the ready checks and the compile queue all call it). -> True when the owner's grant lifted it, else False.
     Returns at once when the caller's word for the CPU is not "wait" (judge_cpu: under the limit, an unread load, a platform with
@@ -438,20 +439,22 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     than `limit_s` plus one poll (a read that would end past that is not started). `say`, `sleep`, `read`, `platform`, `lift` and
     `read_critical` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads the machine's CPU
     (_cpu_reader: the 5-minute load per CPU, or on Windows the busy share over CPU_WINDOW_S), and `read_critical` left out reads
-    _read_memory_critical. The wait takes no lock and writes only its guard.log rows."""
+    _read_memory_critical. `judge` is the verdict on one reading, judge_cpu (the Busy limit) when left out: a caller that waits on
+    another limit passes its own (wait_out_full_cpu). The wait takes no lock and writes only its guard.log rows."""
     start = time.monotonic()  # the limit counts from the call, so a first read's window counts against it
     # What one read costs in seconds: the Windows window when the default reader sleeps it, else nothing.
     read_s = CPU_WINDOW_S if read is None and _is_windows(platform) else 0.0
     read = read or _cpu_reader(platform)
     read_critical = read_critical or (lambda: _read_memory_critical())
     lift = lift or _owner_lift
+    judge = judge or (lambda per_cpu: judge_cpu(per_cpu, caller, platform))
     # The latest poll: the mode it judged under (each poll reads the mode file once, in judge_cpu) and what holds the wait.
     seen = {"mode": MODE_NORMAL, "per_cpu": None, "cpu": False, "memory": False}
 
     def over():
         try:  # the brake's rule: a reading that fails counts as normal
             per_cpu = read()
-            verdict = judge_cpu(per_cpu, caller, platform)
+            verdict = judge(per_cpu)
             seen.update(mode=verdict["mode"], per_cpu=per_cpu, cpu=verdict["action"] == "wait")
         except Exception:
             seen["cpu"] = False
@@ -831,9 +834,72 @@ def last_commit_call(tool: str, tool_input) -> bool:
     return True
 
 
+# THE PAUSE AT CPU FULL (owner, 14:42 CST Dec 26 2026, "Yes, build it"; decision machine-load-brake, "Pause in place"). A shell or
+# file write that the CPU alone would stop waits inside this hook, then goes on to the later rules when the CPU is under Full. The
+# app cuts a hook at the command-hook-timeout row and then lets the call through unjudged, so the wait ends well before that.
+CPU_HOLD_ROW = "cpu-full-hold-seconds"
+CPU_HOLD_POLL_S = (10.0, 20.0)   # time-pinned-ok: only how soon a held call sees the load fall; a random gap, so held calls do not all go at once
+LOAD_HELD_REASON = (
+    "the machine is still full (%s) after a wait of %d minutes. Send the same call again to go on waiting: it runs when the load drops. "
+    "If your work can stop here, keep it instead: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
+    "(in another folder, `git -C <dir>` on each). Then end your turn and report the reading. (decision machine-load-brake, a full CPU pauses a call in place)")
+
+
+def cpu_hold_seconds() -> float:
+    """How long one call waits at CPU Full. 0, or a row that cannot be read, holds nothing, and the call is refused at once."""
+    try:
+        return max(0.0, float(limits.limit(CPU_HOLD_ROW)))
+    except Exception:
+        return 0.0
+
+
+def wait_out_full_cpu() -> bool:
+    """Wait while the CPU is at Full (wait_for_cpu). True when the wait ended because the load fell, could not be read or was lifted by
+    the owner's override. False when the time ran out. Each poll is one read_load."""
+    latest = {}
+
+    def read():
+        latest.clear()
+        latest.update(read_load())
+        return _load_value(latest, "load_per_cpu")
+
+    def judge(per_cpu):
+        return _judge(per_cpu, _load_value(latest, "cpu_full_limit"), "full-cpu", latest.get("brake_mode") or MODE_NORMAL)
+    try:
+        wait_for_cpu("this call", say=lambda text: None, sleep=time.sleep, read=read, poll=random.uniform(*CPU_HOLD_POLL_S),
+                     limit_s=cpu_hold_seconds(), read_critical=lambda: False, judge=judge)
+    except CpuWaitTimeout:
+        return False
+    return True
+
+
+def full_machine_hit(reading, stop_reason: str) -> tuple:
+    """(rule reason, matched) for a shell or file write that `reading` stops, else ("", ""). At CPU Full alone the call waits first,
+    and the machine is read again after the wait: it goes on when nothing is Full. Memory and disk never wait, because a wait frees
+    neither."""
+    other, cpu = load_full(reading, critical=False), cpu_full(reading)
+    if cpu and not other and cpu_hold_seconds():
+        fell = wait_out_full_cpu()
+        try:
+            reading = read_load()
+        except Exception:
+            reading = None
+        other = load_full(reading, critical=False)
+        if fell and not other:
+            return "", ""
+        if not fell and not other:
+            cpu = cpu_full(reading)
+            if not cpu:
+                return "", ""
+            return LOAD_HELD_REASON % (", ".join(cpu), round(cpu_hold_seconds() / 60)), ", ".join(cpu)
+        cpu = cpu_full(reading)
+    full = other + cpu
+    return (stop_reason % ", ".join(full), ", ".join(full)) if full else ("", "")
+
+
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
-    per such call; none for a session's own call, which started_session_hit judges, and none for a
+    per such call, and one per poll of a wait at CPU Full (full_machine_hit); none for a session's own call, which started_session_hit judges, and none for a
     start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
@@ -842,12 +908,11 @@ def running_agent_hit(payload, tool: str) -> tuple:
         reading = read_load()
     except Exception:
         return "", ""
-    full = load_full(reading, critical=False) + cpu_full(reading)
-    if not full:
+    if not load_full(reading, critical=False) + cpu_full(reading):
         return "", ""
     if last_commit_call(tool, payload.get("tool_input")):
         return "", ""
-    return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
+    return full_machine_hit(reading, LOAD_LANE_FULL_REASON)
 
 
 # A SESSION THAT ANOTHER SESSION STARTED (owner, 17:47 CST Dec 24 2026, card 1361; decision machine-load-brake, "Started sessions").
@@ -931,9 +996,9 @@ def started_session_hit(payload, tool: str) -> tuple:
         ids = started_session_ids()
         if ids is None or holds_standing_hat(payload, ids) is not False:
             return "", ""
+        return full_machine_hit(reading, LOAD_STARTED_FULL_REASON)
     except Exception:
         return "", ""
-    return LOAD_STARTED_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
 def cpu_full(reading) -> list:
