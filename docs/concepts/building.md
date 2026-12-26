@@ -14,7 +14,7 @@ Building covers four principles: one home per capability, a port keeps behaviour
 - record: uniform-over-variants
 - record: checks-share-the-clause-parser
 - record: one-shared-record-stamp
-- record: hooks-share-the-transcript-reader
+- record: hooks-share-transcript-reader
 - record: restated-text-follows-home
 - record: item-field-rendered
 - record: opt-in-ci-templates-composite

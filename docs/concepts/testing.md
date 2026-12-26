@@ -20,7 +20,7 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 - record: per-case-times
 - record: reuse-needs-checkout-proof
 - record: merge-union-reads-lost
-- record: list-form-subprocess-ignores-a-path-shim-on-windows
+- record: windows-list-argv-skips-shim
 - ruling: timed-tests-hang-guard-ok
 - ruling: time-limit-is-a-hang-guard
 - ruling: own-red-run-keep-refuse-a

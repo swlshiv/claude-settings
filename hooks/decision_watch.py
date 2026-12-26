@@ -106,7 +106,7 @@ import shared_names  # noqa: E402  stdlib only
 from shared_names import SHELL_TOOLS, STATE_DIR_NAME  # noqa: E402
 
 # The tail reader for the cheap check lives in lint/_transcript.py, the one home
-# (docs/decisions/hooks-share-the-transcript-reader.md). The older copies below predate it.
+# (docs/decisions/hooks-share-transcript-reader.md). The older copies below predate it.
 sys.path.insert(0, os.path.join(shared_names.install_root(HERE), "lint"))
 from _transcript import last_human_epoch, head_moved_since, is_last_human  # noqa: E402
 
@@ -610,7 +610,7 @@ JUDGE_INSTRUCTIONS = (
 # one, or one that cannot be opened means the next route. A file that opens but is not text fails
 # closed: no call is made. The parent's own `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are
 # never passed (the allowlist stays closed), and `_scrubber` removes every stored key and the child's token from any
-# error text `_run_model` returns. No cooldown: a dead key is tried first on every call (debt hook-key-no-cooldown). See docs/decisions/reply-judge-samples-never-refuses.md.
+# error text `_run_model` returns. No cooldown: a dead key is tried first on every call (debt hook-key-no-cooldown). See docs/decisions/reply-judge-never-refuses.md.
 CREDENTIALS_FILENAME = ".credentials.json"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 KEY_ENV = "ANTHROPIC_API_KEY"  # the name the child reads; the parent's value under this name is never copied
@@ -664,7 +664,7 @@ def _hook_keys():
 # workspace fails with exit 1, empty stderr and a 400 "not scoped to a workspace" in the stdout JSON `result`, so that phrase is
 # on the list and `_is_failover_error` also moves on a 400 whose result names the API key. The other texts and the exit code
 # of a limit failure are not known (a limit reported at exit 0 never moves on), so the rest is a first guess
-# (docs/decisions/reply-judge-samples-never-refuses.md holds the source and the gaps). A timeout and an
+# (docs/decisions/reply-judge-never-refuses.md holds the source and the gaps). A timeout and an
 # answer of the wrong shape never match: they are not the key's fault, so the call returns them as one key does. A crash
 # matches only when its text holds a phrase: a crash that prints a whole-token code or a word of the list moves on too.
 FAILOVER_PHRASES = ("invalid api key", "authentication", "401", "403", "credit balance", "usage limit", "spend limit",
@@ -1268,7 +1268,7 @@ LINT_DIR = os.path.join(HERE, "..", "lint")
 
 def _shared_transcript():
     """Return `lint/_transcript.py`, the one home of the transcript readers
-    (docs/decisions/hooks-share-the-transcript-reader.md). This section reads through it, never through
+    (docs/decisions/hooks-share-transcript-reader.md). This section reads through it, never through
     the older copies above."""
     if LINT_DIR not in sys.path:
         sys.path.insert(0, LINT_DIR)
@@ -1631,7 +1631,7 @@ def main():
         out = {"systemMessage": joined}
         if model_call is not invoke_model:
             # A split caller shows the verdict and each notice apart (decision
-            # stop-guardrail-became-a-command-hook). The default output keeps the one Stop-hook field only.
+            # stop-guardrail-is-command-hook). The default output keeps the one Stop-hook field only.
             out.update(verdict=message, notices=[n + TAIL for n in notices])
     emit_judge_alert(out)
     sys.exit(0)
