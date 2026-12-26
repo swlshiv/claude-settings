@@ -1,12 +1,12 @@
 {
  "id": "agent-start-wait",
  "title": "A new agent waits its turn at a Full Mac",
- "status": "doing",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-26T14:43:38-06:00",
+ "updatedAt": "2026-12-26T17:51:32-06:00",
  "why": "Owner 15:25 CST Dec 23 (relayed): \"i'd be pretty open to this if it can be run lightly and well, so go plan it out\".",
- "note": "Card 1407 closed No (ruling own-agent-start-wait-more-ideas): not shelved. The load brake lane brings him new ideas in chat. Card 1319 is not on the live page; its repo copy still reads open. Card 1411 (14:13 CST Dec 26) asks to test pausing work in place instead; PR 5913 replaces PR 5906. Card 1411: test pausing work in place (ruling own-test-pausing-work-on-full-mac). 14:42: build signed off (ruling own-build-pause-for-full-mac); branch brake-pause-in-place on PR 5913.",
+ "note": "Done check green on main: #5926 (c283e9074), live on the Mac. Decision machine-load-brake, bullet Pause in place.",
  "source": "lane local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d, 15:28 CST Dec 23"
 }
