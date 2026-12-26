@@ -21,6 +21,7 @@ The rule:
 - Every merge check stays: review record, head binding, green run, role and step proof.
 - It fails closed: an unreadable checkout, an empty flag value, flags the parser refuses and any read error are each a refusal.
 - The reason names the rule and the remedy. It never names the refused path or repo.
+- The reason also says which lane step is on record when that step is the cause (`_step_note` in `hooks/guard_merge.py`): the step, the checkout's branch and `~/.claude/bin/merge --role lane --step <step of that branch>` in its own call. It says so when no step is on record, or the checkout is on no `lane/<slug>` branch. It prints the remedy only in a listed repo, and never changes the verdict.
 
 A session that merges a second checkout runs `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd X && merge`. The merge runs in the foreground (Bash timeout up to 600000), never with `run_in_background`: measured 2026-11-03 16:56 CST, the auto-mode classifier refused the background form.
 

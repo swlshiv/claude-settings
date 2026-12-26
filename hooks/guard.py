@@ -537,7 +537,9 @@ Other tools, in `judge` order:
                        deny. A send that forecasts a check's verdict with no run this turn and no cite. Text: hooks/guard_send_verdict.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
-  gh-token-print       deny. Text: hooks/guard_gh_token_print.py
+  pr-close-needs-reason
+                       deny. Text: hooks/guard_pr_close.py
+  gh-token-print      deny. Text: hooks/guard_gh_token_print.py
   pr-body-empty-edit-guard
                        deny. Text: hooks/guard_merge.py
   rerun-after-body-edit-guard
@@ -625,7 +627,7 @@ if sys.path[:1] != [_HERE]:
 
 # The rule families in import order: each one imports only guard_core and the families before it.
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
-                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
+                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_pr_close", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
                    "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
@@ -770,6 +772,8 @@ while True:
         )
         _loading = "guard_run_cancel"
         import guard_run_cancel  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
+        _loading = "guard_pr_close"
+        import guard_pr_close  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_review_log"
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
@@ -1996,9 +2000,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         refuse(tool, "deny", "merge-role-proof", ROLE_REASON, matched)
 
     # 6a1. A cloud `merge --confirm` in a checkout whose repo the own get_session record does not name (rule merge-confirm-repo).
-    matched = repo_proof_hit(stripped, cwd, transcript, session_id)
+    notes = []
+    matched = repo_proof_hit(stripped, cwd, transcript, session_id, notes)
     if matched:
-        refuse(tool, "deny", "merge-confirm-repo", REPO_REASON, matched)
+        refuse(tool, "deny", "merge-confirm-repo", REPO_REASON + "".join(notes), matched)
 
     # 6a1'. A cloud `merge --ready` from a lane (rule merge-role-proof): after the repo proof, which names
     # the repo first. Cost: one substring test per call, and a parse and a checkout read only on a ready flag.

@@ -190,6 +190,26 @@ lane_in("-C into a checkout on main is refused", "%s -C '%s' 12 --ready" % (MERG
         "banchi-main", cwd=LANE_BR_ON)
 lane_in("layout extras that name claude-settings do not stand for an unlisted origin", LANE_IN_CONFIRM, "deny", "extras-lie",
         pr="unlisted")
+# The refusal names the lane step on record when that step is the cause (the checkout is on another `lane/<slug>` branch), with
+# the remedy for this checkout's branch. Else it says what is true. Each call below is refused as before.
+LANE_IN_OTHER_STEP = lane_in_role_file("icon-b")   # a step on record that is not the branch of `banchi-form`
+STEP_ON_RECORD = "step on record is `"
+STEP_REMEDY = MERGE_SHIM + " --role lane --step "
+for _in_word, _in_command in (("confirm", LANE_IN_CONFIRM), ("ready mark", LANE_IN_READY)):
+    lane_in("a %s with another step on record is refused and names that step, the branch and the remedy" % _in_word,
+            _in_command, "deny", "banchi-form", config=LANE_IN_OTHER_STEP,
+            carries=(STEP_ON_RECORD + "icon-b`", "checkout is on `lane/" + ARCHIVE_SLUG + "`",
+                     "`" + STEP_REMEDY + ARCHIVE_SLUG + "`", "in its own call"))
+lane_in("the remedy that refusal prints is allowed from that checkout", STEP_REMEDY + ARCHIVE_SLUG, "allow", "banchi-form",
+        config=LANE_IN_OTHER_STEP)
+lane_in("a confirm with no step on record is refused and says so", LANE_IN_CONFIRM, "deny", "banchi-form", config=LT_EMPTY,
+        carries="no lane step is on record", lacks=STEP_ON_RECORD)
+lane_in("a confirm from a checkout on no lane branch is refused, says so and prints no step remedy", LANE_IN_CONFIRM, "deny",
+        "banchi-main", carries="on no `lane/<slug>` branch", lacks=STEP_REMEDY)
+lane_in("a confirm in a repo the list does not name gets no step remedy, which the role rule would refuse", LANE_IN_CONFIRM,
+        "deny", "unlisted-form", pr="unlisted", config=LANE_IN_OTHER_STEP, lacks=STEP_REMEDY)
+lane_in("a confirm refused for another cause than the step on record does not blame the step", LANE_IN_CONFIRM, "deny",
+        "banchi-form", lacks=(STEP_ON_RECORD, STEP_REMEDY))
 
 
 # The child list is read at call time. The probe makes each read of it fail, or not, and asks the role clause, in a child process.

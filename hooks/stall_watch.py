@@ -295,7 +295,8 @@ except ImportError:  # without it a claim step reads as a merge, as before
     CLAIM_STEP = None
 try:
     from shared_names import (GH_DEFAULT_LOGIN, GREEN_UNQUEUED_RULE, MERGE_ENQUEUED_AT_LINE, MERGED_AS_LINE,  # the green, unqueued check's names
-                              MERGED_BY_QUEUE_LINE, NEXT_STEP_SUFFIX, OWN_OUTSIDE_ORG, SETTINGS_ORG)
+                              MERGED_BY_QUEUE_LINE, NEXT_STEP_HEAD, NEXT_STEP_SUFFIX,
+                              OWN_OUTSIDE_ORG, SETTINGS_ORG)
 except ImportError:  # without them no green line reads as owing a merge, so that check says nothing
     NEXT_STEP_SUFFIX = None
 # The pre-filter's bytes key: the tag's bare name, so a line with the name in any form passes.
@@ -1274,9 +1275,11 @@ CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_
            + (b"create", b"checks", b"check-runs", b"run view", b"headRefOid", b"switch", b"checkout", b"rev-parse", b"push"))  # these mark a PR's opener, its status reads and the calls that show its branch and head
 # The bytes that mark a line as a possible check-in call, an error result or a cron's fire time, for scan_jobs's keep_waiting read.
 CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true', b"nextFireAt")
-# The watcher's green line for a ready PR, with the next step it names: (sha, PR number).
+# The watcher's green line for a ready PR, with the next step it names: (sha, PR number). The head after it is optional:
+# a transcript may hold the line without one.
 NEXT_STEP_LINE = None if NEXT_STEP_SUFFIX is None else re.compile(
-    WAKE_PREFIX + r"CI (?:finished )?green on ([0-9a-f]{7,40}):[^\n]*" + re.escape(NEXT_STEP_SUFFIX).replace("%s", r"([0-9]+)") + r"[ \t\r]*$", re.M)
+    WAKE_PREFIX + r"CI (?:finished )?green on ([0-9a-f]{7,40}):[^\n]*" + re.escape(NEXT_STEP_SUFFIX).replace("%s", r"([0-9]+)")
+    + "(?:%s)?" % re.escape(NEXT_STEP_HEAD).replace("%s", "[0-9a-f]{40}") + r"[ \t\r]*$", re.M)
 # The start of each line the merge tool prints for a PR that is merged, its number optional.
 MERGED_LINE = None if NEXT_STEP_SUFFIX is None else re.compile("|".join(
     re.escape(line.split("{commit}")[0]).replace(re.escape("#{n} "), r"(?:#[0-9]+ )?")

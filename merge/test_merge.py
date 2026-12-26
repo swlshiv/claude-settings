@@ -1202,6 +1202,23 @@ class Flow(Env):
                 if rival_holds:
                     self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
 
+    def test_a_merged_pr_that_still_reads_as_a_draft_runs_the_after_merge_steps(self):
+        # A pull request merged inside another one can keep its draft flag. It is merged, so confirm runs the after-merge steps.
+        merged_as = self.land_queue_merge()
+        self.host.draft = True
+        info = self.host.pr(7)
+        self.assertEqual((info["state"], info["draft"]), ("MERGED", True), "scope: the pull request does not read merged and draft")
+        rc, out, err = self.run_args("7", "--confirm")
+        self.assertEqual(rc, 0, "a confirm on a merged draft was refused:\n" + out + err)
+        self.assertEqual(self.host.readies, [], "the draft step ran on a merged pull request:\n" + out + err)
+        self.assertNotIn("is ready now", out + err, "the draft step's answer was printed for a merged pull request")
+        after = os.path.join(self.co, "after.txt")
+        self.assertTrue(os.path.isfile(after), "the afterMerge tail did not run:\n" + out + err)
+        self.assertEqual(open(after).read().splitlines(), ["ran"], "the afterMerge tail did not run exactly once")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
+        self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
+        self.assertEqual(self.host.enqueued, [], "a merged pull request was enqueued")
+
     def test_ff_main_refuses_a_commit_origin_main_does_not_hold(self):
         feat = self.head("feat")  # on origin, but never merged into origin/main
         main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")

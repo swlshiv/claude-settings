@@ -1534,13 +1534,33 @@ LB_COMMIT_OFFER = re.compile(r"git add.*git commit")
 LB_LAST_COMMITS = ("git add notes.txt && git commit -m 'Keep the last pass'",
                    "git commit -am 'Keep; the \"last\" pass & more'",
                    "git -C . add notes.txt; git -C . commit -m \"Keep the last pass\"",
-                   "git commit -m 'Keep `x` and $(y)\n\nBody > text'")
+                   "git commit -m 'Keep `x` and $(y)\n\nBody > text'",
+                   # a message in a heredoc, as Claude often writes one
+                   "git add notes.txt && git commit -F - <<'EOF'\nKeep the last pass\n\nIt's `x` & $(y) # z\nEOF",
+                   "git commit -F - <<EOF\nKeep the last pass\nEOF\n",
+                   "git commit -m \"$(cat <<'EOF'\nKeep the last pass\n\nBody's > text\nEOF\n)\"",
+                   "git commit -m \"$(cat <<'EOF'\nKeep the last pass (one of two)\nEOF\n)\"",
+                   "git commit -m 'Fix #12' -F - << 'EOF'\nKeep the last pass\nEOF")
 LB_NOT_LAST_COMMITS = ("git add notes.txt && echo hi", "echo hi; git commit -m x", "git commit -m x\necho hi",
                        "git commit -m x | tee log", "git commit -m x & echo hi", "git commit -m \"$(echo hi)\"",
                        "git commit -m \"`echo hi`\"", "git commit -m x > log", "git commit -F <(echo hi)",
                        "git -c alias.commit=!sh commit -m x", "PAGER=sh git commit -m x", "git status", "git push",
                        "git commit -m \"don't $(echo hi)\"", "git commit -m 'x", "",
-                       "git commit -m $'\\'' & echo hi -m \\'", "git commit -m $'\\'' -m \"$(echo hi)\" -m \\'")
+                       "git commit -m $'\\'' & echo hi -m \\'", "git commit -m $'\\'' -m \"$(echo hi)\" -m \\'",
+                       # a heredoc that hides a command, or whose text bash runs or never closes
+                       "git commit -F - <<EOF\n$(echo hi)\nEOF", "git commit -F - <<EOF\n`echo hi`\nEOF",
+                       "git commit -F - <<'EOF'\nx\nEOF\necho hi", "git commit -F - <<'EOF' | tee log\nx\nEOF",
+                       "git commit -F - <<'EOF'\nx", "git commit -F - <<<'EOF'\necho hi\nEOF", "bash <<'EOF'\necho hi\nEOF",
+                       "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && echo hi",
+                       "git commit -m \"$(cat <<'EOF'\nx\nEOF\necho hi\n)\"",
+                       "git add x # \"$(cat <<'EOF'\necho hi\nEOF\n)\"", "git add x # <<'EOF'\necho hi\nEOF",
+                       "git commit -m 'a \"$(cat <<'EOF'\necho hi\nEOF\n)\"",
+                       # macOS bash 3.2 ends `$(` at a `)` in the message, and runs what follows it
+                       "git commit -m \"$(cat <<'EOF'\n1) run `echo hi` first\nEOF\n)\"",
+                       "git commit -m \"$(cat <<'EOF'\n1) run $(echo hi) first\nEOF\n)\"",
+                       "git commit -m \"$(cat <<'EOF'\n1) x\"; echo hi; \"\nEOF\n)\"",
+                       "git commit -m \\\"$(cat <<'EOF'\nx\nEOF\n)\" $(echo hi) \" #'",
+                       "git add x # don't\ngit commit -m \"$(echo hi)\" # it's done")
 for _command in LB_LAST_COMMITS:
     lb_add("an agent's last commit %r, memory 97.2%%: allowed, one read" % _command,
            lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": _command}, agent=LB_AGENT))
