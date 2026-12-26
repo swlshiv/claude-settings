@@ -1408,6 +1408,57 @@
       "title": "Start tagging why recently closed pull requests closed?",
       "why": "You asked for this, and the first set shows the cost before more is spent."
     },
+    "switch-page-now": {
+      "added": "2026-12-26T21:25:00Z",
+      "alone": true,
+      "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (rule): the switch needs three acts only you can allow or run, so do you want to make it now\nBased on (measured): the six changes it waited for are merged and are what sessions now run\nBased on (read): docs/plans/switch-this-repo-page.md:153\nDeparts from: main takes your answers through the claude.ai page \u2014 after the switch they go through https://waiting-page.shivamsemwal01.workers.dev and the old page takes none\nWaiting on: the switch; the page-move session acts next\nA pick here does not allow the change. Type your yes in that session's chat: https://claude.ai/code/session_01MVD32Mzvq3Vxr3hmJF6ibV",
+      "home": "page-moves-off-artifacts",
+      "kind": "decision",
+      "n": 1419,
+      "options": [
+        {
+          "gain": "The page no longer depends on claude.ai.",
+          "how": "You type the yes and paste one command, and later open the new page once.",
+          "id": "switch-now",
+          "key": "a",
+          "label": "Yes, switch now",
+          "lose": "The switch goes one way, and the way back is written but not built.",
+          "source": "docs/plans/switch-this-repo-page.md:153"
+        },
+        {
+          "gain": "Nothing changes for you.",
+          "how": "The page stays where it is.",
+          "id": "not-now",
+          "key": "b",
+          "label": "Not now",
+          "lose": "The page stays tied to a claude.ai account.",
+          "source": "docs/plans/switch-this-repo-page.md:165"
+        }
+      ],
+      "port": false,
+      "rank": 48,
+      "rankAt": "2026-12-26T21:25:00Z",
+      "rankWhy": "All the build work it waited for is now live.",
+      "recommended": "a",
+      "ref": "step:page-moves-off-artifacts, the waiting page moves off claude.ai",
+      "repo": "swlshiv/claude-settings",
+      "short": "Switch the page now",
+      "shown": [
+        {
+          "id": "switch-now",
+          "key": "a",
+          "label": "Yes, switch now"
+        },
+        {
+          "id": "not-now",
+          "key": "b",
+          "label": "Not now"
+        }
+      ],
+      "status": "open",
+      "title": "Switch the claude-settings waiting page to the new page now?",
+      "why": "The work is ready and waiting only on you."
+    },
     "token-fix-vs-powershell": {
       "added": "2026-12-24T22:09:00Z",
       "context": "Goal: programs that list what is running cannot read your GitHub token.\nProblem (risk): the fix ends an automatic PowerShell login that you approved, so may it merge?\nBased on (notes): the open fix says the token now shows in the list of running commands.\nBased on (notes): the fix keeps the token in a protected file, which PowerShell cannot read the login from.\nBased on (notes): after the fix, PowerShell uses whichever GitHub account is active.\nDeparts from: main gives PowerShell each session's own account \u2014 a yes ends that.\nWaiting on: the token fix cannot merge; a session updates, reviews and merges it on your yes.",
