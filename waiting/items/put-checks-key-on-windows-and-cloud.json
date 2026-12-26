@@ -7,6 +7,10 @@
   "context": "Why yours: only you can paste a key, and no session may hold it (measured 2026-12-24, this cloud session has no key stored).\nUse a separate key with a small spend limit for the cloud.\nSecurity warning: a cloud setting is plain text, so anyone who uses that environment, and Claude's own commands, can read the key.\nIf your cloud environment's network access is not Full, the key is reported to be refused and the checks fail there; set Full or skip the cloud.\nDo not use a network secret or the name ANTHROPIC_API_KEY.",
   "home": "step headless-api-key",
   "kind": "task",
+  "lastAnswer": {
+    "at": "2026-12-26T19:59:28.413Z",
+    "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
+  },
   "links": [
     {
       "label": "Cloud environment settings",
@@ -19,6 +23,8 @@
   "rankAt": "2026-12-24T19:54:00-06:00",
   "rankWhy": "Money: the checks spend from another login where there is no key.",
   "ref": "your pick on card 1355 (the checks key on Windows and in the cloud)",
+  "replied": "2026-12-26T20:05:00Z",
+  "reply": "Environment variables, not Network secrets: a network secret is never added to calls to Claude's own address. Set Network access to Full, and use a separate key with a small spend limit, since anyone using that environment can read it.",
   "repo": "swlshiv/claude-settings",
   "short": "Add the checks key",
   "status": "open",

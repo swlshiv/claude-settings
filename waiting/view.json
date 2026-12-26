@@ -907,13 +907,25 @@
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
       "dismissed": "2026-12-25T01:45:13.752Z",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-24T23:51:09.987Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "do a prior work scna on this "
+          },
+          "replied": "2026-12-25T00:03:44Z",
+          "reply": "Nothing blocks a reply for naming an unchecked cause, and I found no work that builds that block. Background notes now cover unbacked claims about tools, stores and the repo (pull requests 4680 and 4748), but not causes as such. You picked the block on Dec 6; a Dec 7 test found 2 real matches in 15, or 2 in 6 after skipping known harmless lines. So if you drop it, a wrong cause has no check of its own."
+        }
+      ],
       "home": "report-claim-from-unchecked-premise",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-24T23:51:09.987Z",
+        "at": "2026-12-26T19:59:28.413Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "do a prior work scna on this "
+        "note": "Do a proper bin prior work first to verify nothing is on this "
       },
       "n": 1349,
       "options": [
@@ -938,8 +950,8 @@
       "rankAt": "2026-12-24T22:07:50Z",
       "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
       "recommended": "a",
-      "replied": "2026-12-25T00:03:44Z",
-      "reply": "Nothing blocks a reply for naming an unchecked cause, and I found no work that builds that block. Background notes now cover unbacked claims about tools, stores and the repo (pull requests 4680 and 4748), but not causes as such. You picked the block on Dec 6; a Dec 7 test found 2 real matches in 15, or 2 in 6 after skipping known harmless lines. So if you drop it, a wrong cause has no check of its own.",
+      "replied": "2026-12-26T20:05:00Z",
+      "reply": "Checked: nothing is building this block. Your Dec 6 pick for it is still on file and not built. Two merged changes only note such claims. Dropping it means rewriting that record.",
       "repo": "swlshiv/claude-settings",
       "short": "Block unchecked causes?",
       "shown": [
@@ -1065,6 +1077,10 @@
       "context": "Why yours: only you can paste a key, and no session may hold it (measured 2026-12-24, this cloud session has no key stored).\nUse a separate key with a small spend limit for the cloud.\nSecurity warning: a cloud setting is plain text, so anyone who uses that environment, and Claude's own commands, can read the key.\nIf your cloud environment's network access is not Full, the key is reported to be refused and the checks fail there; set Full or skip the cloud.\nDo not use a network secret or the name ANTHROPIC_API_KEY.",
       "home": "step headless-api-key",
       "kind": "task",
+      "lastAnswer": {
+        "at": "2026-12-26T19:59:28.413Z",
+        "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
+      },
       "links": [
         {
           "label": "Cloud environment settings",
@@ -1077,6 +1093,8 @@
       "rankAt": "2026-12-24T19:54:00-06:00",
       "rankWhy": "Money: the checks spend from another login where there is no key.",
       "ref": "your pick on card 1355 (the checks key on Windows and in the cloud)",
+      "replied": "2026-12-26T20:05:00Z",
+      "reply": "Environment variables, not Network secrets: a network secret is never added to calls to Claude's own address. Set Network access to Full, and use a separate key with a small spend limit, since anyone using that environment can read it.",
       "repo": "swlshiv/claude-settings",
       "short": "Add the checks key",
       "status": "open",
@@ -1094,6 +1112,12 @@
       "context": "Goal: no limit in the reply checker stands without your yes\nProblem (rule): four limits that save cost remain, and only you can name one as an exception\nBased on (notes): the checker reads every reply, but runs all 13 rules on only 1 reply in 5 or on a reply with a warning sign\nBased on (notes): one warning sign, a search word beside a total, counts only when the two are within 120 characters of each other\nBased on (notes): you approved the 1 in 5 share on Oct 13, and no record shows a yes for the other three limits\nDeparts from: main keeps all four limits \u2014 the recommended pick removes only the 120 character distance\nWaiting on: nothing stopped; a later pull request acts on your answer\nThe second limit: after the checker restarts a stopped session once, it does not restart it again until a new prompt arrives.\nThe fourth limit: the checker's log cuts each line short, to 120, 64 or 200 characters.",
       "home": "fixed-number-limits-census",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-26T19:59:28.413Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "is this reply checker read only? did we ever change / decide to change it up from the 1 in 5 thing?"
+      },
       "n": 1405,
       "options": [
         {
@@ -1130,6 +1154,8 @@
       "rankWhy": "You asked to see every limit nobody approved.",
       "recommended": "a",
       "ref": "step:fixed-number-limits-census, the census of fixed limits",
+      "replied": "2026-12-26T20:05:00Z",
+      "reply": "It never blocks or edits a reply. It can leave a note, and since Dec 23 wake an idle session once to go on. The share is still 1 in 5, unchanged since Oct 13; a reply with a warning sign gets every rule too.",
       "repo": "swlshiv/claude-settings",
       "short": "Reply checker limits",
       "shown": [
@@ -1157,13 +1183,25 @@
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
       "dismissed": "2026-12-25T01:45:20.173Z",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-24T23:47:40.282Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "have sessions not already started tagging prs they close?"
+          },
+          "replied": "2026-12-25T00:03:06Z",
+          "reply": "Partly. The merge tool writes a reason line when it closes a pull request whose work moved elsewhere, and sessions often say why by hand, but nothing requires it. Of 1,692 pull requests closed unmerged since Nov 6, only 170 carry that line or a closing label. Since Dec 21 about half do. So the card is mainly about the older ones, which nobody has sorted."
+        }
+      ],
       "home": "ledger-tag-prs-haiku-sets-of-100",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-24T23:47:40.282Z",
+        "at": "2026-12-26T19:59:28.413Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "have sessions not already started tagging prs they close?"
+        "note": "I care more first about the very recent ones -- you're saying of the ones since dec 21 only half have been labeled? How's that possible? Sounds like a gap mechanically first. I want this rightened first before we clean the past "
       },
       "n": 1347,
       "options": [
@@ -1188,8 +1226,8 @@
       "rankAt": "2026-12-24T22:07:50Z",
       "rankWhy": "Waits on the tagging questions, so it comes last.",
       "recommended": "a",
-      "replied": "2026-12-25T00:03:06Z",
-      "reply": "Partly. The merge tool writes a reason line when it closes a pull request whose work moved elsewhere, and sessions often say why by hand, but nothing requires it. Of 1,692 pull requests closed unmerged since Nov 6, only 170 carry that line or a closing label. Since Dec 21 about half do. So the card is mainly about the older ones, which nobody has sorted.",
+      "replied": "2026-12-26T20:05:00Z",
+      "reply": "Yes: the gap since Dec 21 comes first, and old pull requests wait until it is fixed. The cause is being checked now.",
       "repo": "swlshiv/claude-settings",
       "short": "Start the tagging",
       "shown": [
@@ -1345,10 +1383,16 @@
       "read": "2026-12-11T21:08:04Z"
     },
     "block-unchecked-causes": {
-      "read": "2026-12-25T00:03:44Z"
+      "read": "2026-12-26T20:05:00Z"
+    },
+    "put-checks-key-on-windows-and-cloud": {
+      "read": "2026-12-26T20:05:00Z"
+    },
+    "reply-checker-remaining-limits": {
+      "read": "2026-12-26T20:05:00Z"
     },
     "start-pr-reason-tagging": {
-      "read": "2026-12-25T00:03:06Z"
+      "read": "2026-12-26T20:05:00Z"
     },
     "typed-message-lifts-handoff-stop": {
       "read": "2026-12-26T20:01:00Z"

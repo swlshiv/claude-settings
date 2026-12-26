@@ -2,13 +2,25 @@
   "added": "2026-12-24T22:07:50Z",
   "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
   "dismissed": "2026-12-25T01:45:13.752Z",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-24T23:51:09.987Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "do a prior work scna on this "
+      },
+      "replied": "2026-12-25T00:03:44Z",
+      "reply": "Nothing blocks a reply for naming an unchecked cause, and I found no work that builds that block. Background notes now cover unbacked claims about tools, stores and the repo (pull requests 4680 and 4748), but not causes as such. You picked the block on Dec 6; a Dec 7 test found 2 real matches in 15, or 2 in 6 after skipping known harmless lines. So if you drop it, a wrong cause has no check of its own."
+    }
+  ],
   "home": "report-claim-from-unchecked-premise",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-24T23:51:09.987Z",
+    "at": "2026-12-26T19:59:28.413Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "do a prior work scna on this "
+    "note": "Do a proper bin prior work first to verify nothing is on this "
   },
   "n": 1349,
   "options": [
@@ -33,8 +45,8 @@
   "rankAt": "2026-12-24T22:07:50Z",
   "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
   "recommended": "a",
-  "replied": "2026-12-25T00:03:44Z",
-  "reply": "Nothing blocks a reply for naming an unchecked cause, and I found no work that builds that block. Background notes now cover unbacked claims about tools, stores and the repo (pull requests 4680 and 4748), but not causes as such. You picked the block on Dec 6; a Dec 7 test found 2 real matches in 15, or 2 in 6 after skipping known harmless lines. So if you drop it, a wrong cause has no check of its own.",
+  "replied": "2026-12-26T20:05:00Z",
+  "reply": "Checked: nothing is building this block. Your Dec 6 pick for it is still on file and not built. Two merged changes only note such claims. Dropping it means rewriting that record.",
   "repo": "swlshiv/claude-settings",
   "short": "Block unchecked causes?",
   "shown": [

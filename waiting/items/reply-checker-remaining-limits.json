@@ -4,6 +4,12 @@
   "context": "Goal: no limit in the reply checker stands without your yes\nProblem (rule): four limits that save cost remain, and only you can name one as an exception\nBased on (notes): the checker reads every reply, but runs all 13 rules on only 1 reply in 5 or on a reply with a warning sign\nBased on (notes): one warning sign, a search word beside a total, counts only when the two are within 120 characters of each other\nBased on (notes): you approved the 1 in 5 share on Oct 13, and no record shows a yes for the other three limits\nDeparts from: main keeps all four limits \u2014 the recommended pick removes only the 120 character distance\nWaiting on: nothing stopped; a later pull request acts on your answer\nThe second limit: after the checker restarts a stopped session once, it does not restart it again until a new prompt arrives.\nThe fourth limit: the checker's log cuts each line short, to 120, 64 or 200 characters.",
   "home": "fixed-number-limits-census",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-26T19:59:28.413Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "is this reply checker read only? did we ever change / decide to change it up from the 1 in 5 thing?"
+  },
   "n": 1405,
   "options": [
     {
@@ -40,6 +46,8 @@
   "rankWhy": "You asked to see every limit nobody approved.",
   "recommended": "a",
   "ref": "step:fixed-number-limits-census, the census of fixed limits",
+  "replied": "2026-12-26T20:05:00Z",
+  "reply": "It never blocks or edits a reply. It can leave a note, and since Dec 23 wake an idle session once to go on. The share is still 1 in 5, unchanged since Oct 13; a reply with a warning sign gets every rule too.",
   "repo": "swlshiv/claude-settings",
   "short": "Reply checker limits",
   "shown": [
