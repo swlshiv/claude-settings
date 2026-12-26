@@ -10,6 +10,7 @@ tests/test_tests_for.sh. The Python cases use the profile `home`: tools/test_*.p
 tests/test_*.py.
 """
 import os
+import posixpath
 import shutil
 import subprocess
 import sys
@@ -223,6 +224,26 @@ PY_TABLE = {
          "import sys\nfrom pathlib import Path\nAPP = Path(__file__).resolve().parent.parent / 'app'\n"
          "sys.path.insert(0, str(APP))\nimport push\n"},
         f"{ADDON}/app/push.py", [ADDON_TEST]),
+    "py_import_by_an_annotated_folder_name_on_sys_path": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", py("a"):
+         "import sys\nfrom pathlib import Path\n"
+         "APP: str = str(Path(__file__).parent.parent / 'addon' / 'homeapp-push' / 'app')\n"
+         "sys.path.insert(0, APP)\nimport push\n"},
+        f"{ADDON}/app/push.py"),
+    "py_import_by_a_folder_added_to_sys_path": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", py("a"):
+         "import os\nimport sys\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+         "sys.path += [os.path.join(HERE, '..', 'addon', 'homeapp-push', 'app')]\nimport push\n"},
+        f"{ADDON}/app/push.py"),
+    "py_import_by_a_folder_that_extends_sys_path": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", py("a"):
+         "import os\nimport sys\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+         "sys.path.extend([os.path.join(HERE, '..', 'addon', 'homeapp-push', 'app')])\nimport push\n"},
+        f"{ADDON}/app/push.py"),
+    "py_module_that_a_suite_starts_with_dash_m": one_py(
+        {"app/__init__.py": "", "app/n.py": "leaf = 1\n", py("a"):
+         "import subprocess\nimport sys\nsubprocess.run([sys.executable, '-m', 'app.n'], check=True)\n"},
+        "app/n.py"),
     # 2. strings and joined paths
     "py_string_path_from_the_root": one_py({DATA: "x\n", py("a"): BY_PATH}, DATA),
     "py_string_path_from_the_suite_folder": one_py(
@@ -245,10 +266,6 @@ PY_TABLE = {
     # 3. a file name alone
     "py_bare_name_of_one_tracked_file": one_py(
         {f"{ADDON}/config.yaml": "x\n", py("a"): "NAME = 'config.yaml'\n"}, f"{ADDON}/config.yaml"),
-    "py_bare_name_that_two_files_bear": one_py(
-        dict(two_named("run.sh"), **{py("a"): "NAME = 'run.sh'\n",
-             py("ok"): "SH = 'addon/homeapp-push/run.sh'\n"}),
-        f"{ADDON}/run.sh", [py("ok")]),
     "py_bare_word_is_no_name": one_py(
         {"notes": "x\n", "other.txt": "x\n", py("a"): "KIND = 'notes'\n", py("ok"): "# reads: notes\n"},
         "notes", [py("ok")]),
@@ -266,7 +283,7 @@ PY_TABLE = {
     "py_import_inside_a_triple_quoted_string_names_nothing": one_py(
         {"tools/mod.py": "leaf = 1\n", py("a"): "SAMPLE = \"\"\"\nimport mod\n\"\"\"\n",
          py("ok"): "import mod\n"}, "tools/mod.py", [py("ok")]),
-    "py_f_string_with_a_field_names_nothing": trap("name = 'x'\nP = f\"{name}/data/list.json # {name}\"\n"),
+    "py_f_string_with_a_field_names_nothing": trap("name = 'x'\nP = f\"{name}/data/list.json\"\n"),
     # reach
     "py_import_is_followed_and_the_namer_comes_first": one_py(
         {"tools/base.py": "leaf = 1\n", "tools/mid.py": "import base\n",
@@ -341,6 +358,29 @@ class PickCase(unittest.TestCase):
             with self.subTest(path):
                 self.assertEqual(sorted(self.answer(pick(root, path, profile="home"))), want,
                                  "wrong kit suites for " + path)
+
+    def test_py_name_with_no_extension_that_joins_words(self):
+        for script in ("tools/run-feed", "tools/run_feed"):
+            with self.subTest(script):
+                files = {script: "x\n", py("a"): "SH = %r\n" % posixpath.basename(script)}
+                self.check(files, script, [py("a")], [], profile="home")
+
+    def test_py_bare_name_that_two_files_bear(self):
+        files = dict(two_named("run.sh"), **{py("a"): "NAME = 'run.sh'\n",
+                                             py("ok"): "SH = 'addon/homeapp-push/run.sh'\n"})
+        # both are asked: a picker that takes either bearer takes one by set order
+        for folder, want in (("homeapp-push", [py("ok")]), ("adlist-publish", [])):
+            with self.subTest(folder):
+                self.check(files, f"addon/{folder}/run.sh", want, [], profile="home")
+
+    def test_py_a_folder_name_given_twice_joins_by_the_value_at_each_use(self):
+        files = {"app/a.txt": "x\n", "tools/fixtures/b.txt": "x\n", py("a"):
+                 "from pathlib import Path\n"
+                 "base = Path(__file__).parents[1] / 'app'\nopen(base / 'a.txt')\n"
+                 "base = Path(__file__).parent / 'fixtures'\nopen(base / 'b.txt')\n"}
+        for path in ("app/a.txt", "tools/fixtures/b.txt"):
+            with self.subTest(path):
+                self.check(files, path, [py("a")], [], profile="home")
 
     def test_a_stale_reads_entry_in_a_python_suite(self):
         root = plant({py("a"): "# reads: data/gone.txt\n", "data/d1.txt": "x\n"})
