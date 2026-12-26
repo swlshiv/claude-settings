@@ -43,6 +43,31 @@ def problems(text):
     return out
 
 
+# The upload that keeps a file for later. actions/upload-pages-artifact is another action: the deploy needs its file.
+UPLOAD = re.compile(r"^(?:      |    - )uses:\s*[\"']?actions/upload-artifact@")
+KEEPS_GREEN = re.compile(r"^(?:      |    - )continue-on-error:\s*true\s*(?:#.*)?$")
+RUNS = re.compile(r"^(?:      |    - )run:")
+UPLOAD_PIN = re.compile(r"uses:\s*actions/upload-artifact@(\S+)(?:\s+#\s*v(\d+))?")
+NODE24_MAJOR = 6  # the first actions/upload-artifact major that runs on Node 24 by default
+
+
+def action_files():
+    return sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "*", "action.yml")))
+
+
+def steps(text):
+    """The lines of each step of one action.yml, split at the `    - ` that opens a step under runs.steps."""
+    out, inside = [], False
+    for line in text.splitlines():
+        if line.rstrip() == "  steps:":
+            inside = True
+        elif inside and line.startswith("    - "):
+            out.append([line])
+        elif inside and out:
+            out[-1].append(line)
+    return out
+
+
 class ActionMetadata(unittest.TestCase):
     def test_every_action_yml_loads(self):
         root = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +79,42 @@ class ActionMetadata(unittest.TestCase):
                 for n, msg in problems(fh.read()):
                     bad.append("%s:%d: %s" % (os.path.relpath(f, os.path.dirname(root)), n, msg))
         self.assertEqual(bad, [], "\n" + "\n".join(bad))
+
+    def test_an_upload_that_only_keeps_a_measurement_never_fails_the_job(self):
+        # A dead artifact service fails the upload after the report is done, and the caller's queue drops the pull request.
+        uploads, reports, red = [], [], []
+        for f in action_files():
+            name = os.path.basename(os.path.dirname(f))
+            with open(f, encoding="utf-8") as fh:
+                for step in steps(fh.read()):
+                    kept = any(KEEPS_GREEN.match(line) for line in step)
+                    if any(UPLOAD.match(line) for line in step):
+                        uploads.append((name, kept))
+                        if not kept:
+                            red.append("%s: %s" % (name, step[0].strip()))
+                    elif name == "mutation-report" and any(RUNS.match(line) for line in step):
+                        reports.append((step[0].strip(), kept))
+        self.assertIn("mutation-report", [n for n, _ in uploads], "no upload step was read, so this case probes nothing")
+        self.assertEqual(len(reports), 2, "the control reads the report step and the replay step: %s" % reports)
+        self.assertEqual([s for s, kept in reports if kept], [],
+                         "a report step carries continue-on-error: true, so a red report would pass")
+        self.assertEqual(red, [], "an upload step lacks continue-on-error: true (an upload whose file a later job needs "
+                                  "is no measurement: exempt it here by name, with the reason)")
+
+    def test_each_upload_pin_runs_on_a_node_that_github_still_supports(self):
+        snippets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "ci-hygiene", "snippets.md")
+        pins = {}
+        for f in action_files() + [snippets]:
+            with open(f, encoding="utf-8") as fh:
+                for found in UPLOAD_PIN.finditer(fh.read()):
+                    pins.setdefault(os.path.relpath(f, os.path.dirname(snippets)), []).append(found.groups())
+        self.assertEqual(len(pins), 2, "the pins of the actions and of the snippets are both read: %s" % pins)
+        old = ["%s: @%s # v%s" % (f, sha, major) for f, found in pins.items() for sha, major in found
+               if not (major and int(major) >= NODE24_MAJOR)]
+        self.assertEqual(old, [], "an upload-artifact pin is older than v%d, or names no version" % NODE24_MAJOR)
+        loose = [sha for f, found in pins.items() if f.endswith("action.yml") for sha, _ in found
+                 if not re.fullmatch(r"[0-9a-f]{40}", sha)]
+        self.assertEqual(loose, [], "a shared action pins upload-artifact by its full commit id")
 
     def test_detector_fixtures(self):
         ok = ("runs:\n  steps:\n    - env:\n        A: ${{ inputs.a }}\n      run: |\n"
