@@ -39,6 +39,9 @@ import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
 sys.path.insert(1, HERE)
 sys.path.insert(2, os.path.join(REPO_ROOT, "testing"))
+if os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST"):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(MODULE)))  # a mutant copy: its sibling modules load from it
+from case_runner_test import named_cases  # noqa: E402  the one MUTATE_ONLY filter (hooks/case_runner_test.py)
 import lease_fixture  # noqa: E402  the lease record texts, one home (testing/lease_fixture.py)
 import own_session  # noqa: E402  the one reader of the lease rows (hooks/own_session.py)
 import limits  # noqa: E402  the app's own hook limit (hooks/limits.py)
@@ -6258,6 +6261,10 @@ def run_named(names):
 
 if __name__ == "__main__":
     try:
-        sys.exit(run_named(sys.argv[1:]) if sys.argv[1:] else main())
+        names = sys.argv[1:]
+        if not names and os.environ.get("MUTATE_ONLY"):  # hooks/mutate_guard.py names one required case
+            cases = [fn for name, fn in sorted(globals().items()) if name.startswith("case_") and callable(fn)]
+            names = [fn.__name__ for fn in named_cases(cases)]
+        sys.exit(run_named(names) if names else main())
     finally:
         shutil.rmtree(RUN_FOLDER, ignore_errors=True)
