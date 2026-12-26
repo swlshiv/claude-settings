@@ -15,7 +15,7 @@ It covers `gh pr close`, `gh issue close` on a pull request, the REST and GraphQ
 
 **Picked by the lane, with no new verb.** A plan proposed `merge N --close`. A refuter showed that the guard alone reaches the same outcome, with one reader of the forms and no second close route.
 
-**Not covered.** A delete of the head branch (step `pr-close-branch-delete`), the GitHub web page and app, `curl` or a script that calls GitHub itself, a workflow's own token, a connector under another server name, a state, query or input file the guard cannot read, an `--input -` body, a GraphQL query from a substitution, a close inside a PowerShell `if { }` block, and whether the reason is true.
+**Not covered.** A delete of the head branch (step `pr-close-branch-delete`), the GitHub web page and app, `curl` or a script that calls GitHub itself, a workflow's own token, a connector under another server name, a state, query or input file the guard cannot read, an `--input -` body, a GraphQL query from a substitution, a repo from a substitution inside a REST route, a close inside a PowerShell `if { }` block, and whether the reason is true.
 
 Risk kind: seen (the counts above).
 
