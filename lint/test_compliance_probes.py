@@ -3782,6 +3782,15 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
                 lines, out = self.lines(text)
                 self.assertTrue([line for line in lines if line.startswith(start)
                                  and "); make the `if:` true there" in line], out)
+        # True on the open alone: each later push skips it and stays green.
+        opened = "${{ github.event_name == 'merge_group' || github.event.action == 'opened' }}"
+        for case, text in (("a job on the open alone", self.child(job="    if: %s\n" % opened)),
+                           ("a step on the open alone", self.child(zizmor="        if: %s\n" % opened))):
+            with self.subTest(case=case):
+                lines, out = self.lines(text)
+                self.assertTrue([line for line in lines if line.startswith(("  shared-checks: gap - ",
+                                                                            "  shared-checks: unknown - "))
+                                 and self.at("zizmor") in line], out)
 
     def test_a_step_that_merge_group_skips_is_a_gap(self):
         self.assert_parts("gap", self.at("zizmor") + " is skipped on merge_group (if: ",
@@ -3806,6 +3815,18 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
         with self.subTest(case="named"):
             self.assert_parts("unknown", self.at("zizmor") + ": whether it runs on a ready pull request cannot be told"
                               " (if: ", ("batch-",), self.skips(text))
+        start = self.at("zizmor") + ": whether it runs on a ready pull request cannot be told (if: "
+        hand = self.swap(text, "      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable # v1.2.0\n"
+                         "        with:\n          needs: ${{ toJSON(needs) }} # every job above\n",
+                         "      - run: echo ok\n")
+        with self.subTest(case="a hand-written rollup, which a skip may not turn red"):
+            self.assert_parts("unknown", start, ("batch-",), hand)
+        for case, value in (("a block", ">-\n            {\"shared\": [\"full\"]}"),
+                            ("an expression", "${{ needs.shared.outputs.skips }}")):
+            with self.subTest(case="`scope-skips` as %s" % case):
+                unread = self.swap(text, "# every job above\n",
+                                   "# every job above\n          scope-skips: %s\n" % value)
+                self.assert_parts("unknown", start, ("batch-",), unread)
 
     def test_a_step_if_that_cannot_be_told_is_unknown(self):
         start = self.at("zizmor") + ": whether it runs on a ready pull request cannot be told (if: "
@@ -3821,6 +3842,9 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
     def test_a_skip_on_drafts_alone_and_a_matrix_pass(self):
         with self.subTest(case="a job skipped only on drafts"):
             self.assert_pass(self.child(job=self.GUARD))
+        with self.subTest(case="a test that names each default pull_request action"):
+            actions = " || ".join("github.event.action == '%s'" % one for one in ("opened", "synchronize", "reopened"))
+            self.assert_pass(self.child(job="    if: ${{ github.event_name == 'merge_group' || %s }}\n" % actions))
         with self.subTest(case="a job-level output test that scope-skips does not name"):
             text = self.detect(self.child(job="    needs: s\n    if: ${{ needs.s.outputs.full != 'false' }}\n"))
             self.assert_pass(text)
@@ -3846,6 +3870,8 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
         no_base = ("%s has no `base`, so its comment check and scope check skip; add `base: ${{ "
                    "github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}`"
                    % self.at("code-check"))
+        exact = ("`${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || "
+                 "github.event.before }}`")
         with self.subTest(case="no `with:`"):
             self.assert_line("gap", no_base, self.base(None))
         with self.subTest(case="an empty base"):
@@ -3856,8 +3882,13 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
                               self.base("${{ github.event.before }}"))
         with self.subTest(case="a step output"):
             self.assert_parts("unknown", self.at("code-check") + ": input `base` cannot be read (",
-                              ("steps.d.outputs.base", "); write it as fixed text or from `github.event`"),
-                              self.base("${{ steps.d.outputs.base }}"))
+                              ("steps.d.outputs.base", exact), self.base("${{ steps.d.outputs.base }}"))
+        for case, value in (("the default branch", "origin/${{ github.event.repository.default_branch }}"),
+                            ("the head commit", "${{ github.event.pull_request.head.sha }}"),
+                            ("`github.sha` as the last term", "${{ github.event.pull_request.base.sha || github.sha }}")):
+            with self.subTest(case=case):
+                self.assert_parts("unknown", self.at("code-check") + ": input `base` cannot be read (", (exact,),
+                                  self.base(value))
 
     def test_a_base_that_a_pull_request_sets_passes(self):
         self.assert_pass(self.base("${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha "
@@ -3921,6 +3952,11 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
                 self.assert_line("gap", "%s: `paths` leaves out %s; delete the input, or add %s"
                                  % (self.at("zizmor"), left, left), self.inputs("zizmor", "paths: .github/workflows"),
                                  dict(self.FULL, **{left: "x: 1\n"}))
+        # actions/zizmor/run.sh passes each word of `paths` to zizmor, so a flag there changes the check.
+        for flag in ("--no-exit-codes", "--min-severity=high"):
+            with self.subTest(flag=flag):
+                self.assert_parts("gap", self.at("zizmor"), (flag, "delete"),
+                                  self.inputs("zizmor", "paths: %s .github/" % flag))
 
     def test_zizmor_paths_that_cover_each_audited_file_pass(self):
         files = dict(self.FULL, **{".github/actions/my action/action.yml": "x: 1\n"})
