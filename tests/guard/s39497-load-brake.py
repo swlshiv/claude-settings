@@ -1609,8 +1609,9 @@ for _what, _hat in (("whose hat names an earlier chat", ("triage", "old-chat")),
                              desktop=dict(LB_STARTED, priorCliSessionIds=["old-chat"]), hat=_hat))
 # Its own handoff and feedback log: a stop that loses them loses the session's work (owner, 13:47 CST Dec 26 2026, "i've seena. lot
 # blocked from writing handoffs"). Another session's handoff is no part of saving its own work.
-LB_HANDOFF = "".join("## %s\n\ntext\n\n" % _name for _name in (
-    "Goal", "Working premises", "Where things stand", "Work in flight", "Next steps", "Files and commands"))
+with open(os.path.join(HERE, "precompact_handoff_prompt.md"), encoding="utf-8") as _handle:
+    LB_HANDOFF = "".join("## %s\n\ntext\n\n" % _name.strip()   # the marker line is the one list of the sections
+                         for _name in re.search(r"<!-- handoff-sections: (.*?) -->", _handle.read()).group(1).split("|"))
 for _what, _path, _want in (("own handoff", "{handoffs}/{session}.md", "allow"),
                             ("own feedback log", "{handoffs}/{session}.inbox.md", "allow"),
                             ("Write of another session's feedback log", "{handoffs}/other.inbox.md", "deny")):
