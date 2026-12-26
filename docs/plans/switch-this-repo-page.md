@@ -1,6 +1,6 @@
 # Plan: switch claude-settings' waiting page to the hosted page
 
-Status (read from GitHub 2026-12-25 12:24 CST): A1 is merged as pull request 5895 (11:43 CST, commit 0ea7d39c9). A2 is merged as pull request 5897 (12:22 CST, commit 3cfff2d7d). A3 is merged as pull request 5894 (commit 59f14c905). A4 is pull request 5900, open. A5 is on lane/hosted-page-words. A6 and the switch are not built. Base: origin/main 8a98e627d1, merged into lane/hosted-page-words on 2026-12-25. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
+Status (read from GitHub 2026-12-26 14:08 CST): A1 is merged as pull request 5895 (11:43 CST, commit 0ea7d39c9). A2 is merged as pull request 5897 (12:22 CST, commit 3cfff2d7d). A3 is merged as pull request 5894 (commit 59f14c905). A4 is merged as pull request 5900 (commit a9ffa8248). The page check that reads the store in git is merged as pull request 5902 (commit 8e31a23dd). A5 is on lane/hosted-page-words. A7 is being built. A6 and the switch are not built. Base: origin/main a9ffa8248, merged into lane/hosted-page-words on 2026-12-26. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
 
 Refuter: refuter (model not recorded), 2026-12-25, revise (run ada63a01aa4fb48af). It read the first draft, not this text; its changes are in this text.
 
@@ -77,7 +77,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 - Settings: `SEND_ONLY_ADDRS = "*"`, `ALLOWED_ADDRS = "repo/swlshiv-claude-settings"`, no `STORE_REPOS` entry for the test address.
 - The three `READ_` names are secrets set by his paste. They are not `wrangler.toml` entries, and a deploy keeps them.
 - Red first: under the committed file, an unmarked claude-settings refuses sends, a marked one sends, and the test address gets no send.
-- Done state: pull request 5900, open.
+- Done state: merged as pull request 5900, commit a9ffa8248 (2026-12-26).
 
 ### A5, words and triage's routine
 
@@ -90,6 +90,17 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 - Facts for the builder, from the planner's read: `stale_pages.py --close-batch` already prints the `{"writes": [...]}` shape that `store_write.py` reads. `--unread` wants four list files, not the store folder. The hosted path uses the lines `store_write.py` prints.
 - Red first: no test is named in the sources. The builder names one before the edit.
 - Done state: on lane/hosted-page-words (this branch), not merged.
+
+### A7, the open pull requests in the Status tab
+
+- Ruling: owner, 2026-11-18 11:04 CST, page item 964, option c: "Every open pull request, grouped by owner", "with one heading per owning session".
+- Why now: the Status tab draws its pull request list from a live file that no session writes. So today it shows none. The switch moves the tab to `status.json`, so the feed goes in with it.
+- Feed, on lane/status-pulls-feed: `skills/roadmap/live_file.py` writes the file that `build.py --live` reads. It holds the open pull requests, and the act and owner of each from `merge --reviewed --json`. A pull request's session is the last session id its text names. Measured 2026-12-26 13:40 CST: 58 of 79 open pull requests name one. The rest go under "No session named".
+- Page, on lane/status-pulls-grouped: the drawing is `docs/design/status-pulls-grouped.html` there. It changes `skills/waiting-page/page.html` and `skills/roadmap/page/index.html`.
+- This session's pick, not a ruling: "No session named" comes last, unless it holds a red pull request or one that waits on him.
+- Triage's routine, each time it builds the status: `merge --reviewed --json` to a scratch file, then `live_file.py`, then `build.py --live <file> --status-json <file>`, then `store_write.py --status`. Cost, measured 2026-12-26 13:32 CST: 149 GitHub reads for one `merge --reviewed --json` run with 76 rows. It starts no timer.
+- The switch does not wait for A7. Without it, the tab says that the live work was not read, as today.
+- Done state: not merged.
 
 ## A6, Relayed Grant reads the mailbox (built after his typed message)
 
