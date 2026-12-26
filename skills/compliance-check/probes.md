@@ -27,7 +27,7 @@ session transcripts, not a repo.
 | --- | --- | --- |
 | Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose`; no line of `CLAUDE.md` states a fact about merges, session roles or CI triggers that claude-settings or the child's own workflows have changed <!-- hand:readme-serves-person --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the child's rule files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
-| Outcomes | read each line of `CLAUDE.md` and `.claude/rules/*.md`; look for a check per local rule | each local rule names its hook, test or CI step, or says why it has none, in the rule or in a record that it names (Local rules, below) <!-- hand:local-rule-checks n/a --> |
+| Outcomes | read each line of `CLAUDE.md` and `.claude/rules/*.md`; look for a check per local rule | each local rule names its hook, test or CI step, or says why it has none, in the rule or in a record that it names, and the text of each keeps the last three points of Local rules, below <!-- hand:local-rule-checks n/a --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the files that `restates` reads for text that departs from a shared rule, and each tracked `.md` for a dead `rule:<id>` cite (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
 | Roles | `git log -40 --format='%h %s%n%b' origin/main` | each product change has a test commit before it, or a `Red-run:` line that names a run <!-- hand:tests-first --> |
 | Roles | `grep -snE -e 'SUBAGENT_MODEL' -e '_agentCapUntil' .claude/settings.json .claude/settings.local.json` | no hit, read as `pass - n/a: no raise`; or a raise of the agent model whose `_agentCapUntil` is in the future and at most 24 hours ahead <!-- hand:model-raise n/a --> |
@@ -48,9 +48,13 @@ session transcripts, not a repo.
 | Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup). A file it reads that cannot be read is named, and is unknown (exit 2) unless an apt install is found <!-- probe:playwright --> |
 | Verification | list the screens, if any, and the sizes and themes they ship in. Read `$P/docs/design/checklist.md` for each | a check per screen that draws it at its sizes and themes. A check that only a Mac can run counts (Mac checks, below) <!-- hand:screen-checks n/a --> |
 | Verification | `git grep -n sleep` in the CI files and tool scripts that `WAITER_FILES` names (`lint/compliance_probes.py`), tests aside; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not <!-- hand:waiter-loops --> |
+| Verification | list the child's own checks: each tracked script, hook or test that reads the repo, a service or a build and gives a verdict. A unit test of product code does not count. Read each check and its cases | each one keeps the five points of Own checks, below. No check of its own: n/a <!-- hand:own-checks n/a --> |
+| Verification | search the tests for calls that write to the system temp folder (`mkdtemp`, `mktemp`, `tmpdir`, `NSTemporaryDirectory`, `temporaryDirectory`). Date each with `git blame` | decision `test-temp-standard`: each test run writes in one run folder and removes it, and a test proves the sweep (an old sibling folder goes, a new one stays). A call outside the run-folder helper is a gap when its line dates from after 2026-11-17. A repo with older calls only owes no helper yet. No test writes a temp file: n/a <!-- hand:test-temp-files n/a --> |
+| Verification | read each direct dependency that is pinned below the newest version of today, in each dependency file | a pin that was a major version behind on the day it was written says why, beside it or in a record (rule `verification-newest-that-passes`). A pin that only aged since is no gap (decision `dependabot-security-only`). No dependency file: n/a <!-- hand:old-pins n/a --> |
+| iOS | the rows marked `by hand` and the section Test shapes of `$P/skills/ios-apps/SKILL.md`; each Makefile target and tracked script that boots, creates or tests on a simulator | the app keeps each of those rows and shapes. Each target or script that uses a simulator goes through `sim-test`, or refuses to run outside GitHub Actions (decision `sim-test-is-the-one-boot-path`); a workflow job on a GitHub Mac is exempt. Quote each one. No iOS app: n/a <!-- hand:ios-by-hand n/a --> |
 | Tokens | read the child `CLAUDE.md` section by section, and the front matter of each `.claude/rules/*.md` | a section that matters only under one folder is a path-scoped rule, unless a session needs it before its first file read (rule `tokens-folder-rules-load-by-path`) <!-- hand:folder-rules n/a --> |
 | Building | `git ls-files ':(icase)*test*'` against product files | each product module has a test <!-- hand:module-tests n/a --> |
-| Building | designs in `docs/` or `plans/` with no record | each design has a record, or is marked abandoned <!-- hand:design-records n/a --> |
+| Building | designs in `docs/` or `plans/` with no record; each screen, command and setting that is built | each design has a record, or is marked abandoned. The user can reach each built part: a route, a menu entry, a make target or a line in the README leads to it <!-- hand:design-records n/a --> |
 | Speak plainly | `` grep -rnE -e "\bD-?[0-9]+\b" -e "\b[Dd]ecision [a-z0-9]+(-[a-z0-9]+)+" -e "\brecord [a-z0-9]+(-[a-z0-9]+)+" -e "\bD ?\`[a-z0-9]+(-[a-z0-9]+)*\`" --include=*.md . `` finds numbered ids (D12, D-570), keyword cites (Decision draft-until-reviewed) and a D before a backtick slug. `grep -rnwF -f <(basename -s .md docs/decisions/*.md) --include=*.md .` finds bare slugs. `grep -rnE -e "#[0-9]+\b" -e "\b[Ll]ane [0-9]+\b" -e "\b[0-9a-f]{7,40}\b" --include=*.md .` finds PR, issue, lane and commit ids (skip hex words with no digit) | each cited id has a short plain name beside it <!-- hand:cited-id-names --> |
 | Output | `ste_lint` totals on the child's `*.md` | 0 errors <!-- hand:child-prose-ste --> |
 | Output | the Design probe's `ui copy` item: `lint/ste_lint.py` reads the text of each app screen file. CI's STE step reads the changed ones | `ui copy` is `pass` <!-- probe:design --> |
@@ -64,6 +68,19 @@ Each probe prints its group line first, then its item lines, the order the score
 - A local rule is a paragraph or list item that tells a session what to do in that repo. It needs no `rule:` anchor. It sits in a tracked file: a `CLAUDE.md` of any folder (`.claude/CLAUDE.md` included), the root `AGENTS.md`, or a `.md` file at any depth of `.claude/rules/`.
 - The reason holds what claude-settings' own map asks of its rules (`_note` in `lint/rule_mechanisms.json`). For a rule that a check could hold, it says what a hook or check would have to see. For any other rule, it says why only judgment can apply it. Several rules may share a reason that is true of each. `None enforces it yet` alone is no reason.
 - The reading checks the reason against the repo: one that is no longer true is a gap. It checks a named hook, test or CI step too: one that is gone, or that nothing runs, is a gap.
+- No rule is explained in a paragraph (rule `speak-never-explain-in-paragraph`). The rule stands in a few short sentences, and its history and reasons sit in the record that it names.
+- A local rule on pushes, drafts, merges or names of workflow things is read beside the shared rule, and the reading quotes both. One that says the shared rule in other words is a gap: it names the shared rule instead. One that departs from it passes only as the `supersede` probe asks (Supersede, below).
+- Each hook or guard of the repo's own names a record with the mistake that it stops and the harm (rule `building-guard-needs-mistake-or-grant`), or quotes the owner's ask for it.
+
+## Own checks
+
+Name each check of the child's own by its path, with its answer to each point. One no is a gap.
+
+1. A read that fails ends as unknown or red, never as pass (rule `verification-report-unknown-reads`). Read what the check does on a missing file, a failed request, a git error and an empty base. `except OSError: return []` ahead of a pass line is a no.
+2. A scanner of source code uses the language's own parser, or has a case for each trap: a comment opener in a string, a template literal of several lines, a lone quote in text (rule `building-scanner-respects-strings`).
+3. A list of allowed or known values is read from the constant that the code uses, or a test keeps the two equal (rule `building-allow-list-is-the-constant`).
+4. A case shows the check red on the defect that it is there for (rule `verification-trust-guard-after-red`).
+5. The remedy that a refusal prints never names the forbidden target (rule `git-remedy-never-names-target`).
 
 ## Layout
 
@@ -123,7 +140,7 @@ file that cannot be read is named, and each item that it could change is `unknow
 | test diagnostics | each `xcodebuild test` or `test-without-building` run in a workflow, the Makefile or a tracked `*.sh` sets `-collect-test-diagnostics never`, so a failed test starts no `simctl diagnose` of up to 10 minutes. `sim-test` adds it; `build-for-testing` is no run. Named incident, landed 2026-10-29: Restyle and Duo each patched it alone |
 | account ids | no `DEVELOPMENT_TEAM` in a project file, Makefile or workflow. An account key of `bin/ios-ship` in `tools/ios-ship.json` is an allowed override: `partial` |
 
-The lowest iOS, the tokens and the test style are read by hand in a repo visit. Strict does not ask for them.
+The hand row `ios-by-hand` reads the lowest iOS, the tokens, the test style and the test shapes.
 
 ## Test pick
 
