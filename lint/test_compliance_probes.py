@@ -9687,6 +9687,7 @@ class ChildFileSteps(StrictSteps):
         for rel, text in files.items():
             repo.write(rel, text)
         for rel, data in dict(blobs).items():
+            os.makedirs(os.path.dirname(os.path.join(repo.root, rel)), exist_ok=True)
             with open(os.path.join(repo.root, rel), "wb") as handle:
                 handle.write(data)
             repo.git("add", "-f", rel)
@@ -9705,6 +9706,15 @@ class ChildFileSteps(StrictSteps):
     def passes(self, repo, score="in shape"):
         out = self.graded(repo, score, 0)
         self.assertEqual(self.gaps(out), "", "an allowed file is named as a gap")
+
+    def shim(self, name, body):
+        """The environment of a run that finds the script `body` first on PATH under `name`, and the script's folder."""
+        folder = tempfile.mkdtemp(prefix="shim-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+            handle.write(body)
+        os.chmod(os.path.join(folder, name), 0o755)
+        return dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]), folder
 
     def strict_counts(self, files, misses):
         repo = Repo(self, origin=True)
@@ -9735,10 +9745,23 @@ class SecretsRows(ChildFileSteps, unittest.TestCase):
         for text in (KEY_BODY[:16], "A" * 20):
             self.assertNotIn(text, out, "the probe printed key text")
 
+    def test_a_secret_name_in_capitals_is_named(self):
+        out = self.graded(self.repo({".ENV": "A=1\n"}), "out", 1)
+        self.assertIn(".ENV: gap - a secret file name", self.gaps(out))
+
+    def test_a_key_in_json_with_escaped_slashes_is_named_without_its_text(self):
+        # No run of 60 base64 characters stands before the first `\/`.
+        body = ("MIIEvQIBADAN" + "\\/") * 10
+        head_line = "-----BEGIN " + "PRIVATE" + " KEY-----"
+        text = '{"type": "account",\n "private_key": "%s\\n%s\\n"}\n' % (head_line, body)
+        out = self.graded(self.repo({"conf/account.json": text}), "out", 1)
+        self.assertIn("a private key at conf/account.json:2", self.gaps(out))
+        self.assertNotIn("MIIEvQIBADAN", out, "the probe printed key text")
+
     def test_stand_ins_public_blocks_and_binary_files_pass(self):
         cert = "-----BEGIN CERTIFICATE-----\n%s\n" % KEY_BODY
         self.passes(self.repo({
-            ".env.example": "A=\n", "docs/pem.txt": "about pem files\n", "tls/chain.txt": cert,
+            ".env.example": "A=\n", ".ENV.EXAMPLE": "A=\n", "docs/pem.txt": "about pem files\n", "tls/chain.txt": cert,
             "tests/test_key.py": 'K = """%s\nstand-in\n"""\n' % KEY_HEAD,
             "tests/short.txt": "%s\n%s\n" % (KEY_HEAD, "A" * 59),
             "tests/scan.js": "const HEAD = '%s';\n// %s\n" % (KEY_HEAD, KEY_HEAD),
@@ -9758,6 +9781,10 @@ class SecretsRows(ChildFileSteps, unittest.TestCase):
 
 BARE_LAUNCH = 'import { chromium } from "playwright";\nconst b = await chromium.launch();\n'
 SWITCHES = '"--use-mock-keychain", "--password-store=basic"'
+
+
+def crlf(text):
+    return text.replace("\n", "\r\n")
 
 
 def flow(script):
@@ -9806,6 +9833,75 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
             "docs/stop.md": "Run `pkill node`.\n",
         }))
 
+    def killed(self, rel, text):
+        """The one file `rel` is graded a gap for a machine-wide kill."""
+        out = self.graded(self.repo({}, blobs={rel: text.encode()}), "out", 1)
+        self.assertRegex(self.gaps(out), r"(?m)^\s+%s: gap - .*a machine-wide kill" % re.escape(rel))
+
+    def test_a_kill_in_a_crlf_workflow_block_is_named(self):
+        self.killed(".github/workflows/stop.yml", crlf(flow("echo a\npkill node")))
+
+    def test_a_kill_in_a_crlf_action_block_is_named(self):
+        self.killed("act/action.yml", crlf("runs:\n  using: composite\n  steps:\n    - run: |\n        echo a\n"
+                                           "        pkill node\n      shell: bash\n"))
+
+    def test_a_kill_continued_over_crlf_lines_of_a_shell_script_is_named(self):
+        self.killed("stop.sh", crlf("pgrep node | \\\n  xargs kill\n"))
+
+    def test_a_kill_continued_over_crlf_lines_of_a_makefile_is_named(self):
+        self.killed("Makefile", crlf("stop:\n\tpgrep node | \\\n\txargs kill\n"))
+
+    def test_a_kill_word_continued_over_crlf_lines_as_data_passes(self):
+        self.passes(self.repo({}, blobs={"say.sh": crlf("echo \\\n  pkill node\n").encode(),
+                                         "Makefile": crlf("say:\n\techo a \\\n\t  pkill node\n").encode()}))
+
+    def test_a_kill_in_a_case_arm_on_its_own_line_is_named(self):
+        self.killed("ctl.sh", 'case "$1" in\n  stop) pkill node ;;\nesac\n')
+
+    def test_a_kill_in_a_case_on_one_line_is_named(self):
+        self.killed("ctl.sh", "case $1 in stop) pkill node ;; esac\n")
+
+    def test_a_kill_in_a_case_arm_of_two_patterns_is_named(self):
+        self.killed("ctl.sh", 'case "$1" in\n  stop|halt) pkill node ;;\nesac\n')
+
+    def test_a_kill_that_a_single_quoted_trap_runs_is_named(self):
+        self.killed("run.sh", "trap 'pkill node' EXIT\n")
+
+    def test_a_kill_that_a_double_quoted_trap_runs_is_named(self):
+        self.killed("run.sh", 'trap "echo bye; pkill node" INT TERM\n')
+
+    def test_asking_whether_pkill_exists_with_command_v_passes(self):
+        self.passes(self.repo({"has.sh": "if command -v pkill >/dev/null; then echo yes; fi\n"}))
+
+    def test_asking_whether_pkill_exists_with_command_capital_v_passes(self):
+        self.passes(self.repo({"has.sh": "command -V pkill\n"}))
+
+    def test_a_port_check_beside_a_kill_of_the_last_job_passes(self):
+        self.passes(self.repo({"serve.sh": 'if lsof -t -i:3000 >/dev/null; then exit 1; fi\nserver &\nP=$!\n'
+                                           'sleep 1\nkill "$P"\n'}))
+
+    def test_pkill_of_the_children_of_the_last_job_passes(self):
+        self.passes(self.repo({"serve.sh": 'server &\nSERVER_PID=$!\npkill -P "$SERVER_PID"\n'}))
+
+    def test_kills_near_the_allowed_forms_are_still_named(self):
+        for text in ("kill $(lsof -t -i:3000)\n", 'P=$(lsof -t -i:3000); kill "$P"\n',
+                     'server &\nP=$!\nQ=$(lsof -t -i:3000)\nkill "$P" "$Q"\n', 'pkill -P "$SERVER_PID"\n',
+                     "command pkill node\n"):
+            with self.subTest(script=text):
+                self.killed("stop.sh", text)
+
+    def test_pkill_of_the_children_of_init_is_named(self):
+        self.killed("stop.sh", "pkill -P 1\n")
+
+    def test_a_package_json_with_a_byte_order_mark_is_read(self):
+        self.killed("package.json", '\ufeff{"scripts": {"stop": "pkill node"}}\n')
+
+    def test_an_unparsable_package_json_under_a_test_path_is_skipped(self):
+        self.passes(self.repo({"tests/fixtures/bad/package.json": "{\n", "a.sh": "true\n"}))
+
+    def test_an_unparsable_package_json_elsewhere_is_unknown(self):  # control: green on the old code
+        self.graded(self.repo({"web/package.json": "{\n", "a.sh": "true\n"}), "unknown", 2)
+
     def test_an_imported_launch_with_no_switches_names_its_module(self):
         out = self.graded(self.repo({"tools/lib.mjs": "export const open = () => chromium.launch();\n",
                                      "tools/run.mjs": 'import { open } from "./lib.mjs";\nawait open();\n'}), "out", 1)
@@ -9821,6 +9917,15 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
 
     def test_strict_counts_each_script_file(self):
         self.strict_counts({"a.sh": "pkill node\nkillall node\n", "tools/shot.mjs": BARE_LAUNCH}, 2)
+
+
+# A `git` whose `cat-file` fails and whose every other command is the real one's.
+FAILING_CAT_FILE = """#!%s
+import os, sys
+if "cat-file" in sys.argv[1:]:
+    sys.exit(128)
+os.execv(%r, sys.argv)
+"""
 
 
 class MarkersRows(ChildFileSteps, unittest.TestCase):
@@ -9844,12 +9949,19 @@ class MarkersRows(ChildFileSteps, unittest.TestCase):
         os.remove(path)
         self.graded(repo, "unknown", 2)
 
+    @unittest.skipIf(os.name == "nt", "the fake git is a POSIX script")
+    def test_a_blob_read_that_fails_under_a_marker_finding_is_unknown(self):
+        repo = self.repo({"a.txt": TRIPLET})
+        env, _ = self.shim("git", FAILING_CAT_FILE % (sys.executable, shutil.which("git")))
+        self.graded(repo, "unknown", 2, env=env)
+
     def test_strict_counts_each_marked_file(self):
         self.strict_counts({"a.txt": TRIPLET, "b.txt": TRIPLET}, 2)
 
 
 # A `node` that stands for the real one, so a verdict never depends on the typescript of this machine. A run of
-# map-check.mjs writes its path and folder to NODE_LOG and exits NODE_EXIT.
+# map-check.mjs writes its path and folder to NODE_LOG and exits NODE_EXIT, with a `[FAIL]` line on exit 1 as
+# map-check prints one. NODE_CRASH makes the run a crash of node instead: a stack trace and exit 1.
 FAKE_NODE = """#!%s
 import os, sys
 if os.environ.get("NODE_NO_TYPESCRIPT"):
@@ -9859,6 +9971,11 @@ script = next((a for a in sys.argv[1:] if a.endswith("map-check.mjs")), None)
 if script:
     with open(os.environ["NODE_LOG"], "w") as handle:
         handle.write(script + "\\n" + os.getcwd())
+    if os.environ.get("NODE_CRASH"):
+        sys.stderr.write("TypeError: x is not a function\\n    at map-check.mjs:1:1\\n")
+        sys.exit(1)
+    if os.environ["NODE_EXIT"] == "1":
+        print("[FAIL] MAP1 a code file is not in docs/map")
     sys.exit(int(os.environ["NODE_EXIT"]))
 """
 
@@ -9869,13 +9986,9 @@ class MapRows(ChildFileSteps, unittest.TestCase):
 
     def node(self, code=0, **env):
         """The environment of a run whose only `node` is the fake one, and the file that the fake writes."""
-        shim = tempfile.mkdtemp(prefix="node-", dir=RUN_FOLDER)
-        self.addCleanup(shutil.rmtree, shim, True)
-        with open(os.path.join(shim, "node"), "w", encoding="utf-8") as handle:
-            handle.write(FAKE_NODE % sys.executable)
-        os.chmod(os.path.join(shim, "node"), 0o755)
-        log = os.path.join(shim, "log")
-        return dict(os.environ, PATH=shim + os.pathsep + os.environ["PATH"], NODE_LOG=log, NODE_EXIT=str(code), **env), log
+        base, folder = self.shim("node", FAKE_NODE % sys.executable)
+        log = os.path.join(folder, "log")
+        return dict(base, NODE_LOG=log, NODE_EXIT=str(code), **env), log
 
     def mapped(self):
         return self.repo({"map.config.json": "{}\n"})
@@ -9890,11 +10003,16 @@ class MapRows(ChildFileSteps, unittest.TestCase):
                 env, log = self.node(code)
                 out = self.graded(repo, score, got, env=env)
                 self.assertEqual(bool(self.gaps(out)), bool(code), out)
+                if code:
+                    self.assertIn("map-check fails: MAP1", self.gaps(out))
                 with open(log, encoding="utf-8") as handle:
                     script, cwd = handle.read().split("\n")
                 self.assertTrue(os.path.samefile(script, os.path.join(CHECKOUT, "skills", "plain-english-map", "scripts",
                                                                       "map-check.mjs")), script)
                 self.assertTrue(os.path.samefile(cwd, repo.root), cwd)
+
+    def test_a_crash_of_node_with_no_fail_line_is_unknown(self):
+        self.graded(self.mapped(), "unknown", 2, env=self.node(1, NODE_CRASH="1")[0])
 
     def test_missing_typescript_is_unknown(self):
         self.graded(self.mapped(), "unknown", 2, env=self.node(NODE_NO_TYPESCRIPT="1")[0])
