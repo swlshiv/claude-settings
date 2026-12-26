@@ -1,7 +1,7 @@
 {
   "added": "2026-12-26T21:25:00Z",
   "alone": true,
-  "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (rule): the switch needs three acts only you can allow or run, so do you want to make it now\nBased on (measured): the six changes it waited for are merged and are what sessions now run\nBased on (read): docs/plans/switch-this-repo-page.md:153\nDeparts from: main takes your answers through the claude.ai page \u2014 after the switch they go through https://waiting-page.shivamsemwal01.workers.dev and the old page takes none\nWaiting on: the switch; the page-move session acts next\nA pick here does not allow the change. Type your yes in that session's chat: https://claude.ai/code/session_01MVD32Mzvq3Vxr3hmJF6ibV",
+  "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (rule): the switch needs three acts only you can allow or run, so do you want to start it\nBased on (measured): the six changes it waited for are merged and are what sessions now run\nBased on (read): the plan says the switch goes one way, and a failed new page is fixed forward while you answer in chat (docs/plans/switch-this-repo-page.md:153)\nYour yes means typing one rule change in that session's chat and pasting one more deploy; the switch happens after the old saved answers are cleared.\nThe free host's time limit per request, your phone's key and the first real send are not yet tested.\nDeparts from: main takes your answers through the claude.ai page \u2014 after the switch they go through https://waiting-page.shivamsemwal01.workers.dev and the claude.ai page stops taking answers\nWaiting on: the switch; the page-move session acts next\nA pick here does not allow the change. Type your yes in that session's chat: https://claude.ai/code/session_01MVD32Mzvq3Vxr3hmJF6ibV",
   "home": "page-moves-off-artifacts",
   "kind": "decision",
   "n": 1419,
@@ -27,7 +27,7 @@
   ],
   "port": false,
   "rank": 48,
-  "rankAt": "2026-12-26T21:25:00Z",
+  "rankAt": "2026-12-26T21:49:00Z",
   "rankWhy": "All the build work it waited for is now live.",
   "recommended": "a",
   "ref": "step:page-moves-off-artifacts, the waiting page moves off claude.ai",
@@ -46,6 +46,6 @@
     }
   ],
   "status": "open",
-  "title": "Switch the claude-settings waiting page to the new page now?",
+  "title": "Start the switch of the claude-settings waiting page to the new page?",
   "why": "The work is ready and waiting only on you."
 }
