@@ -15,6 +15,7 @@ import re
 import shlex
 import sys
 
+import guard_builder_js_merge
 import guard_core
 from guard_checkout import drive_form_cwd
 from guard_cite import RECORD_LAYOUT_FILE
@@ -1319,7 +1320,8 @@ MERGE_TEST_REASONS = {
     "new": "Your merge result holds a new test case that no parent had.",
     "config": "Your merge result changes test config beyond one parent's version.",
     "mutation": "A merge that conflicts in a mutation test goes to a test-author, whatever you keep.",
-    "unread": "The guard could not read a test file of this merge, so it cannot tell that every case survived.",
+    "unread": "The guard could not read a test file of this merge, so it cannot tell that every case survived."
+              " In a JavaScript or TypeScript test file, keep both added tests whole, one after the other.",
 }
 # The classes in the order the reason names them, when a file holds more than one.
 MERGE_TEST_ORDER = ("unread", "lost", "renamed", "moved", "skip", "body", "new")
@@ -1774,7 +1776,8 @@ def builder_merge_test_why(root: str, top: str, rel: str, paths, new=None) -> st
     """Why a builder's resolution of the conflicted test path `rel` is refused: a key of `MERGE_TEST_REASONS`;
     '' when it keeps every test case of both parents as the parents have it. `paths` holds the files the
     resolution changed, for a case moved to another test file. A mutation test is always refused. Test config
-    must equal one parent's version. Any test file the check cannot parse as python is unread."""
+    must equal one parent's version. A JS or TS test file passes when both added sides are kept whole
+    (hooks/guard_builder_js_merge.py). Any other test file that is no python the check can parse is unread."""
     if is_mutation_test_rel(rel):
         return "mutation"
     parents = merge_parent_revs(root, new)
@@ -1788,7 +1791,7 @@ def builder_merge_test_why(root: str, top: str, rel: str, paths, new=None) -> st
     if is_test_config_rel(rel) and not is_test_rel(rel):
         return "" if any(same_text(result, text_at(root, p, rel, top)) for p in parents) else "config"
     if not rel.lower().endswith(".py"):
-        return "unread"
+        return guard_builder_js_merge.why(root, top, rel, parents, new)
     texts = [text_at(root, p, rel, top, missing=None) for p in parents]
     read = [test_file_parts(text or "") for text in [result] + texts]
     if None in read:
