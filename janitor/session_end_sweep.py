@@ -62,9 +62,8 @@ SWEEP_PATH = os.environ.get("JANITOR_SWEEP_PATH") or os.path.join(HERE, "sweep.p
 
 
 # The total-time cap `hooks/git_reads.py._git` keeps for this hook's reads (`reads_bounded` with no argument). A plain constant, not a read of the
-# real file: IT MUST STAY IN SYNC BY HAND with `git_reads._git`'s `timeout=`. HookBudgetFitsUnderItsHostCeiling
-# reads `git_reads._git`'s own source and goes red when the two drift apart. `hooks/swlshiv_precompaction.py` reads it as the cap on its
-# SessionEnd pointer write.
+# real file: IT MUST STAY IN SYNC BY HAND with `git_reads.READ_TOTAL_SECONDS`. HookBudgetFitsUnderItsHostCeiling
+# reads that number and goes red when the two drift apart.
 GUARD_GIT_CALL_TIMEOUT_SECONDS = 10.0
 
 

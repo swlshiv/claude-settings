@@ -53,8 +53,8 @@ def wait_lock(path):
 
 
 def _refuses_every_replace(path):
-    """True when no wait ends a refused replace: `path` is a folder or a read-only file. A `path` that cannot be read,
-    such as one deleted while another process still holds it, can still clear, so it is False."""
+    """True when no wait ends a refused replace: `path` is a folder or a read-only file. A `path` that cannot be
+    read can still clear, so it is False."""
     try:
         mode = os.stat(path).st_mode
     except OSError:

@@ -1059,19 +1059,10 @@ def run_session_end(payload):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"session_id": session_id, "cwd": cwd}, f)
     import file_lock  # lazy: only a write reaches here
-    file_lock.replace_file(tmp, path, give_up_at=_session_end_give_up_at())
+    import git_reads  # the one home of the read cap
+    # The app cuts this event before replace_file's own window ends, so the write takes the total-time cap of a SessionEnd read.
+    file_lock.replace_file(tmp, path, give_up_at=time.monotonic() + git_reads.READ_TOTAL_SECONDS)
     return 0
-
-
-def _session_end_give_up_at():
-    """When a SessionEnd write stops its tries: the app cuts this event before replace_file's own window ends, so the
-    write takes the total-time cap of a SessionEnd read (decision hang-stop). None, that window, with no janitor."""
-    sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "janitor"))
-    try:
-        from session_end_sweep import GUARD_GIT_CALL_TIMEOUT_SECONDS
-    except ImportError:
-        return None
-    return time.monotonic() + GUARD_GIT_CALL_TIMEOUT_SECONDS
 
 
 def _record_age(path):

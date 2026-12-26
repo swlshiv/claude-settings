@@ -43,7 +43,7 @@ ROWS = [
      'os.replace(tmp, digest_path_)',
      'replaceprecompact', 'replace caller: swlshiv_precompaction digest file keeps'),
     ('replace-reader: the session-end pointer goes past the home',
-     '"cwd": cwd}, f)\n    import file_lock  # lazy: only a write reaches here\n    file_lock.replace_file(tmp, path, give_up_at=_session_end_give_up_at())',
-     '"cwd": cwd}, f)\n    os.replace(tmp, path)',
+     'file_lock.replace_file(tmp, path, give_up_at=time.monotonic() + git_reads.READ_TOTAL_SECONDS)',
+     'os.replace(tmp, path)',
      'replaceprecompact', 'replace caller: swlshiv_precompaction pointer file keeps'),
 ]

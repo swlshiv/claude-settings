@@ -2640,7 +2640,7 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
                 "skills/waiting-page/splice.py", "skills/waiting-page/page_check.py", "testing/shards.py", "testing/silent_child.py",
                 # The stand-in for kernel32 that each pid suite imports, the file list and the mail suite that its fixtures need.
                 "testing/fake_kernel32.py", "testing/tracked_tree.py",
-                "hooks/test_mail.py", "hooks/test_mail_wait.py", "bin/mail"):
+                "hooks/test_mail.py", "hooks/test_mail_wait.py", "bin/mail", "bin/lease"):
         os.makedirs(os.path.join(scaffold, os.path.dirname(rel)), exist_ok=True)
         shutil.copy(os.path.join(REPO_ROOT, rel), os.path.join(scaffold, rel))
 
