@@ -67,6 +67,17 @@ SPLIT_RULE = ("- When worktree isolation refuses a shell call as too complex, sp
               "with literal absolute paths, and put each git command in its own shell call. "
               "Never hide git in a string. A step that none of these can do is a need to report.")
 
+# Every agent of a session shares one scratchpad, so each is told to keep its files in a folder named by its agent id
+# (decision scratchpad-owner). Its own try block: when guard_checkout fails to load, the brief drops only this line.
+try:
+    from guard_checkout import AGENT_ID  # noqa: E402  the one home of the shape of an agent id
+except Exception as e:
+    print(f"agent_brief: scratchpad folder line not built: {e}", file=sys.stderr)
+    AGENT_ID = None
+
+FOLDER_LINE = ("- Every agent of this session shares the scratchpad. Keep your own files in a folder of your own there, "
+               "named %s; make it with mkdir -p.")
+
 # Each line carries a flag: True = every type, False = only writing types (every type not in READ_ONLY).
 COMMON = [
     (True, "Standing rules for this agent:"),
@@ -197,7 +208,14 @@ def fit_brief(head, items, tail):
         return "\n".join([head] + list(items) + ([tail] if tail else []))
 
 
-def build(agent_type, form=None, notes=(), when=None):
+def folder_line(agent_id):
+    """The scratchpad folder line for this agent, or None with no valid id."""
+    if AGENT_ID is None or not isinstance(agent_id, str) or not AGENT_ID.fullmatch(agent_id):
+        return None
+    return FOLDER_LINE % agent_id
+
+
+def build(agent_type, form=None, notes=(), when=None, folder=None):
     key = agent_type.lower() if isinstance(agent_type, str) else agent_type  # the match ignores case
     writes = key not in {t.lower() for t in READ_ONLY}
     lines = [t for always, t in COMMON if (always or writes) and t is not None]  # a reset line that did not load is None
@@ -207,6 +225,8 @@ def build(agent_type, form=None, notes=(), when=None):
         lines.append(READONLY_WRITE_LINE)
         lines.append(READONLY_SWITCH_LINE)
     head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
+    if folder:
+        head += "\n" + folder
     head += "\n" + principle_line()  # after format(): the home text may hold braces
     items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
     # a form may hold braces, so it stays out of format()
@@ -235,8 +255,9 @@ def main():
         except Exception as e:  # the rest of the brief still goes out; one stderr line says the note rules did not
             notes = ()
             print(f"agent_brief: note rules not read: {e}", file=sys.stderr)
+        folder = folder_line(data.get("agent_id") if isinstance(data, dict) else None)
         out = {"hookSpecificOutput": {"hookEventName": "SubagentStart",
-                                      "additionalContext": build(agent_type, form, notes, time_line())}}
+                                      "additionalContext": build(agent_type, form, notes, time_line(), folder)}}
         print(json.dumps(out))
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print(f"agent_brief: {e}", file=sys.stderr)

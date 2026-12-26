@@ -64,6 +64,7 @@ Decision `session-messages` (messages between sessions) sets this.
 - Cloud to cloud: `send_message` to the `session_` holder that the target's lease names: `lease show <hat>` for a standing session, `lease show step-<step id>` for a lane, with `--repo-dir` for another repo.
 - Local: `SendMessage` to the name `ListAgents` gives.
 - To or from the owner's computer, use the git mailbox. Cloud `send_message` to the owner's computer is refused.
+- To a role of a repo, not to one session: `mail send --to repo/<owner>-<repo>/<coordinator|triage|consultant>`. Whoever holds that lease reads it, a later holder too (decision `session-messages`, "Mail to a role").
 - The mailbox commands: `mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->`, `mail read [--addr <addr>] [<id>]`, `mail take [--addr <addr>] <id>`. They need `MAILBOX_REPO` in the session's env. `settings.json` `env` sets the default (owner page item 556 a).
 - Addresses: a cloud session is `cloud/session_<id>`. Its env holds `cse_<id>`, the same id. A local session has its own folder `pc/<host-slug>/<owner>-<repo>/<session id>` and the repo folder `pc/<host-slug>/<owner>-<repo>`. A turn-start line gives the `--addr` to read or take a message with.
 - A message starts with this line: `Msg <id> from <addr> to <addr> kind request|inform|reply re <id or -> try <n>`. The next line is `Reply-to: <addr>`, then a blank line and the body. `<id>` is 12 lowercase hex characters. `re` names the message it answers, or `-`.

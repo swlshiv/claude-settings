@@ -19,4 +19,9 @@ ROWS = [
      "deleted.setdefault(key, set()).add(name)",
      "deleted[key] = {name}",
      "guard", "--delete of archive/twin-a and archive/twin-b, one head on no other ref, is denied"),
+    # The refusal prints a push whose source is origin/<name>. Read as a branch of that name, the printed line is refused.
+    ("delete-archive: an origin/ source is not read as its branch, so the printed line is refused",
+     'return {source.removeprefix("origin/")}',
+     'return {source}',
+     "guard", "the line the refusal prints, filled in, passes the guard"),
 ]

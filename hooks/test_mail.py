@@ -1211,6 +1211,76 @@ class WaitAlso(MailCase):
                          "mail wait --also took its lock on the extra address, not on the session's own address")
 
 
+class RoleMail(MailCase):
+    """Mail to repo/<owner>-<repo>/<hat> is read by whoever holds that hat's lease (decision session-messages, "Mail to
+    a role")."""
+
+    ROLE = "repo/swlshiv-widgets/triage"
+    BIN = os.path.join(REPO, "bin", "lease")
+
+    def origin(self):
+        path = os.path.join(self.case, "o", "swlshiv", "widgets.git")
+        if not os.path.isdir(path):
+            os.makedirs(path)
+            git(path, ["init", "--bare", "-q"], fixture_env(os.path.join(self.case, "fixture-home")))
+        return Path(path).as_uri()
+
+    def session(self, name, store):
+        return self.machine(name, store, session="cse_" + name, origin=self.origin())
+
+    def lease(self, machine, *args):
+        done = subprocess.run([sys.executable, self.BIN, *args], cwd=machine.checkout, env=machine.env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, "lease %s failed: %s" % (" ".join(args), combined(done)))
+        return done
+
+    def listed(self, machine, mid):
+        return listed_with(turn(machine), mid)
+
+    def test_holder_lists_it_and_a_later_holder_gets_mail_sent_before_its_take(self):
+        store = self.store()
+        old, new, other = (self.session(name, store) for name in ("old", "new", "other"))
+        self.lease(old, "take", "triage")
+        store.seed(self.ROLE, "0a1b2c3d4e71", "request", "cloud/session_x", "Body marker: role\n")
+        self.assertEqual(len(self.listed(old, "0a1b2c3d4e71")), 1, "the holder does not list role mail")
+        self.assertEqual(self.listed(other, "0a1b2c3d4e71"), [], "a session with no lease lists role mail")
+        self.lease(old, "give", "triage")
+        self.assertEqual(self.listed(old, "0a1b2c3d4e71"), [], "a session that gave the lease back still lists it")
+        self.lease(new, "take", "triage")
+        self.assertEqual(len(self.listed(new, "0a1b2c3d4e71")), 1, "the new holder does not list mail sent before")
+
+    def test_a_lifted_holder_with_a_stale_tracking_ref_lists_nothing(self):
+        store = self.store()
+        old, new = self.session("old", store), self.session("new", store)
+        self.lease(old, "take", "triage")
+        self.lease(new, "lift", "triage")
+        self.lease(new, "take", "triage")
+        store.seed(self.ROLE, "0a1b2c3d4e72", "inform", "cloud/session_x", "Body marker: stale\n")
+        self.assertEqual(self.listed(old, "0a1b2c3d4e72"), [], "a lifted holder still lists role mail")
+        self.assertEqual(len(self.listed(new, "0a1b2c3d4e72")), 1, "the holder does not list role mail")
+
+    def test_holder_reads_and_takes_with_no_addr_and_taken_by_names_the_session(self):
+        store = self.store()
+        holder = self.session("h", store)
+        self.lease(holder, "take", "triage")
+        store.seed(self.ROLE, "0a1b2c3d4e73", "request", "cloud/session_x", "Body marker: take-role\n")
+        read = run_cli(holder, "read")
+        self.assertIn("0a1b2c3d4e73", read.stdout, "mail read does not list role mail: %r" % combined(read))
+        taken = run_cli(holder, "take", "0a1b2c3d4e73")
+        self.assertEqual(taken.returncode, 0, "mail take of role mail failed: %s" % combined(taken))
+        self.assertIn("Taken-by: cloud/session_h ", store.read("done/%s/0a1b2c3d4e73.md" % self.ROLE))
+        again = run_cli(holder, "read", "0a1b2c3d4e73")
+        self.assertIn("take-role", again.stdout, "a taken role message is not shown by its id: %r" % combined(again))
+
+    def test_send_takes_a_role_address_and_refuses_an_unknown_role(self):
+        store = self.store()
+        sender = self.session("s", store)
+        self.assertEqual(self.send(sender, self.ROLE, "request", "to-role").returncode, 0)
+        refused = self.send(sender, "repo/swlshiv-widgets/triag", "request", "typo")
+        self.assertEqual(refused.returncode, 1, "a role that does not exist was accepted")
+        self.assertIn("not sent: no role", combined(refused))
+
+
 class PageMailNotOwn(MailCase):
     """own_addrs is unchanged: a session with no --also never lists repo/<owner>-<repo> mail."""
 

@@ -1214,6 +1214,12 @@ class LeaseHatTrackingRefTest(LeaseCase):
 
 
 class LeaseCommandTest(LeaseCase):
+    def test_a_take_of_a_hat_says_to_read_the_role_mail_and_another_take_does_not(self):
+        self.need()
+        line = "mail to this role: `~/.claude/bin/mail read`"
+        self.assertIn(line, self.command("take", "triage", "--holder", ALPHA).stdout.splitlines())
+        self.assertNotIn(line, self.command("take", "pr-1", "--holder", ALPHA).stdout)
+
     def test_take_exits_0_when_taken_and_again_when_it_is_the_holders_own(self):
         self.need()
         first = self.command("take", NAME, "--holder", ALPHA)
