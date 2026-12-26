@@ -55,7 +55,7 @@ Step 7, `python3 lint/added_files.py <root>`, is a check on the files a pull req
 - One PR body line per file lets it pass: `No test of its own: <path> -- <reason>`. The reviewer reads the reason.
 - No added file starts no picker. A repo with no picker profile passes with one line. A picker that cannot run is one warning, "not judged", and passes.
 - It warns only while `REFUSES` in that file is false. The flip to true is its own pull request, after a real lane in mailaudit and one in ios-adblock showed no false alarm.
-- Cost: nothing but one `git merge-base` and one `git diff` when no file is added. With an added file: one temporary clone that shares the checkout's objects, removed at the end, and one `pick_check.py --count 1` run, which also replays the child's stored red runs. It starts no timer and no long-lived process.
+- Cost: with no added file, it reads git and starts no picker. When a file is added, it makes a temporary clone that shares the checkout's objects, asks the `test-pick` row's report about the added files alone, which also replays the child's stored red runs, and removes the clone. It starts no timer and no long-lived process.
 
 ### Report-only steps
 
