@@ -1,6 +1,6 @@
 # Concept: hook-plumbing
 
-Built from commit 789b52d71228b1762402a09509d68c28e841c272
+Built from commit 6f8fddccb5b77be6b6705da8d23c36239455e52f
 
 Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and judges. A record or ruling is a member when its subject is how a hook is wired (event, matcher, filter, type, input fields, exit code, hook-file install), the shared modules hook checks import, the hook catalog, or how a model judge is wired, fed, authed, batched or fails. What a judge or guard refuses goes to its own concept. Each ruling or record that governs this subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -46,9 +46,9 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa64a1d76d91af3d3e355f70db1362c48c868b12
+Built from store commit 645913722cc7ac4d1240c787ab39af23ddacb20c
 
-Built from records commit 789b52d71228b1762402a09509d68c28e841c272
+Built from records commit 6f8fddccb5b77be6b6705da8d23c36239455e52f
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse

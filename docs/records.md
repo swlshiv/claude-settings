@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 789b52d71228b1762402a09509d68c28e841c272
+Built from commit 6f8fddccb5b77be6b6705da8d23c36239455e52f
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -326,6 +326,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `playwright-browsers-path` | No command sets PLAYWRIGHT_BROWSERS_PATH to work around a missing browser build. | [`docs/decisions/playwright-browsers-path.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/playwright-browsers-path.md) |
 | `playwright-install-once` | Rule `playwright-install` in `hooks/guard.py`: | [`docs/decisions/playwright-install-once.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/playwright-install-once.md) |
 | `port-keeps-behaviour` | Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, the working app already answers most questions. | [`docs/decisions/port-keeps-behaviour.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/port-keeps-behaviour.md) |
+| `pr-close-needs-reason` | Owner, 13:59 CST Dec 26, 2026 (waiting page card 1347): "Sounds like a gap mechanically first. | [`docs/decisions/pr-close-needs-reason.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/pr-close-needs-reason.md) |
 | `pr-review-record` | Owner, 2026-11-01 04:26 CST, waiting-page item 113 a. | [`docs/decisions/pr-review-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/pr-review-record.md) |
 | `precompact-handoff` | Auto-compact drops detail. | [`docs/decisions/precompact-handoff.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/precompact-handoff.md) |
 | `predicate-is-the-act` | Judge a guard by the act it must catch, never by the spelling of the act. | [`docs/decisions/predicate-is-the-act.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/predicate-is-the-act.md) |
@@ -499,7 +500,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | Slug | Gist | Link |
 |---|---|---|
 | `act-beside-its-refused-check` | A session sends a check and the commit that reports it in one message. | [`docs/debts/act-beside-its-refused-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/act-beside-its-refused-check.md) |
-| `after-merge-confirm-refused` | A cloud lane that marks two pull requests ready records two steps, and the merge guard proves only the one recorded last. | [`docs/debts/after-merge-confirm-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/after-merge-confirm-refused.md) |
 | `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-bash-handoff-write.md) |
 | `agent-model-report-check-missing` | Lane reports named "Sonnet" for test-author runs while the test-author row of decision `agent-model-cap` named "haiku"; the owner moved that row to Sonnet on Dec 13, 2026, so the two now agree, and the gap that stays is that no check reads the served model. | [`docs/debts/agent-model-report-check-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-model-report-check-missing.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |

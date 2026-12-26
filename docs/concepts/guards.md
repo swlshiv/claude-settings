@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 789b52d71228b1762402a09509d68c28e841c272
+Built from commit 6f8fddccb5b77be6b6705da8d23c36239455e52f
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -33,6 +33,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: playwright-browsers-path
 - record: playwright-install-once
 - record: pointer-edit
+- record: pr-close-needs-reason
 - record: predicate-is-the-act
 - record: process-args-guard
 - record: protected-path
@@ -148,9 +149,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa64a1d76d91af3d3e355f70db1362c48c868b12
+Built from store commit 645913722cc7ac4d1240c787ab39af23ddacb20c
 
-Built from records commit 789b52d71228b1762402a09509d68c28e841c272
+Built from records commit 6f8fddccb5b77be6b6705da8d23c36239455e52f
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -279,6 +280,7 @@ Built from records commit 789b52d71228b1762402a09509d68c28e841c272
 - record, no date: "Liftability." — pointer-edit, no step
 - record, no date: "Value." — pointer-edit, no step
 - record, no date: "What protects it now." — pointer-edit, no step
+- record, no date: A pull request closes unmerged only with a reason line, ruling text: `Owner, 13:59 CST Dec 26, 2026 (waiting page card 1347): "Sounds like a gap mechanically first. I want this rightened first before we clean the past"` — pr-close-needs-reason, no step
 - record, 2026-10-22: The predicate is the act, not the shape, ruling text: `Judge a guard by the act it must catch, never by the spelling of the act.` — predicate-is-the-act, no step
 - record, 2026-11-09: A session never prints other processes' full arguments, ruling text: `` The guard refuses a shell command that prints the full arguments of other processes (rule `process-args`): `` — process-args-guard, no step
 - record, 2026-11-07: A repo names paths the guard keeps from writes, ruling text: `` A repo lists paths that no session may write, in `.claude/layout-extras.json`. `` — protected-path, no step
