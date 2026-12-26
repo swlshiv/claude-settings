@@ -217,7 +217,7 @@ def _published_page(tool, tool_input):
 
 
 def judge_publish(tool_input, cwd, tool=PAGE_TOOL):
-    """What the call publishes of this repo's waiting page: ("refused", reason, matched), ("current", root, blob, path)
+    """What the call publishes of this repo's waiting page: ("behind", matched), ("empty", matched), ("current", root, blob, path)
     for main's page with its data (blob is None when main's sha is unread; path is None for inline content), or None for
     any other call and any unread state. A call that is no publish leaves before any import. Writes no file. Read by
     page_stale_hit (before the call) and hooks/page_built_write.py (after it)."""
@@ -260,9 +260,9 @@ def judge_publish(tool_input, cwd, tool=PAGE_TOOL):
         record(tool, "noted", "page-stale", "unknown: the file is empty")
         return None
     if not stale_pages.matches(text, live):
-        return "refused", PAGE_STALE_REASON, path or url
+        return "behind", path or url
     if not stale_pages.carries_data(text, live):
-        return "refused", PAGE_EMPTY_REASON, path or url
+        return "empty", path or url
     return "current", root, blob, path
 
 
@@ -272,8 +272,10 @@ def page_stale_hit(tool_input, cwd, tool=PAGE_TOOL):
     judged = judge_publish(tool_input, cwd, tool)
     if judged is None:
         return None
-    if judged[0] == "refused":
-        return judged[1:]
+    if judged[0] == "behind":
+        return PAGE_STALE_REASON, judged[1]
+    if judged[0] == "empty":
+        return PAGE_EMPTY_REASON, judged[1]
     _verdict, root, blob, path = judged
     stale_pages = _stale_pages_module()
     if blob and not stale_pages.write_stamp(root, blob):
