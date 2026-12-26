@@ -3,6 +3,7 @@ so an expression outside runs.steps with/env/run/if, or one naming a context tha
 composite actions cannot read, breaks the action in every caller repo.
 Run: python3 actions/test_action_metadata.py"""
 import glob
+import json
 import os
 import re
 import unittest
@@ -41,6 +42,44 @@ def problems(text):
             for c in BAD_CTX.finditer(e[1]):
                 out.append((n, "context '%s' unavailable in composite actions: %s" % (c[1], e[0])))
     return out
+
+
+# The shared checks whose inputs the compliance probe judges, and the file that lists each of those inputs.
+SHARED_CHECK_ACTIONS = ("claude-md-cites", "code-check", "ste-lint", "zizmor")
+INPUT_LIST = "shared-check-inputs.json"
+
+
+def input_names(text):
+    """The input names of one action.yml."""
+    block = re.search(r"^inputs:\n((?:(?:[ \t].*)?\n)*)", text + "\n", re.M)
+    return set(re.findall(r"^  ([\w-]+):", block[1], re.M)) if block else set()
+
+
+class SharedCheckInputs(unittest.TestCase):
+    def test_each_input_has_one_row_and_each_row_an_input(self):
+        root = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(root, INPUT_LIST)
+        self.assertTrue(os.path.isfile(path), "actions/%s is not there" % INPUT_LIST)
+
+        def once(pairs):
+            keys = [key for key, _ in pairs]
+            self.assertEqual(len(keys), len(set(keys)), "actions/%s holds a key twice: %s" % (INPUT_LIST, keys))
+            return dict(pairs)
+
+        with open(path, encoding="utf-8") as fh:
+            listed = json.load(fh, object_pairs_hook=once)
+        self.assertEqual(sorted(listed), sorted(SHARED_CHECK_ACTIONS))
+        for name in SHARED_CHECK_ACTIONS:
+            with self.subTest(action=name):
+                with open(os.path.join(root, name, "action.yml"), encoding="utf-8") as fh:
+                    declared = input_names(fh.read())
+                self.assertEqual(sorted(declared - set(listed[name])), [], "an input with no row")
+                self.assertEqual(sorted(set(listed[name]) - declared), [], "a row with no input")
+
+    def test_the_input_reader_reads_names_under_inputs_alone(self):
+        text = ("name: x\ninputs:\n  a-b:\n    description: >\n      c: d\n\n  e:\n    default: ''\n"
+                "outputs:\n  f:\n    value: x\n")
+        self.assertEqual(input_names(text), {"a-b", "e"})
 
 
 class ActionMetadata(unittest.TestCase):
