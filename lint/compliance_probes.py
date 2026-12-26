@@ -5040,6 +5040,14 @@ def probe_suites(root):
         config = bool(suites.ZERO_CONFIG.search(rel))
         if not (yaml or make or shell or config or name == "package.json"):
             continue
+        if shell:
+            try:
+                with open(os.path.join(root, *rel.split("/")), "rb") as handle:
+                    if b"\0" in handle.read():
+                        continue  # a binary is no script
+            except OSError:
+                pass  # `read` names it
+        fixtures = shell and TEST_PATH.search(rel)  # a test script's flags are its fixtures; its starts count
         text = read(root, rel)
         if text is None:
             unread[rel] = suites.UNREAD % "not UTF-8 text" + ". Fix the file"
@@ -5049,7 +5057,7 @@ def probe_suites(root):
         rows = []  # (line, one line of shell, folder, the shell it shares)
         if yaml:
             joined = "\n".join(uncommented(suites.logical_lines(text)))
-            rows = [(line, script, at, rel + ":" + at) for line, script, at in suites.run_scripts(joined)]
+            rows = [(line, script, at, "%s:%d" % (rel, step)) for line, script, at, step in suites.run_scripts(joined)]
         elif make:
             expanded = uncommented(suites.logical_lines(expand_make_vars(text)))
             for number, line in enumerate(expanded, 1):
@@ -5071,7 +5079,7 @@ def probe_suites(root):
             for held in command_words(suites.hold_quoted(script), make):
                 words = suites.release(held)
                 commands.append((words, rel, line, at, chain))
-                flag_rows += [(rel, *grade) for flag, value in suites.command_flags(words)
+                flag_rows += [(rel, *grade) for flag, value in ([] if fixtures else suites.command_flags(words))
                               if (grade := suites.flag_grade(value, line, flag))]
     starts = suites.started(root, commands, files)
     direct = {rel for rel, (mode, _) in starts.items() if mode == "direct"}

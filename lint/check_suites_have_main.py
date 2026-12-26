@@ -524,8 +524,8 @@ PYTEST_SETTINGS = ("pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini")
 
 
 def run_scripts(text):
-    """[(line number, script, working-directory or "")] of each `run:` of an uncommented workflow or action,
-    one entry per script line."""
+    """[(line number, script, working-directory or "", line number of its `run:`)] of each `run:` of an
+    uncommented workflow or action, one entry per script line."""
     lines, out, at = text.split("\n"), [], 0
     while at < len(lines):
         found = RUN_KEY.match(lines[at])
@@ -533,19 +533,19 @@ def run_scripts(text):
             at += 1
             continue
         column, value = len(found.group(1)), found.group(2).strip()
-        folder = _step_folder(lines, at, column)
+        folder, step = _step_folder(lines, at, column), at + 1
         if BLOCK_MARK.match(value):
             at += 1
             while at < len(lines) and (not lines[at].strip() or len(lines[at]) - len(lines[at].lstrip()) > column):
-                out.append((at + 1, lines[at].strip(), folder, at - len(out)))
+                out.append((at + 1, lines[at].strip(), folder, step))
                 at += 1
             continue
         value = FOLD_MARK.sub("", value)
         if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
-        out.append((at + 1, value, folder, 0))
+        out.append((at + 1, value, folder, step))
         at += 1
-    return [(line, script, folder) for line, script, folder, _ in out]
+    return out
 
 
 def _step_folder(lines, at, column):
@@ -676,7 +676,14 @@ def _unittest_loads(args, folder, files):
     return [f for f in found if f]
 
 
-def _pytest_loads(args, folder, files):
+def _testpaths(text):
+    """The paths of a `testpaths` setting in an ini or a TOML file, or [] with none."""
+    found = re.search(r"(?m)^[ \t]*testpaths[ \t]*[=:][ \t]*(\[[^\]]*\]|[^\n]*(?:\n[ \t]+[^\n]*)*)", text)
+    return re.findall(r"""[^\s,\[\]"']+""", re.sub(r"#[^\n]*", "", found.group(1))) if found else []
+
+
+def _pytest_loads(args, folder, files, testpaths):
+    """`testpaths`: {folder of a settings file: its testpaths}, which a run from that folder with no path loads."""
     paths, at = [], 0
     while at < len(args):
         if args[at] in PYTEST_VALUE_FLAGS:
@@ -685,7 +692,7 @@ def _pytest_loads(args, folder, files):
             paths.append(args[at].split("::")[0])
         at += 1
     found = []
-    for path in paths or ["."]:
+    for path in paths or testpaths.get(folder) or ["."]:
         near = _norm(folder, path)
         if near in files:
             found.append(near)
@@ -744,17 +751,44 @@ def started(root, commands, files):
     index, found, state, runners = _Index(root, files), {}, {}, {}
     files = set(files)
     vouches = True  # pytest: a repo that renames what it collects is not read
-    for name in files:
+    testpaths = {}
+    for name in sorted(files):
         if posixpath.basename(name) in PYTEST_SETTINGS:
             try:
                 with open(os.path.join(root, *name.split("/")), encoding="utf-8") as f:
-                    vouches = vouches and not re.search(r"(?m)^[ \t]*python_files\b", f.read())
+                    text = f.read()
             except (OSError, ValueError):
                 vouches = False
+                continue
+            vouches = vouches and not re.search(r"(?m)^[ \t]*python_files\b", text)
+            if _testpaths(text):
+                testpaths.setdefault(posixpath.dirname(name), _testpaths(text))
 
     def note(rel, mode, where):
         if rel and rel.endswith(".py") and (rel not in found or mode == "direct" and found[rel][0] == "loader"):
             found[rel] = (mode, where)
+
+    def direct(rel, where):
+        """Python runs `rel` itself. What it loads, as a runner of the repo's own, a loader runs."""
+        if not (rel and rel.endswith(".py")):
+            return
+        note(rel, "direct", where)
+        if rel not in runners:
+            runners[rel] = _runner_loads(index, rel, files)
+        for loaded in runners[rel]:
+            note(loaded, "loader", where)
+
+    def module_file(cwd, module):
+        """The tracked file that `python -m module` runs, or None. A standard library name is its own unless
+        the folder holds that file."""
+        stem = module.replace(".", "/")
+        for path in (stem + ".py", stem + "/__main__.py"):
+            near = _norm(cwd, path)
+            if near in files:
+                return near
+            if module.split(".")[0] not in STDLIB and _resolve(cwd, path, files):
+                return _resolve(cwd, path, files)
+        return None
 
     for words, path, line, folder, script in commands:
         here = state.setdefault(script, {"cwd": folder, "loops": {}})
@@ -772,9 +806,9 @@ def started(root, commands, files):
         if name in PRINTS:
             continue
         if words[at].startswith("./"):
-            note(_resolve(cwd, words[at], files), "direct", where)
+            direct(_resolve(cwd, words[at], files), where)
         if name in ("pytest", "py.test"):
-            for rel in _pytest_loads(rest, cwd, files) if vouches else []:
+            for rel in _pytest_loads(rest, cwd, files, testpaths) if vouches else []:
                 note(rel, "loader", where)
             continue
         python = next((i for i, w in enumerate(words) if PYTHON_WORD.match(posixpath.basename(w.lstrip("@-+")) or w)), None)
@@ -790,9 +824,11 @@ def started(root, commands, files):
             if module == ["unittest"]:
                 for rel in _unittest_loads(after, cwd, files):
                     note(rel, "loader", where)
-            elif module == ["pytest"] and vouches:
-                for rel in _pytest_loads(after, cwd, files):
+            elif module == ["pytest"]:
+                for rel in _pytest_loads(after, cwd, files, testpaths) if vouches else []:
                     note(rel, "loader", where)
+            elif module:
+                direct(module_file(cwd, module[0]), where)
             continue
         operand = args[at]
         loop = re.match(r"^\$\{?(\w+)\}?$", operand)
@@ -803,14 +839,7 @@ def started(root, commands, files):
                     if match.match(rel):
                         note(rel, "direct", where)
             continue
-        rel = _resolve(cwd, operand, files)
-        if not (rel and rel.endswith(".py")):
-            continue
-        note(rel, "direct", where)
-        if rel not in runners:
-            runners[rel] = _runner_loads(index, rel, files)
-        for loaded in runners[rel]:
-            note(loaded, "loader", where)
+        direct(_resolve(cwd, operand, files), where)
     return found
 
 
@@ -830,11 +859,30 @@ def flag_grade(value, line, flag):
 
 
 def command_flags(words):
-    """[(flag, value)] of each zero-case flag one command passes."""
-    at = _command_at(words)
-    if at is None or posixpath.basename(words[at]) in PRINTS:
-        return []
-    return [(flag, value) for flag, _, value in (w.partition("=") for w in words) if flag in ZERO_FLAGS]
+    """[(flag, value)] of each zero-case flag one command passes. After a word in PRINTS a flag is text, past
+    `if`, `while` or `!` too."""
+    found, before = [], set()
+    for word in words:
+        flag, _, value = word.partition("=")
+        if flag in ZERO_FLAGS and not PRINTS & before:
+            found.append((flag, value))
+        before.add(posixpath.basename(word.lstrip("@-+")))
+    return found
+
+
+def _is_object_key(before):
+    """True when the code that follows `before` starts a property of an object literal."""
+    if not before.rstrip().endswith(("{", ",")):
+        return False
+    depth = 0
+    for char in reversed(before):
+        if char in ")]}":
+            depth += 1
+        elif char in "([{":
+            if not depth:
+                return char == "{"
+            depth -= 1
+    return False
 
 
 def config_flags(rel, text):
@@ -866,7 +914,7 @@ def config_flags(rel, text):
             value = re.match(r"\s*:\s*([^,}\n]*)", after)
             if value:
                 found.append(flag_grade(value.group(1).strip() or "a string", line, ZERO_KEY))
-            elif re.match(r"\s*[,}]", after):
+            elif not m.group(1) and re.match(r"\s*[,}]", after) and _is_object_key(code[:m.start()]):
                 found.append(flag_grade("shorthand", line, ZERO_KEY))
     return [f for f in found if f]
 
