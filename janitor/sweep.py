@@ -1669,7 +1669,8 @@ def _process_running_windows(pid: int):
     running right now, not a zombie. False when `OpenProcess` fails with error 87 (no such
     process at all) or `GetExitCodeProcess` answers a real exit code (a zombie: it exited, but
     something still holds a handle open, so its pid has not been recycled yet). None when the
-    read could not tell (access denied, or any other unexpected error)."""
+    read could not tell (access denied, or any other unexpected error). `_is_orphan_windows` reads
+    this and not _nowindow.pid_running, which answers access denied as running: there the question stays open."""
     import ctypes
 
     PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -2359,13 +2360,19 @@ LEFTOVER_TEMP_PATTERNS = (
 )
 
 
+def _pid_running_windows(pid: int):
+    """_nowindow.pid_running, the one pid answer. With no helper, or one older than it, this file's own read."""
+    read = getattr(_nowindow, "pid_running", None)
+    return read(pid) if read else _process_running_windows(pid)
+
+
 def _owner_dead(pid: int) -> bool:
     """True only when PID is proven gone. Any read that cannot tell means alive: a folder with an
     unproven owner stays, and so does one whose pid a live process has since reused."""
     if pid <= 0:  # os.kill(0, 0) signals a whole process group, never one process
         return False
     if sys.platform.startswith("win"):
-        return _process_running_windows(pid) is False
+        return _pid_running_windows(pid) is False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -3173,10 +3180,10 @@ def pid_alive(pid: int) -> bool:
     -- never consulted beforehand to decide reap-or-keep (CLAUDE.md: "a recovery control must
     not depend on the state it recovers"). POSIX: `os.kill(pid, 0)` -- `ProcessLookupError`
     means gone, `PermissionError` means alive but not ours. Windows: reuses
-    `_process_running_windows` (a zombie -- an already-exited pid some other handle still
+    `_pid_running_windows` (a zombie -- an already-exited pid some other handle still
     holds open -- must read as gone here too, the same as everywhere else in this file)."""
     if sys.platform.startswith("win"):
-        return _process_running_windows(pid) is True
+        return _pid_running_windows(pid) is True
     try:
         os.kill(pid, 0)
         return True

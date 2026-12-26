@@ -6,6 +6,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 
 - starting a child process with no console window — `hooks/_nowindow.py:run`
 - stopping a process and all its children — `hooks/_nowindow.py:kill_tree`
+- reading whether a pid is running: yes, no or unknown — `hooks/_nowindow.py:pid_running`
 - reading a send to a session, by its cloud, desktop or agent tool — `hooks/shared_names.py:session_send`
 - telling a page database call by any tool name — `hooks/shared_names.py:is_page_call`
 - splitting a Bash or PowerShell command into its segments — `hooks/ci_wake.py:shell_segments`
