@@ -1,9 +1,15 @@
 {
   "added": "2026-12-26T20:13:00Z",
   "alone": true,
+  "closed": "2026-12-26T20:35:00Z",
   "context": "Goal: a full computer slows down without losing or wasting the work of agents\nProblem (goal): today a full computer refuses each command and the agent ends, so should I test holding the command until there is room\nBased on (notes): the load brake session counted 92 busy spells since Dec 20, half of them under 5 minutes and 58 of them under 10\nDeparts from: main stops an agent that someone must start again \u2014 its command would wait up to about 10 minutes, then run, and only a longer spell would stop it\nWaiting on: the load brake session tests nothing until you answer; it acts next\nAn answer in the load brake session's chat closes this too.",
   "home": "agent-start-wait",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-26T20:34:31.395Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1411,
   "options": [
     {
@@ -45,7 +51,7 @@
       "label": "No, build the start queue"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should I test pausing work in place on a full computer?",
   "why": "Most busy spells are short, so a pause would ride them out."
 }

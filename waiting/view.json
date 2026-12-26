@@ -622,6 +622,7 @@
     "ask-my2bxs3hk4": {
       "answered": "2026-12-26T20:09:00Z",
       "at": "2026-12-25T01:46:33.725Z",
+      "dismissed": "2026-12-26T20:33:51.859Z",
       "filed": "2026-12-24T19:47:00-06:00",
       "home": "step new-replies-clear-on-later-reply",
       "id": "ask-my2bxs3hk4",
@@ -629,6 +630,15 @@
       "read": "2026-12-26T20:04:00Z",
       "reply": "Built in pull request 5807: a new-reply notice now leaves once you reply or answer after it. The page runs it.",
       "text": "btw, something worth sharing with whoever's built our page mechanically on main, items in new replies can be dismissed if i've subsequently replied or answered the question that reply was on AFTER this reply came in (Currently these notifs still stay for those, in my view, falsley)"
+    },
+    "ask-my4vo6fzux": {
+      "answered": "2026-12-26T20:35:00Z",
+      "at": "2026-12-26T20:34:30.431Z",
+      "id": "ask-my4vo6fzux",
+      "owner": "cs triage (cloud)",
+      "read": "2026-12-26T20:35:00Z",
+      "reply": "Agreed, asks have no dismiss. I am starting a session to add \"That answers it\" to them.",
+      "text": "I need a \"that answers it\" type setup here just like other areas else all I can do here is just fold it doesn't seem like theres a way to dismiss from here?"
     }
   },
   "groups": {
@@ -761,57 +771,6 @@
       "status": "open",
       "title": "Do you sign off the wait for new agents, so I build it?",
       "why": "It stops the wasted starts at a small cost, though the hold itself and two sessions waking apart are not yet tested."
-    },
-    "archive-title-lane": {
-      "added": "2026-12-26T20:00:00Z",
-      "alone": true,
-      "context": "Goal: finished sessions leave your list\nProblem (rule): you started that session, so it asks you before it is archived\nBased on (notes): the session says all its pull requests are merged, the last one is 5904, and main passes its checks\nDeparts from: main keeps a session you started open \u2014 a yes closes it\nWaiting on: nothing stopped\nThe session asked you the same question in its chat.",
-      "home": "session-title-shape",
-      "kind": "decision",
-      "n": 1410,
-      "options": [
-        {
-          "gain": "One less open session on your list.",
-          "how": "The session is closed to new messages.",
-          "id": "archive",
-          "key": "a",
-          "label": "Yes, archive it",
-          "lose": "You would reopen it to ask it something.",
-          "source": "(measured 2026-12-26, pull request 5904 reads merged)"
-        },
-        {
-          "gain": "You can still ask it questions.",
-          "how": "Nothing changes.",
-          "id": "keep",
-          "key": "b",
-          "label": "No, keep it open",
-          "lose": "It stays on your session list.",
-          "source": "(measured 2026-12-26, its row reads idle in the session list)"
-        }
-      ],
-      "port": false,
-      "rank": 120,
-      "rankAt": "2026-12-26T20:00:00Z",
-      "rankWhy": "Nothing waits on it.",
-      "recommended": "a",
-      "ref": "the session that built the new session title form",
-      "repo": "swlshiv/claude-settings",
-      "short": "Archive title session",
-      "shown": [
-        {
-          "id": "archive",
-          "key": "a",
-          "label": "Yes, archive it"
-        },
-        {
-          "id": "keep",
-          "key": "b",
-          "label": "No, keep it open"
-        }
-      ],
-      "status": "open",
-      "title": "Archive the session title session?",
-      "why": "Its work is merged."
     },
     "behind-main-line-for-lanes": {
       "added": "2026-12-11T13:50:41-06:00",
@@ -1023,57 +982,6 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
-    "override-four-limits": {
-      "added": "2026-12-26T20:00:00Z",
-      "alone": true,
-      "context": "Goal: your override does what you mean, with no surprise\nProblem (cannot undo): two of the four limits carry your own Never words from Oct 18, and your Dec 24 yes did not say whether it covers them\nBased on (read): docs/decisions/owner-override.md:169 lists four limits your override never lifts\nBased on (ruling): you wrote on Dec 24 that you approved your override lifting the hard limits\nDeparts from: main lifts none of the four \u2014 your pick lets your override lift two or all four\nWaiting on: the grants review builds your pick; it acts next\nIn plain words, the four limits are:\n1. A setting that makes git work on another folder than the one you are in, so a command could change the wrong project.\n2. The rules on which model an agent may use and what job it may do.\n3. A command that stops every program on the computer at once, every session and app included (you said: Never pass them).\n4. The rule that keeps an agent inside its own copy of the files (you said: Never lift it).\nAn answer in the grants review's chat closes this too.",
-      "home": "typed-override-lifts-hard-limits",
-      "kind": "decision",
-      "n": 1409,
-      "options": [
-        {
-          "gain": "Your override works on more, and your Never words still hold.",
-          "how": "Your override lifts the git folder limit and the model and role rules.",
-          "id": "lift-two",
-          "key": "a",
-          "label": "Lift two, keep the Never ones",
-          "lose": "An agent you override can use any model or role.",
-          "source": "docs/decisions/owner-override.md:169"
-        },
-        {
-          "gain": "Your override has no exception among these.",
-          "how": "Your override lifts every one of the four.",
-          "id": "lift-all",
-          "key": "b",
-          "label": "Lift all four",
-          "lose": "One wrong command could stop all your work, and unsaved changes would be lost.",
-          "source": "docs/decisions/owner-override.md:173"
-        }
-      ],
-      "port": false,
-      "rank": 5,
-      "rankAt": "2026-12-26T20:00:00Z",
-      "rankWhy": "It guards against losing work across every session.",
-      "recommended": "a",
-      "ref": "step:typed-override-lifts-hard-limits, the change that lets your override lift hard limits",
-      "repo": "swlshiv/claude-settings",
-      "short": "Override hard limits",
-      "shown": [
-        {
-          "id": "lift-two",
-          "key": "a",
-          "label": "Lift two, keep the Never ones"
-        },
-        {
-          "id": "lift-all",
-          "key": "b",
-          "label": "Lift all four"
-        }
-      ],
-      "status": "open",
-      "title": "Which of the four limits should your typed override lift?",
-      "why": "It keeps the two limits where you said Never."
-    },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
       "command": {
@@ -1084,8 +992,8 @@
       "home": "step headless-api-key",
       "kind": "task",
       "lastAnswer": {
-        "at": "2026-12-26T19:59:28.413Z",
-        "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
+        "at": "2026-12-26T20:34:31.395Z",
+        "note": "Doesn't that just leave an api key in plain text then or env variables are more portected than that? I believe env variables inc laude cloud sessions are useless ?"
       },
       "links": [
         {
@@ -1099,8 +1007,8 @@
       "rankAt": "2026-12-24T19:54:00-06:00",
       "rankWhy": "Money: the checks spend from another login where there is no key.",
       "ref": "your pick on card 1355 (the checks key on Windows and in the cloud)",
-      "replied": "2026-12-26T20:05:00Z",
-      "reply": "Environment variables, not Network secrets: a network secret is never added to calls to Claude's own address. Set Network access to Full, and use a separate key with a small spend limit, since anyone using that environment can read it.",
+      "replied": "2026-12-26T20:35:00Z",
+      "reply": "Yes, it is plain text, and no better protected: anyone using that environment can read it, and so can Claude's commands there. Cloud checks already seem to run without your key, so skip the cloud step and add only the Windows one.",
       "repo": "swlshiv/claude-settings",
       "short": "Add the checks key",
       "status": "open",
@@ -1119,10 +1027,10 @@
       "home": "fixed-number-limits-census",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-26T19:59:28.413Z",
+        "at": "2026-12-26T20:34:31.395Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "is this reply checker read only? did we ever change / decide to change it up from the 1 in 5 thing?"
+        "note": "Do we have a log then?"
       },
       "n": 1405,
       "options": [
@@ -1160,8 +1068,8 @@
       "rankWhy": "You asked to see every limit nobody approved.",
       "recommended": "a",
       "ref": "step:fixed-number-limits-census, the census of fixed limits",
-      "replied": "2026-12-26T20:05:00Z",
-      "reply": "It never blocks or edits a reply. It can leave a note, and since Dec 23 wake an idle session once to go on. The share is still 1 in 5, unchanged since Oct 13; a reply with a warning sign gets every rule too.",
+      "replied": "2026-12-26T20:35:00Z",
+      "reply": "Yes. Each thing it finds is one line in guard.log in the .claude folder, and it keeps a small count and note file per session.",
       "repo": "swlshiv/claude-settings",
       "short": "Reply checker limits",
       "shown": [
@@ -1252,57 +1160,6 @@
       "title": "Start tagging why recently closed pull requests closed?",
       "why": "You asked for this, and the first set shows the cost before more is spent."
     },
-    "test-pausing-work-on-full-mac": {
-      "added": "2026-12-26T20:13:00Z",
-      "alone": true,
-      "context": "Goal: a full computer slows down without losing or wasting the work of agents\nProblem (goal): today a full computer refuses each command and the agent ends, so should I test holding the command until there is room\nBased on (notes): the load brake session counted 92 busy spells since Dec 20, half of them under 5 minutes and 58 of them under 10\nDeparts from: main stops an agent that someone must start again \u2014 its command would wait up to about 10 minutes, then run, and only a longer spell would stop it\nWaiting on: the load brake session tests nothing until you answer; it acts next\nAn answer in the load brake session's chat closes this too.",
-      "home": "agent-start-wait",
-      "kind": "decision",
-      "n": 1411,
-      "options": [
-        {
-          "gain": "Most busy spells pass with nothing stopped or restarted.",
-          "how": "A command waits for room and then runs.",
-          "id": "test-pause",
-          "key": "a",
-          "label": "Yes, test it",
-          "lose": "A paused agent keeps its memory and shows as running while it waits.",
-          "source": "unmeasured: checked the computer's refusal log; it does not record memory per agent"
-        },
-        {
-          "gain": "New agents wait and start by themselves.",
-          "how": "New agents wait to start, as already planned and tried out.",
-          "id": "build-queue",
-          "key": "b",
-          "label": "No, build the start queue",
-          "lose": "Agents already running are still stopped.",
-          "source": "docs/plans/agent-start-wait.md on branch brake-cites-start-pick"
-        }
-      ],
-      "port": false,
-      "rank": 41,
-      "rankAt": "2026-12-26T20:13:00Z",
-      "rankWhy": "You asked for more ideas, and this is one.",
-      "recommended": "a",
-      "ref": "step:agent-start-wait, a new agent waits its turn when your computer is full",
-      "repo": "swlshiv/claude-settings",
-      "short": "Pause work when full",
-      "shown": [
-        {
-          "id": "test-pause",
-          "key": "a",
-          "label": "Yes, test it"
-        },
-        {
-          "id": "build-queue",
-          "key": "b",
-          "label": "No, build the start queue"
-        }
-      ],
-      "status": "open",
-      "title": "Should I test pausing work in place on a full computer?",
-      "why": "Most busy spells are short, so a pause would ride them out."
-    },
     "token-fix-vs-powershell": {
       "added": "2026-12-24T22:09:00Z",
       "context": "Goal: programs that list what is running cannot read your GitHub token.\nProblem (risk): the fix ends an automatic PowerShell login that you approved, so may it merge?\nBased on (notes): the open fix says the token now shows in the list of running commands.\nBased on (notes): the fix keeps the token in a protected file, which PowerShell cannot read the login from.\nBased on (notes): after the fix, PowerShell uses whichever GitHub account is active.\nDeparts from: main gives PowerShell each session's own account \u2014 a yes ends that.\nWaiting on: the token fix cannot merge; a session updates, reviews and merges it on your yes.",
@@ -1369,10 +1226,10 @@
       "home": "typed-message-lifts-handoff-stop",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-26T19:59:28.413Z",
+        "at": "2026-12-26T20:34:31.395Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Let's first see how well holding less is landing then maybe audits become vastly faster"
+        "note": "Status on this?"
       },
       "n": 1398,
       "options": [
@@ -1399,8 +1256,8 @@
       "rankWhy": "A session reported that your own request had to wait.",
       "recommended": "b",
       "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-      "replied": "2026-12-26T20:01:00Z",
-      "reply": "Left as it is for now: we first see how holding less lands, then look at the audit speed.",
+      "replied": "2026-12-26T20:35:00Z",
+      "reply": "Holding less is merged and worked today: reads passed while the check ran. That one check took about 5.5 minutes, one sample, so no speed-up to report yet.",
       "repo": "swlshiv/claude-settings",
       "short": "Typed message and stop",
       "shown": [
@@ -1421,7 +1278,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-26T19:59:28.413Z",
+    "lastSend": "2026-12-26T20:34:31.395Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {

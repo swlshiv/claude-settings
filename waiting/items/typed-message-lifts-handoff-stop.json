@@ -17,10 +17,10 @@
   "home": "typed-message-lifts-handoff-stop",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-26T19:59:28.413Z",
+    "at": "2026-12-26T20:34:31.395Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Let's first see how well holding less is landing then maybe audits become vastly faster"
+    "note": "Status on this?"
   },
   "n": 1398,
   "options": [
@@ -47,8 +47,8 @@
   "rankWhy": "A session reported that your own request had to wait.",
   "recommended": "b",
   "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-  "replied": "2026-12-26T20:01:00Z",
-  "reply": "Left as it is for now: we first see how holding less lands, then look at the audit speed.",
+  "replied": "2026-12-26T20:35:00Z",
+  "reply": "Holding less is merged and worked today: reads passed while the check ran. That one check took about 5.5 minutes, one sample, so no speed-up to report yet.",
   "repo": "swlshiv/claude-settings",
   "short": "Typed message and stop",
   "shown": [

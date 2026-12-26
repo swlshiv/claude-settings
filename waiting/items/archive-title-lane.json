@@ -1,6 +1,7 @@
 {
   "added": "2026-12-26T20:00:00Z",
   "alone": true,
+  "closed": "2026-12-26T20:35:00Z",
   "context": "Goal: finished sessions leave your list\nProblem (rule): you started that session, so it asks you before it is archived\nBased on (notes): the session says all its pull requests are merged, the last one is 5904, and main passes its checks\nDeparts from: main keeps a session you started open \u2014 a yes closes it\nWaiting on: nothing stopped\nThe session asked you the same question in its chat.",
   "home": "session-title-shape",
   "kind": "decision",
@@ -45,7 +46,7 @@
       "label": "No, keep it open"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Archive the session title session?",
   "why": "Its work is merged."
 }

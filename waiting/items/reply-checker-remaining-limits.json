@@ -5,10 +5,10 @@
   "home": "fixed-number-limits-census",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-26T19:59:28.413Z",
+    "at": "2026-12-26T20:34:31.395Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "is this reply checker read only? did we ever change / decide to change it up from the 1 in 5 thing?"
+    "note": "Do we have a log then?"
   },
   "n": 1405,
   "options": [
@@ -46,8 +46,8 @@
   "rankWhy": "You asked to see every limit nobody approved.",
   "recommended": "a",
   "ref": "step:fixed-number-limits-census, the census of fixed limits",
-  "replied": "2026-12-26T20:05:00Z",
-  "reply": "It never blocks or edits a reply. It can leave a note, and since Dec 23 wake an idle session once to go on. The share is still 1 in 5, unchanged since Oct 13; a reply with a warning sign gets every rule too.",
+  "replied": "2026-12-26T20:35:00Z",
+  "reply": "Yes. Each thing it finds is one line in guard.log in the .claude folder, and it keeps a small count and note file per session.",
   "repo": "swlshiv/claude-settings",
   "short": "Reply checker limits",
   "shown": [

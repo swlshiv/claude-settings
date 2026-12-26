@@ -8,8 +8,8 @@
   "home": "step headless-api-key",
   "kind": "task",
   "lastAnswer": {
-    "at": "2026-12-26T19:59:28.413Z",
-    "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
+    "at": "2026-12-26T20:34:31.395Z",
+    "note": "Doesn't that just leave an api key in plain text then or env variables are more portected than that? I believe env variables inc laude cloud sessions are useless ?"
   },
   "links": [
     {
@@ -23,8 +23,8 @@
   "rankAt": "2026-12-24T19:54:00-06:00",
   "rankWhy": "Money: the checks spend from another login where there is no key.",
   "ref": "your pick on card 1355 (the checks key on Windows and in the cloud)",
-  "replied": "2026-12-26T20:05:00Z",
-  "reply": "Environment variables, not Network secrets: a network secret is never added to calls to Claude's own address. Set Network access to Full, and use a separate key with a small spend limit, since anyone using that environment can read it.",
+  "replied": "2026-12-26T20:35:00Z",
+  "reply": "Yes, it is plain text, and no better protected: anyone using that environment can read it, and so can Claude's commands there. Cloud checks already seem to run without your key, so skip the cloud step and add only the Windows one.",
   "repo": "swlshiv/claude-settings",
   "short": "Add the checks key",
   "status": "open",
