@@ -1,0 +1,12 @@
+{
+ "id": "step-file-delete-refused",
+ "title": "A commit that deletes a tracked roadmap step file is refused",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T13:50:03-06:00",
+ "why": "A step is closed by its status, never by deleting its file.",
+ "source": "Triage, 13:49 CST Dec 26, its own mistake.",
+ "note": "Incident Dec 26: triage removed the tracked amend-needs-own-commit.json, believing it had just written it, and pushed (762976320b). Restored in 62190efe50."
+}
