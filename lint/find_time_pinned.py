@@ -26,17 +26,21 @@ Scanned: test files, shell tests and check tools. Of test files, Python is `test
 `*Tests.swift`, `*Test.swift` or any file under a folder whose name ends `Tests`. A shell test is a `.sh`,
 `.bash` or `.zsh` file named `test_*`, `*_test` or `*-selftest`, or under a `tests` or `test` folder. A check tool is a
 script whose base name, split at `-`, `_` and `.`, holds a word of CHECK_WORDS: a `.py`, shell, JS or TS file, or a file
-with no extension whose `#!` line names python, sh, bash, zsh or node. Top-level docs/, vendor/, node_modules/ and
-`*.min.js` hold no check tool. Blind spot, by design: PowerShell and YAML are never read, so a sleep there is not listed.
+with no extension whose `#!` line names python, sh, bash, zsh or node. Top-level docs/, a vendor/ or node_modules/
+folder at any depth, `*.min.js` and the paths in SKIP of check_retired_names.py hold no check tool. Blind spot, by design: PowerShell and YAML are never read, so a sleep there is not listed.
 
-A `sleep` child process is a sleep: in Python, a call other than `Popen` whose first argument is a list or tuple that
-starts with "sleep", or a `sleep` command in a string handed to `os.system` or with `shell=True`; in JS, such a string
+A `sleep` child process is a sleep: in Python, a call other than `Popen` or an assert whose first argument is a list
+or tuple that starts with "sleep", or a `sleep` command in a string or f-string handed to `os.system` or with
+`shell=True`; in JS, such a string
 in `execSync`, or "sleep" as the program of `spawnSync` or `execFileSync`.
 
-Shell: a `sleep` with an argument, in command position and not ended by `&`. It is a wait-cap in a `while`, `until` or
+Shell: a `sleep` with an argument, in command position, not ended by `&` and in no `( )` or `{ }` group ended by `&`.
+It is a wait-cap in a `while`, `until` or
 `for` loop with both a condition (a test that is no counter or clock comparison) and a cap (such a comparison, or a
-`for` over literal words or a literal range). Blind spots: text inside quotes, backticks and here-documents is never
-read as commands, and a loop around a `$( )` does not reach a sleep inside it.
+`for` over literal words or a literal range). An `exit` or `return` after `||` with no status or `$?` hands an error
+on, so it is no condition. A `$( )` is read as commands, also inside double quotes. Blind spots: other text inside
+quotes, and text inside backticks and here-documents, is never read as commands, and a loop around a `$( )` does not
+reach a sleep inside it.
 
 Reading code, rule building-scanner-respects-strings: Python goes through `ast`, so a pattern
 inside a comment or a string is never a call. This tool runs from `~/.claude/lint` against any
@@ -571,6 +575,15 @@ def py_number(node):
             and not isinstance(node.value, bool))
 
 
+def command_text(node):
+    """The text of a string or f-string argument, each hole read as one shell variable; None for any other node."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.JoinedStr):
+        return "".join(part.value if isinstance(part, ast.Constant) else "${X}" for part in node.values)
+    return None
+
+
 def target_names(t):
     if isinstance(t, ast.Name):
         return [t.id]
@@ -885,15 +898,17 @@ def scan_python(text):
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
         names = names_of(call)
         first = call.args[0] if call.args else None
-        # `["sleep", X]` handed to any call but Popen, which starts a stand-in process and waits for nothing
-        popen = getattr(call.func, "attr", getattr(call.func, "id", "")) == "Popen"
-        if (not popen and isinstance(first, (ast.List, ast.Tuple)) and first.elts
+        # `["sleep", X]` handed to any call but Popen, which starts a stand-in process and waits for nothing, or an
+        # assert, which compares the list and runs nothing
+        callee = getattr(call.func, "attr", getattr(call.func, "id", ""))
+        if (callee != "Popen" and not callee.startswith("assert") and isinstance(first, (ast.List, ast.Tuple)) and first.elts
                 and isinstance(first.elts[0], ast.Constant) and first.elts[0].value == "sleep"):
             found.add((call.lineno, "wait-cap" if is_hang_guard_poll(call) else "sleep"))
-        if (isinstance(first, ast.Constant) and isinstance(first.value, str)
+        command = command_text(first)
+        if (command is not None
                 and (names & {"os.system"} or any(k.arg == "shell" and isinstance(k.value, ast.Constant)
                                                   and k.value.value is True for k in call.keywords))):
-            for category in shell_string_sleeps(first.value):
+            for category in shell_string_sleeps(command):
                 found.add((call.lineno, "wait-cap" if is_hang_guard_poll(call) else category))
         if names & PY_SLEEPS:
             if not (isinstance(first, ast.Constant) and not isinstance(first.value, bool)
@@ -1864,7 +1879,13 @@ def shell_for(words):
 def shell_sleeps(commands, core):
     """(offset, loop or None) for each `sleep` in command position that the script waits on."""
     stack, chain, sleeps = [], [], []
-    for words, end in commands:
+    groups, previous = [], ""  # per open `( )` or `{ }`: (sleeps found before it, `case` blocks around it)
+
+    def cases():
+        return sum(b.kind == "case" for b in stack)
+
+    for i, (words, end) in enumerate(commands):
+        after_or, previous = previous == "||", end
         while words:  # the keywords ahead of the command open, move and close blocks
             first = words[0][0]
             if first in ("if", "while", "until"):
@@ -1879,36 +1900,54 @@ def shell_sleeps(commands, core):
                 continue
             elif first == "{":
                 stack.append(Block("group", chain))
+                groups.append((len(sleeps), cases()))
             elif first in ("then", "else", "elif", "do"):
                 if stack:
                     stack[-1].in_cond = first == "elif"
                     if first == "elif":
                         stack[-1].conds = []
             elif first in ("fi", "done", "esac", "}"):
+                if first == "}" and groups:
+                    mark = groups.pop()[0]
+                    if end == "&":  # a background group, such as a watchdog: the script waits on none of it
+                        del sleeps[mark:]
                 if stack:
                     stack.pop()
             elif first != "!":
                 break
             words = words[1:]
-        if not words:
-            continue
-        raw = [w for w, _ in words]
-        loops = [k for k, b in enumerate(stack) if b.kind in ("while", "for")]
-        holder = next((b for b in reversed(stack) if b.kind != "group"), None)  # `while { a || b; } && c`
-        if holder and holder.in_cond:
-            holder.conds.append(raw)
-        index = core.resolve_command(raw)
-        if index is not None:
-            name = core.basename(raw[index])
-            lookup = "command" in raw[:index] and bool({"-v", "-V"} & set(raw[:index]))
-            if name == "sleep" and index + 1 < len(raw) and end != "&" and not lookup:
-                sleeps.append((words[index][1], stack[loops[-1]] if loops else None))
-            elif name in ("break", "return", "exit") and loops:
-                status = raw[index + 1] if index + 1 < len(raw) else "0"
-                guards = chain + [g for b in stack[loops[-1] + 1:] for g in b.conds]
-                stack[loops[-1]].exits.append((guards, name == "break" or not status.isdigit() or status == "0"))
-        chain = chain + [raw] if end in ("&&", "||") else []
+        if words:
+            read_command(words, end, after_or, stack, chain, sleeps, core)
+            chain = chain + [[w for w, _ in words]] if end in ("&&", "||") else []
+        if end == "(":
+            groups.append((len(sleeps), cases()))
+        elif end == ")" and groups and groups[-1][1] == cases():  # the `)` of a case pattern closes no subshell
+            mark = groups.pop()[0]
+            if commands[i + 1] == ([], "&"):  # redirections are dropped, so `) >log &` reads the same
+                del sleeps[mark:]
     return sleeps
+
+
+def read_command(words, end, after_or, stack, chain, sleeps, core):
+    """Note what one command adds: a test of the block that holds it, a sleep, or a way out of its loop."""
+    raw = [w for w, _ in words]
+    loops = [k for k, b in enumerate(stack) if b.kind in ("while", "for")]
+    holder = next((b for b in reversed(stack) if b.kind != "group"), None)  # `while { a || b; } && c`
+    if holder and holder.in_cond:
+        holder.conds.append(raw)
+    index = core.resolve_command(raw)
+    if index is not None:
+        name = core.basename(raw[index])
+        lookup = "command" in raw[:index] and bool({"-v", "-V"} & set(raw[:index]))
+        if name == "sleep" and index + 1 < len(raw) and end != "&" and not lookup:
+            sleeps.append((words[index][1], stack[loops[-1]] if loops else None))
+        elif name in ("break", "return", "exit") and loops:
+            status = raw[index + 1] if index + 1 < len(raw) else "0"
+            guards = chain + [g for b in stack[loops[-1] + 1:] for g in b.conds]
+            # `|| exit $?`, or a bare one there, only hands the failure on: it is not what the loop waits for
+            error = after_or and name != "break" and (index + 1 == len(raw) or status.strip('"') == "$?")
+            normal = name == "break" or not status.isdigit() or status == "0"
+            stack[loops[-1]].exits.append((guards, normal and not error))
 
 
 def scan_shell(text):
@@ -1943,6 +1982,9 @@ def shell_string_sleeps(command):
 
 def check_tool_name(rel):
     """True for a path whose name or place makes it a check tool or a shell test. finder_kind settles its language."""
+    import check_retired_names  # the one home of the vendored paths (SKIP); loaded only for a path that is no test file
+    if check_retired_names.skipped(rel):
+        return False
     parts = rel.split("/")
     base, folders = parts[-1], parts[:-1]
     stem, ext = os.path.splitext(base)
