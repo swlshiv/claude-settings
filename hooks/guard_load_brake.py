@@ -775,8 +775,8 @@ def load_hit(tool: str, tool_input) -> tuple:
 
 # A RUNNING AGENT (decision machine-load-brake, "Running agents"). An agent's own call that can fill a disk (a shell or
 # a file write) reads the load once, inside this hook that already runs for the call. Full refuses it, so an agent
-# stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. The orchestrator's own calls read nothing,
-# so the session that frees the disk is never braked by the full disk.
+# stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. An orchestrator the owner opened, or
+# one with a standing hat, is never braked by the full disk, so it can free it; started_session_hit judges the other sessions.
 RUNNING_AGENT_TOOLS = SHELL_TOOLS + WRITE_TOOLS
 LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
                            "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
@@ -833,7 +833,7 @@ def last_commit_call(tool: str, tool_input) -> bool:
 
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
-    per such call; none for the orchestrator, and none for a
+    per such call; none for a session's own call, which started_session_hit judges, and none for a
     start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
@@ -879,7 +879,7 @@ def started_session_ids():
 
 def holds_standing_hat(payload, ids):
     """Whether a live standing hat (lease.STANDING_HATS) names one of `ids` or this session's holder id. It reads the lease refs of the
-    project's checkout, of the cwd, and of the clone behind the config folder's hooks: a hat holder may work in another repo, whose
+    project's checkout, of the cwd, and of the clone that the config folder's hooks link into: a hat holder may work in another repo, whose
     refs hold no such lease. True at the first match, False when a read found none, None when no lease refs could be read. One local
     git start per checkout, no network."""
     import lease
@@ -887,7 +887,8 @@ def holds_standing_hat(payload, ids):
     from shared_names import config_dir
     holders = [one for one in ids if isinstance(one, str)] + [lease.holder_id(os.environ, payload.get("session_id"))]
     answer = None
-    for where in dict.fromkeys((os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd"), os.path.join(config_dir(), "hooks"))):
+    clone = os.path.dirname(os.path.realpath(os.path.join(config_dir(), "hooks", "guard.py")))   # each installed hook links into it
+    for where in dict.fromkeys((os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd"), clone)):
         held = own_session.lease_held_by(where, lease.STANDING_HATS, holders)
         if held:
             return True

@@ -515,7 +515,8 @@ Other tools, in `judge` order:
                        before printing. (agent-model-cap, The lane start in one pass)
   load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
                        machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
-                       it stops a background lint start at full and a heavy shell command at a busy CPU. The record's
+                       it stops a background lint start at full, a heavy shell command at a busy CPU, and at full every one in a
+                       session that another session started and that holds no standing hat. The record's
                        bullet Cloud sessions says what a cloud session keeps. An override lifts it, and
                        the later rules still judge the call. A shell or file write that `never_lifted` names skips it.
                        (machine-load-brake)
