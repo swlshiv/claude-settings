@@ -74,6 +74,12 @@ from datetime import datetime, timezone
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from shared_names import SHELL_TOOLS  # the one home of the shell tool names
+except ImportError:  # as for each sibling below
+    SHELL_TOOLS = ("Bash", "PowerShell")
+
+try:
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import swlshiv_precompaction as ph  # one home for the handoff and flag paths
 except Exception as e:
     ph = None
@@ -566,7 +572,8 @@ AUDIT_REMEDY = (
     "and not beside another call. Then spawn one Explore agent on Sonnet with "
     "exactly that brief, whose first line is `" + _esc(EXPLORE_AUDIT_MARKER or "Audit:") + "` (step 3 of the handoff "
     "prompt). The brief names this session's transcript path, and a spawn whose brief does not name it clears nothing. "
-    "That spawn clears this check. Then repeat the call.")
+    "If the agent runs in the background, end your turn: its end wakes you. "
+    "If its report is already in the result, rewrite the handoff from it now.")
 # The cite closes each message that prints the remedy. The guard's refusal spells it as a literal, because the
 # refusal-cite scan reads literals only.
 AUDIT_CITE = " (decision precompact-handoff, item 16)"
@@ -1328,7 +1335,7 @@ def note_plan_show(payload):
     try:
         tool_input = payload.get("tool_input")
         command = tool_input.get("command") if isinstance(tool_input, dict) else None
-        if payload.get("tool_name") not in ("Bash", "PowerShell") or not isinstance(command, str):
+        if payload.get("tool_name") not in SHELL_TOOLS or not isinstance(command, str):
             return
         command = command.strip()
         if _AUDIT_SHELL_ACTIVE.search(command) or tool_input.get("run_in_background"):

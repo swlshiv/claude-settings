@@ -1665,9 +1665,13 @@ class LintFamily(LintFamilyFixture):
         rc, lines, out = self.run_job(SuiteSteps.LINT_STEP, job="checks", args=("--lint", "--base", "main"),
                                       other=[step("Shared ste-lint", uses=self.SHARED % "ste-lint")],
                                       extra=[("checks-2", "ubuntu-latest", family), *jobs])
+        sys.path.append(os.path.join(HERE, "..", "merge"))  # append: no module of the merge dir shadows one this suite imports
+        import merge  # noqa: E402  its FIX_TAIL is how lane lint knows a fix line from the `not run:` lines it cuts
         for job, action in outside.items():
             named = [ln for ln in lines if 'add "%s" to merge.lintJobs' % job in ln]
             self.assertEqual(len(named), 1, "job %s with %s has no line that names the fix\n%s" % (job, action, out))
+            self.assertTrue(named[0].startswith(merge.UNRUN_PREFIX) and named[0].endswith(merge.FIX_TAIL),
+                            "lane lint would not read this line as one that names a fix: %r" % named[0])
         self.assertEqual([ln for ln in lines if 'add "checks' in ln], [], out)
         self.assertEqual([ln for ln in unrun_lines(lines) if ln.startswith("not run: checks")], ["not run: checks-2: two tests"], out)
 
@@ -2153,6 +2157,8 @@ class NotRunLines(Job):
         for file, event, name in (("duo-ui.yml", "pull_request", "Duo UI tests"), ("nightly.yml", "push", "Nightly release")):
             with open(os.path.join(folder, file), "w", encoding="utf-8", newline="\n") as f:
                 f.write("name: %s\non: %s\njobs:\n  ui:\n    runs-on: ubuntu-latest\n    steps:\n" % (file, event) + step(name, "npm test"))
+        with open(os.path.join(folder, "latin1.yml"), "wb") as f:  # not UTF-8, so its triggers cannot be read
+            f.write(b"name: \xe9\non: push\n")
         self.commit_main()
         rc, lines, out = self.run_job(self.DEGEN[2], other=[], args=("--lint", "--base", "main"))
         self.assertEqual((rc, by_step(lines).get("Python lint")), (0, "PASS"), out)
@@ -2160,6 +2166,13 @@ class NotRunLines(Job):
         self.assertTrue([ln for ln in told if "Duo UI tests" in ln or "duo-ui" in ln or "workflow" in ln],
                         "no `not run:` line tells of the second pull_request workflow\n" + out)
         self.assertEqual([ln for ln in told if "Nightly release" in ln], [], out)
+        sys.path.append(os.path.join(HERE, "..", "merge"))  # append: no module of the merge dir shadows one this suite imports
+        import merge  # noqa: E402  its OTHER_WORKFLOW_TAIL is how lane lint keeps this line outside its cap
+        for file in ("duo-ui.yml", "latin1.yml"):
+            named = [ln for ln in told if file in ln]
+            self.assertEqual(len(named), 1, "%s has no `not run:` line of its own\n%s" % (file, out))
+            self.assertTrue(named[0].startswith(merge.UNRUN_PREFIX) and named[0].endswith(merge.OTHER_WORKFLOW_TAIL),
+                            "lane lint would not read this line as another workflow's: %r" % named[0])
 
     NO_LINT = (DEGEN[0], DEGEN[1], DEGEN[3], DEGEN[4])  # DEGEN without its one lint step
 
@@ -3371,9 +3384,9 @@ class LintTools(Job):
 
     def setUp(self):
         super().setUp()
-        # CI's checkout has actions/code-check, the table it reads from lint/, and the root ruff.toml that sets its ruff
-        # rules. A local uses: runs the repo under test's own copy. The base carries all three (lane commits them), so
-        # the diff under test has none of them.
+        # CI's checkout has actions/code-check, the table it reads from lint/ (which holds ruff's rule set), and the root
+        # ruff.toml with its per-file ignores. A local uses: runs the repo under test's own copy. The base carries all
+        # three (lane commits them), so the diff under test has none of them.
         # No __pycache__: a checkout that ran code_check.py holds one, and `git add .` below would track its .pyc.
         shutil.copytree(os.path.join(CHECKOUT, "actions", "code-check"), os.path.join(self.root, "actions", "code-check"),
                         ignore=shutil.ignore_patterns("__pycache__"))
@@ -3647,7 +3660,7 @@ class CodeCheckFromCopiedInstall(Job):
     COPY_RULES = "**Outcomes first.** Judge every rule by its outcome.<!-- rule:outcomes-judge-by-outcome -->\n"
     COPY_STYLE = "**Output.** Write plainly.<!-- rule:output-write-in-ste -->\n"
     COPY_RECORD = "# Fixture record\n\nState: accepted\n"  # no Facts line: the facts probe has no live claim to read
-    # The in-repo run's tree: what ci-job imports, plus the root ruff.toml that sets ruff's rules. No actions/ and no
+    # The in-repo run's tree: what ci-job imports, plus the root ruff.toml with ruff's per-file ignores. No actions/ and no
     # shell files, so code_check's run over the tree stays small.
     IN_REPO = ("bin/ci-job", "bin/verdict", "hooks/*.py", "lint/workflow_steps.py", "ruff.toml")
 
@@ -3729,14 +3742,16 @@ class CodeCheckFromCopiedInstall(Job):
     def empty_pointer_install(self):
         """A copied install whose global rules file names an empty checkout, so only the copy's own actions/ can supply an action.
         It also holds what the claude-md-cites probes read from the copy: rule text, an output style, the layout extras that
-        put records in docs/decisions, and one record there. A row that adds a record writes beside it, never makes the folder."""
+        put records in docs/decisions, one record there, and an empty docs/children.txt, without which run_from_pointer takes
+        the copy as incomplete. A row that adds a record writes beside it, never makes the folder."""
         os.makedirs(os.path.join(self.root, "empty-checkout"))
         ci_job, cfg = self.install(os.path.join(self.root, "empty-checkout"))
         with open(os.path.join(cfg, "CLAUDE.md"), "a", encoding="utf-8", newline="\n") as f:
             f.write(self.COPY_RULES)  # appended after the pointer, which still names the empty checkout
         for rel, text in ((("output-styles", "shiv-stylisms.md"), self.COPY_STYLE),
                           ((".claude", "layout-extras.json"), '{"rolled-out": true, "kinds": {}}\n'),
-                          (("docs", "decisions", "fixture-record.md"), self.COPY_RECORD)):
+                          (("docs", "decisions", "fixture-record.md"), self.COPY_RECORD),
+                          (("docs", "children.txt"), "")):
             os.makedirs(os.path.join(cfg, *rel[:-1]), exist_ok=True)
             with open(os.path.join(cfg, *rel), "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)

@@ -103,7 +103,7 @@ else:
 
 import git_reads  # noqa: E402  the one git reader, with the hang stop (hooks/git_reads.py)
 import shared_names  # noqa: E402  stdlib only
-from shared_names import STATE_DIR_NAME  # noqa: E402
+from shared_names import SHELL_TOOLS, STATE_DIR_NAME  # noqa: E402
 
 # The tail reader for the cheap check lives in lint/_transcript.py, the one home
 # (docs/decisions/hooks-share-the-transcript-reader.md). The older copies below predate it.
@@ -129,7 +129,7 @@ MAX_DIFFED_FILES = 8
 # "why") knows evidence was dropped rather than concluding nothing else changed.
 PROMPT_MAX_LEN = 20000
 
-PEER_MESSAGE_TOOLS = ("SendMessage", "Task")
+PEER_MESSAGE_TOOLS = tuple(shared_names.SESSION_SENDS) + ("Task",)
 
 # Deliberately broad: a substring match against a lowercased relative path, on top of
 # `guard.is_settings_file`. Named files this repo actually has (`decisions/*.md`,
@@ -1276,7 +1276,6 @@ def _shared_transcript():
     return _transcript
 
 FILE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
-SHELL_TOOLS = {"Bash", "PowerShell"}
 MERGE_TOOLS = {"mcp__github__merge_pull_request"}
 
 GH_PR_MERGE = re.compile(r"\bgh\s+pr\s+merge\b")

@@ -115,8 +115,8 @@ if [ -n "$files" ]; then
       # The sim-test suite imports the guard family through bin/sim-lease (hooks/guard_load_brake.py and what it imports), so each
       # guard_*.py edit also sets $S: shell_macos names every edit that can change that suite's result.
       hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt) on="$on $W $R $Z $X $S code guard sweep " ;;
-      # No sim-test module reads either file, so $S stays off. janitor/mutate_sweep.py imports mutate_shared.py, so sweep stays on.
-      hooks/mutate_shared.py|hooks/precompact_handoff.py) on="$on $W $R $Z $X code guard sweep " ;;
+      # No sim-test module reads these files, so $S stays off. janitor/mutate_sweep.py imports mutate_shared.py, which imports select_words.py, so sweep stays on.
+      hooks/mutate_shared.py|hooks/select_words.py|hooks/precompact_handoff.py) on="$on $W $R $Z $X code guard sweep " ;;
       # settings.json: the same jobs, plus merge/test_cloud_allow.py (RepoMergeRules reads it).
       settings.json) on="$on $M $W $R $Z $X code guard sweep " ;;
       landed-dirs.txt) on="$on $W $R $Z $X $S code guard " ;;
@@ -276,6 +276,8 @@ if [ -n "$files" ]; then
       hooks/title_status.py) on="$on shoot " ;;
       # The guard loads compile_queue.py, so the export suite reaches it.
       hooks/compile_queue.py) on="$on shoot " ;;
+      # The message hook loads clean_forward.py, so the export suite reaches it.
+      hooks/clean_forward.py) on="$on shoot " ;;
       hooks/guard_test_*) ;;
       hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/cmdline_chunks.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/handoff_extract.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/swift_scan.py|lint/comment_only.py|lint/diff_moves.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/file_lock.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/privacy_stance.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/utf8_streams.py|hooks/hook_text.py|hooks/cut_list.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py|hooks/send_text.py|lint/stale_cites.py|hooks/tree_export.py|lint/workflow_steps.py) on="$on shoot " ;;
     esac
@@ -342,7 +344,7 @@ if [ -n "$files" ]; then
     # None is on the path of lint_suites_main today. hooks/cut_list.py (lazy in hooks/mutate_shared.py) and hooks/git_bash.py (lazy in hooks/_nowindow.py)
     # are two such files: they stay as extras, outside the walk. Each still forces all suites.
     case "$f" in
-      hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|hooks/utf8_streams.py|lint/rule_audit.py|testing/tracked_tree.py|hooks/pin_files.py) selector_changed=1 ;;
+      hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/select_words.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|hooks/utf8_streams.py|lint/rule_audit.py|testing/tracked_tree.py|hooks/pin_files.py) selector_changed=1 ;;
     esac
     # The selector maps a .py path to the suites that test it. It also picks a suite that names a changed file's basename in a path it opens,
     # copies or runs, or that matches it by a glob read. It can miss a data file that product code reads and no suite names, so a code run that

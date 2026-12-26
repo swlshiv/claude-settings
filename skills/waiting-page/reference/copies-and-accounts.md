@@ -2,11 +2,15 @@
 
 Read this when the writer keeps the page's copy in the repo, when a repo registers an artifact, or before the Claude account, the org or the machine changes.
 
+On a moved repo, each `ArtifactData`, `ArtifactComments` and `Artifact` step here has its git form, or none, in the table in `SKILL.md` ("On a moved repo: git in place of ArtifactData"). The store is the copy there.
+
 ## Keep a copy in the repo
 
 A page that is lost or moved to another org takes its items with it. So the writer keeps a copy of the page's data in the repo (decision
 `waiting-data-in-repo`). The copy lives on the repo's record branch, never on main. Main moves only by pull
 request. The record branch (`roadmap` by default, `~/.claude/lint/layout.py` `record_branch()`) takes a direct push.
+
+On a moved repo no export runs: the record branch already holds each store write, one commit per write.
 
 The writer runs this at each wake, as step 3 of "Keep the page on main's code", before any republish. A lane
 never runs it. There is one path: the record branch's own worktree. Never write the copy anywhere else.
@@ -100,12 +104,12 @@ account label, such as `work`, never an email or an account UUID. A session open
 is refused, with the remedy to move it into `links`. A role other than `waiting-page` also has `collections`,
 the collections to export. An empty list (`"collections": []`) makes a page-only entry: its page and files export, and
 no database does. `id` is a slug of 32 characters or fewer. The role `waiting-page` marks the repo's waiting page.
-Its default collections are the six above. `layout.waiting_page(root, account)` reads that account's link (`layout.link_for_account`), else the
+Its default collections are the six above. A hosted repo (`layout.hosted_page`) reads as its hosted address. In any other, `layout.waiting_page(root, account)` reads that account's link (`layout.link_for_account`), else the
 first. When that entry has no link, the old `waiting-page` key is the fallback.
 
 A decision or a debt cites an artifact as `artifact:<id>`, never by its link. A link breaks when a page moves, and
 the registry then needs one edit. `python3 lint/check_artifact_cites.py` refuses a bare link and an unregistered id
-in decisions and debts, and a hosted-origin that is not `https://<host>`. A brief or a handoff is a working file, and the check does not read it. The roadmap steps
+in decisions and debts. A brief or a handoff is a working file, and the check does not read it. The roadmap steps
 of a repo may still hold links. List them for triage to move with `python3 ~/.claude/lint/check_artifact_cites.py --root <repo root> --steps list`.
 
 ## Before you switch Claude accounts

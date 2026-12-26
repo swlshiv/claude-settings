@@ -851,6 +851,27 @@ def case_u2_git_failure_gives_a_note_and_no_reason():
           bool(note) and NOT_CHECKED in note, repr(note))
 
 
+def marked_repo(name, hosted):
+    """The base fixture in a swlshiv repo whose origin/roadmap page mark holds `hosted`."""
+    mark = {"%s/meta/page.json" % FOLDER: json.dumps({"hosted": hosted}) + "\n"}
+    root = roadmap_repo(name, [(at(17), dict(item(FOLDER, 1), **mark))])
+    git(root, "remote", "add", "origin", "https://github.com/swlshiv/widgets.git")
+    return root
+
+
+def linked_write():
+    """A page write and a last reply that prints the link, so the export check is the one that can block."""
+    return [owner(at(18, 50))] + page_write(at(19)) + [say(at(19, 2), "Page: " + PAGE_URL)]
+
+
+def case_n21_a_switched_repo_is_not_asked_to_export():
+    expect_pass("N21", run_stop("n21", marked_repo("n21", True), linked_write()))
+
+
+def case_n22_a_repo_marked_back_still_blocks():
+    expect_block("N22 control: hosted false", run_stop("n22", marked_repo("n22", False), linked_write()), (SCRIPT,))
+
+
 CASES.extend((
     case_s1_block_when_copy_is_older_than_the_write,
     case_s2_later_copy_commit_passes,
@@ -904,6 +925,8 @@ CASES.extend((
     case_n18_writer_receipts_write_then_a_same_export_passes,
     case_n19_db_write_by_uuid_blocks_a_page_registered_by_its_short_id,
     case_n20_db_write_files_by_uuid_blocks,
+    case_n21_a_switched_repo_is_not_asked_to_export,
+    case_n22_a_repo_marked_back_still_blocks,
     case_u1_export_check_returns_the_reason,
     case_u2_git_failure_gives_a_note_and_no_reason,
 ))

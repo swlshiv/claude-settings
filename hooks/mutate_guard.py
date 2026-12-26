@@ -66,6 +66,7 @@ import tempfile
 import time
 
 import mutate_shared
+from select_words import SHARED_PICKER
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
@@ -3728,8 +3729,10 @@ MUTATIONS = [
      '    return True',
      "guard", "an owed audit with memory full and a fine disk refuses the sweep"),
     ("compaction-audit: any Bash command is a disk cleanup, so an ordinary call passes under a full disk",
-     '    if tool != "Bash" or not isinstance(command, str):\n        return False',
-     '    if tool != "Bash" or not isinstance(command, str):\n        return False\n    return True',
+     '    if tool != "Bash" or not isinstance(command, str):   # bash-only: judges bash\'s rm and its expansions; fails closed\n'
+     '        return False',
+     '    if tool != "Bash" or not isinstance(command, str):   # bash-only: judges bash\'s rm and its expansions; fails closed\n'
+     '        return False\n    return True',
      "guard", "after the disk cleanup call the audit stays owed"),
     # ---- compaction-audit hold (tests/guard/s43741-compaction-audit-hold.py). Its cases are LOG_CHECKS of test_guard.py,
     # so these rows name target "guard". Each anchor is in reread_check.py, one of the guard's anchor files.
@@ -4397,7 +4400,7 @@ BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
 MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
-IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
 HOME_ADDON_RUNNER = """\
 set -e
@@ -5374,7 +5377,8 @@ WHOLE_TREE_SUITES = (
     "lint/test_hook_catalog.py", "lint/test_lane_touched_fetch.py", "lint/test_layout.py", "lint/test_no_window_spawn.py", "lint/test_ready_rows_lockstep.py",
     "lint/test_report_guard_cannot.py", "lint/test_report_guard_review.py", "lint/test_report_guard_stamped.py",
     "lint/test_retired_names.py", "lint/test_retired_repos.py", "lint/test_ruled_store.py",
-    "lint/test_scope_differential.py", "lint/test_stale_cites.py", "lint/test_touched_tests.py", "lint/test_windows_split.py",
+    "lint/test_scope_differential.py", "lint/test_settings_matcher.py", "lint/test_stale_cites.py", "lint/test_touched_tests.py",
+    "lint/test_windows_split.py",
     "merge/test_combine_train.py", "merge/test_lane_lint.py", "merge/test_launch.py", "merge/test_ledger_out.py",
     "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_mutate.py",
     "merge/test_merge_lane_pass.py", "merge/test_merge_lane_ready_checks.py", "merge/test_merge_lane_resume.py",

@@ -868,6 +868,66 @@ class Offline(MailCase):
         self.assertEqual(lines, [], "a store with no mail ref printed a line: %r" % lines)
 
 
+class RefusedLogin(MailCase):
+    """A cloud session reaches only the repositories attached to it. One started on another repository reads its mail as
+    unknown until it attaches the mailbox, so that line names the act. git is replaced: each case gives its stderr."""
+    MAILBOX = "https://github.com/swlshiv/session-mailbox.git"
+    NO_LOGIN = "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n"
+    REFUSED = (
+        ("no login", NO_LOGIN),
+        ("a 403", "fatal: unable to access '%s/': The requested URL returned error: 403\n" % MAILBOX),
+        ("a hidden repository", "remote: Repository not found.\nfatal: repository '%s/' not found\n" % MAILBOX),
+    )
+
+    def env(self, repo=MAILBOX, cloud=True):
+        self.counter += 1
+        machine = Machine(self.case, "m%d" % self.counter, repo, session="sess-b")
+        machine.env.pop("CLAUDE_CODE_REMOTE", None)  # the suite may run in a cloud session itself
+        if cloud:
+            machine.env["CLAUDE_CODE_REMOTE"] = "true"
+        return machine
+
+    def unknown_line(self, err, **where):
+        with mock.patch.object(MAIL_MODULE, "git", lambda *args, **kwargs: (128, "", err)):
+            lines = turn(self.env(**where))
+        self.assertEqual(len(lines), 1, "a refused read printed %d lines, not one: %r" % (len(lines), lines))
+        self.assertTrue(lines[0].startswith(UNKNOWN), "a refused read is not 'mail unknown:': %r" % lines)
+        return lines[0]
+
+    def assert_names_the_attach(self, text, owner="swlshiv", repo="session-mailbox"):
+        for part in ("`add_repo`", "owner `%s`" % owner, "repo `%s`" % repo, "access `push`"):
+            self.assertIn(part, text, "a cloud session with no access to the mailbox is not told %s: %r" % (part, text))
+
+    def test_a_cloud_turn_with_no_access_names_the_attach(self):
+        for name, err in self.REFUSED:
+            with self.subTest(name):
+                self.assert_names_the_attach(self.unknown_line(err))
+
+    def test_the_attach_names_the_repository_of_the_address(self):
+        self.assert_names_the_attach(self.unknown_line(self.NO_LOGIN, repo="https://github.com/other/box"), "other", "box")
+
+    def test_a_cloud_push_with_no_access_names_the_attach(self):
+        for name, err in self.REFUSED:
+            with self.subTest(name), mock.patch.object(MAIL_MODULE, "git", lambda *args, **kwargs: (128, "", err)):
+                with self.assertRaises(MAIL_MODULE.MailError) as raised:
+                    MAIL_MODULE.push(self.env().env, "0" * 40)
+                self.assert_names_the_attach(str(raised.exception))
+
+    def test_a_local_session_keeps_the_short_reason(self):
+        self.assertEqual(self.unknown_line(self.NO_LOGIN, cloud=False), UNKNOWN + "auth")
+        for name, err in self.REFUSED:
+            with self.subTest(name):
+                self.assertNotIn("add_repo", self.unknown_line(err, cloud=False))
+
+    def test_a_cloud_read_that_fails_for_another_cause_names_no_attach(self):
+        lost = "fatal: unable to access '%s/': Could not resolve host: github.com\n" % self.MAILBOX
+        self.assertNotIn("add_repo", self.unknown_line(lost))
+        self.assertNotIn("add_repo", self.unknown_line("error: cannot open mail.git/FETCH_HEAD: Permission denied\n"),
+                         "a local file that git may not open is no refused repository")
+        self.assertNotIn("add_repo", self.unknown_line(self.NO_LOGIN, repo="https://git.example.invalid/box.git"),
+                         "add_repo attaches a GitHub repository only")
+
+
 class Cost(MailCase):
     def test_unchanged_mailbox_starts_one_git_process_and_writes_no_file(self):
         store = self.store()
@@ -1149,6 +1209,76 @@ class WaitAlso(MailCase):
                       % text)
         self.assertFalse(os.path.exists(os.path.join(receiver.cache, "wait-repo_acme-widgets.lock")),
                          "mail wait --also took its lock on the extra address, not on the session's own address")
+
+
+class RoleMail(MailCase):
+    """Mail to repo/<owner>-<repo>/<hat> is read by whoever holds that hat's lease (decision session-messages, "Mail to
+    a role")."""
+
+    ROLE = "repo/swlshiv-widgets/triage"
+    BIN = os.path.join(REPO, "bin", "lease")
+
+    def origin(self):
+        path = os.path.join(self.case, "o", "swlshiv", "widgets.git")
+        if not os.path.isdir(path):
+            os.makedirs(path)
+            git(path, ["init", "--bare", "-q"], fixture_env(os.path.join(self.case, "fixture-home")))
+        return Path(path).as_uri()
+
+    def session(self, name, store):
+        return self.machine(name, store, session="cse_" + name, origin=self.origin())
+
+    def lease(self, machine, *args):
+        done = subprocess.run([sys.executable, self.BIN, *args], cwd=machine.checkout, env=machine.env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, "lease %s failed: %s" % (" ".join(args), combined(done)))
+        return done
+
+    def listed(self, machine, mid):
+        return listed_with(turn(machine), mid)
+
+    def test_holder_lists_it_and_a_later_holder_gets_mail_sent_before_its_take(self):
+        store = self.store()
+        old, new, other = (self.session(name, store) for name in ("old", "new", "other"))
+        self.lease(old, "take", "triage")
+        store.seed(self.ROLE, "0a1b2c3d4e71", "request", "cloud/session_x", "Body marker: role\n")
+        self.assertEqual(len(self.listed(old, "0a1b2c3d4e71")), 1, "the holder does not list role mail")
+        self.assertEqual(self.listed(other, "0a1b2c3d4e71"), [], "a session with no lease lists role mail")
+        self.lease(old, "give", "triage")
+        self.assertEqual(self.listed(old, "0a1b2c3d4e71"), [], "a session that gave the lease back still lists it")
+        self.lease(new, "take", "triage")
+        self.assertEqual(len(self.listed(new, "0a1b2c3d4e71")), 1, "the new holder does not list mail sent before")
+
+    def test_a_lifted_holder_with_a_stale_tracking_ref_lists_nothing(self):
+        store = self.store()
+        old, new = self.session("old", store), self.session("new", store)
+        self.lease(old, "take", "triage")
+        self.lease(new, "lift", "triage")
+        self.lease(new, "take", "triage")
+        store.seed(self.ROLE, "0a1b2c3d4e72", "inform", "cloud/session_x", "Body marker: stale\n")
+        self.assertEqual(self.listed(old, "0a1b2c3d4e72"), [], "a lifted holder still lists role mail")
+        self.assertEqual(len(self.listed(new, "0a1b2c3d4e72")), 1, "the holder does not list role mail")
+
+    def test_holder_reads_and_takes_with_no_addr_and_taken_by_names_the_session(self):
+        store = self.store()
+        holder = self.session("h", store)
+        self.lease(holder, "take", "triage")
+        store.seed(self.ROLE, "0a1b2c3d4e73", "request", "cloud/session_x", "Body marker: take-role\n")
+        read = run_cli(holder, "read")
+        self.assertIn("0a1b2c3d4e73", read.stdout, "mail read does not list role mail: %r" % combined(read))
+        taken = run_cli(holder, "take", "0a1b2c3d4e73")
+        self.assertEqual(taken.returncode, 0, "mail take of role mail failed: %s" % combined(taken))
+        self.assertIn("Taken-by: cloud/session_h ", store.read("done/%s/0a1b2c3d4e73.md" % self.ROLE))
+        again = run_cli(holder, "read", "0a1b2c3d4e73")
+        self.assertIn("take-role", again.stdout, "a taken role message is not shown by its id: %r" % combined(again))
+
+    def test_send_takes_a_role_address_and_refuses_an_unknown_role(self):
+        store = self.store()
+        sender = self.session("s", store)
+        self.assertEqual(self.send(sender, self.ROLE, "request", "to-role").returncode, 0)
+        refused = self.send(sender, "repo/swlshiv-widgets/triag", "request", "typo")
+        self.assertEqual(refused.returncode, 1, "a role that does not exist was accepted")
+        self.assertIn("not sent: no role", combined(refused))
 
 
 class PageMailNotOwn(MailCase):

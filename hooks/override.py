@@ -720,12 +720,13 @@ def _tail_prompts(transcript):
     return _tail_scan(transcript)[0]
 
 
-def _tail_scan(transcript, titles=None, checkins=None):
+def _tail_scan(transcript, titles=None, checkins=None, records=None):
     """(_tail_prompts' list, offset of the last user or assistant record in the same tail, or None). One open and one read
     give both: a caller that must know whether a conversation record follows a prompt's record (hooks/local_time.py
     is_harness_prompt) needs no second read. Attachment, queue-operation and hook records are not conversation records.
     A `titles` list takes each custom title of the same tail, oldest first (hooks/title_status.py). A `checkins` list
-    takes the text of each check-in that the same tail sets (_checkin_texts)."""
+    takes the text of each check-in that the same tail sets (_checkin_texts). A `records` list takes each record of the
+    tail, oldest first (hooks/title_status.py)."""
     if not isinstance(transcript, str):  # no transcript_path in the payload; an int would open a descriptor
         return [], None
     try:
@@ -745,6 +746,8 @@ def _tail_scan(transcript, titles=None, checkins=None):
         if isinstance(rec, dict):
             if rec.get("type") in ("user", "assistant"):
                 last = at
+            if records is not None:
+                records.append(rec)
             if _text_of(rec) is not None:
                 found.append((at, rec))
             if checkins is not None:

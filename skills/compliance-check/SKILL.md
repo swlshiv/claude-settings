@@ -83,10 +83,10 @@ not repeat its steps.
 Run it last, after step 4, with the scorecard committed and a clean tree. Its output is the verdict. It is not input for
 `scorecard`: pipe each probe's own output there.
 
-`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard` and `lag`, and the copy
-probe and `check_agent_models.py` on the child's tracked agent files, in one call (decision `strict-run`). It does not
-count the `lag` group yet: read all of its items in the start line of the child, or with `lag`. It sets the base from
-the child's `origin/main` and reads `hooks`
+`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard`, and the copy
+probe and `check_agent_models.py` on the child's tracked agent files, in one call (decision `strict-run`). Each `lag`
+item is a miss. So is a `pinned on purpose` line whose comment cites no grant with a date, a time and quoted words.
+It sets the base from the child's `origin/main` and reads `hooks`
 on the parent. It also reads the hand readings (below). It prints one line per miss and per unknown, then one
 line per `n/a` and per `ran` reading, then a last line with the child and parent commits.
 `strict: fail` exits 1: a gap, a `known gap`, `not rolled out`, `partial`, a copy, no workflow, an exemption the child
@@ -132,7 +132,9 @@ Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict
 | `n/a: <reason>` | the row's marker ends in `n/a` |
 
 The `waiter-loops` reading cites every line with `sleep` in the child's files that `WAITER_FILES` names
-(`lint/compliance_probes.py`), tests and the scorecard aside.
+(`lint/compliance_probes.py`), tests and the scorecard aside. A loop that runs for the life of a service
+that the repo ships is no waiter: the reading also cites the file that starts it as a service. A loop that ends when an
+awaited condition holds is a waiter, in a service too. With no such file, the service exception does not apply.
 A reading is stale, and unknown, when the child changed any file but the scorecard since `child`, or the row's
 text changed since `parent`.
 

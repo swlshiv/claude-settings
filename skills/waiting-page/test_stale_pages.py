@@ -5200,8 +5200,11 @@ class SessionLine(unittest.TestCase):
         moved = git(root, "commit-tree", tree, "-p", "refs/remotes/origin/main", "-m", "moved").stdout.strip()
         git(root, "update-ref", "refs/remotes/origin/main", moved)
 
-    def roadmap(self, root, record, branch="roadmap"):
-        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
+    def roadmap(self, root, record, branch="roadmap", hosted=None):
+        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None.
+        `hosted`, when not None, is the page mark's value in waiting/meta/page.json."""
+        if hosted is not None:
+            write_text(os.path.join(root, "waiting", "meta", "page.json"), json.dumps({"hosted": hosted}))
         if record is not None:
             write_text(os.path.join(root, self.RECORD), record)
         git(root, "add", "-A")
@@ -5335,6 +5338,61 @@ class SessionLine(unittest.TestCase):
                 lines = r.stdout.splitlines()
                 self.assertEqual(len(lines), 1, "want one behind line from the local stamp when the record has no usable blob:\n" + r.stdout)
                 self.assertIn(self.BEHIND, lines[0], "the fallback line does not say behind: " + lines[0])
+
+    def test_a_hosted_repo_gets_no_behind_line_at_session_start_or_turn_start(self):
+        """A marked repo gets no behind line. The page mark costs one `git show`, so it is read only when a behind line is
+        about to print: not for extras that name no page, a current page, or a turn whose watched state did not change."""
+        log, path = self.git_shim()
+
+        def mark_reads():
+            found = [call for call in self.git_calls(log) if "waiting/meta/page.json" in call]
+            write_text(log, "")
+            return len(found)
+
+        def start(root):
+            proc = self.run_script("--session-line", root, "--main-checkout", self.main, extra_env={"PATH": path})
+            self.assert_clean(proc)
+            return proc
+
+        def turn(root, session):
+            proc = self.turn(root, session, path=path)
+            self.assert_turn_ran(proc)
+            return proc
+
+        def repo(name, stamp, hosted, extras=True):
+            root = self.root(name, extras=extras)
+            git(root, "remote", "add", "origin", "https://github.com/swlshiv/%s.git" % name)
+            if not extras:
+                write_text(os.path.join(root, *layout.layout()["extras"].split("/")), json.dumps({"kinds": {}}))
+            self.roadmap(root, self.record(stamp), hosted=hosted)
+            self.local_stamp(root, stamp)  # glossary-ok: the fixture of the page file in .git
+            return root
+
+        for name, hosted in (("hosted", True), ("nothosted", False)):
+            root = repo(name, self.other_blob, hosted)  # only the mark can silence a behind page
+            with self.subTest(row="behind", hosted=hosted):
+                begun = start(root)
+                self.assertEqual(mark_reads(), 1, "session start on a behind page did not read the mark once")
+                turned = turn(root, "turn-" + name)
+                self.assertEqual(mark_reads(), 1, "turn start on a behind page did not read the mark once")
+                if hosted:
+                    self.assertNotIn(self.BEHIND, begun.stdout, "session start asks a hosted repo to republish")
+                    self.assertEqual(self.behind_lines(turned), [], "turn start asks a hosted repo to republish")
+                    self.assertNotIn("republish", turned.stdout.lower(), "turn start asks for a republish")
+                else:
+                    self.assertIn(self.BEHIND, begun.stdout, "a repo that is not hosted lost its session line")
+                    self.assertEqual(len(self.behind_lines(turned)), 1, "a repo that is not hosted lost its turn line")
+            with self.subTest(row="unchanged state", hosted=hosted):
+                turn(root, "turn-" + name)
+                self.assertEqual(mark_reads(), 0, "a turn with no change to a watched file read the mark")
+        for name, stamp, extras in (("current", self.main_blob, True), ("nopage", self.other_blob, False)):
+            root = repo(name, stamp, False, extras=extras)
+            with self.subTest(row=name, at="session start"):
+                self.assertNotIn(self.BEHIND, start(root).stdout, "scope: this repo has no behind line to print")
+                self.assertEqual(mark_reads(), 0, "session start read the mark with no behind line to print")
+            with self.subTest(row=name, at="turn start"):
+                self.assertEqual(self.behind_lines(turn(root, "turn-" + name)), [], "scope: no behind line to print")
+                self.assertEqual(mark_reads(), 0, "turn start read the mark with no behind line to print")
 
     def test_6_a_repo_without_the_page_prints_nothing(self):
         root = self.root("nopage", extras=False)
@@ -5741,6 +5799,172 @@ class LintlessInstall(FolderCase):
         self.assertNotIn("found-false:", lintless.stdout, "a copy with no lint/ and the step folder unset printed a found-false line: " + lintless.stdout)
         self.assertEqual((lintless.returncode, lintless.stdout), (full.returncode, full.stdout),
                          "a copy with no lint/ and the step folder unset printed other than the full install: " + lintless.stdout + lintless.stderr)
+
+
+# --store <waiting folder>: the store of a page that moved to the hosted page, on the record branch. Bare docs at
+# <collection>/<doc id>.json, no .complete marker. One run prints the lines of --items, --answers, --unread and --parked.
+STORE_WAKE_AFTER = "2026-11-05T13:10:00Z"  # a meta/page `woke` later than the answer of the woke case
+
+
+def store_data():
+    """({collection: {doc id: data}}, the meta/page data) of one store that makes every kind of line."""
+    def item(n, **extra):
+        fields = dict({"home": "step plain-step", "added": HOME_ADDED, "owner": "triage"}, **extra)
+        return home_item(n, "item-%d" % n, **fields)
+
+    items = {
+        "wait-pr": item(1, kind="task", waits=WAITS),
+        "on-lane": item(2, lane=LANE, lastAnswer={"choice": "a", "note": "", "at": ANSWERED}),
+        "kept": item(3, status="closed"),
+        "moot": item(4, home="step done-step"),
+        "no-home": item(5, home=""),
+        "asks": item(6),
+        "needs-lane": item(7, holdsLane=True),
+        "tell-lane": item(8, home="step live-lane"),
+        "undelivered": item(9, status="closed", home="step live-lane", lastAnswer={"choice": "a", "note": "", "at": LATE}),
+        "highest": item(41, status="closed"),
+    }
+    answers = {
+        "kept": {"item": "kept", "n": 3, "choice": "a", "at": EARLY, "note": ""},
+        "asks": {"item": "asks", "n": 6, "choice": "none", "at": EARLY, "note": "why?"},
+        "tell-lane": {"item": "tell-lane", "n": 8, "choice": "a", "at": LATE, "note": ""},
+        "park.sync-step": {"parked": True, "id": "sync-step", "act": "unpark", "note": "Wait.", "at": EARLY},
+    }
+    meta = {"writer": "triage", "parked": [
+        {"id": "asks", "ref": "A line whose item is open", "note": "n", "at": EARLY},
+        {"id": "gone-line", "ref": "A line whose step is done", "note": "n", "at": EARLY, "step": "done-step"},
+        {"id": "old-line", "ref": "A line with no date", "note": "n"},
+    ]}
+    return {"items": items, "answers": answers, "receipts": {}}, meta
+
+
+class StoreRun(FolderCase):
+    """The --store mode. The list-file modes on the same data are the oracle for its words."""
+    FOLDER = "waiting"
+    run_script = Stale.run_script
+    gh_env = Stale.gh_env
+    executable = Stale.executable
+    gh_calls = Stale.gh_calls
+
+    def put(self, collection, doc_id, text):
+        write_text(os.path.join(self.folder, collection, doc_id + ".json"), text)
+
+    def write_waiting(self, docs, meta=None):
+        for collection, entries in docs.items():
+            for doc_id, data in entries.items():
+                self.put(collection, doc_id, json.dumps(data))
+        self.put("meta", "page", json.dumps(meta or {}))  # the file every store folder holds
+
+    def store_run(self, env=None, folder=None):
+        r = self.run_script("--store", folder or self.folder, home=self.tmp.name, extra_env=env)
+        self.assertNotIn("waiting pages:", r.stdout, "the --store mode did not run: the batch mode ran: " + r.stdout + r.stderr)
+        return r
+
+    def findings(self, text):
+        return [line for line in output_lines(text) if not line.endswith(": clean") and not line.startswith("note: ")]
+
+    def next_lines(self, out):
+        return [line for line in output_lines(out) if re.search(r"(?i)\bnext\b", line)]
+
+    def test_one_store_run_prints_the_lines_of_the_list_forms(self):
+        docs, meta = store_data()
+        self.write_waiting(docs, meta)
+        steps = self.steps_checkout(ON_PAGE_ORIGIN, {"plain-step": found_step("open"), "done-step": found_step("done"),
+                                                     "live-lane": lane_step(LANE_B)})
+        env, gh = self.gh_env({PR_ARGV: PR_MERGED})
+        env[FOUND_ENV] = steps
+        lists = os.path.join(self.tmp.name, "lists")
+        for name, rows in docs.items():
+            write_text(os.path.join(lists, name + ".json"), json.dumps([{"id": k, "data": v} for k, v in rows.items()]))
+        write_text(os.path.join(lists, "meta.json"), json.dumps(meta))
+        page = write_text(os.path.join(self.tmp.name, "current.html"), NULLED_PAGE)
+        items = self.docs_folder(docs["items"], "items")
+        answers = self.docs_folder(docs["answers"], "answers")
+        old = []
+        for skip, args in ((1, ("--page", page, "--main", TEMPLATE, "--items", items, "--answers", answers)),
+                           (0, ("--unread", lists)), (0, ("--parked", lists))):
+            r = self.run_script(*args, home=self.tmp.name, extra_env=env)
+            old += self.findings(r.stdout)[skip:]
+        for prefix in ("wait:", "kept-answer:", "found-false:", "home-not-step", "answer-unread", "answer-needs-reply",
+                       "lane-missing", "notify-step-lane", "answer-undelivered", "parked-open", "parked-swallowed",
+                       "parked-undated", "park-answer-old"):
+            self.assertTrue(any(line.startswith(prefix) for line in old), "scope: the list forms print no %s line: %s" % (prefix, old))
+        os.remove(os.path.join(gh, "calls.txt"))
+        r = self.store_run(env)
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        number = self.next_lines(r.stdout)
+        self.assertEqual(len(number), 1, "want one next-number line: " + r.stdout + r.stderr)
+        self.assertRegex(number[0], r"(?<!\d)42(?!\d)", "the next number is not one above the highest n")
+        self.assertCountEqual([line for line in self.findings(r.stdout) if line != number[0]], old,
+                              "the store run's lines differ from the list forms' lines")
+        self.assertEqual(self.gh_calls(gh), [PR_ARGV], "the run reached gh for more than the wait")
+
+    def test_a_missing_collection_folder_is_empty_and_no_marker_is_needed(self):
+        self.write_waiting({"items": {"only": {"n": 7, "kind": "task", "status": "closed", "title": "t"}}})
+        r = self.store_run()
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        self.assertEqual([line for line in output_lines(r.stdout) if "unknown" in line], [], "a missing folder reads unknown")
+        self.assertRegex(" ".join(self.next_lines(r.stdout)), r"(?<!\d)8(?!\d)", "no next number 8: " + r.stdout + r.stderr)
+        with mock.patch.dict(os.environ):
+            os.environ.pop(FOUND_ENV, None)
+            _code, _out, starts, error = self.run_main("--store", self.folder)
+        self.assertEqual((starts, error), ([], ""), "a store run with no wait and no step folder started a process")
+
+    def test_a_woke_in_meta_page_hides_no_answer(self):
+        docs = {"items": {"q": {"n": 3, "kind": "decision", "status": "open", "owner": "triage"}},
+                "answers": {"q": {"item": "q", "n": 3, "choice": "a", "at": EARLY, "note": ""}}}
+        for woke in (STORE_WAKE_AFTER, "not a time"):
+            with self.subTest(woke=woke):
+                self.clear_store()
+                self.write_waiting(docs, {"writer": "triage", "woke": woke})
+                r = self.store_run()
+                self.assertIn(unread_line("q", 3, "triage", EARLY, woke=None), output_lines(r.stdout),
+                              "the woke in the store hid or changed the answer's line: " + r.stdout + r.stderr)
+                self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+
+    def test_a_store_that_cannot_be_read_is_unknown_and_exits_2(self):
+        good = {"items": {"q": {"n": 3, "kind": "decision", "status": "closed"}}}
+        for collection in ("items", "answers", "receipts", "meta", "a file for a folder", "no store folder"):
+            with self.subTest(bad=collection):
+                self.clear_store()
+                folder = self.folder
+                if collection == "a file for a folder":
+                    self.write_waiting({})
+                    write_text(os.path.join(self.folder, "items"), "not a folder")
+                elif collection == "no store folder":
+                    folder = os.path.join(self.tmp.name, "absent")
+                else:
+                    self.write_waiting(good)
+                    self.put(collection, "page" if collection == "meta" else "bad", "{not json")
+                r = self.store_run(folder=folder)
+                self.assert_unknown(r.returncode, r.stdout)
+                self.assertEqual([line for line in output_lines(r.stdout) if line.endswith(": clean")], [],
+                                 "an unread store reads clean: " + r.stdout)
+
+    def test_a_folder_with_no_meta_page_is_unknown(self):
+        record = os.path.join(self.tmp.name, "record")  # the record root: the store is one level below it
+        write_text(os.path.join(record, "waiting", "meta", "page.json"), "{}")
+        write_text(os.path.join(record, "waiting", "items", "q.json"), json.dumps({"n": 3, "status": "closed"}))
+        empty = os.path.join(self.tmp.name, "empty")
+        os.mkdir(empty)
+        for shape, folder in (("the record root", record), ("an empty folder", empty)):
+            with self.subTest(shape=shape):
+                r = self.store_run(folder=folder)
+                self.assertEqual((r.returncode, self.next_lines(r.stdout)), (2, []),
+                                 "a folder with no meta/page.json reads as an empty store: " + r.stdout + r.stderr)
+                lines = output_lines(r.stdout)
+                self.assertEqual(len(lines), 1, "want one line: " + r.stdout)
+                self.assertRegex(lines[0], r"^unknown: .*meta[/\\]page\.json")
+
+    def test_an_item_number_that_is_not_a_whole_number_is_unknown(self):
+        self.write_waiting({"items": {"five": {"n": 5, "kind": "task", "status": "closed"},
+                                      "text-nine": {"n": "9", "kind": "task", "status": "closed"}}})
+        r = self.store_run()
+        self.assertEqual((r.returncode, self.next_lines(r.stdout)), (2, []),
+                         "an item with a text n is skipped: " + r.stdout + r.stderr)
+        unknown = [line for line in output_lines(r.stdout) if line.startswith("unknown:")]
+        self.assertEqual(len(unknown), 1, "want one unknown line: " + r.stdout)
+        self.assertIn("text-nine", unknown[0], "the line does not name the item")
 
 
 if __name__ == "__main__":

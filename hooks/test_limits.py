@@ -323,6 +323,7 @@ MAIN_KINDS = {
     "load-per-cpu-full-darwin": "owner-ruling",
     "load-per-cpu-light-factor-darwin": "owner-ruling",
     "load-per-cpu-turbo-factor-darwin": "owner-ruling",
+    "ps-lstart-step": "outside-code",
     "local-time-hook-timeout": "owner-ruling",
     "mail-fetch-seconds": "owner-ruling",
     "mail-grep-seconds": "owner-ruling",

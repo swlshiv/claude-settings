@@ -11,8 +11,9 @@ Rule index:
       under it by any other verb (a remove, a move, `sed -i`, a redirect, a `git checkout` or `git restore` of the path).
       A `git commit -a` that names no store path is refused only when one `git status --porcelain --untracked-files=no`
       (over the commit's pathspec, else over `waiting/`) lists a tracked change under the store, since `-a` would commit it.
-      The store writer's run (skills/waiting-page/export_page.py), a read, a path outside the folder, a string or comment
-      that holds a git line, and a checkout with no `waiting/` folder pass. An owner override lifts it. The reason names no path.
+      The store writers' runs (skills/waiting-page/export_page.py and store_write.py), a read, a path outside the folder, a string or comment
+      that holds a git line, and a checkout with no `waiting/` folder pass. An owner override lifts it. The reason names no path; its remedy
+      names store_write.py in a repo whose page is hosted and export_page.py in any other.
       Letter case: whether a checkout holds the folder is one `os.path.isdir` on the exact name `waiting`, so that test follows the
       disk. A path is matched under the folder by lowering the relative path the code reads, so `Waiting/x` matches whenever the
       checkout counts. On a case-folding disk (the macOS default) `Waiting/` is that same folder. On a case-sensitive disk a
@@ -22,6 +23,7 @@ Rule index:
 
 import os
 import re
+import sys
 
 from guard_checkout import write_targets
 from guard_frozen import _shell_write_hit
@@ -44,16 +46,34 @@ from guard_merge import _add_shape, _commit_shape, git_call_of
 #   (note commit-pathspec-reaches-store: judged rare in normal work);
 #   `git add` or `git commit` on a store path inside a `bash -c` script that is itself inside another `bash -c` script.
 # Cost: one path match per Write, Edit or Bash call (a substring test first, a stat walk only for a path that holds the word),
-# and one `git status` only for a `git commit -a` that names no store path. A failed status passes. No log, timer or process.
+# and one `git status` only for a `git commit -a` that names no store path. A refusal adds one read of the page mark
+# (one `git show` at most). A failed status passes. No log, timer or process.
 STORE = "waiting"
 STORE_VERBS = ("add", "rm", "mv", "commit")
 GLOB_MARK = re.compile(r"[*?\[]")
 WAITING_RAW_REASON = (
     "Rule (waiting store): the store's writer makes the record branch's copy, and a hand-made change skips the hit "
     "list and leaves the generated view stale. "
-    "Remedy: run the store writer, export_page.py; it writes the copy, its view and its commit together. "
+    "Remedy: %s "
     "(decision waiting-raw-commit, a hand-made change to the waiting store is refused)"
 )
+EXPORT_REMEDY = "run the store writer, export_page.py; it writes the copy, its view and its commit together."
+HOSTED_REMEDY = ("run the store writer, store_write.py, on the record branch; this repo's page is hosted, so git is its "
+                 "store.")
+
+
+def reason(top: str) -> str:
+    """The refusal text for checkout `top`: a repo whose page is hosted (layout.hosted_page) writes its store with
+    store_write.py, any other with export_page.py. An unread mark names export_page.py."""
+    try:
+        lint = guard_core.lint_dir()
+        if lint not in sys.path:
+            sys.path.append(lint)
+        import layout
+        hosted = layout.hosted_page(top)
+    except Exception:
+        hosted = None
+    return WAITING_RAW_REASON % (HOSTED_REMEDY if hosted else EXPORT_REMEDY)
 
 
 def store_top(folder: str) -> str:
@@ -131,38 +151,48 @@ def commit_all_changes_store(where: str, top: str, specs) -> bool:
     return any((status_path(line).lower() + "/").startswith(STORE + "/") for line in lines)
 
 
-def segment_hit(segment: str, here: str) -> str:
-    """The matched text when one shell segment hand-changes the store, else ''. `here` is the folder the shell is in."""
+def segment_hit(segment: str, here: str):
+    """(matched text, checkout root) when one shell segment hand-changes the store, else None. `here` is the folder the
+    shell is in."""
     call = git_call_of(segment) if segment.strip() else None
     if call is None or call[0] not in STORE_VERBS:
-        return ""
+        return None
     verb, args = call
     target = _segment_git_c_target(segment_tokens(segment) or [])
     where = _absolute(target, here) if target is not None else here
     top = store_top(os.path.realpath(where)) if where and os.path.isdir(where) else ""
     if not top:
-        return ""
+        return None
     if verb == "add":
         specs = _add_shape(args)[1]
     elif verb == "commit":
         all_flag, specs = _commit_shape(args)
         if all_flag and not names_store(specs, where, top) and commit_all_changes_store(where, top, specs):
-            return "git commit -a with a change in the store"
+            return "git commit -a with a change in the store", top
     else:
         specs = plain_specs(args)
-    return "git %s of a store path" % verb if names_store(specs, where, top) else ""
+    return ("git %s of a store path" % verb, top) if names_store(specs, where, top) else None
 
 
-def shell_write_in_store(stripped: str, cwd: str) -> bool:
-    """True when a shell command writes to a store path by any verb. The write forms are the protected-path rule's
+def shell_write_in_store(stripped: str, cwd: str) -> str:
+    """The checkout root whose store a shell command writes to by any verb, else ''. The write forms are the protected-path rule's
     (`protected=True`): a remove, a move, `sed -i`, a redirect, `git restore` and `git checkout` of a path. A command that
     holds no `waiting` word, run from a folder whose path holds none, reads nothing."""
     if STORE not in (stripped + " " + cwd).lower():
-        return False
+        return ""
+    tops = []
+
+    def judged(path: str, where: str) -> bool:
+        found = path_in_store(path, where)
+        if found:
+            tops.append(store_top(os.path.dirname(_resolved(path, where))))
+        return found
+
     try:
-        return bool(_shell_write_hit(stripped, cwd, path_in_store, follow_cd=True, command_position=True, protected=True))
+        hit_found = _shell_write_hit(stripped, cwd, judged, follow_cd=True, command_position=True, protected=True)
     except Exception:
-        return False
+        return ""
+    return tops[-1] if hit_found and tops else ""
 
 
 def shell_hit(call):
@@ -176,11 +206,13 @@ def shell_hit(call):
         segments = split_segments(stripped, ends)
         folders = dirs_before_segments(segments, call.cwd, ends)
         for segment, (folder, _maybe) in zip(segments, folders):
-            matched = segment_hit(segment, folder or call.cwd)
-            if matched:
-                guard_core.refuse(call.tool, "deny", "waiting-raw-commit", WAITING_RAW_REASON, matched)
-    if shell_write_in_store(stripped, call.cwd):
-        guard_core.refuse(call.tool, "deny", "waiting-raw-commit", WAITING_RAW_REASON, "shell write to a store path")
+            found = segment_hit(segment, folder or call.cwd)
+            if found:
+                matched, top = found
+                guard_core.refuse(call.tool, "deny", "waiting-raw-commit", reason(top), matched)
+    top = shell_write_in_store(stripped, call.cwd)
+    if top:
+        guard_core.refuse(call.tool, "deny", "waiting-raw-commit", reason(top), "shell write to a store path")
 
 
 def hit(call):
@@ -189,5 +221,6 @@ def hit(call):
         return
     for path in write_targets(call.tool_input):
         if STORE in path.lower() and path_in_store(path, call.cwd):
-            guard_core.refuse(call.tool, "deny", "waiting-raw-commit", WAITING_RAW_REASON, "write to a store path")
+            top = store_top(os.path.dirname(_resolved(path, call.cwd)))
+            guard_core.refuse(call.tool, "deny", "waiting-raw-commit", reason(top), "write to a store path")
 
