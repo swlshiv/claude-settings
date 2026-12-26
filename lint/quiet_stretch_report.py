@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""Each CI step's longest quiet gap in recent green runs, and 1.5 x it. It reports only and changes no stop (decision hang-stop).
+"""Each CI step's longest quiet stretch in recent green runs, and 1.5 x it. It reports only and changes no stop (decision hang-stop).
 
-    python3 lint/quiet_gap_report.py [--per-event N]
+    python3 lint/quiet_stretch_report.py [--per-event N]
 
 It reads the logs of the newest N (default 2) successful runs of each event in EVENTS, for each workflow in WORKFLOWS, with
-`gh api`. The figures are the `verdict: longest quiet gap:` lines that bin/verdict and bin/hang-shell print, one per run under
-the hang stop. A step is (job name, the line's command). Parallel steps interleave in a job log, so a line is named by its own
-command, never by where it sits. A step whose log header shows and that printed no line is `unmeasured`. A figure is at most one
-wake (15 s) over the true gap.
-
-A step that runs hooks/mutate_guard.py or janitor/mutate_sweep.py beats every 120 s while it waits, so its figure never exceeds
-that beat: it is marked, and it is no window.
+`gh api`. The figures are the `verdict: longest quiet stretch:` lines that bin/verdict and bin/hang-shell print, one per run under
+the hang stop. A row is (job name, step id, the line's command). Parallel steps interleave in a job log, so a line names its own
+step and command, never read from where it sits. A command whose log header shows more often than it has rows is `unmeasured` for
+the rest. A figure is at most one wake (15 s) over the true stretch. A run whose output held a heartbeat is marked: no stretch of
+it exceeds the beat interval, so its figure is no window.
 
 Cost: run by hand only, no new process but its gh reads, no file. One list read per workflow and event, one job-list read per run,
-one log read per successful job (checks.yml holds about 100 jobs, so a default run is some hundreds of reads). It prints the count.
-A failed read prints `unknown` and why, and exits 1: it never reads as an empty report.
+one log read per successful job (checks.yml holds about 100 jobs, so a default run is some hundreds of reads). It prints the count,
+and the runs and job logs it read. A failed read prints `unknown` and why, and exits 1: it never reads as an empty report.
 """
 import argparse
 import json
@@ -35,7 +33,6 @@ ESCAPE_FLAG = ci_wake.ESCAPE_FLAG
 WINDOW = 1.5  # the window design of decision hang-stop
 HEADER = "##[group]Run "
 USES = re.compile(r"^\S+@\S+$")  # an action step's header: it has no hang shell
-BEATS = ("hooks/mutate_guard.py", "janitor/mutate_sweep.py")
 
 
 class Unread(Exception):
@@ -68,16 +65,18 @@ def one(read, path, calls, log=False):
 
 
 def collect(read, per_event, calls):
-    """-> ({(job, command): [longest gap of each run]}, {(job, command)} seen in a header)."""
+    """-> ({(job, step, command): [longest stretch of each run]}, the keys that beat, {(job, command): steps seen in one log},
+    {workflow: [runs read, job logs read]})."""
     verdict = _nowindow.load_verdict()
-    line = re.compile(re.escape(verdict.GAP_WORDS) + r"(\d+) run=(.*)")
+    line = re.compile(re.escape(verdict.LONGEST_WORDS) + r"(\d+)( beats)? step=(\S+) run=(.*)")
     prefix = merge_module().LOG_PREFIX
-    gaps, seen = {}, set()
+    stretches, beat, headers, counts = {}, set(), {}, {w: [0, 0] for w in WORKFLOWS}
     for workflow in WORKFLOWS:
         for event in EVENTS:
             runs = one(read, "repos/{owner}/{repo}/actions/workflows/%s/runs?status=success&event=%s&per_page=%d"
                        % (workflow, event, per_event), calls)["workflow_runs"]
             for run in runs:
+                counts[workflow][0] += 1
                 jobs, page = [], 1
                 while True:
                     got = one(read, "repos/{owner}/{repo}/actions/runs/%s/jobs?per_page=100&page=%d" % (run["id"], page), calls)
@@ -88,32 +87,43 @@ def collect(read, per_event, calls):
                 for job in jobs:
                     if job["conclusion"] != "success":
                         continue
-                    longest = {}  # this run's figure per step: the longest of its lines
+                    longest, shown = {}, {}  # this log's figure per row, and how often each header shows
                     text = one(read, "repos/{owner}/{repo}/actions/jobs/%s/logs" % job["id"], calls, log=True)
+                    counts[workflow][1] += 1
                     for raw in text.splitlines():
                         body = prefix.sub("", raw, count=1).rstrip()
                         if body.startswith(HEADER) and not USES.match(body[len(HEADER):]):
-                            seen.add((job["name"], verdict.gap_label(body[len(HEADER):])))
+                            command = (job["name"], verdict.run_label(body[len(HEADER):]))
+                            shown[command] = shown.get(command, 0) + 1
                         m = line.fullmatch(body)
                         if m:
-                            key = (job["name"], m.group(2))
+                            key = (job["name"], m.group(3), m.group(4))
                             longest[key] = max(longest.get(key, 0), int(m.group(1)))
+                            if m.group(2):
+                                beat.add(key)
+                    for command, n in shown.items():
+                        headers[command] = max(headers.get(command, 0), n)
                     for key, seconds in longest.items():
-                        gaps.setdefault(key, []).append(seconds)
-    return gaps, seen
+                        stretches.setdefault(key, []).append(seconds)
+    return stretches, beat, headers, counts
 
 
-def rows(gaps, seen):
+def rows(stretches, beat, headers, counts):
     out = []
-    for (job, command), found in sorted(gaps.items(), key=lambda kv: (-max(kv[1]), kv[0])):
-        note = " (masked by the 120 s beat: not a window)" if any(b in command for b in BEATS) else ""
-        out.append("%ds window=%ds runs=%d %s | %s%s" % (max(found), math.ceil(WINDOW * max(found)), len(found), job, command, note))
-    if gaps:
-        top = max(max(v) for v in gaps.values())
+    for key, found in sorted(stretches.items(), key=lambda kv: (-max(kv[1]), kv[0])):
+        note = " (its output beats: not a window)" if key in beat else ""
+        out.append("%ds window=%ds runs=%d %s | %s [%s]%s"
+                   % (max(found), math.ceil(WINDOW * max(found)), len(found), key[0], key[2], key[1], note))
+    if stretches:
+        top = max(max(v) for v in stretches.values())
         out.append("longest of any step: %ds window=%ds" % (top, math.ceil(WINDOW * top)))
     else:
-        out.append("no run read carries the gap line: nothing is measured")
-    out += ["unmeasured: %s | %s" % key for key in sorted(seen - set(gaps))]
+        out.append("no run read carries the stretch line: nothing is measured")
+    for (job, command), n in sorted(headers.items()):
+        have = sum(1 for key in stretches if (key[0], key[2]) == (job, command))
+        if have < n:
+            out.append("unmeasured: %s | %s%s" % (job, command, " (%d of %d steps)" % (n - have, n) if n > 1 else ""))
+    out += ["read: %s %d runs, %d job logs" % (workflow, *found) for workflow, found in counts.items()]
     return out
 
 

@@ -684,7 +684,7 @@ class T(unittest.TestCase):
         for i in range(30):
             steps += ["verdict: still running, %ds, log=/nowhere/v.log\n" % i,
                       "verdict: quiet stretch: seconds_quiet=61 cpu_seconds=0.0 new_processes=0 bytes_read=unknown\n",
-                      "verdict: longest quiet gap: seconds=61 run=python3 a.py\n",
+                      "verdict: longest quiet stretch: seconds=61 step=- run=python3 a.py\n",
                       0.4]
         self.assert_fake_runs_to_end(steps, "verdict's own lines were counted as repeats")
 
@@ -3323,11 +3323,11 @@ class QuietRecord(unittest.TestCase):
         self.assertEqual(out, "", "a stretch of %d s, at the limit, printed a record line: %r" % (limit, out))
 
 
-class LongestQuietGap(unittest.TestCase):
+class LongestQuietStretch(unittest.TestCase):
     """The longest-gap line each run under the hang stop prints once at its end, with no floor (decision hang-stop).
     Named failure: a short run prints no line, a run with the stop off prints one, or the line names no command."""
 
-    LINE = re.compile(r"^verdict: longest quiet gap: seconds=(\d+) run=(.*)$", re.M)
+    LINE = re.compile(r"^verdict: longest quiet stretch: seconds=(\d+) step=\S+ run=(.*)$", re.M)
 
     def test_a_run_under_the_stop_prints_one_line_with_its_command_and_longest_gap(self):
         code = "import time\nprint('a', flush=True)\ntime.sleep(2)\nprint('b', flush=True)"
@@ -3343,8 +3343,8 @@ class LongestQuietGap(unittest.TestCase):
 
     def test_the_label_is_the_first_non_blank_line_cut_to_200_characters(self):
         verdict = load_verdict_module()
-        self.assertEqual(verdict.gap_label("\n  python3 a.py  \nb\n"), "python3 a.py")
-        self.assertEqual(verdict.gap_label("x" * 500), "x" * 200)
+        self.assertEqual(verdict.run_label("\n  python3 a.py  \nb\n"), "python3 a.py")
+        self.assertEqual(verdict.run_label("x" * 500), "x" * 200)
 
     def test_hang_wait_hands_the_longest_gap_to_its_caller_and_prints_nothing(self):
         verdict = load_verdict_module()

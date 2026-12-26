@@ -1,4 +1,4 @@
-"""Pins for lint/quiet_gap_report.py, the on-demand report of each CI step's longest quiet gap (decision hang-stop).
+"""Pins for lint/quiet_stretch_report.py, the on-demand report of each CI step's longest quiet stretch (decision hang-stop).
 Named failure: a run that was read shows no rows or the wrong 1.5 x, a step with no figure is left out, or a failed read
 prints as an empty report. Every read is a fake: no network."""
 import io
@@ -9,18 +9,23 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import quiet_gap_report as report  # noqa: E402
+import quiet_stretch_report as report  # noqa: E402
 
 WHEN = "2026-12-25T17:54:51.2580992Z "
 LOG = "\n".join(WHEN + t for t in (
     "##[group]Run python3 a.py",
     "##[group]Run python3 b.py",
     "##[group]Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8",
-    "##[group]Run python3 hooks/mutate_guard.py",
-    "verdict: longest quiet gap: seconds=10 run=python3 a.py",
-    "verdict: longest quiet gap: seconds=25 run=python3 a.py",
-    "verdict: longest quiet gap: seconds=7 run=python3 hooks/mutate_guard.py",
-    "echo \"verdict: longest quiet gap: seconds=999 run=quoted\"",
+    "##[group]Run python3 m.py",
+    "##[group]Run set -u",
+    "##[group]Run set -u",
+    "##[group]Run set -u",
+    "verdict: longest quiet stretch: seconds=10 step=__run run=python3 a.py",
+    "verdict: longest quiet stretch: seconds=25 step=__run run=python3 a.py",
+    "verdict: longest quiet stretch: seconds=7 beats step=__run_3 run=python3 m.py",
+    "verdict: longest quiet stretch: seconds=4 step=__run_4 run=set -u",
+    "verdict: longest quiet stretch: seconds=90 step=__run_5 run=set -u",
+    "echo \"verdict: longest quiet stretch: seconds=999 step=x run=quoted\"",
 ))
 
 
@@ -55,22 +60,33 @@ def printed(read):
 
 
 class Report(unittest.TestCase):
-    def test_each_step_gets_its_longest_gap_and_one_and_a_half_times_it(self):
+    def test_each_step_gets_its_longest_stretch_and_one_and_a_half_times_it(self):
         rc, out = printed(reader())
         self.assertEqual(rc, 0, out)
-        self.assertIn("25s window=38s runs=1 checks | python3 a.py", out)
+        self.assertIn("25s window=38s runs=1 checks | python3 a.py [__run]", out)
         self.assertNotIn("999", out, "a quoted line was read as a gap line")
-        self.assertIn("longest of any step: 25s window=38s", out)
+        self.assertIn("longest of any step: 90s window=135s", out)
 
     def test_a_step_with_no_figure_is_listed_as_unmeasured_and_a_uses_step_is_not(self):
         rc, out = printed(reader())
         self.assertIn("unmeasured: checks | python3 b.py", out)
         self.assertNotIn("actions/checkout", out)
 
-    def test_a_mutation_step_says_the_beat_masks_its_silence(self):
+    def test_a_run_whose_output_beat_says_the_beat_masks_its_silence(self):
         rc, out = printed(reader())
-        line = next(l for l in out.splitlines() if "mutate_guard" in l)
+        line = next(l for l in out.splitlines() if "python3 m.py" in l)
         self.assertIn("beat", line)
+
+    def test_steps_that_share_a_first_line_stay_apart_and_the_missing_one_is_listed(self):
+        rc, out = printed(reader())
+        self.assertIn("4s window=6s runs=1 checks | set -u [__run_4]", out)
+        self.assertIn("90s window=135s runs=1 checks | set -u [__run_5]", out)
+        self.assertIn("unmeasured: checks | set -u (1 of 3 steps)", out)
+
+    def test_the_output_says_what_it_read(self):
+        rc, out = printed(reader())
+        self.assertIn("read: checks.yml 1 runs, 1 job logs", out)
+        self.assertIn("read: lane-touched-tests.yml 0 runs, 0 job logs", out)
 
     def test_a_skipped_job_is_not_read_and_the_calls_are_counted(self):
         read = reader()
@@ -90,10 +106,10 @@ class Report(unittest.TestCase):
         self.assertIn("unknown", out)
         self.assertNotIn("window=", out)
 
-    def test_no_gap_line_anywhere_says_so(self):
+    def test_no_stretch_line_anywhere_says_so(self):
         rc, out = printed(reader(log=WHEN + "##[group]Run python3 a.py"))
         self.assertEqual(rc, 0, out)
-        self.assertIn("no run read carries the gap line", out)
+        self.assertIn("no run read carries the stretch line", out)
 
 
 if __name__ == "__main__":
