@@ -79,13 +79,15 @@ class Host:
 
     def count_call(self, args, calls, app=False):
         """Add `calls` to the count of the route `args` names: the audit's reader (`merge --audit-prs`) prints the counts. A `gh api` call counts under its method and route
-        template, any other gh call under its first two words. `app`: the calls were the App's, counted in app_calls; the owner's go under the phase now running (_PHASE), if any."""
+        template, any other gh call under its first two words. `app`: the calls were the App's, counted in app_calls; the owner's go under the phase this thread is running (_PHASE), if any."""
         key = (_m.net_method(args), _m.route_template(args[1])) if args[:1] == ["api"] and len(args) > 1 else ("gh", " ".join(args[:2]))
-        self.route_counts[key] = self.route_counts.get(key, 0) + calls
-        if app:
-            self.app_calls += calls
-        elif _m._PHASE is not None:
-            self.phase_counts[_m._PHASE] = self.phase_counts.get(_m._PHASE, 0) + calls
+        phase = getattr(_m._PHASE, "name", None)
+        with _m._SHARED_LOCK:
+            self.route_counts[key] = self.route_counts.get(key, 0) + calls
+            if app:
+                self.app_calls += calls
+            elif phase is not None:
+                self.phase_counts[phase] = self.phase_counts.get(phase, 0) + calls
 
     def note_budget(self, headers, app=False):
         """Keep the budget a reply's headers name. A reply with no header block (a transport error) leaves the last one in place; a header that is missing

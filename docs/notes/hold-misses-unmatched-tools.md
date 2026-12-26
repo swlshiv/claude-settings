@@ -1,0 +1,1 @@
+- hold-misses-unmatched-tools: The compaction-audit hold judges only the tools in the guard's matcher in settings.json, so a Monitor command and a connector send outside it pass while the audit runs, and a local session title rename does too (read from the code 2026-12-25; the matcher was not changed). Seen: 2026-12-25 x1

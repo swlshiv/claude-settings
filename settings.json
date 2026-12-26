@@ -65,6 +65,7 @@
       "mcp__8e242131-516f-4278-a2bc-5b984a015917__teams_list_channel_messages",
       "mcp__8e242131-516f-4278-a2bc-5b984a015917__get_me",
       "mcp__Claude_Browser",
+      "mcp__Cloudflare__execute",
       "ArtifactData",
       "mcp__claude-artifacts__db_get",
       "mcp__claude-artifacts__db_list",

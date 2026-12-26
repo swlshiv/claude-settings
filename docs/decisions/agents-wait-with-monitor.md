@@ -4,7 +4,7 @@
 
 Owner, 2026-10-11 and 2026-10-12: the `Monitor` tool, Claude Code's own wait-once tool, is allowed. `settings.json` does not list it under `permissions.deny`. The `waiter` rule in `hooks/guard_stream.py` (`waiter_verdict`) refuses only real waste:
 
-- a loop that pauses, in bash or PowerShell;
+- a loop that pauses, in bash or PowerShell. In bash the pause must be inside the loop: from `do`, or in the test of a `while` or `until`, to `done`. Where the text cannot show that (a function definition, a `case`, PowerShell), a loop word anywhere in the command counts;
 - two or more pauses in one command, the sleep-then-poll form;
 - one pause of 25 s or more;
 - `gh pr checks --watch` in the foreground;
@@ -12,7 +12,7 @@ Owner, 2026-10-11 and 2026-10-12: the `Monitor` tool, Claude Code's own wait-onc
 - `timeout /t`, which the ruling did not name.
 - a foreground `wait-until` for a time `WAIT_UNTIL_AHEAD` seconds or more away, or for a time that is not a literal (`$VAR`, `$(...)`). A `--timeout` that caps the wait below `WAIT_UNTIL_AHEAD` seconds lifts it. Run it with `run_in_background`.
 
-It allows one `sleep` or `Start-Sleep` under 25 s anywhere in a command, and a background `gh pr checks --watch`. A word inside a quoted string or a heredoc body is not a call. The remedy names the CI-wake notice that follows `gh pr ready`, Monitor, or `run_in_background`.
+It allows one `sleep` or `Start-Sleep` under 25 s anywhere in a command, and a background `gh pr checks --watch`. A word inside a quoted string or a heredoc body is not a call. The remedy says to end the turn for the main session's own background command, and names the CI-wake notice that follows `gh pr ready` and `run_in_background`. It does not name Monitor, because the rule refuses a Monitor loop that pauses, against the ruling above (debt `waiter-refuses-monitor`).
 
 Why: the guard once refused Monitor and all short pauses, so an agent that followed the Bash tool's text lost a turn. Almost none of the refusals were real loops. That count is unmeasured: it has no source or re-run command.
 Whether Monitor still errors is unmeasured too (notes entry `waiter-monitor-failures-unmeasured`).

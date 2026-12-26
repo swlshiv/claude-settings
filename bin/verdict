@@ -11,13 +11,13 @@
 # A run with no $VERDICT_LOG deletes verdict-*.log files older than 1 day from the temp folder: regular files whose first line is our own header only; errors skipped.
 # $VERDICT_HANG_SECONDS=N (off when unset): a child with no new output byte and no CPU advance in any process under it for N s is stopped (where reaped children's CPU cannot be read, as on macOS, a process not seen at the first silent wake also counts as work, since a step that works through short children shows only as new pids): print its process tree and the log tail, end the tree (TERM, then KILL), print one `HANG ...` line, exit 124. The same stop ends a child whose completed lines keep arriving with none new for N s, from the first repeated line to the latest with no gap over N / 2 between two of them, whatever its CPU (class Repeats). It reads the process table (hooks/_nowindow.py) only on a silent wake or once a repeat span reaches N, never while new lines arrive (decision hang-stop).
 # While the child runs, verdict reads the home and temp drives every second (hooks/_nowindow.py DiskWatch; row disk-watch-seconds). A drive under the stop floor whose free space fell kills the tree at once (no TERM, no grace), prints one `DISK ...` line, exit 28; with $VERDICT_FULL_LOG=1 the log follows it. Off in CI and inside a wrapper that can stop. A recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped (decision machine-load-brake).
-# A PASS, SKIP or FAIL also prints, after its line, each output line that opens a ready-run line the merge guard reads (READY_LITERAL_KEPT prefixes and READY_FIELD_LINES patterns) or the merge tool's enqueue line (ENQUEUE_KEPT), word for word, and no other log line: the merge guard reads the merge tool's ready-pass line, or in a repo with no ready checks its head-naming lines, from the transcript (hooks/guard_merge.py _ready_pass_shas), and a run that prints it can still exit 1. A FAIL with $VERDICT_FULL_LOG=1 prints the whole log, which holds those lines. A HANG prints as before.
+# A PASS, SKIP or FAIL also prints, after its line, each output line that opens a ready-run line the merge guard reads (READY_LITERAL_KEPT prefixes and READY_FIELD_LINES patterns) or the merge tool's enqueue or claim line (ENQUEUE_KEPT), word for word, and no other log line: the merge guard reads the merge tool's ready-pass line, or in a repo with no ready checks its head-naming lines, from the transcript (hooks/guard_merge.py _ready_pass_shas), and a run that prints it can still exit 1. A FAIL with $VERDICT_FULL_LOG=1 prints the whole log, which holds those lines. A HANG prints as before.
 # Killed by signal N: exit 128+N. Ctrl-C: exit 130. Windows: bin/verdict.cmd.
 import codecs, os, re, signal, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
-from shared_names import MERGE_ENQUEUED_LINE  # noqa: E402  the one home of the enqueue line's first sentence (hooks/shared_names.py)
+from shared_names import MERGE_CLAIM_PUSHED_PREFIX, MERGE_ENQUEUED_LINE  # noqa: E402  the one home of the claim and enqueue lines (hooks/shared_names.py)
 HOT = re.compile(r"FAIL|Error|assert|Traceback")
 CAP = 30
 NAMES = 300  # at most this many more lines, each a failing case's name line; with the last CAP hot lines the excerpt stays bounded
@@ -36,7 +36,9 @@ READY_FIELD_LINES = (rb"merge: \S+ is merged into \S+ at [0-9a-f]{7,40}, here on
 READY_PASS_KEPT = READY_LITERAL_KEPT + ("merge: ",)  # every kept form's fixed prefix; "merge: " is the whole fixed prefix of the two field lines, so it keeps nothing by itself (READY_LINE reads READY_LITERAL_KEPT and READY_FIELD_LINES)
 # The merge tool's enqueue line (it opens with MERGE_ENQUEUED_LINE, hooks/shared_names.py) is kept too, though it is no ready-run line: the Stop check reads it in the transcript to know a
 # `verdict bin/merge N --confirm` call only enqueued its pull request (hooks/stall_watch.py scan_ci_wait). It stays out of READY_PASS_KEPT, which names the forms the merge guard reads.
+# The claim line is kept the same way: that check and the CI watch (hooks/ci_wake.py) read it.
 ENQUEUE_KEPT = (MERGE_ENQUEUED_LINE,
+                MERGE_CLAIM_PUSHED_PREFIX,
                 "merge: the head of #")  # READY_HEAD_FMT: the Stop check reads the PR's head and branch from it (hooks/stall_watch.py TOOL_READY_HEAD)
 READY_LINE = re.compile(rb"^(?:" + b"|".join([re.escape(k.encode()) for k in READY_LITERAL_KEPT + ENQUEUE_KEPT] + list(READY_FIELD_LINES)) + rb")[^\n]*", re.M)
 CHUNK, OVERLAP = 1 << 20, 256  # OVERLAP > longest marker

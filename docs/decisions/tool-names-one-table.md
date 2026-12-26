@@ -1,0 +1,77 @@
+# Each act has one name on top, and its platform parts sit one level below
+
+## The ruling
+
+Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`): "expand its scope after it solves it to have all kinds of "derived translator" helppers in a sense". Owner, 00:38 CST Dec 25, 2026 (ruling `own-translator-every-family`, waiting page card 1393, option c, every family): "ensure as part of this it's cloud/local/mac/windows/softwares/platforms as much as it can be is kidna the goal".
+
+Owner, 03:52 CST Dec 25, 2026 (same ruling): "it should be so robust despite the operating system / platform like i imagine there'll be very clear ways to show the windows parts vs linux parts vs mac parts vs cloud vs local etc and their quirks are all one level below the concepts itself".
+
+- No check is skipped because a tool has another name on a computer or in the cloud.
+- One act has one table of tool names, and one small reader gives the plain form. The families share no fields, so there is no one reader for all of them.
+- A list that repeats a table is derived from it. A new name goes in the table, and in the hook settings, which hold exact names (decision `start-session-not-pretooluse`).
+
+## The three levels
+
+| Level | Holds | Where |
+|---|---|---|
+| Act | One plain name and one plain form. Its caller holds no tool name and no test of the operating system. | The act's home function, listed in `docs/map/homes.md` |
+| Part | The tool names of each surface (cloud, desktop, local), or one function per system, whose name ends `_windows`, `_linux`, `_macos` or `_posix`. | The tables in `hooks/shared_names.py`. A system part sits directly beside the act's function. |
+| Quirk | What is odd about that part, in one sentence. | The part's docstring |
+
+- To see the Windows parts, search for functions that end `_windows`. The same works for the other systems.
+- An older act takes this form when a lane edits it. No pull request moves working code for the form alone.
+- A check in `lint/test_settings_matcher.py` fails on code that compares a tool name with Bash alone, or that writes the Bash and PowerShell pair outside its table. A real Bash-only line says `# bash-only: <reason>`.
+
+## The families
+
+| Act | Table and reader, in `hooks/shared_names.py` unless named | What changed |
+|---|---|---|
+| Page database call | `PAGE_HOOK_TOOLS`, `is_page_call` | decision `page-call-one-form` |
+| Session send | `SESSION_SENDS`, `session_send` | A lane brief sent with the desktop send meets the prior-work rule and the bare-id rule, and gets the hits block. A `SendMessage` that opens as a lane brief meets both rules and gets no block itself; its forward by the app is a desktop send. |
+| Session start | `SESSION_STARTS` | A desktop lane start with no backed `Prior work:` line gets a note after the call. |
+| Page publish | `PAGE_PUBLISH_VERBS` | The guard and the page export read one list. No verdict changed. |
+| Check-in | `CI_CHECKIN_TOOLS`, `checkin_tool` | The Stop reads the fire time that a `CronCreate` result gives. |
+| GitHub write | the lists in `hooks/guard_merge.py` and `hooks/guard_run_cancel.py` | A close by the GitHub connector ends the CI wait, as `gh pr close` does. |
+| Shell call | `SHELL_TOOLS`; `shell_segments` in `hooks/ci_wake.py` splits the text by shell | Eight sites in the Stop checks skipped PowerShell. A PowerShell push, merge, failed try or memory write now reads as the Bash one does. |
+| Stop by name | `hooks/guard_kill.py` | The Windows forms are refused (decision `a-kill-by-pid-needs-an-owned-pid`). |
+| Archive, title, browser | their own files | Nothing. The search of Dec 24, 2026 found no missed name. |
+
+- The desktop send is judged by `lane-one-topic` and `lane-step-dup` only on evidence that it can read: a live step lease, or an open pull request, that shows other work. A source that cannot be read passes with one line on stderr. The cloud send still refuses there. Its Grant line is judged as on the cloud send.
+- The GitHub lists are not joined. `update_pull_request_branch` is a push to one reader and an edit to another, and one table would change a verdict.
+
+## Mistake and harm
+
+- Mistake: a rule named the cloud tool only, so the same act by the desktop tool met no check. A desktop lane brief skipped five checks, prior work among them.
+- Harm: on Dec 16, 2026, eight sessions started with no prior-work run, and the owner had to ask for a rerun. A closed draft held a session at its Stop on the same day.
+
+## Still not caught
+
+- A new or renamed tool, before the call, until its name joins the table and the settings.
+- A bad desktop start, before it happens. A desktop start's brief is read after the call.
+- A start that is no lane, with no prior-work run.
+- A lane that a desktop session started and that holds no step lease: the topic and step rules know no work for it.
+- A wrong target id typed by hand on the desktop: `target-id-in-roster` refuses on missing evidence, so it stays with the cloud send.
+- A bare session id in a desktop send that is no lane brief, such as a role brief (decision `brief-ids-in-roster`).
+- A brief sent by `send_later` or written by a script.
+- A send by git mail. Pull request 5082 holds that reader, and decision `mailbox-core-waits` holds the pull request.
+- A GitHub write through a connector with another server name.
+- Unmeasured: how often a desktop session sends a lane brief, and whether the app sends the text that the hook rewrote. If it does not, the brief goes out with no hits, as before.
+
+- A stop by pid on Windows, and the forms that decision `a-kill-by-pid-needs-an-owned-pid` lists as limits.
+- A PowerShell write to the memory folder by a path with backslashes.
+- `sim_boot_record.py` reads Bash alone, because the settings send it no PowerShell call.
+
+## Cost
+
+No new hook, process, file, timer or model call. The settings name the same tools, so each call starts the same hooks as before. A desktop lane brief now pays for the same search and lease read as a cloud one.
+
+## Rejected
+
+- One generic translator for every family. It would be a switch over families that share no fields.
+- Any tool whose name ends in `send_message`. Another server's tool would be judged as a session send.
+- A pattern in the hook settings (decision `start-session-not-pretooluse`).
+- A ban on system tests outside the homes. On Dec 25, 2026, 46 product files held one, and most were right, so the list of exceptions would be longer than the rule.
+- A new folder tree with one module per platform. The parts sit beside their act, so a reader finds both in one place.
+
+Kind: build
+Plan: docs/decisions/tool-names-one-table.md#the-ruling (all)

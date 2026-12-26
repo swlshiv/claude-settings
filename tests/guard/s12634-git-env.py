@@ -138,6 +138,8 @@ for _cmd in (
        "deny", GIT_ENV_RULE, tool="PowerShell", cwd=NOGIT)
 sh("git env set: cmd /c set, then a git call, denies",
    "cmd /c set GIT_DIR=x && " + VCS + " init", "deny", GIT_ENV_RULE, cwd=NOGIT)
+sh("git env set win-form: cmd //c set, then a git call, denies",
+   "cmd //c set GIT_DIR=x && " + VCS + " init", "deny", GIT_ENV_RULE, cwd=NOGIT)
 sh("git env set: export -n only drops the export attribute, allowed",
    "export -n GIT_DIR", "allow", cwd=NOGIT)
 

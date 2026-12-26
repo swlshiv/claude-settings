@@ -57,6 +57,17 @@ rule 7, so a pick that differs from the choice stays `not counted`. It applies w
   9. The choice is a key the item does not hold, and equals --pick (a letter that moved, or an option that was removed).
 A task (`kind: task`) is never counted, with or without `done`: a task answer grants no act.
 
+In a repo that has switched to the hosted page (`layout.hosted_page(root)` is an address), the old claude.ai page can
+still show an answer that changed since. `--fetched` then fetches the record branch once, and:
+  - rules 3 to 9 read git's item, not the fetched one.
+  - git holds an answer that differs in item, n, at, choice or note: `not counted`, a different or newer answer sits
+    on the new page. When the fetched `at` is the later one: the old page holds the later answer, ask him in words.
+  - git holds the same answer with a follow-up or a message the fetched one lacks: judged as above, and a counted line
+    is followed by WROTE_MORE on a second line.
+  - git holds none but its history held this one: `not counted`, git removed it, taken back or filed. Git never held
+    it: judged as above.
+  - the branch cannot be fetched or read, or its history is cut off by a shallow clone: `unknown`.
+
 `--mail` judges an answer that came as page mail (decision page-moves-off-claude-artifacts, "page_grant mail mode"):
 
     python3 ~/.claude/skills/waiting-page/page_grant.py --mail --root CHECKOUT --page-url URL --item ID --pick KEY [--as-lane SLUG]
@@ -74,7 +85,9 @@ A mailbox or record branch that cannot be read is `unknown`. A counted mail answ
 second line: it is no grant yet.
 
 Cost: one python process per call. `--new-fetch` makes one folder and writes one stamp file. A `--fetched` check reads the
-extras file, the stamp and two fetched files, and renames the stamp once: no git, no network. A `--mail` check starts
+extras file, the stamp and two fetched files, and renames the stamp once. It starts at most one git process (the page
+mark read, lint/layout.py) and uses no network. In a switched repo it starts at most eight, one of them a fetch of the
+record branch into its tracking ref, however long the history. A `--mail` check starts
 about a dozen git processes, however many mails are open, fetches into the mail cache and the record branch's tracking
 ref, and writes nothing else. No timer, no log, no model call.
 """
@@ -106,8 +119,10 @@ STAMP, USED = ".stamp", ".stamp.used"
 # The App's bot name, as the author of the commit that adds a page mail. The author is read, as the Worker does
 # (host/core.mjs); the committer is GitHub.
 PAGE_BOT = "swlshiv-waiting-page[bot]"
+SAME_ANSWER = ("item", "n", "at", "choice", "note")  # what makes git's answer the fetched one
 NO_GRANT_YET = ("This is no grant yet: a mail answer is a grant only after the owner types the reword of the "
                 "Relayed Grant entry in settings.json.")
+WROTE_MORE = "He wrote more on the new page: read it there before you act."
 
 
 class Verdict(Exception):
@@ -334,14 +349,109 @@ def check_page(args):
     return layout
 
 
+def load_store():
+    """store_write, the one reader of the store; it puts hooks/ on the path."""
+    sys.path.insert(0, HERE)
+    import store_write
+    return store_write
+
+
+def same_answer(held, answer):
+    return isinstance(held, dict) and all((held.get(k) or "") == (answer.get(k) or "") for k in SAME_ANSWER)
+
+
+def messages_of(answer):
+    """His messages on an answer, as page.html `messagesOf` reads them: `messages`, else the note."""
+    found = answer.get("messages")
+    if isinstance(found, list) and found:
+        return [(m["text"], m.get("at")) for m in found if isinstance(m, dict) and isinstance(m.get("text"), str)]
+    note = answer.get("note")
+    return [(note, answer.get("at"))] if isinstance(note, str) and note.strip() else []
+
+
+def wrote_more(held, answer):
+    """True when git's copy holds a follow-up mark or a message that the fetched answer lacks."""
+    if held.get("followup") is True and answer.get("followup") is not True:
+        return True
+    ours = messages_of(answer)
+    return any(message not in ours for message in messages_of(held))
+
+
+def is_later(answer, held):
+    """True only when both `at` are readable times and the fetched answer's is the later one."""
+    try:
+        return moment(answer.get("at"), "answer at") > moment(held.get("at"), "git's answer at")
+    except (Verdict, AttributeError):
+        return False
+
+
+def history_cut(store_write, root, tip, shallow, shallow_file):
+    """True when a shallow clone cuts off the history of `tip`: one of its oldest commits is a shallow boundary."""
+    if shallow != "true":
+        return False
+    with open(os.path.join(root, shallow_file), encoding="utf-8") as handle:
+        boundary = set(handle.read().split())
+    return bool(boundary.intersection(store_write.must(root, "unknown", ["rev-list", "--max-parents=0", tip]).split()))
+
+
+def past_answers(store_write, root, tip, path):
+    """Every version of `path` in the history of `tip`, parsed, in two git starts however long the history is."""
+    raw = store_write.must(root, "unknown", ["log", "-m", "--full-history", "--no-renames", "--no-abbrev", "--raw",
+                                             "--format=", tip, "--", path])
+    shas = {row.split()[3] for row in raw.splitlines() if row.startswith(":")}
+    shas = sorted(sha for sha in shas if sha.strip("0"))  # all zeros is a removal
+    if not shas:
+        return []
+    out = store_write.must(root, "unknown", ["cat-file", "--batch"], "".join(sha + "\n" for sha in shas))
+    data, at, found = out.encode("utf-8"), 0, []  # cat-file's sizes are byte counts
+    for _ in shas:
+        end = data.index(b"\n", at)
+        size = int(data[at:end].split()[2])
+        found.append(json.loads(data[end + 1:end + 1 + size]))
+        at = end + 1 + size + 1
+    return found
+
+
+def switched_item(layout, args, answer):
+    """git's item, for a repo that switched to the hosted page; a Verdict raised when the record branch holds another
+    answer, took this one back, or cannot be read."""
+    store_write = load_store()
+    try:
+        tracking = store_write.fetch_branch(args.root, layout.record_branch(args.root))
+        shallow, shallow_file, tip = store_write.must(args.root, "unknown", [
+            "rev-parse", "--is-shallow-repository", "--git-path", "shallow", tracking + "^{commit}"]).splitlines()
+        paths = ["%s/%s/%s.json" % (store_write.WAITING_DIR, name, args.item) for name in ("answers", "items")]
+        docs = store_write.read_docs(args.root, tip, paths)
+        if args.item in docs["answers"]:
+            there = docs["answers"][args.item]
+            if not same_answer(there, answer):
+                if is_later(answer, there):
+                    raise not_counted("the old page holds the later answer, and the new page holds a different one: "
+                                      "ask him in words which one stands")
+                raise not_counted("a different or newer answer sits on the new page: answer there")
+            if wrote_more(there, answer):
+                args.after.append(WROTE_MORE)
+        elif any(same_answer(old, answer) for old in past_answers(store_write, args.root, tip, paths[0])):
+            raise not_counted("git held this answer and removed it, taken back or filed: read the item")
+        elif history_cut(store_write, args.root, tip, shallow, shallow_file):
+            raise unknown("the record branch's history is cut off (a shallow clone), so a taken-back answer cannot be seen")
+    except store_write.Refused as refused:
+        raise unknown("the record branch cannot be read: %s" % refused.detail)
+    except (OSError, ValueError) as err:
+        raise unknown("the record branch's history cannot be read: %s" % err)
+    return docs["items"].get(args.item)
+
+
 def judge(args):
     """The counted line of a --fetched check, or a Verdict raised."""
     folder, made = use_stamp(args.fetched)
     check_item_id(args.item)
     prove_fresh(folder, made, args.item)
-    check_page(args)
+    layout = check_page(args)
     answer = read_doc(args.fetched, "answers", args.item)
     item = None if answer is None else read_doc(args.fetched, "items", args.item)
+    if answer is not None and layout.hosted_page(args.root) is not None:
+        item = switched_item(layout, args, answer)
     return judge_answer(args, answer, item)
 
 
@@ -399,8 +509,7 @@ def judge_mail(args):
     """The counted line of a --mail check, or a Verdict raised."""
     check_item_id(args.item)
     layout = check_page(args)
-    sys.path.insert(0, HERE)
-    import store_write  # the one reader of the store; it puts hooks/ on the path
+    store_write = load_store()
     import mail
     if not store_write.DOC_ID.fullmatch(args.item):
         raise not_counted("item id %r is not a doc id" % args.item)
@@ -495,6 +604,7 @@ def main(argv=None):
         parser.error("the check needs " + ", ".join(missing))
     if args.mail and args.fetched is not None:
         parser.error("--mail reads the store itself: give no --fetched")
+    args.after = [NO_GRANT_YET] if args.mail else []  # the lines that follow a counted line
     try:
         line, code = (judge_mail if args.mail else judge)(args), COUNTED
     except Verdict as verdict:
@@ -502,8 +612,9 @@ def main(argv=None):
     except Exception as err:  # a crash is unknown, never a grant
         line, code = "unknown: the checker crashed: %s: %s" % (type(err).__name__, err), UNKNOWN
     print(" ".join(line.splitlines()))
-    if args.mail and code == COUNTED:
-        print(NO_GRANT_YET)
+    if code == COUNTED:
+        for extra in args.after:
+            print(extra)
     return code
 
 

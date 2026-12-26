@@ -1,0 +1,1 @@
+- send-twice-on-repo-switch: Leaving the waiting page for another repo, or a reload, while an added message or an ask is on its way leaves the words in the box, so the owner can send them twice. A card pick is not sent twice (page.html, near the send of a pick). Probed on 42399f2543. Seen: 2026-12-25 x1

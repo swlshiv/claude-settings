@@ -37,6 +37,7 @@ Contract the builder codes against. The names are pinned in this block, and each
   During a poll nothing is written, and no listing-*.json file is ever written.
 """
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -494,6 +495,61 @@ class Windows(MailCase):
         self.assertNotIn("communicate", after_kill, "control: the POSIX path called communicate() after kill")
         self.assertEqual(str(error), "timeout in ls-remote",
                          "control: the POSIX timeout raised %r, expected MailError('timeout in ls-remote')" % (error,))
+
+
+class FakeKernel32:
+    """kernel32 as `_pid_alive` sees it for one Windows answer. `opened` False is a refused OpenProcess with the Windows
+    error `error`; else the process has the exit code `exit_code`. As in ctypes, the error is readable only through a
+    library loaded with use_last_error=True."""
+
+    def __init__(self, opened, error=0, exit_code=0):
+        self.opened, self.error, self.exit_code = opened, error, exit_code
+        self.keeps_error, self.last_error, self.asked = False, 0, []
+
+    def load(self, name, *args, use_last_error=False, **kwargs):
+        self.keeps_error = use_last_error
+        return self
+
+    def OpenProcess(self, access, inherit, pid):
+        self.asked.append(pid)
+        if self.opened:
+            return 88  # any nonzero handle
+        if self.keeps_error:
+            self.last_error = self.error
+        return 0
+
+    def GetExitCodeProcess(self, handle, code_ref):
+        code_ref._obj.value = self.exit_code
+        return 1
+
+    def CloseHandle(self, handle):
+        return 1
+
+
+class PidAliveWindows(unittest.TestCase):
+    """`_pid_alive` on Windows, on faked kernel32 answers, so it runs on any platform."""
+
+    def alive(self, kernel):
+        with mock.patch.object(mail_mod, "WINDOWS", True), \
+                mock.patch.object(ctypes, "WinDLL", kernel.load, create=True), \
+                mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True), \
+                mock.patch.object(ctypes, "get_last_error", lambda: kernel.last_error, create=True):
+            answer = mail_mod._pid_alive(PARENT_PID)
+        self.assertEqual(kernel.asked, [PARENT_PID], "scope: the faked OpenProcess was never asked for this pid")
+        return answer
+
+    def test_a_denied_open_of_a_process_reads_as_alive(self):
+        self.assertIs(self.alive(FakeKernel32(opened=False, error=5)), True,
+                      "an access-denied OpenProcess reads as a dead process, so a waiter ends while its parent lives")
+
+    def test_control_no_such_pid_reads_as_dead(self):
+        self.assertIs(self.alive(FakeKernel32(opened=False, error=87)), False, "a pid with no process reads as alive")
+
+    def test_control_an_exited_process_reads_as_dead(self):
+        self.assertIs(self.alive(FakeKernel32(opened=True, exit_code=0)), False, "an exited process reads as alive")
+
+    def test_control_a_live_process_reads_as_alive(self):
+        self.assertIs(self.alive(FakeKernel32(opened=True, exit_code=259)), True, "a live process reads as dead")
 
 
 class Routes(MailCase):

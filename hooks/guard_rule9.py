@@ -16,7 +16,7 @@ import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from guard_mask_script import mask_script
 from shared_names import (
-    CREATE_SESSION_TOOL, LANE_EFFORT,
+    CREATE_SESSION_TOOL, DESKTOP_START_TOOL, LANE_EFFORT,
     grant_line_holds_words, is_lane_create_session,
 )
 
@@ -26,7 +26,7 @@ SPAWN_TOOLS = ("Agent", "Task")
 # "Allow Claude to start the session?" card on every start, even in Bypass (anthropics/claude-code#103832; decision
 # start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call (unread handoff, cloud lane with no lane branch, lane-start model). The
 # judge() branches below that name it run only if a matcher is added again, and the guard's cases call them directly.
-SESSION_TOOL = "mcp__ccd_session__start_session"
+SESSION_TOOL = DESKTOP_START_TOOL
 AGENT_NO_REMOTE_REASON = (
     "An agent never starts, messages, tags, interrupts or archives sessions, and never sets scheduled tasks, "
     "watches, pull request subscriptions or repos. The session that spawned this agent does "
