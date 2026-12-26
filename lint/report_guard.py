@@ -2971,7 +2971,7 @@ def _shell_outputs(records, command_re):
     """The result text of each shell call in `records` whose command matches `command_re` and that did not fail."""
     failed = failed_tool_use_ids(records)
     ids = {u.get("id") for r in records if not r.get("isSidechain") for u in tool_uses(r)
-           if u.get("name") in ("Bash", "PowerShell") and isinstance(u.get("input"), dict)
+           if u.get("name") in SHELL_TOOLS and isinstance(u.get("input"), dict)
            and command_re.search(str(u["input"].get("command", "")))} - failed
     out = []
     for r in records:
