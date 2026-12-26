@@ -1,0 +1,12 @@
+{
+ "id": "pr-close-needs-reason",
+ "title": "A pull request cannot close unmerged without a reason line the tools can read",
+ "status": "doing",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T14:06:35-06:00",
+ "why": "Owner, card 1347, 13:59 CST Dec 26: \"I care more first about the very recent ones -- you're saying of the ones since dec 21 only half have been labeled? How's that possible? Sounds like a gap mechanically first. I want this rightened first before we clean the past\"",
+ "source": "waiting page card 1347",
+ "note": "Measured 14:00 CST Dec 26: since Dec 21, 57 closed unmerged; 21 readable line, 21 reason in other words, 15 none. The merge tool writes the line only for Replaces/Carries at merge --ready (merge/merge_ready_pass.py:372) or after a batch (merge/merge.py:1805). Readable forms: Replaced by #N, Merged in #N, Dead end: (merge/merge.py:1883). Related: close-replaced-at-open, docs/notes/close-replaced-pr-unenforced.md."
+}
