@@ -195,6 +195,8 @@ parent, or miss a message while busy.
 
 - Send a message at once in two cases: work is blocked (a PR held, a lane stopped), or the owner
   asked for something to be passed on.
+- Mail meant for a role goes to `repo/<owner>-<repo>/<role>`, so the next holder of its lease reads it too. Before you give a
+  hat back, send there what the next holder needs from your own mail.
 - The git mailbox carries a message: `mail send`, with `mail wait` as the doorbell (skill `waiting-page`,
   `reference/routing-and-sessions.md`; decision `session-messages`).
 - Send non-urgent notes, findings and filing requests to the outbox: `roadmap/outbox/<session-slug>.md`
