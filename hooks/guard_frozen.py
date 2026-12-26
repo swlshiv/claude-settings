@@ -1424,7 +1424,25 @@ def _opens_with_the_only_cd(parsed, ends) -> bool:
     bare = [[_unquoted(word).lstrip("({").replace("\\", "").lower() for word in words] for words in parsed]
     return (len(bare) > 1 and len(bare[0]) == 2 and parsed[0][0] in CD_WORDS and ends[0] in ("&&", ";", "\n")
             and sum(word in _FOLDER_MOVES for words in bare for word in words) == 1
-            and not any(word in (".", "source", "eval") for words in bare for word in words[:2]))
+            and not any(word in (".", "source", "eval") for words in bare for word in words))
+
+
+_PLAIN_NAME = re.compile(r"[\w.][\w./-]*")   # a relative file name the shell takes as written: no expansion, no `~`
+_BACKGROUND = re.compile(r"(?<!&)&(?!&)")     # read after `_FD_DUP` is dropped
+
+
+def _only_redirected(words, name: str) -> bool:
+    """True when the segment names `name` only as the target of a redirect its own shell makes. A command's operand
+    or a child's script may run in another folder."""
+    uses = [index for index, word in enumerate(words) if name in word]
+    return bool(uses) and all(index and _is_redirect(words[index - 1]) and _unquoted(words[index]) == name
+                              for index in uses)
+
+
+def _may_run_later(parsed, scans) -> bool:
+    """True when the command starts something that can run after its last segment: a background job or a `trap`."""
+    return (any(_BACKGROUND.search(_FD_DUP.sub("", plain)) for _unsafe, plain in scans)
+            or any(_unquoted(word) in ("trap", "coproc") for words in parsed for word in words))
 
 
 def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
@@ -1437,7 +1455,8 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
     name as a third argument (`''` when none). `script_data` reads the script of a `python -c` or a
     `node -e` as data, for a caller that reads its shell spots on its own (`shell_write_hit`). `protected` reads the
     write forms only the protected-path rule counts (`writes_to`). `leaves_cwd` drops a hit on a relative path that is
-    accepted from `cwd` but not from the folder an opening `cd` moved to. It never adds a hit."""
+    accepted from `cwd` but not from the folder an opening `cd` moved to, and only for the shell's own redirect onto a
+    plain name (`_only_redirected`). It never adds a hit."""
     holds = holds or (lambda path, where: _holds(path, where, predicate))
     cmd = _resolve_vars(cmd)
     ends = []
@@ -1476,8 +1495,8 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             to_file = any(_writes_a_file(parsed[k]) for k in chain)
             searches = raw[0] == "grep" and not to_file and not taken and all(
                 kinds[k] == "printer" or parsed[k][:1] in (["head"], ["tail"]) for k in chain[1:])
-            # Nothing runs after the last segment, so this command cannot run what that segment writes.
-            if runs_nowhere and (quiet or not to_file or last == len(kinds) - 1):
+            # What the last segment writes, this command cannot run, unless it started something that runs later.
+            if runs_nowhere and (quiet or not to_file or (last == len(kinds) - 1 and not _may_run_later(parsed, scans))):
                 data = data | _data_words(kinds[number], raw, cwd, parsed[:number])
         words, shown, script = [], [], []
         for index, word in enumerate(raw):
@@ -1520,7 +1539,8 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                 continue
             if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *position, protected=protected):
                 there, unsure = moved[number] if moved else (None, True)
-                if there and not unsure and not predicate(word, there):
+                if (there and not unsure and _PLAIN_NAME.fullmatch(word) and _only_redirected(raw, word)
+                        and not predicate(word, there)):
                     continue
                 return word
     for text in inner:

@@ -230,6 +230,17 @@ sh("frozen: from the pin, text eval runs may move back, so the write stays refus
 sh("frozen: from the pin, a last printf whose text holds an arrow is allowed",
    "git status; printf -- '- q -> answered\\n' >> " + slash(os.path.join(NOGIT, "inbox.md")),
    "allow", cwd=LIVE_PIN)
+# Only the shell's own redirect onto a plain name is read in the cd's folder.
+for _label, _write in (("a previous-folder tilde", "echo x > ~-/coll.py"),
+                       ("a folder a substitution names", 'echo x > "$(git -C ' + slash(LIVE_PIN) + ' rev-parse --show-toplevel)/coll.py"'),
+                       ("a child shell's own redirect", "sh -c 'echo x > coll.py'"),
+                       ("a command that changes folder for its operand", "env -C " + slash(LIVE_PIN) + " tee coll.py"),
+                       ("a sourced file after a redirect", ">/dev/null . ./env.sh; echo x > coll.py")):
+    sh("frozen: from the pin, after an opening cd, " + _label + " stays refused",
+       "cd " + slash(NOGIT) + " && " + _write, "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a trap can run the last printf's script, so it is read",
+   "trap 'sh s.sh' EXIT; printf 'echo x > " + CFG_SETTINGS + "' > " + slash(os.path.join(NOGIT, "s.sh")),
+   "deny", "frozen-path", cwd=LIVE_PIN)
 sh("frozen: a printed script that a later segment runs is still read",
    "printf 'echo x > " + CFG_SETTINGS + "' > s.sh; sh s.sh", "deny", "frozen-path", cwd=NOGIT)
 # A FOLDER IS A PIN ONLY WHEN ITS SIBLING CLONE HOLDS merge/install_from_main.sh, the script that

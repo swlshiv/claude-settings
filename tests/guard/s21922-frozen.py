@@ -67,6 +67,19 @@ def _mirror_names_tie():
 LOG_CHECKS_EXTRA.append(("frozen: MAIN_MIRROR_NAME and LIVE_PIN_SUFFIX equal the shell names they copy",
                          _mirror_names_tie))
 
+# detached-launch refuses a background job before frozen-path reads it, unless the owner lifts that rule. So the
+# reader is asked here.
+def _background_job_is_read():
+    _load_guard_module()
+    reader = getattr(sys.modules.get("guard_frozen"), "frozen_write_hit", None)
+    command = "sh s.sh &\nprintf 'echo x > " + LIVE_CLAUDEMD + "' > " + slash(os.path.join(NOGIT, "s.sh"))
+    hit = reader(command, NOGIT) if reader else ""
+    return bool(hit), "frozen_write_hit gave %r" % hit
+
+
+LOG_CHECKS_EXTRA.append(("frozen: a background job can run the last printf's script, so it is read",
+                         _background_job_is_read))
+
 # ---- resolve-vars: `_resolve_vars` of guard_frozen, read as the shell reads each assignment. A check reads
 # the use site (the last `;` segment, double quotes removed), so a fix that rewrites an assignment's own text
 # still passes. The guard under test is loaded as every check loads it (GUARD_UNDER_TEST is honoured).
