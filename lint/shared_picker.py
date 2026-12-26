@@ -17,9 +17,10 @@ are literal.
 What a suite names:
   JavaScript, TypeScript  each string literal that resolves to a tracked file: tried against the suite's folder, each
                           parent, then the root. A file name alone needs an extension, so a bare word is no name, and
-                          outside those folders it names the one tracked file that bears it. Comments and template text
-                          name nothing, but in JSX every quote pair on a line counts (lint/shared_picker_js.mjs).
-                          `./n.js` with no tracked n.js names n.ts or n.tsx.
+                          outside those folders it names the one tracked file that bears it. A name with no extension
+                          that holds `-` or `_` names a file of those folders only. Comments and template text name
+                          nothing, but in JSX every quote pair on a line counts (lint/shared_picker_js.mjs). `./n.js`
+                          with no tracked n.js names n.ts or n.tsx.
   Python                  (lint/shared_picker_py.py) a string by the rule above; a path joined from literals; each
                           import that is a tracked file, tried against what the file puts on `sys.path`, its folder,
                           each parent, then the root. Docstrings, comments and f-strings with a field name nothing. A
@@ -248,11 +249,12 @@ class Repo:
 
     def string(self, folder, spec):
         """The tracked file a string of a JavaScript or Python file names. A file name alone needs an extension, so a
-        bare word is no name. Outside the file's folder and its parents, it names the one tracked file that bears it."""
+        bare word is no name. Outside the file's folder and its parents, it names the one tracked file that bears it.
+        A name with no extension that joins words, such as a script's, names only a file of those folders."""
         if "/" in spec:
             return self.resolve(folder, spec)
         if not EXTENSION.search(spec):
-            return None
+            return self.resolve(folder, spec) if "-" in spec or "_" in spec else None
         bearers = self.named_as.get(spec, ())
         return self.resolve(folder, spec) or (bearers[0] if len(bearers) == 1 else None)
 
