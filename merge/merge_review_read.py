@@ -68,8 +68,10 @@ def lint_passed(bodies):
     """-> the heads of lint_heads(bodies) whose newest lane-lint comment is a PASS."""
     return [x for x in lint_heads(bodies) if lint_state(bodies, x) == "pass"]
 
-LINT_NOT_READY ={"none": ("no lint", "no lane-lint PASS names this head"), "fail": ("lint fail", "the lane-lint at this head is FAIL"),
-                  "unknown": ("lint unknown", "the lane-lint comment for this head has no readable Result")}  # lint_state -> (state word, why)
+LINT_NOT_READY ={"none": ("no lint", "no lane-lint PASS names this head",
+                          f" A lane-lint PASS comment does not count, because it lacks the line `{LINT_READY_LINE}`."),  # the third: counted_lints left a PASS out
+                 "fail": ("lint fail", "the lane-lint at this head is FAIL"),
+                  "unknown": ("lint unknown", "the lane-lint comment for this head has no readable Result")}  # lint_state -> (state word, why, ...)
 
 def review_round_model(n):
     """-> the model word a reviewer's round `n` (a number up to REVIEW_LAST_ROUND, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
@@ -478,7 +480,7 @@ def lint_check(h, n, info, root, cfgrel):
     dropped = []
     lint = lint_verdict(h, n, info, root, cfgrel, dropped)
     if lint != "pass":
-        unsaid = f" A lane-lint PASS comment does not count, because it lacks the line `{LINT_READY_LINE}`." if dropped and lint == "none" else ""
+        unsaid = LINT_NOT_READY[lint][2] if dropped and lint == "none" else ""
         raise _m.Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}.{unsaid} {_m.PROOF_WAYS.format(n=n)} Then join again. {_m.LANE_LINT_CITE}")
 
 def lint_verdict(h, n, info, root, cfgrel, dropped=None, linted=None, unsaid_counts=False):

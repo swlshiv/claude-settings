@@ -593,17 +593,23 @@ def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, 
 
 def lint_ran_ready_checks(root, host, n, info):
     """True when the repo owes the ready line (ready_line_owed) and the newest counted lane-lint comment on the live head info["head"] is a PASS.
+    Where the line is owed and no lane-lint PASS names the head or carries to it, one line says so before any row runs: a draft lint runs no row, and a lint after the ready mark runs them all again.
     A config or comment read that fails prints one line and reads False, so every row runs here.
-    Cost: one config read; the comment list only where the line is owed."""
+    Cost: one config read; the comment list only where the line is owed, and one lint_verdict read where no PASS with the line names the head."""
     try:
         if not _m.ready_line_owed(root, info["base"], _m.DEFAULT_CONFIG, info["head"], info.get("branch")):
             return False
         bodies = _m.counted_lints(host.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1].get(n, []),
                                   root, _m.DEFAULT_CONFIG, info["base"], info["head"], info.get("branch"))
+        if _m.lint_state(bodies, info["head"]) == "pass":
+            return True
+        lint = _m.lint_verdict(host, n, info, root, _m.DEFAULT_CONFIG, unsaid_counts=True)
+        if lint != "pass":
+            _m.say(f"merge: #{n}: {_m.LINT_NOT_READY[lint][1]} ({info['head'][:9]}). Run `merge --lane-lint {n}` first, while #{n} is a draft: "
+                   "that lint runs no ready row, and one after the ready mark runs them all again.")
     except _m.Stop as e:
         _m.say(f"merge: whether a lane-lint PASS ran the ready checks of {info['head'][:9]} could not be read ({' '.join(str(e).split())[:200]}); each runs here.")
-        return False
-    return _m.lint_state(bodies, info["head"]) == "pass"
+    return False
 
 def add_ready_line(root, host, n, info):
     """After every ready row passed on pull request `n`: where the repo owes the ready line (ready_line_owed), post the lane-lint PASS with that line for the live head,
@@ -680,7 +686,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     if checks:
         if lint_ran_ready_checks(root, host, n, info):
             read_rows = {c: ("pass", "") for c in checks if bare_row(c) not in DRAFT_READY_NOT_READ}, False
-            covered_by = {"covered": read_rows[0], "source": f"read from the lane-lint PASS on {info['head'][:9]}"}
+            covered_by = {"covered": read_rows[0], "source": f"covered by the lane-lint PASS on {info['head'][:9]} (run or skipped by scope before it)"}
         else:
             read_rows = draft_ready_read(host, info, checks)
         if read_rows[1]:  # an unfinished run refuses at once: the lane is free, and no poll reads GitHub again. A head with no `checks` run at all is not this: its rows run here

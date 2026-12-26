@@ -37,7 +37,7 @@ What that PASS covers, where the base declares `merge.readyChecks` (rulings abov
 - Cost: one run of the ready rows for each head that goes ready, and one for each head linted after its ready mark (q_max, degen and ios-adblock; not pinned). In q_max the rows took 197 to 227 s with no test step and 964 to 1,055 s with it, on two changes that touch many tests. A lane lint alone took 101 to 117 s (q_max's own logs, Dec 25, 2026). A normal app change is unmeasured.
 - Given up: on the default base the ready step tests the head's own tree, while the lint of an older branch tests its merge with main.
 - Mistake it guards: a commit after the ready mark, a pull request opened as not a draft, or a ready mark set by hand merges with no test. Source: compassdc/q_max#39, Dec 25 2026.
-- Limit: the PASS names no rows. A ready row added to the base after the lint, with the head unchanged, reads as passed at `--ready`, and the join takes the same PASS.
+- Limit: the PASS names no rows. A ready row added to the base after the lint, with the head unchanged, reads as passed at `--ready`, and the join takes the same PASS. A row that the run behind the line skipped by scope prints `pass` at `--ready` too, and is not counted as skipped.
 
 - Under `"none"`, `head_state` and `head_read` read no check and no run, and return green. Under `"first-proof"`, `head_state` reads none either, unless `confirm`, the preview or the ready pass asks for the proof (`needs_proof`, in `head_state`). `confirm` skips the head read under `"none"` only.
 - Under `"none"` or `"first-proof"`, `base_state` reads no run of the base, so a red or pending run on main holds no merge.

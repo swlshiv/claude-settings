@@ -880,7 +880,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         counts += f"; main-in not pushed ({main_in_skip}): the head lacks {base}'s tip" if main_in_skip else ""
         tail = "This head may merge, or join a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
         if owed:
-            tail = f"The ready checks are owed at `merge {target} --ready`: #{target} is a draft, so this lint ran none, and this head may not merge or join a batch until then."
+            tail = f"The ready checks are owed at `merge {target} --ready`: #{target} is a draft, so this lint ran none, and this head may not merge alone until then."
         _m.say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pass_notes(pin_notes), *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)
