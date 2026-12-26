@@ -1,0 +1,11 @@
+{
+ "id": "own-checks-key-windows-only",
+ "at": "2026-12-26T14:56:00-06:00",
+ "title": "The checks key goes on the Windows PC only",
+ "ruling": "Owner, 14:56 CST Dec 26, on card 1389: drop the cloud key; add it on Windows only.",
+ "quote": "agreed drop cloud will just do windows",
+ "source": "waiting page answer saved 14:56 CST Dec 26",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "headless-api-key"
+}

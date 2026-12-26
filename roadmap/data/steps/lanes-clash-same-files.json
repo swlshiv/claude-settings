@@ -5,8 +5,8 @@
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-26T14:42:41-06:00",
+ "updatedAt": "2026-12-26T14:57:31-06:00",
  "why": "Two lanes changed the mail code at once; #5907 then had to wait for #5908.",
  "source": "Owner, 14:41 CST Dec 26, on triage's answer: \"This needs to be mechanically addressed. Spawn a session to discuss this with me to finalize a proper plan.\"",
- "note": "A planning session talks with him in its own chat; nothing is built until he agrees the plan. Today merge --ready refuses an open-PR clash, which is after the work is done."
+ "note": "A planning session talks with him in its own chat; nothing is built until he agrees the plan. Today merge --ready refuses an open-PR clash, which is after the work is done. Card 1413: option a (ruling own-same-files-check-stops-real-clashes); find the gap and remold."
 }
