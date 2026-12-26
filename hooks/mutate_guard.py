@@ -4492,7 +4492,7 @@ REPLAY_PROFILES = {
         },
         "scripts": {
             "code": r"^scripts/.*\.(py|sh)$",
-            "tests": r"^scripts/([^/]*-selftest\.(py|sh)|docs_audit/selftest_[^/]+\.py)$",
+            "tests": r"^scripts/((?!worktree-provision-selftest\.)[^/]*-selftest\.(py|sh)|docs_audit/selftest_(?!data\.)[^/]+\.py)$",
             "select": BANCHI_SELECT, "pick_only": True,
         },
     }},

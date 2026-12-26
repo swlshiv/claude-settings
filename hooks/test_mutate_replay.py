@@ -1488,10 +1488,9 @@ SELFTEST_BODIES = {  # suite: (green text, red text)
 
 def banchi_picks(paths):
     """{part name: the suites it picks} for a change that edits `paths`, as the edited-tests action picks them
-    (mutate_shared.edited_suites on each part that is not `pick_only`). A part that picks nothing is left out. No path
-    here is one a suite_filter reads, so no repository is needed."""
-    parts = {name: part for name, part in mutate_guard.REPLAY_PROFILES["banchi"]["parts"].items()
-             if not part.get("pick_only")}
+    and banchi's run summary does (mutate_shared.edited_suites on every part). A part that picks nothing is left out. No
+    path here is one a suite_filter reads, so no repository is needed."""
+    parts = mutate_guard.REPLAY_PROFILES["banchi"]["parts"]
     files = {path: "M" for path in paths}
     found = {name: mutate_shared.edited_suites(None, "HEAD", part, files) for name, part in parts.items()}
     return {name: suites for name, suites in found.items() if suites}
@@ -1502,7 +1501,8 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
 
     def test_an_edited_selftest_is_picked_and_no_other_script(self):
         others = ["app/tests/unit/a.unit.ts", "harness/tests/t1_a.py"]
-        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others, *NOT_SELFTESTS, *LEFT_OUT])
+        spec = "app/tests/pricing.spec.ts"  # a pick_only part's test, which no run of this pick starts
+        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others, *NOT_SELFTESTS, *LEFT_OUT, spec])
         self.assertEqual(sorted(suite for suites in picks.values() for suite in suites),
                          sorted([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others]),
                          "the banchi profile does not pick exactly the edited tests")
@@ -1554,9 +1554,11 @@ class BanchiPickOnlyTests(unittest.TestCase):
                          "the pick_only browser part does not name exactly the specs")
 
     def test_a_script_selftest_is_a_test_that_covers(self):
-        tests = [SELFTEST_PY, SELFTEST_SH, "scripts/docs_audit/selftest_records.py"]
+        tests = [SELFTEST_PY, SELFTEST_SH, "scripts/docs_audit/selftest_records.py", "scripts/map-check-selftest.py"]
+        # selftest_data.py holds fixture lines and no case, and no banchi CI target runs the worktree self-test.
         others = ["scripts/docs_audit/selftest.py", "scripts/status.py", "scripts/githooks/pre-commit",
-                  "scripts/sub/x-selftest.py"]
+                  "scripts/sub/x-selftest.py", "scripts/docs_audit/selftest_data.py",
+                  "scripts/worktree-provision-selftest.sh"]
         self.assertEqual(self.covered("scripts", tests + others), tests,
                          "the pick_only scripts part does not name exactly the self-tests")
 
