@@ -1399,6 +1399,11 @@ body.sheet-open { overflow: hidden; }
   .askc.folded.askd { row-gap: 0; }
   .askc.folded.askd > .closeask { justify-self: start; margin-inline-start: 30px; }
   .askc.folded.askd:has(> .frow .newmark) > .closeask { margin-inline-start: 52px; }
+  /* Why the press is off sits right under it, its words in line with the press's words. */
+  .askc.folded.askd > .closewhy { padding-block-end: 8px; padding-inline-start: 11px; margin-inline-start: 30px; }
+  .askc.folded.askd:has(> .frow .newmark) > .closewhy { margin-inline-start: 52px; }
+  /* Room for the press and its focus ring above a reply block's divider. */
+  .askc.folded.askd > .closewhy + .fwait { margin-block-start: 8px; }
   .askc.folded.askd:not(.rline) .frow { grid-template-columns: auto minmax(0, 1fr) auto; padding-block: 8px; }
   .askc.folded.askd:not(.rline) .frow .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .askc.folded.askd:not(.rline) .frow .fwhen { grid-column: 2; grid-row: 2; }
@@ -1407,9 +1412,10 @@ body.sheet-open { overflow: hidden; }
 @container (min-width: 720px) {
   .askc.folded.askd { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; padding-inline-end: 8px; }
   .askc.folded.askd > .fwait { margin-inline-end: -8px; }
+  /* Why the press is off sits right under it, its words ending with the press's words. */
+  .askc.folded.askd > .closewhy { justify-self: end; padding-block-end: 8px; padding-inline-end: 11px; }
 }
 .closewhy { margin: 0; align-self: center; font-size: 14px; color: var(--muted); }
-.askc.folded.askd > .closewhy { padding: 0 16px 8px; }
 @media (max-width: 520px) {
   /* With a side press, the row has no room for "Show answer" on a phone: the words stay in the row button's name, and the row is the press. */
   .askc.folded.withd .frow { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: 4px; }
@@ -5291,7 +5297,11 @@ function syncUndo() {
     const back = document.activeElement === u && $(u.id.replace("rsundo-", "rsreply-"));
     u.remove(); if (back) back.focus({ preventScroll: true });
   });
-  document.querySelectorAll("#askList [data-close]").forEach((c) => { c.disabled = closeOff(c.dataset.close); $("close-why-" + c.dataset.close).hidden = !replyHeld(c.dataset.close); });
+  document.querySelectorAll("#askList [data-close]").forEach((c) => {
+    const k = c.dataset.close, held = replyHeld(k), why = "close-why-" + k;
+    c.disabled = closeOff(k); $(why).hidden = !held;
+    if (held) c.setAttribute("aria-describedby", why); else c.removeAttribute("aria-describedby");
+  });
   const b = $("askUndo"); if (!b) { showTray(); return; }
   const count = b.lastElementChild;
   // While Undo's deletes run, the button is spent as after the count, so a second press cannot start.
@@ -5594,7 +5604,7 @@ const closeOff = (k) => !state.db || replyHeld(k);
 const closePress = (t, cls) => {
   if (noSends()) return null;
   const k = t.id, g = askState.gone[k], why = "close-why-" + k;
-  return [markPress(cls + " closeask", "close-" + k, askShort(t.text), "That answers it", gonePress(k, "dismiss") && !g.opened, "Marking…", () => closeAsk(k), { "data-close": k, "aria-describedby": why, disabled: closeOff(k) }, "That answers it"),
+  return [markPress(cls + " closeask", "close-" + k, askShort(t.text), "That answers it", gonePress(k, "dismiss") && !g.opened, "Marking…", () => closeAsk(k), { "data-close": k, "aria-describedby": replyHeld(k) ? why : null, disabled: closeOff(k) }, "That answers it"),
     h("p", { class: "closewhy", id: why, hidden: !replyHeld(k) }, "Off until Undo ends.")];
 };
 const restoreAsk = (k) => writeDismissed(k, null);
