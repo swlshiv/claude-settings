@@ -8681,6 +8681,94 @@ def job_routes(**changed):
     return routes
 
 
+class FixedWait(StrictSteps, unittest.TestCase):
+    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on.
+    One item per file."""
+
+    SLEEPS = "import time\n\n\ndef test_one():\n    time.sleep(6)\n    time.sleep(6)\n"
+    ELAPSED = ("import time\n\n\ndef test_two():\n    start = time.monotonic()\n    work()\n"
+               "    assert time.monotonic() - start < 1\n")
+    KEPT = SLEEPS.replace("sleep(6)\n", "sleep(6)  # time-pinned-ok: an outside device\n")
+    # A hang guard: a wait-cap to the finder.
+    POLL = ("import time\n\n\ndef test_three():\n    end = time.monotonic() + 600\n    while not ready():\n"
+            "        if time.monotonic() > end:\n            raise AssertionError\n        time.sleep(0.1)\n")
+
+    def tree(self, files):
+        repo = Repo(self)
+        for path, text in files.items():
+            repo.write(path, text)
+        return repo
+
+    def graded(self, files, code, verdict):
+        """The item lines of the group on a child that holds `files`, after its exit code and verdict line."""
+        got, out = self.tree(files).run("fixed-wait")
+        self.assertEqual(got, code, out)
+        self.assertRegex(head(out), r"^fixed-wait: %s( - |$)" % verdict)
+        return out.splitlines()[1:]
+
+    def unreadable(self, files):
+        repo = self.tree(files)
+        with open(os.path.join(repo.root, "t", "test_bytes.py"), "wb") as handle:
+            handle.write(b"# \xe9\n")
+        repo.git("add", "t/test_bytes.py")
+        return repo.run("fixed-wait")
+
+    def item(self, lines, path, category, count, first):
+        found = [line for line in lines if line.startswith("  %s: " % path)]
+        self.assertEqual(len(found), 1, "want one item line for %s: %r" % (path, lines))
+        self.assertTrue(found[0].startswith("  %s: gap - " % path), found[0])
+        self.assertRegex(found[0], r"(\b%s\W{1,3}%d\b|\b%d %s\b)" % (category, count, count, category),
+                         "the line does not give the count of %s" % category)
+        self.assertRegex(found[0], r"(:|\bline )%d\b" % first, "the line does not give the first line number")
+
+    def test_each_file_with_a_fixed_wait_is_one_gap_item(self):
+        lines = self.graded({"t/test_a.py": self.SLEEPS, "t/test_b.py": self.ELAPSED, "t/test_kept.py": self.KEPT,
+                             "t/test_poll.py": self.POLL}, 1, "out")
+        self.assertEqual(len(lines), 2, "want a line for each of the two files with a gap and no other: %r" % lines)
+        self.item(lines, "t/test_a.py", "sleep", 2, 5)
+        self.item(lines, "t/test_b.py", "elapsed-assert", 1, 7)
+
+    def test_a_kept_sleep_and_a_capped_poll_are_no_gap(self):
+        for case, text in (("the time-pinned-ok marker", self.KEPT), ("a capped poll", self.POLL)):
+            with self.subTest(case=case):
+                self.assertEqual(self.graded({"t/test_a.py": text}, 0, "in shape"), [])
+
+    def test_a_child_with_no_test_file_is_na(self):
+        self.graded({"README.md": "a child\n"}, 0, "n/a")
+
+    def test_a_file_the_finder_cannot_read_is_unknown_unless_a_gap_stands(self):
+        with self.subTest(case="alone"):
+            code, out = self.unreadable({"t/test_ok.py": self.POLL})
+            self.assertEqual(code, 2, out)
+            self.assertTrue(head(out).startswith("fixed-wait: unknown"), out)
+            self.assertIn("t/test_bytes.py", out)
+        with self.subTest(case="beside a gap"):
+            code, out = self.unreadable({"t/test_a.py": self.SLEEPS})
+            self.assertEqual(code, 1, out)
+            self.assertTrue(head(out).startswith("fixed-wait: out"), out)
+            self.assertIn("t/test_a.py: gap - ", out)
+            self.assertIn("t/test_bytes.py", out)
+
+    def test_strict_counts_each_file_as_a_miss(self):
+        repo = self.child()
+        repo.write("t/test_a.py", self.SLEEPS).write("t/test_b.py", self.ELAPSED).commit("waits")
+        repo.git("push", "-q", "origin", "main")
+        code, lines, _ = self.strict(repo, real=("fixed-wait",))
+        self.assertEqual((code, len(lines)), (1, 3), "want a miss line per file and the last line: %r" % lines)
+        for path, line in zip(("t/test_a.py", "t/test_b.py"), lines):
+            self.assertIn(path, line, lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown;"), lines)
+
+    def test_the_group_is_registered_and_has_its_row_in_probes_md(self):
+        probes = load_probes()
+        self.assertIn("fixed-wait", probes.GROUPS)
+        self.assertRegex(probes.__doc__, r"(?m)^fixed-wait: ")
+        with open(PROBES_MD, encoding="utf-8") as handle:
+            rows = [line for line in handle.read().splitlines() if "<!-- probe:fixed-wait -->" in line]
+        self.assertEqual(len(rows), 1, "probes.md has no one row marked probe:fixed-wait")
+        self.assertIn("compliance_probes.py fixed-wait", rows[0])
+
+
 class HandRows(StrictSteps, unittest.TestCase):
     """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
     checks. Most cases read a fixture parent, so a case states which rows exist."""
