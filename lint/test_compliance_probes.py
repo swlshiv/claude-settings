@@ -41,6 +41,8 @@ import layout  # noqa: E402
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # appended, so hooks/ never shadows a lint module
 import _nowindow  # noqa: E402  the hang stop's one number (decision hang-stop)
 import rule_audit  # noqa: E402  the live anchors the supersede group reads; a case patches it in this process
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+from shards import shard_loader  # noqa: E402  the one shard helper: COMPLIANCE_SHARD=<i>/<n> (testing/shards.py)
 
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run)
 EXTRAS = layout.layout()["extras"]
@@ -2978,6 +2980,93 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         text = self.swap(self.green(), self.GROUP,
                          "  group: ${{ format('{0} #{1}', github.ref, github.event.pull_request.draft) }}  # don't share\n")
         self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+
+    # GitHub fails a job at once, with no step and no log, when its group is the group its workflow holds
+    # (mailaudit pull request 506, run 51773195203). Group names are case insensitive:
+    # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+    SAME = "checks-${{ github.ref }}-${{ github.event.pull_request.draft }}"
+
+    def grouped(self, group, text=None, form="    concurrency:\n      group: %s\n"):
+        """The child with a needed job `checks` whose concurrency is `group`."""
+        body = self.GUARD + ("" if group is None else form % group)
+        return self.job(self.green() if text is None else text, "checks", body)
+
+    def test_a_job_group_that_is_its_workflow_group_is_a_gap(self):
+        real = ("${{ github.ref == 'refs/heads/main' && %s || "
+                "format('{0}-{1}', github.ref, github.event.pull_request.draft) }}")
+        before = self.swap(self.green(), self.GROUP,
+                           "  group: ${{ github.workflow }}-" + real % "github.run_id" + "\n")
+        nameless = self.swap(self.green(), "name: checks\n", "")
+        later = self.swap(self.green(), self.GROUP,
+                          "  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event.pull_request.draft }}\n")
+        string = self.swap(self.green(), "concurrency:\n" + self.GROUP + "  cancel-in-progress: true\n",
+                           "concurrency: " + self.GROUP.split("group: ", 1)[1])
+        hashed = "${{ format('{0} #{1}', github.ref, github.run_id) }}"
+        quoted = self.swap(self.green(), self.GROUP,
+                           "  group: checks-%s-${{ github.event.pull_request.draft }}\n" % hashed)
+        for case, text in (
+                ("mailaudit 506 before the fix", self.grouped("checks-" + real % "github.sha", before)),
+                ("github.job is the job id", self.grouped(self.SAME.replace("checks", "${{ github.job }}"))),
+                ("github.workflow after other text", self.grouped("ci-" + self.SAME, later)),
+                ("no name: the workflow is its path", self.grouped(self.SAME.replace("checks", self.WORKFLOW), nameless)),
+                ("the string form at both levels", self.grouped(self.SAME, string, form="    concurrency: %s\n")),
+                ("a case difference", self.grouped(self.SAME.replace("checks", "Checks"))),
+                ("a comment with a lone quote after the group", self.grouped(self.SAME + "  # don't share")),
+                ("a hash inside a string", self.grouped("checks-%s-${{ github.event.pull_request.draft }}" % hashed,
+                                                       quoted))):
+            with self.subTest(case=case):
+                line = self.judge(self.repo(text), 1, "out", group_clash="gap")["group-clash"]
+                self.assertIn("job checks", line)
+                self.assertIn("own group", line)
+                self.assertIn(self.WORKFLOW, line)
+
+    def test_a_job_group_that_cannot_match_its_workflow_group_passes(self):
+        for case, text in (
+                ("other fixed text", self.grouped(self.SAME.replace("checks-", "checks-job-"))),
+                ("a matrix job with another prefix", self.grouped("suite-${{ matrix.shard }}-" + self.SAME)),
+                ("a job with no group", self.grouped(None)),
+                ("a job group only in a comment",
+                 self.grouped(self.SAME, form="    # concurrency:\n    #   group: %s\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 0, "in shape", group_clash="pass")
+        with self.subTest(case="a workflow with no group"):
+            bare = self.swap(self.green(), "concurrency:\n" + self.GROUP + "  cancel-in-progress: true\n", "")
+            self.judge(self.repo(self.grouped(self.SAME, bare)), 1, "out", group_clash="pass")
+
+    def test_a_job_group_that_may_match_its_workflow_group_is_unknown(self):
+        for case, group in (("literal text where the workflow has expressions", "checks-refs/heads/main-false"),
+                            ("a matrix value, which cannot be compared", self.SAME.replace("github.ref", "matrix.ref"))):
+            with self.subTest(case=case):
+                line = self.judge(self.repo(self.grouped(group)), 2, "unknown", group_clash="unknown")["group-clash"]
+                self.assertIn("job checks", line)
+
+    def paired(self, top, own):
+        """The workflow group holds the expression `top`, the job `checks` holds `own`, between the same fixed texts."""
+        group = "checks-${{ %s }}-${{ github.event.pull_request.draft }}"
+        return self.grouped(group % own, self.swap(self.green(), self.GROUP, "  group: %s\n" % (group % top)))
+
+    def test_two_expressions_in_one_place_are_a_gap_only_when_they_can_be_equal(self):
+        for case, top, own, code, verdict, grade in (
+                ("the run id is never a ref", "github.run_id", "github.ref", 0, "in shape", "pass"),
+                ("a ref against an input", "github.ref", "inputs.environment", 2, "unknown", "unknown"),
+                ("two format calls", "format('a{0}', github.ref)", "format('b{0}', github.ref)", 2, "unknown", "unknown"),
+                ("a `||` inside a string is no operand", "format('x || {0}', github.ref)",
+                 "format('y || {0}', github.ref)", 2, "unknown", "unknown"),
+                ("the other expression names the run id", "github.run_id", "format('{0}', github.run_id)",
+                 2, "unknown", "unknown"),
+                ("other spacing and case", "github.ref", "  GitHub.Ref   ", 1, "out", "gap")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.paired(top, own)), code, verdict, group_clash=grade)
+
+    def test_a_top_level_key_after_jobs_is_no_part_of_the_last_job(self):
+        block = "concurrency:\n" + self.GROUP + "  cancel-in-progress: true\n"
+        with self.subTest(case="the workflow group after jobs, and a last job with no group"):
+            text = self.swap(self.green(), block, "") + block
+            self.judge(self.repo(text), 0, "in shape", group_clash="pass")
+        with self.subTest(case="env after jobs, and a last job whose group is the workflow's"):
+            text = self.green() + "    concurrency:\n      group: %s\nenv:\n  A: b\n" % self.SAME
+            line = self.judge(self.repo(text), 1, "out", group_clash="gap")["group-clash"]
+            self.assertIn("job all-jobs-passed", line)
 
     def test_no_merge_group_trigger_is_a_gap(self):
         green = self.green()
@@ -9213,9 +9302,47 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
                 self.still_missed(self.judge(repo, parent, ci=("ci: out\n" + QUEUE_GAP, 1)), "queue-ready: gap")
 
 
+class ShardWiring(unittest.TestCase):
+    """COMPLIANCE_SHARD=<i>/<n> is read by this file's entry point. A bad value fails loudly and runs nothing."""
+
+    ONE_TEST = "ScreenSuffixesOneHome.test_compliance_probes_reads_the_one_home"  # one fast case, named by -k
+
+    def run_one(self, shard, pattern=ONE_TEST):
+        env = {k: v for k, v in os.environ.items() if k != "COMPLIANCE_SHARD"}  # the caller's value never reaches the child
+        if shard is not None:
+            env["COMPLIANCE_SHARD"] = shard
+        return subprocess.run([sys.executable, os.path.abspath(__file__), "-v", "-k", pattern],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores COMPLIANCE_SHARD, so 2/1 runs the test and exits 0 with a "Ran " line.
+        # The unset control first: the -k pattern must match one case, or the subject below is red for the wrong reason.
+        control = self.run_one(None)
+        self.assertEqual(control.returncode, 0, "no shard value: the one case did not pass: " + control.stdout + control.stderr)
+        self.assertIn("Ran 1 test", control.stdout + control.stderr, "the -k pattern matched no single case")
+        r = self.run_one("2/1")
+        self.assertNotEqual(r.returncode, 0, "COMPLIANCE_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("COMPLIANCE_SHARD", r.stdout + r.stderr, "the shard error does not name COMPLIANCE_SHARD")
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "COMPLIANCE_SHARD=2/1 ran tests")
+
+    def names_run(self, shard):
+        r = self.run_one(shard, "PrBodyHash.")  # one small fast class, more tests than shards
+        self.assertEqual(r.returncode, 0, f"COMPLIANCE_SHARD={shard} failed: " + r.stdout + r.stderr)
+        return re.findall(r"^(test_\w+) \(", r.stderr, re.M), r.stderr
+
+    def test_the_four_shards_run_every_test_exactly_once(self):
+        # Named failure: the entry point ignores COMPLIANCE_SHARD, so each shard runs the whole suite.
+        whole, _ = self.names_run(None)
+        self.assertGreaterEqual(len(whole), 4, "the control run named too few tests to cut in four")
+        runs = [self.names_run(f"{i}/4") for i in range(1, 5)]
+        self.assertEqual(sorted(n for names, _ in runs for n in names), sorted(whole), "the four shards do not run each test exactly once")
+        for i, (names, err) in enumerate(runs, 1):
+            self.assertIn(f"COMPLIANCE_SHARD={i}/4: {len(names)} tests run in this shard", err, "the shard count is not printed")
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("COMPLIANCE_SHARD"))
