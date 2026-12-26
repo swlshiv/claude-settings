@@ -189,6 +189,8 @@ def audit_prs(h, labels=False):
         n, sha = d["number"], d["head"]["sha"]
         try:
             lint = _m.lint_state(_m.counted_lints(lints.get(n, []), root, _m.DEFAULT_CONFIG, d["base"]["ref"], sha, d["head"]["ref"], configs), sha)
+            if d.get("draft") and lint == "none" and _m.lint_state(lints.get(n, []), sha) == "pass":  # a draft's lane lint: its ready rows run at the ready step
+                lint = "ready rows owed"
         except _m.Stop:  # the base's config is unread, so whether a PASS counts is unknown
             lint = "unknown"
         rows = records.get(n)

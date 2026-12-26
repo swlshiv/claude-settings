@@ -33,9 +33,9 @@ organization as the owner, does not show that the queue is on. A child repo copi
 | Daily, or by hand | The full suite, where the repo runs one (step 3). | The same. |
 
 Where the repo runs no CI (`merge.requiredChecks` is `"none"`), no run is read at any stage. A lane-lint PASS on the
-live head is the gate. Where the repo declares `merge.readyChecks`, `merge --lane-lint` runs those rows before it
-posts that PASS, so put the repo's test there and keep it short: it runs once for each head that is linted. Else the
-repo's own local command, such as `make native-check` for an app, is the test.
+live head is the gate. Where the repo declares `merge.readyChecks`, that PASS counts only once those rows passed on its
+head: they run at `merge <pr> --ready`, and `merge --lane-lint` runs them only on a pull request that is no draft. So put
+the repo's test there. Else the repo's own local command, such as `make native-check` for an app, is the test.
 
 **Before a push, run only these.** (1) The test cases you add or change, by name. (2) Their red run on the old code.
 (3) Any check you build. (4) `~/.claude/bin/cheap-lints --diff <base>`, where the repo sets `merge.readyChecks`. Exit 2

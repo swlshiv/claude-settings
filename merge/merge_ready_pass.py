@@ -605,6 +605,29 @@ def lint_ran_ready_checks(root, host, n, info):
         return False
     return _m.lint_state(bodies, info["head"]) == "pass"
 
+def add_ready_line(root, host, n, info):
+    """After every ready row passed on pull request `n`: where the repo owes the ready line (ready_line_owed), post the lane-lint PASS with that line for the live head,
+    only when a lane-lint PASS names the head or carries to it (lint_verdict), so no line lands on a head that no lane lint read. With no such PASS, or a failed read, it posts
+    nothing and names the lane lint. A head the join already counts gets no second comment. A post that fails is a Stop, so no ready mark follows it.
+    Cost: one config read; where the line is owed, up to two lint_verdict reads and one comment."""
+    head, linted = info["head"], []
+    try:
+        if not _m.ready_line_owed(root, info["base"], _m.DEFAULT_CONFIG, head, info.get("branch")):
+            return
+        if _m.lint_verdict(host, n, info, root, _m.DEFAULT_CONFIG) == "pass":
+            return
+        lint = _m.lint_verdict(host, n, info, root, _m.DEFAULT_CONFIG, linted=linted, unsaid_counts=True)
+        why = None if lint == "pass" else f"{_m.LINT_NOT_READY[lint][1]} ({head[:9]})"
+    except _m.Stop as e:
+        why = f"whether a lane-lint PASS holds for {head[:9]} could not be read ({' '.join(str(e).split())[:200]})"
+    if why:
+        _m.say(f"merge: #{n}: {why}, so no comment says `{_m.LINT_READY_LINE}`. Run `merge --lane-lint {n}` before --confirm.")
+        return
+    body = _m.lint_body(n, head, ready=True, linted=linted[0] if linted else None)
+    unposted = _m.post_lint(host, n, body, f"The join reads no PASS for {head[:9]} until it is, so #{n} stays a draft.", f"merge {n} --ready")
+    if unposted:
+        raise _m.Stop("\n".join(unposted))
+
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: run the gates, then mark the pull request ready. It pushes nothing, so the branch is final at ready (decision records-index-at-merge: CI writes the records page).
     merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands. A conflict stops, as holds_base reads it.
@@ -619,6 +642,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     A head with no `checks` run, and a failed read, run the rows here. With the run finished, only the rows it did not cover run here, after the CPU wait.
     The load brake's word (ready_load_word, caller `ready-rows`, one read by this helper per run; the CPU wait reads again) picks the text of the refusal: over the limit ("ci") it is READY_BUSY_UNFINISHED_FMT, else it names no load. Over the limit, a draft run (lane-touched-tests) that is not finished runs no ready row either (ready_checks_while_waiting).
     Under requiredChecks "none", a head whose lane-lint PASS says the ready checks ran (lint_ran_ready_checks) runs only the DRAFT_READY_NOT_READ rows here, on any base.
+    After every row passes, and before the claim stop and the ready mark, add_ready_line posts the lane-lint PASS line where the repo owes it.
     The records row is covered by the body-edit run's status when its hash is the body held now (records_body_covered), else it runs here."""
     base = info["base"]
     # A head that will not merge never goes ready; before any push. Under "first-proof" CI is live, so the read is made as a confirm makes it (needs_proof), and an
@@ -674,11 +698,13 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
             pre = (root, host, info)
             if not default:
                 run_ready_checks(wt, n, base, checks, pre=pre, **covered_by)
+                add_ready_line(root, host, n, info)
             else:
                 claim = _m.head_claim(wt)
                 if claim:
                     if checks:
                         run_ready_checks(wt, n, base, checks, pre=pre, **covered_by)  # before the remedy: it has the session mark ready by hand, past the checks
+                        add_ready_line(root, host, n, info)
                     raise _m.Stop(READY_CLAIM_STOP_FMT.format(sha=info["head"][:9], branch=info["branch"], claim=claim) + " "
                                f"Mark #{n} ready by hand ({_m.READY_ROUTES}), then run --confirm again. Nothing was pushed. {_m.RECORDS_CITE}")
                 stale, stands = _m.holds_base(wt, f"origin/{base}", info["head"])
@@ -712,6 +738,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                         _m.say(passed)
                         if owed is not None:
                             _m.say(READY_CLOSE_QUEUED_LINE)
+                    add_ready_line(root, host, n, info)
                 else:
                     _m.say(READY_UNCHECKED_FMT.format(n=n, sha=info["head"][:9]))  # the one line that names the head for the ready-mark guard
         finally:

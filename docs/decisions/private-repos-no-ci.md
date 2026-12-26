@@ -29,10 +29,13 @@ Under `"none"`, no CI run: the tool reads no workflow run, finished, red or pend
 
 What that PASS covers, where the base declares `merge.readyChecks` (rulings above unchanged: one gate, and `--confirm` runs no test):
 
-- `merge --lane-lint <pr>` runs those rows in the lint tree after a lint pass (`run_lint_ready_checks`, merge/merge_lane_lint.py). A FAIL or an unknown posts no PASS, and `--lint-unknown-ok` does not lift it. A row that the lint run printed as PASS does not run again.
-- The PASS comment then ends with `Ready checks: PASS`. A PASS without that line counts for no reader: the join, a carried head, a replaced source, `merge --reviewed` and `--audit-prs` (`counted_lints`, merge/merge_review_read.py). So each PASS comment already open in such a repo stops counting once, and its pull request lints again.
-- `merge <pr> --ready` on a head with that PASS runs only the rows that read the pull request's body (`DRAFT_READY_NOT_READ`), on any base.
-- Cost: one run of the ready rows for each head that is linted (q_max, degen and ios-adblock; not pinned). Time on a normal change: unmeasured.
+- On a pull request that is no draft, `merge --lane-lint <pr>` runs those rows in the lint tree after a lint pass (`run_lint_ready_checks`, merge/merge_lane_lint.py), and its PASS ends with `Ready checks: PASS`. A FAIL or an unknown posts no PASS, and `--lint-unknown-ok` does not lift it. A row that the lint run printed as PASS does not run again.
+- On a draft the lane lint runs no ready row. It says that the rows are owed, and its PASS has no such line. So in the normal flow the rows run once, at the ready step, and again only for a commit pushed after the ready mark.
+- The ready step (`merge <pr> --ready`) posts the PASS with the line for the live head once every row passed (`add_ready_line`, merge/merge_ready_pass.py), and only when a lane-lint PASS names that head or carries to it (`lint_carried`). A carried post names the linted head. With no such PASS it posts nothing and names the lane lint. A failed post leaves the pull request a draft.
+- A PASS without that line counts for no reader: the join, a carried head, a replaced source, `merge --reviewed` and `--audit-prs` (`counted_lints`, merge/merge_review_read.py). On a draft, `--reviewed` and `--audit-prs` read it as `ready rows owed`, and a reviewed draft with it still joins a ready batch. So each PASS comment already open on a ready pull request in such a repo stops counting once, and that pull request lints again.
+- `merge <pr> --ready` on a head with a PASS that holds the line runs only the rows that read the pull request's body (`DRAFT_READY_NOT_READ`), on any base.
+- Cost: one run of the ready rows for each head that goes ready, and one for each head linted after its ready mark (q_max, degen and ios-adblock; not pinned). In q_max the rows took 197 to 227 s with no test step and 964 to 1,055 s with it, on two changes that touch many tests. A lane lint alone took 101 to 117 s (q_max's own logs, Dec 25, 2026). A normal app change is unmeasured.
+- Given up: on the default base the ready step tests the head's own tree, while the lint of an older branch tests its merge with main.
 - Mistake it guards: a commit after the ready mark, a pull request opened as not a draft, or a ready mark set by hand merges with no test. Source: compassdc/q_max#39, Dec 25 2026.
 - Limit: the PASS names no rows. A ready row added to the base after the lint, with the head unchanged, reads as passed at `--ready`, and the join takes the same PASS.
 

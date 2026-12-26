@@ -640,7 +640,8 @@ def refuse_cloud_lint(root, target, host, base):
 
 def run_lint_ready_checks(wt, root, n, info, base, lint_raw, body):
     """Under requiredChecks "none", run the base's merge.readyChecks on pull request `n` in the lint tree `wt`, because its PASS is the only gate (decision private-repos-no-ci).
-    A row that the lint run `lint_raw` printed a PASS line for does not run again. -> True when every row passed or was skipped by scope, False when the repo owes none.
+    A row that the lint run `lint_raw` printed a PASS line for does not run again. -> True when every row passed or was skipped by scope, False when the repo owes none,
+    None when it owes them and the pull request is a draft: no row runs here, and the ready step runs them (add_ready_line).
     A FAIL or an unknown is a Stop that ends with LANE_LINT_REMEDY, and no flag lifts it. It never prints a ready pass line (part="checks").
     Cost: one config read; where the repo owes the rows, one run_ready_checks."""
     head = info["head"]
@@ -649,6 +650,8 @@ def run_lint_ready_checks(wt, root, n, info, base, lint_raw, body):
     checks = cfg.get("readyChecks")
     if cfg.get("requiredChecks") != "none" or not checks:
         return False
+    if info.get("draft"):
+        return None
     passed = {}
     for job, group in _m.ready_job_groups(checks).items():
         if job != _m.LINT_JOB:  # a step name in another job is another step
@@ -688,7 +691,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     (ci_job_import_paths), also runs the head's own bin/ci-job after the tool's copy passes, and passes only when both pass. The head copy's saved PASS
     keys under HEAD_COPY_JOB. A lane that deletes bin/ci-job runs the tool's copy alone and says so.
     A head whose diff touches a mutation test file runs the mutation test.
-    On a pull request under requiredChecks "none", a lint pass then runs the base's merge.readyChecks in the same tree (run_lint_ready_checks), and the PASS comment says they ran.
+    On a pull request under requiredChecks "none", a lint pass of a pull request that is no draft then runs the base's merge.readyChecks in the same tree (run_lint_ready_checks), and the PASS comment says they ran. A draft runs none here and the PASS line says they are owed.
     `touched_tests` (--touched-tests): after a lint pass only, run_touched_tests runs the tests the head's diff touches in the same tree. A failing test refuses always;
     an unknown (timeout, unloadable selector, unreadable diff) refuses unless `unknown_ok` gives a reason. The PASS line then also names the run and skipped counts.
     A hand-in of a pull request that is not an integration PR is refused while its body names an open replaced pull request (open_named); no override lifts it.
@@ -836,9 +839,11 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         if state == "pass" and touched_tests:
             touched = run_touched_tests(wt, base, head)
         ready = False  # the ready checks ran and passed: the PASS comment says so
+        owed = False  # the repo owes the ready checks and the pull request is a draft, whose ready step runs them
         tests_passed = touched is None or not (touched[2] or touched[3])
         if state == "pass" and tests_passed and target.isdigit():
-            ready = run_lint_ready_checks(wt, root, int(target), info, base, lint_raw, body_for_job)
+            ran = run_lint_ready_checks(wt, root, int(target), info, base, lint_raw, body_for_job)
+            ready, owed = bool(ran), ran is None
         mutate, mutate_fails = "", []
         if state == "pass" or (liftable and unknown_ok.strip()):  # a lint that fails or stays unknown stops without the run's minutes
             c, changed = _m.git(root, "diff", "--no-renames", "--name-only", f"origin/{base}...{head}")  # no renames: a moved file lists its old path too, as CI's scope reads it
@@ -874,17 +879,14 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         counts += f"; read on the merged tree {merged[0][:9]} of the head and {base}'s tip, which is not pushed" if lacks_tip else ""
         counts += f"; main-in not pushed ({main_in_skip}): the head lacks {base}'s tip" if main_in_skip else ""
         tail = "This head may merge, or join a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
+        if owed:
+            tail = f"The ready checks are owed at `merge {target} --ready`: #{target} is a draft, so this lint ran none, and this head may not merge or join a batch until then."
         _m.say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pass_notes(pin_notes), *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)
-            host.post_as = _m.GH_DEFAULT_LOGIN  # only the owner's logins count as a PASS; a 404 retries as the fallback login; a fake host takes the attribute and ignores it
-            try:
-                host.post_comment(n, _m.lint_body(n, head, ready=ready))
-            except _m.Stop as e:  # the lint stands; only the proof on the PR is missing, so say how to get it
-                _m.say(f"merge: the lane-lint comment was not posted on #{n}: {' '.join(str(e).split())} The join and `merge --reviewed` read no PASS for {short} until it is. "
-                    f"Run `merge --lane-lint {n}` again, or post this comment on #{n} as the repo's owner:", *_m.lint_body(n, head, ready=ready).splitlines())
-            finally:
-                host.post_as = None  # the reopen note below is no PASS: it never carries the owner's token
+            unposted = _m.post_lint(host, n, _m.lint_body(n, head, ready=ready), f"The join and `merge --reviewed` read no PASS for {short} until it is.", f"merge --lane-lint {n}")
+            if unposted:  # the lint stands; only the proof on the PR is missing
+                _m.say(*unposted)
             if _m.is_integration_pr(info):  # after the proof, so a refused reopen still leaves the PASS on the pull request. The lanes close after the PR merges (close_members_after_merge), never here
                 _m.reopen_dropped(host, n, info)
         return 0

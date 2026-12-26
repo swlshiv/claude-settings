@@ -159,13 +159,22 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 def counted(found, base=d["base"]["ref"], sha=sha, branch=d["head"]["ref"]):
                     return _m.counted_lints(found, root, cfgrel, base, sha, branch, configs)
                 lint_head = sha
-                try:
-                    own = counted(lints.get(n, []))
+
+                def read(keep, base=d["base"]["ref"], sha=sha, body=d.get("body")):
+                    """-> (the lint state at `sha`, the head its PASS names) of the comments that `keep` keeps."""
+                    own = keep(lints.get(n, []))
                     lint = _m.lint_state(own, sha)
                     if lint == "none":
-                        carrying = _m.lint_carrying_head(root, cfgrel, d["base"]["ref"], n, _m.lint_passed(own), sha, h, _m.source_lint_passed(h, n, d.get("body"), counted)[1])
+                        carrying = _m.lint_carrying_head(root, cfgrel, base, n, _m.lint_passed(own), sha, h, _m.source_lint_passed(h, n, body, keep)[1])
                         if carrying:
-                            lint, lint_head = "pass", carrying
+                            return "pass", carrying
+                    return lint, sha
+                try:
+                    lint, lint_head = read(counted)
+                    if d.get("draft") and lint != "pass":  # a draft's PASS without the ready line is its lane lint: the ready step runs the ready rows
+                        unsaid, named = read(lambda found: found)
+                        if unsaid == "pass":
+                            lint, lint_head, why = "pass", named, f"{why}; ready rows owed"
                 except _m.Stop:  # the base's config is unread, so whether the PASS counts is unknown, never a pass
                     lint = "unknown"
                 if d.get("draft"):
