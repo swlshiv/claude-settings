@@ -1217,6 +1217,12 @@ class PermissionsAllow(unittest.TestCase):
         self.assertIn("ArtifactData", self.allow_list(),
                       "ArtifactData is missing from permissions.allow, so cloud page writes would ask")
 
+    def test_page_write_tools_are_allowed(self):
+        for name in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace",
+                     "mcp__claude-artifacts__db_write_files"):
+            with self.subTest(tool=name):
+                self.assertIn(name, self.allow_list(), "%s is missing from permissions.allow" % name)
+
     def test_db_usage_is_allowed(self):
         self.assertIn("mcp__claude-artifacts__db_usage", self.allow_list(),
                       "db_usage is missing from permissions.allow, so its page write would ask")

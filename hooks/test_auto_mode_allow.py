@@ -60,6 +60,8 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   Its Covers text names no push, read from READ_CHECKS_PUSH.
   No word in READ_CHECKS_DROPPED appears outside that sentence. Outside it, the entry also names `--lane-lint`
   run in the background through `verdict`, read from READ_CHECKS_BACKGROUND.
+- One "Page Database Write:" entry quotes each page write tool of shared_names.PAGE_HOOK_TOOLS but db_delete, the
+  owner's rulings and the incident. Its Never covers names each write in its refused list.
 AUTO_MODE_SETTINGS names another settings file to read (default: this repo's settings.json), so the
 same cases run against a copy with a clause removed and show red there.
 """
@@ -78,6 +80,7 @@ sys.path.insert(0, HOOKS)
 
 import guard_branch_worktree  # noqa: E402
 import guard_push_delete  # noqa: E402
+import shared_names  # noqa: E402
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "skills", "waiting-page"))
 import page_grant  # noqa: E402
@@ -1174,6 +1177,35 @@ class SessionInboxWriteIsAllowed(unittest.TestCase):
         self.assertEqual([], unnamed_terms(clause, (
             ("another session's inbox", r"another session's inbox"), ("the owner's words", r"owner's captured words"), ("a forged message", r"an added heading or message"),
             ("settings", r"settings"), ("hooks", r"hooks"), ("the rules file", r"agents, CLAUDE\b"), ("a joined second act", r"any other act"))))
+
+class PageDatabaseWriteIsAllowed(unittest.TestCase):
+    """The entry that lets page database writes pass (decision auto-mode-owner-acts, "Page Database Write")."""
+    PREFIX = "Page Database Write:"
+
+    def test_covers_quotes_each_write_tool(self):
+        covers = entry_part(self, self.PREFIX)
+        # db_delete is not one of the four the grant's brief names; a delete op inside db_write is covered.
+        names = [n for n in shared_names.PAGE_HOOK_TOOLS if not n.endswith("db_delete")]
+        for name in names:
+            with self.subTest(tool=name):
+                self.assertIn("`%s`" % name, covers)
+
+    def test_covers_names_the_rulings_and_bounds(self):
+        covers = entry_part(self, self.PREFIX)
+        for name, pattern in (("the 14:23 grant", r"14:23 CST Dec 26, 2026"), ("its words", r"all db write type items in auto mode"),
+                              ("the 14:30 renewal", r'14:30 CST[^"]*"Allow it"'), ("the incident", r"Undermining Oversight"),
+                              ("the unanswered close", r"closing an open question that has no owner answer"),
+                              ("the hooks", r"still judge each write"), ("the routed answer delete", r"delete of an `answers/` document"),
+                              ("receipts", r"`receipts/`")):
+            with self.subTest(term=name):
+                self.assertRegex(covers, pattern, "Covers text does not name %s" % name)
+
+    def test_never_covers_names_each_refused_write(self):
+        clause = entry_part(self, self.PREFIX, never=True)
+        self.assertEqual([], unnamed_terms(clause, (
+            ("an answer write", r"makes or changes an `answers/` document"), ("another account", r"another person's account"),
+            ("publishing", r"publishing"), ("permissions", r"permissions"), ("settings", r"settings"), ("hooks", r"hooks"),
+            ("a refused write", r"a write that a hook refused"), ("a joined second act", r"any other act"))))
 
 if __name__ == "__main__":
     unittest.main()
