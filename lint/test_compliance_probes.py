@@ -9711,6 +9711,200 @@ class ShardWiring(unittest.TestCase):
             self.assertIn(f"COMPLIANCE_SHARD={i}/4: {len(names)} tests run in this shard", err, "the shard count is not printed")
 
 
+ARTIFACT_LINK = "https://claude" + ".ai/artifact/" + "page01"  # built from parts: our own check refuses the text
+ROW_NAMES = ["row-name-%02d" % n for n in range(1, 9)]
+ROW_LIST = "ROW_NAMES = [%s]\n" % ", ".join('"%s"' % name for name in ROW_NAMES)
+
+
+class ChildRows:
+    """The steps the cases of the three child rows share: a committed child, and what the command prints for one group."""
+
+    def repo(self, *commits, origin=False):
+        """A child with one commit per {path: text} of `commits`, so a later file is the newer one."""
+        repo = Repo(self, origin=origin)
+        for files in commits:
+            for rel, text in files.items():
+                repo.write(rel, text)
+            repo.commit()
+        return repo
+
+    def said(self, repo, group, code, head):
+        """The printed lines, after the group line starts `<group>: <head>` and the exit code is `code`."""
+        got, out, err = repo.probe(group)
+        lines = out.splitlines()
+        self.assertEqual((got, bool(lines) and lines[0].startswith("%s: %s" % (group, head))), (code, True),
+                         "want %s: %s, exit %d; got exit %d: %r %r" % (group, head, code, got, out, err[:300]))
+        return lines
+
+    def gaps(self, repo, group, *items):
+        """Exit 1, and the item lines are exactly `items`."""
+        got, out, err = repo.probe(group)
+        found = [line for line in out.splitlines() if ": gap - " in line]
+        self.assertEqual((got, out.startswith(group + ": "), sorted(found)), (1, True, sorted(items)),
+                         "%s: exit %d, %r %r" % (group, got, out, err[:300]))
+
+
+class ChildStaleCites(ChildRows, unittest.TestCase):
+    """`stale-cites <child>`: a cite whose line anchor is gone, and a dead path whose new place the checker names."""
+
+    TREE = {"lib/old.py": "x = 1\n", "src/keep.py": "x = 1\n"}
+
+    def child(self, files):
+        return self.repo({**self.TREE, **files})
+
+    def test_a_cite_of_a_moved_file_is_a_gap_that_names_the_new_place(self):
+        repo = self.child({"README.md": "# Child\n\nSee `src/old.py`.\n"})
+        self.gaps(repo, "stale-cites", "  README.md line 3: gap - STALE003 src/old.py moved to lib/old.py")
+
+    def test_an_anchor_past_the_end_of_its_file_is_a_gap(self):
+        repo = self.child({"README.md": "# Child\n\nSee `src/keep.py:40`.\n"})
+        got, out, err = repo.probe("stale-cites")
+        found = [line for line in out.splitlines() if ": gap - " in line]
+        self.assertEqual((got, len(found)), (1, 1), "%r %r" % (out, err[:300]))
+        self.assertTrue(found[0].startswith("  README.md line 3: gap - STALE004 "), found)
+        self.assertIn("src/keep.py:40", found[0])
+
+    def test_each_moved_cite_of_one_line_is_its_own_gap_and_a_gone_one_beside_it_is_none(self):
+        repo = self.child({"lib/two.py": "x = 1\n", "README.md": "See `src/old.py`, `src/gone.py` and `src/two.py`.\n"})
+        self.gaps(repo, "stale-cites", "  README.md line 1: gap - STALE003 src/old.py moved to lib/old.py",
+                  "  README.md line 1: gap - STALE003 src/two.py moved to lib/two.py")
+
+    def test_what_is_no_move_is_in_shape(self):
+        for name, files in (("a file that is gone with no new place", {"docs/a.md": "We removed `src/gone.py`.\n"}),
+                            ("an elided path", {"docs/a.md": "See `src/.../old.py`.\n"}),
+                            ("a hint that names notes.md", {"lib/notes.md": "n\n", "docs/a.md": "See `src/notes.md`.\n"}),
+                            ("a hint that names README.md", {"lib/README.md": "n\n", "docs/a.md": "See `src/README.md`.\n"})):
+            with self.subTest(name):
+                self.said(self.child(files), "stale-cites", 0, "in shape")
+
+    def test_no_tracked_markdown_is_not_applicable(self):
+        self.said(self.child({}), "stale-cites", 0, "n/a")
+
+    def test_an_exclude_file_that_cannot_be_read_is_unknown(self):
+        repo = self.child({"README.md": "See `src/old.py`.\n"})
+        with open(os.path.join(repo.root, ".ste-lint-exclude"), "wb") as handle:
+            handle.write(b"\xff\xfe\n")
+        self.said(repo, "stale-cites", 2, "unknown")
+
+
+class ChildArtifacts(ChildRows, unittest.TestCase):
+    """`artifacts <child>`: each FAIL of lint/check_artifact_cites.py is a gap; a find in a roadmap step is only shown."""
+
+    REGISTRY = json.dumps({"kinds": {}, "artifacts": [{"id": "page01", "role": "waiting-page", "export": "waiting",
+                                                       "links": [{"account": "work", "url": ARTIFACT_LINK}]}]})
+
+    def child(self, files, step=None, record=True):
+        """`record`: origin holds the record branch, whose one step holds the text `step`."""
+        repo = self.repo({EXTRAS: self.REGISTRY, **files}, origin=True)
+        repo.git("push", "-q", "origin", "main")
+        if record:
+            repo.branch("roadmap").write("roadmap/data/steps/c1.json", json.dumps({"note": step or "plain"})).commit()
+            repo.git("push", "-q", "origin", "roadmap").git("checkout", "-q", "main").git("branch", "-q", "-D", "roadmap")
+        return repo
+
+    def test_a_bare_link_in_a_decision_or_a_debt_is_a_gap(self):
+        repo = self.child({"docs/decisions/x.md": "# X\n\nSee %s\n" % ARTIFACT_LINK, "docs/debts/y.md": "%s\n" % ARTIFACT_LINK})
+        self.gaps(repo, "artifacts", "  bare link: gap - docs/decisions/x.md:3", "  bare link: gap - docs/debts/y.md:1")
+
+    def test_a_registered_cite_is_in_shape(self):
+        self.said(self.child({"docs/decisions/x.md": "See artifact:page01\n"}), "artifacts", 0, "in shape")
+
+    def test_a_link_in_a_roadmap_step_is_shown_and_not_counted(self):
+        repo = self.child({"docs/decisions/x.md": "plain\n"}, step="See " + ARTIFACT_LINK)
+        lines = self.said(repo, "artifacts", 0, "in shape")
+        self.assertIn("roadmap/data/steps/c1.json", "\n".join(lines))
+
+    def test_a_missing_record_branch_reads_the_steps_as_unknown_and_keeps_the_grade(self):
+        repo = self.child({"docs/decisions/x.md": "plain\n"}, record=False)
+        lines = self.said(repo, "artifacts", 0, "in shape")
+        self.assertTrue([line for line in lines if "unknown" in line and "step" in line], "no line reads the steps as unknown: %r" % lines)
+
+    def test_no_decision_debt_or_step_is_not_applicable(self):
+        self.said(self.child({"src/a.py": "x = 1\n"}, record=False), "artifacts", 0, "n/a")
+
+
+class ChildCopiedLists(ChildRows, unittest.TestCase):
+    """`lists <child>`: a list or a value that two product files of the child each spell."""
+
+    def test_a_list_that_two_product_files_spell_is_a_gap(self):
+        repo = self.repo({"server/a.py": ROW_LIST}, {"server/b.py": ROW_LIST})
+        self.gaps(repo, "lists", "  server/b.py line 1: gap - held by server/a.py:1")
+
+    def test_a_value_that_two_product_files_spell_is_a_gap(self):
+        value = 'RECORD_TARGET = "native-record-row"\n'
+        repo = self.repo({"server/a.py": value}, {"server/b.py": value})
+        self.gaps(repo, "lists", "  server/b.py line 1: gap - held by server/a.py:1")
+
+    def test_what_is_no_copy_between_product_files_is_in_shape(self):
+        event = 'MILESTONE_EVENT = "workflow_dispatch"\n'
+        cases = [("a second file imports the list", {"server/a.py": ROW_LIST}, {"server/b.py": "from a import ROW_NAMES\n"}),
+                 ("a name of GitHub's workflow syntax", {"server/a.py": event}, {"server/b.py": event}),
+                 ("the home is a test", {"tests/test_a.py": ROW_LIST}, {"server/b.py": ROW_LIST})]
+        cases += [("the copy is in " + rel, {"server/a.py": ROW_LIST}, {rel: ROW_LIST})
+                  for rel in ("tests/test_b.py", "server/fixtures/b.py", "server/__snapshots__/b.py", "records/b.py")]
+        for name, first, second in cases:
+            with self.subTest(name):
+                self.said(self.repo(first, second), "lists", 0, "in shape")
+
+    def test_the_ready_list_file_of_a_child_is_no_gap(self):
+        repo = self.repo({".github/stamp.json": '{"merge": {"readyChecks": ["Unit tests"]}}\n'})
+        self.said(repo, "lists", 0, "in shape")
+
+    def test_no_python_json_or_workflow_file_is_not_applicable(self):
+        self.said(self.repo({"README.md": "# Child\n"}), "lists", 0, "n/a")
+
+    def test_a_python_file_that_does_not_parse_is_unknown(self):
+        self.said(self.repo({"server/a.py": "def (\n"}), "lists", 2, "unknown")
+
+
+class ChildCiteRowsStrict(StrictSteps, unittest.TestCase):
+    """`strict <child>` with one of the three rows run for real: each gap is a miss of its own."""
+
+    def two_misses(self, group, files, newer=None):
+        repo = Repo(self, origin=True)
+        if newer:  # the older file is the home of a copy
+            for rel, text in files.items():
+                repo.write(rel, text)
+            repo.commit()
+            files = newer
+        for rel, text in files.items():
+            repo.write(rel, text)
+        code, lines, _ = self.strict(self.child(repo=repo), real=(group,))
+        misses = [line for line in lines if line.startswith(group + ": ") and ": gap - " in line]
+        self.assertEqual((code, len(misses), len(lines)), (1, 2, 3), lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown"), lines)
+
+    def test_strict_counts_each_stale_cite(self):
+        self.two_misses("stale-cites", {"lib/old.py": "x = 1\n", "src/keep.py": "x = 1\n",
+                                        "README.md": "See `src/old.py`.\nSee `src/keep.py:40`.\n"})
+
+    def test_strict_counts_each_bare_artifact_link(self):
+        self.two_misses("artifacts", {"docs/decisions/x.md": "%s\n%s\n" % (ARTIFACT_LINK, ARTIFACT_LINK)})
+
+    def test_strict_counts_each_copied_list(self):
+        self.two_misses("lists", {"server/a.py": ROW_LIST}, newer={"server/b.py": ROW_LIST, "server/c.py": ROW_LIST})
+
+    def test_strict_passes_a_child_whose_record_branch_is_missing(self):
+        repo = Repo(self, origin=True).write("docs/decisions/x.md", "plain\n")
+        code, lines, _ = self.strict(self.child(repo=repo), real=("artifacts",))
+        self.assertEqual((code, len(lines)), (0, 1), lines)
+
+
+class ChildCiteRowsListed(unittest.TestCase):
+    """Each of the three rows has its place in the usage, the docstring's list, GROUPS and probes.md."""
+
+    def test_each_row_is_listed_in_every_place(self):
+        probes = load_probes()
+        with open(PROBES_MD, encoding="utf-8") as handle:
+            rows = handle.read()
+        for group in ("stale-cites", "artifacts", "lists"):
+            with self.subTest(group):
+                self.assertIn(group, probes.GROUPS)
+                self.assertIn("compliance_probes.py %s <child root>" % group, probes.__doc__)
+                self.assertIn("\n%s: " % group, probes.__doc__)
+                self.assertIn("<!-- probe:%s -->" % group, rows)
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
