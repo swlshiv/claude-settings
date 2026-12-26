@@ -1692,8 +1692,8 @@ def ready_folder(command, cwd, index, powershell=False):
     words = shell_calls(command, keep_quoted=True, powershell=powershell, blank=QUOTED_BLANK)[index]
     if not any(w.startswith(("-C", "--repo-dir")) for w in words):
         return moved
-    target, base = flag_value(words, ("-C", "--repo-dir")), cwd if moved is None else moved
-    return (_cd_target([target.replace(QUOTED_BLANK, " ")], base) or "") if target and base else ""
+    target, base = (flag_value(words, ("-C", "--repo-dir")) or "").replace(QUOTED_BLANK, " "), cwd if moved is None else moved
+    return (_cd_target([target], base) or "") if target and base else ""
 
 
 def track_events(command, call_id, cwd, powershell=False):
@@ -2346,11 +2346,13 @@ def ci_events(rec):
             content = "\n".join(b["text"] for b in blocks if b.get("type") == "text" and isinstance(b.get("text"), str))
         return answers + results + (verdict_events(content) if isinstance(content, str) else [])
     events = []
+    repos = {}  # call id -> the repo a connector call's input names
     for b in content if kind == "assistant" and isinstance(content, list) else ():
         if not (isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict)):
             continue
         name, inp = str(b.get("name")), b["input"]
         tool = name.rsplit("__", 1)[-1]
+        repos[b.get("id")] = mcp_repo(inp)
         short = checkin_tool(name)
         if short is not None:
             events.append(("checkin", b.get("id"), json.dumps(inp, ensure_ascii=False), short))
@@ -2361,11 +2363,11 @@ def ci_events(rec):
             events.append(("app", b.get("id"), tool, json.dumps(inp, ensure_ascii=False), rec.get("entrypoint") == "claude-desktop"))
         elif tool == "merge_pull_request":
             if inp.get("pullNumber"):
-                events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", True, mcp_repo(inp)))
+                events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", True))
                 events.append(("unowe", str(inp["pullNumber"]), b.get("id")))
         elif tool == "update_pull_request" and inp.get("state") == "closed":  # as `gh pr close`, whatever draft says
             if inp.get("pullNumber"):
-                events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", False, mcp_repo(inp)))
+                events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", False))
                 events.append(("unowe", str(inp["pullNumber"]), b.get("id")))
         elif tool == "update_pull_request" and inp.get("draft") is False:
             if not mcp_watched(name, create=False):
@@ -2373,7 +2375,7 @@ def ci_events(rec):
             events.append(("ready", str(inp.get("pullNumber") or ""), b.get("id"), mcp_repo(inp), rec.get("cwd")))
             events.append(("track", b.get("id"), "draft", (str(inp.get("pullNumber") or ""), False), rec.get("cwd")))
         elif tool == "update_pull_request" and inp.get("draft") is True:
-            events.append(("undo", str(inp.get("pullNumber") or ""), b.get("id"), "now", mcp_repo(inp)))
+            events.append(("undo", str(inp.get("pullNumber") or ""), b.get("id"), "now"))
             events.append(("unowe", str(inp.get("pullNumber") or ""), b.get("id")))
             events.append(("track", b.get("id"), "draft", (str(inp.get("pullNumber") or ""), True), rec.get("cwd")))
         elif tool == "create_pull_request":
@@ -2431,7 +2433,9 @@ def ci_events(rec):
                         events.append(("merge", pr, b.get("id"), "now" if "--confirm" in words else "dry", True, named))
                         if "--confirm" in words:
                             events.append(("tried", pr, b.get("id"), index == len(calls) - 1))
-    return events
+    # A shell call's merge and undo carry their repo already; a connector call's takes it here.
+    short_of = {"merge": 5, "undo": 4}
+    return [e + (repos.get(e[2]),) if len(e) == short_of.get(e[0]) else e for e in events]
 
 
 def starts_turn(rec):
