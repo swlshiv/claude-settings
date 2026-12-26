@@ -6,6 +6,9 @@ Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`): "expand its s
 
 Owner, 03:52 CST Dec 25, 2026 (same ruling): "it should be so robust despite the operating system / platform like i imagine there'll be very clear ways to show the windows parts vs linux parts vs mac parts vs cloud vs local etc and their quirks are all one level below the concepts itself".
 
+Owner, 13:16 CST Dec 26, 2026, on what comes next: "first just adapter capabilites for claude-settings between mac/windows/linux/cloud/local (assume all claude tho for now) and then the next step would be ensuring compliance-check and ci-hygiene brings it into our child repos, and then at the very end would there be off claude consideratoins".
+
+- The order is his: this repo's platform parts first, the child repos second, a move off Claude last.
 - No check is skipped because a tool has another name on a computer or in the cloud.
 - One act has one table of tool names, and one small reader gives the plain form. The families share no fields, so there is no one reader for all of them.
 - A list that repeats a table is derived from it. A new name goes in the table, and in the hook settings, which hold exact names (decision `start-session-not-pretooluse`).
