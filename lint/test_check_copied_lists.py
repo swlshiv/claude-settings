@@ -749,6 +749,16 @@ class JsonKeptRow(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
                 self.assertIn("none copied", out)
 
+    def test_the_child_table_row_excuses_its_rows_array(self):
+        # kept=None: the real JSON_KEPT is what is judged. The rule map's claude-md-cites rows repeat a Python list of groups.
+        table = json.dumps({"actions": {"claude-md-cites": {"child": {"rows": TWELVE}}}}, indent=2) + "\n"
+        head = {"lint/rule_mechanisms.json": table,
+                "lint/test_rule_audit.py": "class ChildTableRunTests:\n    def test_this_repo_has_the_table_filled(self):\n        pass\n"}
+        root, base = make_repo("kept-child-rows", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("none copied", out)
+
     def test_same_array_under_another_key_is_refused(self):
         head = {KEPT_FILE: json_block("other_flags", TWELVE), KEPT_TEST: kept_test()}
         root, base = make_repo("kept-other", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
