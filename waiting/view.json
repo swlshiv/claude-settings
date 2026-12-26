@@ -982,6 +982,57 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
+    "lanes-clash-trigger": {
+      "added": "2026-12-26T20:50:00Z",
+      "alone": true,
+      "context": "Goal: two sessions never build changes that collide and leave one waiting\nProblem (rule): today no check looks before work starts, so what should the new one stop\nBased on (notes): the planning session reports that your standing rule says no coded guard covers two jobs on the same file\nBased on (notes): today two sessions changed the mail code at once and one had to wait for the other\nDeparts from: main checks for a collision only when a change is marked ready \u2014 a new check runs before the work starts\nWaiting on: the planning session finishes its plan after your answer; it acts next\nAn answer in the planning session's chat closes this too.",
+      "home": "lanes-clash-same-files",
+      "kind": "decision",
+      "n": 1413,
+      "options": [
+        {
+          "gain": "Work in the same file still runs side by side when it does not collide.",
+          "how": "Starting a job says who is already in those files, and stops only when a merge would really conflict.",
+          "id": "real-clash",
+          "key": "a",
+          "label": "Name the owner, stop real clashes",
+          "lose": "A conflict that appears later is still found late.",
+          "source": "unmeasured: checked today's clash only; no count of how often shared files conflict"
+        },
+        {
+          "gain": "No two sessions ever edit one file at once.",
+          "how": "A job cannot start while another session holds any file it needs.",
+          "id": "any-shared",
+          "key": "b",
+          "label": "Stop any shared file",
+          "lose": "More jobs wait, and your standing rule for shared files is reversed.",
+          "source": "docs/decisions/session-tiers.md:90"
+        }
+      ],
+      "port": false,
+      "rank": 42,
+      "rankAt": "2026-12-26T20:50:00Z",
+      "rankWhy": "You asked for this plan just now.",
+      "recommended": "a",
+      "ref": "step:lanes-clash-same-files, a new session is not started into files a live session is changing",
+      "repo": "swlshiv/claude-settings",
+      "short": "Same-files check",
+      "shown": [
+        {
+          "id": "real-clash",
+          "key": "a",
+          "label": "Name the owner, stop real clashes"
+        },
+        {
+          "id": "any-shared",
+          "key": "b",
+          "label": "Stop any shared file"
+        }
+      ],
+      "status": "open",
+      "title": "What should the new check stop when two jobs want the same files?",
+      "why": "It keeps your rule that jobs run side by side and still warns before the work starts."
+    },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
       "command": {
