@@ -5123,7 +5123,7 @@ def dead_job(job=DEAD_JOB, step=DEAD_STEP, start=-660, extra=(), job_id=16082603
 
 
 def stuck_world(held=None, green=None):
-    """-> (runs, jobs) of the Dec 26 shape: PR 4399's run waits for one job whose `run:` step began at -660. The newest
+    """-> (runs, jobs) of the Dec 26 shape: the watched run waits for one job whose `run:` step began at -660. The newest
     green run lacks that job; the one before it ran the step in 741 s. held: the held run's jobs. green: the earlier green
     runs' jobs, newest first."""
     held = [done_job(101), dead_job()] if held is None else held
@@ -5147,7 +5147,7 @@ def session_env(cloud=None):
 
 
 def stuck_watch(runs, jobs, cloud=None, **fake):
-    """watch_merge of the queued PR 4399 with the runs' jobs. -> (line, seconds spent, gh calls [(seconds, args)])."""
+    """watch_merge of the queued PR with the runs' jobs. -> (line, seconds spent, gh calls [(seconds, args)])."""
     lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
     with session_env(cloud):
         _, line, clock, seen, _ = watch_merge_on_fakes([pr(4399)], runs, MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
@@ -5222,7 +5222,7 @@ def case_queue_run_held_by_a_uses_step_wakes_once():
 
 
 def case_green_pr_behind_a_stuck_run_names_its_session():
-    """PR 4399's own run is green and the run of the entry directly ahead (PR 4397) is held by a dead job. The watch names
+    """The watched PR's own run is green and the run of the entry directly ahead is held by a dead job. The watch names
     that PR, its session and the run, and says not to cancel. The session is read from the `Session:` line or from a plain
     session link. No session, or a refused read of that PR, is said as such. The same session owning both PRs, or a PR two
     places behind, gets no stuck wake."""
