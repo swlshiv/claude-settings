@@ -1996,9 +1996,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         refuse(tool, "deny", "merge-role-proof", ROLE_REASON, matched)
 
     # 6a1. A cloud `merge --confirm` in a checkout whose repo the own get_session record does not name (rule merge-confirm-repo).
-    matched = repo_proof_hit(stripped, cwd, transcript, session_id)
+    notes = []
+    matched = repo_proof_hit(stripped, cwd, transcript, session_id, notes)
     if matched:
-        refuse(tool, "deny", "merge-confirm-repo", REPO_REASON, matched)
+        refuse(tool, "deny", "merge-confirm-repo", REPO_REASON + "".join(notes), matched)
 
     # 6a1'. A cloud `merge --ready` from a lane (rule merge-role-proof): after the repo proof, which names
     # the repo first. Cost: one substring test per call, and a parse and a checkout read only on a ready flag.

@@ -3006,6 +3006,26 @@ REPO_REASON = (
 )
 
 
+def _step_note(step, root):
+    """The sentence a merge-confirm-repo refusal adds about the lane step on record (`step`, "" for none) and the checkout at
+    `root`, "" for nothing to say. It prints a remedy only in a repo of _lane_merge_repos, where rule merge-role-proof allows
+    it. It never changes the verdict."""
+    if not root or not os.path.isdir(root):
+        return ""
+    branch = _lane_branch_of(root) or ""
+    if step and branch in lane_head_refs(step):
+        return ""   # the step matches the checkout, so another cause refused the call
+    if not branch.startswith(LANE_BRANCH_PREFIX):
+        return " This checkout is on no `lane/<slug>` branch, or its branch could not be read."
+    if not step:
+        return " For this session, no lane step is on record."
+    slug = branch[len(LANE_BRANCH_PREFIX):]
+    if _origin_repo(root) not in _lane_merge_repos():
+        return ""
+    return (" The lane step on record is `%s`, and this checkout is on `%s`. To record this checkout's step, run "
+            "`~/.claude/bin/merge --role lane --step %s` in its own call, from this checkout." % (step, branch, slug))
+
+
 class _FlagsUnreadable(Exception):
     """The merge tool's own parser refused a command's arguments."""
 
@@ -3059,7 +3079,7 @@ def _call_checkout(segment: str, where: str):
     return _dir_with_repo_dir(where, _merge_flags(_command_words(bare)).repo_dir)
 
 
-def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "") -> str:
+def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "", notes=None) -> str:
     """Return a short label when a cloud session's `merge --confirm` or `merge --ready` acts in a checkout that proves neither a lane (the lane arm: its branch is
     one of its step's lane branches, in a repo of _lane_merge_repos; outside LANE_MERGE_REPO it is also the pull request's own head branch) nor a lease holder (the lease arm), else ''. A record's tags prove nothing. Fails closed inside the clause,
     like role_proof_hit: an unparseable command and an unreadable checkout are each a refusal, because the guard-wide crash path fails open.
@@ -3073,17 +3093,19 @@ def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "
 
     A redirection (`2>&1`, `> run.log`) belongs to the shell, not to the merge tool, so the parser reads the segment without them
     (strip_redirections, the quote-aware reader of their shape; a quoted `<` or `>` is text and stays). When the segment no longer
-    tokenizes once they are gone (a quote left open), the merge is denied, never skipped."""
+    tokenizes once they are gone (a quote left open), the merge is denied, never skipped.
+
+    notes: a list that takes the refused call's _step_note, for the reason."""
     if not is_cloud():
         return ""
-    return "merge --confirm or --ready" if _unproved_confirm(stripped, cwd, transcript, 0) else ""
+    return "merge --confirm or --ready" if _unproved_confirm(stripped, cwd, transcript, 0, notes) else ""
 
 
 MERGE_NEST_DEPTH = 4  # `bash -c` inside `bash -c` is followed this far; a deeper script is judged as a refusal
 PROVED_FLAGS = ("--confirm", "--ready")  # each pushes to the pull request's branch from the checkout it acts in, so each takes the repo proof
 
 
-def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
+def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int, notes=None) -> bool:
     """True when a `merge --confirm` or `merge --ready` (PROVED_FLAGS) in `text` acts in a checkout the own record does not prove. `text` is the command, or a script a
     segment hands on (`bash -c`, `sh -c`, `eval`: inner_commands, the one reader of those wrappers), which runs in the directory its own
     segment is in. A `)` or `&` glued to the last word ends the merge's arguments (_command_words), so a merge closing a subshell is read.
@@ -3101,7 +3123,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
                     return True
             else:
                 where = dir_before_segment(segments, number, cwd, ends) or ""
-                if any(_unproved_confirm(script, where, transcript, depth + 1) for script in scripts):
+                if any(_unproved_confirm(script, where, transcript, depth + 1, notes) for script in scripts):
                     return True
         if merge_tool_args(segment) is None:
             continue
@@ -3131,6 +3153,9 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
             # confirm (ruling 992a). No record is needed.
             if own_id and _lease_proves(_lease_names_for(STANDING_ROLE), own_id, _checkout_top(target)):
                 continue
+            # A step named in the call overrides the record, so the record is then no cause.
+            if notes is not None and own_id and not (flags.role == ROLE_WITH_STEP and flags.step):
+                notes.append(_step_note(step, target))
         except Exception:
             pass
         return True
