@@ -1,0 +1,1 @@
+- rm-prompt-docstring-exit-zero: PR 4262 (agent MCP prompt hook, head cd8ef714d, merged or not), fix verifier F7: the module docstring of hooks/rm_prompt_answer.py says "Any error gives no output and exit 0". That is false for the import-failure refusal of an agent MCP prompt. Seen: 2026-12-03 x1

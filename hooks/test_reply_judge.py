@@ -47,6 +47,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 MODULE_PATH = os.environ.get("REPLY_JUDGE_UNDER_TEST") or os.path.join(HERE, "reply_judge.py")
 SETTINGS_PATH = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(REPO_ROOT, "settings.json")
@@ -3073,10 +3074,7 @@ class CostTests(unittest.TestCase):
     def setUpClass(cls):
         cls.base = os.path.join(ROOT, "cost")  # a subfolder of this run's ROOT: the run removes ROOT, not this
         os.makedirs(cls.base, exist_ok=True)
-        spec = importlib.util.spec_from_file_location("reply_judge_cost", MODULE_PATH)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        cls.model_timeout = module.MODEL_TIMEOUT
+        cls.model_timeout = limits.limit("reply-judge-model-seconds")  # the hook reads this row at call time
 
     @classmethod
     def tearDownClass(cls):
@@ -3099,11 +3097,44 @@ class CostTests(unittest.TestCase):
     def test_a_judged_stop_costs_one_model_call_and_no_child(self):
         run = self.stop(self.folder(), stop_hook(), [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 is judged: one model call, got %r" % run["models"])
-        self.assertEqual(run["models"][0]["timeout"], self.model_timeout)
+        self.assertEqual(run["models"][0]["timeout"], self.model_timeout,
+                         "the one call waits %r s, want the limit the limits file rules" % run["models"][0]["timeout"])
+        self.assertEqual(run["models"][0]["timeout"], 45,
+                         "the one call waits %r s, want the ruled 45 s (owner ruling 21:54 CST Dec 3, 2026)"
+                         % run["models"][0]["timeout"])
         self.assertEqual(run["children"], [], "the judge starts no child of its own")
         self.assertEqual(run["out"].strip(), "", "an allow prints nothing")
         self.assertEqual(len(run["files"]), 1, "a judged allow writes the counter only; got %r" % run["files"])
         self.assertTrue(run["files"][0].startswith("state/reply-judge/"), run["files"])
+
+    def test_the_reply_judge_settings_row_allows_the_ruled_50_seconds(self):
+        row = cost_probe.settings_timeout("reply_judge.py", "Stop")
+        self.assertEqual(row, 50, "the reply judge's Stop row allows %r s, want the ruled 50 s" % row)
+
+    def test_the_one_call_fits_the_reply_judge_settings_row_timeout(self):
+        row = cost_probe.settings_timeout("reply_judge.py", "Stop")
+        self.assertIsNotNone(row, "settings.json has a Stop row for reply_judge.py")
+        self.assertLess(self.model_timeout, row, "the model call's timeout must end before the row's hook timeout")
+
+    def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
+        folder = self.folder()
+        root = os.path.join(folder, "root")  # hooks/ and lint/ side by side, as install_root reads them
+        skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
+        shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
+        shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+        hooks = os.path.join(root, "hooks")  # the copy's limit row is taken out; the repo's limits file is not touched
+        limits_file = os.path.join(hooks, "limits.json")
+        with open(limits_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["rows"] = [row for row in data["rows"] if row.get("id") != "reply-judge-model-seconds"]
+        with open(limits_file, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        # COST_HOOKS names the copy, so the probe imports the copy's decision_watch and, through it, the copy's limits
+        run = cost_probe.run_hook(os.path.join(hooks, "reply_judge.py"), stop_hook(), folder,
+                                  [[{"ok": True}, None]], env={"COST_HOOKS": hooks})
+        self.assertEqual(run["code"], 0, "a missing limit row must fail open: want exit 0, got %r" % run["code"])
+        lines = [line for line in run["err"].splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, "the fail-open path writes one stderr line, got %r" % lines)
 
     def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_only_the_counter(self):
         folder = self.folder()

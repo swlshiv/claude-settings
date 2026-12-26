@@ -27,7 +27,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 06b31ad3cfe4ae07fd7ddcd2bc57e57923f30823
+Built from records commit eadfbc26a907a9bc6ebb30745201d3f77aae5eda
 
 - owner, 2026-11-26T13:57:00-06:00: `"ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"` — store r43, step usage-brake
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
