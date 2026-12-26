@@ -2,13 +2,25 @@
   "added": "2026-12-25T09:45:30Z",
   "alone": true,
   "context": "Goal: a request you type is worked on without a wait, and no session acts on a handoff that lost one of your rulings\nProblem (rule): may a message you type lift the check's stop for that turn, when you ruled on 2026-12-16 to keep the stop as it is?\nBased on (notes): the CI speed lane reports the stop lasts a median of 3.7 minutes over 54 checks\nBased on (notes): the lane reports the local banchi session saw it hold up a request you had just typed at 03:15 CST Dec 25, unmeasured\nBased on (read): you can already lift the stop once by typing override compaction-audit\nDeparts from: main the stop lifts only on the check's report or your typed override \u2014 a message you type also lifts it for that turn\nWaiting on: nothing stopped; the lane corrects the stop's misleading text either way",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-25T09:53:02.908Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "can we first get some ideas on how we can have the audit itself be faster? maybe some stuff pre readied before the compaction occurs so that way the audit when it fires is a rapid cross check "
+      },
+      "replied": "2026-12-25T10:50:00Z",
+      "reply": "Holding less is built and in review. Prepared list: fix three gaps, then try one audit with a hand-made list before building. Read less: no foolproof version exists and it saves 3 to 11 percent, so I recommend not building it."
+    }
+  ],
   "home": "typed-message-lifts-handoff-stop",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-25T09:53:02.908Z",
+    "at": "2026-12-26T19:59:28.413Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "can we first get some ideas on how we can have the audit itself be faster? maybe some stuff pre readied before the compaction occurs so that way the audit when it fires is a rapid cross check "
+    "note": "Let's first see how well holding less is landing then maybe audits become vastly faster"
   },
   "n": 1398,
   "options": [
@@ -35,8 +47,8 @@
   "rankWhy": "A session reported that your own request had to wait.",
   "recommended": "b",
   "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-  "replied": "2026-12-25T10:50:00Z",
-  "reply": "Holding less is built and in review. Prepared list: fix three gaps, then try one audit with a hand-made list before building. Read less: no foolproof version exists and it saves 3 to 11 percent, so I recommend not building it.",
+  "replied": "2026-12-26T20:01:00Z",
+  "reply": "Left as it is for now: we first see how holding less lands, then look at the audit speed.",
   "repo": "swlshiv/claude-settings",
   "short": "Typed message and stop",
   "shown": [

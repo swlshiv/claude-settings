@@ -1,0 +1,6 @@
+{
+  "at": "2026-12-26T19:59:28.413Z",
+  "item": "put-checks-key-on-windows-and-cloud",
+  "n": 1389,
+  "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
+}

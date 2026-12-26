@@ -2,9 +2,15 @@
   "added": "2026-12-25T10:24:30Z",
   "alone": true,
   "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
+  "closed": "2026-12-26T20:01:00Z",
   "context": "Goal: mailaudit holds only feature ideas you may still build\nProblem (goal): the folder holds 59 sets with 565 ideas that each wait for your yes or no, and no ruling of yours covers one\nBased on (notes): the compliance session reports pull request 505 records the folder as parked with no ruling\nDeparts from: main keeps the folder docs/design/design-churn/features \u2014 dropping it removes it from the tree, and git keeps the files\nWaiting on: nothing stopped; the compliance session acts on a drop",
   "home": "mailaudit-parked-feature-sets",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-26T19:59:28.413Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1401,
   "options": [
     {
@@ -44,7 +50,7 @@
       "label": "Drop the folder"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep mailaudit's 59 sets of feature ideas parked, or drop the folder?",
   "why": "Git keeps every file, so little is lost."
 }

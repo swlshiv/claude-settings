@@ -10,32 +10,37 @@
       "note": "I need someone on top of fixing the red shards. Ask windows consultant what work it's still got going on ideally it winds down for the weekend so i gotta know what's been in iits radar. and then tell the coordinator we need to address the full run being red right now and why is that and how to fix it. \n\n2. Calling checkout's head is local main or that worktree's main?\nMaybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split"
     },
     "block-unchecked-causes": {
-      "at": "2026-12-24T23:51:09.987Z",
+      "at": "2026-12-26T19:59:28.413Z",
       "choice": "none",
       "commentOnly": true,
       "item": "block-unchecked-causes",
       "label": "comment",
       "n": 1349,
-      "note": "do a prior work scna on this "
+      "note": "Do a proper bin prior work first to verify nothing is on this "
     },
-    "mailaudit-allow-auto-merge": {
-      "at": "2026-12-25T06:38:35.476Z",
-      "choice": "a",
-      "followup": true,
-      "item": "mailaudit-allow-auto-merge",
-      "label": "A: Yes, turn it on",
-      "n": 1391,
-      "note": "shouldn't have even been a question ",
-      "optionId": "turn-on"
+    "put-checks-key-on-windows-and-cloud": {
+      "at": "2026-12-26T19:59:28.413Z",
+      "item": "put-checks-key-on-windows-and-cloud",
+      "n": 1389,
+      "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
+    },
+    "reply-checker-remaining-limits": {
+      "at": "2026-12-26T19:59:28.413Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "reply-checker-remaining-limits",
+      "label": "comment",
+      "n": 1405,
+      "note": "is this reply checker read only? did we ever change / decide to change it up from the 1 in 5 thing?"
     },
     "start-pr-reason-tagging": {
-      "at": "2026-12-24T23:47:40.282Z",
+      "at": "2026-12-26T19:59:28.413Z",
       "choice": "none",
       "commentOnly": true,
       "item": "start-pr-reason-tagging",
       "label": "comment",
       "n": 1347,
-      "note": "have sessions not already started tagging prs they close?"
+      "note": "I care more first about the very recent ones -- you're saying of the ones since dec 21 only half have been labeled? How's that possible? Sounds like a gap mechanically first. I want this rightened first before we clean the past "
     }
   },
   "asks": {
@@ -750,6 +755,57 @@
       "title": "Do you sign off the wait for new agents, so I build it?",
       "why": "It stops the wasted starts at a small cost, though the hold itself and two sessions waking apart are not yet tested."
     },
+    "archive-title-lane": {
+      "added": "2026-12-26T20:00:00Z",
+      "alone": true,
+      "context": "Goal: finished sessions leave your list\nProblem (rule): you started that session, so it asks you before it is archived\nBased on (notes): the session says all its pull requests are merged, the last one is 5904, and main passes its checks\nDeparts from: main keeps a session you started open \u2014 a yes closes it\nWaiting on: nothing stopped\nThe session asked you the same question in its chat.",
+      "home": "session-title-shape",
+      "kind": "decision",
+      "n": 1410,
+      "options": [
+        {
+          "gain": "One less open session on your list.",
+          "how": "The session is closed to new messages.",
+          "id": "archive",
+          "key": "a",
+          "label": "Yes, archive it",
+          "lose": "You would reopen it to ask it something.",
+          "source": "(measured 2026-12-26, pull request 5904 reads merged)"
+        },
+        {
+          "gain": "You can still ask it questions.",
+          "how": "Nothing changes.",
+          "id": "keep",
+          "key": "b",
+          "label": "No, keep it open",
+          "lose": "It stays on your session list.",
+          "source": "(measured 2026-12-26, its row reads idle in the session list)"
+        }
+      ],
+      "port": false,
+      "rank": 120,
+      "rankAt": "2026-12-26T20:00:00Z",
+      "rankWhy": "Nothing waits on it.",
+      "recommended": "a",
+      "ref": "the session that built the new session title form",
+      "repo": "swlshiv/claude-settings",
+      "short": "Archive title session",
+      "shown": [
+        {
+          "id": "archive",
+          "key": "a",
+          "label": "Yes, archive it"
+        },
+        {
+          "id": "keep",
+          "key": "b",
+          "label": "No, keep it open"
+        }
+      ],
+      "status": "open",
+      "title": "Archive the session title session?",
+      "why": "Its work is merged."
+    },
     "behind-main-line-for-lanes": {
       "added": "2026-12-11T13:50:41-06:00",
       "context": "Goal: a lane that has lived for days is told plainly that its checkout is far behind main, without moving its work.\nProblem (goal): after a merge, main's checkout and the pinned live copy move, but a lane's own branch never does, and a lane days behind is told only at start, resume, compact, clear and fork; you asked on the page whether there is a balance, and a plan needs your sign-off before any build.\nBased on (notes): the session start lane's plan at 13:50 CST Dec 11, read-only on main at 516c04b1bc, nothing run; its cost figures are unmeasured, and I did not read the code.\nBased on (ruling): own-session-start-clean-only (date unread), may be stale: it bars new output at session start, and this plan prints at a prompt, not at start.\nDeparts from: main \u2014 a lane days behind main gets its behind-main line only at start, resume, compact, clear and fork; this adds the same line, once per new main head, at a prompt when the checkout is at least 30 commits behind.\nWaiting on: nothing stopped; the session start lane builds only after your yes and measures how far behind today's worktrees are first.",
@@ -948,260 +1004,56 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
-    "home-adlist-publish-failed": {
-      "added": "2026-12-26T19:22:00Z",
+    "override-four-limits": {
+      "added": "2026-12-26T20:00:00Z",
       "alone": true,
-      "checked_with": "local_c98bb4e3",
-      "context": "Goal: the block lists on your phone stay fresh, and the compliance work goes on\nProblem (goal): the home box's memory guard stopped the nightly ad-list publish at 04:01 CST Dec 26, so the session needs your word before it resumes\nBased on (notes): the compliance session reports it read this in the publish log on the home box at 13:16 CST Dec 26, with 961108 kB free against a floor of 1048576 kB\nDeparts from: main keeps the failed night unreported \u2014 the session tells home's triage about it, then does its Mac work\nWaiting on: the compliance session's new work; answer here or in its chat",
-      "home": "home-adlist-publish-failed",
-      "kind": "decision",
-      "n": 1403,
-      "options": [
-        {
-          "gain": "The follow-up reaches the session that holds it.",
-          "how": "It tells home's triage about the failed night, then does the Mac work.",
-          "id": "go-on",
-          "key": "a",
-          "label": "Go on",
-          "lose": "Nothing you would notice, since it sends a message and changes nothing on the box.",
-          "source": "unmeasured: checked the compliance session's message; it describes the act and measures nothing"
-        },
-        {
-          "gain": "No time is spent on the lists.",
-          "how": "It does the Mac work only.",
-          "id": "skip-lists",
-          "key": "b",
-          "label": "Skip the ad lists",
-          "lose": "The lists can stay at Dec 25 until someone looks.",
-          "source": "(measured 2026-12-26, compliance session's read of the publish log: the job was also killed each night from Dec 15 to Dec 24)"
-        }
-      ],
-      "port": false,
-      "rank": 10,
-      "rankAt": "2026-12-26T19:22:00Z",
-      "rankWhy": "The compliance session holds new work until you answer.",
-      "recommended": "a",
-      "ref": "step:home-adlist-publish-failed, the failed nightly ad-list publish",
-      "repo": "swlshiv/home",
-      "short": "Failed ad-list publish",
-      "shown": [
-        {
-          "id": "go-on",
-          "key": "a",
-          "label": "Go on"
-        },
-        {
-          "id": "skip-lists",
-          "key": "b",
-          "label": "Skip the ad lists"
-        }
-      ],
-      "status": "open",
-      "title": "Go on, starting with the failed ad-list publish?",
-      "why": "It costs one message and gets the failure to its owner."
-    },
-    "mail-receipt-review-record": {
-      "added": "2026-12-26T19:48:00Z",
-      "alone": true,
-      "context": "Goal: the mail receipt change you asked for gets merged with an honest review on file\nProblem (rule): the safety check in auto mode stopped the session from posting its review record, so only you can let it try again\nBased on (notes): the session says the record named the newest commit, and the reviewer had not read that commit, a short docs note\nBased on (notes): the last full review passed on an earlier commit, and one small test fix was added since then too\nDeparts from: main \u2014 adds one retry of a step the safety check stopped, after a new reviewer has read every new commit\nWaiting on: pull request 5907 is not merged until this is answered",
-      "home": "mail-sent-claim-needs-receipt",
-      "kind": "decision",
-      "n": 1408,
-      "options": [
-        {
-          "gain": "Your change lands with a true record.",
-          "how": "A new reviewer reads the newest commit, then the session posts a record that says only what was read.",
-          "id": "review-then-post",
-          "key": "a",
-          "label": "Yes, after a fresh review of it",
-          "lose": "One more short review run.",
-          "source": "(measured 2026-12-26, the session reported one unreviewed docs commit)"
-        },
-        {
-          "gain": "The safety check's stop stands as it is.",
-          "how": "The pull request stays open until a session on your computer handles it.",
-          "id": "leave-it",
-          "key": "b",
-          "label": "No, leave it unmerged",
-          "lose": "The mail receipt change waits, with no computer session assigned.",
-          "source": "roadmap/data/steps/mail-sent-claim-needs-receipt.json"
-        }
-      ],
-      "port": false,
-      "rank": 30,
-      "rankAt": "2026-12-26T19:48:00Z",
-      "rankWhy": "Your own ask of today is stuck on it.",
-      "recommended": "a",
-      "ref": "pull request 5907, the change that makes a session prove a message was taken",
-      "repo": "swlshiv/claude-settings",
-      "short": "Receipt review record",
-      "shown": [
-        {
-          "id": "review-then-post",
-          "key": "a",
-          "label": "Yes, after a fresh review of it"
-        },
-        {
-          "id": "leave-it",
-          "key": "b",
-          "label": "No, leave it unmerged"
-        }
-      ],
-      "status": "open",
-      "title": "May the mail receipt session record its review after a last check?",
-      "why": "A new review removes the reason for the stop, which was a record that claimed more than was read."
-    },
-    "mailaudit-allow-auto-merge": {
-      "added": "2026-12-24T20:56:00-06:00",
-      "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
-      "context": "Goal: a finished mailaudit change merges with no step on your Mac.\nProblem (rule): GitHub refuses a cloud session's queue call while the setting is off, and no grant of yours covers that setting.\nBased on (notes): The compliance session reports GitHub answered \"Auto merge is not allowed for this repository\" for mailaudit pull request 501 at 20:52.\nBased on (notes): It reports the setting is on in claude-settings, degen and ios-adblock, and off in mailaudit and home.\nDeparts from: mailaudit has the setting off \u2014 it goes on.\nWaiting on: nothing stopped; your Mac session queues mailaudit changes meanwhile.\nThe required check still holds every merge either way.",
-      "home": "step mailaudit-allow-auto-merge",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-25T06:38:35.476Z",
-        "choice": "a",
-        "followup": true,
-        "note": "shouldn't have even been a question "
-      },
-      "n": 1391,
-      "options": [
-        {
-          "gain": "Cloud sessions queue mailaudit's changes themselves.",
-          "how": "A session switches the one setting on in mailaudit.",
-          "id": "turn-on",
-          "key": "a",
-          "label": "Yes, turn it on",
-          "lose": "GitHub also offers its own auto-merge button on mailaudit."
-        },
-        {
-          "gain": "mailaudit's settings stay as they are.",
-          "how": "No setting changes.",
-          "id": "leave-off",
-          "key": "b",
-          "label": "No, leave it off",
-          "lose": "Your Mac session must queue each mailaudit change."
-        }
-      ],
-      "rank": 35,
-      "rankAt": "2026-12-24T20:56:00-06:00",
-      "rankWhy": "It removes a manual step on your Mac.",
-      "recommended": "a",
-      "ref": "the GitHub setting Allow auto-merge in mailaudit",
-      "replied": "2026-12-25T06:39:25Z",
-      "reply": "Turning it on: the compliance session has your yes.",
-      "repo": "swlshiv/mailaudit",
-      "short": "mailaudit auto-merge",
-      "shown": [
-        {
-          "id": "turn-on",
-          "key": "a",
-          "label": "Yes, turn it on"
-        },
-        {
-          "id": "leave-off",
-          "key": "b",
-          "label": "No, leave it off"
-        }
-      ],
-      "status": "open",
-      "title": "May a session turn on \"Allow auto-merge\" in mailaudit, so cloud sessions can queue its changes?",
-      "why": "It matches your other repos, and the required check still holds every merge."
-    },
-    "mailaudit-parked-design-features": {
-      "added": "2026-12-25T10:24:30Z",
-      "alone": true,
-      "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
-      "context": "Goal: mailaudit holds only feature ideas you may still build\nProblem (goal): the folder holds 59 sets with 565 ideas that each wait for your yes or no, and no ruling of yours covers one\nBased on (notes): the compliance session reports pull request 505 records the folder as parked with no ruling\nDeparts from: main keeps the folder docs/design/design-churn/features \u2014 dropping it removes it from the tree, and git keeps the files\nWaiting on: nothing stopped; the compliance session acts on a drop",
-      "home": "mailaudit-parked-feature-sets",
-      "kind": "decision",
-      "n": 1401,
-      "options": [
-        {
-          "gain": "The ideas stay one click away.",
-          "how": "Nothing changes.",
-          "id": "keep-parked",
-          "key": "a",
-          "label": "Keep it parked",
-          "lose": "565 open ideas stay in the tree with no decision."
-        },
-        {
-          "gain": "The tree holds no pile of undecided ideas.",
-          "how": "A pull request removes it.",
-          "id": "drop",
-          "key": "b",
-          "label": "Drop the folder",
-          "lose": "Getting one back means a search in git."
-        }
-      ],
-      "port": false,
-      "rank": 80,
-      "rankAt": "2026-12-25T10:24:30Z",
-      "rankWhy": "Nothing waits on it.",
-      "recommended": "b",
-      "ref": "step:mailaudit-parked-feature-sets, 59 parked feature sets in mailaudit",
-      "repo": "swlshiv/mailaudit",
-      "short": "mailaudit feature ideas",
-      "shown": [
-        {
-          "id": "keep-parked",
-          "key": "a",
-          "label": "Keep it parked"
-        },
-        {
-          "id": "drop",
-          "key": "b",
-          "label": "Drop the folder"
-        }
-      ],
-      "status": "open",
-      "title": "Keep mailaudit's 59 sets of feature ideas parked, or drop the folder?",
-      "why": "Git keeps every file, so little is lost."
-    },
-    "override-stop-everything": {
-      "added": "2026-12-24T18:35:00-06:00",
-      "context": "Goal: your override does what you mean, with no surprise.\nProblem (cannot undo): should your override also allow the commands that stop everything on the machine, since you said \"Never pass them\" on Oct 18 and later approved your override lifting the hard limits?\nBased on (read): the override record on main lists process numbers 0, 1 and -1 as never lifted (docs/decisions/owner-override.md).\nBased on (ruling): your later approval to lift the hard limits did not say whether it covers these; the Oct 18 words may be stale.\nDeparts from: main never lets your override through on these \u2014 option b would let it.\nWaiting on: this part of the override work only; the grants review acts on your pick.",
+      "context": "Goal: your override does what you mean, with no surprise\nProblem (cannot undo): two of the four limits carry your own Never words from Oct 18, and your Dec 24 yes did not say whether it covers them\nBased on (read): docs/decisions/owner-override.md:169 lists four limits your override never lifts\nBased on (ruling): you wrote on Dec 24 that you approved your override lifting the hard limits\nDeparts from: main lifts none of the four \u2014 your pick lets your override lift two or all four\nWaiting on: the grants review builds your pick; it acts next\nIn plain words, the four limits are:\n1. A setting that makes git work on another folder than the one you are in, so a command could change the wrong project.\n2. The rules on which model an agent may use and what job it may do.\n3. A command that stops every program on the computer at once, every session and app included (you said: Never pass them).\n4. The rule that keeps an agent inside its own copy of the files (you said: Never lift it).\nAn answer in the grants review's chat closes this too.",
       "home": "typed-override-lifts-hard-limits",
       "kind": "decision",
-      "n": 1379,
+      "n": 1409,
       "options": [
         {
-          "gain": "A slip cannot take down every session at once.",
-          "how": "Your override still cannot lift these commands.",
-          "id": "keep-blocked",
+          "gain": "Your override works on more, and your Never words still hold.",
+          "how": "Your override lifts the git folder limit and the model and role rules.",
+          "id": "lift-two",
           "key": "a",
-          "label": "Keep them blocked",
-          "lose": "You would run such a command yourself."
+          "label": "Lift two, keep the Never ones",
+          "lose": "An agent you override can use any model or role.",
+          "source": "docs/decisions/owner-override.md:169"
         },
         {
-          "gain": "Your override has no exceptions here.",
-          "how": "Your typed override allows these commands too.",
-          "id": "override-lifts",
+          "gain": "Your override has no exception among these.",
+          "how": "Your override lifts every one of the four.",
+          "id": "lift-all",
           "key": "b",
-          "label": "Let override lift them",
-          "lose": "One wrong command could stop all your work, and unsaved changes would be lost."
+          "label": "Lift all four",
+          "lose": "One wrong command could stop all your work, and unsaved changes would be lost.",
+          "source": "docs/decisions/owner-override.md:173"
         }
       ],
+      "port": false,
       "rank": 5,
-      "rankAt": "2026-12-24T18:35:00-06:00",
+      "rankAt": "2026-12-26T20:00:00Z",
       "rankWhy": "It guards against losing work across every session.",
       "recommended": "a",
+      "ref": "step:typed-override-lifts-hard-limits, the change that lets your override lift hard limits",
       "repo": "swlshiv/claude-settings",
-      "short": "Stop-everything block",
+      "short": "Override hard limits",
       "shown": [
         {
-          "id": "keep-blocked",
+          "id": "lift-two",
           "key": "a",
-          "label": "Keep them blocked"
+          "label": "Lift two, keep the Never ones"
         },
         {
-          "id": "override-lifts",
+          "id": "lift-all",
           "key": "b",
-          "label": "Let override lift them"
+          "label": "Lift all four"
         }
       ],
       "status": "open",
-      "title": "Should your typed override also lift the block on stop-everything commands?",
-      "why": "The damage from one wrong command cannot be undone."
+      "title": "Which of the four limits should your typed override lift?",
+      "why": "It keeps the two limits where you said Never."
     },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
@@ -1406,13 +1258,25 @@
       "added": "2026-12-25T09:45:30Z",
       "alone": true,
       "context": "Goal: a request you type is worked on without a wait, and no session acts on a handoff that lost one of your rulings\nProblem (rule): may a message you type lift the check's stop for that turn, when you ruled on 2026-12-16 to keep the stop as it is?\nBased on (notes): the CI speed lane reports the stop lasts a median of 3.7 minutes over 54 checks\nBased on (notes): the lane reports the local banchi session saw it hold up a request you had just typed at 03:15 CST Dec 25, unmeasured\nBased on (read): you can already lift the stop once by typing override compaction-audit\nDeparts from: main the stop lifts only on the check's report or your typed override \u2014 a message you type also lifts it for that turn\nWaiting on: nothing stopped; the lane corrects the stop's misleading text either way",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-25T09:53:02.908Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "can we first get some ideas on how we can have the audit itself be faster? maybe some stuff pre readied before the compaction occurs so that way the audit when it fires is a rapid cross check "
+          },
+          "replied": "2026-12-25T10:50:00Z",
+          "reply": "Holding less is built and in review. Prepared list: fix three gaps, then try one audit with a hand-made list before building. Read less: no foolproof version exists and it saves 3 to 11 percent, so I recommend not building it."
+        }
+      ],
       "home": "typed-message-lifts-handoff-stop",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-25T09:53:02.908Z",
+        "at": "2026-12-26T19:59:28.413Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "can we first get some ideas on how we can have the audit itself be faster? maybe some stuff pre readied before the compaction occurs so that way the audit when it fires is a rapid cross check "
+        "note": "Let's first see how well holding less is landing then maybe audits become vastly faster"
       },
       "n": 1398,
       "options": [
@@ -1439,8 +1303,8 @@
       "rankWhy": "A session reported that your own request had to wait.",
       "recommended": "b",
       "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-      "replied": "2026-12-25T10:50:00Z",
-      "reply": "Holding less is built and in review. Prepared list: fix three gaps, then try one audit with a hand-made list before building. Read less: no foolproof version exists and it saves 3 to 11 percent, so I recommend not building it.",
+      "replied": "2026-12-26T20:01:00Z",
+      "reply": "Left as it is for now: we first see how holding less lands, then look at the audit speed.",
       "repo": "swlshiv/claude-settings",
       "short": "Typed message and stop",
       "shown": [
@@ -1461,7 +1325,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-26T19:57:03.516Z",
+    "lastSend": "2026-12-26T19:59:28.413Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
@@ -1482,15 +1346,11 @@
     "block-unchecked-causes": {
       "read": "2026-12-25T00:03:44Z"
     },
-    "mailaudit-allow-auto-merge": {
-      "filed": "2026-12-25T06:39:25Z",
-      "read": "2026-12-25T06:39:25Z"
-    },
     "start-pr-reason-tagging": {
       "read": "2026-12-25T00:03:06Z"
     },
     "typed-message-lifts-handoff-stop": {
-      "read": "2026-12-25T09:56:50Z"
+      "read": "2026-12-26T20:01:00Z"
     }
   },
   "v": 1

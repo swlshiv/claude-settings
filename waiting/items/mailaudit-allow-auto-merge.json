@@ -1,6 +1,7 @@
 {
   "added": "2026-12-24T20:56:00-06:00",
   "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
+  "closed": "2026-12-26T20:01:00Z",
   "context": "Goal: a finished mailaudit change merges with no step on your Mac.\nProblem (rule): GitHub refuses a cloud session's queue call while the setting is off, and no grant of yours covers that setting.\nBased on (notes): The compliance session reports GitHub answered \"Auto merge is not allowed for this repository\" for mailaudit pull request 501 at 20:52.\nBased on (notes): It reports the setting is on in claude-settings, degen and ios-adblock, and off in mailaudit and home.\nDeparts from: mailaudit has the setting off \u2014 it goes on.\nWaiting on: nothing stopped; your Mac session queues mailaudit changes meanwhile.\nThe required check still holds every merge either way.",
   "home": "step mailaudit-allow-auto-merge",
   "kind": "decision",
@@ -50,7 +51,7 @@
       "label": "No, leave it off"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May a session turn on \"Allow auto-merge\" in mailaudit, so cloud sessions can queue its changes?",
   "why": "It matches your other repos, and the required check still holds every merge."
 }

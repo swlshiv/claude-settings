@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-26T20:00:00Z",
+  "alone": true,
+  "context": "Goal: your override does what you mean, with no surprise\nProblem (cannot undo): two of the four limits carry your own Never words from Oct 18, and your Dec 24 yes did not say whether it covers them\nBased on (read): docs/decisions/owner-override.md:169 lists four limits your override never lifts\nBased on (ruling): you wrote on Dec 24 that you approved your override lifting the hard limits\nDeparts from: main lifts none of the four \u2014 your pick lets your override lift two or all four\nWaiting on: the grants review builds your pick; it acts next\nIn plain words, the four limits are:\n1. A setting that makes git work on another folder than the one you are in, so a command could change the wrong project.\n2. The rules on which model an agent may use and what job it may do.\n3. A command that stops every program on the computer at once, every session and app included (you said: Never pass them).\n4. The rule that keeps an agent inside its own copy of the files (you said: Never lift it).\nAn answer in the grants review's chat closes this too.",
+  "home": "typed-override-lifts-hard-limits",
+  "kind": "decision",
+  "n": 1409,
+  "options": [
+    {
+      "gain": "Your override works on more, and your Never words still hold.",
+      "how": "Your override lifts the git folder limit and the model and role rules.",
+      "id": "lift-two",
+      "key": "a",
+      "label": "Lift two, keep the Never ones",
+      "lose": "An agent you override can use any model or role.",
+      "source": "docs/decisions/owner-override.md:169"
+    },
+    {
+      "gain": "Your override has no exception among these.",
+      "how": "Your override lifts every one of the four.",
+      "id": "lift-all",
+      "key": "b",
+      "label": "Lift all four",
+      "lose": "One wrong command could stop all your work, and unsaved changes would be lost.",
+      "source": "docs/decisions/owner-override.md:173"
+    }
+  ],
+  "port": false,
+  "rank": 5,
+  "rankAt": "2026-12-26T20:00:00Z",
+  "rankWhy": "It guards against losing work across every session.",
+  "recommended": "a",
+  "ref": "step:typed-override-lifts-hard-limits, the change that lets your override lift hard limits",
+  "repo": "swlshiv/claude-settings",
+  "short": "Override hard limits",
+  "shown": [
+    {
+      "id": "lift-two",
+      "key": "a",
+      "label": "Lift two, keep the Never ones"
+    },
+    {
+      "id": "lift-all",
+      "key": "b",
+      "label": "Lift all four"
+    }
+  ],
+  "status": "open",
+  "title": "Which of the four limits should your typed override lift?",
+  "why": "It keeps the two limits where you said Never."
+}
