@@ -784,8 +784,8 @@ LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you 
 
 
 def _runs_a_substitution(text: str) -> bool:
-    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, or a quote left open. The first two run inside
-    double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
+    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, a comment, or a quote left open. A quote in a comment
+    would hide what follows it from this reader. The first two run inside double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
     reader and shlex would take for its end, so it is never read."""
     quote, at = "", 0
     while at < len(text):
@@ -796,6 +796,8 @@ def _runs_a_substitution(text: str) -> bool:
             at += 1
         elif char == "`" or text.startswith("$(", at) or (not quote and text.startswith("$'", at)):
             return True
+        elif char == "#" and not quote and (not at or text[at - 1] in " \t\n;&|()"):
+            return True
         elif char == quote:
             quote = ""
         elif not quote and char in "'\"":
@@ -804,11 +806,43 @@ def _runs_a_substitution(text: str) -> bool:
     return bool(quote)
 
 
+# A commit message as a heredoc: `<<'EOF'` or `<<EOF` at the end of a line, alone (read from stdin) or as `"$(cat <<'EOF'`.
+MESSAGE_HEREDOC = re.compile(r"""(?P<cat>(?<=[\s=])"\$\(cat )?(?<=\s)<<[ \t]*(?P<quote>['"]?)(?P<word>\w+)(?P=quote)[ \t]*\n""")
+
+
+def _without_message_heredocs(command: str) -> str:
+    """`command` with each heredoc of the two forms above taken out, so that what is left is the commands bash runs. A heredoc whose text
+    bash could run, or whose place or end is in doubt, stays in, and the caller refuses it: one inside a quote or a comment, one with
+    no quote on its word whose text holds `$`, a backtick or a backslash, and one in `$(cat` whose text holds a `)` and also a `$`, a
+    backtick or a double quote: macOS bash 3.2 ends the `$(` at that `)` and runs what follows it."""
+    while True:
+        head = MESSAGE_HEREDOC.search(command)
+        if not head:
+            return command
+        before, rest = command[:head.start()], command[head.end():]
+        end = re.search(r"(?m)^%s$" % head["word"], rest)
+        if not end or _runs_a_substitution(before):
+            return command
+        text, after = rest[:end.start()], rest[end.end():]
+        if not head["quote"] and re.search(r"[$`\\]", text) or head["cat"] and ")" in text and re.search(r"[$`\"]", text):
+            return command
+        if head["cat"]:
+            close = re.match(r'\s*\)"', after)
+            if not close:
+                return command
+            command = before + "'message'" + after[close.end():]
+        else:
+            command = before + after
+
+
 def last_commit_call(tool: str, tool_input) -> bool:
-    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. A pipe, a
-    redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
+    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. The message may
+    be a heredoc (_without_message_heredocs). A pipe, any other redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if tool != "Bash" or not isinstance(command, str) or _runs_a_substitution(command):   # bash-only: read with bash's shlex; fails closed
+    if tool != "Bash" or not isinstance(command, str):   # bash-only: read with bash's shlex; fails closed
+        return False
+    command = _without_message_heredocs(command)
+    if _runs_a_substitution(command):
         return False
     ends = []
     segments = [s for s in split_segments(command, ends) if s.strip()]
