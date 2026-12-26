@@ -439,7 +439,7 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
     """One guard run in the probe. `desktop` is the desktop app's record of this session (a dict, or a str written as it is), put in
     a home folder of the run with the env id that names it; None leaves both out. `hat` is (hat, holder), with
     an optional place and lease line: the cwd becomes a checkout, and the fetched lease ref of that hat names the holder there, or in
-    the "project" checkout (CLAUDE_PROJECT_DIR) or the "clone" the config folder's hooks link to. Returns (decision, reason, side): the decision the run printed,
+    the "project" checkout (CLAUDE_PROJECT_DIR) or the "clone" that the files of the config folder's hooks link into. Returns (decision, reason, side): the decision the run printed,
     and what the probe saw (reads, children, files, had_reader, reading, opened...). `agent` is the payload's
     agent_id, so the call is an agent's own; None leaves it out (the orchestrator's call). `remote` is the
     value of CLAUDE_CODE_REMOTE; None leaves it unset. The runner's own value never reaches a case, so
@@ -512,11 +512,17 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
             name, holder, place, line = tuple(hat) + ("cwd", "holder")[len(hat) - 2:]
             lb_hat_checkout(dirs["cwd"], name, holder if place == "cwd" else "", line)
             if place != "cwd":
-                other = {"project": os.path.join(run, "project"), "clone": os.path.join(dirs["cfg"], "hooks")}[place]
+                other = os.path.join(run, place)
                 os.makedirs(other)
                 lb_hat_checkout(other, name, holder, line)
                 if place == "project":
                     env["CLAUDE_PROJECT_DIR"] = other
+                else:   # as installed on the Mac: a plain hooks folder whose files link into the clone
+                    os.makedirs(os.path.join(other, "hooks"))
+                    os.makedirs(os.path.join(dirs["cfg"], "hooks"))
+                    with open(os.path.join(other, "hooks", "guard.py"), "w", encoding="utf-8") as handle:
+                        handle.write("")
+                    os.symlink(os.path.join(other, "hooks", "guard.py"), os.path.join(dirs["cfg"], "hooks", "guard.py"))
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)   # this container sets one: only a case that names it has one
         env.pop("CI", None)               # CI and GITHUB_ACTIONS turn the compile queue off: a case sets them through own_env
         env.pop("GITHUB_ACTIONS", None)   # or judges a local machine, whatever runs the suite
@@ -1595,6 +1601,8 @@ for _what, _hat in (("whose hat names an earlier chat", ("triage", "old-chat")),
                     ("whose hat names its desktop id", ("triage", LB_HOST_ID, "cwd", "local")),
                     ("at work in another repo, its hat in the project's checkout", ("triage", "x", "project")),
                     ("at work in another repo, its hat in the clone", ("triage", "x", "clone"))):
+    if "clone" in _hat and sys.platform == "win32":
+        continue   # a link needs a privilege there, and the case needs the Mac's installed shape
     lb_add("a started session %s, memory 97.2%%: allowed" % _what,
            lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"},
                              desktop=dict(LB_STARTED, priorCliSessionIds=["old-chat"]), hat=_hat))
