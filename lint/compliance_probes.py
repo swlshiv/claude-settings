@@ -19,6 +19,10 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
+    python3 lint/compliance_probes.py secrets <child root>
+    python3 lint/compliance_probes.py scripts <child root>
+    python3 lint/compliance_probes.py markers <child root>
+    python3 lint/compliance_probes.py map <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py strict <child root>
 
@@ -253,6 +257,24 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
   because, until or since, in at least four words), is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
+secrets: a secret in a tracked file (decision public-paths-no-scrub), one item line per file: a base name that
+  guard_env.names_secret_file takes, or a private-key header whose first line after it, armor fields and blank lines
+  aside, opens with 60 or more base64 characters. It prints the path and the line number, never the text. An empty
+  file with such a name under a test path passes. A binary file, a link and a submodule are judged by name only. A
+  file that cannot be read makes the group unknown, unless a gap stands.
+scripts: tracked scripts against three rules, one item line per file. Each JavaScript, TypeScript and Python file:
+  guard_browser.file_hits, with the text of its relative imports added (for Python, the modules beside it too), shell
+  files left out. Each shell script, Makefile recipe line, package.json script and `run:` block: the machine-wide
+  kill reads of hooks/guard_kill.py. The same, `run:` blocks aside: guard_rm_var.rm_after_cd_hits, and a `set -e`
+  before the `cd` passes. A delete after a `cd` in a `run:` block is left out, since GitHub's default `bash -e` stops
+  at a failed `cd`. Known limit: a `run:` block with its own `shell:` that has no `-e` is not read for it either.
+  Not read: a `run:` value that goes on over plain lines, a recipe after `;` on the rule line, and output thrown away.
+  n/a with no script. A file that cannot be read makes the group unknown, unless a gap stands.
+markers: a full triplet of conflict markers in one committed file (decision commit-refuses-conflict-markers), by the
+  reads of hooks/guard_merge.py over `git diff --check` from the empty tree to HEAD. A git call that did not run is
+  unknown. Not read: a file that git takes as binary.
+map: skills/plain-english-map/scripts/map-check.mjs of this checkout, run in the child (rule tokens-read-map-first).
+  No tracked map.config.json is n/a. Exit 1 is a gap. No node, no typescript, a hang or another exit is unknown.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source.
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision
@@ -281,6 +303,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
 import argparse
 import ast
 import bisect
+import collections
 import contextlib
 import datetime
 import difflib
@@ -292,9 +315,11 @@ import io
 import itertools
 import json
 import os
+import pathlib
 import posixpath
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -329,6 +354,12 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the rollup job's name (hooks/required_check.py)
 from workflow_steps import ci_block, ci_list, ci_triggers, ready_job_groups, uncommented  # noqa: E402  the one home of the reader of a workflow's lines, `on:` and readyChecks names
 from workflow_steps import job_block, job_ids  # noqa: E402  the same home: a workflow's jobs
+from workflow_steps import block_scalar, drop_comment  # noqa: E402  the same home: a `run:` value's text
+from guard_env import names_secret_file, substitution_commands  # noqa: E402  the one secret-name list and `$(...)` read
+import guard_browser  # noqa: E402  the one home of a browser launch with no mock keychain
+import guard_kill  # noqa: E402  the one home of a machine-wide kill
+import guard_merge  # noqa: E402  the one home of the conflict-marker reads
+import guard_rm_var  # noqa: E402  the one home of a delete after a cd
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -394,6 +425,13 @@ def read(root, rel):
             return handle.read()
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def text_of(raw):
+    """The text of a file's bytes, its bad bytes replaced, or None for a binary file."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", "replace")
+    return None if b"\0" in raw else raw.decode("utf-8", "replace")
 
 
 def finish(group, lines, verdict, code):
@@ -4712,9 +4750,7 @@ def lag_script_text(root, rel):
     except UnicodeDecodeError:
         if WORKFLOW.match(rel):
             raise CannotRun("%s cannot be read as UTF-8" % rel)
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16", "replace")
-    return None if b"\0" in raw else raw.decode("utf-8", "replace")
+    return text_of(raw)
 
 
 def lag_step_start(codes, at):
@@ -5025,9 +5061,300 @@ def probe_lag(root):
     return finish("lag", purposed, "in shape", 0)
 
 
+# The groups that read a child's whole tracked tree: `secrets`, `scripts`, `markers` and `map`.
+KEY_HEADER = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+KEY_BODY_LINE = re.compile(r"[A-Za-z0-9+/]{60}")
+ARMOR_FIELD = re.compile(r"[A-Za-z-]+: .*")  # a header line of an armored key, as `Proc-Type:`
+ESCAPED_NEWLINE = re.compile(r"(?:\\r)?\\n")  # a key on one line of a JSON or code string
+MAKEFILE = re.compile(r"(^|/)((GNU)?[Mm]akefile|[^/]+\.mk)$")
+ACTION_FILE = re.compile(r"(^|/)action\.ya?ml$")
+RUN_KEY = re.compile(r"^([ \t]*)(- +)?run:[ \t]+(\S.*?)[ \t]*$")
+JS_IMPORT = re.compile(r"""\b(?:from|import|require)\b\s*\(?\s*(['"])(\.{1,2}/[^'"\n]+)\1""")
+JS_ENDS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
+MAP_SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "plain-english-map", "scripts")
+
+
+def tracked_bytes(root, rel):
+    """The bytes of a tracked file, b"" for a link or a submodule (it holds no text of its own), None when unreadable."""
+    path = os.path.join(root, *rel.split("/"))
+    if os.path.islink(path) or os.path.isdir(path):
+        return b""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def file_item(rel, detail):
+    """One gap item line. A `:` in the path would end the line's label."""
+    return "  %s: gap - %s" % (rel.replace(":", "%3A"), detail)
+
+
+def finish_files(group, items, unread, clean):
+    """The verdict of a group that prints one item line per file: a gap stands beside an unread file."""
+    if items:
+        return finish(group, items + unread_lines(unread), "out - %d file(s)" % len(items), 1)
+    if unread:
+        return finish(group, unread_lines(unread), "unknown - %d file(s) cannot be read" % len(unread), 2)
+    return finish(group, [], clean, 0)
+
+
+def key_line(text):
+    """The line number of the first private key with a body in `text`, or None."""
+    parts = [(number, part.strip(" \t\r\"'`+,")) for number, line in enumerate(text.split("\n"), 1)
+             for part in ESCAPED_NEWLINE.split(line)]
+    for at, (number, part) in enumerate(parts):
+        if not KEY_HEADER.search(part):
+            continue
+        after = next((p for _, p in itertools.islice(parts, at + 1, None) if p and not ARMOR_FIELD.fullmatch(p)), "")
+        if KEY_BODY_LINE.match(after):
+            return number
+    return None
+
+
+def probe_secrets(root):
+    items, unread = [], []
+    for rel in tracked(root):
+        found = []
+        named = names_secret_file(rel.rsplit("/", 1)[-1])
+        raw = tracked_bytes(root, rel)
+        if named and not (raw == b"" and TEST_PATH.search(rel)):
+            found.append("a secret file name")
+        if raw is None:
+            unread.append(rel)
+        else:
+            number = key_line(text_of(raw) or "")
+            if number:
+                found.append("a private key at %s:%d" % (rel, number))
+        if found:
+            items.append(file_item(rel, "; ".join(found)))
+    return finish_files("secrets", items, unread, "in shape - no secret name or private key")
+
+
+def import_paths(rel, text, lang, files):
+    """The tracked files that script `rel` imports by a relative path."""
+    folder = posixpath.dirname(rel)
+    wanted = []
+    if lang == "js":
+        masked, plain = guard_browser._mask(text, "js")
+        for found in JS_IMPORT.finditer(plain):
+            if masked[found.start()] != plain[found.start()]:
+                continue  # the word sits inside a string
+            base = posixpath.normpath(posixpath.join(folder, found.group(2)))
+            stem = base[:-3] if base.endswith(".js") else None  # TypeScript imports `./x.js` for x.ts
+            wanted.append([base, *(base + end for end in JS_ENDS), *(base + "/index" + end for end in JS_ENDS),
+                           *([stem + ".ts", stem + ".tsx"] if stem else [])])
+    else:
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            return []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names, level = [alias.name for alias in node.names], 0
+            elif isinstance(node, ast.ImportFrom):
+                level = node.level
+                names = [node.module] if node.module else [alias.name for alias in node.names]
+            else:
+                continue
+            up = posixpath.join(folder, *[".."] * max(level - 1, 0))
+            for name in names:
+                base = posixpath.normpath(posixpath.join(up, *name.split(".")))
+                wanted.append([base + ".py", base + "/__init__.py"])
+    found = (next((path for path in paths if path in files), None) for paths in wanted)
+    return sorted({path for path in found if path and path != rel})
+
+
+def browser_hits(root, rel, text, lang, files, unread):
+    """guard_browser's hits of the script `rel`. Its imports may hold the switches; a launch of an imported file is
+    that file's own hit, so it is taken off here."""
+    # A launch holds `launch` and a spawn names a Chrome: a file with neither needs no scan, which is slow.
+    if not ("launch" in text or guard_browser._CHROME_NAME.search(text)) or not guard_browser.file_hits(rel, text):
+        return []
+    whole, theirs = [text], collections.Counter()
+    for path in import_paths(rel, text, lang, files):
+        raw = tracked_bytes(root, path)
+        if raw is None:
+            unread.append(path)
+            continue
+        other = text_of(raw) or ""
+        whole.append(other)
+        theirs.update(guard_browser.file_hits(path, other))
+    return list(collections.Counter(guard_browser.file_hits(rel, "\n".join(whole))) - theirs)
+
+
+def kill_reads(script):
+    """The machine-wide kills of one shell script, read as hooks/guard.py reads a command."""
+    stripped = strip_heredoc_bodies(script)
+    texts = [stripped, *substitution_commands(script, stripped)]
+    texts += guard_kill.nested_kill_texts(texts)
+    hits, every = [], []
+    for text in texts:
+        previous, piped, ends = None, [], []
+        for segment, end in zip(split_segments(text, ends), ends):
+            tokens = segment_tokens(segment) if segment.strip() else None
+            if tokens is None:
+                previous, piped = None, []
+                continue
+            every.append(tokens)
+            hit = (guard_kill.kill_hit(tokens) or guard_kill.kill_fed_by_name(tokens)
+                   or guard_kill.kill_fed_by_pipe(tokens, previous, piped))
+            hits += [hit] if hit else []
+            previous = tokens
+            piped = piped + [tokens] if end == "|" else []
+    hit = guard_kill.lsof_pids_reach_kill(every)
+    return hits + ([hit] if hit else [])
+
+
+def delete_after_cd(script):
+    """guard_rm_var's hits of one shell script, none when `set -e` stands at each `cd`."""
+    text = strip_heredoc_bodies(script)
+    first = text.split("\n", 1)[0]
+    stops = first.startswith("#!") and any(word.startswith("-") and "e" in word for word in first.split()[1:])
+    for segment in split_segments(text):
+        tokens = segment_tokens(segment) or []
+        if tokens[:1] == ["set"]:
+            for at, word in enumerate(tokens[1:], 1):
+                if word[:1] in ("-", "+") and ("e" in word[1:] or word[1:] == "o" and tokens[at + 1:at + 2] == ["errexit"]):
+                    stops = word[0] == "-"
+        elif not stops and guard_rm_var._cd_word(segment) is not None:
+            return guard_rm_var.rm_after_cd_hits(text)
+    return []
+
+
+def run_blocks(text):
+    """The script of each `run:` key of a workflow or action file, at any indent."""
+    from all_jobs_passed_rules import yaml_scalar
+    lines, at = text.split("\n"), 0
+    while at < len(lines):
+        found = RUN_KEY.match(lines[at])
+        at += 1
+        if not found:
+            continue
+        column = len(found.group(1)) + len(found.group(2) or "")
+        value = drop_comment(found.group(3))
+        body = block_scalar(value, lines[at:], column + 1)
+        if body is None:
+            yield yaml_scalar(value)
+            continue
+        yield body
+        while at < len(lines) and (not lines[at].strip() or len(lines[at]) - len(lines[at].lstrip(" ")) > column):
+            at += 1  # a `run:` line inside this script is its text, not a key
+
+
+def shell_scripts(rel, text):
+    """(script, True when a delete after a cd counts) for each shell script that the file `rel` holds, or None when
+    the file holds no place for one. ValueError when a package.json does not parse."""
+    if MAKEFILE.search(rel):  # each recipe line is its own shell
+        lines = MAKE_CONTINUATION.sub(" ", text).split("\n")
+        return [(line.lstrip("\t " + MAKE_RECIPE_PREFIXES).replace("$$", "$"), True)
+                for line in lines if line.startswith("\t")]
+    if rel == "package.json" or rel.endswith("/package.json"):
+        held = json.loads(text or "{}")
+        scripts = held.get("scripts") if isinstance(held, dict) else None
+        if not isinstance(scripts, dict):
+            return None
+        return [(value, True) for value in scripts.values() if isinstance(value, str)]
+    if WORKFLOW.match(rel) or ACTION_FILE.search(rel):
+        return [(script, False) for script in run_blocks(text)]
+    return None
+
+
+def probe_scripts(root):
+    files = tracked(root)
+    known = set(files)
+    items, unread, seen = [], [], False
+    for rel in files:
+        name = rel.rsplit("/", 1)[-1]
+        ext = os.path.splitext(name)[1].lower()
+        holder = MAKEFILE.search(rel) or name == "package.json" or WORKFLOW.match(rel) or ACTION_FILE.search(rel)
+        if not (holder or not ext or guard_browser._lang_of(rel, "")):
+            continue
+        raw = tracked_bytes(root, rel)
+        if raw is None:
+            unread.append(rel)
+            continue
+        text = text_of(raw)
+        if text is None:
+            continue
+        lang = guard_browser._lang_of(rel, text)
+        found, scripts = [], None
+        if lang in ("js", "py"):
+            seen = True
+            found += ["a browser launch with no mock keychain: %s" % one_line(hit)
+                      for hit in browser_hits(root, rel, text, lang, known, unread)]
+        elif lang == "sh":
+            scripts = [(text, True)]
+        else:
+            try:
+                scripts = shell_scripts(rel, text)
+            except ValueError:
+                unread.append(rel)
+        if scripts is not None:
+            seen = True
+            for script, deletes in scripts:
+                found += ["a machine-wide kill: %s" % one_line(hit) for hit in kill_reads(script)]
+                if deletes:
+                    found += ["a delete after a cd: %s" % one_line(hit) for hit in delete_after_cd(script)]
+        if found:
+            items.append(file_item(rel, "; ".join(dict.fromkeys(found))))
+    return finish_files("scripts", items, sorted(set(unread)), "in shape - no breach" if seen else "n/a - no script")
+
+
+def probe_markers(root):
+    try:
+        tree = _nowindow.run(["git", "-C", root, "hash-object", "-t", "tree", "--stdin"], input=b"", capture_output=True)
+    except OSError as err:
+        raise CannotRun("git: %s" % err)
+    if tree.returncode != 0:
+        raise CannotRun("git cannot name the empty tree")
+    done = guard_merge._diff_check(root, [tree.stdout.decode().strip(), "HEAD"])
+    if done is None or done.returncode not in (0, 2):  # 2: `--check` found something
+        raise CannotRun("git diff --check did not run over HEAD")
+    found = guard_merge._kinds_of(done, root, "HEAD")
+    items = [file_item(name, "a full triplet of conflict markers") for name, kinds in found.items()
+             if guard_merge._triplet_file({name: kinds})]
+    return finish_files("markers", items, [], "in shape - no conflict markers")
+
+
+def node_run(node, args, root):
+    """(exit code, output) of one node run in `root`, stopped only on a hang."""
+    try:
+        code, out, hung = _nowindow.run_until_hang([node, *args], cwd=root, stdin=subprocess.DEVNULL,
+                                                   stderr=subprocess.STDOUT)
+    except OSError as err:
+        raise CannotRun("node: %s" % one_line(err))
+    if hung:
+        raise CannotRun("node hung")
+    return code, out
+
+
+def probe_map(root):
+    if "map.config.json" not in tracked(root):
+        return finish("map", [], "n/a - no map.config.json", 0)
+    node = shutil.which("node")
+    if not node:
+        raise CannotRun("node is not installed")
+    loader = pathlib.Path(MAP_SCRIPTS, "lib", "lazy-typescript.mjs").as_uri()  # the skill's one typescript import
+    code, _ = node_run(node, ["--input-type=module", "-e",
+                              "const {default: ts} = await import(process.argv[1]); ts.version;", loader], root)
+    if code != 0:
+        raise CannotRun("node cannot load typescript for map-check")
+    code, out = node_run(node, [os.path.join(MAP_SCRIPTS, "map-check.mjs")], root)
+    if code == 0:
+        return finish("map", [], "in shape - map-check passes", 0)
+    if code != 1:
+        raise CannotRun("map-check exit %s" % code)
+    failed = [line.split()[1] for line in out.splitlines() if line.startswith("[FAIL] ")]
+    detail = "map-check fails%s" % (": " + ", ".join(failed) if failed else "")
+    return finish("map", [file_item("map.config.json", detail)], "out - the map check fails", 1)
+
+
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
+          "secrets": probe_secrets, "scripts": probe_scripts, "markers": probe_markers, "map": probe_map,
           "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
