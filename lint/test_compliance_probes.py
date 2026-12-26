@@ -9834,6 +9834,7 @@ class ChildSuites(unittest.TestCase):
                 ("discover", {}, "python -m unittest discover -s tests"),
                 ("pytest folder", {}, "pytest tests"),
                 ("pytest bare", {}, "python3 -m pytest"),
+                ("pytest testpaths glob", {"pytest.ini": "[pytest]\ntestpaths = te?ts*\n"}, "pytest"),
                 ("own runner", {"tests/run.py": CHILD_LOADER, "Makefile": "test:\n\tpython3 tests/run.py\n"}, "make test"),
                 ("own runner by ./", {"tests/run.py": CHILD_LOADER}, "./tests/run.py"),
                 ("own runner by -m", {"tests/run.py": CHILD_LOADER}, "python3 -m tests.run"),
@@ -9928,6 +9929,8 @@ class ChildSuites(unittest.TestCase):
         for rel, text, line, flag in (
                 (self.WORKFLOW, wf % "npx playwright test --pass-with-no-tests", 4, "--pass-with-no-tests"),
                 (self.WORKFLOW, wf % "npx vitest run --passWithNoTests", 4, "--passWithNoTests"),
+                (self.WORKFLOW, wf % "npx playwright test --grep @smoke --pass-with-no-tests", 4, "--pass-with-no-tests"),
+                (self.WORKFLOW, wf % "npx jest src/grep --passWithNoTests", 4, "--passWithNoTests"),
                 ("package.json", '{"scripts": {\n"test": "jest --passWithNoTests"}}\n', 2, "--passWithNoTests"),
                 ("Makefile", "test:\n\tnpx vitest run --passWithNoTests\n", 2, "--passWithNoTests"),
                 ("scripts/ci setup.sh", "npx playwright test --pass-with-no-tests\n", 1, "--pass-with-no-tests"),
