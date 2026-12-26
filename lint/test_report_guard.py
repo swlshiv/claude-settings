@@ -10149,6 +10149,23 @@ class QueueMergeTurnTests(unittest.TestCase):
                                        "%s, %s, full report" % (notice_label, label))
                     self.assert_asks_for_report(history + notice_turn(notice, [(command, output, is_error)], ONE_LINE),
                                                 "%s, %s, one line" % (notice_label, label))
+        # A PowerShell call is read as a Bash call is. Windows runs the merge tool as merge.cmd.
+        notice = notices[0][1]
+        looked = tool_call("Bash", {"command": "ls"}, "a", MERGED_AT, "tu_ls")   # so the turn holds a Bash call too
+        for tool, merge in (("Bash", "merge"), ("PowerShell", "merge.cmd")):
+            run = "%s 12 --confirm" % merge
+            with self.subTest(tool=tool, case="the turn's own run of the merge tool"):
+                turn = [notice] + looked + tool_call(tool, {"command": run}, MERGED_AS_LINE_12, MERGED_AT, "tu_run")
+                self.assert_asks_for_report(enqueued_history() + turn + [dated(assistant_text(ONE_LINE), REPLY_AT)],
+                                            "%s: %s prints the merged-as line" % (tool, run))
+            with self.subTest(tool=tool, case="a read of the pull request this session opened in that shell"):
+                opened = ([dated(human("open it"), OWNER_AT)]
+                          + tool_call(tool, {"command": "gh pr create --draft --title t --body b"},
+                                      "https://github.com/swlshiv/claude-settings/pull/12", ENQUEUE_AT, "tu_open")
+                          + [dated(assistant_text(REPORT_LANDED), ENQUEUE_AT)])
+                read = ("gh pr view 12 --json state,mergedAt", '{"mergedAt":"%s","state":"MERGED"}' % MERGED_AT, False)
+                self.assert_asks_for_report(opened + notice_turn(notice, [read], ONE_LINE),
+                                            "%s: the create, then a read that says MERGED" % tool)
 
     def assert_refused_for_length(self, records, label):
         decision, reason = self.verdict(records)

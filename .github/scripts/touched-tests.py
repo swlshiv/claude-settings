@@ -186,7 +186,7 @@ HEAVY = {
     "merge/test_merge_ready_pass.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-state jobs",
     "merge/test_merge_records.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
     "merge/test_merge_head_runs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
-    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep, checks-windows-sweep and checks-windows-sweep-2 jobs",
+    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep, checks-windows-sweep, checks-windows-sweep-2 and checks-windows-sweep-3 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 # The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them. A suite whose classes take

@@ -3,7 +3,7 @@
   "layers": ["typecheck", "lint", "format"],
   "not_code": {
     "reason": "prose, data and markup: nothing to type check or lint",
-    "extensions": [".md", ".json", ".yml", ".yaml", ".toml", ".txt", ".tmpl", ".html", ".css", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".webmanifest", ".gitignore", ".gitattributes", ".ste-lint-exclude", ".entitlements", ".xcconfig", ".worktreeinclude", ".example", ".gz", ".xlsx", ".onnx", ".npz", ".nvmrc", ".npmrc", ".tool-versions", ".dockerignore"]
+    "extensions": [".md", ".json", ".yml", ".yaml", ".toml", ".txt", ".tmpl", ".html", ".css", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".webmanifest", ".gitignore", ".gitattributes", ".ste-lint-exclude", ".entitlements", ".xcconfig", ".worktreeinclude", ".example", ".gz", ".xlsx", ".onnx", ".npz", ".nvmrc", ".npmrc", ".tool-versions", ".dockerignore", ".plist", ".gitkeep", ".keep", ".tsv", ".regex", ".resolved", ".service"]
   },
   "languages": {
     "python": {
@@ -11,7 +11,7 @@
       "shebangs": ["python", "python3"],
       "gold": {"typecheck": "mypy --strict", "lint": "ruff check, bug rules", "format": "ruff format"},
       "typecheck": {"run": "mypy"},
-      "lint": {"run": "ruff"},
+      "lint": {"run": "ruff", "select": ["F", "E9"]},
       "format": {"skip": "after o2"}
     },
     "shell": {
@@ -54,6 +54,14 @@
       "lint": {"skip": "no bug-rule set chosen for ESLint yet"},
       "format": {"skip": "after o2"}
     },
+    "jsx": {
+      "extensions": [".jsx"],
+      "shebangs": [],
+      "gold": {"typecheck": "tsc --noEmit with checkJs", "lint": "ESLint, bug rules", "format": "Prettier"},
+      "typecheck": {"run": "jsx-imports"},
+      "lint": {"skip": "no bug-rule set chosen for ESLint yet"},
+      "format": {"skip": "after o2"}
+    },
     "powershell": {
       "extensions": [".ps1", ".psm1", ".psd1"],
       "shebangs": ["pwsh"],
@@ -77,6 +85,14 @@
       "typecheck": {"skip": "SQL has no type system outside a database"},
       "lint": {"skip": "sqlfluff is excluded by owner ruling"},
       "format": {"skip": "sqlfluff is excluded by owner ruling"}
+    },
+    "jinja": {
+      "extensions": [".j2"],
+      "shebangs": [],
+      "gold": {"typecheck": "none exists", "lint": "j2lint", "format": "none exists"},
+      "typecheck": {"skip": "no template linter adopted"},
+      "lint": {"skip": "no template linter adopted"},
+      "format": {"skip": "no template linter adopted"}
     },
     "swift": {
       "extensions": [".swift"],

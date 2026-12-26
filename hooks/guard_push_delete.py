@@ -12,7 +12,7 @@ from guard_core import (
     CMD_EXE_NAMES, GIT_OPT_WITH_VALUE, _absolute, _segment_cd_move, _segment_cd_target,
     _segment_git_c_target, shell_abs, CONTRACTION, quote_advance, _git_subcommand_index,
     _SHELLS, _strip_heredoc_bodies_unconditionally, bare_words, basename, command_indexes, inner_commands,
-    is_powershell, norm, resolve_command, segment_tokens, segment_with_vars, split_segments,
+    is_powershell, norm, plain_cmd_flag, resolve_command, segment_tokens, segment_with_vars, split_segments,
 )
 from tree_export import is_link  # the one home of "is this a symlink or junction" (hooks/tree_export.py)
 
@@ -1562,14 +1562,14 @@ def cmd_exe_delete_hit(segment: str) -> str:
     """Return the matched text when one segment runs a cmd.exe recursive delete at a
     root, a home or a glob, else ''.
 
-    Reached directly, or through a `cmd /c`/`cmd.exe /c` prefix, from either shell.
+    Reached directly, or through a `cmd /c`, `cmd /k` or `cmd.exe` prefix, from either shell.
     """
     tokens = segment_tokens(segment)
     if not tokens:
         return ""
     index = 0
     if (len(tokens) >= 2 and basename(tokens[0]) in CMD_EXE_NAMES
-            and tokens[1].lower() == "/c"):
+            and plain_cmd_flag(tokens[1:2])[0] in ("/c", "/k")):
         index = 2
     if index >= len(tokens):
         return ""

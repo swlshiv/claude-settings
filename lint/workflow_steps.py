@@ -37,7 +37,7 @@ def lint_family(path):
 LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2", "checks-hooks-3", "checks-hooks-4", "checks-hooks-5", "checks-hooks-6", "checks-hooks-7")
 CHECKS_SUITE_JOBS = (*lint_family(MERGE_CONFIG), *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-install-checkout-4", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
 # The lint jobs that stay in a row: each holds one suite, so nothing could run beside it.
-ONE_SUITE_LINT_JOBS = ("checks-4", "checks-5", "checks-8", "checks-12", "checks-14")
+ONE_SUITE_LINT_JOBS = ("checks-4", "checks-5", "checks-8", "checks-12")
 # The jobs whose suite steps run side by side: `background: true` on each, then one `wait-all:` step (lint/test_windows_split.py
 # BackgroundSuites). checks-rest and checks-rest-3 stay in a row: the `project-ops brief tool suite` of checks-rest-3 has a time limit that goes red on a busy machine.
 BACKGROUND_JOBS = (*(job for job in lint_family(MERGE_CONFIG) if job not in ONE_SUITE_LINT_JOBS), "checks-merge-install", "checks-rest-2")
@@ -134,6 +134,19 @@ def folder_job_names(folder):
     except (OSError, UnicodeError):
         pass
     return found
+
+
+READY_JOB_PREFIX = re.compile(r"^([a-z][a-z0-9_-]*):(.+)$")  # a `<job>:<step>` ready check; a step name that does not open this way is a step of job `checks`
+
+
+def ready_job_groups(checks):
+    """-> {job: [(declared name, bare step name)]} of `merge.readyChecks` `checks`, jobs in first-appearance order. An entry `<job>:<step>` names its job;
+    any other entry is a step of job `checks`. The merge tool and the `lag` group of lint/compliance_probes.py read a name with it."""
+    groups = {}
+    for entry in checks:
+        m = READY_JOB_PREFIX.match(entry)
+        groups.setdefault(m.group(1) if m else "checks", []).append((entry, m.group(2) if m else entry))
+    return groups
 
 
 def step_blocks(block):

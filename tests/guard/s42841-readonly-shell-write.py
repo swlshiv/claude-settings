@@ -497,10 +497,117 @@ e7_refuse("readonly-shell-write: a reviewer with a home runs git -C an unrelated
 ro_refuse("readonly-shell-write: gripe, a fetcher's redirect of a page into its own output folder is refused, as on main",
           "curl -sS https://example.test/doc.html > " + slash(os.path.join(E7_OUT, "doc.html")), agent_type="Explore",
           cwd=NOGIT)
-# A reviewer's read-only loop whose substitution holds a descriptor duplicate before its `)`: main refuses it (the open
-# debt on a `)` after a descriptor duplicate). The same loop with no `)` is allowed on main, and is not pinned here.
-ro_refuse("readonly-shell-write: gripe, a reviewer's read-only loop with 2>&1 in a substitution is refused, as on main",
-          'for f in a.txt b.txt; do out=$(grep -n x "$f" 2>&1); echo "$out"; done', agent_type="reviewer", cwd=NOGIT)
+# A checkout outside the temp folder these cases read, and a link in this session's scratchpad that leads into it.
+RO_CHECKOUT = os.path.join(ROOT, "ro-checkout")
+RO_CHECKOUT_CMD = slash(RO_CHECKOUT)
+
+
+def build_ro_checkout():
+    make_repo(RO_CHECKOUT, {"f.txt": "base\n"})
+    if LINKS_MADE:
+        os.makedirs(RO_SCRATCH, exist_ok=True)
+        os.symlink(RO_CHECKOUT, os.path.join(RO_SCRATCH, "ro-link"), target_is_directory=True)
+
+
+lazy_fixture([RO_CHECKOUT], build_ro_checkout)
+
+# ---- F2. A descriptor duplicate before a `)` writes no file.
+for _name, _command in (
+        ("a loop with 2>&1 in a substitution", 'for f in a.txt b.txt; do out=$(grep -n x "$f" 2>&1); echo "$out"; done'),
+        ("2>&1 before the ) of a substitution", "x=$(git status 2>&1)"),
+        ("2>&1 before the ) of a python3 -c substitution", 'out=$(python3 -c "print(1)" 2>&1)'),
+        ("2>&1 before the ) of a subshell", "(ls 2>&1)"),
+        (">&2 before the ) of a subshell", "(cd /tmp && ls >&2)")):
+    ro_allow("readonly-shell-write: %s is allowed" % _name, _command)
+# The near twins: a `)` after a redirect that names a file.
+ro_refuse("readonly-shell-write: a redirect to a file named 1 before a ) is refused", "(ls >1)")
+ro_refuse("readonly-shell-write: >& of a file name before a ) is refused", "(ls >&out.txt)")
+ro_refuse("readonly-shell-write: a file redirect after 2>&1 inside a substitution is refused",
+          "x=$(ls 2>&1 > out.txt)")
+
+
+# ---- F3. A folder the same call makes in its own scratchpad.
+def ro_made(name, folder, expected="deny", make=None):
+    """One case: a reviewer in a checkout makes `folder`, moves into it and writes a file there."""
+    command = "%s && cd %s && cat > f <<'EOF'\nx\nEOF" % (make or "mkdir -p " + folder, folder)
+    (ro_allow if expected == "allow" else ro_refuse)("readonly-shell-write: " + name, command, cwd=RO_CHECKOUT,
+                                                     session=FAKE_SESSION)
+
+
+ro_made("a write into a scratchpad folder the call makes is allowed", RO_SCRATCH_CMD + "/ro-new/deep", "allow")
+ro_made("a write into a checkout folder the call makes is refused", RO_CHECKOUT_CMD + "/ro-new")
+ro_made("a write into another session's scratchpad folder the call makes is refused", RO_OTHER_SCRATCH_CMD + "/ro-new")
+ro_made("a write into a made folder that .. takes out of the scratchpad is refused",
+        RO_SCRATCH_CMD + "/../../ro-escape")
+ro_made("a write into a made folder named by a variable is refused", '"$RO_UNSET/new"')
+ro_made("a write into a mktemp folder is refused", '"$d"', make="d=$(mktemp -d)")
+if LINKS_MADE:
+    ro_made("a write into a made folder reached through a link that leaves the scratchpad is refused",
+            RO_SCRATCH_CMD + "/ro-link/new")
+
+# ---- F4. A heredoc body fed to a script is text; one a shell may run is read.
+ro_allow("readonly-shell-write: a quoted heredoc holding > and : > fed to python3 - is allowed",
+         "python3 - <<'EOF'\nif 2 > 1:\n    print(': > x')\nEOF", cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_allow("readonly-shell-write: a quoted python3 - heredoc whose strings hold backticks and > is allowed",
+         "python3 - <<'EOF'\nF = \"```\\nx > y\\n```\"\nP = {'q': '> ```', 'c': '<!-- n -->', 'r': '`date > x`'}\nEOF",
+         cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_refuse("readonly-shell-write: an unquoted python3 - heredoc whose substitution writes into a checkout is refused",
+          "python3 - <<EOF\nprint('$(date > %s/x)')\nEOF" % RO_CHECKOUT_CMD, cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_refuse("readonly-shell-write: a heredoc fed to bash that writes into a checkout is refused",
+          "bash <<'EOF'\n: > %s/x\nEOF" % RO_CHECKOUT_CMD, cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_refuse("readonly-shell-write: a heredoc script whose own redirect target is in a checkout is refused",
+          "cat > %s/plant.sh <<'EOF'\n: > \"$f\"\nEOF" % RO_CHECKOUT_CMD, cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_refuse("readonly-shell-write: a scratchpad script holding a checkout write, run by bash in the same call, is refused",
+          "cat > %s/plant.sh <<'EOF'\n: > %s/x\nEOF\nbash %s/plant.sh"
+          % (RO_SCRATCH_CMD, RO_CHECKOUT_CMD, RO_SCRATCH_CMD), cwd=RO_CHECKOUT, session=FAKE_SESSION)
+# A shell that may run the written script, however the call names it: the body's write into the checkout counts.
+_WRITE = "cat > {0} <<'EOF'\n: > %s/x\nEOF\n" % RO_CHECKOUT_CMD
+_PLANT = RO_SCRATCH_CMD + "/x.sh"
+for _name, _command in (
+        ("bash by its name after a cd", _WRITE.format(_PLANT) + "cd %s && bash x.sh" % RO_SCRATCH_CMD),
+        ("./ after a cd", _WRITE.format(_PLANT) + "cd %s && ./x.sh" % RO_SCRATCH_CMD),
+        ("bash by its full path, written by its name after a cd",
+         "cd %s\n" % RO_SCRATCH_CMD + _WRITE.format("x.sh") + "bash " + _PLANT),
+        ("bash of a loop variable", _WRITE.format(_PLANT) + "for f in %s; do bash $f; done" % _PLANT),
+        ("verdict as a command", _WRITE.format(_PLANT) + "verdict " + _PLANT),
+        ("compile-queue run as a command", _WRITE.format(_PLANT) + "compile-queue run -- " + _PLANT),
+        ("find -exec bash {}", _WRITE.format(_PLANT) + "find %s -name x.sh -exec bash {} \\;" % RO_SCRATCH_CMD),
+        ("its quoted variable path as a command",
+         "S=%s\n" % RO_SCRATCH_CMD + _WRITE.format('"$S/x.sh"') + '"$S/x.sh"')):
+    ro_refuse("readonly-shell-write: a scratchpad script holding a checkout write, run by %s, is refused" % _name,
+              _command, cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_allow("readonly-shell-write: a script that writes only in the scratchpad, run by bash after a cd, is allowed",
+         "cat > %s <<'EOF'\n: > %s/out\nEOF\ncd %s && bash x.sh" % (_PLANT, RO_SCRATCH_CMD, RO_SCRATCH_CMD),
+         cwd=RO_CHECKOUT, session=FAKE_SESSION)
+
+
+ro_refuse("readonly-shell-write: a redirect of a python heredoc's piped output into the checkout is refused",
+          "python3 - <<'EOF' | wc -c >count.txt\nprint(1)\nEOF", cwd=RO_CHECKOUT, session=FAKE_SESSION)
+
+
+# ---- F5. A relative write inside a red-run copy. The copy is a throwaway.
+def ro_redrun(name, body, expected="deny"):
+    """One case: a reviewer in a checkout runs `body` with bash -c in a red-run copy."""
+    command = "~/.claude/bin/red-run 3241cf74f809 -- bash -c '%s'" % body
+    (ro_allow if expected == "allow" else ro_refuse)("readonly-shell-write: " + name, command, cwd=RO_CHECKOUT,
+                                                     session=FAKE_SESSION)
+
+
+ro_redrun("a relative write inside a red-run copy is allowed",
+          'cat > probe.py <<"EOF"\nprint(1)\nEOF\npython3 probe.py', "allow")
+ro_redrun("an absolute write into a checkout from a red-run copy is refused", "echo x > %s/x" % RO_CHECKOUT_CMD)
+ro_redrun("an absolute write into /tmp from a red-run copy is refused", "echo x > /tmp/probe.mjs")
+ro_redrun("a write that .. takes out of a red-run copy is refused", "echo x > ../x")
+ro_redrun("a write after a cd out of a red-run copy is refused", "cd %s && echo x > f" % RO_CHECKOUT_CMD)
+ro_redrun("a write after a cd to an unknown folder in a red-run copy is refused", 'cd "$RO_UNSET" && echo x > f')
+ro_redrun("a write under the home folder from a red-run copy is refused", "echo x > ~/probe.txt")
+ro_redrun("a touch under env -C of a checkout from a red-run copy is refused", "env -C %s touch f" % RO_CHECKOUT_CMD)
+ro_redrun("a write after an eval of a cd in a red-run copy is refused", 'eval "cd %s"; echo x > f' % RO_CHECKOUT_CMD)
+ro_redrun("a write after a sourced script in a red-run copy is refused", ". %s/x.sh; echo x > f" % RO_SCRATCH_CMD)
+ro_refuse("readonly-shell-write: a redirect of red-run's own output into the checkout is refused",
+          "~/.claude/bin/red-run 3241cf74f809 -- bash -c 'ls' > out.txt", cwd=RO_CHECKOUT, session=FAKE_SESSION)
+ro_refuse("readonly-shell-write: a relative write by bash -c with no red-run is refused",
+          "bash -c 'echo x > probe.py'", cwd=RO_CHECKOUT, session=FAKE_SESSION)
 
 # ---- G. The owner override: a timed override reaches a read-only agent until it ends, a one-act override does not.
 RO_ROLES_LABEL = "readonly-shell-write: agent_brief's READ_ONLY set loads and names its roles"

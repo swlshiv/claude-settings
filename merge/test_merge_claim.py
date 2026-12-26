@@ -28,6 +28,7 @@ from test_merge import (  # noqa: E402
     fail_section_diff, head_takes_base, install_model_guard, lint_of, list_line, merge, page, put, record, record_text,
     review_comment, section_text, sh, stamp_marker, tempfiles_in_run_folder,  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
 )
+from claim_line import claim_line  # noqa: E402  the merge tool's claim line (testing/claim_line.py)
 
 
 def setUpModule():
@@ -739,6 +740,8 @@ class TwoStepConfirm(tm.RecordsEnv):
         rc, out = self.run_merge_once("7", "--confirm")
         self.assertEqual(rc, 0, out)
         self.assertTrue(claim_pushed_line(out), "no stop line says the claim is pushed and to confirm again: %s" % out)
+        want = claim_line(7, "feat", self.head("feat"))  # the PR number and the full sha, which a CI watch is pinned to
+        self.assertTrue(claim_pushed_line(out).startswith(want), "the stop line is not the claim line %r: %s" % (want, out))
 
     def test_the_first_confirm_leaves_its_claim_commit_on_the_lane_head(self):
         before = self.head("feat")

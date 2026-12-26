@@ -27,7 +27,7 @@ session transcripts, not a repo.
 | --- | --- | --- |
 | Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose`; no line of `CLAUDE.md` states a fact about merges, session roles or CI triggers that claude-settings or the child's own workflows have changed <!-- hand:readme-serves-person --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the child's rule files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
-| Outcomes | `grep -c "rule:" CLAUDE.md`; look for a check per local rule | each local rule has a hook, test, or CI step <!-- hand:local-rule-checks n/a --> |
+| Outcomes | read each line of `CLAUDE.md` and `.claude/rules/*.md`; look for a check per local rule | each local rule names its hook, test or CI step, or says why it has none, in the rule or in a record that it names (Local rules, below) <!-- hand:local-rule-checks n/a --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the files that `restates` reads for text that departs from a shared rule, and each tracked `.md` for a dead `rule:<id>` cite (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
 | Roles | `git log -40 --format='%h %s%n%b' origin/main` | each product change has a test commit before it, or a `Red-run:` line that names a run <!-- hand:tests-first --> |
 | Roles | `grep -snE -e 'SUBAGENT_MODEL' -e '_agentCapUntil' .claude/settings.json .claude/settings.local.json` | no hit, read as `pass - n/a: no raise`; or a raise of the agent model whose `_agentCapUntil` is in the future and at most 24 hours ahead <!-- hand:model-raise n/a --> |
@@ -35,7 +35,7 @@ session transcripts, not a repo.
 | Parallelism | `$PY $P/lint/compliance_probes.py lanecap .` reads each brief and plan for a lane cap (rule parallelism-no-guessed-lane-cap); read each hit in its file | exit 0. A cap the owner named passes: the probe passes a line that cites its source, `(owner, ...)` or the owner and a date, and a cap inside a pair of quotes. A brief or plan that cannot be read is named, and is unknown (exit 2) unless a cap is found <!-- probe:lanecap --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` <!-- probe:hooks --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"`. A hook that reads the tree it sits in runs through `run-hook.sh` (Hook runner, below) <!-- probe:hookpaths --> |
-| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests` and `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready`, `edited-tests`, `shared-checks` and `hang-stop` pass; `edited-tests` may be n/a. A private repo with CI off may wait for compliance, and strict counts that wait as a miss <!-- probe:ci --> |
+| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests`, `hang-stop` and `group-clash` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `group-clash`, `queue-ready`, `edited-tests`, `shared-checks` and `hang-stop` pass; `edited-tests` may be n/a. A private repo with CI off may wait for compliance, and strict counts that wait as a miss <!-- probe:ci --> |
 | Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 <!-- probe:test-pick --> |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
 | Git | `gh api "repos/{owner}/{repo}/pulls?state=closed&per_page=20"` (read `merged_at`); `git log --first-parent --no-merges --oneline -20 origin/main`; `git grep -nE -e 'gh pr merge' -e 'enablePullRequestAutoMerge' -e 'pulls/[^ ]*/merge' -- ':!*.md'`, tests aside | `main` moves only by PR, and no workflow or script merges a PR or arms auto-merge outside the merge tool. One that does passes only where a record of the child quotes the owner's ruling for it <!-- hand:main-by-pr --> |
@@ -46,7 +46,7 @@ session transcripts, not a repo.
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding <!-- none --> |
 | Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` <!-- hand:label-runs n/a --> |
 | Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup). A file it reads that cannot be read is named, and is unknown (exit 2) unless an apt install is found <!-- probe:playwright --> |
-| Verification | list the screens, if any, and the sizes and themes they ship in. Read `$P/docs/design/checklist.md` for each | a check per screen <!-- hand:screen-checks n/a --> |
+| Verification | list the screens, if any, and the sizes and themes they ship in. Read `$P/docs/design/checklist.md` for each | a check per screen that draws it at its sizes and themes. A check that only a Mac can run counts (Mac checks, below) <!-- hand:screen-checks n/a --> |
 | Verification | `git grep -n sleep` in the CI files and tool scripts that `WAITER_FILES` names (`lint/compliance_probes.py`), tests aside; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not <!-- hand:waiter-loops --> |
 | Tokens | read the child `CLAUDE.md` section by section, and the front matter of each `.claude/rules/*.md` | a section that matters only under one folder is a path-scoped rule, unless a session needs it before its first file read (rule `tokens-folder-rules-load-by-path`) <!-- hand:folder-rules n/a --> |
 | Building | `git ls-files ':(icase)*test*'` against product files | each product module has a test <!-- hand:module-tests n/a --> |
@@ -58,6 +58,12 @@ session transcripts, not a repo.
 | Reports | none: `report_guard.py` covers it | `parent-covered` <!-- none --> |
 
 Each probe prints its group line first, then its item lines, the order the scorecard step writes.
+
+## Local rules
+
+- A local rule is a line of the child's `CLAUDE.md` or `.claude/rules/` that tells a session what to do in that repo. It needs no `rule:` anchor.
+- The reason holds what claude-settings' own map asks of its rules (`_note` in `lint/rule_mechanisms.json`). For a rule that a check could hold, it says what a hook or check would have to see. For any other rule, it says why only judgment can apply it. Several rules may share a reason that is true of each. `None enforces it yet` alone is no reason.
+- The reading checks the reason against the repo: one that is no longer true is a gap.
 
 ## Layout
 
@@ -93,6 +99,10 @@ that the branch has none. `unknown - waiting copy: no record branch` says that t
 Then read `$P/docs/design/checklist.md` for each route in `shoot.json`, at each size and theme, and put the result in the
 `screen-checks` reading. Edit no file for it.
 
+### Mac checks
+
+A check that only a Mac can run, such as one of an iPhone app screen or a widget, counts like any other. It draws the screen at the sizes and themes that the screen ships in, and it fails on a named fault. CI need not run it. One green run of the check as it is now, on a commit that holds the screen's present files, proves it. Until then the row is a gap, and a debt record names the screens that are left.
+
 ## iOS
 
 `$PY $P/lint/compliance_probes.py ios .` grades each item on its own line, against the standard in
@@ -125,7 +135,7 @@ come from `$PY $P/skills/ci-hygiene/pick_check.py --root .`, and step 22 of `ci-
 | --- | --- |
 | out | a `missing-test`, `no-rule` or `pick-miss` line |
 | partial | a `shared` line, or `skip-any: 0 of N` |
-| in shape | none of those. `checked-by`, `gone` and `every-test` lines give no miss |
+| in shape | none of those. `checked-by`, `gone`, `every-test` and `also` lines give no miss. `also` lines come only under `strict`, and judge the `test-pick: shared` exception row (decision `strict-run`) |
 | unknown | a `stale-case` line, or the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang, an unknown line kind. Do not fetch to fix it |
 
 ## Records page
@@ -358,8 +368,9 @@ matches is n/a.
 
 `hang-stop` reads every tracked workflow (decision `hang-stop`). No job or step sets `timeout-minutes`, each `run:`
 step runs under the hang-shell line of skill `ci-hygiene` snippets, "Hang stop in a child repo", and its job has a
-claude-settings `uses:` at `@stable`. A local action that a job uses is read too. A remote reusable workflow, a
-remote action and a local action that no job uses are not read.
+claude-settings `uses:` at `@stable`. A local action that a job uses is read too. A job with `actions/checkout` also has
+git's silence stop ("Hang stop in a child repo"); a checkout inside a local action is not read. A remote reusable
+workflow, a remote action and a local action that no job uses are not read.
 
 For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
 that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a

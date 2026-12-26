@@ -336,25 +336,108 @@ def ah_crash_copy():
     return folder, ""
 
 
+# Calls that only read: they pass while the audit agent runs (decision precompact-handoff, item 21). "{h}" is the handoff.
+AH_READ_COMMANDS = (
+    "git status", "git -C d log --oneline", "git log 2>&1 | head -5", "git diff", "git show HEAD", "git ls-files",
+    "git rev-parse HEAD", 'cat "{h}"', "ls -la | grep x", "cd /tmp && ls", "rg x . 2>/dev/null", "find . -name x",
+    "ls | wc -l", "ls >/dev/null", "head -5 f; tail -5 f", "ls\ncat f", "gh api repos/o/r/pulls/1",
+    # a metacharacter or a comment opener inside quotes is text
+    "grep 'a > b (c) & d' f", 'grep "/*" f', "grep '//' f", 'grep "#" f', 'grep "Don\'t" f', "grep 'a\nb' f",
+    "grep '$x `y`' f",
+)
+AH_PAGE_READ = {"action": "get", "url": "https://claude.ai/artifact/X", "collection": "items", "doc_id": "a"}
+
+# Calls that write, send, merge or spawn, and calls the read check cannot know to be reads: all stay refused.
+AH_HELD_COMMANDS = (
+    "echo hi",
+    # a redirect to a file, the glued input-and-output forms included
+    "ls > f", "cat a >> f", "ls <> f", "cat <a>b", "cat < a>b", "head <in>>out", "ls <&0>f", "ls 2>&1x",
+    "ls >/dev/null/../x",
+    # a second command
+    "ls; rm x", "ls\nrm x", "ls && git push", "ls | sh", "ls & rm x", "ls&rm x", "cat $(rm x)", "cat `rm x`",
+    'cat "$(rm x)"', "cat <(rm x)", "cat =(rm x)", "cat <<E\n$(rm x)\nE", "ls\r rm x",
+    # bash runs the second command: the # is part of a word
+    "ls \\ #; touch P", "cat a\\ # b && git push", "ls \\;#; rm x",
+    # an argument that makes a read command write or run
+    "find . -delete", "find . -exec rm {} \\;", "find . -del\\\nete", "rg --pre sh x", "git diff --output=f",
+    "git diff --outp=f", "git diff --ext-diff", "git log --textconv", "git -c x=y log",
+    "GIT_EXTERNAL_DIFF=x git diff", "./cat x", "sh -c ls",
+    # not known to be a read
+    "git fetch", 'cat "$X"', "cat 'open", "gh api -X PUT repos/o/r/pulls/1/merge", "gh api repos/o/r -f a=b",
+    "gh pr merge 1", "merge 1 --confirm",
+)
+AH_HELD_CALLS = (
+    ("Bash", {"command": "git status", "run_in_background": True}),
+    ("PowerShell", {"command": "git status"}),
+    ("Write", {"file_path": "/tmp/ah-held-write", "content": "x"}),
+    ("SendMessage", {"to": "main", "message": "x"}),
+    ("mcp__github__merge_pull_request", {"owner": "o", "repo": "r", "pullNumber": 1}),
+    ("Agent", CA_NOT_AUDIT),
+    ("ArtifactData", dict(AH_PAGE_READ, action="set", data={"n": 1})),
+    ("ArtifactData", dict(AH_PAGE_READ, out_dir="/tmp/ah-held-out")),
+    ("ArtifactData", dict(AH_PAGE_READ, zz_unknown=1)),
+    ("mcp__claude-artifacts__db_write", AH_PAGE_READ),
+)
+
+
+def ah_read_calls(cfg):
+    """Every read call of a case, as (tool, input) pairs."""
+    handoff = ah_paths(cfg)["handoff"]
+    return [("Bash", {"command": command.replace("{h}", handoff)}) for command in AH_READ_COMMANDS] \
+        + [("ArtifactData", dict(AH_PAGE_READ, action=action)) for action in ("get", "list", "query")]
+
+
+def ah_each(folder, cfg, where, calls, want):
+    """Each call of `calls` gets the decision `want` from the guard. -> why, naming the first call that does not."""
+    for tool, tool_input in calls:
+        got = ah_call(folder, cfg, where, tool, tool_input)
+        why = ov_want(got[0], got[1], want, AH_RULE)
+        if why:
+            return "%s %r: %s" % (tool, tool_input, why)
+    return ""
+
+
 @ah_timed
 def _ah_held_refuses_bash():
-    """RED: after an Audit: spawn whose agent runs, the flag holds and Bash is refused: end your turn."""
+    """After an Audit: spawn whose agent runs, the flag holds and every write, send, merge, spawn and unknown call is
+    refused: end your turn. A read is refused too while the audit is owed, and while the hold is paused."""
     folder, cfg, where, flag, why = ah_setup("held-bash", [ah_spawn("t1", AH_RUNNING)])
     if why:
         return False, why
+    read = [("Bash", {"command": "git status"}), ("ArtifactData", AH_PAGE_READ)]
+    why = ah_each(folder, cfg, where, read, "deny")
+    if why:
+        return False, "a read while the audit is owed: " + why
     why = ah_spawn_held(folder, cfg, where, flag) or ah_held_refusal(folder, cfg, where)
-    return (False, why) if why else (True, "a running Audit: spawn holds the flag, and Bash is refused until its agent ends")
+    if why:
+        return False, why
+    calls = [("Bash", {"command": command}) for command in AH_HELD_COMMANDS] + list(AH_HELD_CALLS)
+    why = ah_each(folder, cfg, where, calls, "deny")
+    if why:
+        return False, "while the audit agent runs: " + why
+    ah_write_paused(cfg)
+    why = ah_each(folder, cfg, where, read, "deny")
+    if why:
+        return False, "a read while the hold is paused: " + why
+    return True, "a running Audit: spawn holds the flag: each write, send, merge, spawn and unknown call is refused"
 
 
 @ah_timed
 def _ah_held_allows_read_helper_cleanup_respawn():
-    """RED: while the audit agent runs, a Read, the printed helper command, a disk cleanup and a second Audit: spawn
-    all pass. The first step, the hold itself, is what the current guard fails."""
+    """While the audit agent runs, a Read, a read-only shell command or page database read, the printed helper command,
+    a disk cleanup and a second Audit: spawn all pass. The reads run first with no audit flag, the control that no other
+    rule refuses one of them."""
     lines = [ah_spawn("t1", AH_RUNNING)]
     folder, cfg, where, flag, why = ah_setup("held-allows", lines)
     if why:
         return False, why
     ah_write_transcript(os.path.join(folder, "hooks"), lines)   # the cleanup probe reads the transcript from hooks/
+    owed = ah_flag_text(flag)
+    os.remove(flag)
+    why = ah_each(folder, cfg, where, ah_read_calls(cfg), "allow")
+    if why:
+        return False, "the control, a read with no audit flag: " + why
+    write(flag, owed)
     why = ah_spawn_held(folder, cfg, where, flag)
     if why:
         return False, why
@@ -363,6 +446,11 @@ def _ah_held_allows_read_helper_cleanup_respawn():
     why = ov_want(read[0], read[1], "allow", AH_RULE)
     if why:
         return False, "a Read of the handoff while the audit agent runs was not allowed: %s" % why
+    why = ah_each(folder, cfg, where, ah_read_calls(cfg), "allow")
+    if why:
+        return False, "a read while the audit agent runs was not allowed: " + why
+    if not os.path.isfile(flag):
+        return False, "a passed read cleared the hold"
     helper = 'python3 "%s" --audit-brief --handoff "%s"' % (os.path.join(folder, "hooks", "swlshiv_precompaction.py"), handoff)
     got = ah_call(folder, cfg, where, "Bash", {"command": helper})
     why = ov_want(got[0], got[1], "allow", AH_RULE)
@@ -380,7 +468,7 @@ def _ah_held_allows_read_helper_cleanup_respawn():
         return False, "a second Audit: spawn while the first runs was not allowed: %s" % why
     if not os.path.isfile(flag):
         return False, "the second Audit: spawn cleared the hold"
-    return True, "while the audit agent runs, a Read, the helper command, a disk cleanup and a second Audit: spawn pass"
+    return True, "while the audit agent runs, reads, the helper command, a disk cleanup and a second Audit: spawn pass"
 
 
 @ah_timed

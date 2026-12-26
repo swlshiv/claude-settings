@@ -19,6 +19,9 @@ Modes:
   read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
+A typed message also fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, which states the
+cost; decision fast-forward-clean-start). It prints a line when the checkout moved.
+
 Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it; elsewhere use `now-central --fill`. Never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
@@ -71,9 +74,11 @@ with the mail's address in the key.
 
 Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
-default branch's file. Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
+default branch's file. A hosted repo (lint/layout.py hosted_page) prints no line. A repo with a swlshiv origin and the default
+record branch pays one `git show` of its page mark only when a line is about to print, which the counts below leave out.
+Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
 or packed-refs takes a walk up to `.git` and a few file checks, with no git and no import of the page tool. A repo whose extras
-file names no page returns after that file read. Any other repo with nothing changed imports the page tool and reads the extras file, imports the record branch reader and takes a few stats, with no git. git runs, read-only, only when the session first
+file names no page returns after that file read, with the page tool imported and no git. Any other repo with nothing changed imports the page tool and reads the extras file, imports the record branch reader and takes a few stats, with no git. git runs, read-only, only when the session first
 checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's record branch ref on origin, origin/HEAD or origin/main, a
 packed-refs file, the local page stamp or the url in the repo's extras file changed since: 2 starts with an extras file that
 names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
@@ -484,6 +489,18 @@ def title_line(raw, titles=()):
         return None
 
 
+def checkout_move_line(raw):
+    """An owner prompt fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, decision
+    fast-forward-clean-start). Prints its line when it moved. Advisory: an error goes to stderr."""
+    try:
+        import clean_forward
+        text = clean_forward.forward(json.loads(raw.decode("utf-8")), prompt=True)
+        if text:
+            print(text)
+    except Exception as e:
+        print("local_time: checkout move: %s" % e, file=sys.stderr)
+
+
 def _strings(obj):
     """Every string in a tool_response of any shape: a str, a list, a dict, nested."""
     if isinstance(obj, str):
@@ -741,15 +758,9 @@ def page_behind_line(raw):
         if not (os.path.isfile(os.path.join(lint, "layout.py")) and os.path.isfile(os.path.join(tool, "stale_pages.py"))):
             return
         sys.path.insert(0, lint)
-        url = None  # no extras file: turn_line reads the default branch's, which runs git, only after a watched file changed
-        if own:
-            import layout
-            url = layout.waiting_page(root)
-            if url == "unknown":
-                return
         sys.path.insert(0, tool)  # stale_pages imports splice from its own folder
         import stale_pages
-        text = stale_pages.turn_line(root, url, base)
+        text = stale_pages.turn_line(root, None, base)  # it reads the page's link: the extras file's, else the default branch's
         if text:
             print(text)
     except Exception as e:  # advisory: the time line, the capture and the mail still run
@@ -842,6 +853,7 @@ def main(argv):
                     rename = title_line(raw, titles)
                     if rename:
                         print(rename)
+                    checkout_move_line(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
             try:

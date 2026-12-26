@@ -29,6 +29,7 @@ import re
 import sys
 
 import shared_names
+from shared_names import SHELL_TOOLS
 from guard_core import basename, refuse, resolve_command, segment_tokens, split_segments
 from send_text import send_texts
 
@@ -38,7 +39,6 @@ REMEDY = ("this message forecasts what a check will refuse, block, catch, flag, 
           "not run it. Run the check first, and name the file in the sentence (outside any cite) so the run backs it, or add a "
           "backing cite at head: `(test path::name)`, where the file defines that name, or `(read path)`, where the file "
           "is one the claim names (named in the sentence, outside the cite). Or drop the forecast.")
-SHELL_TOOLS = ("Bash", "PowerShell")
 MATCH_MAX = 120  # most characters of the claim the refusal logs # time-pinned-ok: only sets how much of the claim the refusal log keeps, it changes what a person reads
 
 # The words of a verdict claim: a sentence holds one of each list, whole words in any case. Past tense ("refused") is no

@@ -81,6 +81,10 @@ import subprocess
 import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
+    from shared_names import SHELL_TOOLS  # the one home of the shell tool names
+except ImportError:  # the hook never dies for a missing helper
+    SHELL_TOOLS = ("Bash", "PowerShell")
+try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
@@ -234,7 +238,7 @@ def _written_names(after_records, baseline, memory_dir, candidate_names):
     session's own tool uses wrote since the last human message.
 
     A Write/Edit/MultiEdit naming a file directly in `memory_dir` writes that one name,
-    regardless of mtime. A Bash tool use whose command text names `memory_dir` (item 3) marks
+    regardless of mtime. A shell tool use whose command text names `memory_dir` (item 3) marks
     every candidate name its command text also names as a whole path component, or, when it
     names only the folder, every candidate name -- but a Bash-marked name counts only when its
     own mtime is after `baseline` (item 2): with no baseline at all, no Bash-marked name counts,
@@ -258,7 +262,7 @@ def _written_names(after_records, baseline, memory_dir, candidate_names):
                 base = os.path.basename(target)
                 if base in candidate_names:
                     written.add(base)
-            elif name == "Bash":
+            elif name in SHELL_TOOLS:
                 cmd = inp.get("command")
                 if not isinstance(cmd, str) or not cmd:
                     continue
