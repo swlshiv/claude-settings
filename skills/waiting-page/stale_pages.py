@@ -595,8 +595,8 @@ def read_published(root):
         return None
 
 
-# The page-built stamp: triage writes it on the record branch at each republish of the live page, after the publish
-# succeeds, so a fresh cloud container (no local stamp) can read it. JSON {"blob": ..., "at": ...}.
+# The page-built stamp: hooks/page_built_write.py writes it on the record branch after each successful republish of the
+# live page, so a fresh cloud container (no local stamp) can read it. JSON {"blob": ..., "at": ...}.
 #   blob: the 40-hex git blob sha of skills/waiting-page/page.html at origin/main at the republish (what read_origin_main
 #         returns as its sha; `git rev-parse origin/main:skills/waiting-page/page.html`). Written only from a real
 #         republish: a stamp for a build that did not happen would hide a stale page.
