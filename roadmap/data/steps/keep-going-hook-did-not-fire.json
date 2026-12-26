@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "doing",
- "updatedAt": "2026-12-26T13:25:55-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-26T15:53:48-06:00",
  "id": "keep-going-hook-did-not-fire",
  "title": "Find why no hook stopped triage from ending a turn with queued asks unstarted",
  "why": "The owner had to ask why the asks were not started.",
  "source": "Owner, triage chat, 13:25 CST Dec 26: \"spawn another session to determine why my keep going hooks didn't fire on you here and instead i had to talk to you\"",
- "note": "A child session of triage investigates."
+ "note": "Done check green on main: #5909 (merged 2566488ee). Unmeasured: whether the wake reaches a cloud session."
 }
