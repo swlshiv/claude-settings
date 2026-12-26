@@ -96,15 +96,16 @@ def git(args, env, cache=None, timeout=None, input_text=None):
     """One git process. Returns (returncode, stdout, stderr). Raises MailError on a timeout, a hang or a missing git.
     `timeout` None is no total time bound: only the hang stop ends the run (decision hang-stop).
     No prompt can open: a hook has no terminal to answer it. A ssh command or GIT_SSH program the caller set is kept;
-    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. A named timeout kills
-    git but not its ssh child, so the connect bound stops a connecting ssh from outliving the step."""
+    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. A named timeout ends
+    git's whole process tree on Windows (_nowindow.run tree=True). Elsewhere it kills git but not its ssh child, so the
+    connect bound stops a connecting ssh from outliving the step."""
     run_env, prefix = _git_start(env, cache)
     # Bytes in and out: text mode on Windows may rewrite "\n" to "\r\n" on the child's stdin, which would change
     # blob bytes and put a CR in an index path.
     data = None if input_text is None else utf8(input_text)
     stop = {"hang": _nowindow.hang_seconds_default()} if timeout is None else {"timeout": timeout}
     try:
-        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, **stop)
+        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, tree=True, **stop)
     except _nowindow.ChildHung as hung:
         raise MailError("%s in %s" % (hung, args[0]))
     except subprocess.TimeoutExpired:
