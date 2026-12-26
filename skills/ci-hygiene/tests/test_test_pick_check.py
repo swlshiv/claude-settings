@@ -515,7 +515,7 @@ CHILD_PICKS = [
          "native/ManifestKit/Tests/ManifestKitTests/AssignTests.swift"),
         ("native/Manifest/Views/Shell.swift", "native/ManifestUITests/ShellUITests.swift"),
         ("native/ManifestKit/Sources/ManifestKit/Bare.swift", None)]),
-    ("home", "tools/tests-for.mjs", "web/a.test.js", [
+    ("home", None, "web/a.test.js", [  # its select is the shared picker, which runs for real
         ("ios/HomeApp/Climate.swift", "ios/HomeAppTests/tests/ClimateTests.swift"),
         ("ios/HomeApp/Bare.swift", None)]),
     ("degen", "scripts/tests-for.py", "tests/server/test_a.py", [

@@ -1513,12 +1513,14 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
 # classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows and
-# tile_windows, select (home keeps its selector at tools/tests-for.mjs, tile_windows at test/tests-for.py).
+# tile_windows, select (home's is the shared picker, tile_windows keeps its selector at test/tests-for.py).
 # home's add-on part installs inside its argv, not by `install`: a home head with no requirements file must still run
 # the other parts, and a missing lockfile stops every part of a touched-tests run.
 # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+HOME_SELECT_PIN = ["python3", "{settings}/lint/shared_picker.py", "--profile", "home", "{path}"]
+# copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
 HOME_ADDON_PINS = {
-    "classify": "fail_line", "install": None, "lockfile": None, "select": ["node", "tools/tests-for.mjs", "{path}"],
+    "classify": "fail_line", "install": None, "lockfile": None, "select": HOME_SELECT_PIN,
     "argv": ["sh", "-c", """set -e
 req=addon/homeapp-push/tests/requirements.txt
 py=python3
@@ -1541,10 +1543,10 @@ CHILD_ROWS = [
         "lockfile": "package-lock.json", "link": "node_modules"}),
     ("home", "js", "web/model.js", "web/model.test.js", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
-        "install": None, "lockfile": None, "select": ["node", "tools/tests-for.mjs", "{path}"]}),
+        "install": None, "lockfile": None, "select": HOME_SELECT_PIN}),
     ("home", "py", "tools/switchbot-ble-gaps.py", "tools/test_switchbot_ble_gaps.py", {
         "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None,
-        "select": ["node", "tools/tests-for.mjs", "{path}"]}),
+        "select": HOME_SELECT_PIN}),
     ("home", "addon", "addon/homeapp-push/app/push.py", "addon/homeapp-push/tests/test_push.py", HOME_ADDON_PINS),
     ("home", "addon", "addon/homeapp-push/app/main.py", "addon/adlist-publish/tests/test_run_sh.py", HOME_ADDON_PINS),
     # copy-of: hooks/mutate_guard.py: a pin of the literal profile; test_each_child_profile_pins_its_literal_values keeps them equal
@@ -1644,7 +1646,7 @@ def known_profile_keys():
     banchi = mutate_guard.REPLAY_PROFILES.get("banchi", {})
     entries = [mutate_guard.REPLAY_PROFILES.get("claude_settings", {}), mutate_guard.REPLAY_PROFILES.get("q_max", {}),
                banchi, *banchi.get("parts", {}).values()]
-    return set().union(*entries, {"pick_only"})
+    return set().union(*entries, {"pick_only", "picks"})
 
 
 def child_pattern(profile, field, label):
@@ -1742,6 +1744,9 @@ class ChildProfileTests(unittest.TestCase):
                 with self.subTest(profile=label, field=field):
                     got = replay_value(profile, field)
                     self.assertEqual(got, want, "%s: %s is %r, want %r" % (label, field, got, want))
+        for part, profile in mutate_guard.REPLAY_PROFILES["home"]["parts"].items():  # the parts with no row above too
+            with self.subTest(profile="home " + part, field="select of every part"):
+                self.assertEqual(profile.get("select"), HOME_SELECT_PIN, "home %s does not pick by the shared picker" % part)
 
     def test_each_swift_suite_sits_in_a_pick_check_only_part(self):
         # A Swift suite cannot run on the replay's Linux, so no part that the mutation report runs may name one.
