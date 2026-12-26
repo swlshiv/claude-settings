@@ -34,6 +34,13 @@ MERGE_CLAIM_PUSHED_READ = "^" + re.escape(MERGE_CLAIM_PUSHED_PREFIX) + r"(\d+) i
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
 BATCH_PREFIX = "batch-"
 
+def is_cloud(env=None) -> bool:
+    """True in a Claude Code cloud session: CLAUDE_CODE_REMOTE is exactly "true", in `env` or else in the environment, read
+    at each call. Shell and JavaScript cannot import this and read the variable themselves; `tier_line` in
+    hooks/session_start.sh also takes CLAUDE_CODE_REMOTE_SESSION_ID, to ask another question: can a parent record exist."""
+    return (os.environ if env is None else env).get("CLAUDE_CODE_REMOTE") == "true"
+
+
 # The tools that run a shell command line. A rule that reads a command reads it from each of them.
 SHELL_TOOLS = ("Bash", "PowerShell")
 

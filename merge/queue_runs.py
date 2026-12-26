@@ -43,7 +43,8 @@ def job_failed(job):
 
 def cancel_replaced(host, say, errors):
     """Cancel each replaced run, one printed line each."""
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+    from shared_names import is_cloud  # here: the cancel script imports this module with only merge/ on sys.path
+    if is_cloud():
         return
     reading = "the unfinished runs"
     try:
