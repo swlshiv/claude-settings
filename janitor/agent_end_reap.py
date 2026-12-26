@@ -335,14 +335,11 @@ def log(record: dict, replace_run=None, give_up_at=None):
             temp = "%s.%d.tmp" % (path, os.getpid())
             with open(temp, "w", encoding="utf-8") as handle:
                 handle.writelines(kept + [line])
-            while True:
-                try:
-                    os.replace(temp, path)  # a reader never sees an empty or half-written file
-                    break
-                except PermissionError as exc:  # Windows: the destination is held a moment
-                    if time.monotonic() >= deadline:
-                        raise LogWaitTimeout("payload log replace refused until the deadline: %r" % exc)
-                    time.sleep(LOG_RETRY_SECONDS)
+            import file_lock  # lazy: only a write reaches here
+            try:
+                file_lock.replace_file(temp, path, give_up_at=deadline)  # a reader never sees half a file
+            except PermissionError as exc:
+                raise LogWaitTimeout("payload log replace refused until the deadline: %r" % exc)
     except Exception as exc:
         try:
             run = record.get("run")

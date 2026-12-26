@@ -88,6 +88,11 @@ STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 STALL_WATCH_SUITE = os.path.join(HERE, "test_stall_watch_stop.py")
 SIM_LEASE = os.path.join(HERE, "..", "bin", "sim-lease")
 TRANSCRIPT = os.path.join(HERE, "..", "lint", "_transcript.py")
+PRECOMPACT = os.path.join(HERE, "swlshiv_precompaction.py")
+PRECOMPACT_SUITE = os.path.join(HERE, "test_precompact_handoff.py")
+# The targets of the file replace that survives a reader (file_lock.replace_file and its callers), judged by
+# test_precompact_handoff.py. Each is laid out as a whole hooks folder, so the suite imports the mutated module.
+REPLACE_TARGETS = ("replacehome", "replaceoverride", "replacecheckout", "replacetree", "replaceprecompact")
 
 # A mutation names the file it breaks and the suite that must catch it. "guard" is the default, so
 # every mutation written before the watch existed reads unchanged.
@@ -109,6 +114,11 @@ TARGETS = {
     # lint/_transcript.py, which the guard loads for a page database call. The guard family is laid out as for "guard",
     # and the mutated file replaces the copy's lint/_transcript.py.
     "transcript": (TRANSCRIPT, SUITE, "GUARD_UNDER_TEST", "transcript"),
+    "replacehome": (os.path.join(HERE, "file_lock.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_home"),
+    "replaceoverride": (OVERRIDE, PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_over"),
+    "replacecheckout": (os.path.join(HERE, "guard_checkout.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_check"),
+    "replacetree": (os.path.join(HERE, "guard_shared_tree.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_tree"),
+    "replaceprecompact": (PRECOMPACT, PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_pre"),
 }
 
 # (label, anchor text found once in the source, its mutated replacement, target, required case
@@ -5818,6 +5828,7 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     env.pop("DECISION_WATCH_UNDER_TEST", None)
     env.pop("RULING_HOME_UNDER_TEST", None)
     env.pop("CALL_JUDGE_UNDER_TEST", None)
+    env.pop("PRECOMPACT_HANDOFF_UNDER_TEST", None)
     env[variable] = copy_path
     env["CLAUDE_CONFIG_DIR"] = config_dir
     env.pop("MUTATE_ONLY", None)
@@ -6004,6 +6015,15 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         if target == "transcript":
             with open(os.path.join(root, "lint", "_transcript.py"), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(sources[target].replace(old, new, 1))
+    elif target in REPLACE_TARGETS:
+        root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
+        tree = os.path.join(root, "hooks")
+        mutate_shared.guard_tree(tree)
+        lay_out_guard_reads(root)
+        tracked_tree.copy_tracked(root, *GUARD_READ_FOLDERS, root=os.path.dirname(HERE))
+        with open(os.path.join(tree, os.path.basename(TARGETS[target][0])), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(sources[target].replace(old, new, 1))
+        return os.path.join(tree, os.path.basename(PRECOMPACT))  # the suite puts its folder first on sys.path
     else:
         copy_path = os.path.join(work, "%s_%s.py" % (stem, mutate_shared.safe_name(name)))
         mutated = sources[target].replace(old, new, 1)

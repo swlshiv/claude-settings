@@ -325,7 +325,8 @@ def _write(path, data):
     scratch = "%s.%s.tmp" % (path, uuid.uuid4().hex)
     with open(scratch, "w", encoding="utf-8") as handle:
         json.dump(data, handle)
-    os.replace(scratch, path)
+    import file_lock  # lazy: only a write reaches here
+    file_lock.replace_file(scratch, path)
 
 
 def _length_end(at, number, unit):

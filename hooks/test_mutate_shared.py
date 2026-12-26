@@ -474,7 +474,7 @@ TEMP_STANDIN = 36  # len(tempfile.gettempdir()) on the Windows PC this was measu
 PID_STANDIN = 12345  # a 5-digit pid, the digits in a run folder's name and in main's work folder's name
 TEST_WORK_PREFIX = "w"  # the one-character prefix run_main_outcome_on gives main's work folder under the run folder
 PROD_WORK_PREFIX = "mutate_guard_%d-"  # main's work folder prefix, the mkdtemp call in mutate_guard.main: 19 characters at a 5-digit pid
-GUARD_ROOT_TARGETS = ("guard", "simlease", "audit")  # the targets lay_out builds a guard root for, with the read folders in it
+GUARD_ROOT_TARGETS = ("guard", "simlease", "audit") + mutate_guard.REPLACE_TARGETS  # the targets lay_out builds a guard root for, with the read folders in it
 
 
 def guard_root_stem_length():
