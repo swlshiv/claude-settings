@@ -26,6 +26,7 @@ import test_merge as tm  # noqa: E402  the git half's fixture and fakes (merge/t
 import test_lane_lint as tl  # noqa: E402  the lane lint's fixtures and bases (merge/test_lane_lint.py), one home: importing it runs none of its cases; it also sets the lint, hooks and testing paths
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py)
+from _test_standin import write_standin  # noqa: E402  the one home of a stand-in (lint/_test_standin.py)
 from test_cheap_lints import ALSO_FAILS_ON_BASE, BASE_NOT_READ, PASSES_ON_BASE  # noqa: E402  the three base phrases, one home: lint/test_cheap_lints.py BaseRun
 from workflow_steps import CHECKS_SUITE_JOBS, job_block, job_re, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
 import test_idle_prs as idle  # noqa: E402  the idle-red fake host (IdleHost) and its runs (one home: test_idle_prs.py); importing it runs none of its cases
@@ -1467,16 +1468,19 @@ class PreReadyBaseRun(tl.CiJobStub, unittest.TestCase):
         self.git("add", "-A")
         self.git("-c", "user.name=lane", "-c", "user.email=lane@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
 
-    def make_repo(self, base_files, head_files, origin=True, remove=(), tip=None):
+    def make_repo(self, base_files, head_files, origin=True, remove=(), tip=None, texts=None, folder="repo"):
         """The checkout at <case>/repo: a base commit holding `base_files`, then a head commit that removes `remove` and adds `head_files`. origin/main
         names the base commit when `origin`. `tip` = (remove, add) makes origin/main name a commit T cut from the base commit instead: T removes the
         first list and adds the second, so the checkout is behind the tip and the merge base is the base commit (self.tip_sha is T). The base sha is
-        read as its commit is made. Each file's text is its own path."""
-        self.wt = os.path.join(self.t, "repo")
+        read as its commit is made. Each file's text is its own path, but `texts` (path -> text) adds base files with the text given. `folder`
+        names the checkout's folder."""
+        self.wt = os.path.join(self.t, folder)
         os.makedirs(self.wt)
         self.git("init", "-q")
         for path in base_files:
             tm.put(os.path.join(self.wt, path), path + "\n")
+        for path, text in (texts or {}).items():
+            tm.put(os.path.join(self.wt, path), text)
         self.commit("base")
         self.base_sha = self.git("rev-parse", "HEAD")
         target = self.base_sha
@@ -1704,6 +1708,102 @@ class PreReadyBaseRun(tl.CiJobStub, unittest.TestCase):
         self.assertEqual(match.group(1), self.base_sha[:9], "the row names %s as the base, not the merge base %s" % (match.group(1), self.base_sha[:9]))
         self.assertEqual(state, "fail", "a base pass turned the check's fail into %s: %s" % (state, out))
         self.assert_still_refuses(checks)
+
+    # A check that needs installed packages. The real bin/ci-job runs the workflow; npm, npx, pip and yarn are stand-ins that record their folder and arguments.
+    CHECK_DEPS = ("import os, sys\n"
+                  "wanted = sys.argv[1:] or ['installed']\n"
+                  "sys.exit(0 if all(os.path.exists(w) for w in wanted) and not os.path.exists('BROKEN') else 1)\n")
+    INSTALL_STEP = "      - name: Install deps\n        run: npm ci\n"
+    CHECK_STEP = "      - name: Check deps\n        run: python3 lint/check_deps.py\n"
+
+    def install_repo(self, steps, head_files=("BROKEN",), base_files=("base.txt",), remove=()):
+        """A checkout, in a folder with a space, whose job `checks` holds `steps`, with the stand-ins on PATH and a rerun cache of its own.
+        npm writes `installed`, and fails in a tree that holds NO_INSTALL."""
+        workflow = "name: t\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(steps)
+        self.make_repo(list(base_files), list(head_files), remove=remove, folder="a repo",
+                       texts={".github/workflows/checks.yml": workflow, "lint/check_deps.py": self.CHECK_DEPS,
+                              ".gitignore": "installed\ntyped\n"})
+        self.installs = os.path.join(self.t, "install-calls.txt")
+        stubs = os.path.join(self.t, "stubs")
+        os.makedirs(stubs)
+        record = "#!/bin/sh\necho \"$(pwd -P)|%s $*\" >> '" + self.installs.replace("\\", "/") + "'\n"
+        write_standin(stubs, "npm", record % "npm" + "if [ -e NO_INSTALL ]; then exit 1; fi\ntouch installed\n")
+        write_standin(stubs, "npx", record % "npx" + "touch typed\n")
+        write_standin(stubs, "pip", record % "pip")
+        write_standin(stubs, "yarn", record % "yarn")
+        env = unittest.mock.patch.dict(os.environ, {"PATH": os.pathsep.join([stubs, os.environ.get("PATH", "")]),
+                                                    "XDG_CACHE_HOME": os.path.join(self.t, "cache")})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("CI_JOB_NO_CACHE", "VERDICT_LOG"):
+            os.environ.pop(name, None)  # patch.dict puts both back
+
+    def base_installs(self):
+        """The stand-ins' calls made outside the checkout, each `<command> <args>`."""
+        if not os.path.exists(self.installs):
+            return []
+        with open(self.installs, encoding="utf-8") as f:
+            rows = [line.rstrip("\n").partition("|") for line in f]
+        return [call for where, _, call in rows if os.path.basename(where) != os.path.basename(self.wt)]
+
+    def assert_passes_on_base(self, out, name):
+        rest = self.phrase(out, "fail", name)
+        self.assertIsNotNone(rest, "no `fail %s (` line: %s" % (name, out))
+        self.assertRegex(rest, "^" + PASSES_ON_BASE, "the base read did not say the check passes on the base: %s" % out)
+
+    def test_a_check_that_needs_an_install_is_not_said_to_fail_on_the_base(self):
+        for listed in (True, False):
+            with self.subTest(listed_in_ready_checks=listed):
+                self.t = tempfile.mkdtemp(dir=tl.RUN_FOLDER)
+                self.init_stub()
+                self.install_repo([self.INSTALL_STEP, self.CHECK_STEP])
+                rows, state, out = self.pre_ready(["Install deps", "Check deps"] if listed else ["Check deps"])
+                self.assert_passes_on_base(out, "Check deps")
+                self.assertEqual(self.base_installs(), ["npm ci"], "the base copy did not install once: %s" % out)
+                self.assertEqual(state, "fail", out)
+
+    def test_a_check_that_needs_an_install_and_fails_on_the_base_says_also_fails(self):  # the control: green on the old code
+        self.install_repo([self.INSTALL_STEP, self.CHECK_STEP], head_files=("note.txt",), base_files=("base.txt", "BROKEN"))
+        rows, state, out = self.pre_ready(["Check deps"])
+        rest = self.phrase(out, "fail", "Check deps")
+        self.assertIsNotNone(rest, "no `fail Check deps (` line: %s" % out)
+        self.assertRegex(rest, "^" + ALSO_FAILS_ON_BASE, "a check that truly fails on the base does not say so: %s" % out)
+
+    def test_the_failing_checks_of_one_job_install_once_on_the_base(self):
+        second = "      - name: Check deps again\n        run: python3 lint/check_deps.py installed\n"
+        for install_fails in (False, True):
+            with self.subTest(install_fails_on_base=install_fails):
+                self.t = tempfile.mkdtemp(dir=tl.RUN_FOLDER)
+                self.init_stub()
+                self.install_repo([self.INSTALL_STEP, self.CHECK_STEP, second],
+                                  base_files=("base.txt", "NO_INSTALL") if install_fails else ("base.txt",),
+                                  remove=("NO_INSTALL",) if install_fails else ())
+                rows, state, out = self.pre_ready(["Check deps", "Check deps again"])
+                for name in ("Check deps", "Check deps again"):
+                    if install_fails:
+                        self.assertEqual((self.phrase(out, "fail", name) or "").split("):")[0],
+                                         "base not read: install step Install deps did not pass on %s" % self.base_sha[:9],
+                                         "a base whose install failed does not read as not read: %s" % out)
+                    else:
+                        self.assert_passes_on_base(out, name)
+                self.assertEqual(self.base_installs(), ["npm ci"], "npm did not run exactly once on the base: %s" % out)
+
+    def test_the_base_copy_runs_the_install_steps_above_the_check_by_ci_job_s_names(self):
+        """An unnamed install (ci-job names it `step N`, wait steps not counted) and a quoted name with a comment line are run. A commented
+        install line, a pip install and an install below the failing check are not."""
+        steps = ["      - uses: actions/checkout@v4\n",
+                 "      - name: Setup\n        background: true\n        run: echo setup\n",
+                 "      - wait-all: true\n",
+                 "      - run: npm ci\n",
+                 "      - name: \"Astro types\"\n        run: |\n          # types first\n          npx astro sync\n",
+                 "      - name: Decoy\n        run: |\n          # npm ci --decoy\n          echo decoy\n",
+                 "      - name: Python packages\n        run: pip install -r requirements.txt\n",
+                 "      - name: Check deps\n        run: python3 lint/check_deps.py installed typed\n",
+                 "      - name: Later install\n        run: yarn install --immutable\n"]
+        self.install_repo(steps)
+        rows, state, out = self.pre_ready(["Check deps"])
+        self.assert_passes_on_base(out, "Check deps")
+        self.assertEqual(self.base_installs(), ["npm ci", "npx astro sync"], "the base copy did not run exactly the installs above the check: %s" % out)
 
     def test_no_merge_base_reads_base_not_read(self):
         """origin/main names an unrelated root commit holding the base's tree, so HEAD and origin/main share no commit. The row says base not read,
