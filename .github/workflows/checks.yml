@@ -1131,10 +1131,10 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_utf8_streams.py ')) }}
         run: python3 hooks/test_utf8_streams.py
 
-      - name: One-home UTF-8 fixture suite
+      - name: One-home fixture suite
         background: true
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_one_utf8_home.py ')) }}
-        run: python3 lint/test_one_utf8_home.py
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_one_home.py ')) }}
+        run: python3 lint/test_one_home.py
 
       - name: No-window spawn fixture suite
         background: true

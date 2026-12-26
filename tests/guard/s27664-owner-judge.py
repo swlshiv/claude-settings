@@ -176,6 +176,7 @@ def _reads_the_cpu(case):
     tool = case.get("tool")
     if case.get("load") is not None or tool in dict(LB_TOOLS).values():
         return True
+    # system-home: reads a case's env dict, not this process's environment
     platform = "cloud" if (case.get("env") or {}).get("CLAUDE_CODE_REMOTE") == "true" else None
     if cpu_limit(platform) is None and cpu_full_limit(platform) is None:
         return False
