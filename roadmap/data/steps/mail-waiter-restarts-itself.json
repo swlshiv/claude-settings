@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-26T13:22:25-06:00",
+ "updatedAt": "2026-12-26T13:38:19-06:00",
  "id": "mail-waiter-restarts-itself",
  "title": "The mail watcher comes back by itself, with no session having to remember",
  "why": "A session that forgets to restart it hears no mail.",
  "source": "Owner, 13:21 CST Dec 26, relayed by the load brake lane: \"Ask triage if anyone's working on making the mail watcher a little more mechanically robust so that it's not at the victim of other sessions having to remember to turn ti back on\"",
- "note": "Nobody builds it. Main only blocks a cloud session's Stop once when no waiter is live (#5758, decision session-messages); a local session gets nothing. Related: triage-mail-unread-ten-hours."
+ "note": "Card 1406 asks to lift the Dec 16 mailbox wait (own-messaging-split-mailbox-waits) for this. The load brake session builds it on a yes. Main only blocks a cloud session's Stop once when no waiter is live (#5758); a local session gets nothing. Related: triage-mail-unread-ten-hours."
 }
