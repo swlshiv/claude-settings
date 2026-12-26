@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
@@ -5881,7 +5882,7 @@ class Reader(object):
         return False
 
 
-def _replace_as(name, temp, path, clock, sleep):
+def _replace_as(name, temp, path, clock, sleep, **more):
     """The home, with os.name reading `name` while it runs. With no home, the plain os.replace a caller does today."""
     import file_lock
     home = getattr(file_lock, "replace_file", None)
@@ -5891,7 +5892,7 @@ def _replace_as(name, temp, path, clock, sleep):
         if home is None:
             os.replace(temp, path)
         else:
-            home(temp, path, clock=clock, sleep=sleep)
+            home(temp, path, clock=clock, sleep=sleep, **more)
     except Exception as e:
         return "%s: %s" % (type(e).__name__, e)
     finally:
@@ -5963,6 +5964,48 @@ def case_replace_file_still_raises():
         os.replace = real
     check("replace: off Windows a PermissionError raises at once",
           (err or "").startswith("PermissionError") and not waits, "error %s, waits %d" % (err, len(waits)))
+
+
+def case_replace_file_raises_at_once_for_a_refusal_that_cannot_end():
+    """On Windows a folder or a read-only file at the destination refuses every try, so no wait is owed."""
+    folder = tempfile.mkdtemp(prefix="replace_never_", dir=RUN_FOLDER)
+    temp, path = _old_and_new(folder)
+    a_folder, read_only = os.path.join(folder, "a_folder"), os.path.join(folder, "read_only.json")
+    os.mkdir(a_folder)
+    put(read_only, "old")
+    os.chmod(read_only, 0o444)
+    real_replace, real_access = os.replace, os.access
+
+    def refuse(src, dst, *a, **k):
+        raise _refusal()
+
+    def access(target, mode, *a, **k):  # root may write a 0444 file, so the mode bit answers, as Windows does
+        if target == read_only and mode & os.W_OK:
+            return bool(os.stat(target).st_mode & 0o200)
+        return real_access(target, mode, *a, **k)
+
+    def tried(target, give_up_in=None):
+        clock, sleep, waits = _fake_time()
+        more = {} if give_up_in is None else {"give_up_at": clock() + give_up_in}
+        err = _replace_as("nt", temp, target, clock, sleep, **more)
+        return (err or "").startswith("PermissionError"), err, len(waits)
+
+    os.replace, os.access = refuse, access
+    try:
+        for label, target in (("a folder", a_folder), ("a read-only file", read_only)):
+            raised, err, waits = tried(target)
+            check("replace: %s at the destination raises at once on Windows" % label, raised and not waits,
+                  "error %s, waits %d" % (err, waits))
+        for label, target in (("a writable file", path), ("no file", os.path.join(folder, "absent.json"))):
+            raised, err, waits = tried(target)
+            check("replace control: %s at the destination is still tried again" % label, raised and waits,
+                  "error %s, waits %d" % (err, waits))
+        raised, err, waits = tried(read_only, give_up_in=1.0)
+        check("replace control: a caller's own give_up_at still retries a read-only destination", raised and waits,
+              "error %s, waits %d" % (err, waits))
+    finally:
+        os.replace, os.access = real_replace, real_access
+        os.chmod(read_only, 0o644)
 
 
 class RefusedOnce(object):
@@ -6055,6 +6098,46 @@ def case_scratchpad_writer_record_survives_a_reader():
         guard_shared_tree.scratchpad_writer_record = real
 
 
+# The total-time cap of a read in the SessionEnd hook (decision hang-stop); the app cuts the event at 60 s.
+SESSION_END_WAIT_MOST = 10
+
+
+def _held_pointer_stops_inside_session_end(path, write):
+    """A pointer file that is never released: the hook's own tries end well inside its event. The clock is fake
+    only while replace_file runs, and starts at the real one, so a give_up_at the caller set still compares."""
+    import file_lock
+    real_replace, home = os.replace, file_lock.replace_file
+    refused, waits = [], []
+
+    def replace(src, dst, *a, **k):
+        if os.path.basename(dst) == os.path.basename(path):
+            refused.append(dst)
+            raise _refusal()
+        return real_replace(src, dst, *a, **k)
+
+    def held(*a, **k):
+        saved = os.name, time.monotonic, time.sleep
+        start = time.monotonic()
+        _, sleep, slept = _fake_time()
+        os.name, time.monotonic, time.sleep = "nt", lambda: start + sum(slept), sleep
+        try:
+            return home(*a, **k)
+        finally:
+            os.name, time.monotonic, time.sleep = saved
+            waits.extend(slept)
+
+    os.replace, file_lock.replace_file = replace, held
+    try:
+        write()
+    except PermissionError:
+        pass
+    finally:
+        os.replace, file_lock.replace_file = real_replace, home
+    check("replace caller: a held SessionEnd pointer stops inside its event",
+          len(refused) > 1 and sum(waits) <= SESSION_END_WAIT_MOST,
+          "refused %d time(s), waited %.1f s, most %d s" % (len(refused), sum(waits), SESSION_END_WAIT_MOST))
+
+
 def case_precompaction_writes_survive_a_reader():
     """The three sites of swlshiv_precompaction.py: the state file, the digest and the SessionEnd pointer."""
     for site in ("state", "digest", "pointer"):
@@ -6076,6 +6159,8 @@ def case_precompaction_writes_survive_a_reader():
                     holds = lambda text: json.loads(text).get("session_id") == c.session_id
                     write = lambda: mod.run_session_end(dict(payload, reason="clear"))
                 _write_through_a_reader("swlshiv_precompaction %s file" % site, path, write, holds)
+                if site == "pointer":
+                    _held_pointer_stops_inside_session_end(path, write)
         finally:
             c.cleanup()
 
@@ -6227,6 +6312,7 @@ def main() -> int:
     run_goal_order_cases()
     case_replace_file_waits_out_a_reader()
     case_replace_file_still_raises()
+    case_replace_file_raises_at_once_for_a_refusal_that_cannot_end()
     case_override_write_survives_a_reader()
     case_session_home_record_survives_a_reader()
     case_scratchpad_writer_record_survives_a_reader()
