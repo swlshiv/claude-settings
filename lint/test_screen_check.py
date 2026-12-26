@@ -9,6 +9,8 @@ theme, so a passing run also shows that poses and themes are never compared with
 The contract: `screen-check [--list] [--screen NAME] [--pose P] [--theme T]` in a repo with .claude/screens-ios.json. Exit 0 only when
 every picture is there. The last line of a run names the picture folder.
 """
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -120,13 +122,15 @@ def broken(what):
     """True when `what` is the restore step this case breaks, and the last picture of the run has been taken."""
     return os.environ.get("FAKE_BROKEN_RESTORE") == what and get("taken-open|dark") == "1"
 
+def tick(seconds):
+    """Move the synthetic clock, in a case that has one (FAKE_CLOCK: the seconds one screenshot takes)."""
+    if os.environ.get("FAKE_CLOCK"):
+        put("clock", str(float(get("clock", "0")) + seconds))
+
 def shoot(udid, target, display=""):
     now = [pose(udid), get("theme-" + udid)]
     screen = get("screen-" + udid)
-    if now == os.environ.get("FAKE_TERM_SHOT", "").split("|"):
-        put("failed", "|".join(now))
-        os.kill(os.getppid(), signal.SIGTERM)  # what sim-test does when the hold ends
-        sys.exit(1)
+    tick(float(os.environ.get("FAKE_CLOCK", "0")))
     if now == os.environ.get("FAKE_FAIL_SHOT", "").split("|"):
         put("failed", "|".join(now))
         sys.exit(1)
@@ -135,12 +139,25 @@ def shoot(udid, target, display=""):
         sys.exit(0)
     put("taken-" + "|".join(now), "1")
     look = json.loads(os.environ.get("FAKE_LOOKS", "{}")).get(screen, screen or "home")
+    # FAKE_TAKES: the looks of one picture's successive takes, the last one from then on.
+    key = "|".join([screen] + now)
+    counter = "takes-" + hashlib.sha256(key.encode()).hexdigest()
+    take = int(get(counter, "0")) + 1
+    put(counter, str(take))
+    looks = json.loads(os.environ.get("FAKE_TAKES", "{}")).get(key)
+    if looks:
+        look = looks[min(take, len(looks)) - 1]
+    if now == os.environ.get("FAKE_TERM_SHOT", "").split("|") and take >= int(os.environ.get("FAKE_TERM_TAKE", "1")):
+        put("failed", "|".join(now))
+        os.kill(os.getppid(), signal.SIGTERM)  # what sim-test does when the hold ends
+        sys.exit(1)
     if display == "--display=LCD" and os.environ.get("FAKE_STALE_OUTER"):
         look = "stale"  # the outer screen never updates
     with open(target, "wb") as f:
         f.write(b"not a png " + screen.encode() if look == "garbage" else png(look))
 
 if name == "sleep":
+    tick(float(args[0]))
     sys.exit(0)
 elif name == "compile-queue":
     rest = args[1:]
@@ -151,6 +168,7 @@ elif name == "compile-queue":
 elif name == "sim-test":
     role = args[args.index("--device") + 1] if "--device" in args[:args.index("--") if "--" in args else len(args)] else "duo"
     os.environ["SIM_TEST_UDID"] = "UDID-" + role
+    put("clock-start-" + role, get("clock", "0"))
     interrupt = os.environ.get("FAKE_INTERRUPT")
     if interrupt:
         got = []
@@ -233,6 +251,26 @@ elif name == "xcrun":
 '''
 FAKES = ("sim-test", "duo-fold", "hinge", "xcrun", "compile-queue", "sleep")
 
+# The synthetic clock: time.monotonic and time.time, as bin/screen-check alone reads them, run ahead by what the fakes
+# say has passed. The hang stop of its children keeps the real clock.
+CLOCK = r'''
+import os, sys, time
+
+def ahead(real):
+    def read():
+        now = real()
+        if sys._getframe(1).f_code.co_filename.endswith("screen-check"):
+            try:
+                with open(os.path.join(os.environ["FAKE_STATE"], "clock")) as f:
+                    now += float(f.read())
+            except (OSError, ValueError):
+                pass
+        return now
+    return read
+
+time.monotonic, time.time = ahead(time.monotonic), ahead(time.time)
+'''
+
 
 class Case:
     """One case folder: the fake simulator's state, the fakes, a copy of the command, and a repo with two screens."""
@@ -290,10 +328,21 @@ class Case:
                    CLAUDE_CONFIG_DIR=os.path.join(self.dir, "home", ".claude"), TMPDIR=os.path.join(self.dir, "tmp"),
                    HINGE=os.path.join(self.bin, "hinge"), FAKE_LIVE_PID=str(os.getpid()))
         env.update(fake)
+        if "FAKE_CLOCK" in fake:
+            folder = os.path.join(self.dir, "clock")
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, "sitecustomize.py"), "w") as f:
+                f.write(CLOCK)
+            env["PYTHONPATH"] = folder
         code, out, stopped = _nowindow.run_until_hang(
             [self.command, *args], cwd=self.repo, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         assert not stopped, "screen-check hung: %s\n%s" % (stopped, out)
         return code, out
+
+    def takes(self, picture):
+        """Where in the calls each screenshot of the named picture is."""
+        return [at for at, c in enumerate(self.calls())
+                if c[:3] == ["xcrun", "simctl", "io"] and os.path.basename(c[-1]) == picture]
 
     def pictures(self, out):
         """The pngs under the folder the last line names, or None when that line names no folder."""
@@ -304,6 +353,18 @@ class Case:
                 self.folder = folder
                 return [os.path.join(d, n) for d, _, names in os.walk(folder) for n in names if n.endswith(".png")]
         return None
+
+
+def retakes():
+    """RETAKES of bin/screen-check, the most retakes of one picture."""
+    loader = importlib.machinery.SourceFileLoader("screen_check_under_test", TOOL)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
+    return getattr(module, "RETAKES", 10)
 
 
 class ScreenCheck(unittest.TestCase):
@@ -387,18 +448,44 @@ class ScreenCheck(unittest.TestCase):
         self.assertRegex(out, r"(?i)(alpha[^\n]*bravo|bravo[^\n]*alpha)")
 
     def test_a_picture_that_does_not_show_the_screen_fails_the_run(self):
-        for label, args, fake, cause in (
-            ("crashed", ("--screen", "alpha"), {"FAKE_CRASH": ALPHA_KEY}, r"not running"),
-            ("home", ("--screen", "alpha"), {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "home"})}, r"home screen"),
-            ("blank", ("--screen", "alpha"), {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "blank"})}, r"blank|one colou?r"),
-            ("blank-alone", ("--screen", "bravo"), {"FAKE_LOOKS": json.dumps({BRAVO_KEY: "blank"})}, r"blank|one colou?r"),
-            ("unreadable", ("--screen", "alpha"), {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "garbage"})}, r"unknown"),
+        most = retakes()
+        one = ("--pose", "pro", "--theme", "light", "--screen")
+        for label, screen, fake, cause, count in (
+            ("crashed", "alpha", {"FAKE_CRASH": ALPHA_KEY}, r"not running", 1),
+            ("home", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "home"})}, r"home screen", 1 + most),
+            ("blank", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "blank"})}, r"blank picture", 1 + most),
+            ("blank-alone", "bravo", {"FAKE_LOOKS": json.dumps({BRAVO_KEY: "blank"})}, r"blank picture", 1 + most),
+            ("unreadable", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "garbage"})}, r"unknown", 1),
+            ("same", None, {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "same", BRAVO_KEY: "same"})}, r"same picture", 1),
         ):
             with self.subTest(label):
                 case = Case("picture-" + label)
-                code, out = case.run(*args, **fake)
+                code, out = case.run(*(one + (screen,) if screen else one[:-1]), **fake)
                 self.assertNotEqual(code, 0, "exit 0 with a %s picture:\n%s" % (label, out))
                 self.assertRegex(out, "(?i)" + cause)
+                for name in (screen,) if screen else ("alpha", "bravo"):
+                    self.assertEqual(len(case.takes("pro-light-%s.png" % name)), count,
+                                     "wrong number of takes of a %s picture:\n%s" % (label, out))
+        self.assertEqual(most, 10, "one picture takes ten retakes at most")
+
+    def test_a_picture_drawn_late_passes_and_names_its_tries(self):
+        for label, looks, tries in (("blank", ["blank", "blank", "app"], 3), ("home", ["home", "home", "app"], 3)):
+            with self.subTest(label):
+                case = Case("late-" + label)
+                code, out = case.run("--pose", "pro", "--theme", "light",
+                                     FAKE_TAKES=json.dumps({BRAVO_KEY + "|pro|light": looks}))
+                self.assertEqual(code, 0, "a picture that was drawn late failed:\n" + out)
+                at = case.takes("pro-light-bravo.png")
+                self.assertEqual(len(at), tries, "not taken until it was drawn:\n" + out)
+                calls = case.calls()
+                for first, second in zip(at, at[1:]):
+                    self.assertIn("sleep", [c[0] for c in calls[first + 1:second]], "a retake with no pause")
+                self.assertRegex(out, r"pro-light-bravo\.png[^\n]*\b%d\b|\b%d\b[^\n]*pro-light-bravo\.png" % (tries, tries),
+                                 "no line names the picture and its tries")
+                self.assertNotIn("pro-light-alpha.png", out, "a picture drawn at once is named")
+                self.assertIsNotNone(case.pictures(out), "the last line names no folder:\n" + out)
+                self.assertEqual(sorted(os.listdir(case.folder)),
+                                 ["plan.json", "pro-light-alpha.png", "pro-light-bravo.png"], "an extra file stays")
 
     def assert_judged(self, name, look, is_blank):
         case = Case(name)
@@ -457,15 +544,34 @@ class ScreenCheck(unittest.TestCase):
         code, out = case.run()
         self.assertEqual(case.read("build.log"), "built\n", "a run of 5 screens was refused:\n" + out)
 
+        # 5 screens that stay blank on the Duo: the retakes of a device share the time its hold leaves, so the later pictures get
+        # fewer, and the device's run ends inside the hold. A screenshot takes 12 s of the synthetic clock.
+        names = ["s%d" % n for n in range(5)]
+        case = Case("long-blank", screens=names)
+        blank = {"-screen %s|%s|%s" % (n, p, t): ["blank"]
+                 for n in names for p in ("folded", "half", "open") for t in ("light", "dark")}
+        code, out = case.run(FAKE_CLOCK="12", FAKE_TAKES=json.dumps(blank))
+        self.assertNotEqual(code, 0, out[-2000:])
+        most = retakes()
+        self.assertGreater(len(case.takes("folded-light-s0.png")), 1,
+                           "the first picture of the Duo was not retaken:\n" + out[-2000:])
+        self.assertLess(len(case.takes("open-dark-s4.png")), 1 + most, "the last picture of the Duo still had ten retakes")
+        spent = float(case.read("clock")) - float(case.read("clock-start-duo"))
+        self.assertLessEqual(spent, 900, "the retakes made the Duo's run outlast its hold")
+        self.assertIn("blank picture: open-dark-s4.png", out)
+        self.assert_left_as_found(case, "180.0", "light")
+
     def test_a_failure_in_the_middle_restores_what_was_found(self):
         # The failing picture is in another fold and theme than the ones found, so a restore to a fixed value shows.
         # A failed picture lets the run go on. A TERM ends it at once, so only a restore on every exit passes that row.
-        for angle, theme, fail, how in (("180.0", "light", "folded|dark", "FAKE_FAIL_SHOT"),
-                                        ("0.0", "dark", "open|light", "FAKE_FAIL_SHOT"),
-                                        ("180.0", "light", "folded|dark", "FAKE_TERM_SHOT")):
-            with self.subTest(found=(angle, theme), how=how):
-                case = Case("restore-" + theme + how, angle=angle, theme=theme)
-                code, out = case.run(**{how: fail})
+        retake = {"FAKE_TAKES": json.dumps({ALPHA_KEY + "|folded|dark": ["blank"]}), "FAKE_TERM_TAKE": "2"}
+        for angle, theme, fail, how, more in (("180.0", "light", "folded|dark", "FAKE_FAIL_SHOT", {}),
+                                              ("0.0", "dark", "open|light", "FAKE_FAIL_SHOT", {}),
+                                              ("180.0", "light", "folded|dark", "FAKE_TERM_SHOT", {}),
+                                              ("180.0", "light", "folded|dark", "FAKE_TERM_SHOT", retake)):
+            with self.subTest(found=(angle, theme), how=how, retake=bool(more)):
+                case = Case("restore-" + theme + how + str(len(more)), angle=angle, theme=theme)
+                code, out = case.run(**{how: fail}, **more)
                 self.assertEqual(case.read("failed"), fail, "the run never reached the failing picture:\n" + out)
                 self.assertNotEqual(code, 0, out)
                 self.assert_left_as_found(case, angle, theme)
