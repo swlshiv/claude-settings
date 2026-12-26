@@ -74,6 +74,12 @@ from datetime import datetime, timezone
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from shared_names import SHELL_TOOLS  # the one home of the shell tool names
+except ImportError:  # as for each sibling below
+    SHELL_TOOLS = ("Bash", "PowerShell")
+
+try:
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import swlshiv_precompaction as ph  # one home for the handoff and flag paths
 except Exception as e:
     ph = None
@@ -1328,7 +1334,7 @@ def note_plan_show(payload):
     try:
         tool_input = payload.get("tool_input")
         command = tool_input.get("command") if isinstance(tool_input, dict) else None
-        if payload.get("tool_name") not in ("Bash", "PowerShell") or not isinstance(command, str):
+        if payload.get("tool_name") not in SHELL_TOOLS or not isinstance(command, str):
             return
         command = command.strip()
         if _AUDIT_SHELL_ACTIVE.search(command) or tool_input.get("run_in_background"):

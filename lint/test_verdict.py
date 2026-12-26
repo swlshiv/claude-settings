@@ -14,6 +14,7 @@ import disk_floor  # noqa: E402  the one stand-in for the drive reads, in proces
 from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of a native path in a bash line (hooks/git_bash.py)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and READY_PASS_SKIPPED_FMT; the ready-pass cases read them, never a copy
+from claim_line import claim_line  # noqa: E402  the merge tool's claim line (testing/claim_line.py)
 import merge_tool_copy  # noqa: E402  the one home of the merge tool's source list, merge.py and its family files (testing/merge_tool_copy.py)
 RUN_FOLDER = _test_temp.run_folder()  # its sweep is proved in test_find_copies.py
 V = os.environ.get("VERDICT_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")
@@ -2573,12 +2574,13 @@ class EnqueueLine(unittest.TestCase):
 
     def test_enqueue_line_and_head_line_are_kept_after_the_pass_line(self):
         head = merge.READY_HEAD_FMT.format(n="12", sha="1234abcde", branch="feat-x")  # hooks/stall_watch.py TOOL_READY_HEAD reads it
-        r = run(fifty_lines_with(head, self.LINE))
+        claim = claim_line("12", "feat-x", "1234abcde" + "0" * 31) + " (the claim step's cite)"  # the Stop and the CI watch read it
+        r = run(fifty_lines_with(head, self.LINE, claim))
         lines = r.stdout.splitlines()
         self.assertEqual(r.returncode, 0)
         self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
-        self.assertEqual(lines[1:], [head, self.LINE], "verdict drops the merge tool's head line or enqueue line, which the Stop check reads to "
-                         "tie a push to its pull request and to know a merge only enqueued (hooks/stall_watch.py): %r" % r.stdout)
+        self.assertEqual(lines[1:], [head, self.LINE, claim], "verdict drops the merge tool's head line, enqueue line or claim line, which the Stop check "
+                         "and the CI watch read (hooks/stall_watch.py, hooks/ci_wake.py): %r" % r.stdout)
 
     def test_a_line_that_quotes_the_enqueue_line_mid_line_is_not_kept(self):  # control: the line is kept at a line start only
         r = run(fifty_lines_with("note: " + self.LINE))

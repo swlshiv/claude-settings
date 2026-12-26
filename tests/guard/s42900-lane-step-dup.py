@@ -425,3 +425,15 @@ stepdup_lease_send("a brief to a non-holder of a live step lease, sent from anot
 # Allowed, the green control: no lease ref on the step, so the start calls decide.
 stepdup_lease_send("a brief to a lane with no step tag is allowed when no lease is taken on the step and the whole read holds no carrier",
                    "allow", "stepdup-brief-empty", STEPDUP_NEW, STEPDUP_FREE)
+
+# The desktop app's send (ruling own-translator-every-family): a live lease that another session holds is positive evidence,
+# though the target has no readable work. The holder's own brief is the control. The unread sources are in section 15173.
+for _name, _expected, _target in (
+        ("a desktop brief to a lane with no readable work is refused while another session holds the step's lease",
+         "deny", "local_6b2f1c20-0000-4000-8000-00000000e603"),
+        ("a desktop brief to the step lease's own holder is allowed", "allow", STEPDUP_HOLDER)):
+    add("lane-step-dup: " + _name, _expected, rule="lane-step-dup" if _expected == "deny" else None,
+        tool=DESKTOP_SEND_MESSAGE, cwd=STEPDUP_HELD, silent=_expected == "allow",
+        transcript=role_path("stepdup-brief-empty"), env=ROLE_ENV, env_path=STEPDUP_LEASE_PATH, session_id=_target,
+        message=STEPDUP_BRIEF, carries=STEPDUP_LEASE_REMEDY if _expected == "deny" else (),
+        lacks=("lease lift",) if _expected == "deny" else ())

@@ -5200,8 +5200,11 @@ class SessionLine(unittest.TestCase):
         moved = git(root, "commit-tree", tree, "-p", "refs/remotes/origin/main", "-m", "moved").stdout.strip()
         git(root, "update-ref", "refs/remotes/origin/main", moved)
 
-    def roadmap(self, root, record, branch="roadmap"):
-        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
+    def roadmap(self, root, record, branch="roadmap", hosted=None):
+        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None.
+        `hosted`, when not None, is the page mark's value in waiting/meta/page.json."""
+        if hosted is not None:
+            write_text(os.path.join(root, "waiting", "meta", "page.json"), json.dumps({"hosted": hosted}))
         if record is not None:
             write_text(os.path.join(root, self.RECORD), record)
         git(root, "add", "-A")
@@ -5335,6 +5338,61 @@ class SessionLine(unittest.TestCase):
                 lines = r.stdout.splitlines()
                 self.assertEqual(len(lines), 1, "want one behind line from the local stamp when the record has no usable blob:\n" + r.stdout)
                 self.assertIn(self.BEHIND, lines[0], "the fallback line does not say behind: " + lines[0])
+
+    def test_a_hosted_repo_gets_no_behind_line_at_session_start_or_turn_start(self):
+        """A marked repo gets no behind line. The page mark costs one `git show`, so it is read only when a behind line is
+        about to print: not for extras that name no page, a current page, or a turn whose watched state did not change."""
+        log, path = self.git_shim()
+
+        def mark_reads():
+            found = [call for call in self.git_calls(log) if "waiting/meta/page.json" in call]
+            write_text(log, "")
+            return len(found)
+
+        def start(root):
+            proc = self.run_script("--session-line", root, "--main-checkout", self.main, extra_env={"PATH": path})
+            self.assert_clean(proc)
+            return proc
+
+        def turn(root, session):
+            proc = self.turn(root, session, path=path)
+            self.assert_turn_ran(proc)
+            return proc
+
+        def repo(name, stamp, hosted, extras=True):
+            root = self.root(name, extras=extras)
+            git(root, "remote", "add", "origin", "https://github.com/swlshiv/%s.git" % name)
+            if not extras:
+                write_text(os.path.join(root, *layout.layout()["extras"].split("/")), json.dumps({"kinds": {}}))
+            self.roadmap(root, self.record(stamp), hosted=hosted)
+            self.local_stamp(root, stamp)  # glossary-ok: the fixture of the page file in .git
+            return root
+
+        for name, hosted in (("hosted", True), ("nothosted", False)):
+            root = repo(name, self.other_blob, hosted)  # only the mark can silence a behind page
+            with self.subTest(row="behind", hosted=hosted):
+                begun = start(root)
+                self.assertEqual(mark_reads(), 1, "session start on a behind page did not read the mark once")
+                turned = turn(root, "turn-" + name)
+                self.assertEqual(mark_reads(), 1, "turn start on a behind page did not read the mark once")
+                if hosted:
+                    self.assertNotIn(self.BEHIND, begun.stdout, "session start asks a hosted repo to republish")
+                    self.assertEqual(self.behind_lines(turned), [], "turn start asks a hosted repo to republish")
+                    self.assertNotIn("republish", turned.stdout.lower(), "turn start asks for a republish")
+                else:
+                    self.assertIn(self.BEHIND, begun.stdout, "a repo that is not hosted lost its session line")
+                    self.assertEqual(len(self.behind_lines(turned)), 1, "a repo that is not hosted lost its turn line")
+            with self.subTest(row="unchanged state", hosted=hosted):
+                turn(root, "turn-" + name)
+                self.assertEqual(mark_reads(), 0, "a turn with no change to a watched file read the mark")
+        for name, stamp, extras in (("current", self.main_blob, True), ("nopage", self.other_blob, False)):
+            root = repo(name, stamp, False, extras=extras)
+            with self.subTest(row=name, at="session start"):
+                self.assertNotIn(self.BEHIND, start(root).stdout, "scope: this repo has no behind line to print")
+                self.assertEqual(mark_reads(), 0, "session start read the mark with no behind line to print")
+            with self.subTest(row=name, at="turn start"):
+                self.assertEqual(self.behind_lines(turn(root, "turn-" + name)), [], "scope: no behind line to print")
+                self.assertEqual(mark_reads(), 0, "turn start read the mark with no behind line to print")
 
     def test_6_a_repo_without_the_page_prints_nothing(self):
         root = self.root("nopage", extras=False)

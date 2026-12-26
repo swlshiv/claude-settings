@@ -77,8 +77,8 @@ def pace_agent_lines(path, start, end):
     import local_time  # hooks/local_time.py: the one home of the Central clock
     import pace_numbers  # lint/pace_numbers.py
     buf = _m.io.StringIO()
-    with _m.contextlib.redirect_stdout(buf):
-        pace_numbers.main(["--transcript", path, "--between", local_time.central_iso(start), local_time.central_iso(end)])
+    # A stream of its own, never a swap of sys.stdout: a judge's check thread may print meanwhile
+    pace_numbers.main(["--transcript", path, "--between", local_time.central_iso(start), local_time.central_iso(end)], out=buf)
     return [x for x in buf.getvalue().splitlines() if x.strip()]
 
 

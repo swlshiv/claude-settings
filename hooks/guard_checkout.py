@@ -65,7 +65,7 @@ from guard_core import (
     _segment_git_c_target, _strip_heredoc_bodies_unconditionally, basename, clone_checkouts,
     dir_before_segment, git_calls, git_common_dir, is_move_into, path_is_inside, primary_checkout,
     resolve_command, segment_tokens, segment_with_vars as _segment_with_vars, shell_abs, split_segments,
-    strip_heredoc_bodies,
+    strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 from guard_frozen import MUTATING_COMMAND, _shell_write_hit, frozen_write_hit, interpreter_may_write, interpreter_write_hit, left_to_frozen
 from guard_merge import CREATE_SESSION_TOOL, dir_the_call_names
@@ -309,42 +309,83 @@ OTHER_CHECKOUT_CD_REASON = (
 # first call is the refused one has no recorded home yet, so its refusal names none.
 PRIOR_SESSION_HOME = {"home": ""}
 
-# The command words a `cd`-chained call may use and still be told that `git -C`, a path, Read and Grep
-# already read another checkout. Any other command word is treated as a write.
+# The read forms of a shell command. A `cd`-chained call of these words may be told that `git -C`, a path, Read and
+# Grep already read another checkout, and the compaction-audit hold passes them (guard_handoff.audit_read_hit). Any
+# other command word is treated as a write.
 READ_ONLY_GIT_WORDS = ("status", "log", "diff", "show", "ls-files", "rev-parse")
-READ_ONLY_COMMAND_WORDS = ("ls", "cat", "head", "tail", "grep", "rg")
+READ_ONLY_COMMAND_WORDS = ("ls", "cat", "head", "tail", "grep", "rg", "wc")
 FIND_WRITE_FLAGS = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
+# The git options that write a file or run a program. Git takes each in any unambiguous short form.
+GIT_ACTING_OPTIONS = ("--output", "--ext-diff", "--textconv")
+RG_PROGRAM_FLAGS = ("--pre", "--hostname-bin")   # each names a program that rg runs
+# The one redirect a read may hold: a stream copy, or output thrown away, as a whole word.
+READ_QUIET_REDIRECT = re.compile(r"(?:2>&1|[12]?>/dev/null)(?=[ \t\n;|&]|$)")
+
+
+def _shell_text_is_plain(raw: str) -> bool:
+    """True when the command text holds no shell syntax that could write, run a second program or hide text from
+    `split_segments`: outside quotes only `&&`, `|`, `;`, a newline and a quiet redirect act, and no `$` or backtick
+    stands outside single quotes. It reads the raw text, since the splitter drops a `#` that bash may read as part
+    of a word, and `strip_redirections` drops an output redirect glued to an input one."""
+    if "\\\n" in raw or "\r" in raw:
+        return False
+    end = 0
+    for index, char, quote in walk_quotes(raw):
+        if index < end:
+            continue
+        if char in "$`" and quote != "'":
+            return False
+        if quote:
+            continue
+        if raw.startswith("&&", index):
+            end = index + 2
+            continue
+        quiet = READ_QUIET_REDIRECT.match(raw, index)
+        if quiet:
+            end = quiet.end()
+        elif char in "&<>(){}#\\":
+            return False
+    return True
 
 
 def _segment_reads_only(tokens) -> bool:
-    """True when the tokens of one shell segment are a known read form: `git` (with `-C <dir>` or
-    `--no-pager`) then a word of READ_ONLY_GIT_WORDS, a word of READ_ONLY_COMMAND_WORDS, or `find` with no
-    flag of FIND_WRITE_FLAGS."""
-    if not tokens or any(token == "&" or "`" in token or "$(" in token for token in tokens):
-        return False
-    word = os.path.basename(tokens[0])
-    rest = list(tokens[1:])
+    """True when the tokens of one shell segment are a known read form, its command word bare (no path, assignment or
+    wrapper): `git` (with `-C <dir>` or `--no-pager`) then a word of READ_ONLY_GIT_WORDS and no option of
+    GIT_ACTING_OPTIONS, a word of READ_ONLY_COMMAND_WORDS (`rg` with no flag of RG_PROGRAM_FLAGS), `find` with no
+    flag of FIND_WRITE_FLAGS, or `gh api` that reads as GET with no token gh_api_parts does not know."""
+    word, rest = tokens[0], list(tokens[1:])
     if word == "git":
         while rest and (rest[0] == "--no-pager" or rest[0] == "-C"):
             rest = rest[2:] if rest[0] == "-C" else rest[1:]
-        if any(token == "--output" or token.startswith("--output=") for token in rest):
+        if any(len(token) > 2 and token.startswith("--") and option.startswith(token.split("=", 1)[0])
+               for token in rest for option in GIT_ACTING_OPTIONS):
             return False
         return bool(rest) and rest[0] in READ_ONLY_GIT_WORDS
     if word == "find":
         return not any(token in FIND_WRITE_FLAGS for token in rest)
+    if word == "rg" and any(token.split("=", 1)[0] in RG_PROGRAM_FLAGS for token in rest):
+        return False
+    if word == "gh" and rest[:1] == ["api"]:
+        from guard_merge import gh_api_parts  # a later family, read at call time
+        values = []
+        parts = gh_api_parts(rest[1:], values)
+        if parts is None or any(kind == "odd" for kind, _value in values):
+            return False
+        return (parts[0] or ("POST" if parts[1] else "GET")) == "GET"
     return word in READ_ONLY_COMMAND_WORDS
 
 
 def shell_reads_only(raw: str) -> bool:
-    """True when every command part of the shell command RAW is a known read form. A `cd` part is skipped;
-    a part that cannot be parsed, or any other command, is not a read."""
-    for segment in split_segments(strip_heredoc_bodies(raw), []):
-        words = segment_tokens(segment)
+    """True when the shell command RAW is known to only read: its text is plain (_shell_text_is_plain) and every
+    command part is a known read form. A `cd` part is skipped; a part that cannot be parsed, or any other command,
+    is not a read."""
+    if not _shell_text_is_plain(raw):
+        return False
+    for segment in split_segments(raw, []):
+        words = segment_tokens(strip_redirections(segment))
         if words is None:
             return False
-        if not words or _segment_cd_target(words, ("cd", "set-location", "pushd")) is not None:
-            continue
-        if not _segment_reads_only(words):
+        if words and words[0] not in ("cd", "pushd", "set-location") and not _segment_reads_only(words):
             return False
     return True
 

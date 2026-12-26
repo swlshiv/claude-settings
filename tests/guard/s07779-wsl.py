@@ -185,6 +185,7 @@ for _name, _command in (
     ("a dollar paren inside echo", "echo $(wsl --shutdown)"),
     ("a glued subshell", "(wsl --shutdown)"),
     ("cmd /c", "cmd /c wsl --shutdown"),
+    ("cmd //c (win-form)", "cmd //c wsl --shutdown"),
     ("bash -c with the call in quotes", 'bash -c "wsl --shutdown"'),
     ("exec with -a", "exec -a x wsl --shutdown"),
     ("exec with a refused shell form", "exec wsl -e bash -c ls"),

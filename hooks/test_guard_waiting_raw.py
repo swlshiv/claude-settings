@@ -183,6 +183,24 @@ class WaitingRawCost(unittest.TestCase):
         repo = self.store("store", change="waiting/items/item.json")
         self.judged("git commit -m with no -a", shell_body('git commit -m "tidy"', repo), "allow", 0)
 
+    def refusal_of_a_hand_commit(self, name, files):
+        """The guard's reason for `git add` of a store path in a checkout whose origin record branch holds `files`."""
+        repo = make_checkout(os.path.join(self.tree, name), files)
+        git(repo, "remote", "add", "origin", "https://github.com/swlshiv/widgets.git")
+        git(repo, "update-ref", "refs/remotes/origin/roadmap", "HEAD")
+        decision, reason = decision_of(self.guard(shell_body("git add waiting/items/item.json", repo))["out"])
+        self.assertEqual(decision, "deny", "a hand commit in the store was not refused: %s" % reason)
+        self.assertIn(RULE, reason, "the refusal does not name the rule: %s" % reason)
+        return reason
+
+    def test_the_remedy_in_a_switched_repo_names_the_store_writer(self):
+        reason = self.refusal_of_a_hand_commit("switched", dict(STORE_FILES, **{"waiting/meta/page.json": '{"hosted": true}\n'}))
+        self.assertIn("store_write.py", reason, "the remedy does not name the store writer: %s" % reason)
+
+    def test_the_remedy_in_an_unswitched_repo_names_the_export(self):
+        reason = self.refusal_of_a_hand_commit("unswitched", STORE_FILES)
+        self.assertIn("export_page.py", reason, "the remedy does not name the export: %s" % reason)
+
     # ZERO git status: a checkout with no waiting/ folder, so the store rule has no store to judge.
     def test_a_bare_commit_all_in_a_checkout_with_no_store_runs_no_git_status(self):
         repo = self.plain("plain", change="README.md")

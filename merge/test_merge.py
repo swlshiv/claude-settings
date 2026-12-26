@@ -600,6 +600,13 @@ def copy_repos(t):
             shutil.rmtree(os.path.join(t, name), True)
         return False
 
+def assert_keeps_words(case, text, code):
+    """The title line of `code` keeps the words: an enqueue and the after-merge run are no new event for them
+    (owner, card 1400, 04:06 CST Dec 25, 2026)."""
+    case.assertNotIn("Write the words fresh", text, "the `%s` line asks for fresh words" % code)
+    case.assertRegex(text, r"(?i)\bkeep\b(?: [\w`]+){0,3} words\b", "the `%s` line does not say to keep the words" % code)
+
+
 class RepoTemplate(unittest.TestCase):
     """copy_repos gives each test a copy of the template build_repos makes once per process. A copy must hold what a fresh build holds: the
     same refs and trees in origin and in each clone, and each clone's url at its own origin. A copy is private to its test, its origin included."""
@@ -1195,6 +1202,7 @@ class Flow(Env):
                 self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
                 self.assertEqual(set_codes(out + err), [] if rival_holds else ["fin"], "the title line of the after-merge run is wrong:\n" + out + err)
                 if not rival_holds:
+                    assert_keeps_words(self, out + err, "fin")
                     for part in ("at the end of this turn", "no work is left", "If work is left"):
                         self.assertIn(part, out + err, "the `fin` line may mark a session with work left as done")
                     self.assertIn("no higher code applies", out + err, "the `fin` line may hide a waiting question")
@@ -1475,6 +1483,7 @@ class ConfirmHead(Env):
                     self.assertEqual(set_codes(out + err), [] if i == 1 else ["mq"], "the title line of the enqueue is wrong:\n" + out + err)
                     if i != 1:
                         self.assertIn("no higher code applies", out + err, "the `mq` line may hide a waiting question")
+                        assert_keeps_words(self, out + err, "mq")
                     if i != 1:
                         self.assertIn("at the end of this turn", out + err, "the `mq` line asks for a rename in the middle of work")
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
@@ -1859,7 +1868,30 @@ class PageRepublishLine(Env):
         """The UNKNOWN lines of the waiting page: a read that could not run, named by its file."""
         return [l for l in out.splitlines() if l.startswith("merge: #7 ") and "UNKNOWN:" in l and "page.html" in l]
 
+    def swlshiv_repo(self, mark):
+        """The merging clone's origin reads as github.com/swlshiv/widgets (insteadOf keeps the fixture bare behind it), and
+        origin's record branch holds the page mark when `mark`, else a record branch with no mark."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "roadmap", "origin/main")
+        put(os.path.join(o, "waiting/meta/page.json" if mark else "waiting/meta/other.json"), '{"hosted": true}')
+        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "record"); sh(o, "git", "push", "-q", "origin", "roadmap")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        bare = sh(self.co, "git", "config", "remote.origin.url").strip()
+        url = "https://github.com/swlshiv/widgets.git"
+        sh(self.co, "git", "config", "url.%s.insteadOf" % bare, url)
+        sh(self.co, "git", "config", "remote.origin.url", url)
+
+    def test_a_merge_in_a_repo_marked_hosted_asks_for_no_republish(self):
+        self.swlshiv_repo(mark=True)
+        self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
+        rc, out = self.run_merge("7", "--confirm")
+        self.assert_merged(rc, out)
+        asks = [l for l in out.splitlines() if "page writer republishes" in l or "republish only this repo" in l]
+        self.assertEqual(asks, [], "a repo whose page is hosted was asked to republish\n" + out)
+        self.assertEqual(self.page_unknowns(out), [], "the diff was readable, so no UNKNOWN line\n" + out)
+
     def test_a_merged_pr_that_changes_the_page_prints_one_republish_line_after_the_merged_as_line(self):
+        self.swlshiv_repo(mark=False)
         self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
         rc, out = self.run_merge("7", "--confirm")
         self.assert_merged(rc, out)
@@ -2347,6 +2379,17 @@ class CutBranchTree(Env):
     def test_clean_merged_tree_is_removed_with_its_branch(self):
         self.assert_clean_tree_removed(self.merged_feat())
 
+    def test_the_cut_moves_only_a_holder_whose_folder_is_gone(self):
+        merged = self.merged_feat()
+        self.worktree()
+        gone, stands = types.SimpleNamespace(cwd=self.wt), types.SimpleNamespace(cwd=self.other)
+        with contextlib.redirect_stdout(io.StringIO()):
+            new = merge.cut_branch(self.wt, "feat", merged, (gone, stands))
+        self.assertFalse(os.path.exists(self.wt), "scope: the cut did not remove the tree it ran from")
+        self.assertTrue(os.path.samefile(new, self.co), "scope: the run did not move to the main worktree: %r" % new)
+        self.assertEqual(gone.cwd, new, "the holder whose folder the cut removed was not moved")
+        self.assertEqual(stands.cwd, self.other, "the holder whose folder still stands was moved")
+
     def record_at(self, cwd):
         """A live session record whose cwd is CWD, in this case's own config folder. -> the patch that points
         CLAUDE_CONFIG_DIR there."""
@@ -2439,6 +2482,110 @@ class CutBranchTree(Env):
             out = self.cut(merged)
         self.assertFalse(remove.called, f"the sweep removed a tree its own lock rule keeps; out: {out!r}")
         self.assertKept(out, r"feat kept here: .*locked: claude agent agent-x")
+
+class AfterCutSteps(Env):
+    """`merge N --confirm` names its checkout with -C. When that checkout is a lane worktree, the branch cut removes it, and each step after
+    the cut still has to run. The pace reader is real. One judge is stubbed to report one flag line."""
+    FLAG = "merge: #7 prose judge: one flag"
+    MERGED_AT = "2099-01-02T00:00:00Z"  # after the fixture's commits, which carry the run's date, so the pace window holds them
+
+    def setUp(self):
+        super().setUp()
+        lint_temp = os.path.join(self.t, "run-tmp")  # the run's own temp root, where the lint tree is made
+        config = os.path.join(self.t, "cfg")
+        put(os.path.join(config, "projects", "C--repo", "sid-after-cut.jsonl"),  # records around and inside any window the fixture's commits give
+            "".join(json.dumps({"type": "user", "timestamp": at, "message": {"content": "go"}}) + "\n" for at in ("2000-01-01T00:00:00Z", "2099-01-01T00:00:00Z", "2099-06-01T00:00:00Z")))
+        put(os.path.join(config, "guard.log"), "")
+        os.makedirs(lint_temp)
+        for patch in (unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config, "CLAUDE_CODE_SESSION_ID": "sid-after-cut"}),
+                      unittest.mock.patch.object(tempfile, "tempdir", lint_temp),
+                      unittest.mock.patch.object(merge, "prose_judge_plan", return_value="plan"),
+                      unittest.mock.patch.object(merge, "prose_judge_run", return_value=[self.FLAG]),
+                      unittest.mock.patch.object(merge, "where_else_plan", return_value=None),
+                      unittest.mock.patch.object(self.host, "post_comment", self.post_from_host_folder)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+
+    def post_from_host_folder(self, n, body):
+        """Host.post_comment as it runs for real, from the folder the run's host stands in (Host.cwd): only gh is replaced, by a child
+        that starts in the same folder."""
+        real = merge.Host(repo="o/r", pause=lambda s: None, cwd=self.host.cwd)
+
+        def gh(args, cwd=None, **kwargs):
+            subprocess.run(["git", "--version"], cwd=cwd, capture_output=True, check=True)
+            self.host.posted.append((n, body))
+            return 0, "{}"
+        real.gh = gh
+        real.post_comment(n, body)
+
+    def lane_tree(self, spell=str):
+        """A linked worktree of the clone on local feat, at origin/feat, which the run's host and merge lock stand in,
+        each holding the folder as `spell` writes it."""
+        tree = os.path.join(self.t, "wt-feat")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        sh(self.co, "git", "branch", "feat", "origin/feat")
+        sh(self.co, "git", "worktree", "add", "-q", tree, "feat")
+        self.host.cwd = self.lock.root = spell(tree)
+        return tree
+
+    def put_merge_ready(self):
+        """feat is ready for this run's own merge call."""
+        put_base_config(self, complete_config(afterMerge=["exit 0"], deleteBranch=True))
+        head_takes_base(self)
+        self.leave_no_pending_record()
+        self.host.merged_at = self.MERGED_AT
+
+    def assert_after_merge_steps(self, out):
+        said = out.splitlines()
+        with self.subTest("four pace lines"):
+            pace = [l for l in said if l.startswith("pace: ")]
+            self.assertEqual(len(pace), 4, "the pace reader did not print its four lines: %r" % pace)
+            self.assertTrue(pace[0].startswith("pace: wall-clock: "), "the first pace line holds no wall-clock number: %r" % pace[0])
+        with self.subTest("judge flags saved"):
+            self.assertEqual([n for n, body in self.host.posted if self.FLAG in body], [7],
+                             "the judge flags comment was not posted on #7: %r" % [l for l in said if "judge flags" in l])
+        with self.subTest("no lint worktree left"):
+            left = [l for l in sh(self.co, "git", "worktree", "list").splitlines() if "merge-wt-" in l]
+            self.assertEqual(left, [], "a merge-wt- worktree is left behind: %r" % [l for l in said if "could not remove" in l])
+
+    @staticmethod
+    def another_spelling(folder):
+        """The same folder, written with a trailing separator, as Windows can hand back one folder under several spellings."""
+        return os.path.join(folder, "")
+
+    def assert_cut_lane_tree_keeps_after_merge_steps(self, spell=str):
+        tree = self.lane_tree(spell)
+        rc, out = self.run_merge_once("7", "--confirm", "-C", tree)
+        self.assertEqual(rc, 0, out)  # scope first: the merge landed and ran its steps
+        self.assertFalse(os.path.exists(tree), "subject: the branch cut did not remove the lane's worktree\n" + out)
+        self.assert_after_merge_steps(out)
+        with self.subTest("merge lock released"):
+            self.assertFalse(self.lock_ref(), "the merge lock is still held after the run\n" + out)
+
+    def test_own_merge_from_a_cut_lane_tree_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        self.assert_cut_lane_tree_keeps_after_merge_steps()
+
+    def test_queue_merge_from_a_cut_lane_tree_keeps_its_after_merge_steps(self):
+        self.land_queue_merge(after="exit 0")
+        self.host.landed_at = self.MERGED_AT
+        self.assert_cut_lane_tree_keeps_after_merge_steps()
+
+    def test_own_merge_from_a_cut_lane_tree_held_by_another_spelling_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        self.assert_cut_lane_tree_keeps_after_merge_steps(self.another_spelling)
+
+    def test_queue_merge_from_a_cut_lane_tree_held_by_another_spelling_keeps_its_after_merge_steps(self):
+        self.land_queue_merge(after="exit 0")
+        self.host.landed_at = self.MERGED_AT
+        self.assert_cut_lane_tree_keeps_after_merge_steps(self.another_spelling)
+
+    def test_merge_from_the_main_worktree_keeps_its_after_merge_steps(self):
+        self.put_merge_ready()
+        rc, out = self.run_merge_once("7", "--confirm", "-C", self.co)
+        self.assertEqual(rc, 0, out)  # scope first: the merge landed
+        self.assert_after_merge_steps(out)
 
 # ------------------------------------------------------------------ the branches a merge keeps
 HELD = {"batch-map", "map-format-version", "map-skill-move", "claude-p-fetch-key"}  # the branches the repo's own config keeps
@@ -11867,6 +12014,11 @@ def reaped_child_pid():
     return child.pid
 
 
+def eight(word):
+    """WORD made eight characters long, the length of tempfile.mkdtemp's suffix, so a fixture folder has the name the tool gives its own."""
+    return (word + "00000000")[:8]
+
+
 class StaleMergeTrees(unittest.TestCase):
     """merge.add_worktree sweeps the merge-wt-* trees a dead merge run left in the temp folder. A tree goes, with its git
     registration, when its lock reason names `merge tool, pid N` and N is dead. A tree whose pid is alive stays, and so
@@ -11921,14 +12073,64 @@ class StaleMergeTrees(unittest.TestCase):
         return reads
 
     def make_tree(self, name, reason, root=None, prefix="merge-wt-"):
-        """A <prefix><name> folder with a locked worktree in it, as the merge tool makes one (prefix merge-wt- or merge-fresh-),
+        """A <prefix><eight(name)> folder with a locked worktree in it, as the merge tool makes one (prefix merge-wt- or merge-fresh-),
         under ROOT (default the temp folder). -> (folder, worktree)."""
-        tmp = os.path.join(root or self.tmpdir, prefix + name)
+        tmp = os.path.join(root or self.tmpdir, prefix + eight(name))
         wt = os.path.join(tmp, "tree")
         os.makedirs(tmp)
         sh(self.repo, "git", "worktree", "add", "-q", "--detach", "--lock", "--reason", reason, wt, self.head)
         self.addCleanup(self.drop_at_exit, tmp, wt)
         return tmp, wt
+
+    def age(self, path):
+        """Give PATH, and everything in it, times far in the past. A link is never followed, so no case ages a link's target."""
+        then = time.time() - 30 * 24 * 3600
+        paths = [path]
+        if os.path.isdir(path) and not os.path.islink(path):
+            for base, dirs, files in os.walk(path):
+                paths += [os.path.join(base, n) for n in dirs + files]
+        for p in reversed(paths):
+            if not os.path.islink(p):
+                os.utime(p, (then, then))
+            elif os.utime in os.supports_follow_symlinks:
+                os.utime(p, (then, then), follow_symlinks=False)
+
+    def leftover(self, name, *files):
+        """An old folder NAME under the temp folder that no tree is registered for, holding FILES (relative paths; a tree/.git
+        points at a registration that is gone). No file makes it empty. -> its path."""
+        folder = os.path.join(self.tmpdir, name)
+        os.makedirs(folder)
+        for rel in files:
+            path = os.path.join(folder, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("gitdir: %s\n" % os.path.join(folder, "gone") if rel.endswith(".git") else "left\n")
+        self.age(folder)
+        return folder
+
+    def sweep_counting(self):
+        """One sweep of the dead runs' folders. -> (git starts, listings of the temp folder)."""
+        gits, listings = [], []
+        base = os.path.realpath(self.tmpdir)
+        real_popen, real_listdir, real_scandir = subprocess.Popen.__init__, os.listdir, os.scandir
+
+        def popen(proc, args, *a, **kw):
+            if os.path.basename(str(args[0] if isinstance(args, (list, tuple)) else args)).startswith("git"):
+                gits.append(args)
+            real_popen(proc, args, *a, **kw)
+
+        def counted(real):
+            def read(path=".", *a, **kw):
+                if isinstance(path, str) and os.path.realpath(path) == base:
+                    listings.append(path)
+                return real(path, *a, **kw)
+            return read
+
+        with unittest.mock.patch.object(subprocess.Popen, "__init__", popen), \
+                unittest.mock.patch.object(os, "listdir", counted(real_listdir)), \
+                unittest.mock.patch.object(os, "scandir", counted(real_scandir)):
+            merge.sweep_dead_trees(self.repo)
+        return len(gits), len(listings)
 
     def locked_trees(self):
         """Each registered worktree's real path -> its lock reason, or None when it is not locked."""
@@ -11964,6 +12166,25 @@ class StaleMergeTrees(unittest.TestCase):
         self.assertIn(os.path.realpath(live_wt), self.locked_trees(), "the live tree must stay registered")
         self.assertTrue(os.path.isdir(tmp), "add_worktree must return the tree it made")
 
+        # Another repo's trees are in the same temp folder, and this repo's `worktree list` names none of them. Age alone removes no live run's.
+        other = os.path.join(os.path.dirname(self.tmpdir), "other")
+        sh(self.repo, "git", "clone", "-q", self.repo, other)
+        far = {}
+        for name, pid in (("live", os.getpid()), ("dead", dead)):
+            far[name] = os.path.join(self.tmpdir, "merge-wt-" + eight("far_" + name))
+            os.mkdir(far[name])
+            sh(other, "git", "worktree", "add", "-q", "--detach", "--lock", "--reason", "merge tool, pid %d" % pid,
+               os.path.join(far[name], "tree"), self.head)
+            self.age(far[name])
+        self.age(live_tmp)
+        held = self.leftover("merge-fresh-" + eight("held"), "tree/file.txt")
+        self.fake_processes_in.side_effect = lambda path: ([os.getpid()] if os.path.realpath(path).startswith(held) else [], [])
+        merge.sweep_dead_trees(self.repo)
+        self.assertFalse(os.path.exists(far["dead"]), "an old tree of another repo whose merge pid is dead must be removed")
+        self.assertTrue(os.path.isdir(os.path.join(far["live"], "tree")), "a tree of a live run on another repo must stay, however old")
+        self.assertTrue(os.path.isdir(os.path.join(live_tmp, "tree")), "a tree of a live run must stay, however old")
+        self.assertTrue(os.path.isdir(held), "an old folder a live process is in must stay")
+
     @unittest.skipUnless(os.name == "nt", "the real process reader and pid_alive's kernel32 branch are Windows's: this case runs in the Windows CI job")
     def test_a_real_exited_merge_pid_on_windows_has_its_tree_removed(self):
         """No fake reader: a real child that ran and exited, named by a tree's lock reason, must not keep the tree on Windows. The hold
@@ -11987,6 +12208,28 @@ class StaleMergeTrees(unittest.TestCase):
         self.assertFalse(os.path.exists(stale_tmp), "control: the dead merge tree must be removed in this run")
         self.assertTrue(os.path.isdir(other_tmp), "a merge-wt tree whose lock reason names no merge pid must stay")
 
+        # Old trees with no lock: a clean one at a commit a remote has goes, one that holds the only copy of something stays.
+        sh(self.repo, "git", "update-ref", "refs/remotes/origin/main", self.head)
+        trees = {}
+        for name in ("clean", "untracked", "staged", "commit"):
+            trees[name] = self.make_tree(name, "unlocked below")
+            sh(self.repo, "git", "worktree", "unlock", trees[name][1])
+        for name in ("untracked", "staged"):
+            with open(os.path.join(trees[name][1], "only-here.txt"), "w", encoding="utf-8") as handle:
+                handle.write("work\n")
+        sh(trees["staged"][1], "git", "add", "only-here.txt")
+        sh(trees["commit"][1], "git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+           "commit", "-q", "--allow-empty", "-m", "only here")
+        for folder, _ in trees.values():
+            self.age(folder)
+        self.age(other_tmp)
+        merge.sweep_dead_trees(self.repo)
+        self.assertFalse(os.path.exists(trees["clean"][0]), "an old, clean, unlocked tree at a commit a remote has must be removed")
+        for name in ("untracked", "staged", "commit"):
+            with self.subTest(holds=name):
+                self.assertTrue(os.path.isdir(trees[name][1]), "a tree that holds the only copy of work (%s) must stay" % name)
+        self.assertTrue(os.path.isdir(other_tmp), "an old tree with someone else's lock must stay")
+
     def test_a_dead_merge_tree_outside_the_temp_folder_stays(self):
         """The sweep reaches only a merge-wt folder that is a direct child of the temp folder. A dead-locked one elsewhere stays."""
         dead = reaped_child_pid()
@@ -12002,6 +12245,218 @@ class StaleMergeTrees(unittest.TestCase):
         self.assertTrue(os.path.isdir(far_tmp), "a dead-locked merge-wt tree outside the temp folder must stay")
         self.assertIn(os.path.realpath(far_wt), self.locked_trees(), "the dead-locked tree outside the temp folder must stay registered")
 
+        kept = os.path.join(outside, "kept")
+        os.makedirs(kept)
+        with open(os.path.join(kept, "note.txt"), "w", encoding="utf-8") as handle:
+            handle.write("note\n")
+        a_file = os.path.join(self.tmpdir, "merge-wt-afile")
+        with open(a_file, "w", encoding="utf-8") as handle:
+            handle.write("file\n")
+        others = [self.leftover("merge-cmd-old"), self.leftover("combine-train-old"), self.leftover("xmerge-wt-old"), a_file]
+        inner = self.leftover("merge-fresh-" + eight("linked"))
+        os.mkdir(os.path.join(inner, "tree"))
+        link = os.path.join(self.tmpdir, "merge-wt-link")
+        try:
+            os.symlink(kept, link, target_is_directory=True)
+            others.append(link)
+            if os.utime in os.supports_follow_symlinks:  # else (Windows) the link's own time stays new, and its folder rightly stays
+                os.symlink(kept, os.path.join(inner, "tree", "out"), target_is_directory=True)
+        except OSError:  # Windows without the right to make a link
+            pass
+        for path in [kept, inner] + others:
+            self.age(path)
+        unread = self.leftover("merge-wt-" + eight("unread"), "tree/file.txt")
+        stuck = self.leftover("merge-wt-" + eight("stuck"))
+        real = {"listdir": os.listdir, "scandir": os.scandir, "rmdir": os.rmdir, "rmtree": shutil.rmtree}
+
+        def refusing(name, bad):
+            def call(path=".", *args, **kwargs):
+                if isinstance(path, str) and os.path.realpath(path) == bad:
+                    if name == "rmtree" and (args[:1] == (True,) or kwargs.get("ignore_errors")):
+                        return None
+                    raise PermissionError(13, "refused", path)
+                return real[name](path, *args, **kwargs)
+            return call
+
+        with unittest.mock.patch.object(os, "listdir", refusing("listdir", unread)), \
+                unittest.mock.patch.object(os, "scandir", refusing("scandir", unread)), \
+                unittest.mock.patch.object(os, "rmdir", refusing("rmdir", stuck)), \
+                unittest.mock.patch.object(shutil, "rmtree", refusing("rmtree", stuck)):
+            again_tmp, again_wt = merge.add_worktree(self.repo, self.head)
+        self.addCleanup(merge.drop_worktree, self.repo, again_tmp, again_wt)
+        self.assertTrue(os.path.isdir(again_wt), "a folder that cannot be read or removed must not stop the merge")
+        self.assertFalse(os.path.exists(inner), "control: an old leftover in the same sweep must be removed")
+        self.assertTrue(os.path.isdir(unread), "a folder that cannot be read must stay")
+        self.assertTrue(os.path.isdir(stuck), "a folder that cannot be removed stays")
+        for path in others:
+            with self.subTest(kept=os.path.basename(path)):
+                self.assertTrue(os.path.lexists(path), "only a folder of the merge tool's own name may go")
+        self.assertTrue(os.path.isfile(os.path.join(kept, "note.txt")), "nothing outside a removed folder may be touched, a link's target included")
+
+
+    def unlocked_tree(self, name, root=None):
+        """A clean, old worktree with no lock, at a commit a remote has: the sweep removes it from the temp folder. -> (folder, worktree)."""
+        sh(self.repo, "git", "update-ref", "refs/remotes/origin/main", self.head)
+        tmp, wt = self.make_tree(name, "unlocked below", root=root)
+        sh(self.repo, "git", "worktree", "unlock", wt)
+        self.age(tmp)
+        return tmp, wt
+
+    def write(self, *parts):
+        """A file with one line of work at PARTS."""
+        with open(os.path.join(*parts), "w", encoding="utf-8") as handle:
+            handle.write("work\n")
+
+    def test_a_folder_the_tool_did_not_make_stays(self):
+        """A folder is the tool's own only with the name it gives (the prefix and mkdtemp's eight characters) and the content it
+        makes (nothing, or `tree`, with or without the base stamp config). A person's clone, worktree or notes in the temp folder under its prefix stay."""
+        kept = {}  # label -> (folder, the file that is the only copy)
+        for name in ("myclone", "myclone1"):
+            folder = os.path.join(self.tmpdir, "merge-wt-" + name)
+            sh(self.repo, "git", "clone", "-q", self.repo, folder)
+            sh(folder, "git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+               "commit", "-q", "--allow-empty", "-m", "unpushed")
+            self.write(folder, "new.txt")
+            kept["a clone, " + name] = (folder, "new.txt")
+        for name in ("hotfix", "hotfix01"):
+            folder = os.path.join(self.tmpdir, "merge-fresh-" + name)
+            sh(self.repo, "git", "worktree", "add", "-q", "--detach", folder, self.head)
+            self.write(folder, "new.txt")
+            kept["a worktree, " + name] = (folder, "new.txt")
+        for name in ("notes", "notes123"):
+            folder = os.path.join(self.tmpdir, "merge-wt-" + name)
+            os.mkdir(folder)
+            self.write(folder, "todo.txt")
+            kept["a plain folder, " + name] = (folder, "todo.txt")
+        put(os.path.join(self.repo, ".github", "stamp.json"), json.dumps({"kinds": {"k": {}}}))
+        sh(self.repo, "git", "add", ".github/stamp.json")
+        sh(self.repo, "git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "cfg")
+        stamped = []  # the tool's writer names the stamp file, so a rename there or in the sweep's shape fails this case
+        for name in ("stamped", "stampmore"):
+            folder = self.leftover("merge-wt-" + eight(name), "tree/file.txt")
+            path = merge.base_stamp_config(self.repo, folder, ".github/stamp.json", "HEAD")  # glossary-ok: the stamp tool in actions/stamp, not a Verified line
+            self.assertEqual(os.path.dirname(path or ""), folder, "scope: the tool's writer must put the stamp beside tree")
+            stamped.append(folder)
+        self.write(stamped[1], "todo.txt")
+        kept["a stamped leftover with one more file"] = (stamped[1], "todo.txt")
+        for folder in [f for f, _ in kept.values()] + stamped:
+            self.age(folder)
+        misnamed = [self.leftover("merge-wt-short"), self.leftover("merge-fresh-muchtoolong", "tree/file.txt")]
+        controls = [self.leftover("merge-wt-" + eight("empty")), self.leftover("merge-fresh-" + eight("onlytree"), "tree/file.txt"), stamped[0]]
+
+        merge.sweep_dead_trees(self.repo)
+        for folder in controls:
+            self.assertFalse(os.path.exists(folder), "control: an old folder of the tool's own name and content must be removed: %s" % os.path.basename(folder))
+        for label, (folder, only) in kept.items():
+            with self.subTest(kept=label):
+                self.assertTrue(os.path.isfile(os.path.join(folder, only)), "a folder whose content the tool does not make must stay")
+        for folder in misnamed:
+            with self.subTest(kept=os.path.basename(folder)):
+                self.assertTrue(os.path.isdir(folder), "a folder whose name suffix is not eight characters must stay")
+
+    def test_an_old_folder_that_a_failed_read_leaves_unproven_stays(self):
+        """An old leftover stays when a read that would prove it disposable fails: the tree's `.git`, `git status`, the ref read
+        or the process read. The same sweep removes a folder with no failed read, and each kept folder whose fault is lifted goes."""
+        own_git = os.path.join(self.tmpdir, "merge-wt-" + eight("owngit"))
+        os.makedirs(os.path.join(own_git, "tree"))
+        sh(os.path.join(own_git, "tree"), "git", "init", "-q")
+        self.write(own_git, "tree", "only-here.txt")
+        self.age(own_git)
+        unreadable = self.leftover("merge-wt-" + eight("nogitrd"), "tree/.git", "tree/file.txt")
+        no_status, status_wt = self.unlocked_tree("nostatus")
+        no_refs, refs_wt = self.unlocked_tree("norefs")
+        unlisted = self.leftover("merge-wt-" + eight("noprocs"), "tree/file.txt")
+        control, _ = self.unlocked_tree("control")
+        real_git, real_open = merge.git, open
+        # Exit 128 with the output that would read as clean, or as held by a remote: only the exit code says the read failed.
+        faults = {("status", os.path.realpath(status_wt)): (128, ""), ("for-each-ref", os.path.realpath(refs_wt)): (128, "fatal: bad ref")}
+        failed = set()
+
+        def git(cwd, *a, **kw):
+            for (verb, wt), answer in faults.items():
+                if verb in a and os.path.realpath(cwd) == wt:
+                    failed.add(verb)
+                    return answer
+            return real_git(cwd, *a, **kw)
+
+        def refusing(path, *a, **kw):
+            if path == os.path.join(unreadable, "tree", ".git"):
+                failed.add("open")
+                raise PermissionError(13, "refused", path)
+            return real_open(path, *a, **kw)
+
+        def processes(path):
+            if os.path.realpath(path) == unlisted:
+                failed.add("processes")
+                return None, None
+            return [], []
+
+        self.fake_processes_in.side_effect = processes
+        with unittest.mock.patch.object(merge, "git", git), unittest.mock.patch("builtins.open", refusing):
+            merge.sweep_dead_trees(self.repo)
+        self.assertEqual(failed, {"status", "for-each-ref", "open", "processes"}, "scope: the sweep must reach each failing read")
+        self.assertFalse(os.path.exists(control), "control: an old clean tree with no failed read must be removed")
+        for label, folder in (("tree/.git is a directory", own_git), ("tree/.git cannot be read", unreadable), ("git status failed", no_status),
+                              ("the ref read failed", no_refs), ("the process read failed", unlisted)):
+            with self.subTest(kept=label):
+                self.assertTrue(os.path.isdir(os.path.join(folder, "tree")), "an old folder must stay when %s" % label)
+
+        self.fake_processes_in.side_effect = None
+        merge.sweep_dead_trees(self.repo)
+        for folder in (unreadable, no_status, no_refs, unlisted):
+            with self.subTest(control=os.path.basename(folder)):
+                self.assertFalse(os.path.exists(folder), "control: with no fault the same folder must be removed")
+
+    def test_a_tree_that_is_a_link_to_a_registered_tree_outside_stays(self):
+        outside = os.path.join(os.path.dirname(self.tmpdir), "outside")
+        os.makedirs(outside)
+        _, target = self.unlocked_tree("target", root=outside)
+        folder = os.path.join(self.tmpdir, "merge-wt-" + eight("linktree"))
+        os.mkdir(folder)
+        link = os.path.join(folder, "tree")
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except OSError:
+            self.skipTest("no right to make a link")
+        self.age(folder)
+        control, _ = self.unlocked_tree("control")
+
+        merge.sweep_dead_trees(self.repo)
+        self.assertFalse(os.path.exists(control), "control: an old clean tree that is no link must be removed")
+        self.assertTrue(os.path.islink(link), "a folder whose tree is a link must stay, link and all")
+        self.assertTrue(os.path.isfile(os.path.join(target, ".git")), "the tree the link points at must stay")
+        self.assertIn(os.path.realpath(target), self.locked_trees(), "the tree the link points at must stay registered")
+
+    def test_a_read_past_the_deadline_in_another_repos_tree_keeps_it_and_the_merge_goes_on(self):
+        """Under a ready page's deadline git() raises subprocess.TimeoutExpired. In the cleanup of a leftover it keeps that tree
+        and does not end the caller's work."""
+        other = os.path.join(os.path.dirname(self.tmpdir), "other")
+        sh(self.repo, "git", "clone", "-q", self.repo, other)
+        folder = os.path.join(self.tmpdir, "merge-wt-" + eight("far_late"))
+        wt = os.path.join(folder, "tree")
+        os.mkdir(folder)
+        sh(other, "git", "worktree", "add", "-q", "--detach", "--lock", "--reason", "merge tool, pid %d" % reaped_child_pid(), wt, self.head)
+        self.age(folder)
+        real_git, late = merge.git, []
+
+        def git(cwd, *a, **kw):
+            if os.path.realpath(cwd) == os.path.realpath(wt):
+                late.append(a)
+                raise subprocess.TimeoutExpired(["git", *a], 0.05)
+            return real_git(cwd, *a, **kw)
+
+        made = None
+        with unittest.mock.patch.object(merge, "git", git):
+            try:
+                made = merge.add_worktree(self.repo, self.head)
+            except subprocess.TimeoutExpired:
+                pass
+        self.assertTrue(late, "scope: the cleanup must reach a git read in the other repo's tree")
+        self.assertIsNotNone(made, "a read past the deadline in the cleanup must not end the caller's work")
+        self.addCleanup(merge.drop_worktree, self.repo, *made)
+        self.assertTrue(os.path.isdir(wt), "a tree whose read ran past the deadline must stay")
+        merge.sweep_dead_trees(self.repo)
+        self.assertFalse(os.path.exists(folder), "control: with time to read, the same tree must be removed")
 
     # The three run folders that a CI job or a guard run makes in the temp folder. Each name carries its maker's pid, as
     # <prefix><pid><suffix>, so a folder whose maker died is found by its name. The forms are this test's contract.
@@ -12053,6 +12508,34 @@ class StaleMergeTrees(unittest.TestCase):
         for kind, folder in legacy_run.items():
             with self.subTest(kind=kind, pid="none"):
                 self.assertTrue(os.path.isdir(folder), "a %s folder that names no pid must stay" % kind)
+
+        # A run that was killed leaves a folder whose name has no pid and that no tree is registered for. Only its age says its run is gone.
+        young = os.path.join(self.tmpdir, "merge-fresh-" + eight("young"))
+        os.makedirs(young)
+        bare_git, _ = self.sweep_counting()
+        self.assertGreater(bare_git, 0, "scope: the counter must see the sweep's own git start")
+        empties = [self.leftover("merge-fresh-" + eight("empty")), self.leftover("merge-wt-" + eight("empty"))]
+        gits, listings = self.sweep_counting()
+        for folder in empties:
+            with self.subTest(leftover=os.path.basename(folder)):
+                self.assertFalse(os.path.exists(folder), "an old empty folder of the merge tool must be removed")
+        with self.subTest(cost="git"):
+            self.assertEqual(gits, bare_git, "an empty folder must cost no git start")
+        with self.subTest(cost="listing"):
+            self.assertEqual(listings, 1, "one sweep must list the temp folder once")
+        others = {"unregistered tree": self.leftover("merge-fresh-" + eight("unreg"), "tree/.git", "tree/file.txt"),
+                  "half-deleted tree": self.leftover("merge-wt-" + eight("partial"), "tree/sub/file.txt"),
+                  "empty tree": self.leftover("merge-wt-" + eight("hollow"))}
+        os.mkdir(os.path.join(others["empty tree"], "tree"))
+        self.age(others["empty tree"])
+        deep = self.leftover("merge-wt-" + eight("deep"), "tree/sub/deep.txt")  # old at every level but the one file below
+        os.utime(os.path.join(deep, "tree", "sub", "deep.txt"))
+        merge.sweep_dead_trees(self.repo)
+        self.assertTrue(os.path.isdir(deep), "an old folder with one file written just now, deep inside, must stay")
+        for shape, folder in others.items():
+            with self.subTest(leftover=shape):
+                self.assertFalse(os.path.exists(folder), "an old folder of the merge tool with this inside must be removed: %s" % shape)
+        self.assertTrue(os.path.isdir(young), "a folder made just now must stay: its run may be about to add its tree")
 
     def start_holder(self, cwd, held=None, name="holder"):
         """A live process, in its own group, whose working folder is `cwd`. With `held`, it also holds that file open. -> the Popen.

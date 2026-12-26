@@ -230,7 +230,7 @@ import ruled_store  # noqa: E402  lint/ruled_store.py, the one home of a step fi
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
-from shared_names import BEHIND_BLOCK_HEADS, MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
+from shared_names import BEHIND_BLOCK_HEADS, MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, READ_VERBS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, the template dir and the read verbs
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
 
 # The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
@@ -279,7 +279,6 @@ STANDING = re.compile(_WORD % (_STANDING_ACT + "|" + _STANDING_SCOPE), re.IGNORE
 CLOSED_TOKEN = re.compile(r"(?<!\S)\[closed\](?!\S)")
 # A grant's [ruling] home may also be one of these root files, when git tracks it on some branch.
 GRANT_ROOT_HOMES = ("settings.json", ".claude/CLAUDE.md")
-READ_VERBS = ("get", "list", "query")  # the ArtifactData reads whose result holds the documents
 HEADING_PREFIX = local_time.HEADING_PREFIX  # the heading and stamp the writer emits
 HEADER = re.compile(re.escape(HEADING_PREFIX) + local_time.STAMP_PATTERN + "$")
 STAMP_HHMM = re.compile(local_time.STAMP_PATTERN)
@@ -2008,7 +2007,9 @@ def export_check(cwd, transcript_path, session_id):
     "Triage (session_x)". A writer named there decides
     alone. Only when none is named does an interpreter run of export_page.py (EXPORT_RUN) before the write
     make this session the writer. A session that is not the writer, or whose writer cannot be told, passes
-    with no note. `note` is the systemMessage text only after a page write was found and a read of the repo
+    with no note. A repo whose page is hosted (layout.hosted_page) passes: git is its store and export_page.py refuses
+    it. That read runs only where the check would block, so a passing Stop starts no git for it, and page_link_check
+    shares it. `note` is the systemMessage text only after a page write was found and a read of the repo
     or the layout failed: that is never a block. A transcript that cannot be read gives neither. The whole
     transcript is read and timestamps decide, so a write in an earlier turn still counts."""
     try:
@@ -2042,7 +2043,9 @@ def export_check(cwd, transcript_path, session_id):
     out = run.stdout.strip()
     if run.returncode != 0 or (out and not out.isdigit()):
         return None, FAIL_OPEN_EXPORT % ("origin/%s cannot be read" % branch)
-    return (None, None) if int(out or 0) >= newest else (EXPORT_REASON % (branch, folder), None)
+    if int(out or 0) >= newest or layout.hosted_page(root):  # git is a switched repo's store: no export is owed
+        return None, None
+    return EXPORT_REASON % (branch, folder), None
 
 
 def _owner_typed(rec, notice_tags=()):
@@ -2119,19 +2122,20 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
     collection to the repo's waiting page, or a store writer run that printed one (_transcript.store_writes; no writer
-    read, and the link is the registered one), and a write is left with no link that answers it. A write to a claude.ai
+    read, and the link is layout.waiting_page's), and a write is left with no link that answers it. A write to a claude.ai
     link is answered by a claude.ai artifact URL (either form) with its id, compared whole by layout.artifact_id; with
-    no hosted origin (layout.hosted_origin), the id of a newer claude.ai write of the turn answers it too. The hosted
+    no hosted page (layout.hosted_page), the id of a newer claude.ai write of the turn answers it too. The hosted
     address does not answer it. A write to the hosted
     address is answered by the hosted address (layout.is_waiting_page_url). A store writer run is answered as a write
-    to the registered link, or by the hosted address. The refusal names the link of each unanswered write, newest
+    to that link, or by the hosted address. The refusal names the link of each unanswered write, newest
     first. The
     last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
     is covered by a reply after it that answers it when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
     page write was found and a read of the repo or the layout failed: never a block. Cost: the transcript read
-    at each Stop (shared with export_check's); a writer's page write adds one is_waiting_page_url read per distinct url."""
+    at each Stop (shared with export_check's); a writer's page write adds one is_waiting_page_url read per distinct url, and in a swlshiv repo at most one `git show`
+    of the page mark per process (layout.hosted_page)."""
     try:
         records = _transcript.read_transcript(transcript_path)
         import layout
@@ -2161,7 +2165,7 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
         if not writes:
             return None, None
         stored_ids = {use_id for _, use_id, _ in stored}
-        switching = layout.hosted_origin(root) is not None  # two addresses serve the page
+        switching = layout.hosted_page(root) is not None  # two addresses serve the page
 
         # ruling own-page-link-require-written: another account's link of the page does not answer the newest write
         def unanswered(text):
@@ -2172,7 +2176,7 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
             for n in reversed(range(len(writes))):
                 _, use_id, written = writes[n]
                 if ARTIFACT_URL.match(written):
-                    # Its own claude.ai link answers it, never the hosted address. With no hosted origin, a newer
+                    # Its own claude.ai link answers it, never the hosted address. With no hosted page, a newer
                     # write's claude.ai link in the text answers it too.
                     own = layout.artifact_id(written) in ids
                     claude_link = claude_link or own
