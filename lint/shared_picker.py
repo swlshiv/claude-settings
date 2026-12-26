@@ -12,20 +12,28 @@ list. All of these exit 0. A `reads:` or `picks` entry that matches no tracked f
 The suites are the tracked files that a `tests` pattern of the row's parts matches. A tracked file that looks like a
 test and that no part matches is named on stderr. A suite that does not parse is always picked.
 A suite may declare the files it reads in comments alone on their line: `// reads: a/b.sh src/**/*.astro` (`#` in
-shell). `*` stays in one folder, `**/` is zero or more folders, a last `/**` is every file below, `[` and `]` are literal.
+shell and Python). `*` stays in one folder, `**/` is zero or more folders, a last `/**` is every file below, `[` and `]`
+are literal.
 What a suite names:
   JavaScript, TypeScript  each string literal that resolves to a tracked file: tried against the suite's folder, each
-                          parent, then the root. A file that is not code is named only by a string that holds `/`, so a
-                          bare word is no name. Comments and template text name nothing, but in JSX every quote pair on a
-                          line counts (lint/shared_picker_js.mjs). `./n.js` with no tracked n.js names n.ts or n.tsx.
+                          parent, then the root. A file name alone needs an extension, so a bare word is no name, and
+                          outside those folders it names the one tracked file that bears it. Comments and template text
+                          name nothing, but in JSX every quote pair on a line counts (lint/shared_picker_js.mjs).
+                          `./n.js` with no tracked n.js names n.ts or n.tsx.
+  Python                  (lint/shared_picker_py.py) a string by the rule above; a path joined from literals; each
+                          import that is a tracked file, tried against what the file puts on `sys.path`, its folder,
+                          each parent, then the root. Docstrings, comments and f-strings with a field name nothing. A
+                          suite that reaches a file that does not parse is always picked.
   shell                   each `$root/<path>` that resolves to a tracked file, outside comments and heredoc bodies. A
                           code file is also run when a `node` line gives it: by that path, by a variable that holds it,
                           or by a relative path or `*` glob read from a `cd "$root/<dir>"` folder.
   Swift                   `reads:` lines only, and the row's `picks` key: {"<folder>/": ["<suite>", ...]}.
-Narrowest first: a suite that names or declares the file (depth 1), then one that reaches it through the imports of a
-code file it runs (depth 2 and up). A suite that is the path itself is picked only by a declaration.
+Narrowest first: a suite that names or declares the file (depth 1), then one that reaches it through the files that a
+code file it names goes on to name (depth 2 and up). A suite that is the path itself is picked only by a declaration.
 Known limits, a path in these forms is not followed: a path joined from bare segments, a template-literal import, an
-import with no file extension, a shell glob loop, a file that only an imported module names by a string.
+import with no file extension, a shell glob loop, a file name alone that two tracked files bear outside the naming
+file's folders, a Python dynamic import with no literal, a `sys.path` folder that no literal gives.
+A `picks` entry that ends in `/` is every suite under that folder.
 Cost: one `git ls-files`, one read of each suite and code file, one node process.
 """
 import argparse
@@ -45,10 +53,13 @@ import _nowindow  # noqa: E402
 import guard_core  # noqa: E402  the home of the shell splitter and the heredoc walk
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES
 import mutate_shared  # noqa: E402
+import shared_picker_py  # noqa: E402
 from utf8_streams import force_utf8_streams  # noqa: E402
 
 READER = os.path.join(HOME, "lint", "shared_picker_js.mjs")
-CODE = re.compile(r"\.(?:[mc]?[jt]s|[jt]sx)$")
+JS = re.compile(r"\.(?:[mc]?[jt]s|[jt]sx)$")
+CODE = re.compile(r"\.(?:[mc]?[jt]s|[jt]sx|py)$")
+EXTENSION = re.compile(r"\.\w+$")
 ROOT_VAR = r"(?:\$\{(?:root|ROOT|repo|REPO|repo_root|REPO_ROOT)\}|\$(?:root|ROOT|repo|REPO|repo_root|REPO_ROOT)\b)"
 ROOT_PATH = re.compile(ROOT_VAR + r"/([^\s\"'`$*?;&|()<>{}\\]+)")
 ROOT_CD = re.compile(r"\bcd\s+[\"']?" + ROOT_VAR + r"(/[^\s\"'`;&|)]*)?")
@@ -145,9 +156,11 @@ class Repo:
         self.files = set(tracked_files(root))
         self.dirs = {""}
         self.in_dir = {}
+        self.named_as = {}
         for name in self.files:
             folder = posixpath.dirname(name)
             self.in_dir.setdefault(folder, []).append(name)
+            self.named_as.setdefault(posixpath.basename(name), []).append(name)
             while folder:
                 self.dirs.add(folder)
                 folder = posixpath.dirname(folder)
@@ -165,39 +178,51 @@ class Repo:
 
         shell = {suite: shell_read(read(root, suite)) for suite in self.suites if suite.endswith(".sh")}
         runs = {suite: self.shell_names(text) for suite, (text, _, _) in shell.items()}
-        js_suites = [suite for suite in self.suites if CODE.search(suite)]
+        js_suites = [suite for suite in self.suites if JS.search(suite)]
+        py_suites = [suite for suite in self.suites if suite.endswith(".py")]
         swift = [suite for suite in self.suites if suite.endswith(".swift") and "reads:" in read(root, suite)]
         code = []
-        if js_suites or any(ran for _, ran in runs.values()):
-            code = sorted(name for name in self.files if CODE.search(name))
+        if js_suites or py_suites or any(ran for _, ran in runs.values()):
+            code = sorted(name for name in self.files if JS.search(name))
         self.js = javascript(root, sorted(set(code) | set(swift)), js_suites)
         self.edge_cache = {}
+        self.py_cache = {}
 
         declared = {suite: entries for suite, (_, entries, _) in shell.items()}
         declared.update((suite, self.js.get(suite, {}).get("reads", [])) for suite in js_suites + swift)
+        declared.update((suite, self.python(suite)["reads"]) for suite in py_suites)
         self.declared, stale = {}, []
         for suite, entries in sorted(declared.items()):
             self.declared[suite] = [entry_pattern(entry) for entry in entries]
             stale += ["%s reads %s, which matches no tracked file" % (suite, entry)
                       for entry, pattern in zip(entries, self.declared[suite])
                       if not any(pattern.match(name) for name in self.files)]
-        self.picks = [(folder, suite) for part in parts for folder, suites in part.get("picks", {}).items()
-                      for suite in suites]
-        stale += ["picks %s names %s, which is no suite" % (folder, suite)
-                  for folder, suite in self.picks if suite not in self.suites]
+        self.picks = []
+        for part in parts:
+            for folder, entries in part.get("picks", {}).items():
+                for entry in entries:
+                    if entry.endswith("/"):  # every suite of that folder; a repository may hold none
+                        self.picks += [(folder, suite) for suite in self.suites if suite.startswith(entry)]
+                    elif entry in self.suites:
+                        self.picks.append((folder, entry))
+                    else:
+                        stale.append("picks %s names %s, which is no suite" % (folder, entry))
         if stale:
             raise Stale("\n".join("shared_picker: " + line for line in stale))
 
         self.broken = {suite for suite, (_, _, bad) in shell.items() if bad}
         self.broken |= {suite for suite in js_suites if self.js.get(suite, {}).get("broken")}
+        self.broken |= {suite for suite in py_suites if self.python(suite)["broken"]}
         for suite in sorted(self.broken):
             print("shared_picker: %s does not parse, so it is always picked" % suite, file=sys.stderr)
         self.reach = {}
-        for suite in js_suites:
-            queue = sorted(self.edges(suite))
-            named = {self.resolve(posixpath.dirname(suite), spec) for spec in self.js.get(suite, {}).get("strings", [])
-                     if "/" in spec and not CODE.search(spec)}
-            self.reach[suite] = self.follow(set(queue) | (named - {None}), queue)
+        for suite in js_suites + py_suites:
+            named = self.edges(suite)
+            self.reach[suite] = self.follow(named, sorted(named))
+            for name in sorted(self.reach[suite]):
+                if name.endswith(".py") and self.python(name)["broken"] and suite not in self.broken:
+                    self.broken.add(suite)
+                    print("shared_picker: %s does not parse, so %s is always picked" % (name, suite), file=sys.stderr)
         for suite, (named, ran) in runs.items():
             self.reach[suite] = self.follow(named, sorted(ran))
 
@@ -216,13 +241,68 @@ class Repo:
                 return None
             folder = posixpath.dirname(folder)
 
+    def python(self, name):
+        if name not in self.py_cache:
+            self.py_cache[name] = shared_picker_py.read(read(self.root, name), name)
+        return self.py_cache[name]
+
+    def string(self, folder, spec):
+        """The tracked file a string of a JavaScript or Python file names. A file name alone needs an extension, so a
+        bare word is no name. Outside the file's folder and its parents, it names the one tracked file that bears it."""
+        if "/" in spec:
+            return self.resolve(folder, spec)
+        if not EXTENSION.search(spec):
+            return None
+        bearers = self.named_as.get(spec, ())
+        return self.resolve(folder, spec) or (bearers[0] if len(bearers) == 1 else None)
+
+    def module(self, bases, dotted):
+        """The files that an import of `dotted` loads from the first of `bases` that holds it: the module or the
+        package's __init__.py, and the __init__.py of each package above it."""
+        parts = dotted.split(".") if dotted else []
+        for base in bases:
+            path = join(base, "/".join(parts))
+            found = [name for name in (path + ".py", join(path, "__init__.py")) if name in self.files]
+            if found:
+                above = [join(base, "/".join(parts[:end] + ["__init__.py"])) for end in range(1, len(parts))]
+                return set(found + [name for name in above if name in self.files])
+        return set()
+
+    def python_names(self, name):
+        """The tracked files that one Python file names."""
+        read_of = self.python(name)
+        folder = posixpath.dirname(name)
+        chain = [folder]
+        while chain[-1]:
+            chain.append(posixpath.dirname(chain[-1]))
+        added = []
+        for kind, value in read_of["folders"]:
+            tries = [value] if kind == "path" else [join(base, value) for base in chain]
+            added += [found for found in tries if found in self.dirs][:1]
+        found = {self.string(folder, spec) for spec in read_of["strings"]}
+        found.update(path for path in read_of["paths"] if path in self.files)
+        for level, dotted, names in read_of["imports"]:
+            bases = added + chain
+            if level:
+                base = folder
+                for _ in range(level - 1):
+                    base = posixpath.dirname(base)
+                bases = [base]
+            found |= self.module(bases, dotted)
+            for item in names:
+                found |= self.module(bases, "%s.%s" % (dotted, item) if dotted else item)
+        return found
+
     def edges(self, name):
-        """The code files one code file names."""
+        """The tracked files that one code file names. A data file names none."""
         if name not in self.edge_cache:
-            if self.js.get(name, {}).get("unreadable"):
+            if name.endswith(".py"):
+                found = self.python_names(name)
+            elif self.js.get(name, {}).get("unreadable"):
                 raise CannotTell("%s cannot be read" % name)
-            found = {self.resolve(posixpath.dirname(name), spec) for spec in self.js.get(name, {}).get("strings", [])
-                     if CODE.search(spec)}
+            else:
+                folder = posixpath.dirname(name)
+                found = {self.string(folder, spec) for spec in self.js.get(name, {}).get("strings", [])}
             self.edge_cache[name] = found - {None, name}
         return self.edge_cache[name]
 
@@ -246,7 +326,7 @@ class Repo:
                     if found in self.files]
 
         def code_in(piece):
-            return [found for found in named_in(piece) if CODE.search(found)]
+            return [found for found in named_in(piece) if JS.search(found)]
 
         folders = [""] + [found for found in (join("", m.group(1) or "") for m in ROOT_CD.finditer(text))
                           if found in self.dirs]
@@ -266,7 +346,7 @@ class Repo:
                 for variable in re.findall(r"\$\{?(\w+)\}?", word):
                     ran.update(variables.get(variable, ()))
                 ran.update(code_in(word))
-                if "$" in word or word.startswith("-") or not CODE.search(word):
+                if "$" in word or word.startswith("-") or not JS.search(word):
                     continue
                 for base in folders:
                     path = join(base, word)
@@ -289,7 +369,7 @@ class Repo:
         for suite in self.suites:
             if any(pattern.match(path) for pattern in self.declared.get(suite, ())):
                 hits[suite] = 1
-            elif path not in self.suites and path in self.reach.get(suite, ()):
+            elif path != suite and path in self.reach.get(suite, ()):
                 hits[suite] = self.reach[suite][path]
         hits.update((suite, 1) for folder, suite in self.picks if path.startswith(folder))
         for suite in self.broken:
