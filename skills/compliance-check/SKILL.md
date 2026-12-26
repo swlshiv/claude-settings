@@ -132,7 +132,8 @@ Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict
 | `n/a: <reason>` | the row's marker ends in `n/a` |
 
 The `waiter-loops` reading cites every line with `sleep` in the child's files that `WAITER_FILES` names
-(`lint/compliance_probes.py`), tests and the scorecard aside.
+(`lint/compliance_probes.py`), tests and the scorecard aside. The main loop of a service that the repo ships is no
+waiter: the reading cites the file that starts it as a service. A loop in it that waits for one event is one.
 A reading is stale, and unknown, when the child changed any file but the scorecard since `child`, or the row's
 text changed since `parent`.
 
