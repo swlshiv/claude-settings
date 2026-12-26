@@ -2638,15 +2638,11 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
     # it imports (sweep.py loads its secret shapes; without them every dirty tree is kept).
     for rel in ("hooks/test_nowindow.py", "bin/verdict", "merge/merge.py", "skills/waiting-page/export_page.py",
                 "skills/waiting-page/splice.py", "skills/waiting-page/page_check.py", "testing/shards.py", "testing/silent_child.py",
-                # The stand-in for kernel32 that each pid suite imports, the mail suite with its fixtures, and the merge suite.
+                # The stand-in for kernel32 that each pid suite imports, the file list and the mail suite that its fixtures need.
+                "testing/fake_kernel32.py", "testing/tracked_tree.py",
                 "hooks/test_mail.py", "hooks/test_mail_wait.py", "bin/mail"):
         os.makedirs(os.path.join(scaffold, os.path.dirname(rel)), exist_ok=True)
         shutil.copy(os.path.join(REPO_ROOT, rel), os.path.join(scaffold, rel))
-
-    # Every testing module, for the imports of the pid suites (fake_kernel32 among them, which test_sweep.py imports too).
-    for name in sorted(os.listdir(os.path.join(REPO_ROOT, "testing"))):
-        if name.endswith(".py") and not name.startswith("test_"):
-            shutil.copy(os.path.join(REPO_ROOT, "testing", name), os.path.join(scaffold, "testing"))
 
     # What hooks/test_git_reads.py reads beyond the above: itself, every merge module and the alarm files.
     shutil.copy(os.path.join(REPO_ROOT, "hooks", "test_git_reads.py"), hooks_dir)
