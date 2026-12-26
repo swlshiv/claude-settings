@@ -8,4 +8,4 @@
 
 **Retire.** Close when `hooks/test_ci_wake.py` holds a case where a queue run's only unfinished job stands in a `uses:` step past `HANG_SECONDS_DEFAULT`: the watch wakes the session once, with the job, the step and the two acts. A `run:` step of the same age wakes nobody.
 
-Seen: 2026-12-25 x1
+Seen: 2026-12-25 x3
