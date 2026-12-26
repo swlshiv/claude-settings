@@ -5,12 +5,13 @@ pull_request run is IDLE_SECONDS old or more, goes back to draft. A PR comment s
 Two callers, one judgement: `merge --draft-idle` (the janitor's daily job) sweeps every open pull request; the pre-ready run's
 open-PR clash drafts an idle red PR that clashes with the one going ready, and then does not count it.
 
-This module reads and writes only through the host it is given (merge.Host or a fake): open_pulls, head_state, runs, server_now, to_draft, post_comment.
+This module reads and writes only through the host it is given (merge.Host or a fake): can_push, open_pulls, head_state, runs, server_now, to_draft, post_comment.
 The age is judged on GitHub's clock (host.server_now(): the Date header of a GitHub reply the host already made), never the local one. A clock not read leaves the PR ready as unknown.
 It imports nothing from merge.py, which loads it. The caller passes `errors` (merge.Stop and the like) and `routes` (merge.DRAFT_ROUTES).
 
-A failed read is unknown: that PR is left alone and the line says unknown. A failed list read drafts nothing.
-Cost (merge.Host, one page of each list, merge.requiredChecks neither "none" nor "first-proof"): one open-pulls read per sweep. Per non-draft PR in the sweep: 1 `actions/runs` read (the host memoizes it, so head_state's run_state and the red branch read it again for nothing)
+The sweep skips a repository the owner's login cannot push to: a draft call there is refused, and a public one can hold thousands of open pull requests.
+A failed read is unknown: that PR is left alone and the line says unknown. A failed push-permission or list read drafts nothing.
+Cost (merge.Host, one page of each list, merge.requiredChecks neither "none" nor "first-proof"): one repository read with the owner's login (can_push) and one open-pulls read per sweep, and nothing after the first where the login cannot push. Per non-draft PR in the sweep: 1 `actions/runs` read (the host memoizes it, so head_state's run_state and the red branch read it again for nothing)
 and the 2 page reads of head_state's checks() (check-runs and statuses, one more call per extra page), 3 calls in all. head_state also reads the base's required names (the ruleset, and the classic protection when no ruleset names any),
 once for each base a run, read again after each comment, since a POST clears the host's memo. Under "none" or "first-proof" head_state reads nothing: 1 call. In the clash, each counted clash with a non-draft PR costs the same 3 calls (head_state reads the run list; a red head reads it no more).
 One `gh pr ready --undo` and one comment POST per drafted PR. No file is written, no timer, no process is kept.
@@ -107,8 +108,15 @@ def draft_one(host, n, row, now, say, errors, routes, runs_first=False):
 
 
 def sweep(host, say, errors, routes):
-    """`merge --draft-idle`: draft each open non-draft PR that is idle red. -> the exit code: 0, or 1 when the open list could not be read.
+    """`merge --draft-idle`: draft each open non-draft PR that is idle red. -> the exit code: 0 (a skipped repository too), or 1 when the push permission or the open list could not be read.
     The clock is host.server_now(), read for each PR after the replies before it. The summary line counts drafted, kept and unknown."""
+    push = host.can_push()
+    if push is None:
+        say("merge: unknown (whether the owner's login may push to this repository was not read, so nothing is listed or drafted)")
+        return 1
+    if not push:
+        say("merge: skipped this repository: the owner's login has no push permission here, so it cannot draft a pull request; nothing is listed or drafted")
+        return 0
     try:
         rows = host.open_pulls()
     except errors as e:

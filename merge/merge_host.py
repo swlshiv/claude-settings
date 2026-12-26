@@ -145,7 +145,7 @@ class Host:
             self.origin_name = (None if c else git_reads.origin_slug(url)) or ""
         return self.origin_name or None
 
-    def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True, token=None, once=False):
+    def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True, token=None, once=False, owner=False):
         """-> (code, output) of one REST call, through Host.gh so its retries hold. `token` is that one call's GH_TOKEN (Host.gh). The repo is Host.repo, else the repo of the working directory.
         `fields` go out as -f fields: a GET must say -X GET, or gh sends them as a POST body. A query value never goes in the route, because the
         Windows .cmd shim of gh lets cmd.exe split an argument at '&'.
@@ -156,7 +156,8 @@ class Host:
         clears the memo. A bulk read (`bulk`, or inside bulk_reads) is refused below a tenth of the budget (refuse_bulk); it is always sent and never kept, so it
         reads fresh. A write is never refused.
         A GET of an App route with no `token` goes with an App's token (app_token). A 401, 403, 404 or 429 to it is sent again as the owner, with one line;
-        a 401 also drops the token (drop_app_token). Any GET with no `token` that meets the owner's rate limit goes to an App in place of the wait."""
+        a 401 also drops the token (drop_app_token). Any GET with no `token` that meets the owner's rate limit goes to an App in place of the wait.
+        `owner`: the read stays with the owner's login, on a rate limit too, for an answer that depends on who asks."""
         route = f"repos/{self.repo}" if self.repo else "repos/{owner}/{repo}"
         wants_headers = "-i" in extra
         extra = extra if wants_headers else (*extra, "-i")
@@ -170,7 +171,7 @@ class Host:
         if keep and memo and not bulk and key in self.memo:
             c, out = self.memo[key]
             return c, out if wants_headers else _m.split_headers(out)[1]
-        app = _m.app_token(self, rel) if keep and token is None and _m.net_method([*args, *extra]) == "GET" else None
+        app = _m.app_token(self, rel) if keep and token is None and not owner and _m.net_method([*args, *extra]) == "GET" else None
         if keep and bulk:
             self.refuse_bulk(rel or "(repo)", app=bool(app))
         spare = []  # the App token that takes over a read the owner's rate limit stopped
@@ -180,7 +181,7 @@ class Host:
             return bool(spare)
 
         def send():
-            takes_over = instead if keep and not app and token is None and _m.net_method([*args, *extra]) == "GET" else None
+            takes_over = instead if keep and not app and not owner and token is None and _m.net_method([*args, *extra]) == "GET" else None
             opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app)), ("once", once)) if v}
             if body is None:
                 self.instead = takes_over
@@ -300,6 +301,16 @@ class Host:
         if len(hits) != 1:
             raise _m.Stop(f"{len(hits)} open pull requests have the head {branch}: name the pull request by its number")
         return hits[0]
+
+    def can_push(self):
+        """-> permissions.push of the repository for the owner's login: True, False, or None when the read failed or holds no such boolean.
+        With no Host.repo, gh fills the route, so the repository judged is the one a draft call would hit (a fork's parent included)."""
+        try:
+            c, out = self.api("", owner=True, memo=False)
+            push = None if c else _m.json.loads(out)["permissions"]["push"]
+        except (_m.Stop, OSError, ValueError, KeyError, TypeError):
+            return None
+        return push if isinstance(push, bool) else None
 
     def open_pulls(self):
         """-> the open pull requests (drafts too), every page, as `GET pulls` lists them. A failed read is a Stop, never an empty list."""
