@@ -47,7 +47,8 @@ def problems(text):
 UPLOAD = re.compile(r"^(?:      |    - )uses:\s*[\"']?actions/upload-artifact@")
 KEEPS_GREEN = re.compile(r"^(?:      |    - )continue-on-error:\s*true\s*(?:#.*)?$")
 RUNS = re.compile(r"^(?:      |    - )run:")
-UPLOAD_PIN = re.compile(r"uses:\s*actions/upload-artifact@(\S+)(?:\s+#\s*v(\d+))?")
+# A `uses:` key line only, so a commented-out or quoted-in-text pin is no pin.
+UPLOAD_PIN = re.compile(r"^[ \t]*(?:- )?uses:[ \t]*[\"']?actions/upload-artifact@([^\s\"']+)[\"']?(?:[ \t]+#[ \t]*v(\d+))?", re.M)
 NODE24_MAJOR = 6  # the first actions/upload-artifact major that runs on Node 24 by default
 
 
@@ -102,13 +103,20 @@ class ActionMetadata(unittest.TestCase):
                                   "is no measurement: exempt it here by name, with the reason)")
 
     def test_each_upload_pin_runs_on_a_node_that_github_still_supports(self):
+        dead = ("      # uses: actions/upload-artifact@aaa # v4\n"
+                "      run: echo 'uses: actions/upload-artifact@bbb # v4'\n")
+        self.assertEqual(UPLOAD_PIN.findall(dead), [], "a pin in a comment or in a string was read as a live step")
+        self.assertEqual(UPLOAD_PIN.findall("    - uses: 'actions/upload-artifact@ccc' # v7\n"
+                                            "        uses: actions/upload-artifact@ddd  # v7.0.2\n"),
+                         [("ccc", "7"), ("ddd", "7")], "a live uses: line was not read")
         snippets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "ci-hygiene", "snippets.md")
         pins = {}
         for f in action_files() + [snippets]:
             with open(f, encoding="utf-8") as fh:
                 for found in UPLOAD_PIN.finditer(fh.read()):
                     pins.setdefault(os.path.relpath(f, os.path.dirname(snippets)), []).append(found.groups())
-        self.assertEqual(len(pins), 2, "the pins of the actions and of the snippets are both read: %s" % pins)
+        both = {"snippets.md", os.path.join("..", "..", "actions", "mutation-report", "action.yml")}
+        self.assertEqual(both - set(pins), set(), "the pins of the action and of the snippets are both read: %s" % pins)
         old = ["%s: @%s # v%s" % (f, sha, major) for f, found in pins.items() for sha, major in found
                if not (major and int(major) >= NODE24_MAJOR)]
         self.assertEqual(old, [], "an upload-artifact pin is older than v%d, or names no version" % NODE24_MAJOR)
