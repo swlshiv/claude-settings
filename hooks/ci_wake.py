@@ -8,7 +8,7 @@ decision ci-wait-reads-run-status, The CI wake-up). The MCP call names its PR by
 A call with `draft` absent or true starts none. A shell ready or confirm call is read in the folder its command runs in
 (the line's `cd`s that surely ran before it, then a merge call's own -C or --repo-dir), else, when that folder cannot be told, in the hook's `cwd`.
 `merge <N> --ready` is the merge tool's ready route: the watch reads PR <N> in the checkout the call acts in, and its
-green line ends with `run merge <N> --confirm`. Each ready call in a command gets its own watch, in this one
+green line ends with `run merge <N> --confirm --head <the head watched>`. Each ready call in a command gets its own watch, in this one
 process. The merge that lands on main starts the merge watch below. Per PR it reads the head once. It lists that head's runs until a run settles the
 wait (`settled`), waits on it, lists once more at once for a late run, and prints one line. The checkout the hook runs
 in decides what settles: when its .github/workflows files define the rollup job (`all-jobs-passed`, merge.py ROLLUP_JOB;
@@ -25,7 +25,10 @@ A job of the run that has failed ends the wait at the poll that shows it, while 
 and names the failed jobs known so far. A red line is followed by up to MAX_DETAIL lines: the failing lines of the
 first failed job's log (merge.py `failing_log_lines`, each cut to DETAIL_WIDTH characters, timestamp and colour codes
 removed), or one `log unread: <reason>` line when that log could not be read or holds no failing line.
-Then it exits 2 once, which wakes the session. A repo with no active workflow, whose PR adds no
+Then it exits 2 once, which wakes the session.
+Swept folder. The watched call's folder may be removed while the watch waits (a helper's worktree). What the waits read from
+its files is read first (ROLLUP_DEFINED, FLOWS_HELD), and a gh call that names its repo then runs from the temp folder. A call
+that names no repo is not run, and reads unknown: it never takes another folder's repo. A repo with no active workflow, whose PR adds no
 .github/workflows file, has no CI to wait for, so it wakes with `CI none on <sha7>: no workflow starts for this head`. So does a head
 for which the tracked workflows, at the head and at origin/<base>, all read and can start no run (`no_run_can_start`). The
 Stop check closes its CI wait on that line from the transcript (stall_watch `open_ci_wait`), and reads a PR's state with
@@ -142,9 +145,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 try:
-    from shared_names import SHELL_TOOLS  # the one home of the shell tool names
+    from shared_names import NEXT_STEP_HEAD, SHELL_TOOLS  # the one home of the next step's head and of the shell tool names
 except ImportError:  # a failed import ends in an unknown line, as below
-    SHELL_TOOLS = ("Bash", "PowerShell")
+    NEXT_STEP_HEAD, SHELL_TOOLS = "", ("Bash", "PowerShell")
 
 # The sibling modules (guard_core, guard_env, guard_merge, _nowindow) load inside main() and gh(), so a
 # failed import ends in an unknown line, never a traceback and exit 1.
@@ -194,6 +197,11 @@ STUCK_PAREN = re.compile(r"(?<![$<>=\w])\((?=[A-Za-z])|(?<=[\w-])\)(?=$|[\s;&|<>
 FUNCTION_HEAD = re.compile(r"\s*(?:function\s+[\w.-]+(?:\s*\(\s*\))?|[\w.-]+\s*\(\s*\))")
 HELD = []   # open lock files, kept until the process ends: the OS drops the locks then, kill included
 READ_DEADLINE = [None]   # the deadline main() sets for every gh read of the process (gh_read); None: a read never waits out a rate limit
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+# What the waits read from a checkout's files, read once while the folder is there: a swept folder answers nothing, and the
+# walk up from it (checkout_root) would read another checkout.
+ROLLUP_DEFINED = {}   # (cwd, job name) -> defines_job
+FLOWS_HELD = {}       # cwd -> checkout_flows
 
 
 NO_CI_LINE = "CI none on %s: no workflow starts for this head"   # CI_VERDICT in stall_watch closes the Stop wait on it
@@ -227,6 +235,18 @@ def emit(lines):
     return 2
 
 
+def gone(cwd):
+    """True when `cwd` names a folder that is not there. None is the process's own folder, never gone."""
+    return bool(cwd) and not os.path.isdir(cwd)
+
+
+def names_repo(args):
+    """True when this gh call names its repo by its own words, so the folder it runs in changes nothing."""
+    if args[:1] == ["api"]:
+        return any(a.startswith("repos/") and "{owner}" not in a for a in args)
+    return any(a in REPO_FLAGS and value for a, value in zip(args, args[1:]))
+
+
 def gh(args, cwd, timeout=READ_TIMEOUT, hang=None):
     """-> (rc, stdout, stderr). gh is found with `_nowindow.resolve_program`, the one home of the lookup (stall_watch pr_state
     reads it too): it returns the App shim ~/.claude/bin/gh when that exists, so a read spends the App login's limit, not the
@@ -244,6 +264,10 @@ def gh(args, cwd, timeout=READ_TIMEOUT, hang=None):
     if exe is None or exe == "gh":   # resolve_program gives the bare name back when PATH holds no gh
         raise Unknown("gh is not on PATH")
     env = None if "CLAUDECODE" in os.environ else dict(os.environ, CLAUDECODE="1")
+    if gone(cwd):   # a swept folder: only a call that names its repo runs, from a folder that stays
+        if not names_repo(args):
+            raise Unknown("gh %s not run: the folder %s is gone and the call names no repo" % (" ".join(args[:2]), cwd))
+        cwd = tempfile.gettempdir()
     try:
         if hang is not None and _nowindow is not subprocess:
             p = _nowindow.run([exe, *args], hang=hang, stdin=subprocess.DEVNULL, capture_output=True, cwd=cwd, env=env)
@@ -824,8 +848,35 @@ def checkout_root(cwd):
 
 
 def defines_job(cwd, name):
-    """True when job_defined reads true, or cannot tell: the stricter rule then holds for the watch."""
-    return job_defined(cwd, name) is not False
+    """True when job_defined reads true, or cannot tell (a folder that was gone before the first read included): the stricter
+    rule then holds for the watch. Read once per folder and name (ROLLUP_DEFINED)."""
+    if (cwd, name) not in ROLLUP_DEFINED:
+        ROLLUP_DEFINED[cwd, name] = job_defined(cwd, name) is not False or gone(cwd)
+    return ROLLUP_DEFINED[cwd, name]
+
+
+def checkout_flows(cwd):
+    """True when the checkout at `cwd` has workflow files (guard_merge `has_workflows`), or the folder was gone before the
+    first read. Read once per folder (FLOWS_HELD)."""
+    if cwd not in FLOWS_HELD:
+        from guard_merge import has_workflows
+        FLOWS_HELD[cwd] = gone(cwd) or has_workflows(checkout_root(cwd))
+    return FLOWS_HELD[cwd]
+
+
+def rollup_name(merge):
+    """The rollup job's name: merge.py ROLLUP_JOB, else the required check."""
+    from required_check import REQUIRED_CHECK   # a sibling loads inside the function, as guard_merge does
+    return getattr(merge, "ROLLUP_JOB", None) or REQUIRED_CHECK
+
+
+def read_checkout(cwd):
+    """Reads what a PR watch takes from the checkout's files, before its first wait."""
+    from guard_merge import merge_module
+    merge = merge_module()
+    if merge is not None:
+        defines_job(cwd, rollup_name(merge))
+        checkout_flows(cwd)
 
 
 def job_defined(cwd, name):
@@ -897,9 +948,8 @@ def settled(runs, cwd=None):
     merge = merge_module()
     if merge is None:
         return True
-    from required_check import REQUIRED_CHECK   # a sibling loads inside the function, as guard_merge does
     rollup = getattr(merge, "ROLLUP_JOB", None)
-    if not defines_job(cwd, rollup or REQUIRED_CHECK):
+    if not defines_job(cwd, rollup_name(merge)):
         return bool(runs)
     red, pending = judge(merge, runs)
     return bool(red or pending) or any(
@@ -916,12 +966,12 @@ def push_done(runs, cwd=None):
 
 def checks_missing(runs, cwd):
     """True when every run is a dynamic run that judges neither red nor pending, and the checkout at `cwd` has workflow
-    files (guard_merge `has_workflows`): a checks run was due and none ran. A checkout with none (only CI is a dynamic
+    files (checkout_flows): a checks run was due and none ran. A checkout with none (only CI is a dynamic
     run) misses nothing."""
-    from guard_merge import has_workflows, merge_module
+    from guard_merge import merge_module
     merge = merge_module()
     return (merge is not None and all(r.get("event") == DYNAMIC_EVENT for r in runs)
-            and not any(judge(merge, runs)) and has_workflows(checkout_root(cwd)))
+            and not any(judge(merge, runs)) and checkout_flows(cwd))
 
 
 def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False, cover=None):
@@ -1323,6 +1373,11 @@ def claim_heads(reply):
     return {m.group(1): m.group(2) for text in streams(reply) for m in re.finditer(MERGE_CLAIM_PUSHED_READ, text, re.M)}
 
 
+def head_flag(sha):
+    """The next step's head for `sha`; "" for a head that was not read in full, never a guess."""
+    return NEXT_STEP_HEAD % sha if NEXT_STEP_HEAD and isinstance(sha, str) and FULL_SHA.fullmatch(sha) else ""
+
+
 def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=False, claim=""):
     """-> one output line, or None when no watch starts. draft is None for a ready call. For a draft watch it is (branch,
     pushed sha, folder): branch and sha are a push's, "" for a create, whose selector names the PR. background: the call ran
@@ -1333,6 +1388,7 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
     branch, pushed, folder = draft or ("", "", None)
     ident = pushed[:7] if pushed else "PR" + selector if selector else "PR"
     try:
+        read_checkout(cwd)
         # A push names its PR by the branch alone: the selector is "", which read_pr would take for the folder's branch.
         pr = read_pr(selector, repo, cwd, branch=branch) if branch else read_pr(selector, repo, cwd)
         if claim:
@@ -1381,7 +1437,7 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
         runs = wait_for(sha, cwd, deadline, repo, any_run=draft is not None)
         line = verdict(sha, runs)
         if draft is None and line.startswith("CI green "):   # a ready PR's green: say the next step
-            line += next_step
+            line += next_step + head_flag(sha) if next_step else ""
         if draft is not None and line.startswith("CI cancelled ") \
                 and not read_pr(str(pr["number"]), repo, cwd)["headRefOid"].startswith(sha):
             return None   # a newer push cancelled these runs: its own watch reports the new head
@@ -1489,7 +1545,7 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False, sin
     while True:
         sha = pr.get("mergeCommitSha")
         if pr["state"] == "MERGED" and isinstance(sha, str) and sha:
-            return "PR %s merged as %s: run merge %s --confirm" % (number, sha[:9], number)
+            return "PR %s merged as %s: run merge %s --confirm%s" % (number, sha[:9], number, head_flag(pr.get("headRefOid")))
         if not locked and not background:
             if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
                 return None
@@ -1545,6 +1601,7 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
     ident = "PR" + number
     since = time.time() - (0 if background else REMOVAL_LOOKBACK)   # before the first read: a later removal is this confirm's
     try:
+        flows = checkout_flows(cwd)   # read before the first wait
         pr = read_pr(number, repo, cwd, merge=True)
         sha = pr.get("mergeCommitSha")
         merged = pr["state"] == "MERGED" and isinstance(sha, str) and bool(sha)
@@ -1564,8 +1621,8 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
                 return None
             sha = pr["mergeCommitSha"]
         ident = sha[:9]
-        from guard_merge import has_workflows, merge_module
-        if not has_workflows(checkout_root(cwd)):
+        from guard_merge import merge_module
+        if not flows:
             return None   # no CI in this checkout: no push run to wait for
         merge = merge_module()
         if merge is None:
@@ -1627,7 +1684,8 @@ def main():
         from guard_merge import CREATE_PR_MCP_TOOL   # the one home of the MCP create tool's name
         if data.get("tool_name") != CREATE_PR_MCP_TOOL:
             return 0
-    cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and os.path.isdir(data["cwd"]) else None
+    # A folder that is gone stays named: gh then refuses a call with no repo, and never reads the process folder's repo.
+    cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and data["cwd"] else None
     calls, merges, ready_merges, drafts, claims = [], [], [], [], []
     background = False   # a shell call run in the background: its PR is read at launch, before the call has done its work
     if data["tool_name"] == MCP_READY_TOOL:
