@@ -401,9 +401,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (guard-hooks-fail-closed)
 
 Other tools, in `judge` order:
-  A desktop terminal call (`run_in_terminal`) meets the shell rules above as a background Bash call, in its own
-  `cwd` when it names one, for the session and for an agent. `background-end` alone skips it: it has no field for
-  the `until:` note. The MCP rules below judge its sent name. (agent-no-remote-tools)
+  An agent's desktop terminal call (`run_in_terminal`) meets the shell rules above as a background Bash call, in its
+  own `cwd` when it names one. The session's own terminal call meets no rule. `background-end` alone skips it: it has
+  no field for the `until:` note. The MCP rules below judge its sent name. (agent-no-remote-tools)
   worktree-home        deny. Text: hooks/guard_checkout.py
   protected-path       deny. A write to a path the repo that holds it lists under "protected-paths" in its layout
                        extras file, and to that file itself: a Write family call, a shell write (redirect, `tee`,
@@ -633,7 +633,8 @@ _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer"
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
-                   "guard_relay_grant", "guard_agent_tools")
+                   "guard_relay_grant", "guard_agent_tools",
+                   "guard_holder")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -1288,6 +1289,8 @@ while True:
         )
         _loading = "guard_agent_tools"
         import guard_agent_tools  # noqa: F401  its rule runs from the family dispatch
+        _loading = "guard_holder"
+        import guard_holder
         _loading = "guard_load_brake"
         import guard_load_brake  # noqa: F401  its names come in by the from-import below
         from guard_load_brake import (
@@ -1466,7 +1469,7 @@ def __getattr__(name):
 
 
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
-    AGENT_ONLY_MATCHED_TOOLS, CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, SIM_BOOT_ACTIONS, TERMINAL_RUN_TOOL, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+    AGENT_ONLY_MATCHED_TOOLS, CREATE_SESSION_TOOL, DRIVER_TOOLS, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, SIM_BOOT_ACTIONS, TERMINAL_RUN_TOOL, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
 
 
@@ -2291,15 +2294,21 @@ def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict,
 
 def judge(payload) -> None:
     if payload.get("hook_event_name") == "SubagentStop":
+        guard_holder.release(payload)  # rule one-driver: before judge_stop, which may end the process
         judge_stop(payload)
         return
     tool = payload.get("tool_name", "") or ""
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
-    # A tool the matcher names for rule agent-mcp-kind alone: the session's own call meets no rule and no hold.
-    if tool in AGENT_ONLY_MATCHED_TOOLS and not payload.get("agent_id"):
-        return
+    if not payload.get("agent_id"):
+        # A tool the matcher names for the rules on agents alone: the session's own call meets no rule and no hold.
+        if tool in AGENT_ONLY_MATCHED_TOOLS:
+            return
+        # A tool the matcher names for rule one-driver: the session's own call meets that rule alone, in main().
+        if tool in DRIVER_TOOLS:
+            guard_core.set_override_veto(lambda: False)  # an input call holds no act that no override lifts
+            return
     sent_tool = tool
     if tool != DATA_TOOL and is_page_call(tool, tool_input):  # a db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
         tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
@@ -2307,7 +2316,7 @@ def judge(payload) -> None:
     if not isinstance(cwd, str):
         cwd = ""
     keep_cwd = cwd  # the folder of the session itself, which a terminal call's own `cwd` never replaces
-    # A terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
+    # An agent's terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
     # keeps the sent tool name, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
     if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
         own = tool_input.get("cwd")
@@ -2814,6 +2823,7 @@ def main() -> None:
         pass  # a guard_core without the setter has no override: every refusal stands
     try:
         judge(payload)
+        guard_holder.hold_check(payload)  # rule one-driver, last: a call an earlier rule refused records no hold
         audit_flag_clear_after_allow(payload)
         reread_check.agent_rewrite(payload)
     except SystemExit:

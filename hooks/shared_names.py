@@ -126,9 +126,9 @@ AGENT_ACTS = {
 AGENT_BATCH_TOOL = "browser_batch"
 # A listed tool's `action` values that stay refused. set_clipboard raises a card.
 AGENT_REFUSED_ACTIONS = {"mcp__Claude_Code_iOS_Simulator__control": ("set_clipboard",)}
-# The acting tools settings.json's guard matcher names for this rule alone (lint/test_settings_matcher.py). No rule
-# judges the main session's call to one, so guard.py returns at once for it. A session-start or start-lane name never
-# joins: a matcher entry makes the app show a card.
+# The acting tools settings.json's guard matcher names for rules on agents alone (lint/test_settings_matcher.py): this
+# one, and the shell rules on a terminal command. No rule judges the main session's call to one, so guard.py returns at
+# once for it. A session-start or start-lane name never joins: a matcher entry makes the app show a card.
 AGENT_ONLY_MATCHED_TOOLS = tuple("mcp__" + name for name in (
     "ccd_session_mgmt__stop_session", "ccd_session_mgmt__delete_session", "ccd_session_mgmt__clear_session",
     "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
@@ -137,7 +137,28 @@ AGENT_ONLY_MATCHED_TOOLS = tuple("mcp__" + name for name in (
     "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
     "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
     "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
-    "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab"))
+    "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab")) + (TERMINAL_RUN_TOOL,)
+
+# THE INPUT ACTS ONE HOLDER DRIVES (rule one-driver, hooks/guard_holder.py). A read is in none of them.
+# The iOS Simulator `control` actions that act on the device. `attach`, `screenshot` and `inspect` are not here.
+SIM_INPUT_ACTIONS = (
+    "tap", "swipe", "touch_path", "touch2_path", "text", "button", "press_key", "set_appearance", "set_keyboard",
+    "set_posture", "rotate", "open_url", "launch")
+# The claude-in-chrome tools that act on a tab, and the `computer` actions among them that only read it.
+CHROME_PREFIX = "mcp__claude-in-chrome__"
+CHROME_INPUT_TOOLS = (
+    "computer", "navigate", "form_input", "javascript_tool", "resize_window", "tabs_close_mcp")
+CHROME_READ_ACTIONS = ("screenshot", "zoom", "wait")
+# The computer-use calls that act on the screen.
+SCREEN_INPUT_TOOLS = tuple("mcp__computer-use__" + short for short in (
+    "computer_batch", "open_application", "switch_display", "release_full_control", "teach_batch", "teach_step",
+    "write_clipboard", "mouse_move", "left_click", "double_click", "triple_click", "right_click", "middle_click",
+    "left_click_drag", "left_mouse_down", "left_mouse_up", "hold_key", "key", "type", "scroll", "app_batch",
+    "app_bring_to_current_space", "app_click", "app_drag", "app_focus", "app_key", "app_menu", "app_release",
+    "app_scroll", "app_type"))
+# The tools settings.json's guard matcher names for one-driver. The session's own call to one meets that rule alone.
+DRIVER_TOOLS = SCREEN_INPUT_TOOLS + tuple(
+    CHROME_PREFIX + short for short in CHROME_INPUT_TOOLS + (AGENT_BATCH_TOOL,))
 
 # THE SESSION SENDS. The one home of the tools that send a message to a session, each with its (target field, text field).
 # The names are whole literals, so lint/test_settings_matcher.py can hold them against the guard matcher. The order is
