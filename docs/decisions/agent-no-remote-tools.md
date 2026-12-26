@@ -2,6 +2,7 @@
 
 ## The ruling
 
+- An agent's MCP call passes only as a read or as an act on the allowed list. Rule `agent-mcp-kind` refuses every other one. The agent puts the exact call in its report, and the session makes it. Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in ultracode. Proceed.", answering "Build these guardrails first, then you open all tools to helpers?". The guardrails that question named include: refuse an agent any call that raises a card; refuse an agent session start, message, archive and schedule, local as well as cloud; live things (Cloudflare, Home Assistant, GitHub) reads open and writes refused; an unknown connector's non-read calls refused until listed.
 - An agent never starts, messages, tags or archives a session. It never sets a scheduled task or attaches a repo. Rule `agent-no-remote-tools` refuses such a call from an agent, and the session that spawned the agent makes it. No session and no agent opens the computer folder card (rule `trust-card-in-build`).
 - An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it at two entry points: the PreToolUse guard, for each MCP tool the guard matcher names, and the PermissionRequest entry, for the prompt of any MCP tool. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer.
 - An allow entry covers a call when it names the tool, its server, or a glob ending in `*`.
@@ -13,6 +14,19 @@ Lane picks the owner may reverse:
 
 - The lint checks every agent file, and requires the full MCP withhold in every role but the four that keep the browser pane (the design pair, `general-purpose` and `claude`), which must withhold the remote desktop's computer tools (`lint/test_settings_matcher.py`, class `KeepRolesWithholdRemoteDesktop`) and not the rest of `remote-devices`.
 - The remote read tools stay allowed for agents only when an allow entry covers them, since a prompt for an uncovered one is refused. `tests/guard/s29526-agent-remote-tools.py` pins them.
+
+## The agent-mcp-kind rule
+
+- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of `AGENT_READ_NAMES`. No suffix pattern counts.
+- An act: `AGENT_ACTS`, by server: the built-in browser and preview tools (not `request_access` or `file_upload`), the same browser of the `remote-devices` server, the iOS Simulator `control` (not action `set_clipboard`) and `build`, terminal run, open, read and list, computer-use driving (not `request_*` or `teach_*`, which wait on the person), claude-in-chrome driving (not `switch_browser`, `file_upload`, `upload_image` or `request_credentials`), claude-artifacts database writes, reads, `guide` and publish (no delete), Claude Docs edits, `guide`, `query` and export (no delete), visualize, and `ccd_turn`. A browser batch passes only when each item passes. All lists are in `hooks/shared_names.py`.
+- The judgment is `judgment` in `hooks/guard_agent_tools.py`, on the name as sent. It has two entry points. The PreToolUse guard runs it before `agent-no-mcp-tools`, for each tool the matcher names. The `session-board` mod asks it for every other MCP call of an agent (`mod_ask`), and skips a name the matcher names, so an override is spent once.
+- The matcher names the acting tools that can do irreversible or outside harm. `AGENT_ONLY_MATCHED_TOOLS` lists those no other rule judges, and the guard returns at once for the session's own call to one. The matcher never names an `mcp__ccd_session__*` or `mcp__start-lane__*` tool, since the entry would raise a card. The agent files keep both hidden.
+- The claude-code-remote outward tools stay with `agent-no-remote-tools`.
+- The owner's typed override lifts it.
+
+## The opening change
+
+The owner makes it, and it is not made: delete guard rule `agent-no-mcp-tools` (8c); in the agent files replace the MCP part of `disallowedTools` with `mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*`; re-point the lints and tests that pin 8c. The PermissionRequest entry stays.
 
 ## The mistake
 
@@ -43,6 +57,7 @@ Lane picks the owner may reverse:
 
 ## Cost
 
+- The mod starts one `python3` per agent MCP call, reads included, and none for the session's own call. It writes no file unless it refuses. A refusal, at either entry point, appends one guard log line. The guard's judgment starts no process and reads no file; `mod_ask` reads settings.json.
 - One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins the one guard entry.
 - One `rm_prompt_answer.py` process start per MCP permission prompt, in every session, from the PermissionRequest entry; class `PermissionRequestMatchers` in `lint/test_settings_matcher.py` pins that entry. The hook reads the override file, if any, and writes no file, since an agent's call cannot spend a one-act override. A refused prompt appends no guard log line.
 - An agent MCP call reads settings.json at most twice: once, or twice when the first copy cannot be read or has no permissions key. The cost case `agent_mcp_cost_case` pins it. Its file is tests/guard/s43811-agent-no-mcp-tools.py.
@@ -50,6 +65,10 @@ Lane picks the owner may reverse:
 
 ## Gaps
 
+- The mod fails open: a failed or slow python run lets the call through. Home Assistant writes and any unknown connector write rest on the mod alone, since the matcher does not name them.
+- A read is judged by its name. A tool that writes under a read name passes, and a read that returns a secret passes.
+- Writes by other routes stay: clicks or script on a signed-in site, computer use, and shell commands beyond today's guards.
+- The mod has not been measured inside a Workflow agent.
 - In Bypass mode no prompt is raised, so the PermissionRequest entry never runs. An agent's MCP call that the PreToolUse matcher does not name then runs unguarded, the session-start tool included. Only the agent files stop it, for the twelve roles above.
 - The remote-session read tools that are not outward pass the guard. Outside Bypass mode, a prompt for one that no allow entry covers is refused.
 - Unmeasured: whether PermissionRequest input carries `agent_id` for an agent. The owner's live test settles it. If the key is absent, the hook stays silent and an agent's prompt shows unanswered (in auto mode it is refused).

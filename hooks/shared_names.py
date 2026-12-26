@@ -76,6 +76,65 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "unsubscribe_pr_activity", "add_repo", "register_repo_root", "confirm_repository_trust",
     "request_computer_folder"))
 
+# WHAT KIND OF MCP CALL AN AGENT MAY MAKE (rule agent-mcp-kind, hooks/guard_agent_tools.py). A read passes on any server:
+# its short name opens with a read verb and holds no `and` or `or`, or it is one of the exact names below.
+AGENT_READ_SHAPE = r"^(?:ha_(?:config_)?|teams_)?(?:get|list|search|read|describe)(?:_|$)"
+AGENT_READ_COMPOUND = r"_(?:and|or)(?:_|$)"
+AGENT_READ_NAMES = (
+    "outlook_email_search", "outlook_calendar_search", "chat_message_search", "sharepoint_search",
+    "sharepoint_folder_search", "find_meeting_availability", "outlook_find_available_time", "docs", "whoami",
+    "inspect", "find", "screenshot")
+# The acts an agent may make, by server. A tool that raises a card or waits on the person is never listed.
+_BROWSER_ACTS = (
+    "browser_batch", "computer", "find", "form_input", "get_page_text", "javascript_tool", "navigate",
+    "preview_click", "preview_console_logs", "preview_eval", "preview_fill", "preview_inspect", "preview_list",
+    "preview_logs", "preview_network", "preview_resize", "preview_screenshot", "preview_snapshot", "preview_start",
+    "preview_stop", "read_console_messages", "read_network_requests", "read_page", "resize_window", "tabs_close",
+    "tabs_context", "tabs_create", "tabs_select")
+_DOCS_ACTS = ("batch", "create", "update", "read", "guide", "query", "export")
+_VISUALIZE_ACTS = ("show_widget", "read_me")
+AGENT_ACTS = {
+    "Claude_Browser": _BROWSER_ACTS,
+    "remote-devices__Claude_Browser": _BROWSER_ACTS,
+    "Claude_Code_iOS_Simulator": ("control", "build"),
+    "terminal": ("run_in_terminal", "open_terminal_tab", "read_terminal", "list_terminal_tabs"),
+    "computer-use": (
+        "app_ax_find", "app_batch", "app_bring_to_current_space", "app_click", "app_drag", "app_focus", "app_key",
+        "app_list_windows", "app_menu", "app_release", "app_screenshot", "app_scroll", "app_type", "app_zoom",
+        "computer_batch", "cursor_position", "double_click", "hold_key", "key", "left_click", "left_click_drag",
+        "left_mouse_down", "left_mouse_up", "list_apps", "list_granted_applications", "middle_click", "mouse_move",
+        "open_application", "read_clipboard", "release_full_control", "right_click", "screenshot", "scroll",
+        "switch_display", "triple_click", "type", "wait", "write_clipboard", "zoom"),
+    "claude-in-chrome": (
+        "browser_batch", "computer", "find", "form_input", "get_page_text", "gif_creator", "javascript_tool",
+        "list_connected_browsers", "navigate", "read_console_messages", "read_network_requests", "read_page",
+        "resize_window", "select_browser", "tabs_close_mcp", "tabs_context_mcp", "tabs_create_mcp"),
+    "claude-artifacts": (
+        "db_write", "db_write_files", "db_str_replace", "publish_files", "publish_version", "db_query", "db_usage",
+        "db_whoami", "db_profiles", "db_rules_get", "guide"),
+    "1a59c906-04da-521d-bda7-7f71b9f9e01c": _DOCS_ACTS,   # Claude Docs
+    "claude_ai_Claude_Docs": _DOCS_ACTS,
+    "visualize": _VISUALIZE_ACTS,
+    "6f616b42-0ed8-571e-823f-ee4aca6b7ce9": _VISUALIZE_ACTS,
+    "ccd_turn": ("update_plan", "wrap_up"),
+}
+# The short name of a listed act that runs other tools by name; each item is judged too.
+AGENT_BATCH_TOOL = "browser_batch"
+# A listed tool's `action` values that stay refused. set_clipboard raises a card.
+AGENT_REFUSED_ACTIONS = {"mcp__Claude_Code_iOS_Simulator__control": ("set_clipboard",)}
+# The acting tools settings.json's guard matcher names for this rule alone (lint/test_settings_matcher.py). No rule
+# judges the main session's call to one, so guard.py returns at once for it. A session-start or start-lane name never
+# joins: a matcher entry makes the app show a card.
+AGENT_ONLY_MATCHED_TOOLS = tuple("mcp__" + name for name in (
+    "ccd_session_mgmt__stop_session", "ccd_session_mgmt__delete_session", "ccd_session_mgmt__clear_session",
+    "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
+    "scheduled-tasks__delete_scheduled_task", "scheduled-tasks__run_scheduled_task",
+    "claude-artifacts__delete_artifact", "claude-artifacts__delete_asset",
+    "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
+    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
+    "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
+    "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab"))
+
 # THE SESSION SENDS. The one home of the tools that send a message to a session, each with its (target field, text field).
 # The names are whole literals, so lint/test_settings_matcher.py can hold them against the guard matcher. The order is
 # the order lint/_transcript.py send_remedy prints.
