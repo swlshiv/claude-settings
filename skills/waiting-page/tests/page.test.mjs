@@ -13935,8 +13935,9 @@ const PULL_ONLY = { pulls: [{ number: 7, title: "Lane pull seven", branch: "lane
 
 // A live file with no threads list: the read stays valid, so the Status tab shows its open pull request and the read time.
 // Only the thread count is unknown, so the page never reads "No thread is open" for it (a made-up zero).
+// The pull carries a `session` key, so the sessions count as read and no other part of the panel may say "not read".
 test("the Status tab with a live file that has no threads list shows its pull request and the read as valid", async (t) => {
-  const page = await liveStatus(t, PULL_ONLY); if (!page) return;
+  const page = await liveStatus(t, { pulls: [{ ...PULL_ONLY.pulls[0], session: null }] }); if (!page) return;
   // The live work line is the one whose label reads Live work: the stalled band is also a line, and it may be a not-read one.
   const line = page.locator(".livenone").filter({ hasText: "Live work" });
   const shown = (await line.count()) ? (await line.first().textContent()).replace(/\s+/g, " ") : "(no live work line)";
