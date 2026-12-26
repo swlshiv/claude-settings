@@ -20,13 +20,11 @@ Not drawn: the Questions list and the send bar. They do not change, except the c
 - Where the page takes no sends (`noSends`), the press is absent.
 - Departs from: `askReplyEnd`, which `askItem` leaves out on an ask with no answer; and `askItem`, whose folded row has no side press. Not blocking.
 
-## 2. Phone: where the press sits on a folded ask
+## 2. Where the press sits on a folded ask
 
-- Pick "Press under" (`#s=row-under&w=390`, focus `#close-seen`): today's row stays as it is, and the press sits under it. Gain: the ask's words
-  and its home stay readable. Loss: each folded ask is about 40 px taller.
-- Option "Press beside" (`#s=row-beside&w=390`, focus `#close-seen`): the `.withd` phone rule that items use. Gain: shorter rows. Loss: the words get
-  about half the width, the home is cut, and "Show answer" is hidden.
-- At 1280 both are the same: the press sits beside "Show answer".
+- Under the row, with the row in its phone shape, where the Ask list is narrower than 720px. Beside "Show answer" from 720px.
+  So the ask's words keep 170px or more at every width.
+- Departs from: the mockup's rule at 521px, which left the words a few pixels up to about 961px.
 
 ## 3. What it stores. Owner grant: yes
 
@@ -84,7 +82,9 @@ Not drawn: the Questions list and the send bar. They do not change, except the c
 - `renderAskList`, `shown`: drop the `askWaitsIn` test, and keep a thread with unsent words. A newer answer clears `gone[k]`.
 - Ids: `#close-<root id>` for the press, `#row-<root id>` for the line. After the press, focus goes to the line; after a failure, it stays on the press;
   after Mark unread, it goes to the press.
-- While the 8-second Undo of a reply counts in that thread, or its send runs, the press is off, so the Undo stays in reach. Add the press to `SENDS`.
+- While the 8-second Undo of a reply counts in that thread, or its send runs, the press is off and says "Off until Undo ends.", so the Undo
+  stays in reach. Add the press to `SENDS`.
+- A press made while the write of an open is under way takes over that write. The press keeps its width while it reads "Marking…".
 - SKILL.md, "The database" (`asks/<id>`), and `routing-and-sessions.md`: say that the press also writes `dismissed`, on a waiting ask too.
 - Tests: each kind of ask pressed, a failed save, the count, a reply landing after, his own later reply, Mark unread, and unsent words at a load.
 
