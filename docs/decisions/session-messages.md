@@ -46,6 +46,17 @@ Home of the measurement: roadmap step `mailbox-wake-routes` (the wake-route meas
 State: the code still sends cloud to cloud by `send_message` until a build lands. No build is started.
 Timed check-ins: Q4, see its bullet.
 
+## Receipt
+
+Ruling: owner, 13:26 CST Dec 26, 2026: "ensures that git messaging has the same blockers our send message native to claude has in that it needs to be verified that message was received before you just claim the message was sent".
+
+- Receipt is a take: the file sits under `done/`. A read writes nothing, so it proves nothing.
+- `mail send` prints `sent <id> to <addr>`, which proves a push only. `mail status <id>` prints `<id> open`, `<id> taken <time> by <addr>` or `<id> unknown` (exit 1).
+- Before the take, a session claims only "sent, not yet received". It never says the other session has it or that work waits on it.
+- The report guard (`mail_claim_problem`) refuses such a claim about a mail the turn sent, until a `mail status` result shows `taken`. A claim in a later turn is not judged.
+- `stale_pages.py --delivered-to` records a mail id only once it is taken.
+- The report, feedback and consult guards count no mail send as a send, so a mail never satisfies them.
+
 ## Exception for `/intercom`: local sessions only
 
 The mailbox stays the route for every message between sessions, as "One route" above says. One command is the exception: the typed `/intercom` command reaches local sessions on this computer through the session-board store. It does not use the mailbox. Its ruling, route and limits are in decision `intercom`.

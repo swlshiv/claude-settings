@@ -17,7 +17,10 @@ moved. A moved ref adds one fetch and one grep. A wake adds one show (the subjec
 seen file is written at the start and at a wake. A poll with no new message writes nothing else but the hang stop's temp
 files. Each `--also` address adds one grep path to the moved-ref grep, and no process or file.
 
-send, read, take and wait name no bound, so each of their git starts runs under the hang stop (decision hang-stop), which
+`mail status <id>` is at most four git starts (ls-remote, fetch, ls-tree, and one show for a taken message) and writes
+only inside the cache.
+
+send, read, take, status and wait name no bound, so each of their git starts runs under the hang stop (decision hang-stop), which
 makes 3 temp files. A turn start names every bound and makes none.
 """
 import hashlib
@@ -196,6 +199,28 @@ def sync(env, remote_bound):
     if tip:
         fetch(env)
     return tip
+
+
+TAKEN_BY = re.compile(r"^Taken-by: (\S+) (\S+) (\S+)$")
+
+
+def message_status(env, mid):
+    """('open', None), ('taken', (addr, time) or None) or ('unknown', None) for one id under any folder: the receipt of a
+    send (decision session-messages, "Receipt"). `addr` is the folder's address, as `take` writes it. The id is matched
+    by exact basename, so a folder of any depth is found. No write to the store."""
+    tip = sync(env, None)
+    if not tip:
+        return "unknown", None
+    cache = cache_path(env)
+    name = "/%s.md" % mid
+    paths = must(["ls-tree", "-r", "-z", "--name-only", "--full-tree", tip], env, cache).split("\0")
+    hits = {kind: [p for p in paths if p.startswith(kind + "/") and p.endswith(name) and len(p) > len(kind) + len(name) + 1]
+            for kind in ("done", "mail")}
+    if hits["done"]:
+        text = must(["show", "%s:%s" % (tip, hits["done"][0])], env, cache)
+        stamped = [m for m in map(TAKEN_BY.match, text.splitlines()) if m]
+        return "taken", ((stamped[-1].group(1), stamped[-1].group(2)) if stamped else None)
+    return ("open", None) if hits["mail"] else ("unknown", None)
 
 
 def commit_tree(env, tip, adds, removes, message):

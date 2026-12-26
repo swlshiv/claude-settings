@@ -10429,6 +10429,64 @@ class QueueMergeTurnTests(unittest.TestCase):
 
 
 
+MAIL_ID = "0a1b2c3d4e5f"
+MAIL_SEND = "~/.claude/bin/mail send --to cloud/session_abc --kind inform --body-file m.txt"
+MAIL_SENT_OUT = "sent %s to cloud/session_abc\nnot received until taken: `mail status %s`" % (MAIL_ID, MAIL_ID)
+
+
+class MailClaimNeedsTake(unittest.TestCase):
+    """A reply that claims a mail send of the turn reached its session needs a shown take (RG.mail_claim_problem): the
+    `sent` line proves a push only (decision session-messages, "Receipt")."""
+
+    def records(self, *more, out=MAIL_SENT_OUT, command=MAIL_SEND, error=False):
+        return [human("report it")] + bash_call(command, out, OWNER_AT, "tu_send", error) + list(more)
+
+    def problem(self, records, reply):
+        return RG.mail_claim_problem(records, records, reply)
+
+    def test_a_claim_on_an_untaken_send_is_refused(self):
+        for reply in ("Reported it to triage by mail.", "The acts are waiting for the coordinator.",
+                      "I sent the coordinator the list.", "Mailed triage the plan.", "Triage has it now.",
+                      "The message was delivered."):
+            with self.subTest(reply=reply):
+                self.assertIn(MAIL_ID, self.problem(self.records(), reply))
+
+    def test_a_reply_that_says_not_yet_received_passes(self):
+        for reply in ("Mailed triage the plan, not yet received.", "Sent to triage; not taken yet."):
+            with self.subTest(reply=reply):
+                self.assertEqual(self.problem(self.records(), reply), "")
+
+    def test_a_taken_status_line_clears_the_send(self):
+        taken = bash_call("~/.claude/bin/mail status " + MAIL_ID,
+                          MAIL_ID + " taken 2026-12-26T19:00:00Z by cloud/session_abc", OWNER_AT, "tu_status")
+        self.assertEqual(self.problem(self.records(*taken), "Mailed triage the plan."), "")
+
+    def test_an_open_status_or_a_taken_line_from_another_command_does_not_clear(self):
+        for command, out in (("mail status " + MAIL_ID, MAIL_ID + " open"),
+                             ("echo done", MAIL_ID + " taken 2026-12-26T19:00:00Z by cloud/session_abc")):
+            with self.subTest(command=command):
+                more = bash_call(command, out, OWNER_AT, "tu_status")
+                self.assertIn(MAIL_ID, self.problem(self.records(*more), "Mailed triage the plan."))
+
+    def test_no_claim_no_send_or_a_failed_send_passes(self):
+        cases = (("no claim", self.records(), "The test passes."),
+                 ("negated", self.records(), "I have not sent triage anything about the bug."),
+                 ("a failed send", self.records(error=True), "Mailed triage the plan."),
+                 ("the line from another command", self.records(command="cat notes.txt"), "Mailed triage the plan."),
+                 ("a quoted claim", self.records(), "The doc says `mailed triage` there."))
+        for name, records, reply in cases:
+            with self.subTest(case=name):
+                self.assertEqual(self.problem(records, reply), "")
+
+    def test_the_stop_hook_blocks_the_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            records = self.records(assistant_text("Mailed triage the plan."))
+            payload = {"hook_event_name": "Stop", "transcript_path": write_transcript(records, tmp), "cwd": tmp}
+            done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "report_guard.py")],
+                                  input=json.dumps(payload), capture_output=True, text=True, timeout=60)
+            self.assertIn("Mail receipt guard", done.stdout, done.stderr)
+
+
 class ShardWiring(unittest.TestCase):
     """REPORT_GUARD_SHARD=<i>/<n> is read by this file's entry point, so the two CI jobs each run half. The split itself is
     testing/shards.py's; a bad value fails loudly and runs nothing."""

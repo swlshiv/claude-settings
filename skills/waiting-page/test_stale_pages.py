@@ -133,6 +133,7 @@ def git(cwd, *args):
                           capture_output=True, text=True, timeout=30, check=True)
 
 
+MAIL_MSG = "0a1b2c3d4e5f"  # an id of the form `mail send` prints
 class Stale(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
@@ -4324,6 +4325,34 @@ class CloseBatch(FolderCase):
             self.assert_refused(self.close("--receipt", bad), "delivered")
         with self.subTest(case="a receipt whose delivered is not a list, with a send"):
             self.assert_refused(self.close("--receipt", bad, "--delivered-to", LANE_B, "--msg", "m-1"), "delivered")
+
+    def mailbox(self, folder):
+        """A bare mail store whose one message, MAIL_MSG, sits in `folder` (mail: open, done: taken). Returns the run env."""
+        store = os.path.join(self.folder, "store-%s.git" % folder)
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def git(*args, text=""):
+            return subprocess.run(["git", "--git-dir", store, *args], input=text, capture_output=True, text=True, check=True,
+                                  env=env).stdout.strip()
+
+        subprocess.run(["git", "init", "--bare", "-q", store], check=True)
+        body = "Msg x\n\nb\nTaken-by: cloud/session_b 2026-12-26T19:00:00Z 0a0b0c0d\n"
+        tree = "100644 blob %s\t%s.md\n" % (git("hash-object", "-w", "--stdin", text=body), MAIL_MSG)
+        for name in ("session_b", "cloud", folder):
+            tree = "040000 tree %s\t%s\n" % (git("mktree", text=tree), name)
+        commit = git("commit-tree", git("mktree", text=tree), "-m", "m")
+        git("update-ref", "refs/heads/mail", commit)
+        return {"MAILBOX_REPO": store, "MAILBOX_CACHE": os.path.join(self.folder, "cache-%s.git" % folder)}
+
+    def test_a_mail_send_is_recorded_as_delivered_only_once_it_is_taken(self):
+        """A `sent` line proves a push only, so a mail id as --msg is recorded only when the mailbox shows the take."""
+        self.store()
+        close = ("--close-batch", "--item", os.path.join(self.folder, "item.json"), "--answer",
+                 os.path.join(self.folder, "answer.json"), "--now", CLOSE_NOW, "--delivered-to", LANE_B, "--msg", MAIL_MSG)
+        for folder, code in (("mail", 2), ("done", 0)):
+            with self.subTest(folder=folder):
+                r = Stale.run_script(self, *close, extra_env=self.mailbox(folder))
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
 
     # The reply mode, --reply-batch (SKILL.md, "Route and close", step 4): a written reply that leaves the item open. It is shaped like
     # the close batch: a receipt set, the item update and the answer delete, each pinned to the version read. The item stays open, so the
