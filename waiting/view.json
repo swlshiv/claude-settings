@@ -1112,6 +1112,57 @@
       "title": "Go on, starting with the failed ad-list publish?",
       "why": "It costs one message and gets the failure to its owner."
     },
+    "mail-receipt-review-record": {
+      "added": "2026-12-26T19:48:00Z",
+      "alone": true,
+      "context": "Goal: the mail receipt change you asked for gets merged with an honest review on file\nProblem (rule): the safety check in auto mode stopped the session from posting its review record, so only you can let it try again\nBased on (notes): the session says the record named the newest commit, and the reviewer had not read that commit, a short docs note\nBased on (notes): the last full review passed on the commit before it\nDeparts from: main needs a review record that is true before a merge \u2014 nothing changes there, and this asks only to let the session post one after a new look\nWaiting on: pull request 5907 is not merged until this is answered",
+      "home": "mail-sent-claim-needs-receipt",
+      "kind": "decision",
+      "n": 1408,
+      "options": [
+        {
+          "gain": "Your change lands with a true record.",
+          "how": "A new reviewer reads the newest commit, then the session posts a record that says only what was read.",
+          "id": "review-then-post",
+          "key": "a",
+          "label": "Yes, after a fresh review of it",
+          "lose": "One more short review run.",
+          "source": "(measured 2026-12-26, the session reported one unreviewed docs commit)"
+        },
+        {
+          "gain": "The safety check's stop stands as it is.",
+          "how": "The pull request stays open until a session on your computer handles it.",
+          "id": "leave-it",
+          "key": "b",
+          "label": "No, leave it unmerged",
+          "lose": "The mail receipt change waits, with no computer session assigned.",
+          "source": "roadmap/data/steps/mail-sent-claim-needs-receipt.json"
+        }
+      ],
+      "port": false,
+      "rank": 30,
+      "rankAt": "2026-12-26T19:48:00Z",
+      "rankWhy": "Your own ask of today is stuck on it.",
+      "recommended": "a",
+      "ref": "pull request 5907, the change that makes a session prove a message was taken",
+      "repo": "swlshiv/claude-settings",
+      "short": "Receipt review record",
+      "shown": [
+        {
+          "id": "review-then-post",
+          "key": "a",
+          "label": "Yes, after a fresh review of it"
+        },
+        {
+          "id": "leave-it",
+          "key": "b",
+          "label": "No, leave it unmerged"
+        }
+      ],
+      "status": "open",
+      "title": "May the mail receipt session record its review after a last check?",
+      "why": "A new review removes the reason for the stop, which was a record that claimed more than was read."
+    },
     "mailaudit-allow-auto-merge": {
       "added": "2026-12-24T20:56:00-06:00",
       "checked_with": "session_01MVD32NLHAXBGF4Fui7Xisg",
