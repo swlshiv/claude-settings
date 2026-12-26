@@ -95,6 +95,16 @@ SOURCES["git_reads"] = GIT_READS
 # The same file again, for the dead-ref-lock rows: their cases live in hooks/test_git_reads.py, which drives the merge tool's callers.
 LOCK_READS = "git_reads_locks"
 SOURCES[LOCK_READS] = GIT_READS
+# The platform adapters that answer for one pid and end a timed-out tree. sweep.py and mail.py read
+# _nowindow.pid_running. No other mutation run holds these files. merge.py's line over that answer has no row: merge/test_merge.py
+# imports suites and records from most of the tree, which no scaffold here holds. Each key is one file and one suite:
+# the mutated text replaces that one file in the scaffold.
+PID_SOURCES = {
+    "nowindow": os.path.join(REPO_ROOT, "hooks", "_nowindow.py"),
+    "nowindow_posix": os.path.join(REPO_ROOT, "hooks", "_nowindow.py"),
+    "mail": os.path.join(REPO_ROOT, "hooks", "mail.py"),
+}
+SOURCES.update(PID_SOURCES)
 
 
 def is_guard_key(name: str) -> bool:
@@ -112,6 +122,9 @@ SUITE_FOR_TARGET = {
     "session_end_sweep": "test_session_end_sweep.py",
     "agent_end_reap": "test_sweep.py",
     LOCK_READS: "../hooks/test_git_reads.py",
+    "nowindow": "test_sweep.py",
+    "nowindow_posix": "../hooks/test_nowindow.py",
+    "mail": "../hooks/test_mail_wait.py",
 }
 
 # (label, target, anchor text found once in the source, its mutated replacement, the case name
@@ -2501,6 +2514,72 @@ MUTATIONS = [
      'if not (decision["action"] == "reap" or (archiving and only_copy)):',
      'if not (archiving and only_copy):',
      'test_a_branch_a_stopped_rebase_or_bisect_holds_stays_with_archiving_on_and_off'),
+    # ---- one answer to whether a pid is running, and the mail git tree stop (the platform adapters) ----
+    ('one pid answer: sweep on Windows reads its own old probe, not the helper',
+     'sweep',
+     'return read(pid) if read else _process_running_windows(pid)',
+     'return _process_running_windows(pid)',
+     'test_on_windows_an_access_denied_process_reads_as_running'),
+    ('one pid answer: sweep pid_alive reads unknown as running',
+     'sweep',
+     'return _pid_running_windows(pid) is True',
+     'return _pid_running_windows(pid) is not False',
+     'test_control_windows_reads_that_keep_their_answer'),
+    ('one pid answer: sweep _owner_dead takes unknown as proof of death',
+     'sweep',
+     'return _pid_running_windows(pid) is False',
+     'return _pid_running_windows(pid) is not True',
+     'test_control_windows_reads_that_keep_their_answer'),
+    ('one pid answer: the orphan read takes access denied as a running parent',
+     'sweep',
+     'running = _process_running_windows(parent_pid)',
+     'running = _pid_running_windows(parent_pid)',
+     'test_control_an_unreadable_parent_leaves_the_orphan_question_open'),
+    ('one pid answer: Windows access denied reads unknown',
+     'nowindow',
+     '{87: False, 5: True}',
+     '{87: False, 5: None}',
+     'test_on_windows_an_access_denied_process_reads_as_running'),
+    ('one pid answer: Windows error 87 proves nothing',
+     'nowindow',
+     '{87: False, 5: True}',
+     '{87: None, 5: True}',
+     'test_control_windows_reads_that_keep_their_answer'),
+    ('one pid answer: Windows another open error reads gone',
+     'nowindow',
+     '.get(ctypes.get_last_error())',
+     '.get(ctypes.get_last_error(), False)',
+     'test_control_windows_reads_that_keep_their_answer'),
+    ('one pid answer: Windows a failed exit-code read reads gone',
+     'nowindow',
+     'return code.value == 259 if ok else None',
+     'return code.value == 259',
+     'test_control_windows_reads_that_keep_their_answer'),
+    ('one pid answer: POSIX signals a pid of 0',
+     'nowindow_posix',
+     'if pid <= 0:\n        return None\n    try:',
+     'if pid < 0:\n        return None\n    try:',
+     'test_a_pid_of_zero_or_less_is_unknown_and_never_signalled'),
+    ("one pid answer: POSIX another user's process reads gone",
+     'nowindow_posix',
+     'except PermissionError:\n        return True\n    except (OSError, OverflowError):',
+     'except PermissionError:\n        return False\n    except (OSError, OverflowError):',
+     'test_on_posix_only_no_such_process_proves_a_pid_gone'),
+    ('one pid answer: POSIX an odd signal error reads gone',
+     'nowindow_posix',
+     'except (OSError, OverflowError):\n        return None',
+     'except (OSError, OverflowError):\n        return False',
+     'test_on_posix_only_no_such_process_proves_a_pid_gone'),
+    ('one pid answer: mail reads unknown as dead',
+     'mail',
+     'return _nowindow.pid_running(pid) is not False',
+     'return _nowindow.pid_running(pid) is True',
+     'test_a_denied_open_of_a_process_reads_as_alive'),
+    ('mail tree stop: a timed-out mail git ends only git',
+     'mail',
+     'capture_output=True, tree=True, **stop)',
+     'capture_output=True, **stop)',
+     'test_on_windows_a_timed_out_git_ends_its_whole_process_tree'),
 ]
 
 
@@ -2553,9 +2632,16 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
     # merge/merge.py (draft_idle_pass starts no child when it is absent), and export_page.py with the two modules
     # it imports (sweep.py loads its secret shapes; without them every dirty tree is kept).
     for rel in ("hooks/test_nowindow.py", "bin/verdict", "merge/merge.py", "skills/waiting-page/export_page.py",
-                "skills/waiting-page/splice.py", "skills/waiting-page/page_check.py", "testing/shards.py", "testing/silent_child.py"):
+                "skills/waiting-page/splice.py", "skills/waiting-page/page_check.py", "testing/shards.py", "testing/silent_child.py",
+                # The stand-in for kernel32 that each pid suite imports, the mail suite with its fixtures, and the merge suite.
+                "hooks/test_mail.py", "hooks/test_mail_wait.py", "bin/mail"):
         os.makedirs(os.path.join(scaffold, os.path.dirname(rel)), exist_ok=True)
         shutil.copy(os.path.join(REPO_ROOT, rel), os.path.join(scaffold, rel))
+
+    # Every testing module, for the imports of the pid suites (fake_kernel32 among them, which test_sweep.py imports too).
+    for name in sorted(os.listdir(os.path.join(REPO_ROOT, "testing"))):
+        if name.endswith(".py") and not name.startswith("test_"):
+            shutil.copy(os.path.join(REPO_ROOT, "testing", name), os.path.join(scaffold, "testing"))
 
     # What hooks/test_git_reads.py reads beyond the above: itself, every merge module and the alarm files.
     shutil.copy(os.path.join(REPO_ROOT, "hooks", "test_git_reads.py"), hooks_dir)
@@ -2592,6 +2678,10 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
         os.path.join(janitor_dir, "session_end_sweep.py"), "w", encoding="utf-8", newline="\n"
     ) as h:
         h.write(session_end_text)
+    if mutated_target in PID_SOURCES:  # last, so no copy above overwrites the mutant
+        rel = os.path.relpath(PID_SOURCES[mutated_target], REPO_ROOT)
+        with open(os.path.join(scaffold, rel), "w", encoding="utf-8", newline="\n") as h:
+            h.write(mutated_text)
     with open(
         os.path.join(janitor_dir, "test_session_end_sweep.py"),
         "w", encoding="utf-8", newline="\n",
@@ -2626,7 +2716,7 @@ def run_suite(suite_path: str, config_dir: str, only=None):
     env["CLAUDE_CONFIG_DIR"] = config_dir
     started = time.monotonic()
     # No time cap: only the hang stop ends a suite (mutate_shared.run_in_group). Its output holds stdout and stderr in order.
-    code, output, stopped = mutate_shared.run_in_group([sys.executable, suite_path] + (["-k", only] if only else []),
+    code, output, stopped = mutate_shared.run_in_group([sys.executable, suite_path, "-v"] + (["-k", only] if only else []),
                                                        None, env=env)
     if stopped:
         # A suite the hang stop ended is its mutant's verdict, a timeout: the caller scores it and runs on.

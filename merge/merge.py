@@ -952,24 +952,8 @@ def beating(fn):
 # The lock code is the family merge/merge_lock.py. pid_alive stays here: code on both sides of that split reads it, and tests patch it.
 
 def pid_alive(pid):
-    """Windows never gets os.kill(pid, 0): signal 0 is CTRL_C_EVENT there."""
-    if os.name == "nt":
-        import ctypes
-        k = ctypes.WinDLL("kernel32", use_last_error=True)
-        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not h:
-            return ctypes.get_last_error() == 5  # access denied: it exists
-        code = ctypes.c_ulong()
-        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
-        k.CloseHandle(h)
-        return not ok or code.value == 259  # STILL_ACTIVE
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass
-    return True  # ponytail: a reused pid reads alive. That is the safe side. A start-time check would close it.
+    """False only when this pid is read as dead. Unknown reads as alive, the safe side: the merge lock still ends at its expiry."""
+    return _nowindow.pid_running(pid) is not False  # ponytail: a reused pid reads alive. A start-time check would close it.
 
 # ------------------------------------------------------------------ the GitHub half (the seam)
 
