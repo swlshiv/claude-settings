@@ -92,7 +92,7 @@ except ImportError:  # a hook never dies for a missing helper (it lands a moment
 
 AGENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_LOG_LINES = 200  # the payload log keeps the last 200 runs
-LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock or the read; file_lock.replace_file pauses on its own
+LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock or the read; file_lock.replace_file pauses on its own  # time-pinned-ok: the caller's deadline ends the wait
 CURSOR_MAX_CHARS = 4096  # the cursor file holds one path; a longer read is cut
 
 

@@ -69,8 +69,10 @@ def replace_file(temp, path, clock=None, sleep=None, give_up_at=None):
             return
         except PermissionError:
             if give_up_at is None:
-                if os.name != "nt" or os.path.isdir(path) or (os.path.exists(path) and not os.access(path, os.W_OK)):
+                if os.name != "nt":
                     raise
+                if os.path.isdir(path) or (os.path.exists(path) and not os.access(path, os.W_OK)):
+                    raise  # no wait ends this refusal
                 import git_reads  # lazy: only a refused replace pays for these two
                 import limits
                 give_up_at = clock() + limits.limit(git_reads.READ_SILENCE_ROW) - REPLACE_RETRY_SECONDS
