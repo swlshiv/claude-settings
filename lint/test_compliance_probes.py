@@ -9070,6 +9070,26 @@ class FixedWait(StrictSteps, unittest.TestCase):
     def test_a_child_with_no_test_file_is_na(self):
         self.graded({"README.md": "a child\n"}, 0, "n/a")
 
+    def test_a_check_script_the_finder_reads_is_graded_with_no_test_file(self):
+        probes = load_probes()
+        import find_time_pinned as finder  # the module the probe imports
+        own = finder.kind_of
+
+        # A stand-in for the finder's file choice, so its text is Python here.
+        def chosen(rel):
+            return "python" if rel == "tools/smoke.sh" else own(rel)
+
+        for case, text, code, verdict in (("a sleep", self.SLEEPS, 1, "out"), ("no wait", self.POLL, 0, "in shape")):
+            with self.subTest(case=case), mock.patch.object(finder, "kind_of", chosen):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    got = probes.main(["fixed-wait", self.tree({"tools/smoke.sh": text}).root])
+                out = out.getvalue()
+                self.assertEqual(got, code, out)
+                self.assertRegex(head(out), r"^fixed-wait: %s( - |$)" % verdict)
+                if code:
+                    self.item(out.splitlines()[1:], "tools/smoke.sh", "sleep", 2, 5)
+
     def test_a_file_the_finder_cannot_read_is_unknown_unless_a_gap_stands(self):
         with self.subTest(case="alone"):
             code, out = self.unreadable({"t/test_ok.py": self.POLL})
@@ -9084,10 +9104,9 @@ class FixedWait(StrictSteps, unittest.TestCase):
             self.assertIn("t/test_bytes.py", out)
 
     def test_strict_counts_each_file_as_a_miss(self):
-        repo = self.child()
-        repo.write("t/test_a.py", self.SLEEPS).write("t/test_b.py", self.ELAPSED).commit("waits")
-        repo.git("push", "-q", "origin", "main")
-        code, lines, _ = self.strict(repo, real=("fixed-wait",))
+        # Written before `child`, which commits them: a commit after the hand readings makes those stale.
+        repo = Repo(self, origin=True).write("t/test_a.py", self.SLEEPS).write("t/test_b.py", self.ELAPSED)
+        code, lines, _ = self.strict(self.child(repo=repo), real=("fixed-wait",))
         self.assertEqual((code, len(lines)), (1, 3), "want a miss line per file and the last line: %r" % lines)
         for path, line in zip(("t/test_a.py", "t/test_b.py"), lines):
             self.assertIn(path, line, lines)
