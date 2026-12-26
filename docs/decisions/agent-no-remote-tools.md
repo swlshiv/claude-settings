@@ -2,43 +2,63 @@
 
 ## The ruling
 
-- An agent's MCP call passes only as a read or as an act on the allowed list. Rule `agent-mcp-kind` refuses every other one. The agent puts the exact call in its report, and the session makes it. Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in ultracode. Proceed.", answering "Build these guardrails first, then you open all tools to helpers?". The guardrails that question named include: refuse an agent any call that raises a card; refuse an agent session start, message, archive and schedule, local as well as cloud; live things (Cloudflare, Home Assistant, GitHub) reads open and writes refused; an unknown connector's non-read calls refused until listed.
-- An agent never starts, messages, tags or archives a session. It never sets a scheduled task or attaches a repo. Rule `agent-no-remote-tools` refuses such a call from an agent, and the session that spawned the agent makes it. No session and no agent opens the computer folder card (rule `trust-card-in-build`).
-- An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it at two entry points: the PreToolUse guard, for each MCP tool the guard matcher names, and the PermissionRequest entry, for the prompt of any MCP tool. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer.
+Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in ultracode. Proceed.", answering "Build these guardrails first, then you open all tools to helpers?". The guardrails that question named include: refuse an agent any call that raises a card; refuse an agent session start, message, archive and schedule, local as well as cloud; live things (Cloudflare, Home Assistant, GitHub) reads open and writes refused; `run_in_terminal` gets the shell checks; an unknown connector's non-read calls refused until listed.
+
+- An agent's MCP call passes only as a read or as an act on the allowed list. Rule `agent-mcp-kind` refuses every other one, under the grant. The agent puts the exact call in its report, and the session makes it.
+- An agent never starts, messages, tags or archives a session, local or cloud. It never sets a scheduled task or attaches a repo. The session that spawned the agent makes such a call. Rule `agent-no-remote-tools` refuses the calls to `claude-code-remote`, and `agent-mcp-kind` refuses the local ones. No session and no agent opens the computer folder card (rule `trust-card-in-build`).
+- An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it at two entry points: the PreToolUse guard, for each MCP tool the guard matcher names, and the PermissionRequest entry, for the prompt of any MCP tool. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer. It stands beside `agent-mcp-kind` until the opening change.
 - An allow entry covers a call when it names the tool, its server, or a glob ending in `*`.
-- For agents, the remote server's other tools pass the PreToolUse guard: its read tools, and every tool outside the 20 outward names. A prompt for one that no allow entry covers is refused. The session's own calls pass.
+- Of the remote server's tools outside the 20 outward names, `agent-mcp-kind` passes an agent's read and refuses the rest. Outside Bypass mode, a prompt for one that no allow entry covers is refused. The session's own calls pass.
 - Eight roles withhold every MCP tool in their agent files: builder, test-author, record-writer, reviewer, Explore, Plan, refuter and claude-code-guide (`disallowedTools: mcp__*`). The designer, the design reviewer, `general-purpose` and `claude` (the catch-all agent) withhold the outward servers: `claude-code-remote`, `ccd_session_mgmt`, `ccd_session`, `start-lane`, `ccd_pr`, `github`, `claude-artifacts`, `claude-in-chrome`, `computer-use`, `Cloudflare`, the connector server `d724dd59-4596-4cc7-bfe7-4306516d07ce`, and the computer tools of the `remote-devices` server (`mcp__remote-devices__computer_*`). They keep the rest of `remote-devices`, the cloud browser pane, and every other tool, the built-in browser pane (`mcp__Claude_Browser__*`) included. The two catch-all files override the built-in agents of those names.
-- The owner's typed override lifts either rule (`owner-override`).
+- The owner's typed override lifts each of the three rules (`owner-override`).
 
 Lane picks the owner may reverse:
 
 - The lint checks every agent file, and requires the full MCP withhold in every role but the four that keep the browser pane (the design pair, `general-purpose` and `claude`), which must withhold the remote desktop's computer tools (`lint/test_settings_matcher.py`, class `KeepRolesWithholdRemoteDesktop`) and not the rest of `remote-devices`.
-- The remote read tools stay allowed for agents only when an allow entry covers them, since a prompt for an uncovered one is refused. `tests/guard/s29526-agent-remote-tools.py` pins them.
+- Outside Bypass mode, the remote read tools stay allowed for agents only when an allow entry covers them, since a prompt for an uncovered one is refused. `tests/guard/s29526-agent-remote-tools.py` pins that they pass the PreToolUse guard.
 
 ## The agent-mcp-kind rule
 
-- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of `AGENT_READ_NAMES`. No suffix pattern counts.
-- An act: `AGENT_ACTS`, by server: the built-in browser and preview tools (not `request_access` or `file_upload`), the same browser of the `remote-devices` server, the iOS Simulator `control` (not action `set_clipboard`) and `build`, terminal run, open, read and list, computer-use driving (not `request_*` or `teach_*`, which wait on the person), claude-in-chrome driving (not `switch_browser`, `file_upload`, `upload_image` or `request_credentials`), claude-artifacts database writes, reads, `guide` and publish (no delete), Claude Docs edits, `guide`, `query` and export (no delete), visualize, and `ccd_turn`. A browser batch passes only when each item passes. All lists are in `hooks/shared_names.py`.
-- The judgment is `judgment` in `hooks/guard_agent_tools.py`, on the name as sent. It has two entry points. The PreToolUse guard runs it before `agent-no-mcp-tools`, for each tool the matcher names. The `session-board` mod asks it for every other MCP call of an agent (`mod_ask`), and skips a name the matcher names, so an override is spent once.
-- The matcher names the acting tools that can do irreversible or outside harm. `AGENT_ONLY_MATCHED_TOOLS` lists those no other rule judges, and the guard returns at once for the session's own call to one. The matcher never names an `mcp__ccd_session__*` or `mcp__start-lane__*` tool, since the entry would raise a card. The agent files keep both hidden.
+- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of the exact names in `AGENT_READ_NAMES`. No suffix pattern counts.
+- An act: `AGENT_ACTS`, by server:
+  - the built-in browser and preview tools (not `request_access` or `file_upload`), and the same browser of the `remote-devices` server;
+  - the iOS Simulator `control` (not action `set_clipboard`) and `build`;
+  - terminal run, open, read and list (not `stop_terminal_tab`);
+  - computer-use driving (not `request_*`, or `teach_*`, which wait on the person);
+  - claude-in-chrome driving (not `switch_browser`, `file_upload`, `upload_image` or `request_credentials`);
+  - claude-artifacts database writes, reads, `guide` and publish (no delete);
+  - Claude Docs edits, `guide`, `query` and export (no delete), visualize, and `ccd_turn`.
+- A browser batch passes only when each item passes. All lists are in `hooks/shared_names.py`.
+- Everything else is refused: local session tools, scheduled tasks, app settings, sidebar, host and directory writes, GitHub writes, Home Assistant writes, Cloudflare `execute` (the allow list covers it, and an agent is still refused), artifact deletes and any unknown connector write.
+- `mcp__ccd_session__*` and `mcp__start-lane__*` stay hidden by the agent files for good: the twelve roles above keep withholding them after the opening change.
+- The judgment is `judgment` in `hooks/guard_agent_tools.py`, on the name as sent. It has two entry points. The PreToolUse guard runs it before `agent-no-mcp-tools`, for each tool the matcher names. The `session-board` mod asks it for every other MCP call of an agent (`mod_ask`), and skips a name the matcher names, so an override is spent once. JavaScript holds no list of names.
+- The matcher names the acting tools that can do irreversible or outside harm, the terminal run tool, and the tools rule `one-driver` judges. `AGENT_ONLY_MATCHED_TOOLS` lists the newly named ones that no rule of the session's own judges, and the guard returns at once for the session's own call to one, ahead of the handoff and compaction-audit holds. The matcher never names an `mcp__ccd_session__*` or `mcp__start-lane__*` tool, since the entry would raise a card.
+- While `agent-no-mcp-tools` stands, a listed act that the matcher names and no allow entry covers is still refused: the iOS Simulator, terminal, claude-in-chrome and computer-use calls.
 - The claude-code-remote outward tools stay with `agent-no-remote-tools`.
-- The owner's typed override lifts it.
 
 ## Terminal commands
 
-- An agent's `mcp__terminal__run_in_terminal` call gets the shell rules: the guard judges its `command` as a background Bash call, in the input's `cwd` when it names one, else the session's folder. Grant: owner, 2026-12-26 13:48 CST; the guardrails that question named include "`run_in_terminal` gets the shell checks".
+- An agent's `mcp__terminal__run_in_terminal` call gets the shell rules, under the grant: the guard judges its `command` as a background Bash call, in the input's `cwd` when it names one, else the session's folder.
+- The shell rules run after `agent-no-mcp-tools`, and no allow entry covers the terminal tool. So they decide an agent's terminal call only once that rule is gone, or an allow entry covers the tool.
 - The session's own terminal call gets no new refusal: the guard returns at once. The grant is guardrails around agents (lane pick; whether the session's terminal gets the shell rules too is asked of the owner).
 - The sent tool name stays, so `agent-no-mcp-tools` and `agent-mcp-kind` still judge an agent's terminal call.
 - `background-end` alone skips a terminal call (lane pick the owner may reverse): the call has no field for the `until:` note, so `npm run dev` in the terminal passes.
 
 ## The opening change
 
-The owner makes it, and it is not made: delete guard rule `agent-no-mcp-tools` (8c); in the agent files replace the MCP part of `disallowedTools` with `mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*`; re-point the lints and tests that pin 8c. The PermissionRequest entry stays.
+The owner makes it, and it is not made:
+
+- delete guard rule `agent-no-mcp-tools` (8c), its terminal clause included;
+- in the agent files, replace the MCP part of `disallowedTools` with `mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*`;
+- re-point the lints and tests that pin 8c.
+
+The PermissionRequest entry stays.
 
 ## The mistake
 
 - Remote tools, 2026-11-07. A round-2 reviewer called `create_session`. It made an empty session, which was then archived. A test-author called `archive_session` with no target. The harness refused it. About 17:00 CST, an Explore agent in lane `replay-profile-parts` called `create_session`, and made a stray session.
 - MCP tools, 2026-11-25. Each case had a brief that said to use no MCP tool, and none had an effect. About 17:00 CST, a consultant session's Haiku test-author called the iOS Simulator's detach and a preview listing, and another of its agents read a session-tool widget; the role lane's Haiku test-authors read the session start targets and an artifact, and one made a browser-pane call that the classifier refused. About 17:40 CST, the Sim Manager session's record-writer made a stray browser-pane script call. The owner's tasks that started the lane: fb-1407-1 and fb-1407-2 (2026-11-25 14:07 CST).
+- `agent-mcp-kind` and the terminal checks record no incident of their own: they stand on the grant.
 
 ## The harm
 
@@ -64,26 +84,31 @@ The owner makes it, and it is not made: delete guard rule `agent-no-mcp-tools` (
 
 ## Cost
 
-- The mod starts a `python3` for each agent MCP call, reads included, and none for the session's own call (`mods/session-board/session-board.test.mjs` pins the latter). An allowed call writes no file, and a refusal appends a guard log line (`amk_cost_case`, tests/guard/s44300-agent-mcp-kind.py).
+- The mod starts a `python3` for each agent MCP call, reads included (`python` when that run fails), and none for the session's own call (`mods/session-board/session-board.test.mjs` pins the latter). An allowed call writes no file, and a refusal appends a guard log line (`amk_cost_case`, tests/guard/s44300-agent-mcp-kind.py).
 - A terminal command costs at most one guard process start, in every session. An agent's writes what a shell call writes, and the session's writes nothing; class `McpToolMatcher` in `lint/test_settings_matcher.py` pins its matcher entry.
-- One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins the one guard entry.
+- One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; classes `McpGuardStarts` and `ActingToolMatcher` in `lint/test_settings_matcher.py` pin the one guard entry and its names.
+- The session's own call to a newly matched tool writes no file and starts no further process (`amk_cost_case`).
 - One `rm_prompt_answer.py` process start per MCP permission prompt, in every session, from the PermissionRequest entry; class `PermissionRequestMatchers` in `lint/test_settings_matcher.py` pins that entry. The hook reads the override file, if any, and writes no file, since an agent's call cannot spend a one-act override. A refused prompt appends no guard log line.
-- An agent MCP call reads settings.json at most twice: once, or twice when the first copy cannot be read or has no permissions key. The cost case `agent_mcp_cost_case` pins it. Its file is tests/guard/s43811-agent-no-mcp-tools.py.
-- A refused call appends a line to the guard log (`refuse`), and an allowed call writes no file. The same cost case pins both.
+- Rule `agent-no-mcp-tools` reads settings.json at most twice per agent MCP call: once, or twice when the first copy cannot be read or has no permissions key. The cost case `agent_mcp_cost_case` pins it. Its file is tests/guard/s43811-agent-no-mcp-tools.py.
+- A call that `agent-no-mcp-tools` refuses appends a line to the guard log (`refuse`), and an allowed call writes no file. The same cost case pins both.
 
 ## Gaps
 
-- The mod fails open: a failed or slow python run lets the call through. Home Assistant writes and any unknown connector write rest on the mod alone, since the matcher does not name them.
+- The mod fails open: a python run that fails or takes too long lets the call through. It judges only where the `session-board` mod is loaded. Home Assistant writes and any unknown connector write rest on the mod alone, since the matcher does not name them.
 - A read is judged by its name. A tool that writes under a read name passes, and a read that returns a secret passes.
-- Writes by other routes stay: clicks or script on a signed-in site, computer use, and shell commands beyond today's guards.
+- Cards: `mcp__ccd_session_mgmt__read_cloud_session` passes as a read by its name. Unchecked: whether the app raises its own card for that call. If it does, the call breaks the card guardrail of the grant. A listed act can raise a card of the app's own, such as the built-in browser's prompts on outside sites (decision `browser-prompts-are-the-apps`). Unmeasured: whether the mod's refusal comes before the app's card for a session tool.
+- Writes by other routes stay: clicks or script on a signed-in site, computer use, shell commands beyond today's guards, artifact database rows and publishing, and Claude Docs edits.
 - Terminal: text typed into a running program is judged as a shell command. A call with no `cwd` runs in the tab's folder, which the guard cannot read. Only the guard's rules run: the other shell hooks of settings.json (`stall_watch.py`, `sim_boot_record.py` and the rest) do not see a terminal call. A Windows terminal is judged as bash.
 - The mod has not been measured inside a Workflow agent.
-- In Bypass mode no prompt is raised, so the PermissionRequest entry never runs. An agent's MCP call that the PreToolUse matcher does not name then runs unguarded, the session-start tool included. Only the agent files stop it, for the twelve roles above.
+- In Bypass mode no prompt is raised, so the PermissionRequest entry never runs. An agent's MCP call that the PreToolUse matcher does not name then meets only the mod's `agent-mcp-kind`: a read or a listed act passes. When the mod's run fails, only the agent files stop such a call, for the twelve roles above.
 - The remote-session read tools that are not outward pass the guard. Outside Bypass mode, a prompt for one that no allow entry covers is refused.
 - Unmeasured: whether PermissionRequest input carries `agent_id` for an agent. The owner's live test settles it. If the key is absent, the hook stays silent and an agent's prompt shows unanswered (in auto mode it is refused).
 
 Kind: process
 Home: hooks/guard.py
+Home: hooks/guard_agent_tools.py
+Home: hooks/shared_names.py
+Home: mods/session-board/hooks/register.mjs
 Home: hooks/rm_prompt_answer.py
 Home: lint/check_agent_models.py
 Home: settings.json
