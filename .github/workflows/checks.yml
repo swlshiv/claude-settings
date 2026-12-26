@@ -4318,12 +4318,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          VERDICT_HANG_SECONDS: 3600  # the loop prints like lines, which the hang stop would end after 600 s
-        # Fails only once the entry stands at the front, so the queue need not be empty. The test is comment.sh's own read of the front.
+        # Fails once the entry stands at the front, so the queue need not be empty, or after 150 polls. The test is comment.sh's own read of
+        # the front. The dots make each line new: the hang stop ends a step that only repeats itself.
         run: |
           for try in $(seq 1 150); do
             status="$(gh api -X GET "repos/$REPO/compare/main...$BASE_SHA" --jq .status)" || status=unread
-            echo "$(date -u +%T) base is $status"
+            dots="${dots:-}."
+            echo "$(date -u +%T) base is $status $dots"
             case "$status" in behind|identical) exit 1 ;; esac
             sleep 20
           done
