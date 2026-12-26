@@ -184,7 +184,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   through the tracked Makefile and package.json, to CI_LIGHT_LINTERS, CI_LIGHT_SHELL or a package install
   (ci_install); one resolved to a test or a build is heavy. Off a Mac, a step not shown to be heavy is also light in a
   job that .github/stamp.json lists in merge.lintJobs, and a `run:` step is when the committed, fresh `pass` hand reading
-  of ci-heavy-on-draft quotes a whole line of its script (ci_hand_quotes). A linter's config and plugins are not read. A `startsWith(github.head_ref, ...)` in an `if:` is tried
+  of ci-heavy-on-draft quotes each line of its script, blank and comment lines aside (ci_hand_quotes). A list without
+  the job `checks` is unknown, as the merge tool refuses it. A linter's config and plugins are not read. A `startsWith(github.head_ref, ...)` in an `if:` is tried
   as true and as false. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready (with no
@@ -3661,7 +3662,7 @@ class CiWorkflow:
         on macOS. What is neither that nor shown to be light is unknown. Off a Mac, a `run:` step whose every resolved
         command is a linter, a shell word or a package install is light. A linter's own config and plugins are not read.
         A step that is not shown to be heavy, off a Mac, is light too in a job of merge.lintJobs (`lint_job`), or when
-        `quoted()`, the lines a hand reading quotes (ci_hand_quotes), holds a whole line of its script."""
+        `quoted()`, the lines a hand reading quotes (ci_hand_quotes), holds each line of its script."""
         from all_jobs_passed_rules import job_key, step_key, yaml_scalar
         if job_key(self.block(job), "uses"):
             return "unknown", "calls a reusable workflow, which is not read"
@@ -3680,7 +3681,7 @@ class CiWorkflow:
             detects = set()
         off_mac = ci_runner_off_mac(self.block(job))
         heavy, hidden = False, None
-        unweighed = []  # (step, a line of its script) of each `run:` step not read, for the reading that clears it
+        unweighed = []  # (step, the lines of its script) of each `run:` step not read, for the reading that clears it
         ready, listed = ready_step_names(root, files, self.text, self.block(job), job), False
         for step, answer in running:
             script = step_key(step, "run") is not None
@@ -3697,14 +3698,16 @@ class CiWorkflow:
                 continue
             label = ci_label(step)
             heavy_step = macos or weight == "heavy" or (script and ci_heavy(step))
-            if not heavy_step and (lint_job or (script and not quoted().isdisjoint(ci_script_lines(step)))):
+            lines = ci_script_lines(step) if script else []
+            # Every line: one shared setup line says nothing of the work. A script with no line read is never cleared.
+            if not heavy_step and off_mac and (lint_job or (lines and quoted().issuperset(lines))):
                 continue
             if answer is None:
                 hidden = "has a step `if:` that cannot be read (step %s)" % label
             elif heavy_step:
                 heavy = heavy or label
             elif script:
-                unweighed.append((label, (ci_script_lines(step) or [label])[0]))
+                unweighed.append((label, lines or [label]))
             else:
                 hidden = "runs an action of unknown weight (step %s)" % label
         if heavy:
@@ -3714,10 +3717,15 @@ class CiWorkflow:
                 where += "; merge.lintJobs excuses no such step" if lint_job else ""
             return "gap", "runs on a draft%s" % where
         if unweighed:
-            hidden = ("has a `run:` step that is not shown to be heavy or light (step %s); add %s to merge.lintJobs in "
-                      ".github/stamp.json, or commit a `ci-heavy-on-draft` reading `pass - %s (ran <the git grep that "
-                      "finds each quote>)`" % (unweighed[0][0], job,
-                                              " and ".join('"%s"' % line for _, line in unweighed)))
+            why = "has a `run:` step that is not shown to be heavy or light (step %s)" % unweighed[0][0]
+            if off_mac:
+                quotes = dict.fromkeys(line for _, lines in unweighed for line in lines)
+                why += ("; add %s to merge.lintJobs in .github/stamp.json, a list that keeps `checks`, or commit a "
+                        "`ci-heavy-on-draft` reading `pass - %s (ran <the git grep that finds each quote>)`, or add "
+                        "these quotes to the one it has" % (job, " and ".join('"%s"' % line for line in quotes)))
+            else:
+                why += "; its `runs-on:` is not shown to be off macOS: write it as a literal label"
+            hidden = "%s; and %s" % (hidden, why) if hidden else why
         if hidden:
             return "unknown", "may run on a draft and %s" % hidden
         return "pass", "only detect steps, lint commands and bookkeeping, lint or setup actions run on a draft"
@@ -3994,6 +4002,12 @@ def ci_lint_jobs(root, files):
         return set(), None
     if not isinstance(listed, list) or not all(isinstance(name, str) for name in listed):
         return set(), "merge.lintJobs in %s is not a list of job names" % rel
+    folder = os.path.join(os.path.dirname(HERE), "merge")
+    if folder not in sys.path:
+        sys.path.append(folder)
+    import merge  # the one home of LINT_JOB; loaded only for a child with a list
+    if merge.LINT_JOB not in listed:
+        return set(), "merge.lintJobs in %s lacks `%s`, so the merge tool refuses the list" % (rel, merge.LINT_JOB)
     return set(listed), None
 
 
