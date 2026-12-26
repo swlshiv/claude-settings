@@ -224,8 +224,8 @@ sh("frozen: from the pin, a second folder move keeps the write refused",
    cwd=LIVE_PIN)
 sh("frozen: from the pin, a cd given two folders may fail, so the write stays refused",
    "cd " + slash(NOGIT) + " extra; echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
-sh("frozen: from the pin, text eval runs may move back, so the write stays refused",
-   "cd " + slash(NOGIT) + " && eval 'cd -' && echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a sourced file may move back, so the write stays refused",
+   "cd " + slash(NOGIT) + " && . ./back.sh && echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
 # QUOTED TEXT THAT THE COMMAND CANNOT RUN LATER IS NOT A REDIRECT. The `->` sits in the last segment.
 sh("frozen: from the pin, a last printf whose text holds an arrow is allowed",
    "git status; printf -- '- q -> answered\\n' >> " + slash(os.path.join(NOGIT, "inbox.md")),
