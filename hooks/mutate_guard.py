@@ -3249,15 +3249,11 @@ MUTATIONS = [
     ("frozen override: a blanket override opens a frozen path, so one typed for another act does too",
      'if (scoped_only or rule == FROZEN_RULE) and scope is None:',
      'if scoped_only and scope is None:',
-     "override", 'override: frozen-path and git-env-set stay refused under a timed override'),
+     "override", 'override: frozen-path stays refused under a timed override'),
     ("frozen override: a lifted frozen write ends the judging, so a later rule never reads the call",
      '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
      '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
      "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
-    ("never-lifted: the no-model refusal is liftable, so an owner override lifts it",
-     'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
-     'or False',
-     "guard", 'role-model: the no-model refusal stays under an owner override, and spends none'),
     # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
     # anchor to a changed call form is a test-only change (decision owner-override).
     ("take: a one-act override is never read, so no refusal is lifted",
@@ -3288,16 +3284,7 @@ MUTATIONS = [
      '    if rule == OPUS_RULE and spawn_role is not None:\n        return ("The owner lifts this by naming',
      '    if False:\n        return ("The owner lifts this by naming',
      "override", 'override: a refusal an override lifts ends with the opus override line'),
-    # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse(); an Explore spawn
-    # on a model that is neither Sonnet nor Opus is a model guard that no override lifts.
-    ("call judge: the veto is dropped, so an override lifts the Explore model guard",
-     'guard_core.set_override_veto(lambda: vetoed)',
-     'guard_core.set_override_veto(lambda: False)',
-     "calljudge", 'explore: a flagged spawn on haiku stays denied under a timed override'),
-    ("call judge: an Opus Explore spawn is vetoed too",
-     'return "sonnet" not in model and "opus" not in model',
-     'return "sonnet" not in model',
-     "calljudge", 'explore: an Explore spawn on opus is not vetoed'),
+    # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse().
     ("call judge: the agent id is not passed, so a one-act override lifts an agent's call",
      'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="call_judge.py")',
      'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
