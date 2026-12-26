@@ -1669,7 +1669,8 @@ LANE_BR_HEADS = {LANE_BR_ON: ARCHIVE_SLUG, LANE_BR_FORM: "lane/" + ARCHIVE_SLUG,
 LANE_BR_OTHER_REPOS = {"banchi": ("swlshiv/banchi", ARCHIVE_SLUG), "banchi-form": ("swlshiv/banchi", "lane/" + ARCHIVE_SLUG),
                        "banchi-main": ("swlshiv/banchi", "main"), "banchi-icon": ("swlshiv/banchi", "icon-b"),
                        "qmax": ("compassdc/q_max", ARCHIVE_SLUG), "unlisted": ("swlshiv/not-listed", ARCHIVE_SLUG),
-                       "other-owner": ("someone/banchi", ARCHIVE_SLUG), "extras-lie": ("swlshiv/not-listed", ARCHIVE_SLUG)}
+                       "other-owner": ("someone/banchi", ARCHIVE_SLUG), "extras-lie": ("swlshiv/not-listed", ARCHIVE_SLUG),
+                       "unlisted-form": ("swlshiv/not-listed", "lane/" + ARCHIVE_SLUG)}
 LANE_BR_IN = {name: os.path.join(ROOT, "lanebr-" + name) for name in LANE_BR_OTHER_REPOS}
 LANE_BR_HEADS.update({LANE_BR_IN[name]: head for name, (_repo, head) in LANE_BR_OTHER_REPOS.items()})
 LANE_BR_ORIGINS = {LANE_BR_ON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_FORM: "https://github.com/" + ARCH_REPO_SETTINGS,

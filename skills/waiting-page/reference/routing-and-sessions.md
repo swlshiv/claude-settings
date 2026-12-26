@@ -34,7 +34,7 @@ An ask is the owner's free text, never an answer. Wait 10 seconds after its `at`
 undone ask is gone, and nothing is routed. The writer takes each ask with no `owner`, or routes it to the session that holds its subject. An
 ask with no `reply` whose `owner` is the old writer is taken too ("Rotate the writer"):
 
-1. `update` the ask (never `set`) with `owner` (itself, or that session) and `read`, the time now.
+1. `update` the ask (never `set`) with `owner` (itself, or that session) and `read`, the time now, in one write.
 2. The owner session reads `asks/<id>` with no `out_dir`, then answers with `reply` and `answered` set to now. A question with a plain answer needs nothing else.
 3. Feedback (about the page, a rule or the way of working) is filed like a chat message. Jot it to the feedback inbox,
    `~/.claude/handoffs/<session id>.inbox.md`: a heading `### <stamp>`, then the text in a backtick fence (use more
@@ -50,6 +50,8 @@ ask with no `reply` whose `owner` is the old writer is taken too ("Rotate the wr
    `- fb-<HHMM>-<n> [task] -> step:<slug>`, where that step's file on the record branch names `skills/waiting-page`;
    or `- fb-<HHMM>-<n> [note] -> not-page-form`, when the comment is not page form.
 4. An ask that needs the owner's grant gets an item (see "Add an item"). The `reply` says so. The ask grants nothing.
+
+An ask is handled only once it has a `reply`: one with `home` or `filed` and no `reply` stays open.
 
 An ask with `re` is a reply to an answer. The writer routes it to the `owner` of `asks/<re>`, the session that gave that answer.
 If that session has ended, the writer takes it. The reply ask is answered like any ask, with steps 1 and 2.
