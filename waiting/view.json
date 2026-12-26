@@ -1252,6 +1252,57 @@
       "title": "Start tagging why recently closed pull requests closed?",
       "why": "You asked for this, and the first set shows the cost before more is spent."
     },
+    "test-pausing-work-on-full-mac": {
+      "added": "2026-12-26T20:13:00Z",
+      "alone": true,
+      "context": "Goal: a full computer slows down without losing or wasting the work of agents\nProblem (goal): today a full computer refuses each command and the agent ends, so should I test holding the command until there is room\nBased on (notes): the load brake session counted 92 busy spells since Dec 20, half of them under 5 minutes and 58 of them under 10\nDeparts from: main stops an agent that someone must start again \u2014 its command would wait up to about 10 minutes, then run, and only a longer spell would stop it\nWaiting on: the load brake session tests nothing until you answer; it acts next\nAn answer in the load brake session's chat closes this too.",
+      "home": "agent-start-wait",
+      "kind": "decision",
+      "n": 1411,
+      "options": [
+        {
+          "gain": "Most busy spells pass with nothing stopped or restarted.",
+          "how": "A command waits for room and then runs.",
+          "id": "test-pause",
+          "key": "a",
+          "label": "Yes, test it",
+          "lose": "A paused agent keeps its memory and shows as running while it waits.",
+          "source": "unmeasured: checked the computer's refusal log; it does not record memory per agent"
+        },
+        {
+          "gain": "New agents wait and start by themselves.",
+          "how": "New agents wait to start, as already planned and tried out.",
+          "id": "build-queue",
+          "key": "b",
+          "label": "No, build the start queue",
+          "lose": "Agents already running are still stopped.",
+          "source": "docs/plans/agent-start-wait.md on branch brake-cites-start-pick"
+        }
+      ],
+      "port": false,
+      "rank": 41,
+      "rankAt": "2026-12-26T20:13:00Z",
+      "rankWhy": "You asked for more ideas, and this is one.",
+      "recommended": "a",
+      "ref": "step:agent-start-wait, a new agent waits its turn when your computer is full",
+      "repo": "swlshiv/claude-settings",
+      "short": "Pause work when full",
+      "shown": [
+        {
+          "id": "test-pause",
+          "key": "a",
+          "label": "Yes, test it"
+        },
+        {
+          "id": "build-queue",
+          "key": "b",
+          "label": "No, build the start queue"
+        }
+      ],
+      "status": "open",
+      "title": "Should I test pausing work in place on a full computer?",
+      "why": "Most busy spells are short, so a pause would ride them out."
+    },
     "token-fix-vs-powershell": {
       "added": "2026-12-24T22:09:00Z",
       "context": "Goal: programs that list what is running cannot read your GitHub token.\nProblem (risk): the fix ends an automatic PowerShell login that you approved, so may it merge?\nBased on (notes): the open fix says the token now shows in the list of running commands.\nBased on (notes): the fix keeps the token in a protected file, which PowerShell cannot read the login from.\nBased on (notes): after the fix, PowerShell uses whichever GitHub account is active.\nDeparts from: main gives PowerShell each session's own account \u2014 a yes ends that.\nWaiting on: the token fix cannot merge; a session updates, reviews and merges it on your yes.",
