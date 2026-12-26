@@ -87,6 +87,20 @@ Wake, cloud: checked Nov 12 on main bcbeaa26a, 15:46 CST, in the retrospective s
 Wake, Windows: checked Nov 12, 15:56 CST, by the owner's retest on his own machine. A 60 s background sleep woke his local session from idle, and it replied WOKE. Proven 1 of 1. An earlier run at 15:51 CST does not count: a Stop hook re-prompted that turn before the command exited.
 Unmeasured: the wake on a Mac, and the hang stop of a mail git call on Windows. The shell refused `run_in_background` in this lane's worktree.
 
+## Mail to a role
+
+Ruling: owner, 13:24 CST Dec 26, 2026: "Is there a way the message could be tied to a lease rather than a actual session? so say if i had this old coordinator no longer in use but move to a new one when it takes the lease it'd at least finally see your msg? if so, spawn a separate session underneath you to tackle this with me". Lane reading: this newer ask builds this one part while `mailbox-core-waits` holds the rest of the mailbox work.
+
+- Address: `repo/<owner>-<repo>/<hat>`, with hat `coordinator`, `triage` or `consultant`. `mail send` refuses any other last part.
+- Reader: the session that holds `lease/<hat>` of that repo, a session that took it after the send included. Turn start, `mail wait`, and `mail read` or `mail take` with no `--addr` see it, in a checkout of that repo. `Taken-by:` names the taker's own address.
+- Judged by the local tracking ref of the lease, then asked of origin when the ref names this session, so a holder that was lifted reads nothing. An unreadable lease prints "mail unknown"; `mail wait` prints it, keeps polling and reads the lease again at each poll.
+- Gap: a `lease take` run from a second clone leaves this clone's tracking ref stale, so this clone shows no role mail. Worktrees share refs.
+- `lease take <hat>` prints the line that says to run `mail read`. A running `mail wait` does not see a lease change; new mail or its next start does.
+- No holder: the mail stays open until a session takes the lease. A holder that is gone: it waits until the lease is given back or the owner lifts it.
+- Not moved: mail at a session's own address, and a reply, which goes to the sender's own address (`Reply-to:`). A new holder reads an old holder's mail with `mail read --addr <its address>`.
+- Cost: no process or file when no role mail is open. With some open, one local git start per hat with mail, at each turn start and moved poll, and for the holder one lease read of origin (at most four git starts). No new long-lived process.
+- Tests: `hooks/test_mail.py` class `RoleMail`, `hooks/test_mail_wait.py` class `RoleWait`.
+
 ## The 10-message stop on the Mac
 
 Read from the Claude Code 2.1.319 binary (`/opt/claude-code/bin/claude`, `strings | grep`), 2026-11-06:
