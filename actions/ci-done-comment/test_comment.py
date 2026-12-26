@@ -5,10 +5,10 @@ A run with a red job must post one comment that names each red job. A green run,
 only non-green jobs were skipped, must post nothing. The checks.yml caller must need every other
 job and run when a job failed, or the comment fires before the run ends or never.
 
-In a merge queue run, a failing job of the trial jobs (the eight "Linux: guard mutation test" jobs) also
-posts the required check red on the group's head, so the queue drops the pull request at once (owner,
-01:28 CST Dec 24, 2026: "oh wait this is perfect i didnt even know this is possible yes do this").
-The QueueRed cases run the action as action.yml wires it, with a fake gh. Stdlib only:
+In a merge queue run, a failing job that the required check needs also posts that check red on the group's head,
+so the queue drops the pull request at once (owner, 01:28 CST Dec 24, 2026: "oh wait this is perfect i didnt even
+know this is possible yes do this"). The QueueRed cases run the action as action.yml wires it, with a fake gh; the
+Poster cases run the poster (early_red.py) with no bash, so they run on Windows too. Stdlib only:
 the CI runner has no PyYAML.
 Run: python3 actions/ci-done-comment/test_comment.py
 """
@@ -22,12 +22,16 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "comment.sh")
+POSTER = os.path.join(HERE, "early_red.py")
+SHELL_ONLY = "comment.sh runs under bash with jq; the Poster cases cover the poster on Windows"
 CHECKS = os.path.join(HERE, "..", "..", ".github", "workflows", "checks.yml")
 ROOT = os.path.join(HERE, "..", "..")
 for folder in ("lint", "hooks"):
     sys.path.insert(0, os.path.join(ROOT, folder))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name
+from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB, needs_of  # noqa: E402  the one reader of a job's needs
+from workflow_steps import WAKE_STEP  # noqa: E402  the one home of the wake step's form
 
 
 def body(needs, job="", announced=""):
@@ -37,6 +41,7 @@ def body(needs, job="", announced=""):
     return out.stdout
 
 
+@unittest.skipIf(os.name == "nt", SHELL_ONLY)
 class Body(unittest.TestCase):
     def test_failed_job_is_named(self):
         got = body({"scope": {"result": "success"}, "checks-macos": {"result": "failure"}})
@@ -56,6 +61,7 @@ class Body(unittest.TestCase):
         self.assertEqual(got.strip(), "No red job: no comment.")
 
 
+@unittest.skipIf(os.name == "nt", SHELL_ONLY)
 class PerJob(unittest.TestCase):
     """A failing job wakes the runner at once; the run-end comment names only jobs not yet announced."""
 
@@ -181,6 +187,45 @@ def run_dir():
     return RUN
 
 
+def script(path, text):
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    os.chmod(path, 0o755)
+
+
+def fake_gh(post_fails=False, read_fails=False):
+    """A new case folder with the fake gh in its bin/. -> (folder, the env that reaches the fake). On Windows gh is a
+    gh.cmd, which a caller finds with shutil.which and not by the bare name."""
+    folder = os.path.join(run_dir(), "act-%d" % len(os.listdir(run_dir())))
+    os.makedirs(os.path.join(folder, "bin"))
+    gh = os.path.join(folder, "bin", "gh")
+    # This interpreter by path, so a case that stubs `python3` leaves the fake alone.
+    script(gh, FAKE_GH.replace("#!/usr/bin/env python3", "#!" + sys.executable, 1))
+    if os.name == "nt":
+        script(gh + ".cmd", '@"%s" "%%~dp0gh" %%*\n' % sys.executable)
+    state = os.path.join(folder, "state.json")
+    with open(state, "w", encoding="utf-8") as fh:
+        json.dump({"main_head": MAIN_HEAD, "on_main": [MERGED_BASE], "post_fails": post_fails, "read_fails": read_fails}, fh)
+    return folder, {"PATH": os.path.join(folder, "bin") + os.pathsep + os.environ["PATH"], "FAKE_GH_STATE": state,
+                    "FAKE_GH_LOG": os.path.join(folder, "gh.log")}
+
+
+def gh_calls(env):
+    if not os.path.exists(env["FAKE_GH_LOG"]):
+        return []
+    with open(env["FAKE_GH_LOG"], encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh]
+
+
+# A `python` that writes CRLF lines, as a Windows one does.
+CRLF_PYTHON = '''#!%s
+import subprocess, sys
+done = subprocess.run([sys.executable] + sys.argv[1:], stdout=subprocess.PIPE)
+sys.stdout.buffer.write(done.stdout.replace(b"\\n", b"\\r\\n"))
+sys.exit(done.returncode)
+'''
+
+
 def action_step_env(action_text):
     """The env maps of the action's two steps, {name: raw value}."""
     maps = []
@@ -210,19 +255,14 @@ def render(raw, context):
 
 
 def act(event="merge_group", job="checks-mutate-guard", base=MERGED_BASE, post_fails=False, read_fails=False,
-        needs=None, extra_env=None, tree=ROOT, early="true"):
+        needs=None, extra_env=None, tree=ROOT, early="true", only_python=False):
     """Run the action's Linux step as action.yml wires it, under a fake gh. -> (returncode, output, the gh calls).
-    early: what the caller passes as `early-red`; None passes nothing, so the input's declared default applies."""
-    folder = os.path.join(run_dir(), "act-%d" % len(os.listdir(run_dir())))
-    os.makedirs(os.path.join(folder, "bin"))
-    gh = os.path.join(folder, "bin", "gh")
-    with open(gh, "w", encoding="utf-8") as fh:
-        fh.write(FAKE_GH)
-    os.chmod(gh, 0o755)
-    state = os.path.join(folder, "state.json")
-    with open(state, "w", encoding="utf-8") as fh:
-        json.dump({"main_head": MAIN_HEAD, "on_main": [MERGED_BASE], "post_fails": post_fails, "read_fails": read_fails}, fh)
-    log = os.path.join(folder, "gh.log")
+    early: what the caller passes as `early-red`; None passes nothing, so the input's declared default applies.
+    only_python: `python3` fails, as the Microsoft Store alias does, and `python` writes CRLF lines."""
+    folder, fake_env = fake_gh(post_fails, read_fails)
+    if only_python:
+        script(os.path.join(folder, "bin", "python3"), "#!/bin/sh\nexit 9\n")
+        script(os.path.join(folder, "bin", "python"), CRLF_PYTHON % sys.executable)
     queued = event == "merge_group"
     action = os.path.join(tree, "actions", "ci-done-comment")
     context = {
@@ -249,15 +289,11 @@ def act(event="merge_group", job="checks-mutate-guard", base=MERGED_BASE, post_f
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GH_", "CI_DONE_"))
            and k not in env_map and k != "ANNOUNCED"}
     env.update({name: render(raw, context) for name, raw in env_map.items()})
-    env.update(PATH=os.path.join(folder, "bin") + os.pathsep + env["PATH"], FAKE_GH_STATE=state, FAKE_GH_LOG=log,
-               GITHUB_EVENT_NAME=event, GITHUB_EVENT_PATH=payload, GITHUB_SHA=context["github.sha"],
+    env.update(fake_env)
+    env.update(GITHUB_EVENT_NAME=event, GITHUB_EVENT_PATH=payload, GITHUB_SHA=context["github.sha"],
                GITHUB_REPOSITORY="o/r", GITHUB_ACTION_PATH=action, **(extra_env or {}))
     done = subprocess.run(["bash", os.path.join(action, "comment.sh")], env=env, capture_output=True, text=True)
-    calls = []
-    if os.path.exists(log):
-        with open(log, encoding="utf-8") as fh:
-            calls = [json.loads(line) for line in fh]
-    return done.returncode, done.stdout + done.stderr, calls
+    return done.returncode, done.stdout + done.stderr, gh_calls(env)
 
 
 def posts(calls):
@@ -268,7 +304,7 @@ def comments(calls):
     return [c for c in calls if c["kind"] == "comment"]
 
 
-@unittest.skipIf(os.name == "nt", "the trial jobs run on Linux; the fake gh is a POSIX executable")
+@unittest.skipIf(os.name == "nt", SHELL_ONLY)
 class QueueRed(unittest.TestCase):
     """A failing job of a front merge group posts the required check red at once. It can only ever post red."""
 
@@ -340,6 +376,13 @@ class QueueRed(unittest.TestCase):
         self.assertEqual(len(comments(calls)), 1, "control: a failing job on a pull request posted no comment: %r %r" % (out, calls))
         self.assertEqual(posts(calls), [], "a pull request run posted a check run")
 
+    def test_a_runner_with_only_python_still_posts(self):
+        # A Windows job with no setup-python has no working `python3`, and its `python` ends each line with CRLF.
+        _, _, calls = self.assert_front_posts(only_python=True)
+        got = posts(calls)[0]
+        self.assertEqual(got.get("name"), REQUIRED_CHECK, "the posted name carries a CRLF or is not the required check's")
+        self.assertNotIn("\r", "".join(got.values()), "a posted field carries a carriage return")
+
     def test_both_steps_of_the_action_pass_the_same_env(self):
         with open(os.path.join(HERE, "action.yml"), encoding="utf-8") as fh:
             maps = action_step_env(fh.read())
@@ -347,10 +390,36 @@ class QueueRed(unittest.TestCase):
         self.assertEqual(maps[0], maps[1], "the Linux and Windows steps pass different env")
 
 
+class Poster(unittest.TestCase):
+    """early_red.py LABEL, with REPO, GROUP_SHA and RUN_URL set, posts the required check as failed. Python alone."""
+
+    def post(self, **kwargs):
+        folder, fake_env = fake_gh(**kwargs)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GH_"))}
+        env.update(fake_env, REPO="o/r", GROUP_SHA=GROUP_HEAD, RUN_URL="https://example/run", CONCLUSION="success",
+                   INPUT_CONCLUSION="success")
+        done = subprocess.run([sys.executable, POSTER, "a job name"], env=env, capture_output=True, text=True, cwd=folder)
+        out, calls = done.stdout + done.stderr, gh_calls(env)
+        self.assertEqual(len(posts(calls)), 1, "early_red.py made %d check-run posts, want 1: rc %d, %r, %r"
+                         % (len(posts(calls)), done.returncode, out, calls))
+        return done.returncode, out, posts(calls)[0]
+
+    def test_the_poster_posts_one_failed_required_check(self):
+        rc, out, got = self.post()
+        self.assertEqual(got, {"name": REQUIRED_CHECK, "head_sha": GROUP_HEAD, "status": "completed", "conclusion": "failure",
+                               "details_url": "https://example/run", "output[title]": "CI job a job name failed",
+                               "output[summary]": "https://example/run"}, "the posted check run differs")
+        self.assertEqual(rc, 0, "the poster failed after its post: " + out)
+
+    def test_a_failed_post_warns_and_the_poster_ends_clean(self):
+        rc, out, _ = self.post(post_fails=True)
+        self.assertIn("::warning::", out, "a failed check-run post printed no warning")
+        self.assertEqual(rc, 0, "a failed post ended the poster red: " + out)
+
+
 NO_STEP_JOBS = {"all-jobs-passed", "ci-done", "push-skip", "nightly-skip"}  # the two skip jobs run only on push or schedule, so a wake step on a pull_request never fires
 
 
-TRIAL_JOB_NAME = re.compile(r'^    name:\s*"?Linux: guard mutation test \(\d+ of \d+\)', re.M)
 IF_WORDS = re.compile(r"failure\(\)|cancelled\(\)|github\.event_name == '\w+'|&&|\|\||!|\(|\)")
 
 
@@ -369,29 +438,31 @@ def step_runs(cond, event, failed=False, cancelled=False):
 
 
 def per_job_problems(text):
-    """Each job that fails without a step that wakes the runner as it fails, each trial job that cannot post the queue's red,
-    and each other job that can."""
+    """Each job that fails without a step that wakes the runner as it fails, each job that the required check needs and
+    that has the step but cannot post the queue's red, and each other job that can."""
     out = []
+    jobs = checks_jobs(text)
+    needed = set(needs_of(jobs.get(ALL_JOBS_PASSED_JOB)) or [])
     if re.search(r"^permissions:\s*\n(?:  [^\n]*\n)*?  checks:\s*write", text, re.M):
         out.append("the workflow grants checks: write to every job")
-    for name, job in checks_jobs(text).items():
-        trial = bool(TRIAL_JOB_NAME.search(job))
+    for name, job in jobs.items():
         live = re.sub(r"^\s*#.*\n", "", job, flags=re.M)
         grants = bool(re.search(r"^      checks:\s*write\b|^    permissions:\s*write-all", live, re.M))
-        if trial and not grants:
+        posts_early = name in needed and name not in NO_STEP_JOBS and bool(WAKE_STEP.search(live))
+        if posts_early and not grants:
             out.append(name + " lacks checks: write")
-        if grants and not trial:
-            out.append(name + " holds checks: write and is not a trial job")
+        if grants and not posts_early:
+            out.append(name + " holds checks: write, and the required check does not need it or it has no wake step")
         if name in NO_STEP_JOBS:
             continue
         job = re.sub(r"^\s*#.*\n", "", job, flags=re.M)
         if not re.search(r"^    permissions:\s*\n(?:      [\w-]+: \w+\s*\n)*      pull-requests:\s*write\s*$", job, re.M):
             out.append(name + " lacks pull-requests: write")
         opted = bool(re.search(r"^\s+early-red:\s*true\b", live, re.M))
-        if grants and not opted:
-            out.append(name + " holds checks: write and does not pass early-red: true")
-        if opted and not grants:
-            out.append(name + " passes early-red: true without checks: write")
+        if posts_early and not opted:
+            out.append(name + " does not pass early-red: true")
+        if opted and not posts_early:
+            out.append(name + " passes early-red: true, and the required check does not need it")
         step = re.search(r"- name: [^\n]*\n\s+if:\s*(.*)\n\s+uses:\s*\$/actions/ci-done-comment\s*\n\s*with:\s*\n"
                          r"(?:\s*early-red:[^\n]*\n)?\s*job:\s*(\S+)(?:[ \t]+#[^\n]*)?(?:\n\s*early-red:[^\n]*)?\s*$", job)
         if not step:
@@ -405,12 +476,14 @@ def per_job_problems(text):
             out.append(name + " step if carries the draft term the lane lint cannot read")
         if step.group(2) != name:
             out.append(name + " step names job " + step.group(2))
+        if not WAKE_STEP.search(job):  # the suite readers leave the step out only with job: first
+            out.append(name + " step does not put job: first under with:")
         cond = step.group(1)
-        if step_runs(cond, "merge_group", failed=True) is not trial:
-            out.append(name + (" step does not run on a failed merge queue job" if trial else " step runs in the merge queue"))
-        if trial and step_runs(cond, "merge_group", cancelled=True) is not False:
+        if step_runs(cond, "merge_group", failed=True) is not posts_early:
+            out.append(name + (" step does not run on a failed merge queue job" if posts_early else " step runs in the merge queue"))
+        if posts_early and step_runs(cond, "merge_group", cancelled=True) is not False:
             out.append(name + " step runs for a cancelled merge queue job")
-        if trial and step_runs(cond, "pull_request", failed=True) is not True:
+        if posts_early and step_runs(cond, "pull_request", failed=True) is not True:
             out.append(name + " step does not run on a failed pull request job")
     return out
 
@@ -419,15 +492,14 @@ class JobSteps(unittest.TestCase):
     def test_every_job_has_the_step(self):
         with open(CHECKS, encoding="utf-8") as fh:
             text = fh.read()
-        trial = [n for n, job in checks_jobs(text).items() if TRIAL_JOB_NAME.search(job)]
-        self.assertEqual(len(trial), 8, "scope: checks.yml does not hold the eight guard mutation jobs: %r" % trial)
+        self.assertTrue(needs_of(checks_jobs(text).get(ALL_JOBS_PASSED_JOB)), "scope: all-jobs-passed needs no job")
         self.assertEqual(per_job_problems(text), [])
 
     def test_each_not_cancelled_guard_stays(self):
         with open(CHECKS, encoding="utf-8") as fh:
             jobs = checks_jobs(fh.read())
         got = sorted(n for n, job in jobs.items() if re.search(r"if:[^\n]*!cancelled\(\)[^\n]*\n\s+uses:\s*\$/actions/ci-done-comment", job))
-        # Seven wake steps also guard on a cancelled run. The trial adds an event to some steps and drops no guard.
+        # Seven wake steps also guard on a cancelled run. The early red adds an event to some steps and drops no guard.
         self.assertEqual(len(got), 7, "the number of wake steps that guard on !cancelled() changed: %r" % got)
 
     def test_all_jobs_passed_has_no_wake_step(self):
@@ -447,23 +519,30 @@ class JobSteps(unittest.TestCase):
                           "draft term": good.replace("'pull_request' }}", "'pull_request' && !github.event.pull_request.draft }}"),
                           "no write": good.replace("pull-requests: write", "pull-requests: read"),
                           "second job with checks: write": good.replace("      contents: read\n", "      contents: read\n      checks: write\n"),
-                          "non-trial step in the queue": good.replace("github.event_name == 'pull_request' }}",
-                                                                      "(github.event_name == 'pull_request' || github.event_name == 'merge_group') }}"),
+                          "step of a job no rollup needs runs in the queue": good.replace(
+                              "github.event_name == 'pull_request' }}",
+                              "(github.event_name == 'pull_request' || github.event_name == 'merge_group') }}"),
                           "workflow-wide checks: write": "permissions:\n  checks: write\n" + good}.items():
             with self.subTest(name):
                 self.assertNotEqual(per_job_problems(bad), [], name)
-        trial = (good.replace("  a:\n", '  a:\n    name: "Linux: guard mutation test (1 of 8)"\n')
-                 .replace("      contents: read\n", "      contents: read\n      checks: write\n")
+        rollup = "  all-jobs-passed:\n    needs:\n      - a  # the one job\n    runs-on: x\n"
+        opted = (good.replace("      contents: read\n", "      contents: read\n      checks: write\n")
                  .replace("github.event_name == 'pull_request' }}",
                           "(github.event_name == 'pull_request' || github.event_name == 'merge_group') }}")
-                 .replace("          job: a\n", "          job: a\n          early-red: true\n"))
-        self.assertEqual(per_job_problems(trial), [], "control: a well-formed trial job is flagged")
-        for name, bad in {"trial job without checks: write": trial.replace("      checks: write\n", ""),
-                          "trial step not in the queue": trial.replace(" || github.event_name == 'merge_group'", ""),
-                          "trial step runs on cancel": trial.replace("failure() && ", "(failure() || cancelled()) && "),
-                          "trial step does not opt in": trial.replace("          early-red: true\n", ""),
-                          "trial step opts out": trial.replace("early-red: true", "early-red: false"),
-                          "non-trial step opts in": good.replace("          job: a\n", "          job: a\n          early-red: true\n")}.items():
+                 .replace("          job: a\n", "          job: a\n          early-red: true\n")) + rollup
+        self.assertEqual(per_job_problems(opted), [], "control: a well-formed needed job is flagged")
+        self.assertEqual(per_job_problems(opted.replace("    needs:\n      - a  # the one job\n", "    needs: [a]\n")), [],
+                         "control: a flow list of needs is not read")
+        for name, bad in {"needed job without opt-in": good + rollup,
+                          "job no rollup needs opts in": opted.replace("      - a  # the one job", "      - b"),
+                          "needed job named only in a comment": opted.replace("      - a  # the one job", "      # - a\n      - b"),
+                          "needed job without checks: write": opted.replace("      checks: write\n", ""),
+                          "needed step not in the queue": opted.replace(" || github.event_name == 'merge_group'", ""),
+                          "needed step runs on cancel": opted.replace("failure() && ", "(failure() || cancelled()) && "),
+                          "needed step does not pass early-red": opted.replace("          early-red: true\n", ""),
+                          "needed step opts out": opted.replace("early-red: true", "early-red: false"),
+                          "early-red before job": opted.replace("          job: a\n          early-red: true\n",
+                                                                "          early-red: true\n          job: a\n")}.items():
             with self.subTest(name):
                 self.assertNotEqual(per_job_problems(bad), [], name)
 
