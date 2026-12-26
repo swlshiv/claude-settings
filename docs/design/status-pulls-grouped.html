@@ -29,11 +29,11 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
 </style>
 </head>
 <body>
-<div class="sample">Sample. A frozen copy of the list, read Dec 26, 13:32 CST. No figure here is live. Each name that starts "Sample title" is made up.</div>
+<div class="sample">Sample. A frozen copy of the list, read Dec 26, 13:32 CST. No figure here is live.</div>
 <header class="tool">
   <h1>Status tab: every open pull request, one heading per owning session</h1>
   <div class="row"><span>State</span>
-    <button data-s="normal">Normal</button><button data-s="untitled">No titles known</button><button data-s="unread">Every act unknown</button><button data-s="lanes">Lanes not read</button><button data-s="empty">No open pull requests</button><button data-s="today">Today's flat list</button>
+    <button data-s="normal">Normal</button><button data-s="unread">Every act unknown</button><button data-s="lanes">Lanes not read</button><button data-s="empty">No open pull requests</button><button data-s="today">Today's flat list</button>
   </div>
   <div class="row"><span>No session named</span>
     <button data-nos="rise">Rises when it holds a marked pull</button><button data-nos="last">Always last, with a jump line</button>
@@ -47,7 +47,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
   <div class="row"><span>Theme</span>
     <button data-t="both">Both</button><button data-t="light">Light</button><button data-t="dark">Dark</button>
   </div>
-  <p>Deep links: <code>#s=normal|untitled|unread|lanes|empty|today&amp;nos=rise|last&amp;w=all|390|800|1280&amp;t=both|light|dark&amp;lab=off&amp;hide=acts,openall</code>. The groups fold and open here as they will on the page.</p>
+  <p>Deep links: <code>#s=normal|unread|lanes|empty|today&amp;nos=rise|last&amp;w=all|390|800|1280&amp;t=both|light|dark&amp;lab=off&amp;hide=acts,openall</code>. The groups fold and open here as they will on the page.</p>
 </header>
 <main id="stage"></main>
 
@@ -138,8 +138,9 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .live li.grp details[open] > summary { background: var(--chip); }
 .live .gh { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
 .live .gn { margin: 0; font: 600 14.5px/24px var(--body); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
-.live .gn.anon { font-weight: 400; }
-.live .gn .id { font-size: 13px; }
+.live .gn.anon, .live .gk { font-weight: 400; }
+.live .gk { color: var(--muted); font-size: 13.5px; }
+.live .gk .id { font-size: 13px; }
 .live .gs { color: var(--muted); font-size: 13.5px; line-height: 20px; }
 .live details[open] > summary .gs { display: none; }
 .live .gs .num { font-size: 13px; }
@@ -253,16 +254,6 @@ const PULLS = [
 [2851, 0, "A pass claim cites its verdict line; a bare lint run is refused (step pass-claim-cites-verdict)", "pass-claim-cites-verdict", "session_013NEJKzT3Q2wV34EZTGF4mX", "fresh full review", "lane", 888.9, 0]
 ];
 const READ_AT = "2026-12-26T19:32:30Z", REPO = "https://github.com/swlshiv/claude-settings/pull/";
-/* Made-up names, marked as such on the screen. The feed did not give a title for any of these sessions. */
-const TITLES = {
-  session_01MVD32QKcn3ygdg22XRABNc: "Sample title: merge queue speed",
-  session_01MVD32PEtkCzzQvhetBYWFq: "Sample title: mail and leases",
-  "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d": "Sample title: Mac load brake",
-  session_01MVD32Mzvq3Vxr3hmJF6ibV: "Sample title: hosted page switch",
-  session_01MVD32NLHAXBGF4Fui7Xisg: "Sample title: a long session title that takes two lines on a phone",
-  session_013NEJKz5AWFJhGvmCUoi6wQ: "Sample title: verifier fixes",
-  session_013NEJL2kLm8c5qDhosD6Nqb: "Sample title: records clean-up",
-};
 const LEDGER_WHY = "unknown (the live file has no ledger, so no act is known)", LANE_WHY = "unknown (the live file has no sessions list)";
 
 /* ---------- the page's own helpers, verbatim ---------- */
@@ -286,7 +277,7 @@ function feed(s) {
     if (s === "lanes" && p.draft && act === "lane round 1") Object.assign(p, { act: "lane unknown", owner: "unknown" });
     return p;
   });
-  return { pulls, titles: s === "untitled" ? {} : TITLES, ledgerWhy: s === "unread" ? LEDGER_WHY : null, laneWhy: s === "lanes" ? LANE_WHY : null, ledgerAt: s === "unread" ? null : READ_AT };
+  return { pulls, ledgerWhy: s === "unread" ? LEDGER_WHY : null, laneWhy: s === "lanes" ? LANE_WHY : null, ledgerAt: s === "unread" ? null : READ_AT };
 }
 
 /* ---------- the list ---------- */
@@ -338,16 +329,18 @@ function prList(w, o) {
     return (rows.length === 1 ? `<span class="num">#${rows[0].number}</span> ` : "") + said.join(", ");
   };
   const group = (g) => {
-    const n = g.rows.length, nred = g.rows.filter(red).length, ny = g.rows.filter(yours).length, cloud = g.id.startsWith("session_"), title = w.titles[g.id];
-    const kind = cloud ? "Cloud session" : "Local session", plain = !g.id ? "No session named" : title || `${kind} ${g.id.slice(-4)}`;
-    const name = !g.id || title ? esc(plain) : `${kind} <span class="id">${esc(g.id.slice(-4))}</span>`;
+    const n = g.rows.length, nred = g.rows.filter(red).length, ny = g.rows.filter(yours).length, cloud = g.id.startsWith("session_");
+    const kind = cloud ? "Cloud session" : "Local session", tail = g.id.slice(-4);
+    const first = pulls.find((p) => (p.session || "") === g.id), branch = g.id ? String(first.branch || "").replace(/^lane\//, "") : "";
+    const plain = !g.id ? "No session named" : branch || `${kind} ${tail}`;
+    const name = !g.id ? '<h5 class="gn anon">No session named</h5>' : (branch ? `<h5 class="gn">${esc(branch)}</h5> ` : "") + `<span class="gk">${kind} <span class="id">${esc(tail)}</span></span>`;
     const tags = (nred ? `<span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span></span>` : "") + (ny ? `<span class="tag you">${ny} ${ny === 1 ? "waits" : "wait"} on you</span>` : "");
     const shown = g.hot || n;                     // a marked group opens to its marked rows; the rest are one press away
     const ring = known ? "" : `<span role="img" aria-label="acts unknown" title="acts unknown">${RING}</span>`;
     const fold = !known || o.hide.includes("acts") ? "" : `<span class="gs"${g.hot ? "" : mark("new", "gs", "acts and longest wait")}>${folded(g.rows)}</span>`;
     return `<li class="grp"${g.id ? "" : ' id="pick-nosession"'}>`
       + (cloud ? `<a class="gopen" href="https://claude.ai/code/${esc(g.id)}" target="_blank" rel="noopener" aria-label="Open ${esc(plain)}" title="Open ${esc(plain)}">${GO_GLY}</a>` : "")
-      + `<details${g.hot ? " open" : ""}><summary${mark("new", "head", "one heading per session")}><span class="gh"><h5 class="gn${title || !g.id ? "" : " anon"}">${name}</h5>${tags}${fold}</span>${ring}<span class="gc num" role="img" aria-label="${n} pull request${n === 1 ? "" : "s"}">${n}</span></summary>`
+      + `<details${g.hot ? " open" : ""}><summary${mark("new", "head", "one heading per session")}><span class="gh">${name}${tags}${fold}</span>${ring}<span class="gc num" role="img" aria-label="${n} pull request${n === 1 ? "" : "s"}">${n}</span></summary>`
       + `<ul>${g.rows.map((p, i) => row(p, i >= shown)).join("")}</ul>${shown === n ? "" : `<button type="button" class="morelink" data-more${mark("new", "more", "the rest of a marked group")}>Show the other ${n - shown}</button>`}</details></li>`;
   };
   const last = groups[groups.length - 1], jump = !last.id && last.hot && o.nos === "last"
@@ -369,7 +362,7 @@ function screen() {
 /* ---------- the drawn screen's own script ---------- */
 function wire(doc) {
   const groups = () => [...doc.querySelectorAll(".grp > details")], all = doc.querySelector("[data-all]");
-  const say = () => { if (all) all.textContent = groups().every((d) => d.open) ? "Fold all groups" : "Open all groups"; };
+  const say = () => { if (all) all.textContent = groups().every((d) => d.open && !d.querySelector("[data-late][hidden]")) ? "Fold all groups" : "Open all groups"; };
   doc.addEventListener("toggle", say, true);
   doc.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -381,14 +374,14 @@ function wire(doc) {
       const open = b.textContent.startsWith("Open");
       groups().forEach((d) => { d.open = open; }); doc.querySelectorAll("[data-more]").forEach((m) => rest(m, open)); say();
     }
-    if (b.dataset.more != null) rest(b, !!b.previousElementSibling.querySelector("[data-late][hidden]"));
+    if (b.dataset.more != null) { rest(b, !!b.previousElementSibling.querySelector("[data-late][hidden]")); say(); }
     if (b.dataset.jump != null) { const g = doc.getElementById("pick-nosession"); g.querySelector("details").open = true; g.scrollIntoView(); g.querySelector("summary").focus(); }
   });
 }
 
 /* ---------- harness ---------- */
 const WNAME = { 390: "Phone", 800: "Mid", 1280: "Wide" };
-const OK = { s: ["normal", "untitled", "unread", "lanes", "empty", "today"], nos: ["rise", "last"], w: ["all", "390", "800", "1280"], t: ["both", "light", "dark"], lab: ["on", "off"] };
+const OK = { s: ["normal", "unread", "lanes", "empty", "today"], nos: ["rise", "last"], w: ["all", "390", "800", "1280"], t: ["both", "light", "dark"], lab: ["on", "off"] };
 const P = {}, HIDE = ["acts", "openall"];
 function readHash() {
   const q = new URLSearchParams(location.hash.slice(1));
