@@ -11,8 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import quiet_gap_report as report  # noqa: E402
 
-STAMP = "2026-12-25T17:54:51.2580992Z "
-LOG = "\n".join(STAMP + t for t in (
+WHEN = "2026-12-25T17:54:51.2580992Z "
+LOG = "\n".join(WHEN + t for t in (
     "##[group]Run python3 a.py",
     "##[group]Run python3 b.py",
     "##[group]Run actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8",
@@ -91,7 +91,7 @@ class Report(unittest.TestCase):
         self.assertNotIn("window=", out)
 
     def test_no_gap_line_anywhere_says_so(self):
-        rc, out = printed(reader(log=STAMP + "##[group]Run python3 a.py"))
+        rc, out = printed(reader(log=WHEN + "##[group]Run python3 a.py"))
         self.assertEqual(rc, 0, out)
         self.assertIn("no run read carries the gap line", out)
 

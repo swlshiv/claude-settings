@@ -32,7 +32,7 @@ from guard_merge import merge_module  # noqa: E402  merge.py, for LOG_PREFIX
 WORKFLOWS = ("checks.yml", "lane-touched-tests.yml")
 EVENTS = ("schedule", "merge_group", "push", "pull_request")
 ESCAPE_FLAG = ci_wake.ESCAPE_FLAG
-WINDOW = 1.5  # card 1382: a session pick, not an owner ruling
+WINDOW = 1.5  # the window design of decision hang-stop
 HEADER = "##[group]Run "
 USES = re.compile(r"^\S+@\S+$")  # an action step's header: it has no hang shell
 BEATS = ("hooks/mutate_guard.py", "janitor/mutate_sweep.py")
