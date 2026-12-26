@@ -7319,9 +7319,11 @@ class SliceSelector(unittest.TestCase):
             "LockHolder.test_the_lock_records_the_holder_and_a_second_run_sees_it_alive",
             "LockHolder.test_the_same_host_name_on_another_platform_reads_cannot_tell_never_dead",
             "LockHolder.test_windows_liveness_never_calls_os_kill",
+            "PidAlive.test_a_helper_with_no_pid_running_reads_alive",
             "PidAlive.test_a_process_that_exited_reads_dead_and_its_handle_is_closed",
             "PidAlive.test_a_still_active_process_reads_alive_and_its_handle_is_closed",
             "PidAlive.test_access_denied_reads_alive",
+            "PidAlive.test_an_odd_posix_signal_error_reads_alive",
             "ResolveProgram.test_a_bare_name_finds_its_cmd_shim",
             "ResolveProgram.test_bash_skips_system32",
             "ResolveProgram.test_the_program_files_git_bash_wins_over_system32"})
