@@ -330,7 +330,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_CLAIM_PUSHED_LINE, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_CLAIM_PUSHED_LINE, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE, is_cloud  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -1948,7 +1948,7 @@ CONFIRM_NEEDS_HEAD ="the merge needs the head the CI ran on, so pass it with the
 def default_lock(root):
     """A Claude Code cloud session (CLAUDE_CODE_REMOTE=true) gets GitLock: its proxy refuses the REST writes GhLock makes (HTTP 403 on
     POST git/commits and git/refs, PATCH and DELETE git/refs; measured c53) and passes a push to refs/heads. Elsewhere GhLock, as before."""
-    return GitLock(root) if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else GhLock(cwd=root)
+    return GitLock(root) if is_cloud() else GhLock(cwd=root)
 
 # The review log: a comment on the pull request (decision pr-review-record). Its marker, roles, verdicts, head sha and last round are here; its parser and the rest of its form are in merge/merge_review_log.py, and the reads of its state at a head are in merge/merge_review_read.py.
 REVIEW_MARKER = "<!-- review-record -->"
@@ -2247,7 +2247,7 @@ def hat_lease_record(repo_dir=None):
     A failed read, no id and no checkout are None, which means no lease proof.
     Cost: none locally or with no id; else one rev-parse, one ls-remote that lists the leases (lease.listed), then each of the three hats' leases that is present,
     at 3 git starts each (ls-remote, fetch, log; a fetch retry adds one). When no hat lease exists it starts the one ls-remote and nothing else."""
-    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
+    if not is_cloud():
         return None
     try:
         import lease  # hooks/lease.py, on sys.path from the top of this file: the one reader of a lease
@@ -2591,11 +2591,11 @@ def run_main(argv, host=None, lock=None, hosts=None):
             lines, ok = reviewed_roots(a.root, hosts, a.config, a.live)
             say(*lines)
             return 0 if ok else 1
-        if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role(a.repo_dir):  # before any host read or lock
+        if a.confirm and is_cloud() and not read_merge_role(a.repo_dir):  # before any host read or lock
             raise Stop("this session may not merge. " + PROOF_WAYS.format(n="<pr>") + " Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)
         if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(CONFIRM_NEEDS_HEAD)
-        if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:
+        if a.confirm and not a.head and is_cloud() and read_merge_role(a.repo_dir) == STANDING_ROLE:
             raise Stop("the merge needs the head the CI ran on, so pass it with the --head flag (decision auto-mode-owner-acts). Nothing was claimed or pushed. " + ROLE_CITE)  # names no valid role
         c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=a.repo_dir)
         if c:
@@ -2724,7 +2724,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 return close_members_landed(h, a.pr, info, info["merge_commit"])
             if not merged_by_queue:  # a pull request the queue merged is left to confirm, which runs the after-merge steps only
                 refuse_bad_pr(info)
-            if (a.confirm or a.ready) and os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a lane's repo, draft and own-PR rules: before the lock, a claim or any write
+            if (a.confirm or a.ready) and is_cloud():  # a lane's repo, draft and own-PR rules: before the lock, a claim or any write
                 why = lane_own_pr_refusal(info, h, marking_ready=a.ready, repo_dir=a.repo_dir)
                 if why:
                     raise Stop(why + " " + ROLE_CITE)
@@ -2763,13 +2763,13 @@ def run_main(argv, host=None, lock=None, hosts=None):
             lines, ok = reviewed_lines(h, a.config, a.live)
             say(*lines)
             return 0 if ok else 1
-        if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and cfg["merge"].get("standingGrant", True) is False:
+        if a.confirm and is_cloud() and cfg["merge"].get("standingGrant", True) is False:
             raise Stop("The owner's standing merge grant is off for this repo, so ask the owner to merge this PR. " + OFF_CITE)
         ignore = ignore_checks(cfg)
         if not host:
             h.required, h.ignore = cfg["merge"]["requiredChecks"], ignore
             h.refuse_pinned_mismatch()
-        if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and (read_merge_role(a.repo_dir) == STANDING_ROLE or lane_on_another_head(info, a.repo_dir)):  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
+        if a.confirm and not a.reviewed and is_cloud() and (read_merge_role(a.repo_dir) == STANDING_ROLE or lane_on_another_head(info, a.repo_dir)):  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
             with timed_phase("standing-refusal"):
                 why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
             if why:
@@ -2782,7 +2782,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 return 0
             return draft_step(root, cfg, a.pr, h, info, merge_main=True)
         checked = None  # the head the lane-lint PASS names; confirm refuses any other
-        if a.confirm and (os.environ.get("CLAUDE_CODE_REMOTE") == "true" or cfg["merge"].get("requiredChecks") == "none") and isinstance(h, Host) and not info["draft"]:  # under a "none" stamp no CI proves the head, so the lane lint is owed on a computer too (step pushdown-runs-child-lane-lint); a scripted host that is no Host brings its own reads; a draft is the records step, never a join
+        if a.confirm and (is_cloud() or cfg["merge"].get("requiredChecks") == "none") and isinstance(h, Host) and not info["draft"]:  # under a "none" stamp no CI proves the head, so the lane lint is owed on a computer too (step pushdown-runs-child-lane-lint); a scripted host that is no Host brings its own reads; a draft is the records step, never a join
             with timed_phase("lint-check"):
                 lint_check(h, a.pr, info, root, a.config)
             checked = info["head"]

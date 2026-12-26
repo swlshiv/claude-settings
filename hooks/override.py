@@ -1590,8 +1590,8 @@ def _write_text(path, text):
 
 
 def _cloud():
-    import guard_core  # lazy: the one home of the cloud check
-    return guard_core.is_cloud()
+    from shared_names import is_cloud  # lazy: the one home of the cloud check
+    return is_cloud()
 
 
 def _relay_chain(session_id, words, at, judge, scope_judge):

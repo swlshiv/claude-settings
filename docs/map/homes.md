@@ -10,6 +10,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - reading whether a pid is running: yes, no or unknown — `hooks/_nowindow.py:pid_running`
 - reading a send to a session, by its cloud, desktop or agent tool — `hooks/shared_names.py:session_send`
 - telling a page database call by any tool name — `hooks/shared_names.py:is_page_call`
+- telling whether this is a cloud session — `hooks/shared_names.py:is_cloud`
 - splitting a Bash or PowerShell command into its segments — `hooks/ci_wake.py:shell_segments`
 - the model call of a judge hook — `hooks/decision_watch.py:invoke_model`
 - the alert a failed judge call adds to a hook's one stdout object — `hooks/decision_watch.py:with_judge_alert`
