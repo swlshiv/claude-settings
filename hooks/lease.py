@@ -79,6 +79,7 @@ import override  # noqa: E402  the one home of the cloud session id (hooks/overr
 PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
 STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
+BRAKE_HATS = STANDING_HATS + ("resource-manager",)  # the hats that the load brake lets go on at Full (decision machine-load-brake, Started sessions). A resource-manager lease proves nothing else: no merge role, no roster row
 HATS = STANDING_HATS  # the hats that name a session role: a take of one prints that role's text and brief paths
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"

@@ -278,14 +278,15 @@ def record_send_id(fields):
 
 def _live_leases(where, hats=None):
     """[(hat, role, record)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a live
-    lease, in hat order; record is the parsed lease record. A released record, a record that names an act's pid or child (an
+    lease, in the order asked; a hat with no role word gives its own name. record is the parsed lease record. A released record, a record that names an act's pid or child (an
     act's lease is no standing session), a hat with no ref, and a record that cannot be judged (lease.Unknown) are left out.
     None when the refs cannot be read (no folder, git did not start or failed), so a caller can tell that from no live lease.
     Cost: one `git for-each-ref` start, local; no network, no file written."""
     import lease
     if not isinstance(where, str) or not where or not os.path.isdir(where):
         return None
-    named = [(hat, role) for hat, role in LEASE_ROLE_WORDS if hats is None or hat in hats]
+    known = dict(LEASE_ROLE_WORDS)
+    named = list(LEASE_ROLE_WORDS) if hats is None else [(hat, known.get(hat, hat)) for hat in hats]
     if not named:
         return []
     from git_reads import _git

@@ -856,7 +856,7 @@ def running_agent_hit(payload, tool: str) -> tuple:
 LOAD_STARTED_FULL_REASON = (
     "the machine is full (%s), and another session started this one, so its commands and file writes stop until the load drops. "
     "If you changed files, first keep your work: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
-    "(in another folder, `git -C <dir>` on each). Then set one one-time check-in to go on, tell the session that started you the "
+    "(in another folder, `git -C <dir>` on each). Write your own handoff too: that passes. Then set one one-time check-in to go on, tell the session that started you the "
     "reading, and end your turn. (decision machine-load-brake, a full machine stops a session that another session started)")
 
 
@@ -878,7 +878,7 @@ def started_session_ids():
 
 
 def holds_standing_hat(payload, ids):
-    """Whether a live standing hat (lease.STANDING_HATS) names one of `ids` or this session's holder id. It reads the lease refs of the
+    """Whether a live hat that goes on at Full (lease.BRAKE_HATS) names one of `ids` or this session's holder id. It reads the lease refs of the
     project's checkout, of the cwd, and of the clone that the config folder's hooks link into: a hat holder may work in another repo, whose
     refs hold no such lease. True at the first match, False when a read found none, None when no lease refs could be read. One local
     git start per checkout, no network."""
@@ -889,18 +889,30 @@ def holds_standing_hat(payload, ids):
     answer = None
     clone = os.path.dirname(os.path.realpath(os.path.join(config_dir(), "hooks", "guard.py")))   # each installed hook links into it
     for where in dict.fromkeys((os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd"), clone)):
-        held = own_session.lease_held_by(where, lease.STANDING_HATS, holders)
+        held = own_session.lease_held_by(where, lease.BRAKE_HATS, holders)
         if held:
             return True
         answer = held if answer is None else answer
     return answer
 
 
+def own_record_write(payload, tool: str) -> bool:
+    """True when this Write or Edit has one target, the session's own handoff or its own feedback log. Those two files hold what the
+    session must not lose, and the Stop hooks ask for both. No file is read."""
+    given, session = payload.get("tool_input"), payload.get("session_id")
+    path = given.get("file_path") if isinstance(given, dict) else None
+    if tool not in ("Write", "Edit", "MultiEdit") or not isinstance(path, str) or not isinstance(session, str) or not session:
+        return False
+    import swlshiv_precompaction
+    own = swlshiv_precompaction.handoff_path(session)
+    return os.path.realpath(os.path.expanduser(path)) in (os.path.realpath(own), os.path.realpath(own[:-3] + ".inbox.md"))
+
+
 def started_session_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when the own shell or file-write call of a session that another session started meets a full machine,
     else ("", ""). An agent's call is running_agent_hit's. The load is read first, so the record and the lease are read only at
-    Full. An unread record, no lease refs that can be read (holds_standing_hat) or any error stops nothing. The last commit passes (last_commit_call), and so does a
-    disk cleanup (audit_cleanup_form)."""
+    Full. An unread record, no lease refs that can be read (holds_standing_hat) or any error stops nothing. The last commit passes (last_commit_call), and so do a
+    disk cleanup (audit_cleanup_form) and a write of its own handoff or feedback log (own_record_write)."""
     if not isinstance(payload, dict) or is_cloud() or tool not in RUNNING_AGENT_TOOLS or payload.get("agent_id"):
         return "", ""
     try:
@@ -910,7 +922,7 @@ def started_session_hit(payload, tool: str) -> tuple:
         reading = read_load()
         full = load_full(reading, critical=False) + cpu_full(reading)
         given = payload.get("tool_input")
-        if not full or last_commit_call(tool, given) or audit_cleanup_form(tool, given):
+        if not full or last_commit_call(tool, given) or audit_cleanup_form(tool, given) or own_record_write(payload, tool):
             return "", ""
         ids = started_session_ids()
         if ids is None or holds_standing_hat(payload, ids) is not False:
