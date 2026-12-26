@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit df1c50be1237c154708ddab59bc03c197025cb7a
+Built from commit 8fbd86771d4924625a6551a43fd31c1441b3c765
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,9 +27,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 5d03cc319f0ee46181e7f669e7b55866455fcf35
+Built from store commit e870c1ac79edeedad787fd22f3c2bb990a72bbf9
 
-Built from records commit df1c50be1237c154708ddab59bc03c197025cb7a
+Built from records commit 8fbd86771d4924625a6551a43fd31c1441b3c765
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -53,6 +53,7 @@ Built from records commit df1c50be1237c154708ddab59bc03c197025cb7a
 - record, no date: "Running agents." — machine-load-brake, no step
 - record, no date: "The last commit." — machine-load-brake, no step
 - record, 2026-11-04: "Lane sessions." — machine-load-brake, no step
+- record, no date: "Started sessions." — machine-load-brake, no step
 - record, no date: "Not covered." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
 - record, 2026-12-24: "Critical memory (owner, 2026-12-24 16:46 CST; the ruling above)." — machine-load-brake, no step
@@ -60,7 +61,7 @@ Built from records commit df1c50be1237c154708ddab59bc03c197025cb7a
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
 - record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
-- record, no date: "A main session is never braked on its own shell or writes, except a background lint start and a heavy shell command at a busy CPU." — machine-load-brake, no step
+- record, no date: "A main session is never braked on its own shell or writes, except a background lint start, a heavy shell command at a busy CPU, and a session that another session started (Started sessions bullet)." — machine-load-brake, no step
 - record, no date: "Which calls read." — machine-load-brake, no step
 - record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
