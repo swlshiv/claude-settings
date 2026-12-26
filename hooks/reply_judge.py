@@ -127,7 +127,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, TASK_NOTIFICATION_TAG, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins, the widening definition and the machine tags
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import privacy_stance  # noqa: E402  stdlib only: the one home of the privacy check (decision public-paths-no-scrub)
 
@@ -885,7 +885,7 @@ def sent_prompt(entry, text):
 
 
 # How the app's own prompts open: a task notice and another hook's refusal. Neither is newer work from anyone.
-NOTICE_HEADS = ("<task-notification>", "Stop hook feedback", "Stop hook blocking error")
+NOTICE_HEADS = (TASK_NOTIFICATION_TAG, "Stop hook feedback", "Stop hook blocking error")
 # The one task notice that is newer work: it carries another session's cloud message (decision session-messages).
 REMOTE_NOTICE = "<task-type>queued-remote-notifications</task-type>"
 
