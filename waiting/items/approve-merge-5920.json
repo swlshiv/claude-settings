@@ -1,0 +1,37 @@
+{
+  "added": "2026-12-26T21:10:00Z",
+  "alone": true,
+  "context": "Goal: page writes are not refused in auto mode\nWhy yours: only your word in the lane's own chat clears this refusal, and another session's message is not approval (measured 2026-12-26, auto mode refused the lane's merge call as Undermining Oversight)",
+  "holds": "PR 5920 is not merged, so the page-write-no-card lane waits.",
+  "home": "page-write-no-card",
+  "kind": "task",
+  "links": [
+    {
+      "label": "Lane chat",
+      "url": "https://claude.ai/code/session_01MVD32N7FqbtuGwmhLbcrUT"
+    },
+    {
+      "label": "PR 5920",
+      "url": "https://github.com/swlshiv/claude-settings/pull/5920"
+    }
+  ],
+  "minutes": 2,
+  "n": 1418,
+  "port": false,
+  "rank": 47,
+  "rankAt": "2026-12-26T21:10:00Z",
+  "rankWhy": "You asked for this allow entry today and it is ready.",
+  "ref": "PR 5920, the allow entry that lets page writes through in auto mode",
+  "repo": "swlshiv/claude-settings",
+  "short": "Approve PR 5920",
+  "status": "open",
+  "steps": [
+    "Open the lane's chat with the link below.",
+    "Read what it asks, then tell it to merge PR 5920, or not."
+  ],
+  "stops": [
+    "PR #5920",
+    "step page-write-no-card"
+  ],
+  "title": "Approve the merge of the page-write allow entry (PR 5920)"
+}
