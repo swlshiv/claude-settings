@@ -9600,6 +9600,31 @@ for (const width of [390, 1280]) {
   });
 }
 
+// The words of a folded ask keep about what a 390 px phone gives them, at every width the press shares the card with the row.
+test("thats-it: a folded ask's words keep a usable width beside or above the press, at mid widths", async (t) => {
+  const narrow = [];
+  for (const [kind, ask, storage] of [["routed", AP_ASK, RPL_NEW], ["seen", TAI_HOMELESS, RPL_SEEN]]) for (const width of [390, 521, 600, 961]) {
+    const page = await taiOpen(t, [ask], { storage, viewport: { width, height: 800 } }); if (!page) return;
+    await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
+    const words = await page.locator(`li#row-${ask.id} .frow .ftext`).evaluate((e) => Math.round(e.getBoundingClientRect().width));
+    if (words < 170) narrow.push(`${kind} at ${width} px: ${words} px`);
+  }
+  assert.deepEqual(narrow, [], "the folded ask's words are narrower than 170 px");
+});
+
+test("thats-it: the press keeps its width while its save is under way", async (t) => {
+  const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, hold: { update: 0 } }); if (!page) return;
+  await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press");
+  const press = page.locator(`#close-${AP_ASK.id}`);
+  const width = () => press.evaluate((b) => b.getBoundingClientRect().width);
+  const before = await width();
+  await press.click();
+  await page.waitForFunction(() => window.__held === 1, null, { timeout: 3000 });
+  assert.equal((await press.innerText()).trim(), "Marking…", "setup: the press does not read Marking…");
+  const during = await width();
+  assert.ok(Math.abs(during - before) < 1, `the press is ${before} px at rest and ${during} px while saving`);
+});
+
 // Owner pick 480 a (09:14 CST Nov 10): Mark read follows the reply's home. An answered ask with no home draws no Mark read. The routed
 // ask on the same page is the control: its Mark read must be there, so the no-home check cannot pass on an empty list.
 for (const [label, storage] of [["a new answer", RPL_NEW], ["a seen answer", RPL_SEEN_AP]]) {
