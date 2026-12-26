@@ -12,7 +12,7 @@ Seen in session_01MVD32Mzvq3Vxr3hmJF6ibV. It was made at 12:12 CST Dec 24, 2026.
 
 **Retire.** A new cloud session loads its mods before its first turn in every environment. Two ways close it:
 
-- Rebuild the environment after commit abe9e93c7ce, so its snapshot holds the keys. This changes an environment's setup, so it needs the owner's word.
+- Rebuild the environment after commit abe9e93c7ce, so its snapshot holds the keys. This changes an environment's setup, so it needs the owner's grant.
 - Have the environment's setup script install the plugins before Claude Code starts. Decision `cloud-mods-before-launch` rejects this for snapshot lag.
 
 The runnable check so far is `hooks/test_install_src.sh`, case `cloud_settings2`. It shows the keys are written. It does not show that a live environment holds them, so no test here shows this debt closed.
