@@ -226,6 +226,17 @@
       "note": "Seconds of no output and no CPU that stop a git read inside a hook (hooks/git_reads.py _default_bound)."
     },
     {
+      "id": "cpu-full-hold-seconds",
+      "value": 420,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 14:42 CST Dec 26 2026, \"Yes, build it\", to the plan that holds a call for up to 7 minutes at a full CPU (ruling own-test-pausing-work-on-full-mac; decision machine-load-brake, Pause in place)",
+      "date": "2026-12-26",
+      "source_kind": "owner-ruling",
+      "note": "How long one shell or file write waits inside the guard hook at CPU Full before it is refused with the word to send it again (hooks/guard_load_brake.py cpu_hold_seconds). At 0 the call is refused at once. It stays well under command-hook-timeout, since the later rules of the same hook still run."
+    },
+    {
       "id": "hook-permission-decision-reason-table-chars",
       "value": 2000,
       "unit": "chars",

@@ -5,9 +5,10 @@
 
 ROWS = [
     ("load-brake critical: critical pressure alone stops a running agent again",
-     '    if not full:\n        return "", ""\n    if last_commit_call(tool, payload.get("tool_input")):',
-     '    if isinstance(reading, dict) and reading.get("memory_critical") is True:\n        full = full or ["memory pressure critical"]\n'
-     '    if not full:\n        return "", ""\n    if last_commit_call(tool, payload.get("tool_input")):',
+     '    if not load_full(reading, critical=False) + cpu_full(reading):\n        return "", ""\n    if last_commit_call(',
+     '    if isinstance(reading, dict) and reading.get("memory_critical") is True:\n'
+     '        return LOAD_LANE_FULL_REASON % "memory pressure critical", "memory pressure critical"\n'
+     '    if not load_full(reading, critical=False) + cpu_full(reading):\n        return "", ""\n    if last_commit_call(',
      "guard", "an agent's shell, pressure reading critical: allowed, a running agent goes on"),
     ("load-brake critical: a new start passes at critical pressure",
      '    full = load_full(reading)\n    # The owed audit',

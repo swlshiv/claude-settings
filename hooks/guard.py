@@ -514,7 +514,8 @@ Other tools, in `judge` order:
                        a start from the same constants (hooks/shared_names.py) and runs `lane_start_hits` on it
                        before printing. (agent-model-cap, The lane start in one pass)
   load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
-                       machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
+                       machine is busy (lane starts only) or full. A shell or file write that only a full CPU stops
+                       waits in the hook first (full_machine_hit). Of a main session's own shell and file writes,
                        it stops a background lint start at full, a heavy shell command at a busy CPU, and at full every one in a
                        session that another session started and that holds no hat of lease.BRAKE_HATS (on a Mac only). The record's
                        bullet Cloud sessions says what a cloud session keeps. An override lifts it, and
