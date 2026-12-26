@@ -708,6 +708,71 @@
     }
   },
   "items": {
+    "adapter-pattern-how-far": {
+      "added": "2026-12-26T19:12:00Z",
+      "alone": true,
+      "context": "Goal: work in any repo or tool keeps working when an outside tool changes or is replaced\nProblem (goal): the pattern is enforced only for shell tool names in this repo, and how far to widen it is your choice of goal\nBased on (notes): the translator lane reports that compliance-check has no group for it\nBased on (notes): the lane reports that 11 hook files read Claude's session record on their own, though a shared reader exists\nBased on (ruling): on Nov 13 you asked for your own features to be translatable across systems, and its step was dropped\nDeparts from: main checks shell tool names in one repo \u2014 adds exact checks here, a list of outside tools for every repo and a plan for leaving Claude\nWaiting on: the lane's next build; your answer here or in that lane's chat closes it",
+      "home": "adapter-pattern-beyond-shell",
+      "kind": "decision",
+      "n": 1402,
+      "options": [
+        {
+          "gain": "New work is steered this way with few false alarms.",
+          "how": "A test here fails on a new own read of the session record, compliance-check lists outside tools ungraded, and a step holds a plan for leaving Claude.",
+          "id": "checks-list-plan",
+          "key": "a",
+          "label": "Checks, a list and a plan",
+          "lose": "A new Claude tool is found only at the next compliance run.",
+          "source": "unmeasured: checked the translator lane's two mails; neither gives how often a new tool appears"
+        },
+        {
+          "gain": "The hooks are ready for another tool soonest.",
+          "how": "The hooks also stop reading Claude's own formats directly.",
+          "id": "also-build-move",
+          "key": "b",
+          "label": "All of that, and build the move now",
+          "lose": "Working guards are rewritten with no second tool to test them on.",
+          "source": "(measured 2026-12-25, translator lane's count: 21 hook files read Claude's hook format directly)"
+        },
+        {
+          "gain": "No new check to maintain.",
+          "how": "Nothing is added.",
+          "id": "leave",
+          "key": "c",
+          "label": "Leave it as it is",
+          "lose": "New repos and tools repeat the same scattered names.",
+          "source": "unmeasured: checked the translator lane's two mails; neither counts repeats in other repos"
+        }
+      ],
+      "port": false,
+      "rank": 30,
+      "rankAt": "2026-12-26T19:12:00Z",
+      "rankWhy": "You asked it in the translator lane and it builds nothing until you answer.",
+      "recommended": "a",
+      "ref": "step:adapter-pattern-beyond-shell, the adapter pattern beyond shell tool names",
+      "repo": "swlshiv/claude-settings",
+      "short": "Adapter pattern",
+      "shown": [
+        {
+          "id": "checks-list-plan",
+          "key": "a",
+          "label": "Checks, a list and a plan"
+        },
+        {
+          "id": "also-build-move",
+          "key": "b",
+          "label": "All of that, and build the move now"
+        },
+        {
+          "id": "leave",
+          "key": "c",
+          "label": "Leave it as it is"
+        }
+      ],
+      "status": "open",
+      "title": "How far should the one-name-per-outside-tool pattern go?",
+      "why": "A refuter found the wider graded check would raise false alarms in other repos."
+    },
     "agent-start-wait-build": {
       "added": "2026-12-23T15:42:55-06:00",
       "context": "Goal: a new agent never starts just to be stopped, and held work restarts by itself.\nProblem (rule): it adds a hold at CPU Full that your Dec 11 pick left out, so do you sign it off?\nBased on (read): docs/plans/agent-start-wait.md:50, the draft load brake plan, says a trial version that is not merged woke a session after a real Full stop.\nDeparts from: main \u2014 an agent starts at CPU Full and is then stopped; yes holds the start, and the session board wakes the session when that start would pass.\nWaiting on: nothing is built until your sign-off; the load brake lane builds it on a yes.",
