@@ -236,8 +236,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        is a refusal. On the desktop tool, each desktop record is judged by
                        guard_merge._desktop_archive_hit, also beside a cloud record: a parentSessionId or a live step lease
                        makes it a lane; a lane with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull
-                       request, a branch is refused unless it is in the local origin/main, read in the record's
-                       worktreePath or cwd. A leased target is also judged by the reads above, on the lease's step and repo.
+                       request, the branches judged are the record's label, the one its own worktree has or had, and the
+                       label and folder name with `worktree-` or `claude/` in front, read in the record's clone. Each tip
+                       must be in the local origin/main, or an `archive/<name>` copy on origin must equal or contain it;
+                       with no branch found, only such a copy passes. A failed read refuses. A leased target is also judged by the reads above, on the lease's step and repo.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line

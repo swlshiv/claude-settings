@@ -429,6 +429,12 @@ def step_lease_name(slug: str) -> str:
     return "step-" + slug
 
 
+# The branch a lane's worktree `<name>` is made on: `worktree-<name>` by session_setup.create (banchi's WorktreeCreate
+# hook calls it), `claude/<name>` by q_max's (harness/worktree-hook.mjs createWorktree). guard_merge's desktop archive
+# arm names a lane's branch by these.
+WORKTREE_BRANCH_PREFIX = "worktree-"
+WORKTREE_BRANCH_PREFIXES = (WORKTREE_BRANCH_PREFIX, "claude/")
+
 # The tool that reads and writes the waiting page's items (hooks/guard.py, hooks/call_judge.py).
 DATA_TOOL = "ArtifactData"
 READ_VERBS = ("get", "list", "query")  # the ArtifactData actions that only read

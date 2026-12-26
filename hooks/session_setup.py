@@ -27,6 +27,7 @@ import _nowindow
 import file_lock
 import git_reads
 import utf8_streams
+from shared_names import WORKTREE_BRANCH_PREFIX
 
 PREFIX = "session-setup: "
 STEPS_FILE = ".session-setup.json"
@@ -625,7 +626,7 @@ def create(payload, flag):
     if not (known and os.path.isdir(path)):
         if known:  # deleted by hand: drop git's record of it
             git_reads._git(main, "worktree", "prune")
-        add_worktree(tree, path, "worktree-" + name, fetched_base(main))
+        add_worktree(tree, path, WORKTREE_BRANCH_PREFIX + name, fetched_base(main))
         if not (os.path.isdir(path) and registered(main, path)):
             say("git did not make the worktree at %s" % path, sys.stderr)
             return 1
