@@ -1,1 +1,1 @@
-- ask-unseen-strip-untested: 2026-12-26, round 2 review of pull request 5934. No page test fails when the `askAnsweredUnseen` clause in `askUnread` (`skills/waiting-page/page.html`, drives "New replies") is removed: 485 of 485 passed.
+- ask-unseen-strip-untested: 2026-12-26, round 2 review of pull request 5934. No page test fails when the `askAnsweredUnseen` clause in `askUnread` (`skills/waiting-page/page.html`, drives "New replies") is removed: 485 of 485 passed. Seen: 2026-12-26 x1
