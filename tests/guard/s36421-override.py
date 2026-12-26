@@ -1661,6 +1661,7 @@ def ovf_pin_check():
         run_vcs(clone, "worktree", "add", "-q", lane, "-b", "ovf-lane")
     try:
         os.symlink(tree, clone + "-live")
+        os.symlink(clone + "-live", os.path.join(os.path.dirname(clone), "tools"))
         for rel in files:
             if rel.split("/")[0] in ("hooks", "lint", "agents", "janitor", "bin"):
                 os.makedirs(os.path.dirname(os.path.join(config, rel)), exist_ok=True)
@@ -1703,10 +1704,13 @@ def ovf_pin_check():
             ok, why = ov_story([("%s from %s" % (route, place), lambda: act(20), "allow", "frozen-path")], note)
             if not ok:
                 return False, why
-        unread = "cd " + slash(os.path.dirname(clone)) + " && find /tmp/x -type f -exec cp {} settings-clone-live/hooks/ ';'"
-        got, reason = ov_call("Bash", {"command": unread}, cwd, config, "ovf-pin-find", 0)
-        if got != "deny":
-            return False, "a find that copies into the pin from %s: got %s (%s)" % (place, got, reason[:160])
+        # The first form names the pin, and the pin rule reads it. The second goes through a link with another name, so only
+        # the other-checkout rule sees where it leads.
+        for folder in ("settings-clone-live", "tools"):
+            unread = "cd " + slash(os.path.dirname(clone)) + " && find /tmp/x -type f -exec cp {} " + folder + "/hooks/ ';'"
+            got, reason = ov_call("Bash", {"command": unread}, cwd, config, "ovf-pin-find", 0)
+            if got != "deny":
+                return False, "a find that copies into the pin, as %s/hooks/ from %s: got %s (%s)" % (folder, place, got, reason[:160])
         hook = slash(config) + "/hooks/guard.py"
         for read in ("cat %s > /tmp/copy_of_guard.py", "grep -n def %s > /tmp/g.txt", "diff %s hooks/guard.py > /tmp/d.txt",
                      "python3 %s 2>&1 | tee /tmp/l.log", "echo x > notes.txt && cat %s"):
@@ -1721,7 +1725,17 @@ def ovf_pin_check():
         got, reason = edit("ovf-pin-shut", slash(clone) + "-live/" + rel, 10)
         if got != "deny":
             return False, "%s of the pin: got %s (%s); %s" % (rel, got, reason[:160], note)
-    return True, "four linked files opened once each, from the clone and its worktree too, two others stayed shut"
+    # Lane work in a locked pin, the state the install leaves: no override opens it.
+    run_vcs(clone, "worktree", "lock", tree)
+    work = "git -C " + slash(clone) + "-live commit -am x"
+    for session, typed in (("ovf-pin-work-once", "override"), ("ovf-pin-work-timed", OVF_TIMED)):
+        ovf_shell(config, session, work, 0)
+        ov_restamp(config, 0)
+        note = ov_type(config, session, typed, 10)
+        got, reason = ovf_shell(config, session, work, 20)
+        if got != "deny" or "frozen-path" not in reason:
+            return False, "lane work in the pin after `%s`: got %s (%s); %s" % (typed, got, reason[:160], note)
+    return True, "four linked files opened once each, two others and lane work in the pin stayed shut"
 
 
 def ovf_line_check():

@@ -47,6 +47,7 @@ import sys
 import time
 import unittest
 from collections import Counter
+from pathlib import Path
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,7 +56,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "testing"))
 import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import test_mail  # noqa: E402  the mailbox suite's fixtures; only the helpers imported below are used
-from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git_subcommand,  # noqa: E402
+from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git, git_subcommand,  # noqa: E402
                        in_folder, program_name, run_cli, snapshot, turn)
 
 mail_mod = test_mail.MAIL_MODULE
@@ -244,6 +245,55 @@ class WaitCase(MailCase):
     def assert_ended_quiet(self, code, text):
         self.assertEqual(code, 3, "mail wait exited %r, expected 3 (ended, no mail)" % (code,))
         self.assertIn("mail wait: ended, no mail", text, "the ended waiter printed no 'ended, no mail' line: %r" % text)
+
+
+class RoleWait(WaitCase):
+    """`mail wait` and role mail: only the lease holder wakes, and mail that waited wakes the next holder."""
+
+    ROLE = "repo/swlshiv-widgets/triage"
+
+    def role_fixture(self):
+        store = self.store()
+        store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
+        origin = os.path.join(self.case, "o", "swlshiv", "widgets.git")
+        os.makedirs(origin)
+        git(origin, ["init", "--bare", "-q"], fixture_env(os.path.join(self.case, "fixture-home")))
+        machine = self.machine("b", store, session="cse_b", origin=Path(origin).as_uri())
+        store.seed(self.ROLE, "0a1b2c3d4e74", "request", SENDER, "Body marker: role-wake\n")
+        return store, machine
+
+    def take(self, machine):
+        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "lease"), "take", "triage"],
+                              cwd=machine.checkout, env=machine.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, combined(done))
+
+    def wait_once(self, machine):
+        fake = FakeTime()
+        with mock.patch.dict(os.environ, machine.env, clear=True):
+            return run_wait(machine.env, fake, Procs(), cwd=machine.checkout, max_seconds=60)
+
+    def test_a_non_holder_does_not_wake_and_wakes_after_it_takes_the_lease(self):
+        _store, machine = self.role_fixture()
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 3, "a session with no lease woke for role mail: %r" % text)
+        self.take(machine)
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 0, "role mail that waited did not wake the new holder: %r" % text)
+        self.assertIn("0a1b2c3d4e74", text)
+
+    def test_an_unreadable_lease_says_unknown(self):
+        _store, machine = self.role_fixture()
+        self.take(machine)
+        git(machine.checkout, ["remote", "set-url", "origin", Path(self.case, "gone", "swlshiv", "widgets.git").as_uri()],
+            fixture_env(os.path.join(self.case, "fixture-home")))
+        _code, text = self.wait_once(machine)
+        self.assertIn("mail unknown: lease triage", text, "an unreadable lease read as no mail: %r" % text)
+
+    def test_a_first_waiter_of_a_holder_wakes_for_role_mail_already_open(self):
+        _store, machine = self.role_fixture()
+        self.take(machine)
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 0, "the first waiter took open role mail as a quiet baseline: %r" % text)
 
 
 class WaitControls(WaitCase):

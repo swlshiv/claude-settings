@@ -1090,6 +1090,50 @@ class AppTokenReads(tm.Env):
         self.assertEqual(c, 0, out[:160])
         self.assertFalse([t for t in app.tokens if t in buf.getvalue()], "the App token was printed")
 
+    def idle_sweep(self, owner_repo, cwd=None):
+        """`merge --draft-idle` (merge.draft_idle) on a real Host with the App on: the owner's login gets `owner_repo`, one (rc, out), for the
+        repository read, and the App's open list is empty. `cwd`: a Host that names no repo, in that clone. -> (rc, text, each `gh api` argv)."""
+        app = self.app()
+        sent = self.gh_api_argv(app=app, owner_replies={"": owner_repo})
+        h = merge.Host(cwd=cwd, pause=lambda s: None) if cwd else self.new_host()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            rc = merge.draft_idle(h)
+        return rc, buf.getvalue(), sent
+
+    def test_draft_idle_judges_push_by_the_owners_read_of_the_repository_the_host_resolves(self):
+        clone = os.path.join(self.t, "fork-clone")
+        os.makedirs(clone)
+        sh(clone, "git", "init", "-q")
+        sh(clone, "git", "remote", "add", "origin", f"https://github.com/{APP_REPO}.git")
+        # the host names no repo, so gh fills the route as it does for the draft call: a fork's checkout is judged by what it resolves to
+        rc, text, sent = self.idle_sweep((0, gh_i(200, '{"permissions": {"push": false}}')), cwd=clone)
+        reads = [(a[2], a.token) for a in sent if route_rel(a) == ""]
+        self.assertEqual(reads, [("repos/{owner}/{repo}", None)],
+                         f"the push permission was not read once, with the owner's login, on the route gh resolves: {reads} {text}")
+        self.assertEqual([a[2] for a in sent if route_rel(a) == "pulls"], [], "the open list was read though the owner cannot push: " + text)
+        self.assertEqual(rc, 0, f"a skipped repository exited {rc}: {text}")
+
+    def test_draft_idle_lists_the_pulls_when_the_owners_login_may_push(self):
+        rc, text, sent = self.idle_sweep((0, gh_i(200, '{"permissions": {"push": true}}')))
+        self.assertEqual([(route_rel(a), is_app_token(a.token)) for a in sent], [("", False), ("pulls", True)],
+                         f"the calls (route, App token) were not the owner's repository read, then the App's list read: {text}")
+        self.assertEqual(rc, 0, f"a sweep of an empty list exited {rc}: {text}")
+
+    def test_draft_idle_reads_an_unread_push_permission_as_unknown_and_lists_nothing(self):
+        limited = (1, gh_i(403, RATE_API_403, x_ratelimit_remaining=0, x_ratelimit_reset=APP_CLOCK[0] + 900))
+        cases = (("no permissions", (0, gh_i(200, '{"full_name": "o/r"}'))), ("no push", (0, gh_i(200, '{"permissions": {"pull": true}}'))),
+                 ("null push", (0, gh_i(200, '{"permissions": {"push": null}}'))), ("not JSON", (0, gh_i(200, "<html>"))),
+                 ("HTTP 404", (1, gh_i(404, NOT_FOUND))), ("the owner's rate limit", limited))
+        for name, reply in cases:
+            with self.subTest(answer=name):
+                rc, text, sent = self.idle_sweep(reply)
+                self.assertTrue([a for a in sent if route_rel(a) == ""], "the repository was not read for the push permission: " + text)
+                self.assertEqual([a.token for a in sent if route_rel(a) == "" and a.token], [], "the push permission was read with an App token: " + text)
+                self.assertEqual([a[2] for a in sent if route_rel(a) == "pulls"], [], "the open list was read on an unknown push permission: " + text)
+                self.assertIn("unknown", text, "an unread push permission is not printed as unknown: " + text)
+                self.assertEqual(rc, 1, f"an unread push permission exited {rc}: {text}")
+
     def test_a_bulk_read_is_refused_only_by_the_budget_of_the_identity_that_sends_it(self):
         app = self.app()
         sent = self.gh_api_argv(app=app)

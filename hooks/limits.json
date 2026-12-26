@@ -468,6 +468,16 @@
       "note": "A Read with allow_large can go past it."
     },
     {
+      "id": "ps-lstart-step",
+      "value": 1,
+      "unit": "s",
+      "imposer": "ps (procps-ng and macOS)",
+      "source": "`ps -o lstart=` prints a start time in whole seconds, with no fraction (format \"%a %b %d %H:%M:%S %Y\", parsed in hooks/git_reads.py _process_start_ms), read from procps-ng 4.0.4.",
+      "date": "2026-12-25",
+      "source_kind": "outside-code",
+      "note": "How much later than its child a POSIX parent's start time may read and still count (janitor/sweep.py _started_later). Windows reads milliseconds and takes no step."
+    },
+    {
       "id": "ready-hook-cleanup",
       "value": 1.215,
       "unit": "s",

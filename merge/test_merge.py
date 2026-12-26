@@ -3483,7 +3483,7 @@ try:
         raise Refused(rf["msg"])
 
     if method == "GET" and not rel:
-        finish(one({"default_branch": S.get("default_branch", "main"), "full_name": S.get("full_name", "o/r")}, jq), 0, include)
+        finish(one({"default_branch": S.get("default_branch", "main"), "full_name": S.get("full_name", "o/r"), "permissions": S.get("permissions", {"push": True})}, jq), 0, include)
 
     elif method == "GET" and rel == "pulls":
         if S.get("open_pulls_fail"):
