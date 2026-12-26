@@ -1,0 +1,14 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [
+  "platform-adapters-here"
+ ],
+ "status": "todo",
+ "updatedAt": "2026-12-26T13:19:18-06:00",
+ "id": "adapters-reach-child-repos",
+ "title": "Compliance-check and ci-hygiene carry the adapter pattern to the child repos",
+ "why": "The child repos get the same protection.",
+ "source": "Owner, translator lane chat, 13:16 CST Dec 26.",
+ "note": ""
+}

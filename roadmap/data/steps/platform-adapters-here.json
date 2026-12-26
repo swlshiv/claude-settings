@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-26T13:19:18-06:00",
+ "id": "platform-adapters-here",
+ "title": "Adapters inside claude-settings across Mac, Windows, Linux, cloud and local",
+ "why": "Work keeps working on every platform.",
+ "source": "Owner, translator lane chat, 13:16 CST Dec 26.",
+ "note": "The translator lane has it: lease step-tool-name-translator, branch lane/tool-name-translator."
+}

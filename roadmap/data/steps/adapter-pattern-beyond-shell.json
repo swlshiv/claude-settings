@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-26T13:12:00-06:00",
+ "status": "done-obsolete",
+ "updatedAt": "2026-12-26T13:19:18-06:00",
  "id": "adapter-pattern-beyond-shell",
  "title": "Widen the one-name-per-outside-tool pattern beyond shell tools",
  "why": "Work in any repo or tool keeps working when an outside tool changes or is replaced.",
  "source": "Translator lane mails 092132abf3d3 and 0dd520fafc53, Dec 25; waiting page card 1402.",
- "note": "Carries ruling portable-own-features, whose own step is dropped. Waits for card 1402."
+ "note": "Replaced by own-adapters-three-stages: steps platform-adapters-here, adapters-reach-child-repos, off-claude-considerations."
 }

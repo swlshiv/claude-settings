@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-26T13:19:18-06:00",
+ "id": "idle-red-skips-foreign-repos",
+ "title": "The daily idle-draft sweep skips repos the owner cannot push to",
+ "why": "It tried to draft a stranger's pull requests.",
+ "source": "Owner, translator lane chat, 13:16 CST Dec 26.",
+ "note": "Mac session Sweep Skips Strangers; home note idle-sweep-no-author-filter."
+}

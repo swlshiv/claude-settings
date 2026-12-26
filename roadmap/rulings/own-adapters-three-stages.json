@@ -1,0 +1,11 @@
+{
+ "id": "own-adapters-three-stages",
+ "at": "2026-12-26T13:16:00-06:00",
+ "title": "Adapters come in three stages, in order",
+ "ruling": "First, adapters inside claude-settings between Mac, Windows, Linux, cloud and local, assuming Claude only for now. Then compliance-check and ci-hygiene bring it into the child repos. Off-Claude considerations come last.",
+ "quote": "ur options a and b don't cover the whole gamut of optionst here really are. reallistically what does need to occur is first just adapter capabilites for claude-settings between mac/windows/linux/cloud/local (assume all claude tho for now) and then the next step would be ensuring compliance-check and ci-hygiene brings it into our child repos, and then at the very end would there be off claude consideratoins",
+ "source": "typed in lane tool-name-translator, 13:16 CST Dec 26, relayed by that lane",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "platform-adapters-here"
+}
