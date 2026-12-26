@@ -8,8 +8,6 @@ Owner, 2026-12-03 12:19 CST, M3 option a, "approved" (relayed by the Windows ses
 
 Owner, 2026-12-03 14:39 CST, M5 option b, "approved" (relayed by the Windows session, mail 4e19f3e2c4c0): teach the guard three more forms first, then ship the allow entries in the no-space form. The three forms: a node command held in a variable, a node recursive file delete, and a python `os.exec*` or `os.spawn*` call.
 
-Owner, 16:56 CST Dec 3, typed in the Mac lane's chat: "yes approved". This is his merge yes for PR 4211 after the round 2 fix check. It covers that merge only: on a fix check PASS and green CI, with the merge tool.
-
 Two entries in `settings.json` `permissions.allow`:
 
 - `Bash(python3 -c '*)`
