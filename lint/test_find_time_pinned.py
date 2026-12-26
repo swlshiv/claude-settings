@@ -782,12 +782,12 @@ class SelectionTest(FinderCase):
         code, out = self.report()
         self.assertEqual({f["path"] for f in out["findings"]}, set(scanned))
 
-    def test_nothing_else_is_scanned(self):
+    def test_shell_is_read_and_powershell_and_yaml_are_not(self):
         self.put("tests/run.sh", "sleep 1\n")
         self.put("tests/run.ps1", "Start-Sleep 1\n")
         self.put("tests/ci.yml", "sleep 2\n")
         code, out = self.report()
-        self.assertEqual((code, self.rows(out)), (0, set()))
+        self.assertEqual((code, self.rows(out)), (1, {("tests/run.sh", 1, "sleep")}))
 
     def test_non_test_files_are_never_read(self):
         self.put("app.py", "def broken(:\n    pass\n")
@@ -2635,6 +2635,179 @@ class HelperFollowTest(FinderCase):
 # ---- check mode with --base: only a sleep or an elapsed-assert on a line the branch adds fails ------------
 
 GIT_ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+# ---- check tools, shell and a `sleep` child process ----------------------------------------------
+
+PY_HEAD = "#!/usr/bin/env python3\n"
+SH_HEAD = "#!/usr/bin/env bash\n"
+CHECK_WORDS = ("check checks test tests smoke shoot shot shots screen screens screenshot verify lint audit e2e sim "
+               "selftest probe").split()
+
+
+class TableCase(FinderCase):
+    """A table maps a row name to (source, wanted categories). Each row is its own file, so one run of the
+    finder answers the whole table and a wrong row is named in the diff."""
+
+    def assert_table(self, path, table):
+        for name, (text, _) in table.items():
+            self.put(path % name, text)
+        _, out = self.report()
+        got = {name: sorted(f["category"] for f in out["findings"] if f["path"] == path % name) for name in table}
+        self.assertEqual(got, {name: wanted for name, (_, wanted) in table.items()})
+
+
+class SleepChildTest(TableCase):
+    def test_a_python_sleep_child_is_a_sleep_and_a_stand_in_process_is_not(self):
+        def py(*lines):
+            return src("import os", "import subprocess", "from subprocess import Popen", *lines)
+
+        self.assert_table("tests/test_%s.py", {
+            "run": (py('subprocess.run(["sleep", "6"])'), ["sleep"]),
+            "check_call_tuple": (py('subprocess.check_call(("sleep", "6"))'), ["sleep"]),
+            "own_wrapper": (py('command(["sleep", WAIT])'), ["sleep"]),
+            "os_system": (py('os.system("sleep 6")'), ["sleep"]),
+            "shell_true": (py('subprocess.run("sleep 6", shell=True)'), ["sleep"]),
+            "capped_poll": (py("for i in range(50):", "    if ready():", "        break",
+                               '    subprocess.run(["sleep", "1"])'), ["wait-cap"]),
+            "popen": (py('subprocess.Popen(["sleep", "300"])'), []),
+            "bare_popen": (py('Popen(["sleep", "300"])'), []),
+            "second_argument": (py('record(log, ["sleep", "6"])'), []),
+            "sleep_as_a_later_word": (py('subprocess.run(["echo", "sleep"])'), []),
+            "echoed": (py('os.system("echo sleep 6")'), []),
+            "printed": (py('print("sleep 6")  # subprocess.run(["sleep", "6"])'), []),
+        })
+
+    def test_a_js_sleep_child_is_a_sleep_and_a_stand_in_process_is_not(self):
+        self.assert_table("tests/%s.mjs", {
+            "exec_sync": (src('execSync("sleep 5");'), ["sleep"]),
+            "spawn_sync": (src('spawnSync("sleep", ["5"]);'), ["sleep"]),
+            "exec_file_sync": (src('execFileSync("sleep", ["5"]);'), ["sleep"]),
+            "after_slashes_in_a_string": (src('const u = "http://x"; execSync("sleep 5");'), ["sleep"]),
+            "spawn": (src('spawn("sleep", ["300"]);'), []),
+            "echoed": (src('execSync("echo sleep 5");'), []),
+            "in_a_comment": (src('// execSync("sleep 5");'), []),
+            "in_a_string": (src("""const s = 'execSync("sleep 5")';"""), []),
+            "in_a_template": (src("const s = `", 'execSync("sleep 5");', "`;"), []),
+        })
+
+    def test_each_sleep_child_of_a_python_screen_check_is_listed(self):
+        text = PY_HEAD + src(
+            "WAIT = '6'",
+            "def fold(tool, udid):",
+            '    command([tool("duo-fold"), udid])',
+            '    command(["sleep", WAIT])  # after the fold',
+            "def link(self):",
+            '    command(["sleep", WAIT])  # after the link',
+            "def home(self):",
+            '    command(["sleep", WAIT])  # after the close',
+        )
+        self.put("bin/screen-check", text)
+        code, out = self.report()
+        self.assertEqual((code, self.rows(out)), (1, pinned(
+            "bin/screen-check", text,
+            ("# after the fold", "sleep"), ("# after the link", "sleep"), ("# after the close", "sleep"))))
+
+
+class CheckToolSelectionTest(TableCase):
+    def test_a_script_named_for_a_check_is_read_and_no_other(self):
+        py, js = 'import time\ntime.sleep(1)\n', JS_SLEEP + "\n"
+        hit = {f"tools/{word}-app.sh": "sleep 1\n" for word in CHECK_WORDS}
+        hit.update({
+            "tools/app_smoke.py": py, "tools/app.verify.ts": js, "tools/check.bash": "sleep 1\n",
+            "tools/check.zsh": "sleep 1\n", "tools/check.mjs": js, "tools/check.cjs": js, "tools/check.js": js,
+            "tools/check.mts": js, "tools/check.cts": js,
+            "bin/screen-check": PY_HEAD + py, "bin/sim-probe": SH_HEAD + "sleep 1\n",
+            "bin/db-selftest": "#!/bin/sh\nsleep 1\n", "bin/ui-shot": "#!/bin/zsh\nsleep 1\n",
+            "bin/web-audit": "#!/usr/bin/env node\n" + js,
+        })
+        miss = {
+            "tools/deploy.sh": "sleep 1\n", "tools/checker.sh": "sleep 1\n", "tools/latest.py": py,
+            "bin/deploy": SH_HEAD + "sleep 1\n", "bin/bare-check": "sleep 1\n",
+            "bin/ruby-check": "#!/usr/bin/env ruby\nsleep 1\n", "docs/mockups/screen-check.py": py,
+            "vendor/check.js": js, "web/check.min.js": js, "tools/check.md": "sleep 1\n",
+        }
+        for rel, text in {**hit, **miss}.items():
+            self.put(rel, text)
+        _, out = self.report()
+        self.assertEqual(sorted({f["path"] for f in out["findings"]}), sorted(hit))
+
+    def test_a_check_tool_over_8_mb_is_unread_never_clean(self):
+        self.put("tools/big-check.sh", "#\n" * (4 * 1024 * 1024 + 1) + "sleep 1\n")
+        proc = run(self.root)
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("UNREAD tools/big-check.sh:", proc.stdout)
+
+
+class ShellSleepTest(TableCase):
+    def test_a_sleep_in_command_position_is_listed_and_the_word_elsewhere_is_not(self):
+        hit = {
+            "plain": "sleep 5\n",
+            "case_arm": 'case $1 in\n  flat) hinge_do open; sleep 5 ;;\nesac\n',
+            "after_and": "ready && sleep 1\n",
+            "after_or": "ready || sleep 1\n",
+            "after_then": "if ready; then sleep 1; fi\n",
+            "subshell": "( sleep 1 )\n",
+            "braces": "{ sleep 1; }\n",
+            "after_a_comment_opener_in_a_string": 'echo "# step"; sleep 4\n',
+            "after_a_heredoc_with_a_lone_quote": "cat <<EOF\ndon't\nEOF\nsleep 3\n",
+            "while_true_with_no_exit": "while true; do poke; sleep 5; done\n",
+        }
+        miss = {
+            "comment": "# sleep 5\n",
+            "double_quoted": 'echo "sleep 5"\n',
+            "single_quoted": "echo 'wait; sleep 5'\n",
+            "multi_line_string": 'echo "\nsleep 5\n"\n',
+            "heredoc_body": "cat <<'EOF'\ndon't\nsleep 9\nEOF\n",
+            "argument": "echo sleep 5\n",
+            "function_argument": "fake sleep 5\n",
+            "command_v": "command -v sleep\n",
+            "background": "sleep 30 &\n",
+            "longer_word": "sleepy 5\n",
+        }
+        table = {name: (SH_HEAD + text, ["sleep"]) for name, text in hit.items()}
+        table.update({name: (SH_HEAD + text, []) for name, text in miss.items()})
+        self.assert_table("tests/%s.sh", table)
+
+    def test_a_shell_poll_needs_a_condition_and_a_cap_to_be_a_hang_guard(self):
+        poll = {
+            "for_list": 'for i in 1 2 3 4 5; do\n  kill -0 "$c" 2>/dev/null || break\n  sleep 1\ndone\n',
+            "for_brace_range": "for i in {1..10}; do\n  ready && break\n  sleep 1\ndone\n",
+            "while_test_and_counter": 'while [ ! -f up ] && [ "$n" -lt 50 ]; do\n  n=$((n+1))\n  sleep 1\ndone\n',
+            "until_and_counter": 'until ready; do\n  i=$((i+1))\n  [ "$i" -gt 30 ] && exit 1\n  sleep 1\ndone\n',
+            "clock_cap_and_a_variable": (
+                'start=$SECONDS\nwhile :; do\n  try_dir "$D" && return 0\n'
+                '  if [ $((SECONDS - start)) -ge "$wait_s" ]; then\n    echo held >&2\n    exit 1\n  fi\n'
+                '  sleep "$POLL"\ndone\n'),
+        }
+        fixed = {
+            "no_cap": "until [ -f up ]; do\n  sleep 1\ndone\n",
+            "no_condition": "for i in 1 2 3; do\n  poke\n  sleep 2\ndone\n",
+            "counter_only": 'while [ "$n" -lt 5 ]; do\n  n=$((n+1))\n  sleep 1\ndone\n',
+            "for_over_files": "for f in *.txt; do\n  ready && break\n  sleep 1\ndone\n",
+            "after_the_loop": "for i in 1 2 3; do\n  ready && break\ndone\nsleep 1\n",
+        }
+        table = {name: (SH_HEAD + text, ["wait-cap"]) for name, text in poll.items()}
+        table.update({name: (SH_HEAD + text, ["sleep"]) for name, text in fixed.items()})
+        self.assert_table("tests/%s.sh", table)
+
+    def test_every_shell_test_name_is_read(self):
+        paths = ["test_a.sh", "b_test.sh", "c-selftest.sh", "tests/d.sh", "test/e.bash"]
+        for rel in paths:
+            self.put(rel, "sleep 1\n")
+        _, out = self.report()
+        self.assertEqual(sorted(f["path"] for f in out["findings"]), sorted(paths))
+
+    def test_a_shell_marker_with_a_reason_keeps_only_its_own_sleep(self):
+        text = SH_HEAD + src(
+            "sleep 1  # time-pinned-ok: the device needs it",
+            "sleep 2  # time-pinned-ok:",
+            'echo "# time-pinned-ok: text"; sleep 3',
+        )
+        self.put("tests/run.sh", text)
+        _, out = self.report()
+        self.assertEqual(self.rows(out), pinned("tests/run.sh", text, ("sleep 2", "sleep"), ("sleep 3", "sleep")))
+        self.assertIn("; kept 1", run(self.root).stdout.splitlines()[-1])
+
+
 OLD_SLEEP_FILE = src("import time", "", "def test_wait():", "    time.sleep(1)")
 BUDGET_BASE = src("import time", "", "def test_budget():", "    t0 = time.monotonic()", "    total = 1 + 1",
                   "    assert total == 2")
@@ -3090,6 +3263,24 @@ class BaseModeCase(FinderCase):
         self.assertNotIn("SyntaxWarning", proc.stderr,
                          "--check --base prints a SyntaxWarning for an added '\\d' literal in a test file: %r"
                          % proc.stderr[-300:])
+
+
+class CheckToolBaseModeTest(BaseModeCase):
+    def test_a_new_sleep_in_a_check_tool_or_shell_file_fails_and_an_old_one_passes(self):
+        old = SH_HEAD + src("sleep 1")
+        new = old + src("sleep 2")
+        tool = PY_HEAD + src('command(["sleep", WAIT])')
+        self.base({"tools/smoke.sh": old})
+        self.change({"tools/smoke.sh": new, "bin/screen-check": tool})
+        rc, plain_out = self.plain()
+        self.assertEqual((rc, self.rows(plain_out)), (1, pinned("tools/smoke.sh", new, ("sleep 1", "sleep"), (
+            "sleep 2", "sleep")) | pinned("bin/screen-check", tool, ("command(", "sleep"))),
+            "scope: --check does not list the three sleeps")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.rows(out), pinned("tools/smoke.sh", new, ("sleep 2", "sleep"))
+                         | pinned("bin/screen-check", tool, ("command(", "sleep")), out)
+        self.assertEqual(self.old_count(out), 1, out)
 
 
 class HangRemedyAndBinTest(BaseModeCase):
