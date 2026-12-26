@@ -7473,12 +7473,14 @@ test("a waiting ask says who has not read it, or who read it and is working on i
   const asks = {
     "ask-w01": { id: "ask-w01", text: "Nobody has read this yet", at: "2026-10-31T08:00:00Z" },
     "ask-w02": { id: "ask-w02", text: "The writer has read this", at: "2026-10-31T07:00:00Z", owner: "triage", read: "2026-10-31T07:30:00Z" },
+    "ask-w03": { id: "ask-w03", text: "Read with no owner written", at: "2026-10-31T06:00:00Z", read: "2026-10-31T06:30:00Z" },
   };
   const page = await open(t, { dbExtra: { asks } }); if (!page) return;
   await shownBox(page, "Waiting for triage to read it.");
   await shownBox(page, /^Read by triage/);
   await shownBox(page, /Waiting for its answer\./);
   assert.equal(await page.getByText("Waiting for triage to read it.", { exact: true }).count(), 1, "the read ask also says it waits to be read");
+  assert.match(await reachOf(page, "Read with no owner written"), /^Read by triage .+\. Waiting for its answer\.$/, "a read ask with no owner does not say the writer read it");
 });
 
 // Red cases for the Ask box: no stray null, the cap on new answers, the 4000-character limit, Ctrl+Enter, paste and Copy ask.
