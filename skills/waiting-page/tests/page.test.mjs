@@ -14285,6 +14285,28 @@ test("the roadmap page and this page draw one open pull request's act row with t
   assert.match(await headingText(planGroup), /feat-eight.*Cloud session en01/, "the roadmap page's group heading does not name the branch and the session");
   assert.equal(await headingText(planGroup), await headingText(waiting.locator(PR_GROUPS)), "the two pages draw the group heading with different text");
   assert.equal(await planGroup.locator(`a[href="https://claude.ai/code/${WREN}"]`).count(), 1, "the roadmap page's group has no session link");
+  // The other page's own control: #9 is a late row of an open group, and #10 sits in a folded one.
+  const three = { pulls: [...over.pulls, { number: 9, title: "Pull nine", branch: "feat-nine" }, { number: 10, title: "Pull ten", branch: "feat-ten" }], ledger: over.ledger };
+  const wide = await openRoadmap(t, withSessions(builtRoadmapHtml(liveFile(three)), { 8: WREN, 9: WREN, 10: HERON })); if (!wide) return;
+  await wide.locator("#live > summary").click();
+  const shown = () => wide.locator("#live li:has(> details) li:not(:has(li))").filter({ visible: true }).count();
+  assert.equal(await shown(), 1, "scope: before the press the roadmap page shows other than its one red row");
+  await wide.getByRole("button", { name: "Open all groups" }).click();
+  assert.equal(await shown(), 3, "Open all groups on the roadmap page leaves a pull request hidden");
+});
+
+// Each page is one file, so the two cannot share the pull list's script: this holds the copy equal to its home.
+test("the roadmap page and this page hold the same pull list script", () => {
+  const block = (file) => {
+    const src = fs.readFileSync(file, "utf8");
+    const from = src.split("\nconst PR_RED_GLY"), wire = src.split("\nfunction prWire(");
+    assert.equal(from.length, 2, "const PR_RED_GLY is not found once in " + file);
+    assert.equal(wire.length, 2, "function prWire is not found once in " + file);
+    const start = from[0].length + 1, end = src.indexOf("\n}\n", wire[0].length + 1);
+    assert.ok(end > start, "the pull list script block is empty in " + file);
+    return src.slice(start, end + 2);
+  };
+  assert.equal(block(path.join(HERE, "..", "..", "roadmap", "page", "index.html")), block(PAGE), "the two pages' pull list script differs");
 });
 
 // The threads-unknown marker in the Live work summary. A pill reads as a thread state (failed and stopped share its colour), so an
