@@ -37,16 +37,18 @@ The wake text also asks for a check-in. A session whose wait is not for the owne
 A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.py`). Else it stays a note, and its guard.log line starts `held <why>:`. A wake's line starts `woke:`.
 
 - The report names an unstarted item or a next step, so a bare "Waiting." never wakes.
-- The Stop input's `background_tasks` and `session_crons` are both there and empty.
-- No prompt or wake reached the transcript after the hook started.
-- No wake has landed since the last prompt that a person or a peer session sent. A task notice, a fired check-in, an app event or reminder, a compaction summary and another hook's refusal are not such a prompt. With no such prompt in the transcript, the finding holds.
+- The Stop input's `session_crons` is there and empty.
+- No prompt reached the transcript after the hook started, a task notice and another hook's refusal aside.
+- No wake has landed since the last prompt that a person or a peer session sent. A task notice, a fired check-in, an app event or reminder, a compaction summary and another hook's refusal are not such a prompt. With no such prompt in the transcript, the session gets one wake in all.
+
+A running job or `mail wait` holds nothing. On Dec 26 2026 the owner asked why no hook fired on a triage session's unstarted items (step `keep-going-hook-did-not-fire`). Every cloud session keeps `mail wait` running, so the old hold on any background task stopped every cloud wake. At that session's two Stops, a running export, a queued task notice and another hook's refusal also held. A session with no sent prompt, such as a cloud session that another session started and no one typed into, could never wake. The session's pick after a refuter, Dec 26 2026.
 
 Limits:
 
-- A wake is freed only by a prompt the app marks as typed or sent by a session. A terminal or cloud session whose prompts carry no mark is not woken.
+- A second wake needs a prompt the app marks as typed or sent by a session. A cloud `send_message` carries no such mark.
 - A Stop that follows another hook's refusal is not judged (`stop_hook_active`), so a turn with a refused report gets no wake.
-- Any background task or check-in holds the wake, a `mail wait` included.
-- Whether a running CI watcher is listed in `background_tasks` is unmeasured.
+- A pending check-in holds the wake. Whether a cloud `send_later` check-in is listed in `session_crons` is unmeasured.
+- Whether an `asyncRewake` exit 2 wakes a cloud session is unmeasured.
 - The check-in is asked for, not forced. Only the session can set one, and no code checks that it did. A session that the judge does not flag is not asked.
 
 Measured, Claude Code 2.1.351, Haiku probe, Dec 22 2026: an `asyncRewake` Stop hook's exit 0 JSON is dropped, where an `async` hook's is delivered; exit 2 wakes; `stop_hook_active` is true on the woken turn's Stop.

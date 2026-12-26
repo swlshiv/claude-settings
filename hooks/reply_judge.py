@@ -884,22 +884,37 @@ def sent_prompt(entry, text):
     return kind is None and APP_BLOCKS.sub("", text).lstrip().startswith("<cross-session-message")
 
 
+# How the app's own prompts open: a task notice and another hook's refusal. Neither is newer work from anyone.
+NOTICE_HEADS = ("<task-notification>", "Stop hook feedback", "Stop hook blocking error")
+
+
+def newer_work(entry, text):
+    """True for a prompt that may hold newer work than the judged reply: every one but the app's own notices. A cloud
+    message, a terminal prompt and a still-queued prompt carry no mark, so an unknown prompt counts."""
+    if sent_prompt(entry, text):
+        return True
+    rest = APP_BLOCKS.sub("", text).lstrip()
+    return bool(rest) and not rest.startswith(NOTICE_HEADS)
+
+
 def wake_hold(hook, reply, size_at_start):
     """'' when a keep-going finding should wake the session, else the reason to leave it a note."""
     if not has_open_item(reply):
         return "no-open-item"
-    for key in ("background_tasks", "session_crons"):
-        running = hook.get(key)
-        if not isinstance(running, list):
-            return "no-" + key
-        if running:
-            return key
+    checkins = hook.get("session_crons")
+    if not isinstance(checkins, list):
+        return "no-session_crons"
+    if checkins:
+        return "session_crons"
     path = hook.get("transcript_path")
     if size_at_start is None:
         return "no-transcript"
-    if any(prompt_text(e) is not None for e in transcript_entries(path, size_at_start)):
-        return "stale"
-    # One wake for each prompt a person or a peer session sent. A walk that finds no such prompt holds.
+    for entry in transcript_entries(path, size_at_start):
+        text = prompt_text(entry)
+        if text is not None and newer_work(entry, text):
+            return "stale"
+    # One wake for each prompt a person or a peer session sent. A session with no such prompt, such as one that
+    # another session started, gets one wake.
     for entry in entries_back(path):
         text = prompt_text(entry)
         if text is None:
@@ -908,7 +923,7 @@ def wake_hold(hook, reply, size_at_start):
             return "after-a-wake"
         if sent_prompt(entry, text):
             return ""
-    return "no-sent-prompt"
+    return ""
 
 
 def keep_note(session_id, note):
