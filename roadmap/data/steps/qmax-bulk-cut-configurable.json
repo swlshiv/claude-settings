@@ -1,0 +1,12 @@
+{
+ "repo": "compassdc/q_max",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-26T13:27:38-06:00",
+ "id": "qmax-bulk-cut-configurable",
+ "title": "Make q_max's bulk approve cut a setting",
+ "why": "The owner wants the threshold changeable, not fixed.",
+ "source": "Waiting page card 198, Nov 3: \"this threshold shoild be ocnfigurable not set in stone\".",
+ "note": "Was lost: the step holding it is marked done though its note says unstarted. Card said filed in q_max PR #1018; unread. A q_max lane checks and builds."
+}
