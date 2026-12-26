@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-26T19:43:00Z",
+  "alone": true,
+  "context": "Goal: a full computer slows down without wasting the work of agents\nProblem (goal): the wait only helps on very busy days, so should I shelve it\nBased on (notes): the load brake session counted agents refused because your computer was full: 340 on Dec 23, 142 on Dec 24, 52 on Dec 25 and 4 so far on Dec 26\nDeparts from: main starts a new agent on a full computer and then stops it \u2014 a yes keeps it that way for good and drops the plan to hold the start\nWaiting on: nothing stopped; the load brake session acts on your answer\nThis replaces old card 1319. You said on Dec 26 about it: \"ugh it just seems so situational\". An answer in the load brake session's chat closes this too.",
+  "home": "agent-start-wait",
+  "kind": "decision",
+  "n": 1407,
+  "options": [
+    {
+      "gain": "Nothing extra to build or keep working.",
+      "how": "The plan is dropped and nothing is built.",
+      "id": "shelve",
+      "key": "a",
+      "label": "Yes, shelve it",
+      "lose": "On a very busy day, new agents still start and are stopped at once.",
+      "source": "docs/plans/agent-start-wait.md on branch brake-cites-start-pick"
+    },
+    {
+      "gain": "Fewer wasted starts on busy days.",
+      "how": "A new agent waits and starts by itself once the computer is free.",
+      "id": "build",
+      "key": "b",
+      "label": "No, build it",
+      "lose": "More code to keep working for a few busy days.",
+      "source": "(measured 2026-12-26, 340 agents refused on Dec 23 and 4 on Dec 26, counted by the load brake session)"
+    }
+  ],
+  "port": false,
+  "rank": 43,
+  "rankAt": "2026-12-26T19:43:00Z",
+  "rankWhy": "The load brake session waits on this to close its plan.",
+  "recommended": "a",
+  "ref": "step:agent-start-wait, a new agent waits its turn when your computer is full",
+  "repo": "swlshiv/claude-settings",
+  "short": "Shelve the agent wait",
+  "shown": [
+    {
+      "id": "shelve",
+      "key": "a",
+      "label": "Yes, shelve it"
+    },
+    {
+      "id": "build",
+      "key": "b",
+      "label": "No, build it"
+    }
+  ],
+  "status": "open",
+  "title": "Should I shelve the wait for new agents?",
+  "why": "The busy days are rare, and you called it situational."
+}
