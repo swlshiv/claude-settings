@@ -32,7 +32,8 @@ The words: "This page has moved. You can only read it." The link: "Open the new 
 - **A failed read of the mark leaves Send on.** The page then does not know that it moved, and an answer sent there goes to the old store. The mockup does not
   solve this. Something other than the page must catch it.
 - **The link names no repo.** The new page then opens the last repo used on that device, else the first address in `ALLOWED_ADDRS` (`firstAddr` in `core.mjs`).
-  In the committed `wrangler.toml` that is the test repo, not this one. `/?addr=repo/swlshiv-claude-settings` would open this repo each time.
+  The committed `wrangler.toml` is for the deploy of the page switch, and names this repo there. The live program keeps the test settings, with the test repo first, until he runs that deploy. With `SEND_ONLY_ADDRS` `*`, a repo sends only when its page mark holds `hosted: true`.
+  `/?addr=repo/swlshiv-claude-settings` opens this repo each time, whatever the device used last.
   The mockup uses the link as the brief gave it.
 - A mark that arrives while the page is open must redraw it. `signature` already holds `noSends()`, and the meta listener calls `render` and `renderAsks`.
 - The test for the no-sends state (`noControls` in `page.test.mjs`) checks the bar's old words. The moved page needs its own case, with Ctrl+Enter and a letter key.

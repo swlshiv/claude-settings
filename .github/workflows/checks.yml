@@ -176,10 +176,12 @@ jobs:
       doc_other: ${{ steps.scope.outputs.doc_other }}
       doc_any: ${{ steps.scope.outputs.doc_any }}
     steps:
-      # reads history, so depth 0: ci-scope.sh runs merge-base and git diff over the push base and the PR head (decision ci-checkout-cut)
+      # reads history, so depth 0: ci-scope.sh runs merge-base and git diff over the push base and the PR head. filter: blob:none
+      # fetches an old file's contents only when a step reads them (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       # The pull request's newest earlier fully green head, or an empty line (.github/scripts/green-head.sh). It lets ci-scope.sh skip the
@@ -1752,7 +1754,7 @@ jobs:
   checks-14:
     name: "Linux: compliance probe suite"
     runs-on: ubuntu-latest
-    # The compliance probe suite of checks-5, split off for wall time.
+    # The compliance probe suite of checks-5, split off for wall time, in four shards side by side (COMPLIANCE_SHARD).
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     permissions:
@@ -1770,9 +1772,38 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Compliance probes fixture suite
+      - name: Compliance probes fixture suite (shard 1 of 4)
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_compliance_probes.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          COMPLIANCE_SHARD: 1/4
         run: python3 lint/test_compliance_probes.py
+
+      - name: Compliance probes fixture suite (shard 2 of 4)
+        background: true
+        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_compliance_probes.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          COMPLIANCE_SHARD: 2/4
+        run: python3 lint/test_compliance_probes.py
+
+      - name: Compliance probes fixture suite (shard 3 of 4)
+        background: true
+        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_compliance_probes.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          COMPLIANCE_SHARD: 3/4
+        run: python3 lint/test_compliance_probes.py
+
+      - name: Compliance probes fixture suite (shard 4 of 4)
+        background: true
+        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_compliance_probes.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          COMPLIANCE_SHARD: 4/4
+        run: python3 lint/test_compliance_probes.py
+
+      # One wait ends the four shards, so the job runs them side by side on its four CPUs. It takes no if:, since GitHub
+      # refuses the whole file for one, and a wait step always runs.
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -5763,7 +5794,7 @@ jobs:
   # The janitor sweep suites, moved out of checks-windows-rest (decision ci-job-caps). Fixture suite 8.2 min slowest,
   # mutation test 10.9 min slowest (on push runs; it runs in the ready PR run since R62, unmeasured), so 19.6 min with setup.
   checks-windows-sweep:
-    name: "Windows: janitor sweep (1 of 2)"
+    name: "Windows: janitor sweep (1 of 3)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -5785,10 +5816,10 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Janitor sweep fixture suite (shard 1 of 2)
+      - name: Janitor sweep fixture suite (shard 1 of 3)
         if: ${{ (needs.scope.outputs.checks_windows_sweep == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
         env:
-          SWEEP_SHARD: 1/2
+          SWEEP_SHARD: 1/3
         run: python janitor/test_sweep.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -5798,9 +5829,10 @@ jobs:
         with:
           job: checks-windows-sweep
 
-  # One step per Windows sweep job: the fixture suite in two shards (SWEEP_SHARD, testing/shards.py), the mutation test in checks-windows-sweep-mutation.
+  # One step per Windows sweep job: the fixture suite in three shards (SWEEP_SHARD, testing/shards.py), the mutation test in
+  # two halves (MUTATE_SHARD), checks-windows-sweep-mutation and -b.
   checks-windows-sweep-2:
-    name: "Windows: janitor sweep (2 of 2)"
+    name: "Windows: janitor sweep (2 of 3)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -5822,10 +5854,10 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Janitor sweep fixture suite (shard 2 of 2)
+      - name: Janitor sweep fixture suite (shard 2 of 3)
         if: ${{ (needs.scope.outputs.checks_windows_sweep == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
         env:
-          SWEEP_SHARD: 2/2
+          SWEEP_SHARD: 2/3
         run: python janitor/test_sweep.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -5835,8 +5867,44 @@ jobs:
         with:
           job: checks-windows-sweep-2
 
+  checks-windows-sweep-3:
+    name: "Windows: janitor sweep (3 of 3)"
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.checks_windows_sweep == 'true' || needs.scope.outputs.sweep == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.checks_windows_sweep == 'true' || needs.scope.outputs.sweep == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+        with:
+          python-version: "3.15"
+
+      - name: Janitor sweep fixture suite (shard 3 of 3)
+        if: ${{ (needs.scope.outputs.checks_windows_sweep == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
+        env:
+          SWEEP_SHARD: 3/3
+        run: python janitor/test_sweep.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the watching session (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-sweep-3
+
   checks-windows-sweep-mutation:
-    name: "Windows: janitor sweep mutation test"
+    name: "Windows: janitor sweep mutation test (1 of 2)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -5860,6 +5928,8 @@ jobs:
 
       - name: Janitor sweep mutation test
         if: ${{ !cancelled() && needs.scope.outputs.sweep == 'true' }}
+        env:
+          MUTATE_SHARD: 1/2
         run: python janitor/mutate_sweep.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -5868,6 +5938,42 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-sweep-mutation
+
+  checks-windows-sweep-mutation-b:
+    name: "Windows: janitor sweep mutation test (2 of 2)"
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.checks_windows_sweep == 'true' || needs.scope.outputs.sweep == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.checks_windows_sweep == 'true' || needs.scope.outputs.sweep == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+        with:
+          python-version: "3.15"
+
+      - name: Janitor sweep mutation test
+        if: ${{ !cancelled() && needs.scope.outputs.sweep == 'true' }}
+        env:
+          MUTATE_SHARD: 2/2
+        run: python janitor/mutate_sweep.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the watching session (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-sweep-mutation-b
 
   # Split in two by R62 (step ci-linux-windows-once): the job took 30.1 to 31.7 min on the batch PR runs 43234925158 and 43288661492, and
   # the cost is Windows process start, so a split is a bandaid. checks-windows-rest-2 split again into -2 and -3 for wall time (ruling 70a, owner,
@@ -6523,7 +6629,9 @@ jobs:
       - checks-windows-rest-9
       - checks-windows-sweep
       - checks-windows-sweep-2
+      - checks-windows-sweep-3
       - checks-windows-sweep-mutation
+      - checks-windows-sweep-mutation-b
     if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false'))) }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -6536,7 +6644,7 @@ jobs:
           # The fast-PR form: every suite job (the lint family and the debt retire job keep running) skips on a pull request whose base has a merge queue (scope's pr_full is false), and the
           # queue's merge_group run runs them, with the flags of its own diff. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only and draft_proven reads
           # (draft_proven: a queued base's ready run, where the lint family and the debt retire job skip too).
-          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-hooks-3":["pr_full"],"checks-hooks-4":["pr_full"],"checks-hooks-5":["pr_full"],"checks-hooks-6":["pr_full"],"checks-hooks-7":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-rest-3":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-install-checkout-4":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"checks-page-2":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-guard-7":["pr_full"],"checks-windows-guard-8":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-merge-state":["pr_full"],"checks-windows-merge-reads":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-rest-6":["pr_full"],"checks-windows-rest-7":["pr_full"],"checks-windows-rest-8":["pr_full"],"checks-windows-rest-9":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"],"checks-windows-sweep-mutation":["pr_full"]}'
+          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-hooks-3":["pr_full"],"checks-hooks-4":["pr_full"],"checks-hooks-5":["pr_full"],"checks-hooks-6":["pr_full"],"checks-hooks-7":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-rest-3":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-install-checkout-4":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"checks-page-2":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-guard-7":["pr_full"],"checks-windows-guard-8":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-merge-state":["pr_full"],"checks-windows-merge-reads":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-rest-6":["pr_full"],"checks-windows-rest-7":["pr_full"],"checks-windows-rest-8":["pr_full"],"checks-windows-rest-9":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"],"checks-windows-sweep-3":["pr_full"],"checks-windows-sweep-mutation":["pr_full"],"checks-windows-sweep-mutation-b":["pr_full"]}'
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
   # "this head had no full run" (merge/merge.py QUEUE_DEFERRED_JOB). A docs-only scope also skips suite jobs, but with pr_full true, so it never runs this job.
@@ -6662,7 +6770,9 @@ jobs:
       - checks-windows-rest-9
       - checks-windows-sweep
       - checks-windows-sweep-2
+      - checks-windows-sweep-3
       - checks-windows-sweep-mutation
+      - checks-windows-sweep-mutation-b
       - all-jobs-passed
       - queue-deferred
     if: ${{ (!cancelled() && github.event_name == 'pull_request') && needs.scope.outputs.records_only_skip != 'true' && ((!github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false') || (github.event.pull_request.draft && needs.scope.outputs.draft_unqueued == 'false') || needs.scope.outputs.queued_ready == 'true') }}
