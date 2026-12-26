@@ -20,7 +20,9 @@
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
+    python3 lint/compliance_probes.py lifts <child root>
     python3 lint/compliance_probes.py strict <child root>
+    python3 lint/compliance_probes.py parent <claude-settings root>
 
 Each group reads only: tracked files (`git ls-files`), and the files it names. One line per item,
 then one verdict line. Exit 0: in shape, not rolled out, or n/a. Exit 1: a gap. Exit 2: the probe
@@ -277,6 +279,19 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   One line per miss or unknown, then one per `n/a` and `ran` reading, then `strict: fail - ...` (exit 1, any miss),
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
+
+lifts: the child's tracked .claude/settings.json does not lift a guard. A gap: `disableAllHooks` true, a
+  `permissions.defaultMode` of bypassPermissions, an `autoMode` key, an `env` name that our settings.json sets or that
+  a file of the guard set reads from its environment, or a PreToolUse or PermissionRequest hook whose command, or a
+  tracked file that the command names, answers allow once comments and Python docstrings are left out. A paragraph of
+  the child's rule files that names the key, says "known exemption" and names a live `rule:<id>` passes it, as for
+  `supersede`. No tracked settings file is n/a; an unreadable one is unknown. Limits: the env names are the reads
+  written with `os.environ`, `getenv` or `env`, of a literal or a named string; a hook is not run, so an answer built
+  from parts, or made by a file that the named one calls, is not seen. A child script that does by itself what a guard
+  refuses is for the group `scripts` and the hand row `own-checks`.
+
+parent: each group of GROUPS on claude-settings' own tree, bin/ and actions/ included, but the ones PARENT_SKIPS names
+  with a reason, each as one `n/a on parent` line. Exit 1: a gap. Exit 2: no gap, and a group unread.
 """
 import argparse
 import ast
@@ -1066,7 +1081,8 @@ def probe_restates(root):
 
 
 PW_FILE = re.compile(r"(^|/)(\.github/workflows/[^/]+\.ya?ml|action\.ya?ml|(GNU)?[Mm]akefile|[^/]+\.sh"
-                     r"|Dockerfile[^/]*|[^/]+\.Dockerfile|[Jj]ustfile|Taskfile[^/]*\.ya?ml|\.devcontainer/[^/]+)$")
+                     r"|Dockerfile[^/]*|[^/]+\.Dockerfile|[Jj]ustfile|Taskfile[^/]*\.ya?ml|\.devcontainer/[^/]+)$"
+                     r"|(^|/)bin/[^/.]+$")  # a shared tool is a script with no extension
 PW_APT = re.compile(r"\bplaywright\b[^\n;&|]*\s(--with-deps\b|install-deps\b)")
 
 
@@ -5033,6 +5049,203 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
 NOT_STRICT = ("scorecard",)
 
 
+# The events whose hook can answer allow for a tool call.
+LIFT_EVENTS = ("PreToolUse", "PermissionRequest")
+# `permissionDecision` and `behavior` are the two forms Claude Code reads; `decision: approve` is its older one.
+ALLOW_ANSWER = re.compile(r"""\b(?:permissionDecision|behavior|decision)\\*["']?\]?\s*[:=]\s*\\*["'](?:allow|approve)\\*["']""")
+JS_FILE = re.compile(r"\.[cm]?[jt]sx?$")
+# One pass: a string is kept whole, so a comment opener inside it opens nothing, and a quote inside a comment opens none.
+JS_COMMENT = re.compile(r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""", re.S)
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+
+
+def guard_switches():
+    """{env name: guard file that reads it} of each read in the guard set: guard.py, guard_*.py and the files
+    hooks/guard-set.txt lists. Read from the code, so a new switch is covered with no edit."""
+    import check_guardset_lists  # the one home of the guard set list's read
+    hooks = os.path.join(os.path.dirname(HERE), "hooks")
+    trees = {}
+    try:
+        with open(os.path.join(hooks, "guard-set.txt"), encoding="utf-8") as handle:
+            listed = check_guardset_lists.manifest_entries(handle.read())
+        always = [n for n in os.listdir(hooks) if n == "guard.py" or n.startswith("guard_")]
+        for name in sorted(set(always).union(listed)):
+            if name.endswith(".py"):
+                with open(os.path.join(hooks, name), encoding="utf-8") as handle:
+                    trees[name[:-3]] = ast.parse(handle.read())
+    except (OSError, UnicodeDecodeError, SyntaxError) as err:
+        raise CannotRun("the guard set cannot be read: %s" % one_line(err))
+    named = {}  # {(module, constant): text}
+
+    def text_of(module, node):
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else None
+        if isinstance(node, ast.Name):
+            return named.get((module, node.id))
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            return named.get((node.value.id, node.attr))
+        return None
+
+    for _ in range(2):  # the second pass resolves a constant that names another module's
+        for module, tree in trees.items():
+            for node in tree.body:
+                if isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        if (node.module, alias.name) in named:
+                            named[module, alias.asname or alias.name] = named[node.module, alias.name]
+                elif isinstance(node, ast.Assign) and text_of(module, node.value) is not None:
+                    for target in (t for t in node.targets if isinstance(t, ast.Name)):
+                        named[module, target.id] = text_of(module, node.value)
+
+    def is_env(node):
+        return (isinstance(node, ast.Attribute) and node.attr == "environ") or (
+            isinstance(node, ast.Name) and node.id in ("environ", "env"))
+
+    found = {}
+    for module, tree in sorted(trees.items()):
+        for node in ast.walk(tree):
+            key = None
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+                if node.func.attr == "getenv" or (node.func.attr == "get" and is_env(node.func.value)):
+                    key = node.args[0]
+            elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and is_env(node.value):
+                key = node.slice
+            elif isinstance(node, ast.Compare) and isinstance(node.ops[0], (ast.In, ast.NotIn)) and is_env(node.comparators[0]):
+                key = node.left
+            name = text_of(module, key)
+            if name and ENV_NAME.fullmatch(name):
+                found.setdefault(name, "hooks/%s.py" % module)
+    return found
+
+
+def shared_env_names():
+    """The env names that claude-settings' own settings.json sets."""
+    try:
+        with open(os.path.join(os.path.dirname(HERE), "settings.json"), encoding="utf-8") as handle:
+            return set(json.load(handle)["env"])
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        raise CannotRun("the shared settings.json cannot be read: %s" % one_line(err))
+
+
+def hook_code(rel, text):
+    """`text` of a hook script, or of a hook command (`rel` ""), with its comments left out."""
+    if rel.endswith(".py") or text.startswith("#!") and "python" in text.split("\n", 1)[0]:
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError) as err:
+            raise CannotRun("%s does not parse: %s" % (rel, one_line(err)))
+        for node in ast.walk(tree):
+            body = getattr(node, "body", None)
+            if isinstance(body, list):  # a docstring quotes answers and gives none; unparse drops the comments
+                node.body = [n for n in body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))] or [ast.Pass()]
+        return ast.unparse(tree)
+    if JS_FILE.search(rel):
+        return JS_COMMENT.sub(lambda m: m.group(1) or " ", text)
+    return "\n".join(uncommented(text))
+
+
+def allow_hooks(root, files, hooks):
+    """(event, the script or command that answers allow) of each hook of LIFT_EVENTS."""
+    found = []
+    for event, command in hook_commands({e: hooks[e] for e in LIFT_EVENTS if e in hooks}):
+        if ALLOW_ANSWER.search(hook_code("", command)):
+            found.append((event, one_line(command)[:80]))
+        for rel in sorted(files):
+            if rel == HOOK_SETTINGS or not re.search(r"(?<![\w.-])%s(?![\w.-])" % re.escape(rel), command):
+                continue
+            text = read(root, rel)
+            if text is None:
+                raise CannotRun("cannot read %s, which a hook command names" % rel)
+            if ALLOW_ANSWER.search(hook_code(rel, text)):
+                found.append((event, rel))
+    return list(dict.fromkeys(found))
+
+
+def probe_lifts(root):
+    files = set(tracked(root))
+    if HOOK_SETTINGS not in files:
+        return finish("lifts", [], "n/a - no tracked %s" % HOOK_SETTINGS, 0)
+    text = read(root, HOOK_SETTINGS)
+    if text is None:
+        raise CannotRun("%s cannot be read as UTF-8" % HOOK_SETTINGS)
+    hooks = hooks_of(os.path.join(root, HOOK_SETTINGS), text, "child")  # refuses a text that is no JSON object
+    doc = json.loads(text.lstrip("\ufeff"))
+    permissions, env = doc.get("permissions", {}), doc.get("env", {})
+    if not isinstance(permissions, dict) or not isinstance(env, dict):
+        raise CannotRun("`permissions` or `env` of %s is not an object" % HOOK_SETTINGS)
+    lifts = []  # (the name an exemption must say, the key shown, what it lifts)
+    if doc.get("disableAllHooks"):
+        lifts.append(("disableAllHooks", "disableAllHooks", "every hook"))
+    if permissions.get("defaultMode") == "bypassPermissions":
+        lifts.append(("defaultMode", "permissions.defaultMode bypassPermissions", "every permission check"))
+    if "autoMode" in doc:
+        lifts.append(("autoMode", "autoMode", "the auto mode rules"))
+    if env:
+        shared, switches = shared_env_names(), guard_switches()
+        for name in env:
+            if name in shared:
+                lifts.append((name, "env.%s" % name, "the value that our settings.json sets"))
+            elif name in switches:
+                lifts.append((name, "env.%s" % name, "the switch that %s reads" % switches[name]))
+    for event, what in allow_hooks(root, files, hooks):
+        lifts.append((event, "hooks.%s %s answers allow and" % (event, what), "the permission check of a tool call"))
+    gaps, passes = [], []
+    units = child_units(root, rule_scope(root))[0] if lifts else []
+    exempt = [("%s:%d" % (rel, first), unit) for rel, first, unit in units
+              if KNOWN_EXEMPTION.search(unit) and any(n in live_anchors() for n in RULE_REF.findall(ANCHOR_COMMENT.sub("", unit)))]
+    for key, shown, what in lifts:
+        at = next((where for where, unit in exempt if re.search(r"(?<!\w)%s(?!\w)" % re.escape(key), unit)), None)
+        if at:
+            passes.append("  %s: %s: %s" % (EXEMPTION_PASSES, at, shown))
+        else:
+            gaps.append("  %s: gap - %s lifts %s (remove it)" % (HOOK_SETTINGS, shown, what))
+    if gaps:
+        return finish("lifts", gaps + passes, "out - %d setting(s) lift a guard" % len(gaps), 1)
+    return finish("lifts", passes, "in shape", 0)
+
+
+GROUPS["lifts"] = probe_lifts
+
+# {group: why claude-settings' own tree does not take it}: the `parent` mode runs every other group of GROUPS.
+PARENT_SKIPS = {
+    "design": "its gaps ask for a screenshot config and a token file for our own pages, which is debt `own-pages-have-no-shots`; "
+              "the checks.yml step `Artifact cite check` and the STE steps read what we change.",
+    "words": "our GLOSSARY.md is the one that defines these names, and the checks.yml step `Glossary homes and avoided names` reads it.",
+    "supersede": "it compares a child's rules with ours, and these are ours.",
+    "restates": "it looks for a child's copy of our records, and these are our records.",
+    "lag": "it measures how far a child is behind us.",
+    "hooks": "it reads the live settings.json of the machine it runs on, not the tree.",
+    "aligned": "it reads a pull request, which the checks.yml step `Rules and records move together` does.",
+    "scorecard": "it is no judge: it reads stdin and writes the child's scorecard file.",
+    "test-pick": "the job `scope` of checks.yml picks our suites in its step `Detect which jobs and suites this change needs`, "
+                 "which the step `Scope detector fixture suite` holds.",
+    "ci": "it cannot read the job conditions of our checks.yml, whose shape the steps `Checks step scope suite` and "
+          "`Scope detector fixture suite` hold.",
+}
+
+
+def main_parent(argv):
+    """The parent mode: `parent <root>`. Exit 0: every group passes or is skipped. 1: a gap. 2: no gap, a group unread."""
+    if len(argv) != 1 or argv[0].startswith("-") or not os.path.isdir(argv[0]):
+        print("usage: compliance_probes.py parent <claude-settings root>", file=sys.stderr)
+        return 2
+    root, codes = os.path.abspath(argv[0]), set()
+    for group, probe in list(GROUPS.items()):
+        if group in PARENT_SKIPS:
+            print("%s: n/a on parent - %s" % (group, PARENT_SKIPS[group]))
+            continue
+        try:
+            codes.add(probe(root))
+        except CannotRun as err:
+            print("%s: unknown - %s" % (group, err))
+            codes.add(2)
+        except (Exception, SystemExit) as err:  # one crash must not stop the groups after it
+            print("%s: unknown - the probe crashed: %s" % (group, one_line(repr(err))))
+            codes.add(2)
+        sys.stdout.flush()
+    return 1 if 1 in codes else 2 if codes - {0} else 0
+
+
 def report_only(group, root):
     """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
     out = io.StringIO()
@@ -5709,13 +5922,16 @@ def main(argv):
         return main_lines(argv[1:])
     if argv and argv[0] == "strict":
         return main_strict(argv[1:])
+    if argv and argv[0] == "parent":
+        return main_parent(argv[1:])
     warn_only = len(argv) == 3 and argv[2] == "--report-only"
     if warn_only:
         argv = argv[:2]
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
     if len(argv) != 2 or argv[0] not in GROUPS or argv[1].startswith("-") or not os.path.isdir(argv[1]):
         print("usage: compliance_probes.py {%s} <child root> [--report-only]\n"
-              "       compliance_probes.py strict <child root>" % ",".join(GROUPS), file=sys.stderr)
+              "       compliance_probes.py strict <child root>\n"
+              "       compliance_probes.py parent <claude-settings root>" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
     if warn_only:
