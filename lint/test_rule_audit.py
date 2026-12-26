@@ -10,7 +10,9 @@ Run with:
     python3 lint/test_rule_audit.py -v
 """
 import ast
+import contextlib
 import glob
+import io
 import json
 import os
 import re
@@ -4416,6 +4418,211 @@ class DispatcherRuleTests(unittest.TestCase):
                 ("a new module with an index", FAMILIES_AT_BASE, {"hooks/guard_c.py": family(["fresh"], ["fresh"])})):
             with self.subTest(name):
                 self.assert_passes(lane, base=base)
+
+
+# A tree with a builder's child_problems: every source, table and debt it reads is under the fixture root. The fallback
+# lets a case on a tree with no child_problems fail on its assert, as a gap nothing reports.
+def child_problems(root):
+    return getattr(rule_audit, "child_problems", lambda _root: [])(root)
+
+
+WHY = "this reads a file that only the parent repo has ever held"
+PARENT_FILE = "hooks/parent_only.py"
+GRANT = 'owner 2026-12-26 14:57 CST: "leave that one out"'
+
+
+def rows(*names):
+    return {"child": {"rows": list(names)}}
+
+
+def no_row(reason, names="", why=WHY):
+    return {"child": {"none": reason, "names": names, "why": why}}
+
+
+def holes(*slugs):
+    return {"child": {"open": list(slugs)}}
+
+
+class ChildTableTests(unittest.TestCase):
+    """Each shared source says in lint/rule_mechanisms.json how it reaches a child repo (step child-rule-table)."""
+
+    def tree(self, checks=None, actions=None, files=None, **sections):
+        """A root where each source has a good answer. `checks`, `actions` and `sections` add or replace entries (None
+        drops one); `files` adds or replaces files."""
+        table = {
+            "rules": {"a-rule": {"mechanism": {"kind": "judgment"}},
+                      "b-rule": {"mechanism": {"kind": "judgment"}, **holes("hole-rule")}},
+            "checks": {
+                "check_a": rows("words", "test-pick: shared", "hand:tests-first", "copies", "agents"),
+                "check_b": no_row("parent-only", PARENT_FILE),
+                "find_c": {"child": {"rows": ["layout"], "open": ["hole-check"]}},
+                "check_d": no_row("same-as", "check_a"),
+                "check_e": no_row("owner", GRANT),
+            },
+            "actions": {"probe": no_row("no-file"), "other": no_row("parent-only", "lint/check_a.py")},
+            "rows": {"hand:tests-first": holes("hole-row")},
+            "decisions": {"a-record": holes("hole-record")},
+        }
+        for section, entries in dict(sections, checks=checks, actions=actions).items():
+            for key, entry in (entries or {}).items():
+                table[section][key] = entry
+                if entry is None:
+                    del table[section][key]
+        tree = {
+            "lint/rule_mechanisms.json": json.dumps(table),
+            "lint/check_a.py": "",
+            "lint/check_b.py": 'READS = "%s"\n' % PARENT_FILE,
+            "lint/find_c.py": "",
+            "lint/check_d.py": "",
+            "lint/check_e.py": "",
+            "lint/test_check_a.py": "",
+            "lint/compliance_probes.py": 'SHARED_ROW = "test-pick: shared"\n',
+            "skills/compliance-check/probes.md":
+                "## Probes per group\n\n| Roles | read the log | a test first <!-- hand:tests-first --> |\n",
+            "actions/probe/action.yml": "name: probe\n",
+            "actions/other/action.yml": "name: other\n",
+            "actions/not-an-action/readme.md": "",
+            PARENT_FILE: "",
+            "docs/decisions/a-record.md": "",
+            "docs/debts/README.md": "",
+            "docs/debts/no-holes.md": "What: a debt that holds no hole.\n",
+        }
+        for slug in ("hole-rule", "hole-check", "hole-row", "hole-record"):
+            tree["docs/debts/%s.md" % slug] = "What: a gap.\nHoles: 2, 22\n"
+        tree.update(files or {})
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)
+        git_fixture.put(root, tree)
+        return root
+
+    def assert_one_problem(self, *words, **tree):
+        problems = child_problems(self.tree(**tree))
+        self.assertEqual(len(problems), 1, problems)
+        for word in words:
+            self.assertIn(word, problems[0])
+
+    def assert_new_check_refused(self, entry, *words, source=""):
+        self.assert_one_problem("checks", "check_x", *words, checks={"check_x": entry},
+                                files={"lint/check_x.py": source})
+
+    def test_a_tree_where_each_source_has_a_good_answer_passes(self):
+        self.assertEqual(child_problems(self.tree()), [])
+
+    def test_a_change_that_touches_no_source_passes(self):
+        root = self.tree(files={"README.md": "words\n", "lint/helper.py": "", "lint/test_check_new.py": ""})
+        self.assertEqual(child_problems(root), [])
+
+    def test_a_new_source_with_no_entry_fails_and_says_how_to_answer(self):
+        for section, name, path in (("checks", "check_x", "lint/check_x.py"), ("checks", "find_x", "lint/find_x.py"),
+                                    ("actions", "fresh", "actions/fresh/action.yml")):
+            with self.subTest(path):
+                self.assert_one_problem(section, name, "rows", "open", "none", "docs/debts/", files={path: ""})
+
+    def test_an_entry_whose_source_is_gone_fails(self):
+        for section, name, entry in (("checks", "check_gone", rows("words")), ("actions", "gone", rows("words")),
+                                     ("decisions", "gone-record", holes("hole-rule")),
+                                     ("rows", "nogroup", holes("hole-rule"))):
+            with self.subTest(section):
+                self.assert_one_problem(section, name, **{section: {name: entry}})
+
+    def test_a_row_that_does_not_resolve_fails_and_names_it(self):
+        for row in ("nogroup", "words: text the probes file never holds", "hand:no-such-id", "scorecard", "hooks"):
+            with self.subTest(row):
+                self.assert_new_check_refused(rows(row), row)
+
+    def test_an_open_slug_with_no_debt_file_fails(self):
+        self.assert_new_check_refused(holes("no-such-debt"), "no-such-debt")
+
+    def test_a_debt_with_a_holes_line_that_no_entry_names_fails(self):
+        self.assert_one_problem("lost-hole", "docs/debts/", files={"docs/debts/lost-hole.md": "Holes: 56\n"})
+
+    def test_parent_only_takes_a_file_that_the_check_names(self):
+        for what, names, source in (("a folder", "hooks", 'READS = "hooks"\n'),
+                                    ("a file the source never names", PARENT_FILE, "READS = None\n"),
+                                    ("a file that is not there", "hooks/gone.py", 'READS = "hooks/gone.py"\n')):
+            with self.subTest(what):
+                self.assert_new_check_refused(no_row("parent-only", names), "parent-only", source=source)
+
+    def test_no_file_on_a_check_fails(self):
+        self.assert_new_check_refused(no_row("no-file"), "no-file")
+
+    def test_same_as_names_an_entry_that_is_no_same_as(self):
+        for what, names in (("nothing", "check_nowhere"), ("another same-as", "check_d")):
+            with self.subTest(what):
+                self.assert_new_check_refused(no_row("same-as", names), "same-as", names)
+
+    def test_an_owner_answer_needs_a_dated_quote(self):
+        self.assert_new_check_refused(no_row("owner", "the owner said to leave it"), "owner")
+
+    def test_a_reason_that_is_not_one_of_the_four_fails(self):
+        self.assert_new_check_refused(no_row("session-act"), "session-act")
+
+    def test_none_beside_a_row_or_a_hole_fails(self):
+        for key, value in (("rows", ["words"]), ("open", ["hole-rule"])):
+            with self.subTest(key):
+                entry = no_row("owner", GRANT)
+                entry["child"][key] = value
+                self.assert_new_check_refused(entry, "none", key)
+
+    def test_a_why_that_is_too_short_fails(self):
+        short = " ".join(["word"] * (rule_audit.REASON_MIN_WORDS - 1))
+        self.assert_new_check_refused(no_row("owner", GRANT, why=short), "why")
+
+    def test_an_empty_answer_fails(self):
+        for what, entry in (("no child", {}), ("an empty child", {"child": {}}),
+                            ("empty lists", {"child": {"rows": [], "open": []}})):
+            with self.subTest(what):
+                self.assert_new_check_refused(entry)
+
+
+class ChildTableRunTests(unittest.TestCase):
+    """main() runs child_problems on this repo, on the plain audit's path and on --base."""
+
+    def run_main(self, argv, problems, range_code=0):
+        """(exit code, output, the child_problems mock) of main(argv), with the range read replaced."""
+        out = io.StringIO()
+        with mock.patch.object(rule_audit, "child_problems", create=True, return_value=problems) as child, \
+                mock.patch.object(rule_audit, "run_range", return_value=range_code), contextlib.redirect_stdout(out):
+            try:
+                rule_audit.main(argv)
+                code = 0
+            except SystemExit as e:
+                code = e.code or 0
+        return code, out.getvalue(), child
+
+    def test_base_run_prints_each_child_problem_and_exits_1(self):
+        code, out, _ = self.run_main(["--base", "HEAD"], ["planted one", "planted two"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("planted one", out)
+        self.assertIn("planted two", out)
+
+    def test_base_run_with_no_child_problem_keeps_the_range_code(self):
+        for range_code in (0, 1, 2):
+            with self.subTest(range_code):
+                self.assertEqual(self.run_main(["--base", "HEAD"], [], range_code)[0], range_code)
+
+    def test_another_root_is_not_judged(self):
+        code, out, child = self.run_main(["--base", "HEAD", "--root", tempfile.mkdtemp(dir=RUN_FOLDER)], ["planted"])
+        self.assertEqual((code, child.call_count), (0, 0), out)
+
+    def test_plain_audit_prints_each_child_problem_and_exits_1(self):
+        with mock.patch.object(rule_audit, "check", return_value=[]):
+            code, out, _ = self.run_main([], ["planted one"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("planted one", out)
+
+    def test_this_repo_has_the_table_filled(self):
+        with open(rule_audit.MAP_FILE, encoding="utf-8") as fh:
+            table = json.load(fh)
+        for section in ("checks", "actions"):
+            self.assertTrue(table.get(section), "lint/rule_mechanisms.json has no %s section" % section)
+        out = io.StringIO()
+        with mock.patch.object(rule_audit, "run_range", return_value=0), contextlib.redirect_stdout(out):
+            try:
+                rule_audit.main(["--base", "HEAD"])
+                code = 0
+            except SystemExit as e:
+                code = e.code or 0
+        self.assertEqual(code, 0, out.getvalue())
 
 
 if __name__ == "__main__":
