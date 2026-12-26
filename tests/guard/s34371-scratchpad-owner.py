@@ -824,13 +824,13 @@ def spo_folder_writes(fx, name, writes):
 
 # The overwrite reason's words (SCRATCHPAD_OVERWRITE_REASON). The folder reason says "removing or moving it" instead.
 SPO_WRITE_OVER = "writing over it destroys work"
+SPO_FOLDER_WHY = "this folder holds a file written by another agent"  # only the folder reason: every reason may name a folder
 
 
 def spo_folder_case(tag, name, writes, agent, command_of, passed, want="deny", folder=False, overwrite=False):
     """The files of `writes` are made, then `agent`'s call `command_of(scratchpad)` runs. With `want` "deny" the call
     is refused, and the refusal names scratchpad-owner, neither the folder nor the files. With "allow" it passes.
-    With `folder` a refusal must be the folder's reason, which names a folder; the file's reason names a file, so it
-    fails here. With
+    With `folder` a refusal must be the folder's reason, which says that the folder holds another agent's file. With
     `overwrite` a refusal must be the overwrite reason, which says that writing over the file destroys work."""
     fx = spo_fixture(tag)
     problems = spo_folder_writes(fx, name, writes)
@@ -840,7 +840,7 @@ def spo_folder_case(tag, name, writes, agent, command_of, passed, want="deny", f
         problems.append(spo_allowed(name, got, reason))
     else:
         problems.append(spo_refused(name, got, reason, banned))
-        if folder and got == "deny" and "folder" not in reason:
+        if folder and got == "deny" and SPO_FOLDER_WHY not in reason:
             problems.append("%s: the refusal is not the folder's reason (%s)" % (name, reason[:100]))
         if overwrite and got == "deny" and SPO_WRITE_OVER not in reason:
             problems.append("%s: the refusal is not the overwrite reason (%s)" % (name, reason[:100]))
