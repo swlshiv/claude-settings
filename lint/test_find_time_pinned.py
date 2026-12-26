@@ -3320,6 +3320,165 @@ class HangRemedyAndBinTest(BaseModeCase):
         self.assertIn("0 unread", out, "a bin/ file with no shebang line was read as Python: " + out)
 
 
+# ---- a test retry is the category `retry` (decision test-practices, P6) ----------------------------
+
+class RetryTest(FinderCase):
+    """A retry reruns a failed test until it passes, in a runner config, a workflow, a Makefile or a script. A
+    retry of anything else is not one."""
+
+    def retry_rows(self):
+        _, out = self.report()
+        return {(f["path"], f["line"]) for f in out["findings"] if f["category"] == "retry"}
+
+    def assert_listed(self, rel, text, *needles):
+        self.put(rel, text)
+        self.assertEqual(self.retry_rows(), {(rel, lineno(text, n)) for n in needles},
+                         "the retry in %s is not listed as `retry`, line for line" % rel)
+
+    def assert_clean(self, files, why):
+        for rel, text in files.items():
+            self.put(rel, text)
+        self.assertEqual(self.retry_rows(), set(), why + " is listed as a test retry")
+
+    def test_retries_with_a_colon_in_a_runner_config(self):
+        self.assert_listed("app/playwright.config.ts", src(
+            "export default defineConfig({",
+            "  retries: 2,",
+            "});",
+        ), "retries: 2")
+
+    def test_retries_that_are_zero_on_one_branch_only(self):
+        self.assert_listed("playwright.config.ts", src(
+            "export default defineConfig({",
+            "  retries: process.env.CI ? 2 : 0,",
+            "});",
+        ), "retries:")
+
+    def test_retries_with_an_equals_sign_in_a_runner_config(self):
+        self.assert_listed(".config/nextest.toml", src("[profile.ci]", "retries = 2"), "retries = 2")
+
+    def test_retry_times_call(self):
+        self.assert_listed("tests/flaky.test.js", src(
+            "jest.retryTimes(3);",
+            'test("loads", () => {});',
+        ), "retryTimes")
+
+    def test_retry_tests_on_failure_switch_in_a_workflow(self):
+        self.assert_listed(".github/workflows/ui.yml", src(
+            "jobs:",
+            "  ui:",
+            "    env:",
+            "      UI_TEST: xcodebuild test-without-building -retry-tests-on-failure",
+        ), "UI_TEST:")
+
+    def test_test_iterations_above_one_in_a_makefile(self):
+        self.assert_listed("Makefile", src(
+            "ui-test:",
+            "\txcodebuild test -scheme App -test-iterations 2",
+        ), "-test-iterations")
+
+    def test_reruns_switch_in_a_script(self):
+        self.assert_listed("scripts/ci-test.sh", SH_HEAD + src("python3 -m pytest --reruns 2 tests"), "--reruns")
+
+    def test_reruns_switch_in_a_pytest_config(self):
+        self.assert_listed("pytest.ini", src("[pytest]", "addopts = --reruns=3"), "--reruns")
+
+    def test_flaky_mark_with_reruns(self):
+        self.assert_listed("tests/test_load.py", src(
+            "import pytest",
+            "",
+            "@pytest.mark.flaky(reruns=3)",
+            "def test_load():",
+            "    assert True",
+        ), "mark.flaky")
+
+    def test_flaky_decorator_from_the_flaky_package(self):
+        self.assert_listed("tests/test_save.py", src(
+            "from flaky import flaky",
+            "",
+            "@flaky",
+            "def test_save():",
+            "    assert True",
+        ), "@flaky")
+
+    def test_comment_openers_and_a_lone_quote_do_not_hide_a_retry(self):
+        files = {
+            "playwright.config.ts": (src(
+                "const banner = `",
+                "  /* not a comment",
+                "`;",
+                "export default { use: { baseURL: 'http://x' }, retries: 1 };",
+            ), "retries: 1"),
+            ".github/workflows/ui.yml": (src(
+                "jobs:",
+                "  ui:",
+                "    steps:",
+                "      - name: Don't stop",
+                '        run: echo "# ui" && xcodebuild test -retry-tests-on-failure',
+            ), "run: echo"),
+        }
+        for rel, (text, _) in files.items():
+            self.put(rel, text)
+        self.assertEqual(self.retry_rows(), {(rel, lineno(t, n)) for rel, (t, n) in files.items()},
+                         "a comment opener in a string, a template literal or a lone quote hides a retry")
+
+    def test_check_fails_on_a_retry(self):
+        text = src("export default { retries: 2 };")
+        self.put("playwright.config.ts", text)
+        proc = run(self.root, "--check")
+        self.assertEqual(proc.returncode, 1, "--check does not fail on a test retry: " + proc.stdout)
+
+    def test_zero_retries_and_one_iteration_are_clean(self):
+        self.assert_clean({
+            "playwright.config.ts": src("export default { retries: 0 };"),
+            ".config/nextest.toml": src("[profile.ci]", "retries = 0"),
+            "Makefile": src("ui-test:", "\txcodebuild test -scheme App -test-iterations 1"),
+        }, "a retry count of 0, or one iteration,")
+
+    def test_a_comment_is_clean(self):
+        self.assert_clean({
+            ".github/workflows/ui.yml": src("# -retry-tests-on-failure runs a failed test once more", "on: push"),
+            "Makefile": src("# never pytest --reruns 2", "test:", "\tpytest"),
+            "scripts/ci-test.sh": SH_HEAD + src("pytest tests  # no -test-iterations 3 here"),
+            "playwright.config.ts": src("// retries: 2", "/* retries: 3 */", "export default {};"),
+            "tests/test_load.py": src("# @pytest.mark.flaky(reruns=3)", "def test_load():", "    assert True"),
+        }, "a comment")
+
+    def test_a_retry_spelled_in_a_string_of_a_test_is_clean(self):
+        self.assert_clean({
+            "tests/test_argv.py": src('ARGV = ["xcodebuild", "-retry-tests-on-failure", "-test-iterations", "3"]',
+                                      'CONFIG = """', "retries = 4", '"""'),
+            "tests/fixture.test.ts": src("const config = `", "  retries: 2,", "  // jest.retryTimes(3)", "`;",
+                                         "const note = 'jest.retryTimes(3)';"),
+        }, "text in a string of a test")
+
+    def test_a_retry_after_header_is_clean(self):
+        self.assert_clean({
+            "scripts/ci-test.sh": SH_HEAD + src('grep -i "^retry-after:" headers.txt'),
+            "tests/limit.test.ts": src('const headers = { "retry-after": "5" };'),
+        }, "a retry-after header")
+
+    def test_a_network_retry_of_a_download_is_clean(self):
+        self.assert_clean({
+            "Makefile": src("wait:", "\tcurl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1/x"),
+            ".github/workflows/get.yml": src("jobs:", "  get:", "    steps:",
+                                             "      - run: curl -fsS --retry 3 https://example.invalid/x"),
+            "scripts/check-tools.sh": SH_HEAD + src("curl -fsSL --retry 3 -o x.zip https://example.invalid/x.zip"),
+        }, "a network retry of a download")
+
+    def test_a_rerun_of_a_failed_ci_job_is_clean(self):
+        self.assert_clean({
+            ".github/workflows/alarm.yml": src("jobs:", "  again:", "    steps:",
+                                               "      - run: gh run rerun ${{ github.event.workflow_run.id }} --failed"),
+        }, "a rerun of a failed CI job")
+
+    def test_a_retry_in_product_code_is_clean(self):
+        self.assert_clean({
+            "src/net.py": src("retries = 3"),
+            "src/client.ts": src("export const client = makeClient({ retries: 3 });"),
+            "bin/fetch": PY_HEAD + src('SWITCHES = ("-retry-tests-on-failure", "-test-iterations")'),
+        }, "a retry in product code")
+
 if __name__ == "__main__":
     try:
         unittest.main()
