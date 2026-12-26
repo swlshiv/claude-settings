@@ -513,6 +513,8 @@ PYTHON_WORD = re.compile(r"^(?:python(?:\d+(?:\.\d+)?)?(?:\.exe)?|py|\$[({]?(?:P
 PRINTS = {"echo", "printf", "grep", "rg"}  # a command whose words are text to it
 BEFORE_WORDS = {"do", "then", "else", "!", "time", "env", "nice", "sudo", "exec", "verdict", "compile-queue", "run", "--",
                 "timeout", "poetry", "uv", "pipenv", "npx", "xvfb-run"}  # words that may stand before the command
+# Words that lead on to the command a flag belongs to, so that `if grep` and `git grep` are a grep.
+LEAD_WORDS = {"if", "elif", "while", "until", "git", "xargs"}
 RUN_KEY = re.compile(r"^([ \t]*(?:- )?)run:[ \t]*(.*)$")
 FOLD_MARK = re.compile(r"^>[+-]?\d?[ \t]+")  # left in front of a folded `run:` that uncommented() joined
 BLOCK_MARK = re.compile(r"^[|>][+-]?\d?$")
@@ -594,13 +596,13 @@ def release(words):
     return [w.replace(HELD_SPACE, " ") for w in words]
 
 
-def _command_at(words):
+def _command_at(words, before=BEFORE_WORDS):
     """The index of the command word of one command: past assignments, wrappers and their flags."""
     for at, word in enumerate(words):
         bare = word.lstrip("@-+") if word != "--" else word
         if "=" in bare and re.match(r"^[A-Za-z_]\w*=", bare):
             continue
-        if posixpath.basename(bare) in BEFORE_WORDS or word.startswith("-") and at or word.isdigit():
+        if posixpath.basename(bare) in before or word.startswith("-") and at or word.isdigit():
             continue
         return at
     return None
@@ -692,13 +694,25 @@ def _pytest_loads(args, folder, files, testpaths):
             paths.append(args[at].split("::")[0])
         at += 1
     found = []
+    nears = []
     for path in paths or testpaths.get(folder) or ["."]:
         near = _norm(folder, path)
+        if "*" in near or "?" in near:  # pytest expands a glob in testpaths, the shell one in a command
+            match = _glob(near)
+            nears += sorted(p for p in set(files) | _folders(files) if match.match(p))
+        else:
+            nears.append(near)
+    for near in nears:
         if near in files:
             found.append(near)
         else:
             found += [f for f in files if _under(f, near) and is_test_file(f)]
     return found
+
+
+def _folders(files):
+    """Each folder that holds a file of `files`."""
+    return {f.rsplit("/", i)[0] for f in files for i in range(1, f.count("/") + 1)}
 
 
 def _own_runner_loads(tree, runner, files):
@@ -722,9 +736,8 @@ def _own_runner_loads(tree, runner, files):
     if not patterns and discovers:
         patterns = [_glob("test*.py")]
     home = posixpath.dirname(runner)
-    tracked_folders = {f.rsplit("/", i)[0] for f in files for i in range(1, f.count("/") + 1)}
     folders = {_norm(base, t) for t in texts if t and not t.startswith(("/", ".")) for base in ("", home)}
-    folders = (folders & tracked_folders) or {home}
+    folders = (folders & _folders(files)) or {home}
     return [f for f in files if any(p.match(posixpath.basename(f)) for p in patterns) and any(_under(f, d) for d in folders)]
 
 
@@ -859,15 +872,13 @@ def flag_grade(value, line, flag):
 
 
 def command_flags(words):
-    """[(flag, value)] of each zero-case flag one command passes. After a word in PRINTS a flag is text, past
-    `if`, `while` or `!` too."""
-    found, before = [], set()
-    for word in words:
-        flag, _, value = word.partition("=")
-        if flag in ZERO_FLAGS and not PRINTS & before:
-            found.append((flag, value))
-        before.add(posixpath.basename(word.lstrip("@-+")))
-    return found
+    """[(flag, value)] of each zero-case flag one command passes. When the command word is in PRINTS, a flag
+    after it is text. An argument of that name is no command."""
+    at = _command_at(words, BEFORE_WORDS | LEAD_WORDS)
+    if at is not None and posixpath.basename(words[at].lstrip("@-+")) in PRINTS:
+        words = words[:at]
+    parts = (word.partition("=") for word in words)
+    return [(flag, value) for flag, _, value in parts if flag in ZERO_FLAGS]
 
 
 def _is_object_key(before):
