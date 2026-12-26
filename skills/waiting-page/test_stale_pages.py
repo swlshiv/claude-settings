@@ -5239,11 +5239,14 @@ class PageBuiltWrite(unittest.TestCase):
         git(self.root, "remote", "add", "origin", self.origin)
         git(self.root, "push", "-q", "origin", "HEAD:refs/heads/roadmap")
 
-    def publish(self, path, url=URL % "sspage"):
+    def publish(self, path, url=URL % "sspage", cloud=False):
         home = os.path.join(self.tmp.name, "home")
         os.makedirs(home, exist_ok=True)
         env = dict(os.environ, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"))
         payload = {"tool_name": "Artifact", "cwd": self.root, "tool_input": {"url": url, "file_path": path}}
+        if cloud:
+            payload = {"tool_name": "mcp__claude-artifacts__publish_files", "cwd": self.root,
+                       "tool_input": {"slug": url, "files": [{"as": "index.html", "path": path}]}}
         r = subprocess.run([sys.executable, os.path.join(self.checkout, "hooks", "page_built_write.py")],
                            input=json.dumps(payload), capture_output=True, text=True, timeout=120, env=env)
         self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout + r.stderr)
@@ -5260,6 +5263,10 @@ class PageBuiltWrite(unittest.TestCase):
         first = self.tip()
         self.assertEqual(self.publish(self.page), "")
         self.assertEqual(self.tip(), first, "a file that already names this page was committed again")
+
+    def test_a_cloud_publish_files_republish_pushes_the_file(self):
+        self.assertEqual(self.publish(self.page, cloud=True), "")
+        self.assertEqual(json.loads(git(self.origin, "show", "roadmap:" + self.RECORD).stdout)["blob"], self.blob)
 
     def test_a_page_behind_main_and_another_artifact_write_nothing(self):
         first = self.tip()
