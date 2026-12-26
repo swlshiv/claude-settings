@@ -12,6 +12,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import re
 import shutil
 import sys
 import unittest
@@ -382,6 +383,78 @@ class FixtureCases(unittest.TestCase):
         self.assertIn("return value", found[0], "the bare m.run_cases(...) finding does not name the dropped return value: %r" % found)
         clean = checker().problems(fixture("attribute_run_cases_assigned", ASSIGNED_ATTRIBUTE_RUN_CASES))
         self.assertEqual(clean, [], "code = m.run_cases(...) is reported: %r" % clean)
+
+
+BASE_HELPER = (
+    "import unittest\n"
+    "\n"
+    "\n"
+    "class Base(unittest.TestCase):\n"
+    "    pass\n"
+)
+
+
+def on_base(imports, base):
+    """A test file with no unittest.main whose one class takes `base`, reached by the `imports` lines."""
+    return "%s\n\n\nclass Cases(%s):\n    def test_one(self):\n        self.assertTrue(True)\n" % (imports, base)
+
+
+class ReachCases(unittest.TestCase):
+    """The files and classes a run reaches that a `test_*.py` name and a `*TestCase` base name do not show."""
+
+    def one_suffix_problem(self, name, files, rel):
+        found = checker().problems(tree(name, files))
+        self.assertEqual(found, [rel + ": " + SUFFIX], "want one no-main problem for %s, got %r" % (rel, found))
+
+    def test_a_file_named_x_test_is_read(self):
+        self.one_suffix_problem("suffix_name", {"one_test.py": SUITE_WITHOUT_MAIN}, "one_test.py")
+
+    def test_a_base_from_a_helper_file_makes_a_testcase(self):
+        for label, imports, base, helper in (
+                ("from-import", "from suitebase import Base", "Base", "suitebase.py"),
+                ("from-import as", "from suitebase import Base as B", "B", "suitebase.py"),
+                ("import", "import suitebase", "suitebase.Base", "suitebase.py"),
+                ("relative", "from .suitebase import Base", "Base", "suitebase.py"),
+                ("star", "from suitebase import *", "Base", "suitebase.py"),
+                ("from package import module", "from pkg import suitebase", "suitebase.Base", "pkg/suitebase.py"),
+                ("from package import module as", "from pkg import suitebase as sb", "sb.Base", "pkg/suitebase.py"),
+                ("module-level rebind", "import suitebase\n\nLive = suitebase.Base", "Live", "suitebase.py"),
+                ("tuple rebind", "import suitebase\n\nLive, tok = suitebase.Base, suitebase.__name__", "Live", "suitebase.py")):
+            with self.subTest(label):
+                self.one_suffix_problem("base_" + re.sub(r"\W+", "_", label),
+                                        {"test_one.py": on_base(imports, base), helper: BASE_HELPER}, "test_one.py")
+
+    def test_the_helper_in_the_same_folder_wins(self):
+        plain = "class Base:\n    pass\n"
+        files = {"a/suitebase.py": plain, "b/suitebase.py": BASE_HELPER, "b/test_one.py": on_base("from suitebase import Base", "Base")}
+        self.one_suffix_problem("same_folder_is_a_testcase", files, "b/test_one.py")
+        files = {"a/suitebase.py": BASE_HELPER, "b/suitebase.py": plain, "b/test_one.py": on_base("from suitebase import Base", "Base")}
+        found = checker().problems(tree("same_folder_is_plain", files))
+        self.assertEqual(found, [], "a plain base in the same folder lost to a TestCase of the same name elsewhere: %r" % found)
+
+    def test_a_runner_that_runs_outside_a_plain_main_block_is_not_reported_as_no_main(self):
+        for label, tail in (
+                ("bare top-level call", "unittest.main()\n"),
+                ("guard in try", 'try:\n    if __name__ == "__main__":\n        unittest.main()\nfinally:\n    pass\n'),
+                ("guard in if", 'if True:\n    if __name__ == "__main__":\n        unittest.main()\n'),
+                ("name in a tuple", 'if __name__ in ("__main__", "cases"):\n    unittest.main()\n')):
+            with self.subTest(label):
+                found = checker().problems(fixture("outside_guard_" + label.replace(" ", "_"), SUITE_WITHOUT_MAIN + "\n\n" + tail))
+                self.assertFalse([f for f in found if f.endswith(SUFFIX)], "%s runs the cases, yet: %r" % (label, found))
+
+    def test_each_other_spelling_of_a_runner_is_clean(self):
+        for label, body in (
+                ("unittest alias", "import unittest as ut\n\n\nif __name__ == \"__main__\":\n    ut.main()\n"),
+                ("pytest.main", "import sys\nimport pytest\n\n\nif __name__ == \"__main__\":\n    sys.exit(pytest.main([__file__]))\n"),
+                ("named text runner", "import sys\n\n\nif __name__ == \"__main__\":\n    runner = unittest.TextTestRunner()\n"
+                                      "    suite = unittest.defaultTestLoader.loadTestsFromTestCase(Cases)\n"
+                                      "    sys.exit(not runner.run(suite).wasSuccessful())\n")):
+            with self.subTest(label):
+                found = checker().problems(fixture("runner_" + label.replace(" ", "_"), SUITE_WITHOUT_MAIN + "\n\n" + body))
+                self.assertEqual(found, [], "%s runs the cases, yet: %r" % (label, found))
+
+    def test_a_suite_that_lost_its_test_prefixes_and_that_nothing_imports_stays_a_problem(self):
+        self.one_suffix_problem("lost_prefix", {"test_one.py": SUITE_WITHOUT_MAIN.replace("def test_one", "def check_one")}, "test_one.py")
 
 
 class RunClassCases(unittest.TestCase):
