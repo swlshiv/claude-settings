@@ -4314,7 +4314,19 @@ jobs:
       # A test of the early exit only (decision run-cancel): it fails this job in the merge queue run of its own pull request.
       - name: Fail in this pull request's own queue run
         if: ${{ (needs.scope.outputs.guard == 'true') && github.event_name == 'merge_group' && contains(github.event.merge_group.head_ref, '/pr-5915-') }}
-        run: exit 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        # Fails only once the entry stands at the front, so the queue need not be empty. The test is comment.sh's own read of the front.
+        run: |
+          for try in $(seq 1 150); do
+            status="$(gh api -X GET "repos/$REPO/compare/main...$BASE_SHA" --jq .status)" || status=unread
+            echo "$(date -u +%T) base is $status"
+            case "$status" in behind|identical) exit 1 ;; esac
+            sleep 20
+          done
+          exit 1
 
       # The per-mutant verdicts stay across a rerun of this run (decision hang-stop: a stopped run resumes). The shard step writes one
       # verdict file per mutant into this folder (hooks/mutate_shared.py reads MUTATE_VERDICT_DIR; a verdict from other code is ruled out
