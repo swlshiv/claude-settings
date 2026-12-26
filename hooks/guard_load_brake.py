@@ -850,9 +850,78 @@ def running_agent_hit(payload, tool: str) -> tuple:
     return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
+# A SESSION THAT ANOTHER SESSION STARTED (owner, 17:47 CST Dec 24 2026, card 1361; decision machine-load-brake, "Started sessions").
+# Its own shell and file writes stop at Full as a running agent's do. The desktop app's record of the session names the one that
+# started it. A session that holds a standing hat goes on: it is the one that frees the machine.
+LOAD_STARTED_FULL_REASON = (
+    "the machine is full (%s), and another session started this one, so its commands and file writes stop until the load drops. "
+    "If you changed files, first keep your work: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
+    "(in another folder, `git -C <dir>` on each). Then set one one-time check-in to go on, tell the session that started you the "
+    "reading, and end your turn. (decision machine-load-brake, a full machine stops a session that another session started)")
+
+
+def started_session_ids():
+    """The ids this session goes by (its desktop id, its current chat and its earlier chats) when the desktop app's record says another
+    session started it (`spawnedFrom`), else None. None for a session the owner opened or forked himself (`userFork`), for a fork the
+    record does not say who made, for one with no desktop id, and for a record that cannot be read. One glob and one file read."""
+    import lease   # here, not at the top: most calls never reach this read
+    import override
+    host = lease.host_local_id()
+    record, _why = override.desktop_record(host[len(override.DESKTOP_PREFIX):]) if host else (None, "")
+    parent = record.get("spawnedFrom") if record else None
+    if not isinstance(parent, dict) or not parent.get("sessionId"):
+        return None
+    if record.get("forkedFromSessionId") and parent.get("userFork") is not False:
+        return None
+    prior = record.get("priorCliSessionIds")
+    return [host, record.get("cliSessionId")] + (prior if isinstance(prior, list) else [])
+
+
+def holds_standing_hat(payload, ids):
+    """Whether a live standing hat (lease.STANDING_HATS) names one of `ids` or this session's holder id. It reads the lease refs of the
+    project's checkout, of the cwd, and of the clone behind the config folder's hooks: a hat holder may work in another repo, whose
+    refs hold no such lease. True at the first match, False when a read found none, None when no lease refs could be read. One local
+    git start per checkout, no network."""
+    import lease
+    import own_session
+    from shared_names import config_dir
+    holders = [one for one in ids if isinstance(one, str)] + [lease.holder_id(os.environ, payload.get("session_id"))]
+    answer = None
+    for where in dict.fromkeys((os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd"), os.path.join(config_dir(), "hooks"))):
+        held = own_session.lease_held_by(where, lease.STANDING_HATS, holders)
+        if held:
+            return True
+        answer = held if answer is None else answer
+    return answer
+
+
+def started_session_hit(payload, tool: str) -> tuple:
+    """(rule reason, matched) when the own shell or file-write call of a session that another session started meets a full machine,
+    else ("", ""). An agent's call is running_agent_hit's. The load is read first, so the record and the lease are read only at
+    Full. An unread record, an unread lease or any error stops nothing. The last commit passes (last_commit_call), and so does a
+    disk cleanup (audit_cleanup_form)."""
+    if not isinstance(payload, dict) or is_cloud() or tool not in RUNNING_AGENT_TOOLS or payload.get("agent_id"):
+        return "", ""
+    try:
+        import lease
+        if not lease.host_local_id():
+            return "", ""
+        reading = read_load()
+        full = load_full(reading, critical=False) + cpu_full(reading)
+        given = payload.get("tool_input")
+        if not full or last_commit_call(tool, given) or audit_cleanup_form(tool, given):
+            return "", ""
+        ids = started_session_ids()
+        if ids is None or holds_standing_hat(payload, ids) is not False:
+            return "", ""
+    except Exception:
+        return "", ""
+    return LOAD_STARTED_FULL_REASON % ", ".join(full), ", ".join(full)
+
+
 def cpu_full(reading) -> list:
     """The CPU reading as text when it is at or over the Full limit, else []. A start call's Full (load_full) leaves the CPU out:
-    the CPU Full limit stops a running agent's shell and file writes only (owner, 22:05 CST Dec 6 2026).
+    the CPU Full limit stops the shell and file writes of a running agent (owner, 22:05 CST Dec 6 2026) and of a started session.
     An unread or malformed reading counts as normal."""
     if not isinstance(reading, dict):
         return []

@@ -333,14 +333,14 @@ def _lease_rows(where, hats=None):
 
 
 def lease_held_by(where, hat, holders):
-    """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
-    None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
-    send id, which is "" for a holder of another shape. One local git read."""
-    leases = _live_leases(where, (hat,))
+    """Whether a live lease on `hat` (one name, or a tuple of names) in the checkout `where` names one of `holders` on its `holder:`
+    or `local:` line: True or False, None when the refs cannot be read. It compares the lines themselves (lease.holder_id forms the
+    session's own id), not the send id, which is "" for a holder of another shape. One local git read."""
+    leases = _live_leases(where, (hat,) if isinstance(hat, str) else hat)
     if leases is None:
         return None
     wanted = {h for h in holders if h}
-    return any(record.fields.get("holder", "") in wanted for _hat, _role, record in leases)
+    return any(record.fields.get(line, "") in wanted for _hat, _role, record in leases for line in ("holder", "local"))
 
 
 def _asked_leases(where):
