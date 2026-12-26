@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "dropped",
- "updatedAt": "2026-12-26T13:52:49-06:00",
+ "updatedAt": "2026-12-26T13:53:52-06:00",
  "id": "home-adlist-publish-failed",
  "title": "Fix the nightly ad-list publish the memory guard stopped",
  "why": "The block lists on the phone go stale.",
  "source": "Compliance session mail 56927490699d, Dec 26.",
- "note": "Waiting page card 1403. Card 1403 closed: skip the ad lists (ruling own-home-adlists-skipped)."
+ "note": "Waiting page card 1403. Card 1403 answered: skip the ad lists; the card is still open on the page (ruling own-home-adlists-skipped)."
 }
