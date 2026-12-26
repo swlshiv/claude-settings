@@ -4047,7 +4047,9 @@ def case_keep_going_wake_is_not_stale_after_a_notice_or_refusal():
         check("wake: %s after the hook started does not hold" % label, held == "", held)
     for label, late in (
             ("a queued prompt", {"type": "queue-operation", "operation": "enqueue", "content": "stop that"}),
-            ("an unmarked prompt", {"type": "user", "message": {"role": "user", "content": "stop that"}})):
+            ("an unmarked prompt", {"type": "user", "message": {"role": "user", "content": "stop that"}}),
+            ("a cloud message from another session", {"type": "queue-operation", "operation": "enqueue", "content":
+                "<task-notification>\n<task-type>queued-remote-notifications</task-type>\n</task-notification>"})):
         path = write_jsonl(os.path.join(ROOT, "late.jsonl"), ASKED)
         size = os.path.getsize(path)
         with open(path, "a", encoding="utf-8") as f:

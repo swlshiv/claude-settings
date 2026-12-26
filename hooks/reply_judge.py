@@ -866,7 +866,7 @@ def prompt_text(entry):
 def sent_prompt(entry, text):
     """True only for a prompt the app marks as typed by a person (origin `human`) or sent by another session (origin
     `peer`, or a message that opens with the peer frame), as its own turn or taken in mid-turn (`queued_command`).
-    An entry with no such mark does not count, so anything new the app or a hook puts in holds the wake."""
+    An entry with no such mark does not count as sent."""
     attached = entry.get("attachment") or {}
     if attached.get("type") == "queued_command":
         source = attached
@@ -886,12 +886,14 @@ def sent_prompt(entry, text):
 
 # How the app's own prompts open: a task notice and another hook's refusal. Neither is newer work from anyone.
 NOTICE_HEADS = ("<task-notification>", "Stop hook feedback", "Stop hook blocking error")
+# The one task notice that is newer work: it carries another session's cloud message (decision session-messages).
+REMOTE_NOTICE = "<task-type>queued-remote-notifications</task-type>"
 
 
 def newer_work(entry, text):
-    """True for a prompt that may hold newer work than the judged reply: every one but the app's own notices. A cloud
-    message, a terminal prompt and a still-queued prompt carry no mark, so an unknown prompt counts."""
-    if sent_prompt(entry, text):
+    """True for a prompt that may hold newer work than the judged reply: every one but the app's own notices. A terminal
+    prompt and a still-queued prompt carry no mark, so an unknown prompt counts."""
+    if sent_prompt(entry, text) or REMOTE_NOTICE in text:
         return True
     rest = APP_BLOCKS.sub("", text).lstrip()
     return bool(rest) and not rest.startswith(NOTICE_HEADS)
