@@ -170,6 +170,8 @@ def _guard_constant(name, path=GUARD):
 # starts the run.
 AGENT_SPAWN = os.path.join(os.path.dirname(GUARD), "guard_agent_spawn.py")
 os.environ.pop(_guard_constant("ROLE_WORKFLOW_MODEL_ENV", AGENT_SPAWN), None)
+# A cloud session's own id would bind cases to a lane; a case that needs one sets it through its own `env`.
+os.environ.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
 
 # An `added` before the placement cutoff, so a section's item is not judged as a new set (rule item-placed). The sections run
 # in this module's globals, and test_guard does not import test_call_judge (an import there makes and sweeps a run folder).
