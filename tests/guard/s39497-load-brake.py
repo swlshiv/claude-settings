@@ -1683,6 +1683,8 @@ def lb_hold_check(later, want, held, names=(), lacks=(), first=None, given=None,
         spec = {"mode": "judge", "reading": lb_reading(**(LB_HOT if first is None else first)),
                 "later": [one if isinstance(one, str) else lb_reading(**one) for one in later], "lift": lift}
         got, reason, side = lb_run("Bash", spec, given or {"command": "echo hi"}, agent=agent, **kwargs)
+        if lift and got == "unparsable" and "override lifted: load-brake" in reason and "permissionDecision" not in reason:
+            got = "allow"   # a lifted call prints the lift notice and no decision
         if got != want:
             return False, "%s, want %s: %s" % (got, want, reason[:200])
         if not held[0] <= side.get("held", -1) <= held[1]:
@@ -1719,7 +1721,7 @@ lb_add("the pause: the owner's override lifts the whole brake, memory that fille
        lb_hold_check([dict(LB_HOT, memory_pct=97.2)], "allow", (5, 25), lift="during"))
 for _what, _command in (("a heavy command", "npm install"), ("a test run outside the compile queue", "python3 -m pytest tests/x.py")):
     lb_add("the pause: %s never waits, because a later brake rule refuses it" % _what,
-           lb_hold_check([LB_HOT, LB_COOL], "deny", (0, 0), names=(LB_COMPILE_QUEUE,), lacks=(LB_STOP_AGENT,), given={"command": _command}))
+           lb_hold_check([LB_HOT, LB_HOT, LB_HOT, LB_COOL], "deny", (0, 0), names=(LB_COMPILE_QUEUE,), lacks=(LB_STOP_AGENT,), given={"command": _command}))
     lb_add("the pause: %s runs at once under the owner's override" % _what,
            lb_hold_check([LB_HOT, LB_COOL], "allow", (0, 0), lift="before", given={"command": _command}))
 lb_add("the pause: a started session's shell waits too, then runs",

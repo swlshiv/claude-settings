@@ -842,7 +842,11 @@ CPU_HOLD_POLL_S = (10.0, 20.0)   # time-pinned-ok: only how soon a held call see
 LOAD_HELD_REASON = (
     "the machine is still full (%s) after a wait of %d minutes. Send the same call again to go on waiting: it runs when the load drops. "
     "If your work can stop here, keep it instead: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
-    "(in another folder, `git -C <dir>` on each). Then end your turn and report the reading. (decision machine-load-brake, a full CPU pauses a call in place)")
+    "(in another folder, `git -C <dir>` on each). %s (decision machine-load-brake, a full CPU pauses a call in place)")
+# How a caller whose work can stop ends its turn after a wait that ran out: an agent, and a session that another session started.
+LOAD_HELD_AGENT_END = "Then end your turn and report the reading."
+LOAD_STARTED_END = ("Write your own handoff too: that passes. Then set one one-time check-in to go on, tell the session that started you the "
+                    "reading, and end your turn.")
 
 
 def cpu_hold_seconds() -> float:
@@ -853,9 +857,12 @@ def cpu_hold_seconds() -> float:
         return 0.0
 
 
-def wait_out_full_cpu() -> bool:
-    """Wait while the CPU is at Full (wait_for_cpu). True when the wait ended because the load fell, could not be read or was lifted by
-    the owner's override. False when the time ran out. Each poll is one read_load."""
+CPU_FELL, CPU_LIFTED, CPU_STAYED = "fell", "lifted", "stayed"   # how a wait at CPU Full ended
+
+
+def wait_out_full_cpu() -> str:
+    """Wait while the CPU is at Full (wait_for_cpu). CPU_FELL when the load fell or could not be read, CPU_LIFTED when the owner's
+    override ended the wait (the grant is spent), CPU_STAYED when the time ran out. Each poll is one read_load."""
     latest = {}
 
     def read():
@@ -866,33 +873,36 @@ def wait_out_full_cpu() -> bool:
     def judge(per_cpu):
         return _judge(per_cpu, _load_value(latest, "cpu_full_limit"), "full-cpu", latest.get("brake_mode") or MODE_NORMAL)
     try:
-        wait_for_cpu("this call", say=lambda text: None, sleep=time.sleep, read=read, poll=random.uniform(*CPU_HOLD_POLL_S),
-                     limit_s=cpu_hold_seconds(), read_critical=lambda: False, judge=judge)
+        lifted = wait_for_cpu("this call", say=lambda text: None, sleep=time.sleep, read=read, poll=random.uniform(*CPU_HOLD_POLL_S),
+                              limit_s=cpu_hold_seconds(), read_critical=lambda: False, judge=judge)
     except CpuWaitTimeout:
-        return False
-    return True
+        return CPU_STAYED
+    return CPU_LIFTED if lifted else CPU_FELL
 
 
-def full_machine_hit(reading, stop_reason: str) -> tuple:
+def full_machine_hit(payload, tool: str, reading, stop_reason: str, held_end: str) -> tuple:
     """(rule reason, matched) for a shell or file write that `reading` stops, else ("", ""). At CPU Full alone the call waits first,
     and the machine is read again after the wait: it goes on when nothing is Full. Memory and disk never wait, because a wait frees
-    neither."""
+    neither. A command that a later rule of the brake refuses at any such load (a heavy one, or a build or test outside the compile
+    queue) gets that refusal at once: its wait would end in it. `held_end` is what the caller does when the wait ran out."""
     other, cpu = load_full(reading, critical=False), cpu_full(reading)
     if cpu and not other and cpu_hold_seconds():
-        fell = wait_out_full_cpu()
+        given = payload.get("tool_input")
+        for later in (queue_required_hit(tool, given), cpu_shell_hit(tool, given, payload.get("agent_id"))):
+            if later[0]:
+                return later
+        ended = wait_out_full_cpu()
+        if ended == CPU_LIFTED:   # the grant is spent, so no second rule of the brake may ask for it
+            return "", ""
         try:
             reading = read_load()
         except Exception:
             reading = None
-        other = load_full(reading, critical=False)
-        if fell and not other:
+        other, cpu = load_full(reading, critical=False), cpu_full(reading)
+        if not other and (ended == CPU_FELL or not cpu):
             return "", ""
-        if not fell and not other:
-            cpu = cpu_full(reading)
-            if not cpu:
-                return "", ""
-            return LOAD_HELD_REASON % (", ".join(cpu), round(cpu_hold_seconds() / 60)), ", ".join(cpu)
-        cpu = cpu_full(reading)
+        if not other:
+            return LOAD_HELD_REASON % (", ".join(cpu), round(cpu_hold_seconds() / 60), held_end), ", ".join(cpu)
     full = other + cpu
     return (stop_reason % ", ".join(full), ", ".join(full)) if full else ("", "")
 
@@ -912,7 +922,7 @@ def running_agent_hit(payload, tool: str) -> tuple:
         return "", ""
     if last_commit_call(tool, payload.get("tool_input")):
         return "", ""
-    return full_machine_hit(reading, LOAD_LANE_FULL_REASON)
+    return full_machine_hit(payload, tool, reading, LOAD_LANE_FULL_REASON, LOAD_HELD_AGENT_END)
 
 
 # A SESSION THAT ANOTHER SESSION STARTED (owner, 17:47 CST Dec 24 2026, card 1361; decision machine-load-brake, "Started sessions").
@@ -921,8 +931,8 @@ def running_agent_hit(payload, tool: str) -> tuple:
 LOAD_STARTED_FULL_REASON = (
     "the machine is full (%s), and another session started this one, so its commands and file writes stop until the load drops. "
     "If you changed files, first keep your work: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
-    "(in another folder, `git -C <dir>` on each). Write your own handoff too: that passes. Then set one one-time check-in to go on, tell the session that started you the "
-    "reading, and end your turn. (decision machine-load-brake, a full machine stops a session that another session started)")
+    "(in another folder, `git -C <dir>` on each). " + LOAD_STARTED_END +
+    " (decision machine-load-brake, a full machine stops a session that another session started)")
 
 
 STARTED_STOP_PLATFORM = "darwin"   # the ruling names a full Mac
@@ -996,7 +1006,7 @@ def started_session_hit(payload, tool: str) -> tuple:
         ids = started_session_ids()
         if ids is None or holds_standing_hat(payload, ids) is not False:
             return "", ""
-        return full_machine_hit(reading, LOAD_STARTED_FULL_REASON)
+        return full_machine_hit(payload, tool, reading, LOAD_STARTED_FULL_REASON, LOAD_STARTED_END)
     except Exception:
         return "", ""
 
