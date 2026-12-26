@@ -19,7 +19,14 @@ and THEMES below (skill ios-apps); a repo gives none.
 
 --list prints each picture as `<pose>-<theme>-<screen>.png` and starts nothing. A run builds once, holds one simulator
 per device through `sim-test --hold`, folds the Duo through `duo-fold`, and writes the pictures to a new folder under
-TMPDIR, named on the last line. It fails on a missing picture, on a blank picture or one it cannot read as a PNG,
+TMPDIR, named on the last line.
+
+A launch's picture that is blank, or is the home screen's, while the app runs is taken again after a short pause, as is an
+outer-screen picture the launch did not change: a busy Mac draws late. One picture gets RETAKES retakes at most, and the
+retakes of one device share the time its hold leaves after check_hold's estimate. The last picture taken is judged and
+kept, and a retaken one is named with its number of takes.
+
+It fails on a missing picture, on a blank picture or one it cannot read as a PNG,
 on a picture taken with the app not running, on a picture byte-identical to the home screen's in that pose and theme, on
 two screens whose pictures are byte-identical in one pose and theme, when the Duo's outer screen does not show the app
 after its second close, and when a simulator cannot be put back. It judges nothing else: the session opens the pictures
@@ -30,7 +37,8 @@ Before it moves the Duo, a run reads its angle with `"$HINGE" -d <udid> get` (HI
 so it can put the posture back.
 
 Cost per run: the build, one sim-test hold per device, per fold one duo-fold, per picture a terminate, a launch, a
-screenshot and a `launchctl list` (and one openurl for a deep link), and per pose and theme one home-screen picture.
+screenshot and a `launchctl list` (and one openurl for a deep link), and per pose and theme one home-screen picture. A
+retake adds a sleep and a screenshot, and a retaken picture one more `launchctl list`.
 It writes the pictures and one plan file in the new folder, and no log.
 """
 import argparse
@@ -65,6 +73,8 @@ HOLD = 900  # sim-test's longest hold
 PICTURE_SECONDS = 18  # time-pinned-ok: an estimate that refuses a too-large set before it starts; it stops nothing running
 SETUP_SECONDS = 240  # time-pinned-ok: the same estimate: boot settle, install, the first close and the restore
 WAIT = "6"  # seconds between a launch or a fold and its picture: the app finishes drawing
+RETAKE_WAIT = "3"  # seconds before a picture is taken again
+RETAKES = 10  # of one picture, at most
 STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
               "--cellularBars", "4")  # a fixed clock, so one screen shot twice is one picture
 # The rows at the top of a picture that are the status bar's: 62 pt, the top safe-area inset of a Dynamic Island iPhone,
@@ -175,6 +185,9 @@ class Device:
         self.appearance = None
         self.angle_before = None
         self.folded_yet = False
+        self.retake_left = 0.0  # seconds of the hold that the retakes of this device may still use
+        self.retake_cost = float(RETAKE_WAIT)  # what the next one is expected to take: the last one's time
+        self.retaken = []
 
     def simctl(self, *args):
         return command(["xcrun", "simctl", args[0], self.udid] + list(args[1:]))
@@ -199,6 +212,21 @@ class Device:
     def capture(self, path, display):
         flags = ["--display=%s" % display] if display else []
         return self.simctl("io", "screenshot", *(flags + [path]))[0] and os.path.isfile(path) and os.path.getsize(path) > 0
+
+    def retake(self, path, display, wanted):
+        """Take `path` again while `wanted()` and a retake still fits. The number of takes, the first included, or 0
+        when a screenshot failed."""
+        takes = 1
+        while takes <= RETAKES and self.retake_cost <= self.retake_left and wanted():
+            began = time.monotonic()
+            command(["sleep", RETAKE_WAIT])
+            ok = self.capture(path, display)
+            self.retake_cost = time.monotonic() - began
+            self.retake_left -= self.retake_cost
+            takes += 1
+            if not ok:
+                return 0
+        return takes
 
     def running(self):
         ok, text = self.simctl("spawn", "launchctl", "list")
@@ -225,7 +253,13 @@ class Device:
         before, after = (os.path.join(self.out, ".outer-%s.png" % n) for n in ("before", "after"))
         self.close()
         shot = self.capture(before, "LCD") and self.launch(screen) and self.capture(after, "LCD")
-        if not shot or digest(before) == digest(after):
+        unchanged = lambda: digest(before) == digest(after)  # a blank one that differs is an update of the screen
+        if shot and unchanged() and self.running():
+            takes = self.retake(after, "LCD", unchanged)
+            shot = takes > 0
+            if takes > 1:
+                self.retaken.append("the outer screen after the second close: %d takes" % takes)
+        if not shot or unchanged():
             self.failed.append("the outer screen does not show the app after the second close")
         for path in (before, after):
             if os.path.exists(path):
@@ -300,11 +334,20 @@ class Device:
                 if home is None:
                     self.failed.append("%s-%s: no home-screen picture to compare with" % (shot["pose"], shot["theme"]))
             path = os.path.join(self.out, file_name(shot))
-            if not (self.launch(shot["screen"]) and self.capture(path, display)):
+            taken = self.launch(shot["screen"]) and self.capture(path, display)
+            running = taken and self.running()
+            takes = 1
+            if running:  # an app that is not running never draws: its picture is not taken again
+                takes = self.retake(path, display, lambda: blank(path) is True or digest(path) == home)
+                taken = takes > 0
+                if takes > 1:
+                    self.retaken.append("%s: %d takes" % (file_name(shot), takes))
+                    running = taken and self.running()  # it may have ended since the first take
+            if not taken:
                 if os.path.exists(path):
                     os.remove(path)
                 continue
-            if not self.running():
+            if not running:
                 self.failed.append("the app was not running: %s" % file_name(shot))
             if digest(path) == home:
                 self.failed.append("the home screen: %s" % file_name(shot))
@@ -338,13 +381,15 @@ def worker(plan_path, role):
     device = Device(udid, job["app"], job["bundle"], os.path.dirname(plan_path))
     for name in SIGNALS:
         signal.signal(getattr(signal, name), on_signal)
+    shots = [s for s in job["shots"] if POSES[s["pose"]][0] == role]
+    device.retake_left = HOLD - estimate(shots)
     try:
         device.start(role == "duo")
-        device.shoot([s for s in job["shots"] if POSES[s["pose"]][0] == role])
+        device.shoot(shots)
     finally:
         ignore_signals()  # sim-test sends a second TERM; the restore goes on
         device.restore()
-    for line in device.failed:
+    for line in device.retaken + device.failed:
         say(line)
     return 1 if device.failed else 0
 
@@ -450,12 +495,16 @@ def child(args, **kwargs):
     return code
 
 
+def estimate(shots):
+    """The seconds that the pictures of one device are expected to need of its hold."""
+    homes = {(s["pose"], s["theme"]) for s in shots}
+    return SETUP_SECONDS + (len(shots) + len(homes)) * PICTURE_SECONDS if shots else 0
+
+
 def check_hold(shots):
     """Stop a run whose pictures on one device would outlast the hold, before anything starts."""
     for role in ("pro", "duo"):
-        mine = [s for s in shots if POSES[s["pose"]][0] == role]
-        homes = {(s["pose"], s["theme"]) for s in mine}
-        need = SETUP_SECONDS + (len(mine) + len(homes)) * PICTURE_SECONDS if mine else 0
+        need = estimate([s for s in shots if POSES[s["pose"]][0] == role])
         if need > HOLD:
             raise Stop("the %s pictures need about %d s and sim-test holds a simulator %d s at most: take fewer in one "
                        "run with --pose, --theme or --screen" % (role, need, HOLD))
