@@ -1,3 +1,1 @@
-# A take names the folder, not the taker
-
-`mail take --addr <addr> <id>` writes `Taken-by: <addr>`, so the receipt (decision `session-messages`, "Receipt") names the folder. Any session, the sender included, can take with `--addr`. Seen 2026-12-26 by a refuter; no incident.
+- mail-take-names-the-folder: `mail take --addr <addr>` writes that folder address in `Taken-by`, so any session, the sender included, can take for another (decision `session-messages`, "Receipt"). Seen: 2026-12-26 x1
