@@ -37,7 +37,6 @@ Contract the builder codes against. The names are pinned in this block, and each
   During a poll nothing is written, and no listing-*.json file is ever written.
 """
 import contextlib
-import ctypes
 import io
 import json
 import os
@@ -52,6 +51,8 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import test_mail  # noqa: E402  the mailbox suite's fixtures; only the helpers imported below are used
 from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git_subcommand,  # noqa: E402
                        in_folder, program_name, run_cli, snapshot, turn)
@@ -522,59 +523,40 @@ class Windows(MailCase):
                          "git's grandchild ran to its own end: the timeout on git did not end the process tree")
 
 
-class FakeKernel32:
-    """kernel32 as `_pid_alive` sees it for one Windows answer. `opened` False is a refused OpenProcess with the Windows
-    error `error`; else the process has the exit code `exit_code`. As in ctypes, the error is readable only through a
-    library loaded with use_last_error=True."""
-
-    def __init__(self, opened, error=0, exit_code=0):
-        self.opened, self.error, self.exit_code = opened, error, exit_code
-        self.keeps_error, self.last_error, self.asked = False, 0, []
-
-    def load(self, name, *args, use_last_error=False, **kwargs):
-        self.keeps_error = use_last_error
-        return self
-
-    def OpenProcess(self, access, inherit, pid):
-        self.asked.append(pid)
-        if self.opened:
-            return 88  # any nonzero handle
-        if self.keeps_error:
-            self.last_error = self.error
-        return 0
-
-    def GetExitCodeProcess(self, handle, code_ref):
-        code_ref._obj.value = self.exit_code
-        return 1
-
-    def CloseHandle(self, handle):
-        return 1
-
-
 class PidAliveWindows(unittest.TestCase):
     """`_pid_alive` on Windows, on faked kernel32 answers, so it runs on any platform."""
 
-    def alive(self, kernel):
+    def alive(self, **answer):
         with mock.patch.object(mail_mod, "WINDOWS", True), \
-                mock.patch.object(ctypes, "WinDLL", kernel.load, create=True), \
-                mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True), \
-                mock.patch.object(ctypes, "get_last_error", lambda: kernel.last_error, create=True):
-            answer = mail_mod._pid_alive(PARENT_PID)
+                fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(**answer)) as kernel:
+            alive = mail_mod._pid_alive(PARENT_PID)
         self.assertEqual(kernel.asked, [PARENT_PID], "scope: the faked OpenProcess was never asked for this pid")
-        return answer
+        return alive
 
     def test_a_denied_open_of_a_process_reads_as_alive(self):
-        self.assertIs(self.alive(FakeKernel32(opened=False, error=5)), True,
-                      "an access-denied OpenProcess reads as a dead process, so a waiter ends while its parent lives")
+        for label, answer, words in (
+                ("access denied", {"opened": False, "error": 5},
+                 "an access-denied OpenProcess reads as a dead process, so a waiter ends while its parent lives"),
+                ("odd open error", {"opened": False, "error": 31},
+                 "an OpenProcess error that proves nothing reads as a dead process"),
+                ("failed exit read", {"opened": True, "exit_read_fails": True},
+                 "a failed exit-code read reads as a dead process")):
+            with self.subTest(label):
+                self.assertIs(self.alive(**answer), True, words)
+        with self.subTest("control: the lock deadline still ends a waiter whose holder reads unknown"):
+            with mock.patch.object(mail_mod, "WINDOWS", True), \
+                    fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(opened=False, error=31)):
+                stale = mail_mod._lock_is_stale({"pid": PARENT_PID, "deadline": 100}, 101, mail_mod._pid_alive, lambda pid: None)
+            self.assertIs(stale, True, "a lock past its deadline is held for as long as its holder reads unknown")
 
     def test_control_no_such_pid_reads_as_dead(self):
-        self.assertIs(self.alive(FakeKernel32(opened=False, error=87)), False, "a pid with no process reads as alive")
+        self.assertIs(self.alive(opened=False, error=87), False, "a pid with no process reads as alive")
 
     def test_control_an_exited_process_reads_as_dead(self):
-        self.assertIs(self.alive(FakeKernel32(opened=True, exit_code=0)), False, "an exited process reads as alive")
+        self.assertIs(self.alive(opened=True, exit_code=0), False, "an exited process reads as alive")
 
     def test_control_a_live_process_reads_as_alive(self):
-        self.assertIs(self.alive(FakeKernel32(opened=True, exit_code=259)), True, "a live process reads as dead")
+        self.assertIs(self.alive(opened=True, exit_code=259), True, "a live process reads as dead")
 
 
 class Routes(MailCase):
