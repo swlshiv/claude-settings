@@ -368,9 +368,12 @@ def main(argv):
         draft_at = None
         if draft_mode:
             # One read, before the run list: a PR that went to draft has the event; a PR with none has no cut-off.
-            draft_at = newest_draft_time(list_pr_events(repo, pr_number))
+            events = list_pr_events(repo, pr_number)
+            draft_at = newest_draft_time(events)
             if draft_at is None:
-                if event_action() == "closed":  # a close of a draft that is open again: it was never ready, so no run is stale
+                # A close of a draft that is open again: it was never ready, so no run is stale. With no reopened event, the
+                # PR read may be older than the close.
+                if event_action() == "closed" and any(e.get("event") == "reopened" for e in events):
                     print(f"PR {pr_number} is an open draft that was closed and opened again, with no return to draft: nothing cancelled")
                     return 0
                 raise ReadError(f"the PR has no {' or '.join(DRAFT_EVENTS)} event, so there is no cut-off time")
