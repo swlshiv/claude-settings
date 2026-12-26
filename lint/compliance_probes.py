@@ -4730,7 +4730,7 @@ def ci_wiring_faults(placement, chain, rolled, off):
     compliance, so no trigger and no `if:` is judged."""
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup
     from workflow_steps import disables, drop_comment, step_value
-    (top, top_rel, top_job), (flow, rel, job) = placement[0], placement[-1]
+    (top, top_rel, top_job), (flow, _, job) = placement[0], placement[-1]
     file, label, _ = chain[-1]
     at = "job %s, step %s" % (job, label)
     found = []
