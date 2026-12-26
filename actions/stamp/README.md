@@ -304,6 +304,8 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    `checks-10:project-ops skill scaffold suite`, is a step of another job. On a draft, `merge <pr> --confirm` runs
    them through one `bin/ci-job <job> --step NAME ...` per job, jobs in the order the list first names them, before any push and before the ready mark. A FAIL or unknown stops the
    draft: `lanes-run-no-full-ci-job`, a lane runs no full CI job. Absent: no ready check runs, and one line says so.
+   Under `requiredChecks` `"none"`, `merge --lane-lint <pr>` runs them too, and its PASS counts only when they passed
+   (decision `private-repos-no-ci`).
    With the list present, the same run also reads two more checks: the debt-close lint and the open-PR clash. That run is the pre-ready run:
    `merge <pr> --ready`, or `--confirm` on a draft.
    The clash compares the PR's head with every other open PR on its base. It counts a clash only with a PR that is not a draft.

@@ -33,7 +33,9 @@ organization as the owner, does not show that the queue is on. A child repo copi
 | Daily, or by hand | The full suite, where the repo runs one (step 3). | The same. |
 
 Where the repo runs no CI (`merge.requiredChecks` is `"none"`), no run is read at any stage. A lane-lint PASS on the
-live head is the gate, and the repo's own local command, such as `make native-check` for an app, is the test.
+live head is the gate. Where the repo declares `merge.readyChecks`, `merge --lane-lint` runs those rows before it
+posts that PASS, so put the repo's test there and keep it short: it runs once for each head that is linted. Else the
+repo's own local command, such as `make native-check` for an app, is the test.
 
 **Before a push, run only these.** (1) The test cases you add or change, by name. (2) Their red run on the old code.
 (3) Any check you build. (4) `~/.claude/bin/cheap-lints --diff <base>`, where the repo sets `merge.readyChecks`. Exit 2
@@ -411,7 +413,7 @@ A draft cannot merge, so a rollup that skips on a draft blocks nothing (step 11)
 | --- | --- | --- |
 | `"protection"` (the default) | the ruleset or the branch protection names a check, as every merge queue's ruleset does | reads the names from there, and refuses a base that names none |
 | `"first-proof"` | CI runs, and the base names no check. claude-settings uses it too, although its queue requires `all-jobs-passed` | asks for a green `all-jobs-passed` on the head or, with no merge queue, a lane-lint PASS |
-| `"none"` | the repo runs no CI (decision `private-repos-no-ci`) | reads no run. Only a lane-lint PASS holds a bad head back, so never set it where CI runs |
+| `"none"` | the repo runs no CI (decision `private-repos-no-ci`) | reads no run. Only a lane-lint PASS, which covers `merge.readyChecks`, holds a bad head back, so never set it where CI runs |
 
 A pinned list in
 `stamp.json` stops `merge` when it differs from a non-empty list in the ruleset, or in classic protection

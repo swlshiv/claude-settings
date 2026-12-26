@@ -638,6 +638,33 @@ def refuse_cloud_lint(root, target, host, base):
                   f"and mark the pull request ready. Where the draft run holds no {_m.ROLLUP_JOB} job (no merge queue), the ready run is the proof. "
                   f"A pull request that conflicts with its base starts no run: merge {base} into the lane first. {_m.CLOUD_LINT_CITE}")
 
+def run_lint_ready_checks(wt, root, n, info, base, lint_raw, body):
+    """Under requiredChecks "none", run the base's merge.readyChecks on pull request `n` in the lint tree `wt`, because its PASS is the only gate (decision private-repos-no-ci).
+    A row that the lint run `lint_raw` printed a PASS line for does not run again. -> True when every row passed or was skipped by scope, False when the repo owes none.
+    A FAIL or an unknown is a Stop that ends with LANE_LINT_REMEDY, and no flag lifts it. It never prints a ready pass line (part="checks").
+    Cost: one config read; where the repo owes the rows, one run_ready_checks."""
+    head = info["head"]
+    with _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults
+        cfg = _m.load_config(root, base, _m.DEFAULT_CONFIG, " " + _m.LANE_LINT_CITE, head=head, branch=info.get("branch"))["merge"]
+    checks = cfg.get("readyChecks")
+    if cfg.get("requiredChecks") != "none" or not checks:
+        return False
+    passed = {}
+    for job, group in _m.ready_job_groups(checks).items():
+        if job != _m.LINT_JOB:  # a step name in another job is another step
+            continue
+        for (declared, _), (verdict, _, _) in zip(group, _m.step_verdicts(lint_raw, [bare for _, bare in group], "pass")):
+            if verdict == "pass":
+                passed[declared] = ("pass", "")
+    try:
+        _m.run_ready_checks(wt, n, base, checks, covered=passed, body=body, part="checks", named=head, caller=root, source="passed in the lint step run")
+    except _m.Stop as e:
+        message = "\n".join([*[l for l in str(e).splitlines() if "stays a draft" not in l], _m.LANE_LINT_REMEDY])
+        if isinstance(e, _m.LintFail):
+            raise _m.LintFail(message, e.lines, e.log)
+        raise _m.Stop(message)
+    return True
+
 def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False):
     """The lint a lane passes before its head goes on to merge (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
     in a temporary detached worktree, removed on every exit. Takes no lock. Pushes nothing. -> 0 on a pass, else raises Stop.
@@ -661,6 +688,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     (ci_job_import_paths), also runs the head's own bin/ci-job after the tool's copy passes, and passes only when both pass. The head copy's saved PASS
     keys under HEAD_COPY_JOB. A lane that deletes bin/ci-job runs the tool's copy alone and says so.
     A head whose diff touches a mutation test file runs the mutation test.
+    On a pull request under requiredChecks "none", a lint pass then runs the base's merge.readyChecks in the same tree (run_lint_ready_checks), and the PASS comment says they ran.
     `touched_tests` (--touched-tests): after a lint pass only, run_touched_tests runs the tests the head's diff touches in the same tree. A failing test refuses always;
     an unknown (timeout, unloadable selector, unreadable diff) refuses unless `unknown_ok` gives a reason. The PASS line then also names the run and skipped counts.
     A hand-in of a pull request that is not an integration PR is refused while its body names an open replaced pull request (open_named); no override lifts it.
@@ -762,6 +790,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         tool = tool_key()  # taken once, before the job: the read and the write use this key, so a tool-tree edit during the run saves under no new key
         read_sha = head  # the commit ci-job reads below: a saved PASS of another commit is no proof of it
         saved = saved_pass_read(root, head, merged, base, _m.LINT_JOB, body_for_job, tool, read_sha)
+        lint_raw = []  # the lint run's stdout; empty when a saved PASS answered it
         carried = 0  # the CI steps whose saved pass of an earlier head carried to this one, over every ci-job run of this lint
         if saved is not None:
             state, lines, log, liftable = "pass", saved["skipped"], [], False
@@ -769,7 +798,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
             carried += saved["carried"]
             _m.say(f"PASS (cached): ci-job {_m.LINT_JOB} passed at head {head[:9]} on base {merged[1][:9]} with this merge tool; the job is not run again.")
         else:
-            raw = []
+            raw = lint_raw
             state, lines, log, liftable = _m.ci_job_run(wt, _m.LINT_JOB, "--lint", "--base", f"origin/{base}", notes=pin_notes, head_sha=read_sha,
                                                      pr_body=body_for_job, raw=raw)
             run_carried = carried_count(raw)
@@ -806,6 +835,10 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
                     lines = [f"(the head's own {CI_JOB_REL} ran too, because this lane changes the tool)", *h_lines]
         if state == "pass" and touched_tests:
             touched = run_touched_tests(wt, base, head)
+        ready = False  # the ready checks ran and passed: the PASS comment says so
+        tests_passed = touched is None or not (touched[2] or touched[3])
+        if state == "pass" and tests_passed and target.isdigit():
+            ready = run_lint_ready_checks(wt, root, int(target), info, base, lint_raw, body_for_job)
         mutate, mutate_fails = "", []
         if state == "pass" or (liftable and unknown_ok.strip()):  # a lint that fails or stays unknown stops without the run's minutes
             c, changed = _m.git(root, "diff", "--no-renames", "--name-only", f"origin/{base}...{head}")  # no renames: a moved file lists its old path too, as CI's scope reads it
@@ -846,10 +879,10 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
             n = int(target)
             host.post_as = _m.GH_DEFAULT_LOGIN  # only the owner's logins count as a PASS; a 404 retries as the fallback login; a fake host takes the attribute and ignores it
             try:
-                host.post_comment(n, _m.lint_body(n, head))
+                host.post_comment(n, _m.lint_body(n, head, ready=ready))
             except _m.Stop as e:  # the lint stands; only the proof on the PR is missing, so say how to get it
                 _m.say(f"merge: the lane-lint comment was not posted on #{n}: {' '.join(str(e).split())} The join and `merge --reviewed` read no PASS for {short} until it is. "
-                    f"Run `merge --lane-lint {n}` again, or post this comment on #{n} as the repo's owner:", *_m.lint_body(n, head).splitlines())
+                    f"Run `merge --lane-lint {n}` again, or post this comment on #{n} as the repo's owner:", *_m.lint_body(n, head, ready=ready).splitlines())
             finally:
                 host.post_as = None  # the reopen note below is no PASS: it never carries the owner's token
             if _m.is_integration_pr(info):  # after the proof, so a refused reopen still leaves the PASS on the pull request. The lanes close after the PR merges (close_members_after_merge), never here
