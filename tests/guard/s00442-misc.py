@@ -984,6 +984,20 @@ else:
                           for name in state["refs"] if name.startswith(prefix)]))
     elif re.fullmatch(r"actions/runs/\d+/jobs", rel) and state.get("jobs") is not None:  # a run's jobs, each with its steps: one read answers both
         print(listing(state["jobs"], "jobs", fields, flags, {"total_count": len(state["jobs"])}, rel=rel))
+    elif re.fullmatch(r"issues/\d+/comments", rel) and state.get("comments") is not None:  # one pull request's or issue's comments, oldest first
+        if state["comments"] == "server":
+            api_error(500, "comments read broke")
+        number = rel.split("/")[1]
+        rows = [{"id": 900 + i, "body": body, "created_at": "2026-12-01T00:00:%02dZ" % i,
+                 "issue_url": "https://api.github.com/repos/y/x/issues/%s" % number}
+                for i, body in enumerate(state["comments"].get(number, []))]
+        print(listing(rows, None, fields, flags, rel=rel))
+    elif re.fullmatch(r"issues/\d+", rel) and rel.split("/")[1] in (state.get("issues") or {}):  # GitHub names a pull request by its `pull_request` key
+        number = rel.split("/")[1]
+        row = {"number": int(number), "state": "open"}
+        if state["issues"][number] == "pr":
+            row["pull_request"] = {"url": "https://api.github.com/repos/y/x/pulls/" + number}
+        print(json.dumps(row))
     elif rel == "actions/runs" and "head_sha" in fields:  # the workflow runs of one head, in REST's names; the queue read carries no head_sha and stays a 404
         others_runs = {o["head"]: o.get("runs", []) for o in state["others"]}  # another open pull request's runs; the head's are state["runs"]
         sha = fields["head_sha"]
@@ -1004,11 +1018,15 @@ else:
 def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broken=False, need=(),
                  cwd_name="", statuses=None, page_cap=100, others=(), required=("checks",), protection=None,
                  count_file=None, compares=None, repos=None, refs=(), tips=None, head_sha=None, head_ref=None,
-                 draft=False, repo_name=None, jobs=None, pr_repos=None):
+                 draft=False, repo_name=None, jobs=None, pr_repos=None, comments=None, issues=None):
     """Put a stand-in for the pull request tool in its own folder on PATH.
 
     `jobs`, when given, is the list of a run's jobs (each with its `steps`) that `actions/runs/<id>/jobs` answers, in the REST
     form GitHub sends. Unnamed, that route answers 404 as before, so no other case sees it.
+
+    `comments`, when given, maps a number (as text) to the comment bodies of that pull request or issue, oldest first, which
+    `issues/<n>/comments` answers; "server" fails that read with 500. `issues` maps a number to "pr" or "issue", which
+    `issues/<n>` answers. Unnamed, both routes answer 404 as before.
 
     `count_file`, when given, is a path the stand-in appends one line to per call (the call's argv as
     JSON), before it answers. Only a case that counts calls names one; every other fake writes nothing.
@@ -1092,6 +1110,8 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         "repos": None if repos is None else dict(repos),  # None: one repo, the top-level answers; a map: see the docstring
         "refs": list(refs),  # branch names the repo holds: the matching-refs read answers the ones under its prefix
         "tips": dict(tips or {}),  # branch name -> the sha of its tip; a branch not listed is at f * 40
+        "comments": comments,
+        "issues": issues,
         "jobs": None if jobs is None else [dict(job) for job in jobs],  # the run's jobs; None: the jobs route answers 404
     }
     if head_sha:  # the pull request's own head, when a case names a real commit (records-page-ready); its draft flag too
