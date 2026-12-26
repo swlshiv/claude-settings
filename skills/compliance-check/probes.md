@@ -27,7 +27,7 @@ session transcripts, not a repo.
 | --- | --- | --- |
 | Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose`; no line of `CLAUDE.md` states a fact about merges, session roles or CI triggers that claude-settings or the child's own workflows have changed <!-- hand:readme-serves-person --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the child's rule files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
-| Outcomes | read each line of `CLAUDE.md` and `.claude/rules/*.md`; look for a check per local rule | each local rule names its hook, test or CI step, or says why it has none, in the rule or in a record that it names (Local rules, below) <!-- hand:local-rule-checks n/a --> |
+| Outcomes | read each local rule (Local rules, below); look for its check | each local rule names its hook, test or CI step, or says why it has none, in the rule or in a record that it names (Local rules, below) <!-- hand:local-rule-checks n/a --> |
 | Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the files that `restates` reads for text that departs from a shared rule, and each tracked `.md` for a dead `rule:<id>` cite (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
 | Roles | `git log -40 --format='%h %s%n%b' origin/main` | each product change has a test commit before it, or a `Red-run:` line that names a run <!-- hand:tests-first --> |
 | Roles | `grep -snE -e 'SUBAGENT_MODEL' -e '_agentCapUntil' .claude/settings.json .claude/settings.local.json` | no hit, read as `pass - n/a: no raise`; or a raise of the agent model whose `_agentCapUntil` is in the future and at most 24 hours ahead <!-- hand:model-raise n/a --> |
@@ -61,9 +61,9 @@ Each probe prints its group line first, then its item lines, the order the score
 
 ## Local rules
 
-- A local rule is a line of the child's `CLAUDE.md` or `.claude/rules/` that tells a session what to do in that repo. It needs no `rule:` anchor.
+- A local rule is a paragraph or list item that tells a session what to do in that repo. It needs no `rule:` anchor. It sits in a tracked `CLAUDE.md` of any folder, `.claude/CLAUDE.md` included, or in a `.md` file at any depth of `.claude/rules/`.
 - The reason holds what claude-settings' own map asks of its rules (`_note` in `lint/rule_mechanisms.json`). For a rule that a check could hold, it says what a hook or check would have to see. For any other rule, it says why only judgment can apply it. Several rules may share a reason that is true of each. `None enforces it yet` alone is no reason.
-- The reading checks the reason against the repo: one that is no longer true is a gap.
+- The reading checks the reason against the repo: one that is no longer true is a gap. It checks a named hook, test or CI step too: one that is gone, or that nothing runs, is a gap.
 
 ## Layout
 
