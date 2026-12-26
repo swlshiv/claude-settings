@@ -2938,16 +2938,32 @@ _MAIL_SEND_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+send\b")
 _MAIL_STATUS_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+status\b")
 _MAIL_SENT_LINE_RE = re.compile(r"^sent ([0-9a-f]{12}) to \S+", re.M)
 _MAIL_TAKEN_LINE_RE = re.compile(r"^([0-9a-f]{12}) taken\b", re.M)
-_MAIL_ROLE = r"(?:triage|coordinator|orchestrator|parent|page writer|consultant|lane|that session)"
+_MAIL_ROLE_NAME = r"(?:triage|coordinator|orchestrator|parent|page writer|consultant|lane|session)\b(?!\s+(?:CI|run|checks?|PR|branch)\b)"
+_MAIL_ROLE = r"(?:(?:the|that|my|our|its|a)\s+)?(?:[a-z-]+\s+)?" + _MAIL_ROLE_NAME
 _MAIL_CLAIM_RE = re.compile(
-    r"(?<!not )(?<!never )\b(?:mailed\b|(?:sent|told|messaged|relayed|reported|handed|asked|forwarded)\b[^.;\n]{0,60}?"
-    r"\b(?:mail|message|" + _MAIL_ROLE + r")\b)"
-    r"|\b(?:mail|message)\b[^.;\n]{0,40}?(?<!not )\b(?:sent|delivered|received)\b"
-    r"|\b(?:waiting|waits)\s+(?:for|on)\s+(?:the\s+)?" + _MAIL_ROLE + r"\b"
-    r"|\b" + _MAIL_ROLE + r"\s+(?:now\s+)?(?:has (?:it|the)|is (?:doing|handling)|will)\b", re.I)
+    r"\b(?:mailed\b|(?:sent|told|messaged|relayed|reported|handed|asked|forwarded|notified|queued|passed|flagged)\b"
+    r"[^.;\n]{0,60}?\b(?:mail|message|" + _MAIL_ROLE_NAME + r"))"
+    r"|\b(?:mail|message)\b[^.;\n]{0,40}?\b(?:sent|delivered|received)\b"
+    r"|\b(?:waiting|waits)\s+(?:for|on)\s+" + _MAIL_ROLE
+    + r"|\b" + _MAIL_ROLE_NAME + r"\s+(?:now\s+)?(?:(?:has|have)\s+(?:it|them|the\s+(?:mail|message|list|plan|acts?)|"
+    r"been\s+(?:told|sent|notified|asked|mailed))|is\s+(?:doing|handling)\s+(?:it|them))\b", re.I)
 _MAIL_UNTAKEN_RE = re.compile(
-    r"\b(?:not\s+(?:yet\s+)?(?:been\s+)?(?:taken|received|read)|untaken|unreceived|unconfirmed|no take yet)\b", re.I)
-_MAIL_QUOTED_RE = re.compile(r"```.*?```|`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”", re.S)
+    r"\b(?:not\s+(?:yet\s+)?(?:been\s+)?(?:taken|received)|untaken|unreceived|unconfirmed|no take|no receipt"
+    r"|awaiting\s+(?:its\s+|the\s+|a\s+)?(?:take|receipt))\b", re.I)
+_MAIL_NEGATED_RE = re.compile(r"(?:\b(?:not|never|no|nothing)\b|n't\b)(?:\s+[\w-]+){0,3}\s*$", re.I)
+_MAIL_QUOTED_RE = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”")
+
+
+def _claims_receipt(text):
+    """True when a sentence of the reply claims a mail reached a session and that sentence says nothing of the missing
+    take. A claim is read outside code and quotes; the words that clear it count inside them too."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", re.sub(r"```.*?```", " ", text, flags=re.S)):
+        if _MAIL_UNTAKEN_RE.search(sentence):
+            continue
+        said = _MAIL_QUOTED_RE.sub(" ", sentence)
+        if any(not _MAIL_NEGATED_RE.search(said[:m.start()]) for m in _MAIL_CLAIM_RE.finditer(said)):
+            return True
+    return False
 
 
 def _shell_outputs(records, command_re):
@@ -2970,8 +2986,7 @@ def _shell_outputs(records, command_re):
 def mail_claim_problem(records, turn, text):
     """The refusal when the reply claims a mail send of `turn` reached its session and no `mail status` result shows its
     take, else ''. A reply that says it is not yet received passes."""
-    said = _MAIL_QUOTED_RE.sub(" ", text)
-    if not _MAIL_CLAIM_RE.search(said) or _MAIL_UNTAKEN_RE.search(said):
+    if not _claims_receipt(text):
         return ""
     sent = [i for out in _shell_outputs(turn, _MAIL_SEND_CMD_RE) for i in _MAIL_SENT_LINE_RE.findall(out)]
     if not sent:

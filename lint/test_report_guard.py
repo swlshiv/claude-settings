@@ -10447,12 +10447,18 @@ class MailClaimNeedsTake(unittest.TestCase):
     def test_a_claim_on_an_untaken_send_is_refused(self):
         for reply in ("Reported it to triage by mail.", "The acts are waiting for the coordinator.",
                       "I sent the coordinator the list.", "Mailed triage the plan.", "Triage has it now.",
-                      "The message was delivered."):
+                      "The message was delivered.", "The acts are waiting for that coordinator.",
+                      "Three acts are waiting on my coordinator.", "The delete is waiting for the mailbox coordinator.",
+                      "Queued the three acts for the coordinator.", "Passed the three acts to the coordinator.",
+                      "Notified triage of the gap.", "The coordinator has been told.", "Flagged it to triage by mail.",
+                      "Sent it to the coordinator. I have not read its CLAUDE.md.", "- Mailed triage the plan.\n- CI log not read."):
             with self.subTest(reply=reply):
                 self.assertIn(MAIL_ID, self.problem(self.records(), reply))
 
     def test_a_reply_that_says_not_yet_received_passes(self):
-        for reply in ("Mailed triage the plan, not yet received.", "Sent to triage; not taken yet."):
+        for reply in ("Mailed triage the plan, not yet received.", "Sent to triage; not taken yet.",
+                      "Mailed triage; the claim is `sent, not yet received`.", 'Mailed triage: "sent, not yet received".',
+                      "Sent to triage by mail; no receipt yet.", "Mailed triage, awaiting its take."):
             with self.subTest(reply=reply):
                 self.assertEqual(self.problem(self.records(), reply), "")
 
@@ -10477,6 +10483,15 @@ class MailClaimNeedsTake(unittest.TestCase):
         for name, records, reply in cases:
             with self.subTest(case=name):
                 self.assertEqual(self.problem(records, reply), "")
+
+    def test_a_sentence_that_claims_nothing_passes(self):
+        for reply in ("I have not yet mailed triage.", "No mail was sent to the coordinator about the second bug.",
+                      "The lane will merge on green.", "Triage has the lowest load, so I did nothing.", "Waiting on lane CI."):
+            with self.subTest(reply=reply):
+                self.assertEqual(self.problem(self.records(), reply), "")
+
+    def test_only_the_turns_sends_are_judged(self):
+        self.assertEqual(RG.mail_claim_problem(self.records(), [], "Mailed triage the plan."), "")
 
     def test_the_stop_hook_blocks_the_claim(self):
         with tempfile.TemporaryDirectory() as tmp:

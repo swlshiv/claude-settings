@@ -2479,7 +2479,9 @@ class ReceiptStatus(MailCase):
         sender = self.machine("a", self.store(), session="sess-a")
         for bad in ("", "a/b"):
             with self.subTest(bad=bad):
-                self.assertEqual(run_cli(sender, "status", bad).returncode, 2)
+                status = run_cli(sender, "status", bad)
+                self.assertIn("bad address or id", combined(status))
+                self.assertEqual(status.returncode, 2)
 
 
 if __name__ == "__main__":
