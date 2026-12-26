@@ -1,12 +1,12 @@
 {
  "id": "brake-last-commit-heredoc",
  "title": "An agent stopped at a full Mac can commit with a heredoc message too",
- "status": "todo",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "updatedAt": "2026-12-26T14:15:18-06:00",
+ "updatedAt": "2026-12-26T17:14:32-06:00",
  "why": "Its commit is refused, so its work can be lost.",
  "source": "Load brake lane, 14:14 CST Dec 26.",
- "note": "Measured by the lane 13:49 CST Dec 26 over 41 agents stopped at Full since Dec 23 17:43 CST: one real commit was refused, because last_commit_call (hooks/guard_load_brake.py) takes only a plain git add and git commit, and the agent ran git commit -q -F - <<'EOF'. The refusal text names the form that passes. Lane load brake (branch brake-started-sessions) takes it after PR 5913 lands."
+ "note": "Done check green on main: #5929."
 }
