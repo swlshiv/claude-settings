@@ -1,7 +1,8 @@
 {
   "added": "2026-12-26T19:12:00Z",
   "alone": true,
-  "context": "Goal: work in any repo or tool keeps working when an outside tool changes or is replaced\nProblem (goal): the pattern is enforced only for shell tool names in this repo, and how far to widen it is your choice of goal\nBased on (notes): the translator lane reports that compliance-check has no group for it\nBased on (notes): the lane reports that 11 hook files read Claude's session record on their own, though a shared reader exists\nBased on (ruling): on Nov 13 you asked for your own features to be translatable across systems, and its step was dropped\nDeparts from: main checks shell tool names in one repo \u2014 adds exact checks here, a list of outside tools for every repo and a plan for leaving Claude\nWaiting on: the lane's next build; your answer here or in that lane's chat closes it",
+  "closed": "2026-12-26T19:19:00Z",
+  "context": "Answered in the translator lane's chat at 13:16 CST Dec 26, relayed by that lane: three stages in order, first adapters in claude-settings across Mac, Windows, Linux, cloud and local, then compliance-check and ci-hygiene for the child repos, and leaving Claude last.",
   "home": "adapter-pattern-beyond-shell",
   "kind": "decision",
   "n": 1402,
@@ -59,7 +60,7 @@
       "label": "Leave it as it is"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How far should the one-name-per-outside-tool pattern go?",
   "why": "A refuter found the wider graded check would raise false alarms in other repos."
 }
