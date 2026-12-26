@@ -68,17 +68,24 @@ LOG_CHECKS_EXTRA.append(("frozen: MAIN_MIRROR_NAME and LIVE_PIN_SUFFIX equal the
                          _mirror_names_tie))
 
 # detached-launch refuses a background job before frozen-path reads it, unless the owner lifts that rule. So the
-# reader is asked here.
-def _background_job_is_read():
-    _load_guard_module()
-    reader = getattr(sys.modules.get("guard_frozen"), "frozen_write_hit", None)
-    command = "sh s.sh &\nprintf 'echo x > " + LIVE_CLAUDEMD + "' > " + slash(os.path.join(NOGIT, "s.sh"))
-    hit = reader(command, NOGIT) if reader else ""
-    return bool(hit), "frozen_write_hit gave %r" % hit
+# reader is asked here. A live-pin path is frozen by its folder, so this process needs no config env.
+def _reader_refuses(command, cwd):
+    def check():
+        _load_guard_module()
+        reader = getattr(sys.modules.get("guard_frozen"), "frozen_write_hit", None)
+        hit = reader(command, cwd) if reader else ""
+        return bool(hit), "frozen_write_hit gave %r" % hit
+    return check
 
 
-LOG_CHECKS_EXTRA.append(("frozen: a background job can run the last printf's script, so it is read",
-                         _background_job_is_read))
+_AWAY = "cd " + slash(NOGIT) + " && "
+for _label, _command, _cwd in (
+        ("a background job can run the last printf's script, so it is read",
+         "sh s.sh &\nprintf 'echo x > " + LIVE_CLAUDEMD + "' > " + slash(os.path.join(NOGIT, "s.sh")), NOGIT),
+        ("an and-list in the background moves no later write", _AWAY + "true & echo x > coll.py", LIVE_PIN),
+        ("a background job in text the scan cannot read moves no later write",
+         _AWAY + 'echo "$(date)" & echo x > coll.py', LIVE_PIN)):
+    LOG_CHECKS_EXTRA.append(("frozen: " + _label, _reader_refuses(_command, _cwd)))
 
 # ---- resolve-vars: `_resolve_vars` of guard_frozen, read as the shell reads each assignment. A check reads
 # the use site (the last `;` segment, double quotes removed), so a fix that rewrites an assignment's own text

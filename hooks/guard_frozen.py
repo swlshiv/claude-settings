@@ -1474,7 +1474,10 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
     inner = []
     taken = _output_may_be_taken(parsed, scans)
     folders = list(segment_dirs(segments, cwd, ends)) if follow_cd else []   # one walk, so a long command stays linear
-    moved = list(dirs_before_segments(segments, cwd, ends)) if leaves_cwd and _opens_with_the_only_cd(parsed, ends) else []
+    # No relaxing where a later write can run in another folder than the walk says, or through a link made here.
+    moved = (list(dirs_before_segments(segments, cwd, ends))
+             if leaves_cwd and not closed and not _may_run_later(parsed, scans) and not _MAKES_LINK.search(cmd)
+             and not is_powershell(cmd) and _opens_with_the_only_cd(parsed, ends) else [])
     for number, raw in enumerate(parsed):
         linked = _cp_link_source(raw, holds, cwd)
         if linked:

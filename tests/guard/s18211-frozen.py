@@ -241,6 +241,12 @@ for _label, _write in (("a previous-folder tilde", "echo x > ~-/coll.py"),
 sh("frozen: from the pin, a trap can run the last printf's script, so it is read",
    "trap 'sh s.sh' EXIT; printf 'echo x > " + CFG_SETTINGS + "' > " + slash(os.path.join(NOGIT, "s.sh")),
    "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a link made after an opening cd keeps the write refused",
+   "cd " + slash(NOGIT) + " && ln -s " + slash(ROOT) + " " + slash(os.path.join(NOGIT, "up"))
+   + " && echo x > up/" + os.path.basename(LIVE_PIN) + "/coll.py",
+   "deny", "frozen-path", cwd=LIVE_PIN)
+add("frozen: from the pin, a PowerShell write after an opening cd stays refused", "deny", "frozen-path",
+    tool="PowerShell", cwd=LIVE_PIN, command="cd " + slash(NOGIT) + "; echo x > coll.py")
 sh("frozen: a printed script that a later segment runs is still read",
    "printf 'echo x > " + CFG_SETTINGS + "' > s.sh; sh s.sh", "deny", "frozen-path", cwd=NOGIT)
 # A FOLDER IS A PIN ONLY WHEN ITS SIBLING CLONE HOLDS merge/install_from_main.sh, the script that

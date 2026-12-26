@@ -15,7 +15,7 @@ The shell-write scan reads the `--command` value of the guard's own probe as dat
 
 Two safe writes pass (owner, 13:53 CST Dec 26, 2026, "approved"):
 
-- A command that opens with its one `cd <folder>` passes a redirect onto a plain relative name when that folder accepts it. It only removes a refusal. The `cd` joins what follows by `&&`, `;` or a newline, and no word is `.`, `source` or `eval`. The redirect is the shell's own, and the segment names the file nowhere else. A name with `~`, `$` or a backtick, and a command's operand, are judged in the session's folder. A folder that exists when the command is checked is trusted.
+- A command that opens with its one `cd <folder>` passes a redirect onto a plain relative name when that folder accepts it. It only removes a refusal. The `cd` joins what follows by `&&`, `;` or a newline, and no word is `.`, `source` or `eval`. The redirect is the shell's own, and the segment names the file nowhere else. The command runs nothing in the background, sets no `trap` or `coproc`, makes no link, holds no text the scan cannot read (`$(`, a backtick, a function), and is not PowerShell. A name with `~`, `$` or a backtick, and a command's operand, are judged in the session's folder. A folder that exists when the command is checked is trusted.
 - The quoted text of a printer, a commit message or the guard's probe in the last segment is data, also when the command does more than print. A command with a background job, `trap` or `coproc` is read as before. This holds for every rule that uses the shell-write scan.
 - Still refused: a script that `timeout` or another wrapper hands to `python3` is read as shell lines (note `frozen-timeout-python-heredoc`).
 
