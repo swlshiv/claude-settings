@@ -1,0 +1,1 @@
+- hang-shell-log-read-unguarded: `bin/hang-shell` reads its own log after the run, for the stretch line, outside any `try`. A step that deleted that `hang-shell-*.log` would exit 1 with a traceback in place of its own code. No step does. Decision `hang-stop` (a run stops on a hang). Seen: 2026-12-26 x1
