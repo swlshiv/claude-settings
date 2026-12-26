@@ -124,7 +124,6 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Known limits: a record not on disk when the hook runs leaves no key, and the message is judged as before.
   A typed message that opens a turn and stands alone is still a lone message (Departs from: the owner named
   mid-turn messages only).
-  Owner, 16:02 CST Dec 12: "i think just hte logging needs to get fixed". At 18:00 CST Dec 12 he approved merging that fix ahead of the parked messaging change (PR #4442): "Approved".
   The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. A missing or damaged
   count makes every saved message this turn's, so it fails toward asking.
 - **Jot, not solve.** For each burst message, the session writes one or more items: an id, one kind,
