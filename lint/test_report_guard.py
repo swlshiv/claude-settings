@@ -10451,7 +10451,8 @@ class MailClaimNeedsTake(unittest.TestCase):
                       "Three acts are waiting on my coordinator.", "The delete is waiting for the mailbox coordinator.",
                       "Queued the three acts for the coordinator.", "Passed the three acts to the coordinator.",
                       "Notified triage of the gap.", "The coordinator has been told.", "Flagged it to triage by mail.",
-                      "Sent it to the coordinator. I have not read its CLAUDE.md.", "- Mailed triage the plan.\n- CI log not read."):
+                      "Sent it to the coordinator. I have not read its CLAUDE.md.", "- Mailed triage the plan.\n- CI log not read.",
+                      "It is not mine so I mailed triage.", "CI is not green so I mailed triage.", "Waiting for that session."):
             with self.subTest(reply=reply):
                 self.assertIn(MAIL_ID, self.problem(self.records(), reply))
 
@@ -10486,7 +10487,10 @@ class MailClaimNeedsTake(unittest.TestCase):
 
     def test_a_sentence_that_claims_nothing_passes(self):
         for reply in ("I have not yet mailed triage.", "No mail was sent to the coordinator about the second bug.",
-                      "The lane will merge on green.", "Triage has the lowest load, so I did nothing.", "Waiting on lane CI."):
+                      "The lane will merge on green.", "Triage has the lowest load, so I did nothing.", "Waiting on lane CI.",
+                      "All tests passed on the lane.", "Every check passed in this session.", "Reported the result in this session.",
+                      "The lint flagged a stale session file.", "The PR is queued behind the other lane.",
+                      "Waiting for the session to start.", "The mail was not sent.", "The message was not delivered."):
             with self.subTest(reply=reply):
                 self.assertEqual(self.problem(self.records(), reply), "")
 
