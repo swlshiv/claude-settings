@@ -41,7 +41,7 @@
                           the rounds; HEAD is the reviewed head the fix diff starts from, and differs from SHA. It refuses (exit 2)
                           unless HEAD is the Head of an earlier record on the PR (the newest, or an older one when the new record carries its rounds; see older_start_record), read from the PR's issue comments since the PR opened, and that record
                           has no Fix check line or a PASS one (owner item 741); after a PASS one, when SHA is a merge commit (a fix after a merge of main), that record reads done and HEAD is an ancestor of SHA
-                          (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base or is the current head of another open pull request, or both of SHA's parents descend from HEAD (HEAD itself counts), with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only). --post also posts the printed review log as a PR comment by REST (exit 1 when
+                          (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base or is the current head of another open pull request, or both of SHA's parents descend from HEAD (HEAD itself counts), with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only). It also refuses (exit 2) a FAIL fix check in a log whose top round is above that of every earlier record up to the newest one naming HEAD: post the failed fix check as its own log, then the new round's log with no --fix-check. --post also posts the printed review log as a PR comment by REST (exit 1 when
                           the post fails), and skips the post when the newest review log on the PR already reads the same.
                           The fix verifier's MODEL must be sonnet (exit 2 otherwise), and a reviewer's later rounds must equal their round row's model.
                           The first round takes its row's model, or `unknown`; a first-round model
@@ -330,7 +330,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_CLAIM_PUSHED_LINE, MERGE_ENQUEUED_AT_LINE, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO, LEAVE_THE_MERGE  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue lines are read by merge/merge_queue.py as _m.MERGE_ENQUEUED_AT_LINE and _m.MERGE_ENQUEUED_LINE, and the two merged lines by merge/merge_confirm.py as _m.MERGED_AS_LINE and _m.MERGED_BY_QUEUE_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -860,8 +860,11 @@ def debt_check(wt, base_ref, host, info, n=None):
             raise Unread(text)
         raise Dropped(text)
 
+_SHARED_LOCK = threading.Lock()  # the judges' checks run on threads of their own (after_lock): one holder at a time prints (say) or counts a call (Host.count_call)
+
 def say(*lines):
-    print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
+    with _SHARED_LOCK:  # one write, so no other thread's line lands between a text and its newline
+        print("\n".join(lines) + "\n", end="", flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
 def say_title_line(code):
     """Where the session can rename itself, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
@@ -872,11 +875,12 @@ def say_title_line(code):
             if code == "fin":  # a merge does not show that the session has nothing left to do
                 when += " and no work is left"
                 otherwise = "If work is left, set the code that applies then, or remove the code. "
-            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise))
+            say(title_status.reminder(code, when=when + title_status.NO_HIGHER + ", ", otherwise=otherwise,
+                                      keep=True))  # an enqueue or a merge changes no words
     except Exception:  # the merge never fails on a title
         pass
 
-_PHASE = None  # the name of the timed_phase now running, or None outside one: Host.count_call files the owner's calls under it
+_PHASE = threading.local()  # .name: the timed_phase this thread is running, unset or None outside one: Host.count_call files the owner's calls under it
 
 @contextlib.contextmanager
 def timed_phase(name):
@@ -891,16 +895,16 @@ def timed_phase(name):
         except (OSError, ValueError):
             pass
 
-    global _PHASE
-    before, _PHASE = _PHASE, name
+    before = getattr(_PHASE, "name", None)
+    _PHASE.name = name
     timing(f"merge: phase {name}: start")
     try:
         yield
     except BaseException:
-        _PHASE = before
+        _PHASE.name = before
         timing(f"merge: phase {name}: stopped after {round(time.time() - t0)} s")
         raise
-    _PHASE = before  # a phase's end line and what follows count under the phase that held this one, or none
+    _PHASE.name = before  # a phase's end line and what follows count under the phase that held this one, or none
     timing(f"merge: phase {name}: done in {round(time.time() - t0)} s")
 
 # ------------------------------------------------------------------ the stall-watch beat
@@ -2712,6 +2716,14 @@ def run_main(argv, host=None, lock=None, hosts=None):
                                 "Its top round must be above the top round of every log already there, or equal to it at the last round. Then run this fix verifier command again. ")
                     print("merge: --fix-check: the reviewed head must be the Head of an earlier review log on this pull request (the newest one, or an older one when the new record carries its rounds, no later log is unreadable, and no later Fix check from that head FAILed), and that log must have no Fix check line or a PASS one. After a PASS one, the head must descend from that Head (the fix verifier reviews every commit since it). A head that is a merge must also be a merge of the base, or of the current head of another open pull request, or have two parents that both descend from that Head, and the log must read done, with no edit beyond git's merge; a merge that conflicts may edit its conflicted paths only. A clean merge of main needs no fix verifier. " + late + REVIEW_CITE, file=sys.stderr)
                     return 2
+                named = [i for i, e in enumerate(earlier) if e and e["head"] == a.fix_check[0]]
+                stood = earlier[:named[-1] + 1] if named else [last]  # the rounds as they stood at HEAD: a log with only a Fix check line rests on the rounds of the logs before it. With no log here (a replacement), its source's
+                if a.fix_check[3] == "FAIL" and new_top > top_round(stood):  # a FAIL reads as the last word, so no later fix verifier can follow it: it gets its own log
+                    print(f"merge: --fix-check: this log holds a failed fix check from {a.fix_check[0][:9]} and a newer round, so it would read the FAIL as the last word. Post two logs. "
+                          "First, the failed fix check: the earlier rounds as they stood and the same --fix-check FAIL, with --head the head that the fix check read. "
+                          "Then the new round: every round line and no Fix check line (no --fix-check), with --head the head it read. "
+                          "With the new round's log already posted, post nothing more, because that round answers the failed fix check. " + REVIEW_CITE, file=sys.stderr)
+                    return 2
             say(body.rstrip("\n"))
             if not a.post:
                 print("merge: nothing was posted. Post the lines above as a comment on the pull request.", file=sys.stderr)
@@ -3293,6 +3305,7 @@ cut_local = _al.cut_local
 after_merge = _al.after_merge
 finish_after_merge = _al.finish_after_merge
 after_merge_lock = _al.after_merge_lock
+page_is_hosted = _al.page_is_hosted
 after_landed = _al.after_landed
 JUDGE_FLAGS_MARKER = _al.JUDGE_FLAGS_MARKER
 save_judge_flags = _al.save_judge_flags

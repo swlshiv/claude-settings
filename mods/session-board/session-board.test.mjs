@@ -1500,11 +1500,12 @@ for (const tool of ['mcp__ccd_session__start_session', LANE_START_TOOL, 'mcp__cl
   })
 }
 
-await test("question box: the desktop start tool is the guard's own SESSION_TOOL", async () => {
+// The name's one home is hooks/shared_names.py, which the guard's SESSION_TOOL reads (ruling own-translator-every-family).
+await test("question box: the desktop start tool is the name shared_names.py holds", async () => {
   const { readFileSync } = await import('node:fs')
-  const guard = readFileSync(fileURLToPath(new URL('../../hooks/guard_rule9.py', import.meta.url)), 'utf8')
-  const m = /^SESSION_TOOL = "([^"]+)"$/m.exec(guard)
-  assert.ok(m && lib.startsSession(m[1]), `guard_rule9.py SESSION_TOOL ${m && m[1]} is not a start`)
+  const shared = readFileSync(fileURLToPath(new URL('../../hooks/shared_names.py', import.meta.url)), 'utf8')
+  const m = /^DESKTOP_START_TOOL = "([^"]+)"$/m.exec(shared)
+  assert.ok(m && lib.startsSession(m[1]), `shared_names.py DESKTOP_START_TOOL ${m && m[1]} is not a start`)
 })
 
 // The start-lane name is one string in two files: hooks/shared_names.py (START_LANE_TOOL, which the Python checks read) and

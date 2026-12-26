@@ -179,6 +179,7 @@ NESTED_FORMS = (
     ("powershell -c", 'powershell -c "%s"', "; "),
     ("cmd /c with single &", 'cmd /c "%s"', " & "),
     ("cmd /c with double &&", 'cmd /c "%s"', " && "),
+    ("cmd //c with double && (win-form)", 'cmd //c "%s"', " && "),
     ("iex", 'iex "%s"', "; "),
     ("env -S", "env -S '%s'", "; "),
     ("bash -o pipefail -c", 'bash -o pipefail -c "%s"', "; "),

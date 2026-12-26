@@ -4612,7 +4612,7 @@ def goal_seed(c, entries):
                                                  for n, (s, age) in entries.items()}}))
 
 
-def goal_job_lines(closed=False):
+def goal_job_lines(closed=False, command="sleep 600"):
     """The transcript lines of one background shell job that still runs; with `closed`, its terminal notice
     too. hooks/test_stall_watch_stop.py builds them: it is the one home of the record shapes scan_jobs reads."""
     # Importing it only defines helpers (its cases run from its own main), but it makes its scratch folder at import.
@@ -4623,7 +4623,7 @@ def goal_job_lines(closed=False):
         import test_stall_watch_stop as sw
     finally:
         _test_temp.run_folder = own_run_folder
-    records = sw.flagged("bgjob1") + ([sw.notice("bgjob1")] if closed else [])
+    records = sw.flagged("bgjob1", command=command) + ([sw.notice("bgjob1")] if closed else [])
     return [json.dumps(r) for r in records]
 
 
@@ -4765,6 +4765,18 @@ def case_goal_order_is_silent_while_work_runs():
         proc = goal_stop(c, GOAL_OPEN, lines=goal_job_lines(closed=True))
         check("goal order (the same job, closed by its terminal notice): the line names #101 again",
               goal_named(proc) == [101], "named: %r, stdout: %r" % (goal_named(proc), proc.stdout[:200]))
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_names_the_pr_while_only_mail_wait_runs():
+    goal_scope()
+    c = goal_case("goal_mail_wait")
+    try:
+        proc = goal_stop(c, GOAL_OPEN, lines=goal_job_lines(command="~/.claude/bin/mail wait"))
+        check("goal order (the only background job is a lone mail wait): the line names #101",
+              goal_named(proc) == [101], "named: %r, stdout: %r, stderr: %r"
+              % (goal_named(proc), proc.stdout[:200], proc.stderr[-200:]))
     finally:
         c.cleanup()
 
@@ -5033,6 +5045,7 @@ def run_goal_order_cases():
     case_goal_order_skips_a_pr_with_a_lint_running()
     case_goal_order_bounds_each_gh_read()
     case_goal_order_is_silent_while_work_runs()
+    case_goal_order_names_the_pr_while_only_mail_wait_runs()
     case_goal_order_is_silent_when_a_read_fails()
     case_goal_order_caches_each_read()
     case_goal_order_keeps_a_refreshed_read()

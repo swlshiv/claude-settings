@@ -708,7 +708,7 @@ class LockFamilyMoveSet(unittest.TestCase):
 LATER_MOVE_SETS = {
     "_al": ("merge/merge_after_land.py", (
         "holder", "ff_main", "_keep_words", "remove_held_tree", "cut_branch", "cut_local", "after_merge", "finish_after_merge",
-        "after_merge_lock", "after_landed", "JUDGE_FLAGS_MARKER", "save_judge_flags", "after_lock",
+        "after_merge_lock", "page_is_hosted", "after_landed", "JUDGE_FLAGS_MARKER", "save_judge_flags", "after_lock",
     )),
     "_nt": ("merge/merge_net.py", (
         "GH_API_TAIL", "NOT_FOUND", "AUTH_REJECTED", "is_net", "_HEAD_BLOCK", "split_headers", "_ROUTE_REPO", "_ROUTE_SHA",

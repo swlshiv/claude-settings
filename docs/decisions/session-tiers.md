@@ -263,6 +263,7 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how 
   - Passes: a message without the marker, and any brief that the rules above accept.
   - Steer: start a new lane with `create_session`.
   - Known miss: a brief without the marker. Also, the coordinator may pick a topic slug too broad for its work, and the guard cannot tell.
+  - Desktop: a brief sent with `mcp__ccd_session_mgmt__send_message` meets this rule and `lane-step-dup` too (decision `tool-names-one-table`). There they refuse only on what they can read: a live step lease, or for the step rule also an open pull request, that shows other work. A lease or a pull request list that cannot be read, a target with no record, and no repo each pass, with a line on stderr. The remedy names `start_session`. A desktop lane with no step lease is not known to the rules.
   - Cost: one guard process start per `send_message`, from the PreToolUse matcher; a brief with the marker reads one transcript and lists the step leases (`brief_hit`; unmeasured). In a checkout with a GitHub origin, the lease listing names the repo, runs one `ls-remote`, and for each lease record new to the process runs one `fetch --dry-run` and one `log`: 4 git starts when origin holds a step lease ref, 2 when it holds none (unmeasured; no test pins these counts). No new file or timer.
   - Tests: family `lane-one-topic` in `hooks/test_guard.py`, cases in `tests/guard/s15173-lane-one-topic.py`.
   - Landed at merge.

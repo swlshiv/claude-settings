@@ -5,6 +5,10 @@ A capability has one home. Read this page before you build a helper, and remold 
 ## Homes
 
 - starting a child process with no console window — `hooks/_nowindow.py:run`
+- stopping a process and all its children — `hooks/_nowindow.py:kill_tree`
+- reading a send to a session, by its cloud, desktop or agent tool — `hooks/shared_names.py:session_send`
+- telling a page database call by any tool name — `hooks/shared_names.py:is_page_call`
+- splitting a Bash or PowerShell command into its segments — `hooks/ci_wake.py:shell_segments`
 - the model call of a judge hook — `hooks/decision_watch.py:invoke_model`
 - the alert a failed judge call adds to a hook's one stdout object — `hooks/decision_watch.py:with_judge_alert`
 - reading a JSON value by a dotted path, with a fan-out over a list — `lint/rule_audit.py:_walk`

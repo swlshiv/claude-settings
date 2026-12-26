@@ -840,8 +840,7 @@ rr_allow("message file: the same call, whose file has a Red-run line,",
          VCS + " branch --show-current; " + VCS + " add hooks/test_new.py && " + VCS + " commit -F good.txt && " + VCS
          + " push origin HEAD:topic; " + VCS + " rev-parse HEAD", RR_FILE)
 
-# 14. A --trailer value is part of the message git writes (debt red-run-trailer-flag-skipped). A --trailer with no
-# Red-run line clears nothing.
+# 14. A --trailer value is part of the message git writes. A --trailer with no Red-run line clears nothing.
 RR_TRAILER_PUSH = VCS + " commit -m m --trailer%s" + RR_PUSH_AFTER
 rr_allow("message file: a commit -m with --trailer=Red-run: none: x, then a push", RR_TRAILER_PUSH % '="Red-run: none: x"',
          RR_HEREDOC)

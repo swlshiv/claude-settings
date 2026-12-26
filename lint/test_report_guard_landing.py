@@ -93,10 +93,20 @@ class LandingToolTests(unittest.TestCase):
 
     def test_lt_red_gh_pr_writes_block(self):
         # Catches: gh pr merge and gh pr create write to GitHub, and a gh call after `cd x &&` runs the same way.
+        # A PowerShell call runs the same programs, so it lands as a Bash call does, a git push included.
         for command in ("gh pr merge 12 --squash", "gh pr create --title t --body b",
-                        "cd x && gh pr merge 12 --squash"):
-            with self.subTest(command=command):
-                self.assert_blocks([("Bash", {"command": command})], command)
+                        "cd x && gh pr merge 12 --squash", "git push"):
+            for tool in ("Bash", "PowerShell"):
+                with self.subTest(tool=tool, command=command):
+                    self.assert_blocks([(tool, {"command": command})], "%s: %s" % (tool, command))
+        with self.subTest(case="a PowerShell push beside a Bash read"):
+            self.assert_blocks([("Bash", {"command": "ls"}), ("PowerShell", {"command": "git push"})],
+                               "a PowerShell git push beside a Bash ls")
+        self.assert_quiet([("PowerShell", {"command": "git status"})], "PowerShell: git status")
+        # PowerShell text is split by PowerShell's rules: bash reads this block comment's `#` as hiding the push.
+        with self.subTest(case="a PowerShell push after a block comment"):
+            self.assert_blocks([("PowerShell", {"command": "<# don't #> git push"})],
+                               "PowerShell: a git push after a block comment")
 
     def test_lt_red_landing_after_quoted_text_or_a_comment_still_blocks(self):
         # Catches: a comment opener inside quotes, or a lone quote in a comment, hides the landing after it.

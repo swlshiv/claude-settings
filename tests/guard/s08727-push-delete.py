@@ -1475,6 +1475,10 @@ sh("delete: cmd /c rd /s /q %USERPROFILE%, PowerShell", "cmd /c rd /s /q %USERPR
    "deny", "destructive-delete", tool="PowerShell", cwd=NOGIT)
 sh("delete: cmd.exe /c rmdir /s /q $env:USERPROFILE", "cmd.exe /c rmdir /s /q $env:USERPROFILE",
    "deny", "destructive-delete", tool="PowerShell", cwd=NOGIT)
+sh("delete win-form: cmd //c rd /s /q %USERPROFILE% from Git Bash", "cmd //c rd /s /q %USERPROFILE%", "deny",
+   "destructive-delete", cwd=NOGIT)
+sh("delete win-form: cmd /k rd /s /q %USERPROFILE%", "cmd /k rd /s /q %USERPROFILE%", "deny",
+   "destructive-delete", cwd=NOGIT)
 sh("delete: del /s /q C:\\*, Bash", "del /s /q C:\\*", "deny", "destructive-delete", cwd=NOGIT)
 sh("delete: del /s /q C:\\*, PowerShell", "del /s /q C:\\*", "deny", "destructive-delete",
    tool="PowerShell", cwd=NOGIT)
