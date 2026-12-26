@@ -70,7 +70,7 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
     @contextlib.contextmanager
     def lint_and_ready_answer(self, ready="PASS", lint_ran=()):
         """merge.ci_job_run answers the lint run (`--lint`) with a PASS that prints one line for each step in `lint_ran`, and a ready-check run
-        (`--step NAME`) with `ready` for each step it names: PASS, FAIL or unknown, in bin/ci-job's own line form. Yields the steps each
+        (`--step NAME`) with `ready` for each step it names: PASS, FAIL, unknown, or "skip" (the scope skip: an unknown line with ci-job's skip words), in bin/ci-job's own line form. Yields the steps each
         ready-check run named, one list per run."""
         runs = []
 
@@ -80,7 +80,10 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
             verdict = "PASS" if lint else ready
             if not lint:
                 runs.append(named)
-            lines = ["%-15s %s: stub step" % (verdict, name) for name in (lint_ran if lint else named)]
+            detail = "stub step"
+            if verdict == "skip":
+                verdict, detail = "unknown", "--step named it, but it did not run (skipped): CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"
+            lines = ["%-15s %s: %s" % (verdict, name, detail) for name in (lint_ran if lint else named)]
             if raw is not None:
                 raw.extend(lines)
             state = {"PASS": "pass", "FAIL": "fail", "unknown": "unknown"}[verdict]
@@ -220,6 +223,14 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
         self.assertEqual(rc, 0, text)
         self.assertEqual(runs, [["Unit tests"]], "want one ready-check run, without the step --lint already ran: " + text)
         self.assertEqual(self.host.posted, [(7, lint_body(head, ready=True))], text)
+
+    def test_under_none_a_step_the_lint_passed_counts_as_the_pass_a_scope_skipped_ready_check_needs(self):
+        head = self.ready_lane(("Code check", "Unit tests"))
+        with self.lint_and_ready_answer(ready="skip", lint_ran=("Code check",)) as runs:
+            rc, text = self.lane_lint_run()
+        self.assertEqual(runs, [["Unit tests"]], "premise: want one ready-check run of the skipped step alone: " + text)
+        self.assertEqual(self.host.posted, [(7, lint_body(head, ready=True))], "one ready check passed in the lint run and the other is skipped by scope, and no PASS was posted: " + text)
+        self.assertEqual(rc, 0, text)
 
     def test_a_named_check_list_or_first_proof_runs_no_ready_check_in_the_lane_lint(self):  # control: green on the old code
         for required, rows in (("first-proof", []), (["checks"], [draft_row("touched")])):

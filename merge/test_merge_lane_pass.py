@@ -560,7 +560,10 @@ class LintCheckJoin(tm.CloudSession):
 
     def test_a_join_under_none_with_ready_checks_refuses_a_pass_that_does_not_say_they_ran(self):
         self.none_with_ready_checks()
-        self.assert_refused([lint_comment(2, self.head("feat"))], "a PASS that names no ready checks", remote=False, required="none", once=True)
+        out = self.assert_refused([lint_comment(2, self.head("feat"))], "a PASS that names no ready checks", remote=False, required="none", once=True)
+        self.assertIn("Ready checks: PASS", out, "a PASS stands at this head, and the refusal does not name the line it lacks:\n" + out)
+        out = self.assert_refused([], "no PASS at all", remote=False, required="none", once=True)
+        self.assertNotIn("Ready checks: PASS", out, "no PASS stands at this head, and the refusal says one lacks the line:\n" + out)
 
     def test_a_join_under_none_with_ready_checks_merges_on_a_pass_that_says_they_ran(self):  # control: green on the old code
         self.none_with_ready_checks()
