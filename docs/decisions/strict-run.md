@@ -9,9 +9,11 @@ slug: strict-run
 
 Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hosted CI", holds them: the 2026-12-22 23:34 CST ruling on "brought to compliance" and the 2026-12-23 00:43 CST ruling on a strict run.
 
-Two rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
+Three rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
+
+Owner, 14:57 CST Dec 26, 2026, on a list of holes through which a child repo reads in shape while a check is off: "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone.
 
 ## Status
 
