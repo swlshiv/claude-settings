@@ -29,7 +29,7 @@ from guard_run_cancel import _repo_name
 # beyond the guard log, no timer, no process beside those reads.
 ISSUE_TOOL = "mcp__github__issue_write"
 CLOSE_HINTS = ("close", "CLOSED", "--input", "graphql")
-REST_ROUTE = re.compile(r"^(?:https?://api\.github\.com)?/?(?:repos/([^/\s]+)/([^/\s]+)/)?(pulls|issues)/([^/\s?#]+)/?(?:[?#].*)?$")
+REST_ROUTE = re.compile(r"^(?:https?://api\.github\.com)?/?(?:repos/([^\s?#]+?)/)?(pulls|issues)/([^/\s?#]+)/?(?:[?#].*)?$")
 URL_SELECTOR = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/(?:pull|issues)/(\d+)")
 GRAPHQL_CLOSE = re.compile(r"\bclosePullRequest\b")
 GRAPHQL_UPDATE = re.compile(r"\bupdatePullRequest\b")
@@ -41,7 +41,7 @@ NO_TOOL_REASON = (
 )
 REASON = (
     "Rule (Git): %s. A pull request closes unmerged only when a whole comment line starts with one of these: %s. "
-    "Remedy: post that line as a comment on the pull request, then close it again. " + CITE
+    "Remedy: post that line as a comment on the pull request in a separate call, then close it again. " + CITE
 )
 GRAPHQL_WHY = "a GraphQL close names no pull request number, so its reason cannot be read; close it by its number instead"
 
@@ -74,8 +74,10 @@ def judge(tool: str, selector: str, repo: str, where: str, issue_form: bool, com
         return
     notes = {}
     try:
+        if any(mark in selector for mark in UNREAD):
+            raise ValueError("the number is a variable, so write the number in the call")
         if not repo and not where:
-            raise ValueError("the folder of the call cannot be told")
+            raise ValueError("the repo or folder of the call cannot be told, so write them out")
         if issue_form and not selector.isdigit():
             raise ValueError("the number cannot be read from the call")
         host = module.Host(required="protection", cwd=where or None, repo=repo or None)
@@ -171,8 +173,8 @@ def api_close(args, folder: str):
             states.append(str(data.get("state")))
     if not any(state.lower() == "closed" for state in states):
         return None
-    owner, name, kind, number = found.groups()
-    named = "%s/%s" % (owner, name) if owner and "{" not in owner + name else ""
+    slug, kind, number = found.groups()
+    named = "" if slug in (None, "{owner}/{repo}") else slug  # a variable stays in it, so the caller reads it as unknown
     return "rest", named, kind, number, repo
 
 
@@ -185,13 +187,8 @@ def shell_hit(call):
     import ci_wake
     from guard_env import substitution_commands  # a later family, read at call time: what `$( )` and backticks run
     exported = ""
-    for text in [*substitution_commands(call.raw, stripped), stripped]:
-        exported = _text_hit(call, text, exported, ci_wake)
-
-
-def _text_hit(call, stripped: str, exported: str, ci_wake) -> str:
-    """Judge the closes of one command text. -> the GH_REPO it has exported by its end."""
-    for segment in split_segments(stripped):
+    texts = [*substitution_commands(call.raw, stripped), stripped]
+    for text, segment in [(text, segment) for text in texts for segment in split_segments(text)]:
         marked = _gh_mark(segment)[0]
         rest = gh_call_of(marked)
         tokens = segment_tokens(marked) or []
@@ -202,7 +199,7 @@ def _text_hit(call, stripped: str, exported: str, ci_wake) -> str:
         verb = rest[:2] if rest[:1] != ["api"] else rest[:1]
         if verb not in (["pr", "close"], ["issue", "close"], ["api"]):
             continue
-        where = push_target(segment, stripped, call.cwd)[0]
+        where = push_target(segment, text, call.cwd)[0]
         set_repo = ci_wake.prefix_repo(tokens, exported) or os.environ.get("GH_REPO", "")
         if verb == ["api"]:
             found = api_close(rest[1:], where)
@@ -220,7 +217,6 @@ def _text_hit(call, stripped: str, exported: str, ci_wake) -> str:
         named = url.group(1) if url else ""
         selector = url.group(2) if url else selector.removeprefix("#")
         _judge_named(call.tool, selector, named, flag or set_repo, where, verb == ["issue", "close"], comment)
-    return exported
 
 
 def _judge_named(tool: str, selector: str, named: str, other: str, where: str, issue_form: bool, comment=None):
