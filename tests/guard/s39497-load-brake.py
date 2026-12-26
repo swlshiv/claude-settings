@@ -466,7 +466,8 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
         else:
             given = LB_LANE_INPUT[tool] if tool_input is None else tool_input
             body = {"tool_name": tool, "tool_input": {
-                k: v.replace("{cwd}", dirs["cwd"]) if isinstance(v, str) else v
+                k: v.replace("{cwd}", dirs["cwd"]).replace("{handoffs}", os.path.join(dirs["cfg"], "handoffs"))
+                .replace("{session}", "lb-" + os.path.basename(run)) if isinstance(v, str) else v
                 for k, v in given.items()}}
         body["cwd"] = dirs["cwd"]
         body["session_id"] = "lb-" + os.path.basename(run)
@@ -1586,7 +1587,7 @@ lb_add("a started session's last commit, memory 97.2%: allowed",
 lb_add("a session the owner opened, memory 97.2%: allowed",
        lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_OPENED,
                          hat=LB_NO_HAT))
-for _hat in ("coordinator", "triage", "consultant"):
+for _hat in ("coordinator", "triage", "consultant", "resource-manager"):
     lb_add("a started session that holds the %s hat, memory 97.2%%: allowed" % _hat,
            lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED,
                              hat=(_hat, "lb-holder"), own_env=LB_HOLDER))
@@ -1606,6 +1607,16 @@ for _what, _hat in (("whose hat names an earlier chat", ("triage", "old-chat")),
     lb_add("a started session %s, memory 97.2%%: allowed" % _what,
            lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"},
                              desktop=dict(LB_STARTED, priorCliSessionIds=["old-chat"]), hat=_hat))
+# Its own handoff and feedback log: a stop that loses them loses the session's work (owner, 13:47 CST Dec 26 2026, "i've seena. lot
+# blocked from writing handoffs"). Another session's handoff is no part of saving its own work.
+LB_HANDOFF = "".join("## %s\n\ntext\n\n" % _name for _name in (
+    "Goal", "Working premises", "Where things stand", "Work in flight", "Next steps", "Files and commands"))
+for _what, _path, _want in (("own handoff", "{handoffs}/{session}.md", "allow"),
+                            ("own feedback log", "{handoffs}/{session}.inbox.md", "allow"),
+                            ("Write of another session's feedback log", "{handoffs}/other.inbox.md", "deny")):
+    lb_add("a started session's %s, memory 97.2%%: %s" % (_what, "refused" if _want == "deny" else "allowed"),
+           lb_decision_check("Write", lb_reading(memory_pct=97.2), _want, (LB_STARTED_STOP,) if _want == "deny" else (),
+                             tool_input={"file_path": _path, "content": LB_HANDOFF}, desktop=LB_STARTED, hat=LB_NO_HAT))
 lb_add("a started session's disk cleanup, 3.1 GB free of 926 GB: allowed",
        lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "allow",
                          tool_input={"command": "rm -rf /tmp/lb-old-build"}, desktop=LB_STARTED, hat=LB_NO_HAT))
