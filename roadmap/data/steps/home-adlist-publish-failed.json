@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/home",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-26T13:22:25-06:00",
+ "id": "home-adlist-publish-failed",
+ "title": "Fix the nightly ad-list publish the memory guard stopped",
+ "why": "The block lists on the phone go stale.",
+ "source": "Compliance session mail 56927490699d, Dec 26.",
+ "note": "Waiting page card 1403."
+}
