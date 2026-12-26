@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8c1ff9cbba53facb1abeefaab0ac0d1d0c87c6fe
+Built from commit a2aa601a3860718cb6847e5fc1f18765ff890a3d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -498,6 +498,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 
 | Slug | Gist | Link |
 |---|---|---|
+| `after-merge-confirm-refused` | A cloud lane that marks two pull requests ready records two steps, and the merge guard proves only the one recorded last. | [`docs/debts/after-merge-confirm-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/after-merge-confirm-refused.md) |
 | `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-bash-handoff-write.md) |
 | `agent-model-report-check-missing` | Lane reports named "Sonnet" for test-author runs while the test-author row of decision `agent-model-cap` named "haiku"; the owner moved that row to Sonnet on Dec 13, 2026, so the two now agree, and the gap that stays is that no check reads the served model. | [`docs/debts/agent-model-report-check-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-model-report-check-missing.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |
@@ -879,6 +880,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `sim-reuse-takes-no-lease` | The sim-test reuse path takes no lease for a phone that is already booted. | [`docs/debts/sim-reuse-takes-no-lease.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sim-reuse-takes-no-lease.md) |
 | `skill-copy-no-typescript` | A copy of the skill folder outside the clone finds no `node_modules`, so `map-check.mjs` and `map-picture.mjs` cannot load `typescript` there. | [`docs/debts/skill-copy-no-typescript.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/skill-copy-no-typescript.md) |
 | `skill-text-vs-probe` | No check compares what a skill tells a child repo to do with what the compliance probe grades. | [`docs/debts/skill-text-vs-probe.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/skill-text-vs-probe.md) |
+| `slow-or-stuck-read` | A session called slow checkouts stuck. | [`docs/debts/slow-or-stuck-read.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/slow-or-stuck-read.md) |
 | `spawn-judge-carries-reason` | A refusal of a spawn by the judge (rule `spawn-judge`, an `Agent` call) carries the judge's reason as written, then `SPAWN_CITE`. | [`docs/debts/spawn-judge-carries-reason.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/spawn-judge-carries-reason.md) |
 | `spot-check-plants-repeat` | `plants_for` picks the planted pairs of a pack by its pack number only. | [`docs/debts/spot-check-plants-repeat.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/spot-check-plants-repeat.md) |
 | `squash-lane-branch-kept` | `cut_local` deletes a local branch only when its tip is an ancestor of the merged head. | [`docs/debts/squash-lane-branch-kept.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/squash-lane-branch-kept.md) |
