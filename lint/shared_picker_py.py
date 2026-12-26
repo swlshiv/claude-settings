@@ -4,8 +4,10 @@
   strings  the string literals that are no docstring, no part of a path joined from literals and no text of an f-string
            with a field, plus each path joined from literals after a base the file does not give.
   paths    the repo paths built from `__file__` and literals.
-  imports  (level, dotted module, names) of each import statement and each `import_module` of a literal.
-  folders  what the file puts on `sys.path`, as ("path", repo path) or ("lit", text).
+  imports  (level, dotted module, names) of each import statement, each `import_module` of a literal and each
+           `"-m", "a.b"` pair of a list or tuple, which runs a package's `__main__`.
+  folders  what the file puts on `sys.path` (`insert`, `append`, `extend`, `+=`), as ("path", repo path) or
+           ("lit", text).
   reads    the entries of the `# reads:` comments alone on their line.
   broken   True when the file does not parse.
 """
@@ -49,7 +51,16 @@ class Paths:
 
     def __init__(self, path):
         self.path = path
-        self.names = {}
+        self.names = {}  # name -> [(where its binding ends, value)], in file order
+
+    def named(self, node):
+        """The value of the last binding that ends before this use. A use above every binding, such as in a function
+        body that reads a later name, takes the last one."""
+        bindings = self.names.get(node.id)
+        if not bindings:
+            return None
+        before = [value for end, value in bindings if end <= (node.lineno, node.col_offset)]
+        return (before or [bindings[-1][1]])[-1]
 
     def join(self, pieces, used):
         """A base the file does not give is dropped: the literals after it are read as a string."""
@@ -70,7 +81,7 @@ class Paths:
             used.add(node)
             return ("lit", node.value)
         if isinstance(node, ast.Name):
-            return ("path", self.path) if node.id == "__file__" else self.names.get(node.id)
+            return ("path", self.path) if node.id == "__file__" else self.named(node)
         if isinstance(node, ast.Attribute) and node.attr == "parent":
             return parent(self.value(node.value, used))
         if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents"
@@ -120,11 +131,12 @@ def read(src, path):
         return found
     nodes = list(ast.walk(tree))  # outermost first
     paths = Paths(path)
-    for node in sorted((n for n in nodes if isinstance(n, ast.Assign)), key=lambda n: n.lineno):
+    bindings = [n for n in nodes if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value]
+    for node in sorted(bindings, key=lambda n: (n.lineno, n.col_offset)):
         value = paths.value(node.value, set())
-        for target in node.targets:
+        for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
             if isinstance(target, ast.Name):
-                paths.names[target.id] = value
+                paths.names.setdefault(target.id, []).append(((node.end_lineno, node.end_col_offset), value))
 
     silent = set()  # nodes that name nothing on their own
     for node in nodes:
@@ -133,6 +145,7 @@ def read(src, path):
         elif isinstance(node, ast.JoinedStr) and any(isinstance(v, ast.FormattedValue) for v in node.values):
             silent.update(v for v in node.values if is_text(v))
     for node in nodes:
+        folders = []  # the expressions this node puts on sys.path
         if isinstance(node, ast.Import):
             found["imports"] += [(0, alias.name, []) for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -142,9 +155,15 @@ def read(src, path):
             if name in ("importlib.import_module", "import_module", "__import__") and is_text(node.args[0]):
                 found["imports"].append((0, node.args[0].value, []))
             elif name in ("sys.path.insert", "sys.path.append"):
-                value = paths.value(node.args[-1], set())
-                if value:
-                    found["folders"].append(value)
+                folders = node.args[-1:]
+            elif name == "sys.path.extend":
+                folders = getattr(node.args[0], "elts", [])
+        elif isinstance(node, ast.AugAssign) and dotted(node.target) == "sys.path":
+            folders = getattr(node.value, "elts", [])
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            found["imports"] += [(0, module.value, ["__main__"]) for flag, module in zip(node.elts, node.elts[1:])
+                                 if is_text(flag) and flag.value == "-m" and is_text(module)]
+        found["folders"] += [value for value in (paths.value(folder, set()) for folder in folders) if value]
         if is_join(node) and node not in silent:
             used = set()
             value = paths.value(node, used)

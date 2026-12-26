@@ -23,8 +23,9 @@ What a suite names:
                           with no tracked n.js names n.ts or n.tsx.
   Python                  (lint/shared_picker_py.py) a string by the rule above; a path joined from literals; each
                           import that is a tracked file, tried against what the file puts on `sys.path`, its folder,
-                          each parent, then the root. Docstrings, comments and f-strings with a field name nothing. A
-                          suite that reaches a file that does not parse is always picked.
+                          each parent, then the root. `-m a.b` in a list is an import. A name bound twice has, at
+                          each use, the value of the binding above it. Docstrings, comments and f-strings with a field
+                          name nothing. A suite that reaches a file that does not parse is always picked.
   shell                   each `$root/<path>` that resolves to a tracked file, outside comments and heredoc bodies. A
                           code file is also run when a `node` line gives it: by that path, by a variable that holds it,
                           or by a relative path or `*` glob read from a `cd "$root/<dir>"` folder.
@@ -65,6 +66,9 @@ ROOT_VAR = r"(?:\$\{(?:root|ROOT|repo|REPO|repo_root|REPO_ROOT)\}|\$(?:root|ROOT
 ROOT_PATH = re.compile(ROOT_VAR + r"/([^\s\"'`$*?;&|()<>{}\\]+)")
 ROOT_CD = re.compile(r"\bcd\s+[\"']?" + ROOT_VAR + r"(/[^\s\"'`;&|)]*)?")
 ASSIGN = re.compile(r"^\s*(?:local\s+|export\s+|declare\s+)?([A-Za-z_]\w*)=(.*)$")
+# A comment that may declare reads, never narrower than what the JavaScript reader takes. It spares that reader a large
+# Swift file whose `reads:` is a label or prose.
+SWIFT_READS = re.compile(r"^[\s\ufeff]*//[\s\ufeff]*reads:", re.M)
 NODE_LINE = re.compile(r"(?:^|[\s;&|(`])node(?=\s)(.*)$")
 LOOKS_LIKE_TEST = re.compile(r"\.test\.(?:[mc]?[jt]s|[jt]sx)$|(^|/)tests/test_[^/]*\.(?:sh|py|[mc]?js)$|Tests\.swift$")
 
@@ -181,7 +185,7 @@ class Repo:
         runs = {suite: self.shell_names(text) for suite, (text, _, _) in shell.items()}
         js_suites = [suite for suite in self.suites if JS.search(suite)]
         py_suites = [suite for suite in self.suites if suite.endswith(".py")]
-        swift = [suite for suite in self.suites if suite.endswith(".swift") and "reads:" in read(root, suite)]
+        swift = [suite for suite in self.suites if suite.endswith(".swift") and SWIFT_READS.search(read(root, suite))]
         code = []
         if js_suites or py_suites or any(ran for _, ran in runs.values()):
             code = sorted(name for name in self.files if JS.search(name))
