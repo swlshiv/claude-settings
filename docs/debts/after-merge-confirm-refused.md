@@ -1,11 +1,11 @@
-# A cloud lane's after-merge confirm is refused in a child repo
+# A refused cloud confirm does not name the step on record
 
-**What.** Guard rule `merge-confirm-repo` refused the after-merge `merge N --confirm` in four banchi pull requests (1351, 1352, 1353 and 1356). The cause is unknown. The session that saw it believed the deleted head branch was the cause. The code does not show that: `_lane_branch_proves` and `_lane_pr_is_checkout` in `hooks/guard_merge.py` read the origin URL, the local branch and the REST pull request. So those four have no after-merge step and no pace numbers, and the CI wake still asks for it. In claude-settings the same call passes.
+**What.** A cloud lane that marks two pull requests ready records two steps, and the merge guard proves only the one recorded last. Its refusal does not say which step that is. A banchi session therefore blamed the deleted head branch, and left four merged pull requests (1351, 1352, 1353 and 1356) without their after-merge steps for a day. With each pull request's own step recorded first, the same confirm passed. The CI wake text adds to it: it says `run merge N --confirm`, a form that a cloud lane may not use, because the tool wants `--head` there.
 
-**Where.** Guard rule `merge-confirm-repo` in `hooks/guard.py`, and its refusal text `REPO_REASON` in `hooks/guard_merge.py`.
+**Where.** The refusal text `REPO_REASON` in `hooks/guard_merge.py`, and the green line that `hooks/ci_wake.py` prints.
 
 **Decision.** `merge-confirm-repo` (a cloud merge acts only from a checkout that proves the session).
 
-**Retire.** Closed when a cloud lane in a child repo runs the after-merge confirm of a merged pull request, and a test pins the cause that is found. No test file yet.
+**Retire.** Closed when the refusal names the step on record, and the wake text prints the head. No test file yet.
 
 Seen: 2026-12-25 x4
