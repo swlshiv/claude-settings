@@ -1,0 +1,1 @@
+- role-builtins-comment-stale: the comment above ROLE_BUILTINS in hooks/guard.py says general-purpose and claude have no agents/ file, but agents/general-purpose.md and agents/claude.md now exist; PR 4249 (start-card-matcher) added both. Fix: correct the comment. Comment only, no behaviour change. Seen: 2026-12-03 x1

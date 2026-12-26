@@ -1,0 +1,1 @@
+- ci-checkout-cut-prose-uncited: The prose judge flagged lines 5, 11, 15 and 32 of decision ci-checkout-cut (the checkout-depth decision; PR 4246, merge 0248a61a09), and two note lines, as uncited. The checkout time saved is unmeasured. Decision: ci-checkout-cut. Seen: 2026-12-03 x1

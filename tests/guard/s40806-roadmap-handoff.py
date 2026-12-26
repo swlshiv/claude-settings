@@ -206,8 +206,10 @@ record_allow("roadmap-one-writer handoff: triage's push of a file outside roadma
              HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["outside-roadmap"])
 
 # Everything else stays denied. Each refusal sits beside the allow above that it must not reach.
+# A lane-tagged session is not the triage session, so its refusal names no hat to take: `lease take` is the remedy for a
+# session that is not a lane. This push is not the lane's handoff, so the refusal is the one that would name it.
 record_refuse("roadmap-one-writer handoff: another lane's slug is refused",
-              HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["add-other"])
+              HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["add-other"], lacks=("lease take",))
 record_refuse("roadmap-one-writer handoff: the own handoff with a second file under roadmap/outbox is refused",
               HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["two-files"])
 record_refuse("roadmap-one-writer handoff: a file under roadmap/ that is no handoff is refused",

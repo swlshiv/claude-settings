@@ -208,6 +208,7 @@ Page note: hooks/local_time.py `--page-note`, a mode of the same file. A PostToo
 
 The expected strings are hardcoded here. The reader in this file follows the format above.
 """
+import contextlib
 import importlib.util
 import json
 import os
@@ -233,6 +234,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
+import ruling_home  # noqa: E402  the one home of a ruling's git reads (hooks/ruling_home.py)
 LT_PATH =os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 GUARD_PATH = os.environ.get("FEEDBACK_GUARD_UNDER_TEST") or os.path.join(HERE, "feedback_guard.py")
 PRECOMPACT_PATH = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
@@ -410,11 +412,15 @@ def git(where, *args, env=None, stdin=None):
     return cp.stdout.decode("utf-8", "replace")
 
 
-def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False):
+SIDE_BRANCH = "side-homes"  # the branch `side` files are committed on; no fast ref names it
+
+
+def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False, side=()):
     """A git repo under this run's scratch folder. `tracked` files are committed on main, with
     the text "x"; `untracked` files are written and never added. `extras` (a string) is the
     repo's .claude/layout-extras.json, committed. `unreadable` writes a packed-refs file git cannot
-    parse: rev-parse still names the repo, and for-each-ref, the repo-wide ref listing, exits 128."""
+    parse: rev-parse still names the repo, and for-each-ref, the repo-wide ref listing, exits 128.
+    `side` files are committed on SIDE_BRANCH only: the branch the repo starts on does not hold them."""
     root = os.path.join(ROOT, "repos", name)
     os.makedirs(root)
     git(root, "init", "-q")
@@ -425,6 +431,13 @@ def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False):
     write_file(os.path.join(root, "README.md"), "fixture\n")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "fixture")
+    if side:
+        git(root, "checkout", "-q", "-b", SIDE_BRANCH)
+        for rel in side:
+            write_file(os.path.join(root, *rel.split("/")), "x\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "side homes")
+        git(root, "checkout", "-q", "-")
     for rel in untracked:
         write_file(os.path.join(root, *rel.split("/")), "x\n")
     if unreadable:
@@ -6008,6 +6021,264 @@ class CostTests(unittest.TestCase):
         self.assertEqual(bytes_written(before, snapshot(cfg)), set(),
                          "a quiet Stop changes no byte under the config folder")
 
+    def test_a_stop_with_many_ruling_homes_starts_git_a_fixed_number_of_times(self):
+        # Thirty ruling items, each homed on main, in one Stop. Their homes cost a fixed number of git starts,
+        # not two per item. The root read (rev-parse --show-toplevel) is not counted.
+        homes = tuple("docs/decisions/d-%02d.md" % i for i in range(30))
+        root = make_repo("cost-many-homes", tracked=homes, extras=ROLLED_OUT)
+        git(root, "checkout", "-q", "-B", "main")
+        cfg, sid = new_cfg(), "cost-many-homes"
+        env = git_counter(cfg)
+        captured = capture(cfg, sid, MSG_ONE, cwd=root)
+        for i in range(30):
+            add_item(cfg, sid, "- fb-0959-%d [ruling] -> docs/decisions/d-%02d.md" % (i + 1, i))
+        start = len(git_lines(env))
+        stopped, _ = stop(cfg, sid, root, answer=ANSWER_NONE, extra_env=env)
+        beyond = [ln for ln in git_lines(env, start)
+                  if not ("rev-parse" in ln.split() and "--show-toplevel" in ln.split())]
+        self.assertEqual(captured.code, 0, "the capture exits 0; got %r" % (captured.code,))
+        self.assertEqual(stopped.code, 0, "the Stop exits 0; got %r" % (stopped.code,))
+        self.assertGreaterEqual(len(beyond), 1,
+                                "the Stop checked the homes, so it starts git beyond the root read; got %r" % beyond)
+        self.assertLessEqual(len(beyond), 3,
+                             "30 ruling homes cost at most 3 git starts beyond the root read; got %d: %r"
+                             % (len(beyond), beyond))
+
+
+# --------------------------------------------------------------------------- the home reads' git starts
+# feedback_guard.problems() runs in this process. Each git start goes through ruling_home._nowindow.run, which
+# counted_git wraps: it counts the start by its argv, then raises the error a `fails` rule names, at once and with
+# no sleep. A timeout or a missing git is that error. A start counts before its rule runs, so a failed start counts.
+
+RULING_ANCHOR = "docs/decisions/anchor.md"  # one tracked file, so the repo has the ruling kind's folder (kind_homes)
+MALFORMED_ITEM = "- fb-"  # no id after `fb-`, so ITEM does not match and problems() names the line as malformed
+STOP_MESSAGE = "the carousel spins too slow"
+
+
+def ruling_paths(count):
+    """`count` ruling home paths, each under the ruling kind's folder."""
+    return tuple("docs/decisions/d-%02d.md" % i for i in range(count))
+
+
+def home_repo(name, on_main=(), on_side=()):
+    """A layout-rolled-out repo whose branch is main: `on_main` homes are committed on main, `on_side` homes on
+    SIDE_BRANCH only."""
+    root = make_repo(name, tracked=(RULING_ANCHOR,) + tuple(on_main), extras=ROLLED_OUT, side=on_side)
+    git(root, "checkout", "-q", "-B", "main")
+    return root
+
+
+def ruling_inbox(homes, extra_items=()):
+    """One inbox block with one ruling item per home, then `extra_items`."""
+    items = ["- fb-0959-%d [ruling] -> %s" % (i + 1, home) for i, home in enumerate(homes)]
+    return render_block(STOP_MESSAGE, items=items + list(extra_items))
+
+
+def malformed_inbox():
+    """A block with one valid relative ruling item, which makes the Stop's prefetch read the repo root, then a
+    malformed item. The root read is the only git start the malformed item's check reaches."""
+    return ruling_inbox(ruling_paths(1), extra_items=(MALFORMED_ITEM,))
+
+
+def describe(starts):
+    """The count of git starts and the verb of each (rev-parse, cat-file, for-each-ref), for a failure message."""
+    verbs = [argv[argv.index("-C") + 2] for argv in starts]
+    return "%d starts: %s" % (len(starts), ", ".join(verbs))
+
+
+def inbox_problems(cwd, text, worked_in=None):
+    """(problems, error): feedback_guard.problems() over `text`, in this process, with the Stop's homes read from
+    `cwd` and `worked_in` (the folder the inbox's sidecar binds). `error` is what it raised, if it raised, so an
+    escape is a failed check and never a crash."""
+    fg = guard_module()
+    try:
+        return fg.problems(fg.parse(text), "", fg.Homes(cwd, worked_in), pages=fg.Pages(None)), None
+    except Exception as exc:
+        return [], exc
+
+
+@contextlib.contextmanager
+def counted_git(fails=None):
+    """Yields the argv of each git start in the block. `fails(argv, kwargs)` names the error a start raises, or None."""
+    module = ruling_home._nowindow
+    real_run = module.run
+    starts = []
+
+    def run(argv, *args, **kwargs):
+        if os.path.basename(argv[0]) in ("git", "git.exe"):
+            starts.append(list(argv))
+            error = fails(list(argv), kwargs) if fails else None
+            if error is not None:
+                raise error
+        return real_run(argv, *args, **kwargs)
+
+    module.run = run
+    try:
+        yield starts
+    finally:
+        module.run = real_run
+
+
+def in_work_tree(root, home):
+    """Whether the repo's checked-out work tree holds `home`: the scope a case needs before it reads a home as a miss."""
+    return os.path.exists(os.path.join(root, *home.split("/")))
+
+
+def rev_parse_raises(error):
+    return lambda argv, kwargs: error if "rev-parse" in argv else None
+
+
+def timed_out_all_refs_read(argv, kwargs):
+    """The all-refs read of a home on SIDE_BRANCH: a cat-file whose input names that branch's ref. A read over every
+    ref runs past GIT_TIMEOUT, so that start raises TimeoutExpired."""
+    if "cat-file" in argv and ("refs/heads/" + SIDE_BRANCH) in (kwargs.get("input") or ""):
+        return subprocess.TimeoutExpired(argv, ruling_home.GIT_TIMEOUT)
+    return None
+
+
+def timing_out_all_refs_read():
+    """(fails, fired): `fails` is timed_out_all_refs_read, and `fired` lists the input of each start it timed out. A case
+    asserts `fired` names the side branch's ref, so the fake's timeout really fired and the case tests what it claims."""
+    fired = []
+
+    def fails(argv, kwargs):
+        error = timed_out_all_refs_read(argv, kwargs)
+        if error is not None:
+            fired.append(kwargs.get("input") or "")
+        return error
+
+    return fails, fired
+
+
+def fired_on_side_branch(fired):
+    return any(("refs/heads/" + SIDE_BRANCH) in text for text in fired)
+
+
+class HomeReadTests(unittest.TestCase):
+    def setUp(self):
+        ruling_home._answers.clear()  # the process's memo of home answers, kept across cases
+
+    # The safety case: a git that cannot read the root must not let a malformed item pass.
+
+    def test_rev_parse_timeout_still_reports_a_malformed_item(self):
+        root = home_repo("home-reads-timeout")
+        timeout = subprocess.TimeoutExpired(["git", "rev-parse"], ruling_home.GIT_TIMEOUT)
+        with counted_git(rev_parse_raises(timeout)):
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised on a rev-parse timeout, so the Stop would pass; main still "
+                                 "reports the malformed item: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported when rev-parse times out; got %r" % (found,))
+
+    def test_missing_git_still_reports_a_malformed_item(self):
+        root = home_repo("home-reads-missing-git")
+        missing = FileNotFoundError(2, "No such file or directory", "git")
+        with counted_git(rev_parse_raises(missing)):
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised with git missing, so the Stop would pass; main still reports "
+                                 "the malformed item: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported when git is missing; got %r" % (found,))
+
+    def test_a_malformed_item_is_reported_when_git_answers(self):
+        root = home_repo("home-reads-control")
+        with counted_git():
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised with git answering: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported with git answering; got %r" % (found,))
+
+    # The cost case: a batch that times out costs no more git starts than main's per-item path.
+
+    def test_a_timed_out_batch_costs_no_more_git_starts_than_main_per_item(self):
+        root = home_repo("home-reads-misses", on_side=ruling_paths(3))
+        self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
+                         "scope: the homes are on the side branch only, so main's work tree misses them")
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails) as starts:
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3)))
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised on a timed-out batch: %r" % (error,))
+        # Main per item: 1 root read, then 2 starts (for-each-ref, all-refs read) per home that misses: 1 + 2 * 3.
+        self.assertLessEqual(len(starts), 1 + 2 * 3,
+                             "3 homes missed on the fast refs and the all-refs read timed out: main starts 7; "
+                             "got " + describe(starts))
+
+    def test_three_homes_on_main_cost_the_root_read_and_one_fast_read(self):
+        root = home_repo("home-reads-fast", on_main=ruling_paths(3))
+        with counted_git() as starts:
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3)))
+        self.assertIsNone(error, "problems() raised on homes on main: %r" % (error,))
+        self.assertEqual(found, [], "three homes on main resolve, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 2, "the root read and one fast read are 2 starts; got " + describe(starts))
+        self.assertFalse(any("for-each-ref" in argv for argv in starts),
+                         "homes on main take no all-refs batch; got " + describe(starts))
+
+    # The bound after the fix, per root: a repo's homes cost at most 3 starts, however many items. An absolute home
+    # is read from the folder it names, one rev-parse per distinct folder, then its repo's batch.
+
+    def test_absolute_homes_cost_one_folder_read_and_one_batch(self):
+        homes = ruling_paths(5)
+        root = home_repo("home-reads-absolute", on_main=homes)
+        self.assertTrue(in_work_tree(root, homes[0]), "scope: the homes are on main, the branch the repo checks out")
+        absolute = [os.path.join(root, *home.split("/")) for home in homes]
+        with counted_git() as starts:
+            found, error = inbox_problems(root, ruling_inbox(absolute))
+        self.assertIsNone(error, "problems() raised on absolute homes: %r" % (error,))
+        self.assertEqual(found, [], "five absolute homes on main resolve, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 1 + 3,
+                             "5 absolute homes in one folder cost one folder read and at most 3 for the repo's batch, "
+                             "so 4 starts; got " + describe(starts))
+
+    def test_two_roots_with_completed_batches_cost_at_most_three_starts_per_root(self):
+        worked = home_repo("home-reads-two-ok-a", on_main=ruling_paths(3))
+        cwd = home_repo("home-reads-two-ok-b", on_side=ruling_paths(3))
+        with counted_git() as starts:
+            found, error = inbox_problems(cwd, ruling_inbox(ruling_paths(3)), worked_in=worked)
+        self.assertIsNone(error, "problems() raised with two roots: %r" % (error,))
+        self.assertEqual(found, [], "the homes resolve in one root, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 2 + 3 * 2,
+                             "two root reads, then at most 3 starts per root: 8 in all; got " + describe(starts))
+
+    def test_two_roots_with_a_timed_out_batch_cost_no_more_than_main_per_item(self):
+        worked = home_repo("home-reads-two-timeout-a", on_main=ruling_paths(3))
+        cwd = home_repo("home-reads-two-timeout-b", on_side=ruling_paths(3))
+        self.assertTrue(in_work_tree(worked, ruling_paths(3)[0]), "scope: the worked root holds the homes on main")
+        self.assertFalse(in_work_tree(cwd, ruling_paths(3)[0]),
+                         "scope: the second root holds the homes on its side branch only")
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails) as starts:
+            found, error = inbox_problems(cwd, ruling_inbox(ruling_paths(3)), worked_in=worked)
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised with two roots on a timed-out batch: %r" % (error,))
+        self.assertEqual(found, [], "the homes resolve in the worked root, so nothing is reported; got %r" % (found,))
+        # Main per item: 2 root reads, then per home 2 starts in each root: 2 + 3 * (2 + 2) = 14.
+        self.assertLessEqual(len(starts), 2 + 3 * (2 + 2),
+                             "two roots, a timed-out all-refs read in the second, 3 homes: main starts 14; got "
+                             + describe(starts))
+
+    # The form check reads no git, so a home it refuses is reported even when its repo's batch failed. Only a home
+    # that needs a git answer stands down on a failed batch.
+
+    def test_a_bad_form_home_is_reported_when_the_batch_failed(self):
+        root = home_repo("home-reads-bad-form-failed", on_side=ruling_paths(3))
+        self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
+                         "scope: the valid homes are on the side branch only, so their all-refs read times out")
+        bad_form = "- fb-0959-9 [ruling] -> README.md"  # a README is no ruling home, so the form check refuses it
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails):
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3), extra_items=(bad_form,)))
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised on a timed-out batch with a bad-form home: %r" % (error,))
+        self.assertTrue(any("fb-0959-9" in reason and "README.md" in reason for reason in found),
+                        "a bad-form home is reported though its repo's batch failed; got %r" % (found,))
+
 
 def main():
     if case_runner_test.no_cases_exit(CASES, "test_feedback_inbox"):
@@ -6023,8 +6294,10 @@ def main():
     try:
         for case in cases:
             run_case(case)
-        if not named and not cost_probe.run_class(CostTests):
-            RED_CASES.append("CostTests")
+        if not named:
+            for case_class in (CostTests, HomeReadTests):
+                if not cost_probe.run_class(case_class):
+                    RED_CASES.append(case_class.__name__)
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
     if RED_CASES:

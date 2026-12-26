@@ -1,0 +1,1 @@
+- disallowed-glob-unmeasured: unmeasured: whether a partial glob in an agent file's disallowedTools, such as `mcp__remote-devices__computer_*`, is honoured by the runtime. One real agent call settles it. From finding F11 of the review of PR 4249 (start-card-matcher). Seen: 2026-12-03 x1

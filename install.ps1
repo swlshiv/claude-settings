@@ -950,7 +950,18 @@ if (Test-Path (Join-Path $RepoDir 'package-lock.json')) {
         # cmd /c keeps npm's stderr out of PowerShell, where it would raise a NativeCommandError.
         $npmOut = @()
         try { $npmOut = @(& cmd /c 'npm ci --ignore-scripts --no-audit --no-fund 2>&1'); $npmOk = ($LASTEXITCODE -eq 0) } catch { $npmOk = $false } finally { Pop-Location }
-        if ($npmOk) { Log "npm ci ran in $RepoDir" } else {
+        if ($npmOk) {
+            Log "npm ci ran in $RepoDir"
+            # The browser build that the pinned playwright wants, for bin/shoot. Once per install; playwright skips a build it holds.
+            # PLAYWRIGHT_BROWSERS_PATH, when set, passes through to it unchanged. Run from the clone root so npx finds this playwright.
+            $pwOut = @()
+            Push-Location $RepoDir
+            try { $pwOut = @(& cmd /c 'npx playwright install chromium-headless-shell 2>&1'); $pwOk = ($LASTEXITCODE -eq 0) } catch { $pwOk = $false } finally { Pop-Location }
+            if ($pwOk) { Log "playwright chromium-headless-shell installed for $RepoDir" } else {
+                Log "WARNING: npx playwright install chromium-headless-shell failed in $RepoDir; bin/shoot cannot run until it passes. Last lines of its output:"
+                $pwOut | Select-Object -Last 5 | ForEach-Object { Log "  $_" }
+            }
+        } else {
             Log "WARNING: npm ci failed in $RepoDir; the plain-english-map skill cannot load typescript until it passes. Last lines of its output:"
             $npmOut | Select-Object -Last 5 | ForEach-Object { Log "  $_" }
         }

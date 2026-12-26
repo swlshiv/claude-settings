@@ -1,0 +1,1 @@
+- prefix-trap-only-in-notes: PR 4254 (records-only short run), review F4 (Nit): only docs/notes.md pins the prefix trap, where docs/debts-x/ and docs/debts.md must read not short. A mutant that loosens the debts side of .github/scripts/ci-scope.sh to a prefix match passes all 10 short-run cases. The code is right. Seen: 2026-12-03 x1
