@@ -8897,6 +8897,12 @@ def moved_push(repo=None):
     return pushed(UNTIED_BRANCH, OLD_SHA, OWN_SHA, repo=repo)
 
 
+def claim_step(command):
+    """A merge tool call, run from the Stop's folder, whose output is the claim line: it pushed a new head of CI_PR and
+    merged nothing, so a cloud session has a run to wait on."""
+    return answered(dict(shell(command), cwd=SCRATCH), claim_line(CI_PR, OWN_HEAD, GU_PUSHED_SHA) + "\n")
+
+
 def stop_repos(records, answers, folders=None, remote=True):
     """Run the Stop in this process on records, with a gh that answers by repository (gh_by_folder). answers is
     {(repo, number): state}. folders is {folder: repo}, the Stop's own folder (SCRATCH) being HOME when left out.
@@ -8961,7 +8967,9 @@ def CI272_one_branch_name_in_two_repositories_ties_only_its_own():
 def CI273_pr_of_an_unnamed_repository_is_read_in_the_folder_of_its_ready_call():
     """CI273. `cd <mailaudit> && gh pr ready N`, which names no repository, then a push of an untied branch: the Stop reads
     N in that folder, not in its own (home). Merged there and open in home: silent. Open there and merged in home: the
-    ask names the folder. A push in mailaudit itself after a merge no call shows is silent too"""
+    ask names the folder. A push in mailaudit itself after a merge no call shows is silent too. A claim step of
+    `merge N --confirm` there, by `cd` or `-C`, is read in that folder the same way; when the folder cannot be told the ask
+    stays, unread. A ready call after this session opened and merged home's N is still read in its own folder"""
     folder = os.path.join(new_dir(), "mail audit")
     os.makedirs(folder)
     folders = {SCRATCH: HOME, folder: MAIL}
@@ -8975,16 +8983,36 @@ def CI273_pr_of_an_unnamed_repository_is_read_in_the_folder_of_its_ready_call():
                  for p in asks_of(out, "of the repository in %s" % folder)]
     in_mail = [dict(rec, cwd=folder) for rec in moved_push(MAIL)]
     out, _ = stop_repos(wait + in_mail, merged_there, folders)
-    return problems + silent_of(out, "a push in mailaudit after an unseen merge")
+    problems += silent_of(out, "a push in mailaudit after an unseen merge")
+    open_there = {(MAIL, CI_PR): "open", (HOME, CI_PR): "merged"}
+    for label, command in (("claim step after cd", "cd '%s' && merge %s --confirm" % (folder, CI_PR)),
+                           ("claim step with -C", "merge -C '%s' %s --confirm" % (folder, CI_PR))):
+        out, _ = stop_repos(claim_step(command), open_there, folders)
+        problems += ["%s, open there: " % label + p for p in asks_of(out, "of the repository in %s" % folder)]
+        out, _ = stop_repos(claim_step(command), merged_there, folders)
+        problems += silent_of(out, "%s, merged there and open in the Stop's folder" % label)
+    out, log = stop_repos(claim_step('cd "$LANE" && merge %s --confirm' % CI_PR), open_there, folders)
+    problems += ["claim step in a folder that cannot be told: " + p for p in asks_of(out, "", says=[UNKNOWN_REPO])]
+    problems += expect(log == [], f"claim step in a folder that cannot be told was read: {log!r}")
+    earlier = (opened("gh", repo=HOME_NAME, check_in=False)
+               + [shell("gh pr merge %s -R %s" % (CI_PR, HOME))])  # home's PR of the same number, opened and merged
+    marked = answered(dict(shell("cd '%s' && merge %s --ready" % (folder, CI_PR)), cwd=SCRATCH), READY_NOW)
+    for label, records in (("gh pr ready", wait + moved_push()), ("merge --ready and a push there", marked + in_mail)):
+        out, log = stop_repos(earlier + records, open_there, folders)
+        problems += ["%s after home's same number: " % label + p
+                     for p in asks_of(out, "of the repository in %s" % folder)]
+        problems += expect([row[:2] for row in log] == [(MAIL, CI_PR)],
+                           f"{label} after home's same number: want one read, of mailaudit: {log!r}")
+    return problems
 
 
 @case
 def CI274_checkin_that_names_the_pr_covers_a_later_guessed_push():
     """CI274. a ready PR of mailaudit and a check-in that names it, then a push no record ties to a PR, before the check-in
     fires: the Stop prints nothing. The check-in names it as #N, as `mailaudit N` or as `owner/mailaudit#N`, by CronCreate
-    or send_later. It covers after a green verdict closed the wait, and after a draft in another repository with its own
-    check-in replaced the wait. Controls: a check-in that fired before the push asks, and one that names that number in
-    home does not cover"""
+    or send_later, or by the PR's URL. It covers after a green verdict closed the wait, and after a draft in another
+    repository with its own check-in replaced the wait. Controls: a check-in that fired before the push asks, and one that
+    names that number in home, as `owner/home#N` or by URL, does not cover"""
     answers = {(MAIL, CI_PR): "open", (HOME, CI_PR): "open", (HOME, CI_OTHER_PR): "open"}
 
     def later(text, minutes):
@@ -8994,7 +9022,8 @@ def CI274_checkin_that_names_the_pr_covers_a_later_guessed_push():
         records = stamped(mail_ready() + between, 300) + stamped(push or moved_push(MAIL), 30)
         return stop_repos(records, answers)[0]
 
-    texts = ("CI check on #%s" % CI_PR, "CI check on %s %s" % (MAIL_NAME, CI_PR), "CI check on %s#%s" % (MAIL, CI_PR))
+    texts = ("CI check on #%s" % CI_PR, "CI check on %s %s" % (MAIL_NAME, CI_PR), "CI check on %s#%s" % (MAIL, CI_PR),
+             "CI check on https://github.com/%s/pull/%s" % (MAIL, CI_PR))
     problems = []
     for text in texts:
         problems += silent_of(run(cron_set(RET_A, text=text)[0]), "CronCreate %r, not yet fired" % text)
@@ -9010,7 +9039,9 @@ def CI274_checkin_that_names_the_pr_covers_a_later_guessed_push():
                            ("send_later fired before the push", later(text, 1)),
                            ("fired, after a green verdict", cron_set(RET_A, fires_in=FIRED_AHEAD, text=text)[0]
                             + [prompt(GREEN)]),
-                           ("a check-in of the same number in home", later("CI check on %s#%s" % (HOME, CI_PR), 15))):
+                           ("a check-in of the same number in home", later("CI check on %s#%s" % (HOME, CI_PR), 15)),
+                           ("a check-in of home's PR by URL",
+                            later("CI check on https://github.com/%s/pull/%s" % (HOME, CI_PR), 15))):
         problems += ["control, %s: " % label + p for p in block_problems(run(between))]
     return problems
 
@@ -9040,8 +9071,8 @@ def CI275_merge_or_close_in_another_repository_keeps_the_wait():
 @case
 def CI276_merged_pr_hides_no_other_wait():
     """CI276. a PR merged with no call that shows it does not hide an older wait: the Stop asks for home's open PR, after
-    one merged PR and after five, reading each once. All merged: silent. In a local session a push no record ties to a PR
-    falls to the next ready PR when the newest is merged"""
+    one merged PR and after five, reading each once. All merged: silent. A claim step of a merged PR hides it no more. In a
+    local session a push no record ties to a PR falls to the next ready PR when the newest is merged"""
     old = mcp_ready(CI_OTHER_PR, HOME_NAME)
     problems = []
     for count in (1, 5):
@@ -9057,6 +9088,12 @@ def CI276_merged_pr_hides_no_other_wait():
         answers[HOME, CI_OTHER_PR] = "merged"
         out, _ = stop_repos(records, answers)
         problems += silent_of(out, "%d merged and home's merged too" % count)
+    records = old + claim_step("merge %s --confirm" % CI_PR)
+    out, _ = stop_repos(records, {(HOME, CI_OTHER_PR): "open", (HOME, CI_PR): "merged"})
+    problems += ["claim step of a merged PR: " + p
+                 for p in asks_of(out, "of %s" % HOME, pr=CI_OTHER_PR, not_named=[CI_PR])]
+    out, _ = stop_repos(records, {(HOME, CI_OTHER_PR): "merged", (HOME, CI_PR): "merged"})
+    problems += silent_of(out, "claim step of a merged PR, and the other merged too")
     records = mail_ready(CI_OTHER_PR) + mail_ready() + moved_push(MAIL)
     out, _ = stop_repos(records, {(MAIL, CI_OTHER_PR): "open", (MAIL, CI_PR): "merged"}, remote=False)
     return problems + ["local push after the newest ready PR merged: " + p
