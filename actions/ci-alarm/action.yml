@@ -33,7 +33,7 @@ inputs:
     required: false
     default: main
   dropped-start:
-    description: "'true' also flags ready pull requests whose checks.yml run never started."
+    description: "'true' also flags ready pull requests with no real all-jobs-passed run and no checks.yml run still going."
     required: false
     default: 'false'
   reader:
