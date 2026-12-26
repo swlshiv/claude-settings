@@ -540,7 +540,9 @@ _js_allow("a blank line added between the two sides", _js_case("blank-added", JS
 _js_allow("a blank line between the two sides dropped",
           _js_case("blank-dropped", JS_BASE + "\n" + JS_LANE + JS_MAIN, lane=JS_BASE + "\n" + JS_LANE,
                    main=JS_BASE + "\n" + JS_MAIN))
-_js_allow("a result with CRLF line ends", _js_case("crlf", (JS_BASE + JS_LANE + JS_MAIN).replace("\n", "\r\n")))
+# Bytes: Windows writes a text file's newline as CRLF, which would double the CR here.
+_js_allow("a result with CRLF line ends",
+          _js_case("crlf", (JS_BASE + JS_LANE + JS_MAIN).replace("\n", "\r\n").encode("utf-8")))
 _js_allow("an empty base file, each side adding one test",
           _js_case("empty", JS_LANE + JS_MAIN, base=""))
 JS_FULL_LANE = "".join(_js_test("lane %02d" % n) for n in range(30))
