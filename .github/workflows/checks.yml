@@ -1210,6 +1210,11 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_case_times_report.py ')) }}
         run: python3 lint/test_case_times_report.py
 
+      - name: Quiet stretch report suite
+        background: true
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_quiet_stretch_report.py ')) }}
+        run: python3 lint/test_quiet_stretch_report.py
+
       - name: Suites have main check
         background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
