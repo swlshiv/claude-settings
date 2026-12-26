@@ -1,0 +1,12 @@
+{
+ "id": "idle-sweep-other-authors",
+ "title": "The daily idle-red pass leaves other people's pull requests alone, if the owner says so",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T15:07:57-06:00",
+ "why": "The pass drafts and comments on any idle red pull request in a repo the owner can push to, whoever opened it.",
+ "source": "A Mac session's mail to triage, about 14:36 CST Dec 26.",
+ "note": "Waits on the owner's page answer. The rule is in merge/idle_prs.py."
+}
