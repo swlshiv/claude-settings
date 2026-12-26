@@ -95,10 +95,11 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 
 - Ruling: owner, 2026-11-18 11:04 CST, page item 964, option c: "Every open pull request, grouped by owner", "with one heading per owning session".
 - Why now: the Status tab draws its pull request list from a live file that no session writes. So today it shows none. The switch moves the tab to `status.json`, so the feed goes in with it.
-- Feed, on lane/status-pulls-feed: `skills/roadmap/live_file.py` writes the file that `build.py --live` reads. It holds the open pull requests, and the act and owner of each from `merge --reviewed --json`. A pull request's session is the last session id its text names. Measured 2026-12-26 13:40 CST: 58 of 79 open pull requests name one. The rest go under "No session named".
-- Page, on lane/status-pulls-grouped: the drawing is `docs/design/status-pulls-grouped.html` there. It changes `skills/waiting-page/page.html` and `skills/roadmap/page/index.html`.
+- Feed, to build on lane/status-pulls-feed (its red tests are there): a new `skills/roadmap/live_file.py` writes the file that `build.py --live` reads. It holds the open pull requests, and the act and owner of each from `merge --reviewed --json`. A pull request's session is the last session id its text names. Measured 2026-12-26 13:40 CST: 58 of 79 open pull requests name one. The rest go under "No session named".
+- `skills/roadmap/build.py`, same lane: `open_pulls_rest` reads the session id, and `status_build` lets it through to `status.json`. Without that change the list arrives there flat. No session title goes in, because that file is public and holds no chat titles (the page-move decision, "Status tab").
+- Page, to build on lane/status-pulls-grouped: the drawing is `docs/design/status-pulls-grouped.html` there. A heading takes its name from the branch of the session's first pull request, not from a session title as drawn. It changes `skills/waiting-page/page.html` and `skills/roadmap/page/index.html`.
 - This session's pick, not a ruling: "No session named" comes last, unless it holds a red pull request or one that waits on him.
-- Triage's routine, each time it builds the status: `merge --reviewed --json` to a scratch file, then `live_file.py`, then `build.py --live <file> --status-json <file>`, then `store_write.py --status`. Cost, measured 2026-12-26 13:32 CST: 149 GitHub reads for one `merge --reviewed --json` run with 76 rows. It starts no timer.
+- Triage's routine, each time it builds the status: `merge --reviewed --json` to a scratch file, then `live_file.py`. Its output is the `--live` file of the two steps in `skills/roadmap/SKILL.md`, "On a moved repo". Cost, measured 2026-12-26 13:32 CST: 149 GitHub reads for one `merge --reviewed --json` run with 76 rows. It starts no timer.
 - The switch does not wait for A7. Without it, the tab says that the live work was not read, as today.
 - Done state: not merged.
 
