@@ -626,7 +626,7 @@ def add_ready_line(root, host, n, info):
     body = _m.lint_body(n, head, ready=True, linted=linted[0] if linted else None)
     unposted = _m.post_lint(host, n, body, f"The join reads no PASS for {head[:9]} until it is, so #{n} stays a draft.", f"merge {n} --ready")
     if unposted:
-        raise _m.Stop("\n".join(unposted))
+        raise _m.Stop(f"{unposted[0]} {READY_CHECKS_CITE}" + "".join(f"\n{line}" for line in unposted[1:]))
 
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: run the gates, then mark the pull request ready. It pushes nothing, so the branch is final at ready (decision records-index-at-merge: CI writes the records page).
