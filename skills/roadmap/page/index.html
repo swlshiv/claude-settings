@@ -374,6 +374,7 @@ html{scrollbar-gutter:stable;overflow-y:scroll;overflow-x:hidden}
 .live .gopen{position:absolute;z-index:1;inset:0 0 auto auto;width:44px;height:44px;display:grid;place-items:center}
 .live .gopen svg{width:16px;height:16px}
 .live .morelink{display:flex;align-items:center;width:100%;min-height:44px;padding:8px 12px;border-top:1px solid var(--line);font-size:12px;font-weight:600;color:var(--accent-ink);scroll-margin-top:128px}
+.live .grp summary{scroll-margin-top:128px}
 .live .grp li,.live .grp .morelink{padding-left:32px}
 .live .grp li.yours{box-shadow:inset 3px 0 0 var(--accent)}
 @media (forced-colors: active){ .live li.red,.live .grp li.yours{border-inline-start:3px solid CanvasText} }
@@ -1092,7 +1093,7 @@ function prActs(w, pulls, day, span) {
   };
   const row = (p, link, late) => `<li${red(p) ? ' class="red"' : yours(p) ? ' class="yours"' : ""}${late ? " hidden data-pr-late" : ""}><span class="num">#${esc(p.number)}${p.draft ? " draft" : ""}</span><span>${link(p.url, esc(p.title))}<span class="nm">${[p.branch || "", p.checks ? "checks " + p.checks : ""].filter(Boolean).map(esc).join(", ")}</span>${line(p)}</span></li>`;
   /* Marked means red or waiting on the reader. Marked sessions come first, then a marked "No session named", then the other sessions,
-     then an unmarked "No session named"; inside each part the feed's order holds. */
+     then an unmarked "No session named"; inside each part the feed's order holds. In a group the unmarked rows stand newest first. */
   const groups = () => {
     const by = new Map(), hot = (p) => red(p) || yours(p);
     pulls.forEach((p) => {
@@ -1102,7 +1103,7 @@ function prActs(w, pulls, day, span) {
     });
     const place = (g) => (g.id ? (g.hot ? 0 : 2) : g.hot ? 1 : 3);
     return [...by].map(([id, mine]) => ({ id, newest: mine.reduce((a, p) => (p.number > a.number ? p : a)), hot: mine.filter(hot).length,
-      rows: [...mine.filter(red), ...mine.filter((p) => !red(p) && yours(p)), ...mine.filter((p) => !hot(p))] })).sort((a, b) => place(a) - place(b));
+      rows: [...mine.filter(red), ...mine.filter((p) => !red(p) && yours(p)), ...mine.filter((p) => !hot(p)).sort((a, b) => b.number - a.number)] })).sort((a, b) => place(a) - place(b));
   };
   const folded = (rows) => {  // what a folded group still says: its next acts and its longest wait
     const n = {};
@@ -1142,7 +1143,7 @@ function prActs(w, pulls, day, span) {
     const by = {};
     pulls.forEach((p) => { const o = missing(p) ? "unknown" : owner(p); by[o] = (by[o] || 0) + 1; });
     const nred = pulls.filter(red).length;
-    const names = Object.entries(by).sort((a, b) => (a[0] === "unknown") - (b[0] === "unknown") || b[1] - a[1] || a[0].localeCompare(b[0])).map(([o, n]) => `${esc(o)} ${n}`).join(", ");
+    const names = Object.entries(by).sort((a, b) => (a[0] === "unknown") - (b[0] === "unknown") || b[1] - a[1] || a[0].localeCompare(b[0])).map(([o, n]) => `${esc(o)}&nbsp;${n}`).join(", ");
     cts = `<span class="cts">${nred ? `<span class="rd">${nred} red</span>; ` : ""}${names}</span>`;
   }
   const at = w.ledgerAt ? day(w.ledgerAt) : "";
@@ -1179,7 +1180,8 @@ function prWire(box) {
     if (more) {
       const show = more.textContent.startsWith("Show the other");
       prRest(more.parentElement, show); say();
-      if (!show) more.scrollIntoView({ block: "nearest" });  // the hidden rows were above the button, which left the screen with them
+      // The hidden rows stood between the heading and the button, which can both leave the screen with them.
+      if (!show) [more.parentElement.firstElementChild, more].forEach((el) => el.scrollIntoView({ block: "nearest" }));
     }
     if (all) { const open = all.textContent.startsWith("Open"); folds().forEach((d) => { d.open = open; prRest(d, open); }); say(); }
   });
