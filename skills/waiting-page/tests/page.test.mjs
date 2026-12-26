@@ -13612,19 +13612,50 @@ test("a stalled or paused row reads Stalled or Paused in its status, label and m
 // the build to read its sessions by; the live read stays the build's own.
 // The build reads a live file's age against the real clock, so these live files take readAt from the clock: a fixed date goes stale.
 const freshLive = (over = {}) => liveFile({ readAt: new Date().toISOString(), ...over });
+// Session ids for the grouped pull list: two cloud ids and one local id. A group is named by the branch of its first pull in the feed,
+// without a leading lane/, then its kind and the id's last four characters. No chat title: the status file is public
+// (decision page-moves-off-claude-artifacts).
+const WREN = "session_01WrenWrenWrenWrenWren01", HERON = "session_01HeronHeronHeronHr9x", KITE = "local_a38a704d-998a-4186-a8eb-cd4dcb0fbeef";
+// Sets each pull's `session` (by its number) on a built page's live read, so these cases pin the page and not the build.
+function withSessions(html, sessions) {
+  const block = /window\.ROADMAP_BUILD = (\{.*\});(\n?)<\/script>/;
+  assert.match(html, block, "the built page has no ROADMAP_BUILD block to set the sessions on");
+  return html.replace(block, (_, j, nl) => {
+    const b = JSON.parse(j);
+    b.live.pulls.forEach((p) => { if (sessions[p.number]) p.session = sessions[p.number]; });
+    return "window.ROADMAP_BUILD = " + JSON.stringify(b).replace(/</g, "\\u003c") + ";" + nl + "</script>";
+  });
+}
+// The grouped pull list (owner, card 964 option c, 11:04 CST Nov 18, 2026: "Every open pull request, grouped by owner", "with one
+// heading per owning session"). A group is a Live work list item that holds its own disclosure, and a row is an item that holds no list.
+const PR_GROUPS = "details.live li:has(> details)", PR_ROWS = "details.live li:not(:has(li))";
+const groupOpen = (g) => g.locator(":scope > details").evaluate((d) => d.open);
+const headingText = async (g) => (await g.locator(":scope > details > summary").textContent()).replace(/\s+/g, " ").trim();
+const numbersOf = async (rows) => (await rows.allTextContents()).map((s) => Number((/#(\d+)/.exec(s) || [])[1]));
 const SEVEN = ["c1", "s2", "s3", "s4", "s5", "s6", "s7"];
-const sevenStalledPage = () => withStalled(
-  phasePageWithLive(stepsOf(SEVEN.map((id, i) => [id, "cleanup", i + 1, "doing"])), freshLive({ pulls: [], threads: [] })),
+const sevenStalledPage = (pulls = []) => withStalled(
+  phasePageWithLive(stepsOf(SEVEN.map((id, i) => [id, "cleanup", i + 1, "doing"])), freshLive({ pulls, threads: [] })),
   { why: "", steps: SEVEN.map((id) => ({ id, fix: "todo" })), paused: [], badPause: [], items: [], ...NO_ITEMS });
+// The rebuild also keeps which pull groups are open (owner, card 964 option c, 11:04 CST Nov 18, 2026). The data it draws from is
+// changed first, as a new read changes it: group state goes by session, not by place in the list.
 test("pressing Show more stalled steps does not close an open Live work disclosure", async (t) => {
-  const page = await open(t, { pageHtml: sevenStalledPage() }); if (!page) return;
+  const two = [{ number: 7, title: "Pull seven", branch: "feat-seven" }, { number: 8, title: "Pull eight", branch: "feat-eight" }];
+  const page = await open(t, { pageHtml: withSessions(sevenStalledPage(two), { 7: WREN, 8: KITE }) }); if (!page) return;
   await openStatus(page);
   await need(page.locator("details.live"), "the Status tab draws no Live work disclosure, so there is nothing to keep open");
   await page.locator("details.live > summary").click();
   assert.equal(await page.locator("details.live").evaluate((d) => d.open), true, "Live work did not open on its summary press");
+  const groups = page.locator(PR_GROUPS);
+  assert.equal(await groups.count(), 2, "the two sessions' pull requests are not in two groups");
+  await groups.filter({ hasText: "Pull eight" }).locator(":scope > details > summary").click();
+  await page.evaluate((id) => window.ROADMAP_BUILD.live.pulls.unshift({ number: 9, title: "Pull nine", branch: "feat-nine", session: id }), HERON);
   await page.locator("[data-stall-more]").click();
   assert.equal(await wip(page).locator("li.ws.stl").count(), 7, "Show more stalled steps did not list all seven stalled steps");
   assert.equal(await page.locator("details.live").evaluate((d) => d.open), true, "Show more stalled steps closed the open Live work disclosure");
+  assert.equal(await groups.count(), 3, "the rebuild did not draw the new session's group");
+  assert.equal(await groupOpen(groups.filter({ hasText: "Pull eight" })), true, "the rebuild folded the group that was open");
+  assert.equal(await groupOpen(groups.filter({ hasText: "Pull seven" })), false, "the rebuild opened a group that was folded");
+  assert.equal(await groupOpen(groups.filter({ hasText: "Pull nine" })), false, "the rebuild opened the new, unmarked group");
 });
 // Control: the same press lists all seven, so the press does reach the list the disclosure sits in.
 test("control: Show more stalled steps lists all seven stalled steps and offers Show fewer", async (t) => {
@@ -13640,19 +13671,31 @@ test("control: Show more stalled steps lists all seven stalled steps and offers 
 // inside the box. Narrow coverage for the Status tab was lost with the old phase list.
 const LONG_WORD = "Unbrokenword".repeat(12);
 const LISTS = [["Work in progress", "#svWip"], ["Recently landed", "#svLanded"], ["Open items", "#svOpen"]];
+// Pull #7 is red and #8 shares its session, so that group is marked and offers the rest.
 const longTitlesPage = () => {
   const steps = stalledFixture();
   steps.c1.title = LONG_WORD; steps.a3.title = LONG_WORD;
-  return withStalled(phasePageWithLive(steps, freshLive({
-    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: "lane-seven" }],
+  return withSessions(withStalled(phasePageWithLive(steps, freshLive({
+    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: `lane/${LONG_WORD}` }, { number: 8, title: "Pull eight", branch: "feat-eight" }],
+    ledger: { readAt: new Date().toISOString(), rows: [{ number: 7, act: "batch", owner: "owner", ageHours: 48, red: true, blockedOn: null }, { number: 8, act: "batch", owner: "lane", ageHours: 2, red: false, blockedOn: null }] },
     landedPulls: [{ number: 101, branch: "lane-a", merged: true, title: LONG_WORD, mergedAt: "2026-07-01T03:30:00Z" }],
-  })), STALLED);
+  })), STALLED), { 7: WREN, 8: WREN });
 };
 test("the three Status tab lists do not scroll sideways at 390 and 800 wide, with long titles, in light and dark", async (t) => {
   for (const width of [390, 800]) {
     const page = await open(t, { pageHtml: longTitlesPage(), viewport: { width, height: 900 } }); if (!page) return;
     await openStatus(page);
     await page.locator("details.live > summary").click(); // the open pull request's long title sits in Live work
+    if (width === 390) {
+      const group = page.locator(PR_GROUPS);
+      const controls = [["group heading", group.locator(":scope > details > summary")], ["session link", group.locator(`a[href="https://claude.ai/code/${WREN}"]`)],
+        ["Show the other", page.getByRole("button", { name: "Show the other 1" })], ["Open all groups", page.getByRole("button", { name: "Open all groups" })]];
+      for (const [name, c] of controls) {
+        assert.equal(await c.count(), 1, `the pull list has no single ${name} control at 390 wide`);
+        const box = await c.boundingBox();
+        assert.ok(box && box.height >= 44 && box.width >= 44, `the ${name} control is under 44 px at 390 wide: ${JSON.stringify(box)}`);
+      }
+    }
     for (const [name, sel] of LISTS) {
       assert.equal(await page.locator(sel).count(), 1, `the Status tab has no ${name} list at ${width} wide`);
       assert.ok((await page.locator(sel).textContent()).includes(LONG_WORD), `${name} does not draw a long title at ${width} wide`);
@@ -13930,7 +13973,7 @@ const ACT_ROWS = [
   { number: 9, act: "lane round 1", owner: "lane", ageHours: 2, red: false, blockedOn: null },
 ];
 const actsOver = () => ({ pulls: ACT_PULLS, ledger: { readAt: new Date().toISOString(), rows: ACT_ROWS } });
-const actRow = (page, title) => page.locator("details.live li", { hasText: title });
+const actRow = (page, title) => page.locator(PR_ROWS, { hasText: title });
 const rowText = async (loc) => (await loc.first().textContent()).replace(/\s+/g, " ").trim();
 // Whether a heading's text counts `n` pulls for `owner`, in either order ("lane 2" or "2 lane").
 const countedAs = (text, owner, n) => new RegExp(`${owner}\\D{0,12}\\b${n}\\b|\\b${n}\\b\\D{0,12}${owner}`).test(text);
@@ -14037,13 +14080,154 @@ test("an ageHours of NaN reads act unknown with the wrong-shape reason on its ro
     `the row of #8 has ageHours NaN and does not read 'act unknown: its ledger row has the wrong shape': ${eight}`);
 });
 
+// One feed for the group cases, in the feed's order: number, session, act, owner, age in hours, red.
+const FEED = [
+  [21, WREN, "lane round 1", "lane", 2, false],
+  [22, KITE, "lane round 2", "lane", 5, false],
+  [23, null, "batch", "lane", 1, false],
+  [24, HERON, "batch", "lane", 3, false],
+  [25, HERON, "merge it", "owner", 4, false],
+  [26, HERON, "fix verifier", "lane", 2, true],
+  [27, WREN, "batch", "lane", 3, false],
+  [28, null, "merge it", "owner", 4, false],
+];
+// Each pull's branch is lane/pull-<number> unless `branches` gives another, or null for none.
+function groupedPage(feed = FEED, { branches = {}, ledgerAt = new Date().toISOString(), sessions = true } = {}) {
+  const branch = (n) => (n in branches ? branches[n] : `lane/pull-${n}`);
+  const html = mergedPage("--live", JSON.stringify(liveFile({
+    readAt: new Date().toISOString(),
+    pulls: feed.map(([number]) => ({ number, title: `Pull no. ${number}`, ...(branch(number) ? { branch: branch(number) } : {}) })),
+    ledger: { readAt: ledgerAt, rows: feed.map(([number, , act, owner, ageHours, red]) => ({ number, act, owner, ageHours, red, blockedOn: null })) },
+  })));
+  return sessions ? withSessions(html, Object.fromEntries(feed.map(([n, id]) => [n, id]))) : html;
+}
+async function openPulls(t, pageHtml) {
+  const page = await open(t, { pageHtml }); if (!page) return null;
+  await openStatus(page);
+  await page.locator("details.live > summary").click();
+  return page;
+}
+const groupNumbers = async (page) => {
+  const out = [];
+  for (const g of await page.locator(PR_GROUPS).all()) out.push(await numbersOf(g.locator("li:not(:has(li))")));
+  return out;
+};
+
+// Red first now holds inside its session's group, and across groups by the group's place. The flat red-first list is ruled out (owner,
+// card 964 option c, 11:04 CST Nov 18, 2026). Marked groups first, the rest in the feed's order. "No session named" is last, unless it
+// holds a marked pull: then it follows the marked sessions.
 test("the Status tab lists a red open pull request before the others", async (t) => {
-  const page = await liveStatus(t, actsOver()); if (!page) return;
-  const order = await page.locator("details.live li").allTextContents();
-  const at = (title) => order.findIndex((s) => s.includes(title));
-  assert.ok(at("Pull eight") >= 0, "scope: the Status tab draws no row for open pull request #8: " + JSON.stringify(order));
-  assert.ok(at("Pull eight") < at("Pull seven"), "the red open pull request #8 is listed after #7, which is not red: " + JSON.stringify(order));
-  assert.ok(at("Pull eight") < at("Pull nine"), "the red open pull request #8 is listed after #9, which is not red: " + JSON.stringify(order));
+  const page = await openPulls(t, groupedPage()); if (!page) return;
+  assert.deepEqual(await groupNumbers(page), [[26, 25, 24], [28, 23], [21, 27], [22]],
+    "the groups are not: the marked session, the marked no-session group, then the others in the feed's order, with red, then waits on him, then feed order inside");
+  const plain = await openPulls(t, groupedPage(FEED.filter(([n]) => n !== 28))); if (!plain) return;
+  assert.deepEqual(await groupNumbers(plain), [[26, 25, 24], [21, 27], [22], [23]], "an unmarked No session named group is not last");
+});
+
+test("each owning session has one heading with its name, count, next acts and session link", async (t) => {
+  const page = await openPulls(t, groupedPage(FEED, { branches: { 22: "claude/kite-work" } })); if (!page) return;
+  const groups = page.locator(PR_GROUPS);
+  assert.equal(await groups.count(), 4, "the list does not draw one group for each of three sessions and one for no session");
+  const [heron, none, wren, kite] = [0, 1, 2, 3].map((i) => groups.nth(i));
+  // #24 is HERON's first pull in the feed, though its red #26 is the first row shown.
+  for (const [g, name, kind, count] of [[heron, "pull-24", "Cloud session Hr9x", "3 pull requests"], [none, "No session named", null, "2 pull requests"],
+    [wren, "pull-21", "Cloud session en01", "2 pull requests"], [kite, "claude/kite-work", "Local session beef", "1 pull request"]]) {
+    const text = await headingText(g);
+    assert.ok(text.includes(name), `a group heading does not name ${name}: ${text}`);
+    assert.equal(await g.locator(`:scope > details > summary [aria-label="${count}"]`).count(), 1, `the heading of ${name} does not count ${count}: ${text}`);
+    if (!kind) { assert.doesNotMatch(text, /Cloud session|Local session/, "No session named reads a session kind: " + text); continue; }
+    assert.ok(text.indexOf(kind) > text.indexOf(name), `the heading of ${name} does not read ${kind} after the name: ${text}`);
+    assert.doesNotMatch(text, /lane\//, `the heading of ${name} keeps the leading lane/: ${text}`);
+    const weight = (words) => g.locator(":scope > details > summary").getByText(words).last().evaluate((e) => Number(getComputedStyle(e).fontWeight));
+    assert.ok((await weight(kind.slice(0, -5))) < (await weight(name)), `${kind} is not in a quieter weight than the branch name ${name}`);
+  }
+  for (const [g, id] of [[heron, HERON], [wren, WREN]]) {
+    assert.equal(await g.locator(`a[href="https://claude.ai/code/${id}"]`).count(), 1, `the cloud group ${id} has no link to its page`);
+    assert.equal(await g.locator('summary a[href^="https://claude.ai"]').count(), 0, "a session link sits inside the heading's press area");
+  }
+  for (const g of [kite, none]) assert.equal(await g.locator('a[href*="claude.ai"]').count(), 0, "a group with no cloud session has a claude.ai link");
+  assert.match(await headingText(wren), /lane round 1.*batch|batch.*lane round 1/, "a folded heading does not say its pulls' next acts");
+  assert.match(await headingText(wren), /waited up to 3 hours/, "a folded heading does not say its longest wait");
+  assert.match(await headingText(kite), /#22 lane round 2, waited 5 hours/, "a group of one does not show its number, act and wait");
+  // A first pull with no branch leaves the quiet part alone: the second pull's branch does not stand in.
+  const bare = await openPulls(t, groupedPage(FEED, { branches: { 21: null } })); if (!bare) return;
+  const unnamed = bare.locator(PR_GROUPS).filter({ hasText: "Pull no. 21" });
+  assert.equal(await unnamed.count(), 1, "scope: the session whose first pull has no branch has no group");
+  const text = await headingText(unnamed);
+  assert.match(text, /^Cloud session en01/, "a group whose first pull has no branch does not start at its kind: " + text);
+  assert.doesNotMatch(text, /pull-27/, "a group whose first pull has no branch takes a later pull's branch: " + text);
+});
+
+test("a group with a red pull or one that waits on him opens to those rows, and the rest are one press away", async (t) => {
+  const page = await openPulls(t, groupedPage()); if (!page) return;
+  const groups = page.locator(PR_GROUPS);
+  assert.equal(await groups.count(), 4, "scope: the list draws no four groups");
+  const open = [];
+  for (const g of await groups.all()) open.push(await groupOpen(g));
+  assert.deepEqual(open, [true, true, false, false], "the marked groups are not the open ones");
+  const rows = (i) => groups.nth(i).locator("li:not(:has(li))").filter({ visible: true });
+  assert.deepEqual(await numbersOf(rows(0)), [26, 25], "a marked group does not open to its red row and its row that waits on him alone");
+  assert.deepEqual(await numbersOf(rows(1)), [28], "the marked no-session group does not open to its marked row alone");
+  const heron = await headingText(groups.nth(0));
+  assert.match(heron, /1 waits on you/, "the marked heading does not say that one pull waits on him: " + heron);
+  assert.equal(await groups.nth(0).locator('summary [role="img"][aria-label="1 red"]').count(), 1, "the marked heading carries no 1 red tag");
+  const waiting = await rowText(actRow(page, "Pull no. 25"));
+  assert.match(waiting, /owner you/, "a row with the owner role does not read 'owner you': " + waiting);
+  const head = await rowText(page.locator("details.live h4", { hasText: "Open pull requests" }));
+  assert.ok(countedAs(head, "you", 2) && !/owner/.test(head), "the list head does not count the 2 that wait on him as 'you 2': " + head);
+  await groups.nth(0).getByRole("button", { name: "Show the other 1" }).click();
+  assert.deepEqual(await numbersOf(rows(0)), [26, 25, 24], "Show the other 1 does not show the rest of the group");
+});
+
+test("Open all groups shows every open pull request, and then folds them all", async (t) => {
+  const page = await openPulls(t, groupedPage()); if (!page) return;
+  const visible = () => page.locator(PR_GROUPS + " li:not(:has(li))").filter({ visible: true }).count();
+  const all = page.getByRole("button", { name: "Open all groups" });
+  assert.equal(await all.count(), 1, "the list has no Open all groups control");
+  assert.equal(await visible(), 3, "control: before the press the list shows other than the three marked rows");
+  await all.click();
+  assert.equal(await visible(), FEED.length, "Open all groups leaves a pull request hidden");
+  await page.getByRole("button", { name: "Fold all groups" }).click();
+  assert.equal(await visible(), 0, "Fold all groups leaves a row in view");
+});
+
+// A status file from before sessions names no `session` on any pull.
+test("a live file that names no session puts every pull request under No session named", async (t) => {
+  const page = await openPulls(t, groupedPage(FEED, { sessions: false })); if (!page) return;
+  const groups = page.locator(PR_GROUPS);
+  assert.equal(await groups.count(), 1, "the pulls with no session are not in one group");
+  assert.match(await headingText(groups), /No session named/, "the group is not named No session named");
+  assert.deepEqual(await numbersOf(groups.locator("li:not(:has(li))")), [26, 25, 28, 21, 22, 23, 24, 27], "the group does not hold every pull, red first, then waits on him, then feed order");
+  assert.equal(await page.locator('details.live a[href*="claude.ai"]').count(), 0, "a list with no sessions has a claude.ai link");
+  const empty = await openPulls(t, groupedPage([], { sessions: false })); if (!empty) return;
+  assert.match(await empty.locator("details.live").textContent(), /No pull request is open\./, "an empty list lost its line");
+  assert.equal(await empty.locator(PR_GROUPS).count(), 0, "an empty list draws a group");
+  assert.equal(await empty.getByRole("button", { name: "Open all groups" }).count(), 0, "an empty list has an Open all groups control");
+});
+
+// The ledger's readAt is not a time, so every act is unknown.
+test("with every act unknown the pull requests are still grouped, and no group is marked or opened", async (t) => {
+  const page = await openPulls(t, groupedPage(FEED, { ledgerAt: "yesterday" })); if (!page) return;
+  assert.deepEqual(await groupNumbers(page), [[21, 27], [22], [24, 25, 26], [23, 28]], "the groups are not in the feed's order with No session named last");
+  assert.equal(await page.locator(PR_GROUPS).count(), 4, "scope: the list draws no four groups");
+  for (const g of await page.locator(PR_GROUPS).all()) { // scope-ok: the count of 4 is asserted on the line above
+    const text = await headingText(g);
+    assert.equal(await groupOpen(g), false, "a group is open with every act unknown: " + text);
+    assert.equal(await g.locator('summary [role="img"][aria-label="acts unknown"]').count(), 1, "a heading does not say its acts are unknown: " + text);
+    assert.doesNotMatch(text, /on you|waited|lane round|batch/, "a heading reads an act with every act unknown: " + text);
+  }
+});
+
+test("a hostile branch name stays text in a group heading, and an id of the wrong shape makes no link", async (t) => {
+  const evil = "<img src=x onerror=window.__pwned=1>", word = "session_queue", quote = 'session_01"><img src=x onerror=window.__pwned=2>';
+  const page = await openPulls(t, groupedPage([[31, WREN, "batch", "lane", 1, false], [32, word, "batch", "lane", 1, false], [33, quote, "batch", "lane", 1, false]], { branches: { 31: `lane/${evil}` } })); if (!page) return;
+  const wren = page.locator(PR_GROUPS).filter({ hasText: "Pull no. 31" });
+  assert.equal(await wren.count(), 1, "scope: the session with the hostile branch has no group");
+  assert.ok((await headingText(wren)).includes(evil), "the branch name does not show as its own text: " + (await headingText(wren)));
+  assert.equal(await page.locator("details.live img").count(), 0, "a branch name or an id became an element");
+  assert.equal(await page.evaluate(() => window.__pwned), undefined, "a branch name or an id ran as script");
+  const links = await page.locator('details.live a[href*="claude.ai"]').evaluateAll((a) => a.map((e) => e.getAttribute("href")));
+  assert.deepEqual(links, [`https://claude.ai/code/${WREN}`], "an id of the wrong shape made a session link");
 });
 
 test("the Open pull requests heading counts each owner's pull requests", async (t) => {
@@ -14085,14 +14269,22 @@ test("the roadmap page and this page draw one open pull request's act row with t
     pulls: [{ number: 8, title: "Pull eight", branch: "feat-eight" }],
     ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "author", ageHours: 30, red: true, blockedOn: null }] },
   };
-  const waiting = await liveStatus(t, over); if (!waiting) return;
-  const plan = await openRoadmap(t, builtRoadmapHtml(liveFile(over))); if (!plan) return;
+  const grouped = (html) => withSessions(html, { 8: WREN });
+  const waiting = await open(t, { pageHtml: grouped(mergedPage("--live", JSON.stringify(liveFile(over)))) }); if (!waiting) return;
+  await openStatus(waiting);
+  const plan = await openRoadmap(t, grouped(builtRoadmapHtml(liveFile(over)))); if (!plan) return;
   assert.equal(await actRow(waiting, "Pull eight").count(), 1, "scope: this page draws no row for open pull request #8");
-  assert.equal(await plan.locator("#live li", { hasText: "Pull eight" }).count(), 1, "scope: the roadmap page draws no row for open pull request #8");
-  const here = await rowText(actRow(waiting, "Pull eight")), there = await rowText(plan.locator("#live li", { hasText: "Pull eight" }));
+  const planRow = plan.locator("#live li:not(:has(li))", { hasText: "Pull eight" });
+  assert.equal(await planRow.count(), 1, "scope: the roadmap page draws no row for open pull request #8");
+  const here = await rowText(actRow(waiting, "Pull eight")), there = await rowText(planRow);
   assert.match(here, /owner author/, "this page's row for #8 shows no act owner: " + here);
   assert.match(there, /owner author/, "the roadmap page's row for #8 shows no act owner: " + there);
   assert.equal(there, here, "the roadmap page and this page draw #8's row with different text:\n  roadmap: " + there + "\n  waiting: " + here);
+  const planGroup = plan.locator("#live li:has(> details)");
+  assert.equal(await planGroup.count(), 1, "the roadmap page draws no session group for #8");
+  assert.match(await headingText(planGroup), /feat-eight.*Cloud session en01/, "the roadmap page's group heading does not name the branch and the session");
+  assert.equal(await headingText(planGroup), await headingText(waiting.locator(PR_GROUPS)), "the two pages draw the group heading with different text");
+  assert.equal(await planGroup.locator(`a[href="https://claude.ai/code/${WREN}"]`).count(), 1, "the roadmap page's group has no session link");
 });
 
 // The threads-unknown marker in the Live work summary. A pill reads as a thread state (failed and stopped share its colour), so an
