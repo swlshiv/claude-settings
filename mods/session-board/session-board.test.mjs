@@ -4,6 +4,11 @@
 // started with `fake: true`: advance(h, ms) moves it and fires every() beats and after() timers in due order.
 // register.mjs keeps state at module level, so each host case loads a fresh copy of it.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { cpSync, mkdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as lib from './hooks/lib.mjs'
 
@@ -5744,6 +5749,43 @@ await test('intercom not taken yet: a due message with no ack reads so for one b
   same(lib.INTERCOM_STATES.filter(m => m.glyph === mark.glyph).length, 1, 'states that share its glyph')
   const tree = await drawn(await paneOn(new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })], ['intercom:m1', msgRow()]])), 'fresh')
   assert.ok(kids(tree).some(n => n.name === 'Text' && words(n.props.children) === mark.glyph && n.props.color === mark.color), 'the pane draws no glyph of not taken yet')
+})
+
+// ---- an agent's MCP calls (rule agent-mcp-kind)
+
+// The mod asks the guard's Python, so the fake host runs the real interpreter on a copy of this repo's hooks and
+// settings.json, held as the session's config folder. No verdict is faked and no tool name is copied into the mod.
+await test('agent-mcp-kind: an agent MCP call the matcher does not name is refused unless it is a read or a listed act', async () => {
+  const repo = fileURLToPath(new URL('../../', import.meta.url))
+  // A run folder under the repo's temp root (decision test-temp-standard), so a crashed run's folder is swept.
+  const config = join(tmpdir(), 'claude-settings-test-temp', `${process.pid}-${randomUUID().replaceAll('-', '')}`)
+  mkdirSync(config, { recursive: true })
+  try {
+    cpSync(join(repo, 'hooks'), join(config, 'hooks'), { recursive: true })
+    cpSync(join(repo, 'settings.json'), join(config, 'settings.json'))
+    const python = argv => {
+      const env = { ...process.env, CLAUDE_CONFIG_DIR: config, PYTHONDONTWRITEBYTECODE: '1' }
+      const r = spawnSync(argv[0], argv.slice(1), { encoding: 'utf8', cwd: config, env })
+      if (r.error) throw r.error
+      return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr }
+    }
+    const h = await start({ python, env: { CLAUDE_CONFIG_DIR: config } })
+    const call = (tool, agentId) => chain(h, 'tool.call', { tool, tool_use_id: tool, ...(agentId ? { agentId } : {}) }, async () => ({ result: 'ran' }))
+    for (const tool of ['mcp__ccd_session__hand_off_to_session', 'mcp__ccd_session__spawn_task', 'mcp__x__delete_thing']) {
+      const out = await call(tool, 'ag1')
+      assert.ok(String(out?.deny ?? '').includes('agent-mcp-kind'), `an agent's ${tool} is not refused by agent-mcp-kind: ${JSON.stringify(out)}`)
+    }
+    same(await call('mcp__x__get_thing', 'ag1'), { result: 'ran' }, "control: an agent's read")
+    // The guard matcher names this one, so the guard judges it and the mod does not spend an override on it again.
+    same(await call('mcp__github__issue_write', 'ag1'), { result: 'ran' }, 'control: a name the guard matcher judges')
+    const before = h.pythonCalls.length
+    same(await call('mcp__x__delete_thing'), { result: 'ran' }, "control: the session's own call")
+    same(h.pythonCalls.length, before, "python starts for the session's own call")
+    h.python = () => { throw new Error('python failed') }
+    same(await call('mcp__x__delete_thing', 'ag1'), { result: 'ran' }, 'control: a failed python run allows')
+  } finally {
+    rmSync(config, { recursive: true, force: true })
+  }
 })
 
 const fails =results.filter(r => r.startsWith('FAIL')).length

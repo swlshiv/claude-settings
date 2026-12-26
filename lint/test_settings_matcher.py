@@ -1286,6 +1286,36 @@ class McpToolMatcher(unittest.TestCase):
                                  "the guard matcher %r covers %s" % (matcher, START_SESSION))
 
 
+# The acting tools that can do irreversible or outside harm, which the guard matcher newly names for rule agent-mcp-kind
+# (decision agent-no-remote-tools; owner, 13:48 CST Dec 26 2026). A matcher entry for a session-start or start-lane
+# name makes the app show a card, so the guard entry names none of them.
+ACTING_MCP_TOOLS = tuple("mcp__" + name for name in (
+    "ccd_session_mgmt__stop_session", "ccd_session_mgmt__delete_session", "ccd_session_mgmt__clear_session",
+    "ccd_session_mgmt__archive_session", "ccd_session_mgmt__send_message",
+    "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
+    "scheduled-tasks__delete_scheduled_task", "claude-artifacts__delete_artifact", "claude-artifacts__db_delete",
+    "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
+    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
+    "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__sync_with_base_branch",
+    "terminal__stop_terminal_tab"))
+CARD_PREFIXES = ("mcp__ccd_session__", "mcp__start-lane__")
+
+
+class ActingToolMatcher(unittest.TestCase):
+    def test_guard_matcher_lists_each_acting_tool_by_exact_name(self):
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        self.assertEqual(unlisted_mcp_names(ACTING_MCP_TOOLS, matchers[0]), [],
+                         "the guard matcher does not list these acting tools, so the guard never judges them")
+
+    def test_guard_matcher_names_no_session_start_or_start_lane_tool(self):
+        matchers = guard_matchers()
+        self.assertTrue(matchers, "no guard.py entry in settings.json PreToolUse")
+        for matcher in matchers:
+            self.assertEqual([name for name in matcher.split("|") if name.startswith(CARD_PREFIXES)], [],
+                             "the guard matcher names a tool whose entry makes the app show a card")
+
+
 # An unlisted MCP tool starts no guard (decision agent-no-remote-tools, Cost): no entry names these tools, and no matcher
 # covers them. The iOS simulator tool is named by its own hook entry, which runs no guard.py.
 GENERIC_MCP_TOOLS = (

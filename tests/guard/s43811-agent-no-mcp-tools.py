@@ -62,18 +62,20 @@ for _shape, _id, _type in AGENT_SHAPES:
 M365_SERVER = "mcp__8e242131-516f-4278-a2bc-5b984a015917"
 add("agent-no-mcp-tools: %s from a general-purpose agent is allowed, the allow list covers it" % (M365_SERVER + "__get_me"),
     "allow", raw=mcp_call(M365_SERVER + "__get_me", {}, AGENT_ID_VALUE, "general-purpose"))
-add("agent-no-mcp-tools: %s from a general-purpose agent is refused, the allow list does not cover it"
+# A write that is not on the agent's act list is refused by agent-mcp-kind, which runs before this rule (owner, 13:48 CST
+# Dec 26 2026; decision agent-no-remote-tools). The three cases here that expect it are such writes.
+add("agent-mcp-kind: %s from a general-purpose agent is refused before agent-no-mcp-tools"
     % (M365_SERVER + "__sharepoint_delete_item"), "deny",
     raw=mcp_call(M365_SERVER + "__sharepoint_delete_item", {}, AGENT_ID_VALUE, "general-purpose"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
+    rule="agent-mcp-kind", carries="agent-mcp-kind: ")
 
 # A page write of a server the allow list does not cover is read as ArtifactData before the rules, so this rule judges it
 # by the name as sent. The session's own same call passes.
 UNLISTED_PAGE_WRITE = ("mcp__0f3a9c1e-5b7d-4e2a-9c11-7a2d4f6b8e90__db_write",
                        {"slug": "agent-no-mcp-tools-probe", "ops": [{"op": "set", "path": "answers/a-1", "data": {"a": 1}}]})
-add("agent-no-mcp-tools: an agent's page write on an unlisted server is judged by the name sent", "deny",
+add("agent-mcp-kind: an agent's page write on an unlisted server is judged by the name sent", "deny",
     raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
+    rule="agent-mcp-kind", carries="agent-mcp-kind: ")
 add("agent-no-mcp-tools: the session's own page write on an unlisted server is allowed", "allow",
     raw=mcp_call(*UNLISTED_PAGE_WRITE))
 
@@ -85,9 +87,10 @@ add("agent-no-mcp-tools: send_message from a general-purpose agent is still refu
 # A lookalike server is another server: an allow entry covers the server named in full and its `__` tools, so the lookalike
 # below, which starts with that name, is refused for an agent and gets no verdict from the session's own call.
 LOOKALIKE_MCP_CALL = ("mcp__Claude_Browser_evil__navigate", {"url": "about:blank"})
-add("agent-no-mcp-tools: %s from a designer agent is refused, a lookalike server is not covered" % LOOKALIKE_MCP_CALL[0],
-    "deny", raw=mcp_call(LOOKALIKE_MCP_CALL[0], LOOKALIKE_MCP_CALL[1], AGENT_ID_VALUE, "designer"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
+add("agent-mcp-kind: %s from a designer agent is refused, a lookalike server is not the built-in browser"
+    % LOOKALIKE_MCP_CALL[0], "deny",
+    raw=mcp_call(LOOKALIKE_MCP_CALL[0], LOOKALIKE_MCP_CALL[1], AGENT_ID_VALUE, "designer"),
+    rule="agent-mcp-kind", carries="agent-mcp-kind: ")
 add("agent-no-mcp-tools: %s from the session itself gets no verdict from this rule" % LOOKALIKE_MCP_CALL[0],
     "allow", raw=mcp_call(LOOKALIKE_MCP_CALL[0], LOOKALIKE_MCP_CALL[1]), silent=True)
 
