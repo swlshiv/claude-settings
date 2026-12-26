@@ -784,8 +784,8 @@ LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you 
 
 
 def _runs_a_substitution(text: str) -> bool:
-    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, or a quote left open. The first two run inside
-    double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
+    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, a comment, or a quote left open. A quote in a comment
+    would hide what follows it from this reader. The first two run inside double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
     reader and shlex would take for its end, so it is never read."""
     quote, at = "", 0
     while at < len(text):
@@ -796,6 +796,8 @@ def _runs_a_substitution(text: str) -> bool:
             at += 1
         elif char == "`" or text.startswith("$(", at) or (not quote and text.startswith("$'", at)):
             return True
+        elif char == "#" and not quote and (not at or text[at - 1] in " \t\n;&|()"):
+            return True
         elif char == quote:
             quote = ""
         elif not quote and char in "'\"":
@@ -805,31 +807,32 @@ def _runs_a_substitution(text: str) -> bool:
 
 
 # A commit message as a heredoc: `<<'EOF'` or `<<EOF` at the end of a line, alone (read from stdin) or as `"$(cat <<'EOF'`.
-MESSAGE_HEREDOC = re.compile(r"""(?P<cat>"\$\(cat )?(?<=\s)<<(?P<quote>['"]?)(?P<word>\w+)(?P=quote)[ \t]*\n""")
+MESSAGE_HEREDOC = re.compile(r"""(?P<cat>(?<=[\s=])"\$\(cat )?(?<=\s)<<[ \t]*(?P<quote>['"]?)(?P<word>\w+)(?P=quote)[ \t]*\n""")
 
 
 def _without_message_heredocs(command: str) -> str:
     """`command` with each heredoc of the two forms above taken out, so that what is left is the commands bash runs. A heredoc whose text
     bash could run, or whose place or end is in doubt, stays in, and the caller refuses it: one inside a quote or a comment, one with
-    no quote on its word whose text holds `$`, a backtick or a backslash, and one with a line that only starts with its word."""
+    no quote on its word whose text holds `$`, a backtick or a backslash, and one in `$(cat` whose text holds a `)` and also a `$`, a
+    backtick or a double quote: macOS bash 3.2 ends the `$(` at that `)` and runs what follows it."""
     while True:
         head = MESSAGE_HEREDOC.search(command)
         if not head:
             return command
-        before, lines = command[:head.start()], command[head.end():].split("\n")
-        end = next((at for at, line in enumerate(lines) if line.lstrip().startswith(head["word"])), None)
-        if end is None or lines[end] != head["word"] or "#" in before or _runs_a_substitution(before):
+        before, rest = command[:head.start()], command[head.end():]
+        end = re.search(r"(?m)^%s$" % head["word"], rest)
+        if not end or _runs_a_substitution(before):
             return command
-        if not head["quote"] and re.search(r"[$`\\]", "\n".join(lines[:end])):
+        text, after = rest[:end.start()], rest[end.end():]
+        if not head["quote"] and re.search(r"[$`\\]", text) or head["cat"] and ")" in text and re.search(r"[$`\"]", text):
             return command
-        after = "\n".join(lines[end + 1:])
         if head["cat"]:
             close = re.match(r'\s*\)"', after)
             if not close:
                 return command
             command = before + "'message'" + after[close.end():]
         else:
-            command = before + "\n" + after
+            command = before + after
 
 
 def last_commit_call(tool: str, tool_input) -> bool:
