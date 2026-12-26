@@ -2,11 +2,11 @@
  "id": "amend-pushed-head",
  "title": "refuse `git commit --amend` when HEAD is a merge commit or is already on its upstream (STATE UNCLEAR in the Dec 2 scan)",
  "status": "todo",
- "phase": "next",
+ "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-26T13:48:38-06:00",
+ "updatedAt": "2026-12-26T14:46:52-06:00",
  "why": "refuse `git commit --amend` when HEAD is a merge commit or is already on its upstream (STATE UNCLEAR in the Dec 2 scan)",
- "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none. Third incident, Dec 26: a hook refused lane keep-going-hook-gap's commit, its amend rewrote main's merge commit, and #5909 went up with no change (mail 9ae3084096e8). Steps amend-guard-merge-head, amend-after-refused-commit and amend-foreign-head ask the same guard.",
+ "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none. Third incident, Dec 26: a hook refused lane keep-going-hook-gap's commit, its amend rewrote main's merge commit, and #5909 went up with no change (mail 9ae3084096e8). Steps amend-guard-merge-head, amend-after-refused-commit and amend-foreign-head ask the same guard. Fourth incident, Dec 26 14:46: lane mail-to-a-role, same cause, an empty change was pushed (mail 87dd792eae69). Build waits until lane pr-close-needs-reason leaves the guard files.",
  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 577, row id step:amend-pushed-head"
 }
