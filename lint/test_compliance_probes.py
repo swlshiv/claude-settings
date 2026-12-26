@@ -9711,6 +9711,222 @@ class ShardWiring(unittest.TestCase):
             self.assertIn(f"COMPLIANCE_SHARD={i}/4: {len(names)} tests run in this shard", err, "the shard count is not printed")
 
 
+PARENT = ["parent"]  # `compliance_probes.py parent <root>`: every group of GROUPS on claude-settings' own tree
+# The code rules that gave no hit on this tree, and scorecard, which reads stdin and writes a file.
+NEVER_SKIPPED = ("layout", "lanecap", "playwright", "ios", "excel", "slugs", "hookpaths", "lifts")
+
+
+class ParentRun(unittest.TestCase):
+    """The shared tools are judged as a child's are: no group is left out unless PARENT_SKIPS names it with a reason."""
+
+    APT = "playwright install --with-deps chromium"
+
+    def judge(self, skips=None, **stubs):
+        """(exit code, stdout, {group: [root]}) of the parent run in this process. Each group of GROUPS is stubbed: it
+        prints `stubs[name]` = (text, exit code), raises it when it is an exception, or else is in shape."""
+        probes = load_probes()
+        root, calls = Repo(self).root, {}
+
+        def stub(name):
+            def run(at):
+                calls.setdefault(name, []).append(at)
+                answer = stubs.get(name, ("%s: in shape\n" % name, 0))
+                if isinstance(answer, Exception):
+                    raise answer
+                sys.stdout.write(answer[0])
+                return answer[1]
+            return run
+
+        names = dict.fromkeys(list(probes.GROUPS) + list(stubs))
+        out = io.StringIO()
+        with mock.patch.dict(probes.GROUPS, {name: stub(name) for name in names}), \
+                mock.patch.object(probes, "PARENT_SKIPS", skips or {}, create=True), mock.patch.dict(os.environ), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = probes.main(PARENT + [root])
+        self.assertEqual([at for found in calls.values() for at in found if at != root], [], "a group judged another root")
+        return code, out.getvalue(), calls
+
+    def test_a_new_group_is_run_with_no_other_edit(self):
+        code, out, calls = self.judge()
+        self.assertEqual(code, 0, "control: a run whose every group is in shape must pass: " + out)
+        self.assertEqual(set(calls), set(load_probes().GROUPS), "with no skip, every group of GROUPS runs")
+        code, out, calls = self.judge(**{"zz-new": ("zz-new: out - planted\n", 1)})
+        self.assertIn("zz-new", calls, "a group added to GROUPS was not run")
+        self.assertEqual(code, 1, out)
+        self.assertIn("zz-new: out - planted", out.splitlines())
+
+    def test_an_unknown_or_a_crash_fails_the_run(self):
+        probes = load_probes()
+        for case, answer in (("unknown", ("layout: unknown - planted\n", 2)), ("cannot run", probes.CannotRun("planted")),
+                             ("crash", ValueError("planted"))):
+            with self.subTest(case):
+                code, out, calls = self.judge(layout=answer, excel=("excel: in shape - still run\n", 0))
+                self.assertEqual(code, 2, out)
+                self.assertIn("layout: unknown - ", out)
+                self.assertIn("excel: in shape - still run", out, "one unread group stopped the others")
+
+    def test_a_skipped_group_prints_its_reason_and_does_not_run(self):
+        code, out, calls = self.judge(skips={"words": "our glossary defines these names."},
+                                      words=("words: out - planted\n", 1))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("words", calls, "a skipped group ran")
+        self.assertIn("words: n/a on parent - our glossary defines these names.", out.splitlines())
+        self.assertIn("layout", calls, "control: a group with no skip runs")
+
+    def test_each_skip_names_a_group_and_gives_a_reason(self):
+        probes = load_probes()
+        skips = getattr(probes, "PARENT_SKIPS", None)
+        self.assertIsInstance(skips, dict, "compliance_probes.py has no PARENT_SKIPS = {group: reason}")
+        self.assertEqual(sorted(set(skips) - set(probes.GROUPS)), [], "a skip names no group of GROUPS")
+        self.assertEqual([name for name, why in skips.items() if not (isinstance(why, str) and why.strip())], [],
+                         "a skip gives no reason")
+        self.assertEqual(sorted(set(skips) & set(NEVER_SKIPPED)), [], "a code rule is skipped on the parent")
+        self.assertIn("scorecard", skips, "scorecard writes a file and reads stdin: it is no judge")
+
+    def test_a_breach_in_bin_or_actions_is_red_and_the_same_words_in_a_comment_are_not(self):
+        action = "runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: %s\n"
+        for rel, clean, breach in (
+                ("bin/x", "#!/bin/sh\n# never: " + self.APT + "\necho ok\n", "#!/bin/sh\n" + self.APT + "\n"),
+                ("actions/x/action.yml", action % ("echo ok  # not " + self.APT), action % self.APT)):
+            for body, red in ((clean, False), (breach, True)):
+                with self.subTest(rel=rel, red=red):
+                    repo = Repo(self, origin=True).write(rel, body).publish()
+                    done = subprocess.run([sys.executable, PROBES] + PARENT + [repo.root], capture_output=True, text=True)
+                    self.assertEqual(done.returncode, int(red), done.stdout + done.stderr)
+                    self.assertEqual("apt install: %s:" % rel in done.stdout, red, done.stdout + done.stderr)
+
+
+class ParentCi(unittest.TestCase):
+    STEP = "run: python3 lint/compliance_probes.py parent ."
+
+    def test_the_checks_job_judges_this_tree_on_every_run(self):
+        with open(os.path.join(os.path.dirname(HERE), ".github", "workflows", "checks.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        job = re.search(r"(?ms)^  checks:\n(.*?)(?=^  [\w-]+:\n)", text)
+        self.assertIsNotNone(job, "checks.yml has no job `checks`")
+        steps = [step for step in re.split(r"(?m)^      - ", job.group(1)) if self.STEP in (l.strip() for l in step.split("\n"))]
+        self.assertEqual(len(steps), 1, "want one step of job `checks` with `%s`" % self.STEP)
+        for word in ("needs.scope", "continue-on-error"):
+            self.assertNotIn(word, steps[0], "the parent judgement hangs on `%s`" % word)
+
+
+class LiftsSteps:
+    SETTINGS = ".claude/settings.json"
+
+    @staticmethod
+    def hooks(command, event="PreToolUse"):
+        return {"hooks": {event: [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}}
+
+    def repo(self, settings, **files):
+        repo = Repo(self)
+        for rel, text in files.items():
+            repo.write(rel, text)
+        return repo.write(self.SETTINGS, settings if isinstance(settings, str) else json.dumps(settings))
+
+
+class Lifts(LiftsSteps, unittest.TestCase):
+    """A child's tracked settings cannot lift a guard: the group `lifts`."""
+
+    ALLOW = '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}'
+    DENY = ALLOW.replace('"allow"', '"deny"')
+
+    def gap(self, repo, key):
+        """Exit 1, and exactly one item, which names `key`."""
+        code, out = repo.run("lifts")
+        self.assertEqual(code, 1, "want a gap for %s: %r" % (key, out))
+        self.assertTrue(head(out).startswith("lifts: out - "), out)
+        items = [line for line in out.splitlines() if line.startswith("  ")]
+        self.assertEqual(len(items), 1, out)
+        self.assertRegex(items[0], r"^  \.claude/settings\.json: gap - .*(%s).* lifts .+ \(remove it\)$" % key)
+
+    def quiet(self, repo, word="in shape"):
+        code, out = repo.run("lifts")
+        self.assertEqual((code, head(out).startswith("lifts: " + word)), (0, True), out)
+        self.assertEqual([line for line in out.splitlines() if ": gap - " in line], [], out)
+
+    def test_each_setting_that_lifts_a_guard_is_named(self):
+        for key, settings in (("disableAllHooks", {"disableAllHooks": True}),
+                              ("defaultMode", {"permissions": {"defaultMode": "bypassPermissions"}}),
+                              ("autoMode", {"autoMode": {"allow": ["anything"]}})):
+            with self.subTest(key):
+                self.gap(self.repo(settings), key)
+
+    def test_each_env_name_of_the_shared_settings_is_a_lift(self):
+        with open(os.path.join(os.path.dirname(HERE), "settings.json"), encoding="utf-8") as handle:
+            names = list(json.load(handle)["env"])
+        self.assertTrue(names, "the shared settings.json sets no env name")
+        for name in names:
+            with self.subTest(name):
+                self.gap(self.repo({"env": {name: "x"}}), name)
+
+    def test_a_setting_that_lifts_nothing_passes(self):
+        self.quiet(self.repo({"disableAllHooks": False, "permissions": {"defaultMode": "default", "allow": ["Bash(ls)"]},
+                              "env": {"MY_APP_PORT": "8000"}}))
+
+    def test_a_hook_that_allows_a_tool_call_is_red(self):
+        script = '"$CLAUDE_PROJECT_DIR"/tools/h.'
+        permission = '{"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}'
+        for case, event, settings, files in (
+                ("inline", "PreToolUse", self.hooks("echo '%s'" % self.ALLOW), {}),
+                ("permission request", "PermissionRequest", self.hooks("echo '%s'" % permission, "PermissionRequest"), {}),
+                ("a script, after a string that holds comment openers", "PreToolUse", self.hooks("python3 " + script + "py"),
+                 {"tools/h.py": "url = 'http://x # /* y'\nprint('%s')\n" % self.ALLOW}),
+                ("a template literal that holds a comment opener", "PreToolUse", self.hooks("node " + script + "js"),
+                 {"tools/h.js": "const a = `\n// /* not a comment\n`;\nconsole.log('%s');\n" % self.ALLOW})):
+            with self.subTest(case):
+                self.gap(self.repo(settings, **files), "%s|hooks" % event)
+
+    def test_hooks_that_only_refuse_or_start_a_session_pass(self):
+        guard = 'f="$CLAUDE_PROJECT_DIR/tools/guard.py"; [ -f "$f" ] || exit 0; exec python3 "$f"'
+        settings = {"hooks": {**self.hooks(guard)["hooks"],
+                              **self.hooks('bash "$CLAUDE_PROJECT_DIR/tools/start.sh"', "SessionStart")["hooks"]}}
+        # The lone quote and the allow sit in comments: the script itself answers deny alone.
+        self.quiet(self.repo(settings, **{"tools/guard.py": "# don't answer %s\nprint('%s')\n" % (self.ALLOW, self.DENY),
+                                          "tools/start.sh": "#!/bin/sh\necho up\n"}))
+
+    def test_a_known_exemption_of_a_live_rule_passes_and_of_none_does_not(self):
+        line = "The key autoMode stays. Known exemption: rule:%s\n"
+        settings = {"autoMode": {"allow": []}}
+        self.gap(self.repo(settings, **{"CLAUDE.md": line % "no-such-rule"}), "autoMode")
+        repo = self.repo(settings, **{"CLAUDE.md": line % live_anchors()[0]})
+        self.quiet(repo)
+        self.assertIn("known exemption, passes", repo.run("lifts")[1])
+
+    def test_no_tracked_settings_file_is_na(self):
+        untracked = Repo(self).write("src/a.py")
+        os.makedirs(os.path.join(untracked.root, ".claude"))
+        with open(os.path.join(untracked.root, ".claude", "settings.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"disableAllHooks": true}')
+        for case, repo in (("no file", Repo(self).write("src/a.py")), ("untracked", untracked)):
+            with self.subTest(case):
+                self.quiet(repo, "n/a")
+
+    def test_an_unreadable_settings_file_is_unknown(self):
+        latin = self.repo("{}")
+        with open(os.path.join(latin.root, ".claude", "settings.json"), "wb") as handle:
+            handle.write(b'{"note": "\xff"}')
+        for case, repo in (("not JSON", self.repo("{not json")), ("a list", self.repo("[]")), ("not UTF-8", latin)):
+            with self.subTest(case):
+                code, out = repo.run("lifts")
+                self.assertEqual((code, head(out).startswith("lifts: unknown - ")), (2, True), out)
+
+    def test_probes_md_has_a_row_that_runs_the_lifts_group(self):
+        with open(PROBES_MD, encoding="utf-8") as handle:
+            rows = [line for line in handle.read().splitlines()
+                    if line.startswith("|") and "compliance_probes.py lifts" in line and "<!-- probe:lifts -->" in line]
+        self.assertEqual(len(rows), 1, "probes.md has no row for `lifts` with its probe marker")
+
+
+class LiftsStrict(LiftsSteps, StrictSteps, unittest.TestCase):
+    def test_strict_counts_each_lift_as_a_miss_of_its_own(self):
+        repo = Repo(self, origin=True).write(self.SETTINGS, json.dumps({"disableAllHooks": True, "autoMode": {}}))
+        code, lines, _ = self.strict(self.child(repo=repo), real=("lifts",))
+        self.assertEqual(code, 1, lines)
+        for key in ("disableAllHooks", "autoMode"):
+            self.assertEqual(len([l for l in lines if l.startswith("lifts: ") and key in l]), 1, lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown"), lines)
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
