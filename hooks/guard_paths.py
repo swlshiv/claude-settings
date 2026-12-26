@@ -1321,7 +1321,9 @@ MERGE_TEST_REASONS = {
     "config": "Your merge result changes test config beyond one parent's version.",
     "mutation": "A merge that conflicts in a mutation test goes to a test-author, whatever you keep.",
     "unread": "The guard could not read a test file of this merge, so it cannot tell that every case survived."
-              " In a JavaScript or TypeScript test file, keep both added tests whole, one after the other.",
+              " In a JavaScript or TypeScript test file, keep both added tests whole, one after the other."
+              " This passes only for tests added at top level (column 0, outside any describe block), where neither"
+              " side edited a line. Otherwise run 'git merge --abort' and report.",
 }
 # The classes in the order the reason names them, when a file holds more than one.
 MERGE_TEST_ORDER = ("unread", "lost", "renamed", "moved", "skip", "body", "new")
