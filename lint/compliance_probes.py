@@ -335,6 +335,7 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the rollup job's name (hooks/required_check.py)
 from workflow_steps import ci_block, ci_list, ci_triggers, ready_job_groups, uncommented  # noqa: E402  the one home of the reader of a workflow's lines, `on:` and readyChecks names
 from workflow_steps import job_block, job_ids  # noqa: E402  the same home: a workflow's jobs
+from workflow_steps import FOLD_MARK as CI_FOLD_MARK, scalar_value as ci_scalar, step_inputs  # noqa: E402  the same home: a step's values
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -2688,7 +2689,6 @@ CI_ENV_TEST = re.compile(r"(?<![\w.])env\.(\w+)")
 # A step's `if:` line with a deeper line after it. uncommented() has already joined a folded `if: >`.
 CI_STEP_IF_ON = re.compile(r"^((?:      - |        )if:[ \t]*)(\S.*)(?=\n(?:[ \t]*\n)* {9,}\S)", re.M)
 CI_IF_GOES_ON = "?"  # no `if:` form starts so, so the step reads as one whose `if:` is not read
-CI_FOLD_MARK = re.compile(r"^>[+-]?\d?[ \t]+")  # left in front of a folded `if:` that `uncommented` joined
 CI_BASE_REF = re.compile(r"github\.event\.pull_request\.base\.\w+|github\.base_ref\b|github\.event\.before\b"
                          r"|github\.event\.merge_group\.base_(?:sha|ref)\b")
 CI_BASE_KEY = re.compile(r"^(?:(?:diff|merge)[_-])?base(?:[_-](?:sha|ref|branch|commit))?$", re.I)
@@ -4055,15 +4055,6 @@ def ci_plain_keys(text):
     return CI_KEY.sub(r"\1\3:", text)
 
 
-def ci_scalar(value):
-    """A one-line YAML value without its comment and quotes, the escapes read. ValueError on a double-quoted escape not read."""
-    from workflow_steps import QUOTED, drop_comment
-    text = drop_comment((value or "").strip())
-    if not QUOTED.fullmatch(text):
-        return text
-    return text[1:-1].replace("''", "'") if text.startswith("'") else json.loads(text)
-
-
 def ci_default_shell(lines, indent):
     """The `defaults.run.shell` value under the `defaults:` key at `indent`, or None. ValueError on a flow or inline form."""
     from workflow_steps import drop_comment
@@ -4563,6 +4554,9 @@ def ci_action_calls(root, files, workflows):
 # How the probe judges each input of a shared check, per the list beside the actions. `free`: it narrows nothing.
 # ste-lint's `paths` is free: it is read only under `scope: all`, which is itself a gap.
 CI_INPUT_LIST = "shared-check-inputs.json"
+# The one value that gives code-check its base on each event.
+CI_BASE_VALUE = ("${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || "
+                 "github.event.before }}")
 CI_INPUT_KINDS = ("free", "needed", "true-only", "changed-only", "default-only", "vendored-only", "covers-default")
 
 
@@ -4575,55 +4569,6 @@ def ci_input_rules():
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
     return None
-
-
-def ci_step_inputs(step):
-    """{input, lowercased: value as written, without quotes} of a step's `with:`, a block or a one-line flow map. A value
-    that is not read is None. None when the `with:` itself is not read."""
-    from workflow_steps import block_scalar, drop_comment
-
-    def scalar(value):
-        try:
-            return ci_scalar(value)
-        except ValueError:
-            return None
-
-    lines = step.split("\n")
-    at, found = next(((n, m) for n, line in enumerate(lines)
-                      for m in [re.match(r"(?:      - |        )with:(.*)$", line)] if m), (None, None))
-    if found is None:
-        return {}
-    inline = drop_comment(found.group(1).strip())
-    body = list(itertools.takewhile(lambda line: not line.strip() or line.startswith("         "), lines[at + 1:]))
-    inputs = {}
-    if inline:
-        if any(line.strip() for line in body) or not (inline.startswith("{") and inline.endswith("}")):
-            return None
-        pair = re.compile(r"""\s*["']?([\w-]+)["']?\s*:\s*('(?:[^']|'')*'|"(?:\\.|[^"\\])*"|[^,{}\[\]'"]*)\s*(?:,|$)""")
-        rest = inline[1:-1].strip()
-        while rest:
-            entry = pair.match(rest)
-            if not entry:
-                return None
-            inputs[entry.group(1).lower()] = scalar(entry.group(2).strip())
-            rest = rest[entry.end():].strip()
-        return inputs
-    pad = next((len(line) - len(line.lstrip(" ")) for line in body if line.strip()), 0)
-    for n, line in enumerate(body):
-        depth = len(line) - len(line.lstrip(" "))
-        if not line.strip() or depth > pad:
-            continue
-        entry = re.match(r" *([\w-]+):(.*)$", line)
-        if depth < pad or not entry:
-            return None
-        value = drop_comment(entry.group(2).strip())
-        under = list(itertools.takewhile(lambda later: not later.strip() or len(later) - len(later.lstrip(" ")) > pad,
-                                         body[n + 1:]))
-        block = block_scalar(value, under, pad + 1)
-        if block is None and not any(later.strip() for later in under):
-            block = scalar(CI_FOLD_MARK.sub("", value))
-        inputs[entry.group(1).lower()] = block
-    return inputs
 
 
 def ci_left_out(root, files, patterns):
@@ -4664,7 +4609,7 @@ def ci_zizmor_left(files, targets):
 
 def ci_input_faults(root, files, rules, step):
     """[(grade, text after `job J, step S`)] for each input of `step` that narrows its shared check."""
-    inputs = ci_step_inputs(step)
+    inputs = step_inputs(step)
     if inputs is None:
         return [("unknown", ": its `with:` cannot be read; write each input on its own line as `name: value`")]
     found = []
@@ -4674,16 +4619,15 @@ def ci_input_faults(root, files, rules, step):
         written = inputs.get(name, "")
         value = None if written is None else ci_input_value(written)
         if value is None:
-            found.append(("unknown", ": input `%s` cannot be read (%s); write it as fixed text or from `github.event`"
-                          % (name, one_line(written or "its value"))))
+            fix = "set it to `%s`" % CI_BASE_VALUE if kind == "needed" else "write it as fixed text or from `github.event`"
+            found.append(("unknown", ": input `%s` cannot be read (%s); %s" % (name, one_line(written or "its value"), fix)))
         elif kind == "needed" and not value:
             if written and "${{" in written:
                 found.append(("gap", ": `%s` is empty on a pull request (%s); start it with "
                               "`github.event.pull_request.base.sha ||`" % (name, one_line(written))))
             else:
-                found.append(("gap", " has no `%s`, so its comment check and scope check skip; add `base: ${{ "
-                              "github.event.pull_request.base.sha || github.event.merge_group.base_sha || "
-                              "github.event.before }}`" % name))
+                found.append(("gap", " has no `%s`, so its comment check and scope check skip; add `%s: %s`"
+                              % (name, name, CI_BASE_VALUE)))
         elif kind == "true-only" and value != "true":
             found.append(("gap", ": `%s` is %s, so a finding does not fail the step; delete the input"
                           % (name, one_line(written) or "empty")))
@@ -4704,7 +4648,10 @@ def ci_input_faults(root, files, rules, step):
                               "take the pattern out, or name the source of copied text in a SOURCE.txt"
                               % (name, left[0], len(left), "" if len(left) == 1 else "s")))
         elif kind == "covers-default":
-            left = ci_zizmor_left(files, value.split())
+            # actions/zizmor/run.sh hands zizmor each word, so a word that starts with `-` is a flag there.
+            found += [("gap", ": `%s` passes zizmor the flag `%s`, which can change what fails; delete that word"
+                       % (name, word)) for word in value.split() if word.startswith("-")]
+            left = ci_zizmor_left(files, [word for word in value.split() if not word.startswith("-")])
             if left is None:
                 found.append(("unknown", ": the default of `%s` in actions/zizmor/action.yml cannot be read" % name))
             elif not value.split():
@@ -4722,6 +4669,25 @@ def ci_queue_skips(flow, job, seen=()):
         return False
     results = {name: "skipped" if ci_queue_skips(flow, name, (*seen, job)) else "success" for name in flow.ancestors(job)}
     return ci_eval(condition_of(expr or "${{ success() }}"), "merge_group", False, results) is False
+
+
+def ci_may_skip(flow, job):
+    """True when a skip of `job` may leave all-jobs-passed green: its `scope-skips` names the job, or what the rollup
+    does with a skip is not read (no step of the shared action, or a `scope-skips` value that is not read)."""
+    from all_jobs_passed_rules import (ALL_JOBS_PASSED_JOB, ALL_JOBS_PASSED_USES, REMOTE_ACTION, step_key,
+                                       yaml_scalar)
+    for step in flow.steps(ALL_JOBS_PASSED_JOB):
+        if yaml_scalar(step_key(step, "uses") or "").startswith((REMOTE_ACTION + "@", ALL_JOBS_PASSED_USES)):
+            inputs = step_inputs(step)
+            value = None if inputs is None else inputs.get("scope-skips", "")
+            if value is None:
+                return True
+            try:
+                got = json.loads(value or "{}")
+            except ValueError:
+                return True
+            return not isinstance(got, dict) or bool(got.get(job))
+    return True
 
 
 def ci_wiring_faults(placement, chain, rolled, off):
@@ -4780,16 +4746,24 @@ def ci_wiring_faults(placement, chain, rolled, off):
         add("unknown", "%s: whether it runs on a ready pull request cannot be told (if: %s); drop the test" % (at, expr),
             where)
 
+    def on_each_push(frame, ask):
+        """ask(flow) for the open and each later push of a ready pull request: False or None when one of them says so."""
+        answers = {ask(CiWorkflow(frame.text, (action,), frame.unlabeled)) for action in CI_EVENT_TYPES[:3]}
+        return False if False in answers else None if None in answers else True
+
     for number, (frame, where, name) in enumerate(placement):
-        state = frame.runs(name, "pull_request", False)
-        expr = None if state else test_of(frame, name, lambda one: frame.runs(one, "pull_request", False) is state)
+        def ready(one):
+            return on_each_push(frame, lambda pushed: pushed.runs(one, "pull_request", False))
+
+        state = ready(name)
+        expr = None if state else test_of(frame, name, lambda one: ready(one) is state)
         if state is False:
             skipped(expr, where, "a ready pull request")
-        # A skipped job that the rollup needs fails it unless `scope-skips` names it; one in a called workflow does not.
-        elif state is None and (number or name in frame.skips_named()):
+        # A skipped job that the rollup needs fails it unless ci_may_skip; one in a called workflow does not.
+        elif state is None and (number or ci_may_skip(frame, name)):
             untold(expr, where)
     for where, _, step in chain:
-        state = flow.step_runs(job, step, "pull_request", False)
+        state = on_each_push(flow, lambda pushed: pushed.step_runs(job, step, "pull_request", False))
         if state is False:
             skipped(flow.step_if(job, step, "pull_request", False), where, "a ready pull request")
         elif state is None and not flow.matrix_leg_runs(job, step):
@@ -4797,8 +4771,8 @@ def ci_wiring_faults(placement, chain, rolled, off):
     if "merge_group" not in events:
         return found
     for number, (frame, where, name) in enumerate(placement):
-        # A skip that `scope-skips` does not name turns the rollup red, which queue-ready reports.
-        if (number or name in frame.skips_named()) and ci_queue_skips(frame, name):
+        # A skip that turns the rollup red is what queue-ready reports.
+        if (number or ci_may_skip(frame, name)) and ci_queue_skips(frame, name):
             skipped(test_of(frame, name, lambda one: ci_queue_skips(frame, one)), where, "merge_group")
     for where, _, step in chain:
         expr = flow.step_if(job, step, "merge_group", False)
