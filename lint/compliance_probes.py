@@ -5070,7 +5070,7 @@ MAKEFILE = re.compile(r"(^|/)((GNU)?[Mm]akefile|[^/]+\.mk)$")
 ACTION_FILE = re.compile(r"(^|/)action\.ya?ml$")
 RUN_KEY = re.compile(r"^([ \t]*)(- +)?run:[ \t]+(\S.*?)[ \t]*$")
 JS_IMPORT = re.compile(r"""\b(?:from|import|require)\b\s*\(?\s*(['"])(\.{1,2}/[^'"\n]+)\1""")
-JS_ENDS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
+JS_ENDS = sorted(guard_browser._JS_EXT)  # what a relative import may leave off
 MAP_SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "plain-english-map", "scripts")
 
 
