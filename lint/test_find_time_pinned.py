@@ -2666,6 +2666,8 @@ class SleepChildTest(TableCase):
             "own_wrapper": (py('command(["sleep", WAIT])'), ["sleep"]),
             "os_system": (py('os.system("sleep 6")'), ["sleep"]),
             "shell_true": (py('subprocess.run("sleep 6", shell=True)'), ["sleep"]),
+            "os_system_f_string": (py('os.system(f"sleep {WAIT}")'), ["sleep"]),
+            "shell_true_f_string": (py('run(f"sleep {n}", shell=True)'), ["sleep"]),
             "capped_poll": (py("for i in range(50):", "    if ready():", "        break",
                                '    subprocess.run(["sleep", "1"])'), ["wait-cap"]),
             "popen": (py('subprocess.Popen(["sleep", "300"])'), []),
@@ -2673,6 +2675,9 @@ class SleepChildTest(TableCase):
             "second_argument": (py('record(log, ["sleep", "6"])'), []),
             "sleep_as_a_later_word": (py('subprocess.run(["echo", "sleep"])'), []),
             "echoed": (py('os.system("echo sleep 6")'), []),
+            "echoed_f_string": (py('os.system(f"echo sleep {WAIT}")'), []),
+            "asserted_argv": (py('self.assertEqual(["sleep", "6"], argv)'), []),
+            "mock_called_with": (py('fake.assert_called_with(["sleep", "6"])'), []),
             "printed": (py('print("sleep 6")  # subprocess.run(["sleep", "6"])'), []),
         })
 
@@ -2718,12 +2723,14 @@ class CheckToolSelectionTest(TableCase):
             "bin/screen-check": PY_HEAD + py, "bin/sim-probe": SH_HEAD + "sleep 1\n",
             "bin/db-selftest": "#!/bin/sh\nsleep 1\n", "bin/ui-shot": "#!/bin/zsh\nsleep 1\n",
             "bin/web-audit": "#!/usr/bin/env node\n" + js,
+            "skills/own/scripts/modern-screenshot.umd.js": js,
         })
         miss = {
             "tools/deploy.sh": "sleep 1\n", "tools/checker.sh": "sleep 1\n", "tools/latest.py": py,
             "bin/deploy": SH_HEAD + "sleep 1\n", "bin/bare-check": "sleep 1\n",
             "bin/ruby-check": "#!/usr/bin/env ruby\nsleep 1\n", "docs/mockups/screen-check.py": py,
             "vendor/check.js": js, "web/check.min.js": js, "tools/check.md": "sleep 1\n",
+            "skills/impeccable/scripts/modern-screenshot.umd.js": js,  # vendored: check_retired_names.SKIP
         }
         for rel, text in {**hit, **miss}.items():
             self.put(rel, text)
@@ -2750,6 +2757,8 @@ class ShellSleepTest(TableCase):
             "after_a_comment_opener_in_a_string": 'echo "# step"; sleep 4\n',
             "after_a_heredoc_with_a_lone_quote": "cat <<EOF\ndon't\nEOF\nsleep 3\n",
             "while_true_with_no_exit": "while true; do poke; sleep 5; done\n",
+            "group_waited_on": '{ sleep 30; kill "$pid"; }\n',
+            "group_before_a_background": "{ sleep 2; }; poke &\n",
         }
         miss = {
             "comment": "# sleep 5\n",
@@ -2761,6 +2770,8 @@ class ShellSleepTest(TableCase):
             "function_argument": "fake sleep 5\n",
             "command_v": "command -v sleep\n",
             "background": "sleep 30 &\n",
+            "background_subshell": '( sleep 30; kill "$pid" ) &\n',
+            "background_braces": '{ sleep 30; kill "$pid"; } &\n',
             "longer_word": "sleepy 5\n",
         }
         table = {name: (SH_HEAD + text, ["sleep"]) for name, text in hit.items()}
@@ -2777,6 +2788,9 @@ class ShellSleepTest(TableCase):
                 'start=$SECONDS\nwhile :; do\n  try_dir "$D" && return 0\n'
                 '  if [ $((SECONDS - start)) -ge "$wait_s" ]; then\n    echo held >&2\n    exit 1\n  fi\n'
                 '  sleep "$POLL"\ndone\n'),
+            "break_after_a_probe": 'for i in 1 2 3; do\n  curl -fs "$url" && break\n  sleep 1\ndone\n',
+            "exit_0_after_a_test": 'for i in 1 2 3; do\n  [ -f "$f" ] && exit 0\n  sleep 1\ndone\n',
+            "return_0_in_an_if": 'for i in 1 2 3; do\n  if ready; then return 0; fi\n  sleep 1\ndone\n',
         }
         fixed = {
             "no_cap": "until [ -f up ]; do\n  sleep 1\ndone\n",
@@ -2784,6 +2798,7 @@ class ShellSleepTest(TableCase):
             "counter_only": 'while [ "$n" -lt 5 ]; do\n  n=$((n+1))\n  sleep 1\ndone\n',
             "for_over_files": "for f in *.txt; do\n  ready && break\n  sleep 1\ndone\n",
             "after_the_loop": "for i in 1 2 3; do\n  ready && break\ndone\nsleep 1\n",
+            "exit_only_on_an_error": 'for s in a b; do\n  launch "$s" || exit $?\n  sleep 6\ndone\n',
         }
         table = {name: (SH_HEAD + text, ["wait-cap"]) for name, text in poll.items()}
         table.update({name: (SH_HEAD + text, ["sleep"]) for name, text in fixed.items()})
