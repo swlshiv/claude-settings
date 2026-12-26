@@ -27,8 +27,8 @@ Interface the hook must match:
 - A model answer {"ok": false, "reason": R} refuses through guard_core.refuse(): a PreToolUse deny
   that holds R and the override line, and one guard.log deny line. An override lifts it: one stdout line
   that names the lifted rule (tests/lift_line.py names_lift), and no deny.
-- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus. Every other refusal is
-  liftable: an Explore whose brief's first non-blank line carries the Audit: marker on opus is refused, and his override or
+- No judge refusal is vetoed: an override he typed lifts the Explore spawn on a model that is neither sonnet nor opus
+  too (ruling own-override-lifts-two-never-stay). An Explore whose brief's first non-blank line carries the Audit: marker on opus is refused, and his override or
   his words that hold opus for it lift that refusal (decision agent-model-cap, the owner's model word).
 - The Explore remedy: the spawn prompt's fix clause and the Agent fallback reason name the audit marker,
   EXPLORE_AUDIT_MARKER in hooks/guard.py, read at test time and never copied here.
@@ -674,8 +674,8 @@ def lifted_log(r, rule):
 
 
 def case_agent_refusal():
-    # The model judges only an audit Explore on haiku or no model (spawn_judged). That refusal is vetoed (an Explore off
-    # sonnet and opus), so its reason ends with the no-override line, not the override offer.
+    # The model judges only an audit Explore on haiku or no model (spawn_judged). An override he typed lifts
+    # that refusal, so its reason ends with the override offer.
     r = run_hook(spawn_input("Explore", model="haiku"), answer=FLAG)
     d = r.deny() or {}
     check("agent: a flagged spawn is denied with the judge's reason", r.code == 0
@@ -692,8 +692,9 @@ def case_agent_refusal():
           prompt.startswith("Judge this agent spawn:") and MARK in prompt and '"subagent_type"' in prompt
           and "$ARGUMENTS" not in prompt and "audit Explore row" in prompt, prompt[:160])
     no_override = getattr(override, "NO_OVERRIDE", None) if override is not None else None
-    check("agent: the refusal ends with the no-override line (an audit Explore on haiku is vetoed)",
-          bool(no_override) and r.reason().rstrip().endswith(no_override.strip()), r.reason()[-160:])
+    check("agent: the refusal ends with the override line (an audit Explore on haiku is liftable)",
+          "override spawn-judge" in r.reason() and bool(no_override) and no_override.strip() not in r.reason(),
+          r.reason()[-160:])
     ok = run_hook(spawn_input("Explore", model="haiku"), answer=ALLOW)
     check("agent: an ok answer is empty stdout, exit 0, no deny logged",
           ok.code == 0 and ok.out == "" and "\tdeny\t" not in ok.log and len(ok.calls) == 1, detail(ok))
@@ -911,15 +912,16 @@ def case_privacy_long_script_reaches_the_judge_whole():
           len(r.calls) == 1 and text in r.calls[0]["prompt"], "%d calls" % len(r.calls))
 
 
-def case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds():
+def case_privacy_refusal_is_lifted_by_an_override_on_an_explore_too():
     r = run_hook(spawn_input("builder", model="sonnet", brief=PRIVACY_INCIDENT), answer=PRIVACY_FLAG, pass_=(SID_A, TIMED))
     check("privacy: a timed override lifts the refusal of a builder brief",
           r.code == 0 and lift_line.names_lift(r.out.strip(), PRIVACY_RULE) and lifted_log(r, PRIVACY_RULE), detail(r))
-    # One verdict carries one finding, so an Explore on haiku that also sets a privacy limit must not slip past the model row.
+    # The Explore row is a model guard, which his typed override lifts too (ruling own-override-lifts-two-never-stay,
+    # 14:34 CST Dec 26, 2026).
     r = run_hook(spawn_input("Explore", model="haiku", brief="Audit the records. " + PRIVACY_INCIDENT), answer=PRIVACY_FLAG,
                  pass_=(SID_A, TIMED))
-    check("privacy: an Explore on haiku stays denied under a timed override",
-          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
+    check("privacy: a timed override lifts the refusal of an Explore on haiku",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), PRIVACY_RULE) and lifted_log(r, PRIVACY_RULE), detail(r))
 
 
 def case_privacy_only_brief_is_judged_without_the_explore_row():
@@ -952,7 +954,7 @@ def case_privacy_rule_rides_a_question_box():
 
 def case_agent_override():
     # The refusal an override can lift on a spawn is the model's deny of a builder brief that orders a waiting-page item.
-    # A model refusal on an Explore spawn is vetoed (explore_off_model), so no override row uses an Explore spawn.
+    # The Explore row has its own case (case_explore_row_is_lifted_by_his_override), so no row here uses an Explore spawn.
     flagged = spawn_input("builder", model="sonnet", brief=PAGE_ORDER)
     agent_call = spawn_input("builder", model="sonnet", brief=PAGE_ORDER, agent="a1")
     for label, inp, pass_, lifted in (
@@ -976,19 +978,20 @@ def case_agent_override():
                   r.code == 0 and d.get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
 
 
-def case_explore_row_is_vetoed():
+def case_explore_row_is_lifted_by_his_override():
     # An Explore spawn on a model that is neither sonnet nor opus is the Explore row of agent-model-cap,
-    # a model guard. No override lifts it.
+    # a model guard. His typed override lifts it (ruling own-override-lifts-two-never-stay, 14:34 CST Dec 26, 2026).
     constant = getattr(override, "NO_OVERRIDE", None) if override is not None else None
     for label, model in (("haiku", "haiku"), ("no model field", None)):
         r = run_hook(spawn_input("Explore", model=model), answer=FLAG, pass_=(SID_A, TIMED))
+        check("explore: a timed override lifts a flagged spawn on %s" % label,
+              r.code == 0 and lift_line.names_lift(r.out.strip(), "spawn-judge") and lifted_log(r, "spawn-judge"), detail(r))
+        r = run_hook(spawn_input("Explore", model=model), answer=FLAG)
         d = r.deny() or {}
-        check("explore: a flagged spawn on %s stays denied under a timed override" % label,
-              r.code == 0 and d.get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
-        check("explore: its refusal carries the no-override line (%s)" % label,
-              bool(constant) and constant.strip() in r.reason() and "override 15m" not in r.reason(),
-              r.reason()[-160:])
-        check("explore: an audit Explore on %s gets one model call, the one the veto then refuses" % label,
+        check("explore: with no override a flagged spawn on %s is denied, with the override line" % label,
+              r.code == 0 and d.get("permissionDecision") == "deny" and "override spawn-judge" in r.reason()
+              and bool(constant) and constant.strip() not in r.reason(), r.reason()[-160:])
+        check("explore: an audit Explore on %s gets one model call, the one the judge then refuses" % label,
               len(r.calls) == 1, detail(r))
     # An Explore whose brief's first non-blank line carries the Audit: marker is Sonnet only, so its Opus spawn is refused
     # (decision agent-model-cap, owner typed 22:29 CST Dec 13, 2026: "just keep it to sonnet, i can always raise it just by
@@ -4310,9 +4313,9 @@ CASES = (
     case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
     case_privacy_limit_in_a_brief_is_refused, case_privacy_limit_in_a_workflow_is_refused,
     case_privacy_long_script_reaches_the_judge_whole,
-    case_privacy_relative_script_path_is_read_from_the_sessions_folder, case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds,
+    case_privacy_relative_script_path_is_read_from_the_sessions_folder, case_privacy_refusal_is_lifted_by_an_override_on_an_explore_too,
     case_privacy_only_brief_is_judged_without_the_explore_row, case_privacy_record_as_a_past_ruling_is_not_relabelled,
-    case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_vetoed,
+    case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_lifted_by_his_override,
     case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
     case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
     case_question_box_consult_before_ask,
