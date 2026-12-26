@@ -79,6 +79,7 @@ import override  # noqa: E402  the one home of the cloud session id (hooks/overr
 PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
 STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
+BRAKE_HATS = STANDING_HATS + ("resource-manager",)  # the hats that the load brake lets go on at Full (decision machine-load-brake, Started sessions). A resource-manager lease proves nothing else: no merge role, no roster row
 HATS = STANDING_HATS  # the hats that name a session role: a take of one prints that role's text and brief paths
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
@@ -603,7 +604,7 @@ def _refresh_hat_ref(repo, remote, name):
     """Fetch a hat's lease ref from origin into its tracking ref, which local readers of a hat read (own_session.LEASE_TRACKING).
     No other name and no other remote writes one. It starts no auto maintenance, which would outlive the command. It never raises: a
     failure is one stderr line."""
-    if name not in HATS or remote != "origin":
+    if name not in BRAKE_HATS or remote != "origin":
         return
     try:
         code, out, err = _git(repo, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--refmap=", remote,

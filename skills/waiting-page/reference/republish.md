@@ -2,6 +2,8 @@
 
 Read this when the writer republishes the page, rebuilds it from the repo, or merges a copy into a live page.
 
+On a moved repo no page is republished, rebuilt or merged, so only step 2's checks apply, through `--store` (see step 2). Each `ArtifactData`, `ArtifactComments` and `Artifact` step here has its git form, or none, in the table in `SKILL.md` ("On a moved repo: git in place of ArtifactData"). Each store write is its own commit on the record branch (decision page-moves-off-claude-artifacts), and the Status tab takes `waiting/status.json` (skill roadmap, "Publish the roadmap block").
+
 ## Keep the page on main's code
 
 The writer runs this at each wake and before each republish. A lane never runs it. Every republish
@@ -10,15 +12,16 @@ is main's `page.html` with the live `designData` and roadmap blocks kept, never 
 
 1. Read the page with `mcp__claude-artifacts__read_file`, `paths` `["index.html"]`. Use the file the result names
    as the saved full page, unchanged. A result that saves no file is `unknown`.
-2. Run `python3 ~/.claude/skills/waiting-page/stale_pages.py --page <file> --write <out> --items <items> --answers <answers>`, where
-   `<items>` and `<answers>` are what `ArtifactData list items` and `ArtifactData list answers` saved. It
+2. Run `python3 ~/.claude/skills/waiting-page/stale_pages.py --page <file> --write <out> --items <items> --answers <answers> --asks <asks>`, where
+   `<items>`, `<answers>` and `<asks>` are what `ArtifactData list items`, `list answers` and `list asks` saved. It
    compares the page's code outside `designData` with `skills/waiting-page/page.html` on
    claude-settings main, and prints one line: `current`, `behind` or `unknown`, with the source it
    read. Code outside main's page, other than the host's document skeleton, is `behind`. Then it prints one
    `wait:` line per open item with `waits` (`ended`, `waiting` or `unknown`), and one `waiting` lane line per open item with
    `lane` and `lastAnswer` and no `waits`. Last, one `kept-answer:` line per closed item whose `answers/<id>` is still kept
-   (never an arbiter ruling, a park answer or a routed closed item; an open item only when its answer is older than its `added`). A closed item with `waits` gets a line that says it is closed with waits; an open item with an older answer gets a line that says it is open. The exit code stays the page's.
+   (never an arbiter ruling, a park answer or a routed closed item; an open item only when its answer is older than its `added`). A closed item with `waits` gets a line that says it is closed with waits; an open item with an older answer gets a line that says it is open. The exit code stays the page's. The `ask-unread` and `ask-unanswered` lines come last: see "Route an ask" (`routing-and-sessions.md`).
    Run it with the env `ROADMAP_STEPS_FOLDER` set to the `roadmap/data/steps` folder of the roadmap checkout (the record branch); it then also prints one `found-false:` line per open item whose `home` reads `step <id>` or is a bare step id, and whose step is done, dropped or done-obsolete (a folded step stays open; a bare id that is also a decision or debt id is left open) (SKILL.md, "Chat first"). It also prints one `home-not-step item <n> (<id>):` line per open decision or task added after the cutoff whose `home` names no step of that folder (an arbiter ruling and a closed item are not judged). An item whose `repo` is not the repo of the checkout that holds the folder is judged by neither line, and with no origin on that checkout every item is judged. Unset, it prints none.
+   On a moved repo, skip the `--page`, `--write`, `--items` and `--answers` run: it needs the live page and the ArtifactData lists. Run the checks once through the store instead: `ROADMAP_STEPS_FOLDER=<roadmap checkout>/roadmap/data/steps python3 ~/.claude/skills/waiting-page/stale_pages.py --store <scratch>/waiting`, where `<scratch>/waiting` is the `waiting` folder of `origin/roadmap` (SKILL.md, "On a moved repo: git in place of ArtifactData"). It prints the same `wait:`, `kept-answer:`, `found-false:` and `home-not-step` lines, and the answer and parked lines. Exit 2 is unknown: say the line in the reply, and act on nothing until a run passes.
 3. Keep a copy of the page in the repo, from the same file ("Keep a copy in the repo"). Do it before any
    republish, so the copy holds the page as it was.
 4. Before any republish, check the pictures of the open items, against the file about to be published (`<out>`, the `--write` output of
@@ -42,7 +45,7 @@ repo's waiting page from a file behind main is refused, and its reason repeats s
 publish of main's page stamps main's page version, and the next session start says when the page is behind.
 
 Cost: on demand, inside a wake already running. One `Artifact read`, one python process, at most
-one short read-only git process, with no fetch, and one gh call per open item with `waits`. With `--answers`, one more `ArtifactData list answers` read. It writes `<out>` only, and no file without
+one short read-only git process, with no fetch, and one gh call per open item with `waits`. With `--answers` and `--asks`, one more `ArtifactData list` read each. It writes `<out>` only, and no file without
 `--write`. No timer, no watcher. `test_stale_pages.py` proves the file count.
 
 ## Rebuild a page from the repo

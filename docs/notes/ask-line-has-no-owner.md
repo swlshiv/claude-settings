@@ -1,0 +1,1 @@
+- ask-line-has-no-owner: the `ask-unread` and `ask-unanswered` lines carry no `owner` (`ask_lines` in `skills/waiting-page/stale_pages.py`), so a writer can route again an ask that another session holds. Read the ask's `owner` before "Route an ask" step 1. Seen: 2026-12-26 x1

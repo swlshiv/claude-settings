@@ -10,6 +10,8 @@ Form (the coordinator's summary; the owner's words were "approved" on 1c, 17:04 
 
 Remote kinds (owner, 17:02 CST 2026-11-24, "yeah it should be in git in a sense very similar with what i have been trying to accomplish with triaging"). The option text is the coordinator's summary: option 2a, remote kinds lease through the origin-ref lock built for triage.
 
+Load brake: a session that does this job takes `lease take resource-manager` once at its start, so a full Mac does not stop it (decision `machine-load-brake`, Started sessions). The lease proves no other role.
+
 ## Shared-machine ownership (in force now)
 
 Owner, 20:14 CST Dec 2, 2026, word for word: "43b". The option text from the question, not the owner's words: "43b: the new record replaces the two sentences. Gain: one home. Lose: your Oct 27 wording goes."

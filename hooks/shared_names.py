@@ -66,6 +66,8 @@ GREEN_UNQUEUED_RULE = "green-unqueued"
 # What hooks/ci_wake.py adds to the green line of a ready pull request (%s is its number): the next step.
 # hooks/stall_watch.py reads it back.
 NEXT_STEP_SUFFIX = "; run merge %s --confirm"
+# The head the CI ran on, which a lane's confirm needs (merge.py CONFIRM_NEEDS_HEAD): %s is the full sha, after the next step.
+NEXT_STEP_HEAD = " --head %s"
 # The owner's repos outside SETTINGS_ORG (decision standing-merge-grant): a repo of any other owner is not the owner's.
 # lint/children.py and hooks/stall_watch.py read it.
 OWN_OUTSIDE_ORG = ("compassdc/q_max",)
