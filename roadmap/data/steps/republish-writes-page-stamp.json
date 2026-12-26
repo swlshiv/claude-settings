@@ -1,0 +1,12 @@
+{
+ "id": "republish-writes-page-stamp",
+ "title": "A page republish writes the stamp other sessions check, with no step left to memory",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T16:53:17-06:00",
+ "why": "The writer republished without updating roadmap/data/meta/page-built.json, so other sessions were told the page was behind all day.",
+ "source": "Triage, 16:52 CST Dec 26.",
+ "note": "Not built. Covers step page-behind-line-false-in-cloud's cause."
+}
