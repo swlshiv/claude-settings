@@ -86,6 +86,7 @@ from __future__ import annotations
 import argparse
 import ast
 import glob
+import importlib
 import json
 import os
 import re
@@ -850,8 +851,10 @@ def _read_or_empty(path: str) -> str:
 
 def child_problems(root: str = ROOT) -> List[str]:
     """What is wrong with the `child` answers of `root`'s lint/rule_mechanisms.json, one line for each cause."""
-    import compliance_probes as probes  # here, as in emitted_rule_ids: a top import widens every suite pick
     import layout
+    # Loaded by name: the guard loads this module and never calls this function, and an `import` here would put the
+    # probes and all they load into the guard's own file set (guardset8 of hooks/test_install_src.sh).
+    probes = importlib.import_module("compliance_probes")
 
     debts, decisions = layout.path(ROOT, "debts"), layout.path(ROOT, "decisions")
     forms = CHILD_FORMS % (debts, ", ".join(CHILD_NONE))

@@ -135,6 +135,9 @@ JSON_KEPT = {
     # the ready list names steps of .github/workflows/checks.yml; the case reads both files, so a renamed step fails it
     ".github/stamp.json#merge.readyChecks":
         "lint/test_checks_step_scope.py::ReadyListMatchesCi.test_each_ready_check_names_a_step_of_its_job",
+    # the strict groups that the claude-md-cites action also runs; the case fails a row that names no group of strict
+    "lint/rule_mechanisms.json#actions.claude-md-cites.child.rows":
+        "lint/test_rule_audit.py::ChildTableRunTests.test_this_repo_has_the_table_filled",
 }
 # MIN_WORDS, MIN_NUMBER_WORDS and LONG are the value rule's three fixed numbers. Each was swept on this tree on Dec 12, 2026 over the 1529
 # constants of the 201 non-test Python files, the hits were read by hand, and the replay of the last 100 merges of main was read.
