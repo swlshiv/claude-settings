@@ -310,9 +310,11 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         return [n for call in self.runs_split(base)[0] for n in step_names(call["argv"])]
 
     def join_refusal(self):
-        """The join's lane-lint read, the one `merge 7 --confirm` asks under "none". -> "" when a PASS counts, else the refusal."""
+        """The join's lane-lint read, the one `merge 7 --confirm` asks under "none". -> "" when a PASS counts, else the refusal.
+        The rollup reads not green, as with no CI: FakeHost.checks is the merge queue's scripted answer, not the check rows rollup_green reads."""
         try:
-            merge.lint_check(self.host, 7, dict(self.host.pr(7), branch="feat"), self.co, merge.DEFAULT_CONFIG)
+            with unittest.mock.patch.object(merge, "rollup_green", lambda h, n, head: False):
+                merge.lint_check(self.host, 7, dict(self.host.pr(7), branch="feat"), self.co, merge.DEFAULT_CONFIG)
         except merge.Stop as e:
             return str(e)
         return ""
@@ -388,6 +390,12 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
                 if not fails:
                     self.assertIn("--lane-lint 7", out, "--ready does not say to run the lane lint first: " + out)
                     self.assertNotEqual(self.join_refusal(), "", "the join counts a head with no lane-lint PASS of its own: " + out)
+                if lint is None:
+                    lines = out.splitlines()
+                    told = [at for at, line in enumerate(lines) if "--lane-lint 7" in line]
+                    rows = [at for at, line in enumerate(lines) if line in verdict_lines(out)]
+                    self.assertTrue(rows, "premise: no row printed a verdict line: " + out)
+                    self.assertLess(told[0], rows[0], "with no lane-lint PASS, the lane lint is named only after the rows ran: " + out)
 
     def test_a_draft_under_none_posts_the_ready_line_on_a_head_a_pass_carries_to(self):
         self.none_draft()
