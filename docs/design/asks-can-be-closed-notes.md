@@ -32,8 +32,13 @@ Not drawn: the Questions list and the send bar. They do not change, except the c
 
 - What: today's read mark, `dismissed` (ISO time) on the thread's root ask, with `update` (`writeRead`). No new field. The owner's words and
   every reply stay in the store.
-- The change: a thread is off the list when `dismissed` is at or after every `at` and every `answered` in it. Today a thread that waits is
-  always shown. The spec sentence to change is in SKILL.md, "The database": "A thread with a waiting reply always shows."
+- The time: with no record waiting, the press writes the time now, as opening a reply does. With a record waiting, it writes the thread's
+  newest `at` or `answered`.
+- The rule: a thread is off the list when `dismissed` is at or after every `answered` in it, and, while a record waits, only when `dismissed`
+  equals that newest time. So a mark made by opening a reply closes no waiting thread.
+- A record that has a reply and whose `at` equals `dismissed` waited at the press. The thread shows, though the reply has no `answered` or an
+  earlier one. "New replies" reads the same rule.
+- The spec sentence this changes is in SKILL.md, "The database".
 - Gain: a waiting ask can leave. A later reply, his or a session's, is newer than the mark, so it brings the thread back.
 - Loss: a reply he sends on one device just before he opens the same ask on another can stay hidden until its answer lands.
 - The session is not told, and may still answer (`reference/routing-and-sessions.md`: a record with `dismissed` is answered as any other).
@@ -60,7 +65,8 @@ Not drawn: the Questions list and the send bar. They do not change, except the c
 
 - What (`#s=returned`): the thread is back under "New reply", with the press again. An open card says why: "You marked this read Dec 26, 13:50 CST.
   This reply landed after." A folded one shows its new answer line, as today.
-- The sentence shows when the newest `answered` is later than `dismissed`, and no `at` in the thread is. So his own later reply never draws it.
+- The sentence shows when an answer in the thread is later than `dismissed`, or waited at the press. His own reply that waits never draws it.
+  It names the time only where `dismissed` is not a record's own time, since the press on a waiting ask does not store when he pressed.
 - Gain: he knows why the ask is back. Loss: one more line on that card.
 - When the reply lands on an open page, the thread takes the place of its Marked read line.
 
