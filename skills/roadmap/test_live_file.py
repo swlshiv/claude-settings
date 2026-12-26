@@ -243,14 +243,14 @@ class AddedPullKeys(LiveFileFixture):
 
     def test_a_row_gains_head_created_at_and_url_and_keeps_its_old_keys(self):
         row = self.pull(3, "feat-three")
-        self.assertEqual(self.read(row), dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3))
+        self.assertEqual(self.read(row), dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3, session=None))
 
     def test_a_row_leaves_out_each_added_key_github_did_not_give(self):
         for field, key in (("sha", "head"), ("created_at", "createdAt"), ("html_url", "url")):
             with self.subTest(missing=field):
                 row = self.pull(3, "feat-three")
                 del (row["head"] if field == "sha" else row)[field]
-                want = dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3)
+                want = dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3, session=None)
                 del want[key]
                 self.assertEqual(self.read(row), want)
 
