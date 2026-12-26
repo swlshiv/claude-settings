@@ -1,0 +1,1 @@
+- merge-test-nul-byte: In a builder's merge, a conflicted test file that holds a NUL byte and is resolved to HEAD's bytes is allowed, and it drops main's test. The path is not judged as changed. Found by the test-author of lane builder-js-merge, whose case was taken out as outside its brief. Code: `role_offences` and `builder_merge_test_why` in hooks/guard_paths.py.
