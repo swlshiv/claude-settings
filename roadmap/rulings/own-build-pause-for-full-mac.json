@@ -1,0 +1,17 @@
+{
+ "id": "own-build-pause-for-full-mac",
+ "at": "2026-12-26T14:42:00-06:00",
+ "title": "Build the pause for a full Mac",
+ "ruling": "Owner, 14:42 CST Dec 26, typed in the load brake session's chat on card 1412: build it. A command on a full Mac waits up to 7 minutes and then runs; no separate start queue is built.",
+ "quote": "Yes, build it",
+ "source": "mail 528b72407890 from the load brake session, relaying the owner's chat answer",
+ "status": "open",
+ "supersedes_none": false,
+ "supersedes": [
+  {
+   "kind": "ruling",
+   "ref": "his Dec 10 ruling that new agents queue"
+  }
+ ],
+ "step": "agent-start-wait"
+}
