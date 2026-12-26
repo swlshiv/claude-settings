@@ -510,6 +510,15 @@ class HangShellBehaviour(unittest.TestCase):
             pass
         proc.wait()
 
+    def test_the_step_prints_its_longest_gap_on_its_own_line_named_by_its_first_command(self):
+        # Named failure: the line is missing, names no step, or is joined to output that has no final newline.
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            proc = self.start(d, "\nprintf 'no-newline'\n", {})
+            out, _ = proc.communicate(timeout=HANG_CAP)
+            lines = out.decode("utf-8", "replace").splitlines()
+            found = [l for l in lines if re.match(r"^verdict: longest quiet gap: seconds=\d+ run=printf 'no-newline'$", l)]
+            self.assertEqual(len(found), 1, "want one gap line on its own line: %r" % out)
+
     def test_exit_code_passes_through(self):
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             proc = self.start(d, "echo before-exit\nexit 3\n", {})

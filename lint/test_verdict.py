@@ -684,6 +684,7 @@ class T(unittest.TestCase):
         for i in range(30):
             steps += ["verdict: still running, %ds, log=/nowhere/v.log\n" % i,
                       "verdict: quiet stretch: seconds_quiet=61 cpu_seconds=0.0 new_processes=0 bytes_read=unknown\n",
+                      "verdict: longest quiet gap: seconds=61 run=python3 a.py\n",
                       0.4]
         self.assert_fake_runs_to_end(steps, "verdict's own lines were counted as repeats")
 
@@ -3320,6 +3321,42 @@ class QuietRecord(unittest.TestCase):
         limit = load_verdict_module().QUIET_RECORD
         out = self.recorded(limit)
         self.assertEqual(out, "", "a stretch of %d s, at the limit, printed a record line: %r" % (limit, out))
+
+
+class LongestQuietGap(unittest.TestCase):
+    """The longest-gap line each run under the hang stop prints once at its end, with no floor (decision hang-stop).
+    Named failure: a short run prints no line, a run with the stop off prints one, or the line names no command."""
+
+    LINE = re.compile(r"^verdict: longest quiet gap: seconds=(\d+) run=(.*)$", re.M)
+
+    def test_a_run_under_the_stop_prints_one_line_with_its_command_and_longest_gap(self):
+        code = "import time\nprint('a', flush=True)\ntime.sleep(2)\nprint('b', flush=True)"
+        r = run(code, extra={"VERDICT_HANG_SECONDS": "60"})
+        found = self.LINE.findall(r.stderr)
+        self.assertEqual(len(found), 1, "want one gap line, got %r" % (r.stderr,))
+        self.assertGreaterEqual(int(found[0][0]), 2, "the 2 s silence is missing from the gap: %r" % (found,))
+        self.assertTrue(found[0][1].startswith(sys.executable), "the line does not name the command: %r" % (found,))
+
+    def test_a_run_with_the_stop_off_prints_no_line(self):
+        r = run("print('a')")
+        self.assertEqual(self.LINE.findall(r.stderr), [], r.stderr)
+
+    def test_the_label_is_the_first_non_blank_line_cut_to_200_characters(self):
+        verdict = load_verdict_module()
+        self.assertEqual(verdict.gap_label("\n  python3 a.py  \nb\n"), "python3 a.py")
+        self.assertEqual(verdict.gap_label("x" * 500), "x" * 200)
+
+    def test_hang_wait_hands_the_longest_gap_to_its_caller_and_prints_nothing(self):
+        verdict = load_verdict_module()
+        stderr, longest = io.StringIO(), []
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d, open(os.path.join(d, "log.txt"), "ab") as f:
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.2)"], stdout=f)
+            with mock.patch.object(sys, "stderr", stderr):
+                rc, stopped = verdict.hang_wait(proc, f, 60, longest=longest)
+        self.assertEqual((rc, stopped), (0, None))
+        self.assertEqual(len(longest), 1, longest)
+        self.assertGreaterEqual(longest[0], 1.0)
+        self.assertEqual(stderr.getvalue(), "")
 
 
 FULL_FALLING = [(4.0, 100.0), (3.0, 100.0)]  # a drive of 100 GB: under the floor (5 GB), and the second read is lower than the first
