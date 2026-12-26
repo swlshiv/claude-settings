@@ -1,7 +1,8 @@
 {
   "added": "2026-12-26T19:43:00Z",
   "alone": true,
-  "context": "Goal: a full computer slows down without wasting the work of agents\nProblem (goal): the wait only helps on very busy days, so should I shelve it\nBased on (notes): the load brake session counted agents refused because your computer was full: 340 on Dec 23, 142 on Dec 24, 52 on Dec 25 and 4 so far on Dec 26\nDeparts from: main starts a new agent on a full computer and then stops it \u2014 a yes keeps it that way for good and drops the plan to hold the start\nWaiting on: nothing stopped; the load brake session acts on your answer\nThis replaces old card 1319. You said on Dec 26 about it: \"ugh it just seems so situational\". An answer in the load brake session's chat closes this too.",
+  "closed": "2026-12-26T19:51:00Z",
+  "context": "Answered in the load brake session's chat at 13:47 CST Dec 26, relayed by that session: \"nono don't shelve it we just need more ideation\". Not shelved. The load brake session brings you new ideas in its chat.\nDeparts from: main \u2014 adds nothing yet; the plan stays open\nWaiting on: new ideas from the load brake session",
   "home": "agent-start-wait",
   "kind": "decision",
   "n": 1407,
@@ -45,7 +46,7 @@
       "label": "No, build it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should I shelve the wait for new agents?",
   "why": "The busy days are rare, and you called it situational."
 }

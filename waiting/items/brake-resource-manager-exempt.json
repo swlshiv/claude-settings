@@ -1,7 +1,8 @@
 {
   "added": "2026-12-26T19:22:00Z",
   "alone": true,
-  "context": "Goal: a full Mac stops started sessions and leaves your standing sessions working\nProblem (rule): you ruled that standing roles are excepted, and the lane would excuse only a session that holds a hat lease, which these two roles do not\nBased on (notes): the brake lane and its refuter hold that only a live hat lease proves a role\nBased on (notes): the Dec 24 plan says a full Mac would then stop a started Resource Manager's commands\nDeparts from: main stops no started local session \u2014 a full Mac stops every started session without a coordinator, triage or consultant lease\nWaiting on: nothing stopped; the brake lane builds that way and changes it on your word",
+  "closed": "2026-12-26T19:51:00Z",
+  "context": "Answered in the load brake session's chat at 13:47 CST Dec 26, relayed by that session: \"i think resource manager is kinda important to have running if its a load brake scenario\". The Resource Manager is excused. You said nothing on the arbiter, so it is stopped as before.\nDeparts from: main \u2014 adds an excuse for the running Resource Manager\nWaiting on: the load brake session builds it",
   "home": "load-brake-stops-spawned-sessions",
   "kind": "decision",
   "n": 1404,
@@ -45,7 +46,7 @@
       "label": "No, excuse them"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "On a full Mac, should a started Resource Manager or arbiter also be stopped?",
   "why": "The override already frees a stopped session, and the Resource Manager is not built yet."
 }
