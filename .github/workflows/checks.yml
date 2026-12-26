@@ -4313,7 +4313,7 @@ jobs:
 
       # A test of the early exit only (decision run-cancel): it fails this job in the merge queue run of its own pull request.
       - name: Fail in this pull request's own queue run
-        if: ${{ (needs.scope.outputs.guard == 'true') && github.event_name == 'merge_group' && contains(github.event.merge_group.head_ref, '/pr-0-') }}
+        if: ${{ (needs.scope.outputs.guard == 'true') && github.event_name == 'merge_group' && contains(github.event.merge_group.head_ref, '/pr-5915-') }}
         run: exit 1
 
       # The per-mutant verdicts stay across a rerun of this run (decision hang-stop: a stopped run resumes). The shard step writes one
