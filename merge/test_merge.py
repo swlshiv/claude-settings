@@ -13049,7 +13049,7 @@ if __name__ == "__main__":
         class Sleep(FakeHost):
             def merge(self, n, method, sha):
                 print("READY", flush=True)
-                time.sleep(60)
+                time.sleep(60)  # time-pinned-ok: the case that started this run signals it once it prints READY
                 return None, "slept"
         install_model_guard()
         cpu_wait.start_quiet()  # a child: a patch in the test process does not reach it, and a confirm may reach the ready checks

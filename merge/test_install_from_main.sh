@@ -805,8 +805,8 @@ case17() {
 # Run A is held inside its move: the smudge filter pauses A's checkout of the new pinned tree for
 # PAUSE_SECS. Run B starts during that pause. Under the install lock, B waits until A ends, so A ends
 # first, and the install log reads start, end, start, end (as install.sh logs them, start after the
-# lock is held). Without the lock, B moves the pin while A holds it. Waits are fixed sleeps, not a
-# loop; a precondition fails the case when A has not reached its pause.
+# lock is held). Without the lock, B moves the pin while A holds it. The case waits for A's pause,
+# with a cap; a precondition fails the case when A never reaches it.
 case18() {
   name="case18: two racing runs: run B waits for run A to end, the install-log pairs never interleave, the pin ends at main"
   if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here; the race needs the links that the move makes"; return; fi
@@ -841,11 +841,13 @@ EOF
         PAUSE_FLAG="$PAUSE_FLAG" PAUSE_LOG="$PAUSE_LOG" PAUSE_SECS=8 CLAUDE_SETTINGS_LOCK_WAIT=30 \
         bash "$SCRIPT" ) > "$d/A.out" 2>&1; printf 'A %s\n' "$?" >> "$ORDER" ) &
   ap=$!
-  sleep 3
-  pre=$(cat "$PAUSE_LOG" | grep -c .)
-  if [ "$pre" -lt 1 ]; then
+  i=0
+  while [ ! -s "$PAUSE_LOG" ] && [ "$i" -lt 600 ] && kill -0 "$ap" 2>/dev/null; do
+    sleep 0.1; i=$((i + 1))
+  done
+  if [ ! -s "$PAUSE_LOG" ]; then
     rm -f "$PAUSE_FLAG"; wait "$ap"
-    bad "$name" "precondition: run A had not reached its move within 3 s, so run B did not race it"; return
+    bad "$name" "precondition: run A never reached its move, so run B did not race it: $(cat "$d/A.out")"; return
   fi
   ( ( cd "$d/linked" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" PATH="$SHIM:$PATH" \
         PAUSE_FLAG="$PAUSE_FLAG" PAUSE_LOG="$PAUSE_LOG" PAUSE_SECS=8 CLAUDE_SETTINGS_LOCK_WAIT=30 \
@@ -900,13 +902,19 @@ case19() {
   git -C "$d/clone" worktree add -q -b caller "$d/linked"
   lock="$cfg/.claude-settings-install.lock"
   printf '4242\n' > "$lock"
+  # B's first sleep is its wait on the held lock. This stand-in marks it, then runs the real sleep.
+  printf '#!/bin/sh\n: > "%s"\nexec "%s" "$@"\n' "$d/waiting" "$(command -v sleep)" > "$SHIM/sleep"
+  chmod +x "$SHIM/sleep"
   ( cd "$d/linked" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" MSYS=winsymlinks:nativestrict \
       PATH="$SHIM:$PATH" CLAUDE_SETTINGS_LOCK_WAIT=30 bash "$SCRIPT" ) > "$d/B.out" 2>&1 &
   bp=$!
-  sleep 3   # fixed wait: run B reads main (X) and then blocks on the fake lock
-  if ! kill -0 "$bp" 2>/dev/null; then
+  i=0
+  while [ ! -e "$d/waiting" ] && [ "$i" -lt 600 ] && kill -0 "$bp" 2>/dev/null; do
+    sleep 0.1; i=$((i + 1))
+  done
+  if [ ! -e "$d/waiting" ] || ! kill -0 "$bp" 2>/dev/null; then
     rm -f "$lock"; wait "$bp"
-    bad "$name" "precondition: run B ended while the fake lock was held: $(cat "$d/B.out")"; return
+    bad "$name" "precondition: run B never waited on the held fake lock: $(cat "$d/B.out")"; return
   fi
   git -C "$d/clone" commit -q --allow-empty -m Y
   Y=$(git -C "$d/clone" rev-parse main)
