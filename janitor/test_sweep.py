@@ -11899,7 +11899,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                  "no_session_read": broken(sweep.git_reads, "worktree_live_session", 0, None),
                  "no_process_read": broken(sweep, "processes_in_before_removal", 0, (None, None))}
         # arm -> (state, hours ahead, untracked files added, the reason the report gives)
-        kept = {"recently_active": ("merged", 0, {}, "recently_active"),
+        kept = {"recently_active": ("merged", 0, {}, "recently-active"),
                 "opted_out": ("pushed", 5, {".no-archive": ""}, ".no-archive file in the tree root"),
                 "unpushed": ("local", 3, {}, "unpushed: HEAD has a commit on no remote branch"),
                 "opted_out_rename": ("pushed", 5, {".no-archive": "", "f2.txt": "base\n"},
@@ -19281,7 +19281,7 @@ class SweepShardTests(unittest.TestCase):
     """SWEEP_SHARD=<i>/<n> is read by this file's entry point, so each of the three Windows CI jobs runs a third. testing/shards.py holds the split."""
 
     def test_a_bad_shard_value_stops_the_file_and_names_the_variable(self):
-        # Named failure: the entry point ignores SWEEP_SHARD, so both CI jobs run every test and the split saves nothing.
+        # Named failure: the entry point ignores SWEEP_SHARD, so every CI job runs every test and the split saves nothing.
         # The child names a test that does not exist, so a file that ignores the variable runs no test and starts no further child.
         r = subprocess.run([sys.executable, os.path.abspath(__file__), "-k", "no_test_has_this_name"],
                            env={**os.environ, "SWEEP_SHARD": "2/1"}, capture_output=True, text=True)
