@@ -118,9 +118,9 @@ class Repo:
             self.write(path + "/a.md" if "." not in os.path.basename(path) else path)
         return self
 
-    def probe(self, group):
-        """(exit code, stdout, stderr) of the probes' `group` on this repo."""
-        done = subprocess.run([sys.executable, PROBES, group, self.root], capture_output=True, text=True)
+    def probe(self, group, env=None):
+        """(exit code, stdout, stderr) of the probes' `group` on this repo. `env` is the whole environment of the run."""
+        done = subprocess.run([sys.executable, PROBES, group, self.root], capture_output=True, text=True, env=env)
         return done.returncode, done.stdout, done.stderr
 
     def run(self, group):
@@ -6194,6 +6194,11 @@ class ProbesRows(unittest.TestCase):
         groups = [found for found in ANY_MARK.findall(text) if found]
         self.assertEqual(sorted(set(groups) - set(load_probes().GROUPS)), [], "a probe: marker names no group")
 
+    def test_each_child_file_group_has_a_probe_row(self):
+        rows = self.section(SKILL_FILES[0], "Probes per group")
+        missing = [group for group in ("secrets", "scripts", "markers", "map") if "<!-- probe:%s -->" % group not in rows]
+        self.assertEqual(missing, [], "groups with no `probe` row in probes.md")
+
 
 class Scorecard(unittest.TestCase):
     LINES = ("Layout: out - 1 folder (lint/compliance_probes.py layout)\n"
@@ -8540,6 +8545,11 @@ class StrictSteps:
             self.assertIn(word, lines[0], lines)
         self.assertTrue(lines[-1].startswith(self.FAIL), lines)
 
+    def counted(self, result, misses, unknown=0):
+        code, lines = result
+        self.assertEqual(code, 1, "want exit 1: %r" % (lines,))
+        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), %d unknown;" % (misses, unknown)), lines)
+
     def unread(self, result, *named):
         """Exit 2, one line that holds each of `named`, then the unknown line. No other line."""
         code, lines = result[0], result[1]
@@ -8567,11 +8577,6 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
 
     def lag_strict(self, repo, **stubs):
         return self.strict(repo, real=("lag",), **stubs)[:2]
-
-    def counted(self, result, misses, unknown=0):
-        code, lines = result
-        self.assertEqual(code, 1, "want exit 1: %r" % (lines,))
-        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), %d unknown;" % (misses, unknown)), lines)
 
     def test_a_lag_item_is_a_miss_and_each_one_counts(self):
         code, lines = self.lag_strict(self.lagging())  # control: a child that lags in nothing passes
@@ -9671,6 +9676,240 @@ class InstalledCopy(unittest.TestCase):
                               capture_output=True, text=True, timeout=120)
         self.assertEqual((done.returncode, head(done.stdout)), (0, "hookpaths: in shape - no tracked .claude/settings.json"),
                          done.stderr)
+
+
+class ChildFileSteps(StrictSteps):
+    """The steps of the four groups that read a child's tracked files. `group` is the class's own."""
+
+    def repo(self, files, blobs=()):
+        """A committed child that tracks `files` {path: text} and `blobs` {path: bytes}."""
+        repo = Repo(self)
+        for rel, text in files.items():
+            repo.write(rel, text)
+        for rel, data in dict(blobs).items():
+            with open(os.path.join(repo.root, rel), "wb") as handle:
+                handle.write(data)
+            repo.git("add", "-f", rel)
+        return repo.commit("base")
+
+    def graded(self, repo, score, code, env=None):
+        """The output of the group on `repo`, after its exit code and its score are as named."""
+        got, out, err = repo.probe(self.group, env=env)
+        self.assertEqual(got, code, "want exit %d: %r %r" % (code, out, err))
+        self.assertRegex(out, r"(?m)^%s: %s\b" % (self.group, score))
+        return out
+
+    def gaps(self, out):
+        return "\n".join(line for line in out.splitlines() if re.match(r"\s+.*: gap - ", line))
+
+    def passes(self, repo, score="in shape"):
+        out = self.graded(repo, score, 0)
+        self.assertEqual(self.gaps(out), "", "an allowed file is named as a gap")
+
+    def strict_counts(self, files, misses):
+        repo = Repo(self, origin=True)
+        for rel, text in files.items():
+            repo.write(rel, text)
+        self.counted(self.strict(self.child(repo=repo), real=(self.group,))[:2], misses)
+
+
+# Built from parts, so that no scanner reads this file as a secret or as a conflict.
+KEY_HEAD = "-----BEGIN " + "RSA PRIVATE" + " KEY-----"
+OPEN_HEAD = "-----BEGIN " + "OPENSSH PRIVATE" + " KEY-----"
+KEY_BODY = "MIIEowIBAAKCAQEA" * 4
+OURS, SPLIT, THEIRS = "<" * 7 + " ours\n", "=" * 7 + "\n", ">" * 7 + " theirs\n"
+TRIPLET = OURS + "a\n" + SPLIT + "b\n" + THEIRS
+
+
+class SecretsRows(ChildFileSteps, unittest.TestCase):
+    group = "secrets"
+    BREACHES = {".env": "A=1\n", "keys/AuthKey_ABC.p8": "stand-in\n", "deploy/server.pem": "stand-in\n",
+                "notes/deploy.txt": "host notes\n%s\n%s\n" % (KEY_HEAD, KEY_BODY),
+                "src/key.py": 'K = """\n%s\n%s\n"""\n' % (OPEN_HEAD, "A" * 60)}
+
+    def test_each_secret_name_and_key_body_is_named_without_its_text(self):
+        out = self.graded(self.repo(self.BREACHES), "out", 1)
+        for rel in self.BREACHES:
+            self.assertIn(rel, self.gaps(out), "no gap line names %s" % rel)
+        self.assertRegex(out, r"notes/deploy\.txt:[23]\b", "no line number for the key")
+        for text in (KEY_BODY[:16], "A" * 20):
+            self.assertNotIn(text, out, "the probe printed key text")
+
+    def test_stand_ins_public_blocks_and_binary_files_pass(self):
+        cert = "-----BEGIN CERTIFICATE-----\n%s\n" % KEY_BODY
+        self.passes(self.repo({
+            ".env.example": "A=\n", "docs/pem.txt": "about pem files\n", "tls/chain.txt": cert,
+            "tests/test_key.py": 'K = """%s\nstand-in\n"""\n' % KEY_HEAD,
+            "tests/short.txt": "%s\n%s\n" % (KEY_HEAD, "A" * 59),
+            "tests/scan.js": "const HEAD = '%s';\n// %s\n" % (KEY_HEAD, KEY_HEAD),
+        }, blobs={"icon.png": b"\x89PNG\r\n\x1a\n\x00\xff\xfe"}))
+
+    def test_a_file_that_cannot_be_read_is_unknown_unless_a_gap_stands(self):
+        repo = self.repo({"a.txt": "a\n"})
+        os.remove(os.path.join(repo.root, "a.txt"))
+        self.graded(repo, "unknown", 2)
+        with self.subTest(case="beside a gap"):
+            repo.write("server.pem")
+            self.graded(repo, "out", 1)
+
+    def test_strict_counts_each_secret_file(self):
+        self.strict_counts({"server.pem": "stand-in\n", "id_rsa": "stand-in\n"}, 2)
+
+
+BARE_LAUNCH = 'import { chromium } from "playwright";\nconst b = await chromium.launch();\n'
+SWITCHES = '"--use-mock-keychain", "--password-store=basic"'
+
+
+def flow(script):
+    body = "".join("          %s\n" % line for line in script.splitlines())
+    return "on:\n  push:\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n" + body
+
+
+class ScriptsRows(ChildFileSteps, unittest.TestCase):
+    group = "scripts"
+    BREACHES = {
+        "tools/shot.mjs": BARE_LAUNCH,
+        "tools/shot.ts": BARE_LAUNCH,
+        "tools/shot.py": "from playwright.sync_api import sync_playwright\nwith sync_playwright() as p:\n"
+                         "    p.chromium.launch()\n",
+        "scripts/stop.sh": "# don't keep it\necho '# not a comment'; pkill -f node\n",
+        "Makefile": "stop:\n\t@killall node\n",
+        "package.json": '{"scripts": {"stop": "pgrep node | xargs kill"}}\n',
+        ".github/workflows/stop.yml": flow("lsof -t -i:3000 | xargs kill"),
+        "scripts/clean.sh": "cd build\nrm -rf out\n",
+        "web/Makefile": "clean:\n\tcd build; rm -rf out\n",
+    }
+
+    def test_each_breach_form_is_named(self):
+        out = self.graded(self.repo(self.BREACHES), "out", 1)
+        for rel in self.BREACHES:
+            self.assertRegex(self.gaps(out), r"(?<![\w/])%s\b" % re.escape(rel), "no gap line names %s" % rel)
+
+    def test_safe_forms_pass(self):
+        self.passes(self.repo({
+            "tools/inline.mjs": "const b = await chromium.launch({ args: [%s] });\n" % SWITCHES,
+            "tools/sw.mjs": "export const SW = [%s];\n" % SWITCHES,
+            "tools/imports.mjs": 'import { SW } from "./sw.mjs";\nconst b = await chromium.launch({ args: [...SW] });\n',
+            "tools/text.mjs": "// chromium.launch()\nconst help = `\n  chromium.launch()\n  pkill node\n`;\n"
+                              "const s = '/* not a comment'; // don't\n",
+            "tools/open.sh": "npx playwright screenshot http://localhost out.png\n",
+            "scripts/stop.sh": '# pkill node\necho "pkill -f node"\ngrep killall notes.txt\nkill "$PID"\n'
+                               "pkill -P $$\nlsof -i :3000\n",
+            "scripts/clean.sh": "set -euo pipefail\ncd build\nrm -rf out\n",
+            "scripts/abs.sh": 'cd build\nrm -rf /tmp/scratch\nrm -rf "$OUT"\n',
+            "scripts/write.sh": "cat > run.txt <<'EOF'\ncd build\nrm -rf out\npkill node\nEOF\n",
+            # each recipe line is its own shell, so the cd does not reach the delete
+            "Makefile": "clean:\n\tcd build\n\trm -rf out\n",
+            "package.json": '{"description": "pkill node", "scripts": {"stop": "kill $PID"}}\n',
+            ".github/workflows/stop.yml": flow('echo "killall node"  # pkill').replace(
+                "      - run: |", "      - name: pkill node\n        run: |"),
+            "docs/stop.md": "Run `pkill node`.\n",
+        }))
+
+    def test_an_imported_launch_with_no_switches_names_its_module(self):
+        out = self.graded(self.repo({"tools/lib.mjs": "export const open = () => chromium.launch();\n",
+                                     "tools/run.mjs": 'import { open } from "./lib.mjs";\nawait open();\n'}), "out", 1)
+        self.assertIn("tools/lib.mjs", self.gaps(out))
+
+    def test_a_script_that_cannot_be_read_is_unknown_unless_a_gap_stands(self):
+        repo = self.repo({"a.sh": "true\n"})
+        os.remove(os.path.join(repo.root, "a.sh"))
+        self.graded(repo, "unknown", 2)
+        with self.subTest(case="beside a gap"):
+            repo.write("b.sh", "pkill node\n")
+            self.graded(repo, "out", 1)
+
+    def test_strict_counts_each_script_file(self):
+        self.strict_counts({"a.sh": "pkill node\nkillall node\n", "tools/shot.mjs": BARE_LAUNCH}, 2)
+
+
+class MarkersRows(ChildFileSteps, unittest.TestCase):
+    group = "markers"
+
+    def test_a_full_triplet_in_one_file_is_named(self):
+        out = self.graded(self.repo({"docs/a b.md": TRIPLET, "src/x.py": "x = 1\n" + TRIPLET}), "out", 1)
+        for rel in ("docs/a b.md", "src/x.py"):
+            self.assertIn(rel, self.gaps(out), "no gap line names %s" % rel)
+
+    def test_partial_and_split_markers_pass(self):
+        self.passes(self.repo({"README.md": "Title\n" + SPLIT, "two.txt": OURS + SPLIT, "a.txt": OURS, "b.txt": SPLIT,
+                               "c.txt": THEIRS, "quote.py": "M = %r\n" % TRIPLET}))
+
+    def test_a_git_read_that_fails_is_unknown(self):
+        repo = self.repo({"a.txt": "a\n"})
+        sha = subprocess.run(["git", "-C", repo.root, "rev-parse", "HEAD:a.txt"], check=True, capture_output=True,
+                             text=True).stdout.strip()
+        path = os.path.join(repo.root, ".git", "objects", sha[:2], sha[2:])
+        os.chmod(path, 0o600)  # git writes objects read-only, which Windows will not remove
+        os.remove(path)
+        self.graded(repo, "unknown", 2)
+
+    def test_strict_counts_each_marked_file(self):
+        self.strict_counts({"a.txt": TRIPLET, "b.txt": TRIPLET}, 2)
+
+
+# A `node` that stands for the real one, so a verdict never depends on the typescript of this machine. A run of
+# map-check.mjs writes its path and folder to NODE_LOG and exits NODE_EXIT.
+FAKE_NODE = """#!%s
+import os, sys
+if os.environ.get("NODE_NO_TYPESCRIPT"):
+    sys.stderr.write("Error: The skill cannot load the typescript package from x. Cannot find module 'typescript'\\n")
+    sys.exit(1)
+script = next((a for a in sys.argv[1:] if a.endswith("map-check.mjs")), None)
+if script:
+    with open(os.environ["NODE_LOG"], "w") as handle:
+        handle.write(script + "\\n" + os.getcwd())
+    sys.exit(int(os.environ["NODE_EXIT"]))
+"""
+
+
+@unittest.skipIf(os.name == "nt", "the fake node is a POSIX script")
+class MapRows(ChildFileSteps, unittest.TestCase):
+    group = "map"
+
+    def node(self, code=0, **env):
+        """The environment of a run whose only `node` is the fake one, and the file that the fake writes."""
+        shim = tempfile.mkdtemp(prefix="node-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, shim, True)
+        with open(os.path.join(shim, "node"), "w", encoding="utf-8") as handle:
+            handle.write(FAKE_NODE % sys.executable)
+        os.chmod(os.path.join(shim, "node"), 0o755)
+        log = os.path.join(shim, "log")
+        return dict(os.environ, PATH=shim + os.pathsep + os.environ["PATH"], NODE_LOG=log, NODE_EXIT=str(code), **env), log
+
+    def mapped(self):
+        return self.repo({"map.config.json": "{}\n"})
+
+    def test_no_tracked_map_config_is_not_applicable(self):
+        self.passes(self.repo({"a.py": "x = 1\n", "docs/map/a.md": "a\n"}), "n/a")
+
+    def test_the_exit_code_of_map_check_in_the_child_is_the_grade(self):
+        repo = self.mapped()
+        for code, score, got in ((1, "out", 1), (0, "in shape", 0)):
+            with self.subTest(exit=code):
+                env, log = self.node(code)
+                out = self.graded(repo, score, got, env=env)
+                self.assertEqual(bool(self.gaps(out)), bool(code), out)
+                with open(log, encoding="utf-8") as handle:
+                    script, cwd = handle.read().split("\n")
+                self.assertTrue(os.path.samefile(script, os.path.join(CHECKOUT, "skills", "plain-english-map", "scripts",
+                                                                      "map-check.mjs")), script)
+                self.assertTrue(os.path.samefile(cwd, repo.root), cwd)
+
+    def test_missing_typescript_is_unknown(self):
+        self.graded(self.mapped(), "unknown", 2, env=self.node(NODE_NO_TYPESCRIPT="1")[0])
+
+    def test_missing_node_is_unknown(self):
+        only_git = tempfile.mkdtemp(prefix="path-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, only_git, True)
+        os.symlink(shutil.which("git"), os.path.join(only_git, "git"))
+        self.graded(self.mapped(), "unknown", 2, env=dict(os.environ, PATH=only_git))
+
+    def test_strict_counts_a_stale_map(self):
+        env = self.node(1)[0]
+        repo = Repo(self, origin=True).write("map.config.json", "{}\n")
+        self.counted(self.strict(self.child(repo=repo), real=("map",),
+                                 env={k: env[k] for k in ("PATH", "NODE_LOG", "NODE_EXIT")})[:2], 1)
 
 
 class ShardWiring(unittest.TestCase):
