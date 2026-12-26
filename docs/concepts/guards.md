@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 31c69334eeafe34267be43ff9a5da1ed765b1427
+Built from commit 16ecae15ddb2a39882cd3d34c2f48dd28dd01ed8
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -151,7 +151,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit ebffd09f73fffb11cb394af4f6eae8b836467e23
 
-Built from records commit 31c69334eeafe34267be43ff9a5da1ed765b1427
+Built from records commit 16ecae15ddb2a39882cd3d34c2f48dd28dd01ed8
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -253,6 +253,7 @@ Built from records commit 31c69334eeafe34267be43ff9a5da1ed765b1427
 - record, 2026-11-19: "A read error counts as normal." — machine-load-brake, no step
 - record, 2026-11-19: "Linux memory beside Mac and Windows (session pick, 2026-11-19 23:08 CST; not an owner ruling)." — machine-load-brake, no step
 - record, no date: "Running agents." — machine-load-brake, no step
+- record, no date: "Pause in place." — machine-load-brake, no step
 - record, no date: "The last commit." — machine-load-brake, no step
 - record, 2026-11-04: "Lane sessions." — machine-load-brake, no step
 - record, no date: "Started sessions." — machine-load-brake, no step

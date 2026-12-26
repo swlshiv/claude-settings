@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 31c69334eeafe34267be43ff9a5da1ed765b1427
+Built from commit 16ecae15ddb2a39882cd3d34c2f48dd28dd01ed8
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -29,7 +29,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit ebffd09f73fffb11cb394af4f6eae8b836467e23
 
-Built from records commit 31c69334eeafe34267be43ff9a5da1ed765b1427
+Built from records commit 16ecae15ddb2a39882cd3d34c2f48dd28dd01ed8
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -51,6 +51,7 @@ Built from records commit 31c69334eeafe34267be43ff9a5da1ed765b1427
 - record, 2026-11-19: "A read error counts as normal." — machine-load-brake, no step
 - record, 2026-11-19: "Linux memory beside Mac and Windows (session pick, 2026-11-19 23:08 CST; not an owner ruling)." — machine-load-brake, no step
 - record, no date: "Running agents." — machine-load-brake, no step
+- record, no date: "Pause in place." — machine-load-brake, no step
 - record, no date: "The last commit." — machine-load-brake, no step
 - record, 2026-11-04: "Lane sessions." — machine-load-brake, no step
 - record, no date: "Started sessions." — machine-load-brake, no step

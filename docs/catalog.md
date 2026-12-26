@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 31c69334eeafe34267be43ff9a5da1ed765b1427
+Built from commit 16ecae15ddb2a39882cd3d34c2f48dd28dd01ed8
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -132,6 +132,7 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 | `github-rest-timeout` | 10 | s | GitHub REST API | https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api: "If GitHub takes more than 10 seconds to process an API request, GitHub will terminate the request" | 2026-12-13 |
 | `hook-additional-context-table-chars` | 8000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
 | `hook-read-silence-seconds` | 60 | s | owner (owner-picked) | owner, 20:10 CST Dec 21 2026, "approved", to the option "60 seconds. Gain: a slow machine almost never cuts a good read. Lose: a truly hung read stalls a tool call for a minute." (decision hang-stop, a read inside a hook) | 2026-12-21 |
+| `cpu-full-hold-seconds` | 420 | s | owner (owner-picked) | owner, 14:42 CST Dec 26 2026, "Yes, build it", to the plan that holds a call for up to 7 minutes at a full CPU (ruling own-test-pausing-work-on-full-mac; decision machine-load-brake, Pause in place) | 2026-12-26 |
 | `hook-permission-decision-reason-table-chars` | 2000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
 | `hook-reason-table-chars` | 2000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
 | `hook-stop-reason-table-chars` | 2000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |

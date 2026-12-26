@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 31c69334eeafe34267be43ff9a5da1ed765b1427
+Built from commit 16ecae15ddb2a39882cd3d34c2f48dd28dd01ed8
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -514,6 +514,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `answered-mixed-sentence` | The answered-claim check judges every item number in a sentence against any claim word in that sentence. | [`docs/debts/answered-mixed-sentence.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-mixed-sentence.md) |
 | `arbiter-merge-tag-unknown` | Owner pick c (waiting-page item 867, 2026-11-15 11:37 CST) lets the arbiter merge under the standing merge role. | [`docs/debts/arbiter-merge-tag-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/arbiter-merge-tag-unknown.md) |
 | `archive-guard-child-repo-read` | The archive guard cannot read a child lane's repo until `add_repo` attaches that repo to the session. | [`docs/debts/archive-guard-child-repo-read.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/archive-guard-child-repo-read.md) |
+| `archive-no-branch-cloud-child` | A cloud child session can have no branch in its record: `external_metadata.current_branches` is `{"": null}`. | [`docs/debts/archive-no-branch-cloud-child.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/archive-no-branch-cloud-child.md) |
 | `argv-limit-check-git-only` | `lint/check_git_arg_lists.py` refuses a spread or concatenated list in a direct git `log` or `rev-list` call in `hooks`, `lint`, `merge`, `janitor` and `bin`. | [`docs/debts/argv-limit-check-git-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/argv-limit-check-git-only.md) |
 | `ask-defaults-write-apple` | Between 02:55 and 03:15 CST on 2026-11-29, a builder probe ran `defaults write com.apple.dt.Xcode IDECustomDerivedDataLocation ...` with `CFFIXED_USER_HOME` set. | [`docs/debts/ask-defaults-write-apple.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ask-defaults-write-apple.md) |
 | `audit-lock-needs-agent-tool` | After a compaction the guard refuses every main-session call until an `Audit:` spawn passes. | [`docs/debts/audit-lock-needs-agent-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/audit-lock-needs-agent-tool.md) |
