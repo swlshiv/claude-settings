@@ -9,9 +9,11 @@ slug: strict-run
 
 Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hosted CI", holds them: the 2026-12-22 23:34 CST ruling on "brought to compliance" and the 2026-12-23 00:43 CST ruling on a strict run.
 
-Three rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
+Four rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
+
+Owner, 14:53 CST Dec 26, 2026, typed to the Mac session and relayed by mail a6a0b8400b7f, on the two gaps behind a screen check that waited a fixed six seconds (the finder of fixed waits skipped check tools, and a strict run never looked for a fixed wait in a child): "fix the other two gaps as mentioned here as well, that's a large fault in how compliance check was consturcted". The probe `fixed-wait` closes the second gap.
 
 Owner, 14:57 CST Dec 26, 2026, typed to the Mac session and relayed by mail d1bb3f0769e6, on "I'll send you the full list, along with a change that stops a new rule from slipping through this way": "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance".
 
@@ -116,7 +118,7 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 - A repo's job times come from its past runs first, where it has them. Owner, 2026-12-23 13:55 CST, typed in chat on waiting-page item 1306: "there'll likely first be a plentiful log of past ci runs depending on the repo, and, i think plenty of parts of ci dont need an actual clock to be measured of its ci time". Session's reading: a repo with past runs need not turn CI on only to time a job. `ci-hygiene` audit item 19 says how. Measured 2026-12-23 13:56 CST over REST: each private repo has 400 or more past runs (compassdc/q_max has none; its runs are in the old repo, swlshiv/q_max), and the job times of joyous and degen still read.
 - The CI-on commit is made locally. It holds the triggers, a `merge_group` trigger, and `requiredChecks` from `none` to `first-proof`. Strict runs on that commit. Then it is pushed.
 - With a `pull_request` trigger present, the probe never reaches the "waits for compliance" known gap. No exception is needed.
-- Unlock: the CI-on pull request cites the strict verdict line. A reviewer reruns strict on the same head. A merge-tool gate is granted by the 14:57 CST Dec 26, 2026 words above and is not built yet. Decision `private-repos-no-ci` does not name this step yet.
+- Unlock: the CI-on pull request cites the strict verdict line. A reviewer reruns strict on the same head. No merge-tool gate is built. The words of 14:57 CST Dec 26, 2026 above name no gate. So a check before a merge may warn, and the owner is asked, with the numbers of a trial, before one refuses. Decision `private-repos-no-ci` does not name this step yet.
 
 ## A strict run of ci-hygiene
 
