@@ -1,12 +1,12 @@
 {
  "id": "asks-reach-triage",
  "title": "Triage's page check lists each owner ask that nobody read or answered",
- "status": "doing",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-26T14:03:59-06:00",
+ "updatedAt": "2026-12-26T16:51:00-06:00",
  "why": "stale_pages.py never reads asks/.",
  "source": "Owner, 14:00 CST Dec 26, 2026, in the page-move lane's chat, relayed by it: \"the current version of triage doesn't seem to be reading this \"waiting\" area which is an area where I'm allowed to just file my own asks/questions it doesn't seem like there's anything mechanical for the triage session to address them so it's up to its good memory to handle it\"",
- "note": "Lane session_01MVD32Q31e4YPRbSAPKBxvJ, started by the page-move lane, builds the check into stale_pages.py. It sends triage the sorted list of unread asks (45 of 64 with no read stamp, its count)."
+ "note": "Done check green on main: #5919 (260a43859). Page checks name each ask with no reply (--asks on a moved repo via --store)."
 }
