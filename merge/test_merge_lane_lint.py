@@ -232,16 +232,30 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
         self.assertEqual(self.host.posted, [(7, lint_body(head, ready=True))], "one ready check passed in the lint run and the other is skipped by scope, and no PASS was posted: " + text)
         self.assertEqual(rc, 0, text)
 
+    def test_under_none_a_draft_lint_runs_no_ready_check_and_says_they_are_owed(self):
+        self.ready_lane()
+        self.host.draft = True
+        head = self.head("feat")
+        with self.lint_and_ready_answer(ready="FAIL") as runs:
+            rc, text = self.lane_lint_run()
+        self.assertEqual(runs, [], "the lane lint of a draft ran a ready check, which `--ready` runs: " + text)
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.host.posted, [(7, lint_body(head))], "want a PASS that does not say the ready checks ran: " + text)
+        owed = [l for l in text.splitlines() if "owed" in l.lower() and "merge 7 --ready" in l]
+        self.assertEqual(len(owed), 1, "want one line that says the ready checks are owed at `merge 7 --ready`: " + text)
+
     def test_a_named_check_list_or_first_proof_runs_no_ready_check_in_the_lane_lint(self):  # control: green on the old code
-        for required, rows in (("first-proof", []), (["checks"], [draft_row("touched")])):
-            with self.subTest(required=required):
-                self.host.posted = []
-                head = self.lane_head(required, rows, ready=["Unit tests"])
-                with self.lint_and_ready_answer(ready="FAIL") as runs:
-                    rc, text = self.lane_lint_run()
-                self.assertEqual(rc, 0, text)
-                self.assertEqual(runs, [], "a repo with CI on ran a ready check in its lane lint: " + text)
-                self.assertEqual(self.host.posted, [(7, lint_body(head))], text)
+        for required, rows, ready in (("first-proof", [], ["Unit tests"]), (["checks"], [draft_row("touched")], ["Unit tests"]), ("none", [], None)):
+            head = self.lane_head(required, rows, ready=ready)
+            for draft in (False, True):
+                with self.subTest(required=required, draft=draft):
+                    self.host.posted, self.host.draft = [], draft
+                    with self.lint_and_ready_answer(ready="FAIL") as runs:
+                        rc, text = self.lane_lint_run()
+                    self.assertEqual(rc, 0, text)
+                    self.assertEqual(runs, [], "a repo that owes no ready check ran one in its lane lint: " + text)
+                    self.assertNotIn("owed", text, "a repo that owes no ready line says one is owed: " + text)
+                    self.assertEqual(self.host.posted, [(7, lint_body(head))], text)
 
     @contextlib.contextmanager
     def ci_job_prints(self, lines):

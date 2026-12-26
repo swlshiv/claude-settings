@@ -295,6 +295,40 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         tm.sh(o, "git", "push", "-q", "origin", base)
         self.host.base = base
 
+    def none_draft(self, stamp_kinds=False):  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+        """PR 7 is a draft under requiredChecks "none" whose base declares READY_WITH_ACTION, and every step of the stub passes."""
+        self.declare(list(READY_WITH_ACTION), stamp_kinds=stamp_kinds, requiredChecks="none")  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+        self.as_draft()
+
+    def as_draft(self):
+        """The host's PR 7 is this lane's draft, and every step of READY_WITH_ACTION passes."""
+        self.host.body, self.host.pulls, self.host.draft = tl.lane_body(tl.OWN), {}, True
+        self.use_ci_job([("PASS", name) for name in READY_WITH_ACTION], 0)
+
+    def asked_steps(self, base="main"):
+        """The steps the ci-job runs of the head have been asked for so far."""
+        return [n for call in self.runs_split(base)[0] for n in step_names(call["argv"])]
+
+    def join_refusal(self):
+        """The join's lane-lint read, the one `merge 7 --confirm` asks under "none". -> "" when a PASS counts, else the refusal."""
+        try:
+            merge.lint_check(self.host, 7, dict(self.host.pr(7), branch="feat"), self.co, merge.DEFAULT_CONFIG)
+        except merge.Stop as e:
+            return str(e)
+        return ""
+
+    def take_posted(self):
+        """The newest comment the run posted goes into the repo's comment list, as GitHub would list it. -> its lines."""
+        body = self.host.posted[-1][1]
+        self.host.comments = [*self.host.comments, dict(tm.lint_comment(100 + len(self.host.comments), self.head("feat")), body=body)]
+        return body.splitlines()
+
+    def assert_posted_the_line(self, head, out):
+        self.assertEqual([n for n, _ in self.host.posted], [7], "want one lane-lint comment on #7 that says the ready checks ran: " + out)
+        lines = self.host.posted[0][1].splitlines()
+        for want in ("Head: " + head, "Result: PASS", tm.READY_RAN_LINE):
+            self.assertIn(want, lines, "the posted comment lacks the line %r: %s" % (want, lines))
+
     def none_draft_with_pass(self, base, ran):
         """A draft under requiredChecks "none" on base `base`, whose head holds a lane-lint PASS; `ran`: the PASS says the ready checks ran.
         -> (rc, output, head, the steps the ci-job runs of the head were asked for)."""
@@ -322,10 +356,105 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
     def test_the_same_holds_on_a_base_that_is_not_the_default(self):
         self.assert_runs_only_the_body_rows("side")
 
-    def test_a_draft_under_none_with_a_pass_that_does_not_say_they_ran_runs_every_row(self):  # control: green on the old code
-        rc, out, _head, asked = self.none_draft_with_pass("main", False)
+    def test_a_draft_under_none_with_a_pass_that_does_not_say_they_ran_runs_every_row(self):
+        rc, out, head, asked = self.none_draft_with_pass("main", False)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(sorted(asked), sorted(bare for _job, bare in map(job_and_step, READY_WITH_ACTION)), "a PASS that names no ready checks covered a row: " + out)
+        every = sorted(bare for _job, bare in map(job_and_step, READY_WITH_ACTION))
+        self.assertEqual(sorted(asked), every, "a PASS that names no ready checks covered a row: " + out)
+        self.assert_posted_the_line(head, out)
+        self.take_posted()
+        self.assertEqual(self.join_refusal(), "", "the join does not count the PASS that --ready posted")
+        self.host.draft = True  # returned to draft and marked ready again, at the same head
+        rc, out = self.pre_ready()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.asked_steps()[len(asked):], [ACTION_READY], "a second ready mark of the same head ran the rows again: " + out)
+
+    def test_a_draft_under_none_posts_no_ready_line_without_a_pass_of_this_head_or_a_passing_row(self):
+        cases = (("no lane-lint PASS", None, False, False), ("the newest lint of the head is a FAIL", "FAIL", False, False),
+                 ("a PASS of an older head, then a commit", "PASS", True, False), ("a PASS with the line of an older head, then a commit", "ran", True, False),
+                 ("a ready row fails", "PASS", False, True))
+        self.none_draft()
+        for i, (label, lint, moves, fails) in enumerate(cases):
+            with self.subTest(label):
+                self.host.posted, self.host.draft = [], True
+                head = self.head("feat")
+                self.host.comments = [] if lint is None else [tm.lint_comment(2, head, "PASS" if lint == "ran" else lint, ready=lint == "ran")]
+                if moves:
+                    self.on("feat", {"more-%d.txt" % i: "a commit the lint never read\n"})
+                if fails:
+                    self.use_ci_job([("FAIL", READY_WITH_ACTION[0]), *(("PASS", name) for name in READY_WITH_ACTION[1:])], 1)
+                rc, out = self.pre_ready()
+                self.assertEqual(self.host.posted, [], "--ready posted a comment for a head with no PASS to add the line to: " + out)
+                if not fails:
+                    self.assertIn("--lane-lint 7", out, "--ready does not say to run the lane lint first: " + out)
+                    self.assertNotEqual(self.join_refusal(), "", "the join counts a head with no lane-lint PASS of its own: " + out)
+
+    def test_a_draft_under_none_posts_the_ready_line_on_a_head_a_pass_carries_to(self):
+        self.none_draft()
+        for label in ("a clean merge of main on top of the linted head", "a replaced source with the same tree"):
+            with self.subTest(label):
+                self.host = tm.GitCommitsHost(self.co, self.other)  # the carry walks real parents and asks whether main holds the second one
+                self.as_draft()
+                o = self.other
+                tm.sh(o, "git", "fetch", "-q", "origin")
+                if label.startswith("a clean"):
+                    linted = self.head("feat")
+                    self.host.comments = [tm.lint_comment(2, linted)]
+                    self.on("main", {"main-moved.txt": "main\n"})
+                    tm.sh(o, "git", "fetch", "-q", "origin")
+                    tm.sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+                    tm.sh(o, "git", "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
+                    tm.sh(o, "git", "push", "-q", "origin", "feat")
+                else:
+                    head = self.head("feat")
+                    linted = tm.sh(o, "git", "commit-tree", head + "^{tree}", "-p", "origin/main", "-m", "the source")
+                    tm.sh(o, "git", "push", "-q", "origin", linted + ":refs/heads/source5")
+                    tm.sh(self.co, "git", "fetch", "-q", "origin")
+                    self.host.body += "\nReplaces #5\n"
+                    self.host.comments = []
+                    source = tm.lint_comment(3, linted, n=5)["body"]
+                    self.host.source_comments = lambda m: ({}, {5: [source]} if m == 5 else {})
+                head = self.head("feat")
+                self.assertNotEqual(head, linted, "premise: the live head is the linted head")
+                self.host.posted = []
+                rc, out = self.pre_ready()
+                self.assertEqual(rc, 0, out)
+                self.assert_posted_the_line(head, out)
+                others = [l for l in self.host.posted[0][1].splitlines() if not l.startswith("Head: ")]
+                self.assertTrue(any(linted[:9] in l for l in others), "the comment does not name the linted head %s: %s" % (linted[:9], others))
+                self.take_posted()
+                self.assertEqual(self.join_refusal(), "", "the join does not count the PASS that --ready posted")
+
+    def test_a_draft_under_none_posts_the_ready_line_before_a_ready_mark_left_to_a_person(self):
+        for label in ("the host refuses the ready mark", "a Record-claim head"):
+            with self.subTest(label):
+                claim = label.startswith("a Record")
+                self.none_draft(stamp_kinds=claim)  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+                if claim:
+                    self.claim_head()
+                self.host.ready_refuse = None if claim else "the mark was refused"
+                head = self.head("feat")
+                self.host.posted, self.host.comments = [], [tm.lint_comment(2, head)]
+                rc, out = self.pre_ready()
+                self.assertIn("ready by hand" if claim else "the mark was refused", out, "premise: the run did not leave the ready mark to a person: " + out)
+                self.assert_posted_the_line(head, out)
+                self.take_posted()
+                self.assertEqual(self.join_refusal(), "", "a ready mark set by hand is not counted: " + out)
+
+    def test_a_draft_under_none_whose_ready_line_cannot_be_posted_says_so_and_gives_the_remedy(self):
+        self.none_draft()
+        self.host.comments = [tm.lint_comment(2, self.head("feat"))]
+        logins = []
+
+        def refused(n, body):
+            logins.append(getattr(self.host, "post_as", None))
+            raise merge.Stop("HTTP 500: the comment was refused")
+        self.host.post_comment = refused
+        rc, out = self.pre_ready()
+        self.assertEqual(logins, [merge.GH_DEFAULT_LOGIN], "want one post, as the login whose PASS counts: " + out)
+        self.assertIn("the lane-lint comment was not posted on #7", out, "a failed post is not said: " + out)
+        self.assertTrue(self.host.readies == [] or "--lane-lint 7" in out, "a silent ready mark that the join refuses: " + out)
+        self.assertIn(tm.READY_RAN_LINE, out, "the text does not give the comment to post: " + out)
 
     def test_a_declared_step_that_fails_stops_the_draft_before_any_push_or_ready(self):
         self.declare(["check invariants"])

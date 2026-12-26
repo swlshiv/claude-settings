@@ -158,6 +158,12 @@ class AuditPrs(tm.Env):
                 line = printed(text, f"#1 feat1 {head[:9]}")
                 self.assertTrue(line, f"the audit printed no line for #1 (exit {rc}): {text[-200:]}")  # scope first
                 self.assertIn(f"lint: {word}", line, line)
+        with self.subTest(draft=True):  # a draft's PASS without the line: its ready rows run at --ready
+            self.set(open_prs=self.open_prs(1), pr_extra={"1": {"draft": True}}, issue_comments=[tm.lint_comment(2, head, n=1)])
+            rc, text, _routes, _made, _before, _after = self.audit()
+            line = printed(text, f"#1 feat1 {head[:9]}")
+            self.assertIn(" draft ", line, "premise: the fake did not list #1 as a draft: " + text[-200:])
+            self.assertIn("lint: ready rows owed", line, line)
 
 # ---- PR type labels. A type label comes from the changed paths: type:docs (a path merge.py's is_doc reads as a doc), type:screens (a path with a
 # SCREEN_SUFFIXES suffix), type:plumbing (any other path). The label sync runs at `merge --ready` and `merge --confirm`; `--audit-prs --labels` prints them.
