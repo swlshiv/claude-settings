@@ -181,6 +181,13 @@ class RawCalls(unittest.TestCase):
                "x = os.name == 'nt' or sys.platform == 'darwin'\nos.replace(a, b)\n")
         self.assertEqual(product(src), [])
 
+    def test_a_test_folder_is_out_of_scope(self):
+        src = "def f():\n    os.kill(pid, 0)\n    return env.get('CLAUDE_CODE_REMOTE')\n"
+        for rel in ("tests/guard/s00000-x.py", "testing/x.py"):
+            with self.subTest(rel=rel):
+                self.assertEqual(product(src, rel=rel), [])
+        self.assertEqual(len(product(src, rel="lint/_test_x.py")), 2, "control: a file outside both folders is refused twice")
+
     def test_a_call_named_in_text_is_not_a_call(self):
         for src in ("# os.kill(pid, 0) and os.environ['CLAUDE_CODE_REMOTE']\n",
                     'def f():\n    """os.kill(pid, 0) is CTRL_C_EVENT here"""\n',

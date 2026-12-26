@@ -20,10 +20,11 @@ standalone shim that imports no repo code, a tool a test copies alone) needs it.
 Rule 3: no `os.kill(x, 0)` (the signal a literal 0) outside hooks/_nowindow.py, whose `pid_running` answers it.
 Rule 4: no read of CLAUDE_CODE_REMOTE outside hooks/shared_names.py, whose `is_cloud` answers it: a subscript or a `.get` on any mapping
 with that literal key, `os.getenv`, and `in os.environ`. A write and a removal are no read. A bare string in a tuple is no read.
-Exception to rules 3 and 4: a comment `# system-home: <reason>` at the end of the call's line, or alone on the line above it. A marker
-with no reason excuses nothing.
-Not caught: shell and JavaScript files, a reconfigure or a call through an alias, a signal or a variable name held in a variable, and a
-stream wrapped by `io.TextIOWrapper`.
+Rules 3 and 4 leave out tests/ and testing/ too: a case fakes a system there.
+Exception to rules 3 and 4: a comment `# system-home: <reason>` at the end of the call's first line, or alone on the line above it. A
+marker with no reason excuses nothing.
+Not caught: shell and JavaScript files, a reconfigure or a call through an alias, a signal or a variable name held in a variable, an `in`
+on any mapping but `os.environ`, and a stream wrapped by `io.TextIOWrapper`.
 """
 import ast
 import io
@@ -52,6 +53,7 @@ HELPER_FILE = home_file(utf8_streams)
 PROBE = ("os.kill(pid, 0)", home_file(_nowindow), _nowindow.pid_running.__name__)
 CLOUD_VAR = "CLAUDE_CODE_REMOTE"
 CLOUD = ("read of " + CLOUD_VAR, home_file(shared_names), shared_names.is_cloud.__name__)
+TEST_FOLDERS = ("tests/", "testing/")
 SYSTEM_MARKER = re.compile(r"^#\s*system-home:[ \t]*\S")
 SHEBANG = re.compile(rb"^#!.*python")
 MARKER = re.compile(r"^#\s*utf8-home:[ \t]*\S")
@@ -109,12 +111,14 @@ def raw_call(node):
 
 def raw_call_hits(rel, tree, data):
     """Offence lines of rules 3 and 4."""
+    if rel.startswith(TEST_FOLDERS):
+        return []
     found = [(node.lineno, call) for node in ast.walk(tree) for call in [raw_call(node)] if call and rel != call[1]]
     if not found:
         return []
     marked = [(line, alone) for line, text, alone in comments(data) if SYSTEM_MARKER.match(text)]
     excused = {line for line, _ in marked} | {line + 1 for line, alone in marked if alone}
-    return ["%s:%d: own %s; call %s from %s, or mark the line `# system-home: <reason>`" % (rel, line, what, fn, home)
+    return ["%s:%d: own %s; call %s from %s, or put `# system-home: <reason>` alone on the line above" % (rel, line, what, fn, home)
             for line, (what, home, fn) in sorted(found) if line not in excused]
 
 

@@ -130,8 +130,6 @@ if [ -n "$files" ]; then
       install.sh) on="$on $M $W $X $S code guard " ;;
       hooks/session_start.sh) on="$on $W $R $Z $X $S code guard " ;;
       hooks/test_mutate_shared.py|hooks/test_mutate_report.py|hooks/test_mutate_js.py|hooks/test_mutate_replay.py|hooks/test_mutate_ci.py|hooks/mutate_js.mjs) on="$on code guard " ;;
-      # janitor/mutate_sweep.py holds the mutant rows of these two, and `sweep` starts only the sweep suites; otherwise the flags of hooks/*.
-      hooks/_nowindow.py|hooks/mail.py) on="$on $R $Z $X code guard sweep " ;;
       # Hook modules and suites that run on the rest and macOS jobs.
       # guard_log_report.py: decision_watch imports it at run time, as it does _transcript.py.
       # _clause.py and search_claims.py: report_guard.py imports them, and test_clause.py is _clause.py's suite.

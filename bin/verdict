@@ -302,7 +302,7 @@ def alive(proc, reached):  # the pids of a TERMed tree still worth a KILL: not t
     out = []
     for pid in reached:
         if pid == proc.pid and proc.returncode is not None: continue
-        # system-home: verdict imports no repo module to answer this, and here every unreadable pid drops out of the KILL list
+        # system-home: a pid this user may not signal drops out of the KILL list here, and pid_running reads it as running
         try: os.kill(pid, 0); out.append(pid)
         except OSError: pass
     return out
