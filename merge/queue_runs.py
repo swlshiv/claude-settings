@@ -13,7 +13,6 @@ The host raises on an empty branch list (merge.Host.queue_branches), so a list t
 
 A cloud session makes no call. No file is written, no timer, no process is kept. The cost in calls is decision run-cancel's.
 """
-import os
 import re
 
 QUEUE_BRANCH = re.compile(r"gh-readonly-queue/(.+)/pr-(\d+)-")  # the base, which may hold a slash, and the pull request number

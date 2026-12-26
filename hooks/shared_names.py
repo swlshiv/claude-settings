@@ -8,7 +8,7 @@ import os
 import re
 import shlex
 import string
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 # The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
 # first nine characters of the merge commit), and the after-merge run on a pull request the queue merged. merge/merge.py
@@ -34,7 +34,7 @@ MERGE_CLAIM_PUSHED_READ = "^" + re.escape(MERGE_CLAIM_PUSHED_PREFIX) + r"(\d+) i
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
 BATCH_PREFIX = "batch-"
 
-def is_cloud(env=None) -> bool:
+def is_cloud(env: Optional[Mapping[str, str]] = None) -> bool:
     """True in a Claude Code cloud session: CLAUDE_CODE_REMOTE is exactly "true", in `env` or else in the environment, read
     at each call. Shell and JavaScript cannot import this and read the variable themselves; `tier_line` in
     hooks/session_start.sh also takes CLAUDE_CODE_REMOTE_SESSION_ID, to ask another question: can a parent record exist."""
