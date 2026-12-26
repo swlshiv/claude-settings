@@ -620,7 +620,7 @@ class MergeReadyWatch(unittest.TestCase):
 # removes an installed tree under a waiting watch. The merge tool's verdict runs for real: only its GitHub reads are
 # answered here (the runs of the base, and each run's jobs), so it still loads and uses clear_rule itself.
 PRUNE_SRC = r'''
-import json, os, runpy, shutil, sys, time
+import json, os, runpy, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
 import guard_merge
 
@@ -643,7 +643,8 @@ _real_sleep = time.sleep
 
 def sleep(seconds):
     tree = os.environ.get("PRUNE_TREE")
-    if tree and os.path.isdir(tree):
+    # subprocess polls a child with time.sleep: that is no pause of the watch, and a slow first read would end the tree early
+    if tree and os.path.isdir(tree) and sys._getframe(1).f_code.co_filename != subprocess.__file__:
         shutil.rmtree(tree)
         with open(os.environ["PRUNE_MARK"], "w", encoding="utf-8") as f:
             f.write("removed at the first pause")
@@ -710,7 +711,7 @@ class PrunedTreeWatch(unittest.TestCase):
         group = w.group_run(1301, 4399, None, [], status="in_progress")
         res = self.watch("merge 4399 --confirm",
                          w.fixture([w.flip_pr(4399, 3)], [group], branch_rules=w.MERGE_QUEUE_RULES))
-        want = "PR 4399 merged as %s: run merge 4399 --confirm" % w.SHA9
+        want = "PR 4399 merged as %s: run merge 4399 --confirm --head %s" % (w.SHA9, w.SHA)
         self.assertEqual((res.rc, res.lines), (2, [want]), w.why(res))
 
     def test_a_pr_run_watch_reads_its_verdict_after_the_tree_is_removed(self):
@@ -718,7 +719,7 @@ class PrunedTreeWatch(unittest.TestCase):
         green = w.run(901, "checks", "success", [w.job("unit", "success"), w.job(w.REQUIRED_CHECK, "success")],
                       in_progress_reads=1)
         res = self.watch("gh pr ready 12", w.fixture([w.pr(12)], [green]))
-        want = "CI green on %s: no failing jobs; run merge 12 --confirm" % w.SHA7
+        want = "CI green on %s: no failing jobs; run merge 12 --confirm --head %s" % (w.SHA7, w.SHA)
         self.assertEqual((res.rc, res.lines), (2, [want]), w.why(res))
 
     def test_a_tree_that_never_held_clear_rule_reads_unknown(self):
