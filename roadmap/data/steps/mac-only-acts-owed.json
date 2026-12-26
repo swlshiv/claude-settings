@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-26T13:18:21-06:00",
+ "updatedAt": "2026-12-26T13:57:09-06:00",
  "id": "mac-only-acts-owed",
  "title": "Do the branch acts that only a session on the owner's computer can do",
  "why": "The cloud refuses them, and no coordinator is on to ask for them.",
  "source": "CI speed lane and session-tag lane, Dec 25.",
- "note": "Under grant Acts the cloud refuses: compassdc/q_max main under the shared ruleset; delete swlshiv/banchi branch ci-try/container-pays (head 0eb49e726, archived); add deletion and non_fast_forward to swlshiv/banchi main's ruleset; delete claude-settings branches lane/load-brake-no-lane-tag (1b33d0d783) and lane/archive-guard-no-tags (2a00849b08). Mail sent to the old coordinator's address is stranded."
+ "note": "Under grant Acts the cloud refuses: compassdc/q_max main under the shared ruleset; delete swlshiv/banchi branch ci-try/container-pays (head 0eb49e726, archived); add deletion and non_fast_forward to swlshiv/banchi main's ruleset; delete claude-settings branches lane/load-brake-no-lane-tag (1b33d0d783) and lane/archive-guard-no-tags (2a00849b08). Mail sent to the old coordinator's address is stranded. The CI speed lane asked again 13:56 CST Dec 26 (mail 7b25af78f01c): swlshiv/banchi and compassdc/q_max mains can still be deleted or force-pushed."
 }
