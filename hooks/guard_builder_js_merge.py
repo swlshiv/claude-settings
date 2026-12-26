@@ -19,8 +19,9 @@ import os
 import re
 
 import guard_core
+from guard_browser import _JS_EXT
 
-EXTENSIONS = (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs")
+EXTENSIONS = tuple(sorted(_JS_EXT - {".cts"}))  # the decision's list names no .cts
 _MARKERS = ("<<<<<<<", "|||||||", "=======", ">>>>>>>")
 # A script without semicolons ends a statement at its line. These read where it cannot: a header's `)`, a last word
 # that needs more code, and a next line that starts with no word and no `;`, which may continue the one before.
