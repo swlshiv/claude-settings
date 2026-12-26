@@ -13617,12 +13617,15 @@ const freshLive = (over = {}) => liveFile({ readAt: new Date().toISOString(), ..
 // (decision page-moves-off-claude-artifacts).
 const WREN = "session_01WrenWrenWrenWrenWren01", HERON = "session_01HeronHeronHeronHr9x", KITE = "local_a38a704d-998a-4186-a8eb-cd4dcb0fbeef";
 // Sets each pull's `session` (by its number) on a built page's live read, so these cases pin the page and not the build.
-function withSessions(html, sessions) {
+// A null session is a pull that names none. `order`, a list of pull numbers, puts the block's pulls in that order: the build sorts them
+// by number, and the page must not lean on it.
+function withSessions(html, sessions, order) {
   const block = /window\.ROADMAP_BUILD = (\{.*\});(\n?)<\/script>/;
   assert.match(html, block, "the built page has no ROADMAP_BUILD block to set the sessions on");
   return html.replace(block, (_, j, nl) => {
     const b = JSON.parse(j);
-    b.live.pulls.forEach((p) => { if (sessions[p.number]) p.session = sessions[p.number]; });
+    b.live.pulls.forEach((p) => { if (p.number in sessions) p.session = sessions[p.number]; });
+    if (order) b.live.pulls.sort((x, y) => order.indexOf(x.number) - order.indexOf(y.number));
     return "window.ROADMAP_BUILD = " + JSON.stringify(b).replace(/</g, "\\u003c") + ";" + nl + "</script>";
   });
 }
@@ -14093,14 +14096,15 @@ const FEED = [
   [28, null, "merge it", "owner", 4, false],
 ];
 // Each pull's branch is lane/pull-<number> unless `branches` gives another, or null for none.
-function groupedPage(feed = FEED, { branches = {}, ledgerAt = new Date().toISOString(), sessions = true, build = (live) => mergedPage("--live", JSON.stringify(live)) } = {}) {
+function groupedPage(feed = FEED, { branches = {}, ledgerAt = new Date().toISOString(), sessions = true, asGiven = false, build = (live) => mergedPage("--live", JSON.stringify(live)) } = {}) {
   const branch = (n) => (n in branches ? branches[n] : `lane/pull-${n}`);
   const html = build(liveFile({
     readAt: new Date().toISOString(),
     pulls: feed.map(([number]) => ({ number, title: `Pull no. ${number}`, ...(branch(number) ? { branch: branch(number) } : {}) })),
     ledger: { readAt: ledgerAt, rows: feed.map(([number, , act, owner, ageHours, red]) => ({ number, act, owner, ageHours, red, blockedOn: null })) },
   }));
-  return sessions ? withSessions(html, Object.fromEntries(feed.map(([n, id]) => [n, id]))) : html;
+  const numbers = feed.map(([n]) => n);
+  return sessions ? withSessions(html, Object.fromEntries(feed.map(([n, id]) => [n, id])), asGiven ? numbers : null) : html;
 }
 async function openPulls(t, pageHtml, viewport) {
   const page = await open(t, { pageHtml, ...(viewport ? { viewport } : {}) }); if (!page) return null;
@@ -14124,14 +14128,15 @@ const groupNumbers = async (page) => {
 };
 
 // Red first now holds inside its session's group, and across groups by the group's place. The flat red-first list is ruled out (owner,
-// card 964 option c, 11:04 CST Nov 18, 2026). Marked groups first, the rest in the feed's order. "No session named" is last, unless it
+// card 964 option c, 11:04 CST Nov 18, 2026). Marked groups first, the rest in the feed's order. Inside a group the unmarked rows stand
+// newest pull first. "No session named" is last, unless it
 // holds a marked pull: then it follows the marked sessions.
 test("the Status tab lists a red open pull request before the others", async (t) => {
   const page = await openPulls(t, groupedPage()); if (!page) return;
-  assert.deepEqual(await groupNumbers(page), [[26, 25, 24], [28, 23], [21, 27], [22]],
-    "the groups are not: the marked session, the marked no-session group, then the others in the feed's order, with red, then waits on him, then feed order inside");
+  assert.deepEqual(await groupNumbers(page), [[26, 25, 24], [28, 23], [27, 21], [22]],
+    "the groups are not: the marked session, the marked no-session group, then the others in the feed's order, with red, then waits on him, then newest first inside");
   const plain = await openPulls(t, groupedPage(FEED.filter(([n]) => n !== 28))); if (!plain) return;
-  assert.deepEqual(await groupNumbers(plain), [[26, 25, 24], [21, 27], [22], [23]], "an unmarked No session named group is not last");
+  assert.deepEqual(await groupNumbers(plain), [[26, 25, 24], [27, 21], [22], [23]], "an unmarked No session named group is not last");
 });
 
 test("each owning session has one heading with its name, count, next acts and session link", async (t) => {
@@ -14139,7 +14144,7 @@ test("each owning session has one heading with its name, count, next acts and se
   const groups = page.locator(PR_GROUPS);
   assert.equal(await groups.count(), 4, "the list does not draw one group for each of three sessions and one for no session");
   const [heron, none, wren, kite] = [0, 1, 2, 3].map((i) => groups.nth(i));
-  // The name is the first marked pull's branch (#26, red, before #25, which waits on him), else the newest pull's (#27, last in the feed).
+  // The name is the first marked pull's branch (#26, red, before #25, which waits on him), else the newest pull's, by number (#27).
   for (const [g, name, kind, count] of [[heron, "pull-26", "Cloud session Hr9x", "3 pull requests"], [none, "No session named", null, "2 pull requests"],
     [wren, "pull-27", "Cloud session en01", "2 pull requests"], [kite, "claude/kite-work", "Local session beef", "1 pull request"]]) {
     const text = await headingText(g);
@@ -14161,11 +14166,15 @@ test("each owning session has one heading with its name, count, next acts and se
   assert.match(await headingText(kite), /#22 lane round 2, waited 5 hours/, "a group of one does not show its number, act and wait");
   // With no red pull, the one that waits on him names the group, though a newer pull follows it.
   const waits = [[41, WREN, "batch", "lane", 1, false], [42, WREN, "merge it", "owner", 1, false], [43, WREN, "batch", "lane", 1, false]];
+  // The newest pull is the highest number, wherever the feed puts it.
+  const newestFirst = [[53, WREN, "batch", "lane", 1, false], [51, WREN, "batch", "lane", 1, false], [52, WREN, "batch", "lane", 1, false]];
   // A naming pull with no branch leaves the quiet part alone: another pull's branch does not stand in.
   for (const { where, sel, open: openList } of LIST_PAGES) {
-    for (const [feed, want] of [[FEED, ["pull-26", "pull-27"]], [waits, ["pull-42"]]]) {
-      const drawn = await openList(t, feed); if (!drawn) return;
+    for (const [feed, want] of [[FEED, ["pull-26", "pull-27"]], [waits, ["pull-42"]], [newestFirst, ["pull-53"]]]) {
+      const drawn = await openList(t, feed, { asGiven: feed === newestFirst }); if (!drawn) return;
       for (const name of want) assert.equal(await drawn.locator(sel).getByRole("heading", { name, exact: true }).count(), 1, `${where} names no group ${name}`);
+      if (feed !== newestFirst) continue;
+      assert.deepEqual(await numbersOf(drawn.locator(sel).locator("li:not(:has(li))")), [53, 52, 51], `${where}: an unmarked group's rows are not newest first, so its heading does not name its top row`);
     }
     const bare = await openList(t, FEED, { branches: { 27: null } }); if (!bare) return;
     const unnamed = bare.locator(sel).filter({ hasText: "Pull no. 27" });
@@ -14192,8 +14201,8 @@ test("Tab goes from a group's heading to its session link, which follows the gro
 
 // Thirty pulls of one session, the first of them red, so the group opens to one row and holds twenty-nine back.
 const LONG_GROUP = Array.from({ length: 30 }, (_, i) => [101 + i, WREN, "batch", "lane", 1, i === 0]);
-test("Show fewer on a long group at 390 wide keeps its button on the screen after the press", async (t) => {
-  for (const { where, open: openList } of LIST_PAGES) {
+test("Show fewer on a long group at 390 wide keeps its heading and button on the screen after the press", async (t) => {
+  for (const { where, sel, open: openList } of LIST_PAGES) {
     const page = await openList(t, LONG_GROUP, {}, { width: 390, height: 844 }); if (!page) return;
     const more = page.locator("[data-pr-more]");
     assert.equal((await more.textContent()).trim(), "Show the other 29", `scope: ${where} holds back no 29 rows`);
@@ -14203,6 +14212,14 @@ test("Show fewer on a long group at 390 wide keeps its button on the screen afte
     assert.equal((await more.textContent()).trim(), "Show the other 29", `scope: ${where}: Show fewer did not fold the rows`);
     const box = await more.boundingBox();
     assert.ok(box && box.y >= 0 && box.y + box.height <= 844, `${where}: the button is off the 844 px screen after Show fewer: ${JSON.stringify(box)}`);
+    const clear = await more.evaluate((b) => { const r = b.getBoundingClientRect(); return b === document.elementFromPoint(r.x + 20, r.y + 2); });
+    assert.ok(clear, `${where}: something covers the top of the button after Show fewer: ${JSON.stringify(box)}`);
+    // The folded group, one row, fits the screen, so its heading is on it too.
+    const head = await page.locator(sel).locator(":scope > details > summary").evaluate((s) => {
+      const r = s.getBoundingClientRect();
+      return { y: r.y, bottom: r.bottom, clear: s.contains(document.elementFromPoint(r.x + 20, r.y + 2)) };
+    });
+    assert.ok(head.y >= 0 && head.bottom <= 844 && head.clear, `${where}: the folded group's heading is off the screen or covered after Show fewer: ${JSON.stringify(head)}`);
   }
 });
 
@@ -14242,6 +14259,11 @@ test("Open all groups shows every open pull request, and then folds them all", a
 // A status file from before sessions names no `session` on any pull: the sessions were not read, which is not "none named".
 test("a live file with no session key on any pull heads one open group Sessions not read, with every row shown", async (t) => {
   for (const { where, sel, open: openList } of LIST_PAGES) {
+    // A null session on every pull is a read that found none named.
+    const unnamed = await openList(t, FEED.map(([n, , ...rest]) => [n, null, ...rest])); if (!unnamed) return;
+    assert.equal(await unnamed.locator(sel).count(), 1, `${where}: the pulls with a null session are not in one group`);
+    assert.match(await headingText(unnamed.locator(sel)), /No session named/, `${where}: the group of null sessions is not headed No session named`);
+    assert.doesNotMatch(await headingText(unnamed.locator(sel)), /Sessions not read/, `${where}: null sessions read as Sessions not read`);
     const page = await openList(t, FEED, { sessions: false }); if (!page) return;
     const groups = page.locator(sel);
     assert.equal(await groups.count(), 1, `${where}: the pulls with no session key are not in one group`);
@@ -14250,12 +14272,14 @@ test("a live file with no session key on any pull heads one open group Sessions 
     assert.equal(await groups.locator(":scope > details > summary .rg.unk").count(), 1, `${where}: the heading has no unknown ring`);
     assert.equal(await groupOpen(groups), true, `${where}: the group is folded`);
     const rows = groups.locator("li:not(:has(li))");
-    assert.deepEqual(await numbersOf(rows), [26, 25, 28, 21, 22, 23, 24, 27], `${where}: the group does not hold every pull, red first, then waits on him, then feed order`);
+    assert.deepEqual(await numbersOf(rows), [26, 25, 28, 27, 24, 23, 22, 21], `${where}: the group does not hold every pull, red first, then waits on him, then newest first`);
     assert.equal(await rows.filter({ visible: true }).count(), FEED.length, `${where}: the group does not show every row`);
     assert.equal(await groups.locator("[data-pr-more]").count(), 0, `${where}: the group has a Show the other control`);
     assert.equal(await page.locator('a[href^="https://claude.ai/code/"]').count(), 0, `${where}: a list with no sessions has a session link`);
     const empty = await openList(t, [], { sessions: false }); if (!empty) return;
-    assert.match(await empty.locator("body").textContent(), /No pull request is open\./, `${where}: an empty list lost its line`);
+    // The drawn block, not the body: the body holds the inline script, which spells the line out itself.
+    const block = empty.locator(where === "the other page" ? "#live" : "details.live");
+    assert.match(await block.textContent(), /No pull request is open\./, `${where}: an empty list lost its line`);
     assert.equal(await empty.locator(sel).count(), 0, `${where}: an empty list draws a group`);
     assert.equal(await empty.getByRole("button", { name: "Open all groups" }).count(), 0, `${where}: an empty list has an Open all groups control`);
   }
@@ -14264,7 +14288,7 @@ test("a live file with no session key on any pull heads one open group Sessions 
 // The ledger's readAt is not a time, so every act is unknown.
 test("with every act unknown the pull requests are still grouped, and no group is marked or opened", async (t) => {
   const page = await openPulls(t, groupedPage(FEED, { ledgerAt: "yesterday" })); if (!page) return;
-  assert.deepEqual(await groupNumbers(page), [[21, 27], [22], [24, 25, 26], [23, 28]], "the groups are not in the feed's order with No session named last");
+  assert.deepEqual(await groupNumbers(page), [[27, 21], [22], [26, 25, 24], [28, 23]], "the groups are not in the feed's order with No session named last, newest first inside");
   assert.equal(await page.locator(PR_GROUPS).count(), 4, "scope: the list draws no four groups");
   for (const g of await page.locator(PR_GROUPS).all()) { // scope-ok: the count of 4 is asserted on the line above
     const text = await headingText(g);
