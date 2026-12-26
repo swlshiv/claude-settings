@@ -926,7 +926,8 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as out:
                 out.write(lane)
-            os.replace(temp, record)  # one step: a reader never sees a half-written path
+            import file_lock  # lazy: as tempfile
+            file_lock.replace_file(temp, record)  # one step: a reader never sees a half-written path
         except BaseException:
             try:
                 os.remove(temp)

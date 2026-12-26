@@ -223,7 +223,7 @@
       "source": "owner, 20:10 CST Dec 21 2026, \"approved\", to the option \"60 seconds. Gain: a slow machine almost never cuts a good read. Lose: a truly hung read stalls a tool call for a minute.\" (decision hang-stop, a read inside a hook)",
       "date": "2026-12-21",
       "source_kind": "owner-ruling",
-      "note": "Seconds of no output and no CPU that stop a git read inside a hook (hooks/git_reads.py _default_bound)."
+      "note": "Seconds of no output and no CPU that stop a git read inside a hook (hooks/git_reads.py _default_bound). A Windows file replace that stays refused this long stops too (hooks/file_lock.py replace_file)."
     },
     {
       "id": "hook-permission-decision-reason-table-chars",
