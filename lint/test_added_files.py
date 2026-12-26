@@ -30,6 +30,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  rm_tree clears read-only git objects (testing/tracked_tree.py)
+sys.path.append(os.path.join(HERE, "..", "skills", "ci-hygiene"))
+import pick_check  # noqa: E402  the home of which added file needs no test
 
 MODULE = os.path.join(HERE, "added_files.py")
 REFUSING = ("import sys; sys.path.insert(0, sys.argv[1]); import added_files; added_files.REFUSES = True; "
@@ -145,6 +147,8 @@ class AddedFiles(unittest.TestCase):
         warned = self.check()
         refused = self.check(refuses=True)
         self.assert_gap(warned[1], "docs/design/blockers/blockers.html")
+        self.assertRegex(warned[1], r"(?m)^::warning::added-files: .*docs/design/blockers/blockers\.html",
+                         "a gap that only warns is no warning on the run, so a lane does not see it")
         self.assertIn("picker", warned[1], "the message does not give the mend")
         self.assertEqual(warned[0], 0, "the first release fails the step, but it only warns")
         self.assertEqual(refused[0], 1, "with REFUSES true a gap does not fail the step:\n" + refused[1])
@@ -179,6 +183,23 @@ class AddedFiles(unittest.TestCase):
         code, out = self.check(refuses=True)
         self.assert_gap(out, "new.html")
         for path in ("bare.py", "oldgone.py", "ruled.py", "moved.py", "renamed.py"):
+            self.assert_no_gap(out, path)
+        self.assertEqual(code, 1, out)
+
+    def test_an_added_file_is_named_only_where_the_test_pick_row_calls_it_a_gap(self):
+        page = "docs/design/x/x.html"
+        asked = (page, "docs/design/x/mockups/a.html", "web/.gitignore", "web/package-lock.json")
+        # The row reads no `.md` change, and counts a config path that a shared check reads as checked, not as no-rule.
+        never = ("docs/notes/a-note.md", ".github/stamp.json")
+        self.commit({path: "x\n" for path in asked + never})
+        exempt = [path for path in asked if pick_check.needs_no_test(self.child, path)]
+        self.assertNotIn(page, exempt, "pick_check now exempts the page, so this case has no gap to name")
+        self.assertTrue(exempt, "pick_check exempts none of these files, so this case proves no exemption")
+        code, out = self.check(refuses=True)
+        for path in asked:
+            if path not in exempt:
+                self.assert_gap(out, path)
+        for path in exempt + list(never):
             self.assert_no_gap(out, path)
         self.assertEqual(code, 1, out)
 
