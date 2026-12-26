@@ -149,6 +149,8 @@ def shoot(udid, target, display=""):
     looks = plan.get(key)
     if looks:
         look = looks[min(take, len(looks)) - 1]
+    if look == "fail":  # this one screenshot fails
+        sys.exit(1)
     if now == os.environ.get("FAKE_TERM_SHOT", "").split("|") and take >= int(os.environ.get("FAKE_TERM_TAKE", "1")):
         put("failed", "|".join(now))
         os.kill(os.getppid(), signal.SIGTERM)  # what sim-test does when the hold ends
@@ -478,6 +480,21 @@ class ScreenCheck(unittest.TestCase):
         self.assertNotEqual(code, 0, "exit 0 with a picture missing:\n" + out)
         self.assertRegex(out, r"(?i)(fail|miss|no picture)[^\n]*alpha|alpha[^\n]*(fail|miss|no picture)")
 
+        # One screenshot that fails is tried once more, at the first take or after a good one.
+        one = ("--pose", "pro", "--theme", "light", "--screen", "bravo")
+        for label, looks in (("first", ["fail", "app"]), ("after-a-good-one", ["app", "fail", "app"])):
+            with self.subTest(label):
+                case = Case("failed-once-" + label)
+                code, out = case.run(*one, FAKE_TAKES=json.dumps({"pro-light-bravo.png": looks}))
+                self.assertEqual(code, 0, "one failed screenshot ended the takes:\n" + out)
+                self.assertEqual(len(case.pictures(out) or []), 1, "the picture was lost:\n" + out)
+        # One that fails every time still ends the takes.
+        case = Case("failed-always")
+        code, out = case.run(*one, FAKE_TAKES=json.dumps({"pro-light-bravo.png": ["fail"]}))
+        self.assertNotEqual(code, 0, "exit 0 with no screenshot:\n" + out)
+        self.assertIn("missing: pro-light-bravo.png", out)
+        self.assertLessEqual(len(case.takes("pro-light-bravo.png")), 2, "a failing screenshot was tried again and again")
+
     def test_two_screens_with_one_picture_fail_the_run(self):
         case = Case("equal")
         code, out = case.run(FAKE_LOOKS=json.dumps({ALPHA_KEY: "same", BRAVO_KEY: "same"}))
@@ -496,6 +513,11 @@ class ScreenCheck(unittest.TestCase):
              r"home screen", still + most),
             ("blank", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "blank"})}, r"blank picture", still + most),
             ("blank-alone", "bravo", {"FAKE_LOOKS": json.dumps({BRAVO_KEY: "blank"})}, r"blank picture", still + most),
+            # A home screen that is blank, or never holds still, is nothing to compare with.
+            ("home-blank", "alpha", {"FAKE_TAKES": json.dumps({"|pro|light": ["blank"]})},
+             r"no home-screen picture", still),
+            ("home-moving", "alpha", {"FAKE_TAKES": json.dumps({"|pro|light": ["h%d" % n for n in range(still + most)]})},
+             r"no home-screen picture", still),
             ("unreadable", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "garbage"})}, r"unknown", 1),
             ("same", None, {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "same", BRAVO_KEY: "same"})}, r"same picture", still),
         ):
@@ -530,6 +552,17 @@ class ScreenCheck(unittest.TestCase):
                 self.assertEqual(sorted(os.listdir(case.folder)),
                                  ["plan.json", "pro-light-alpha.png", "pro-light-bravo.png"], "an extra file stays")
 
+        # ios-adblock's set: after two late pictures, a third one that is drawn late has its retakes while the hold,
+        # read on the synthetic clock, has the time.
+        case = Case("late-third", screens=["s%d" % n for n in range(7)] + ["once%d" % n for n in range(9)])
+        late = ["blank"] * constant("RETAKES", 10) + ["app"]
+        looks = {"-screen %s|folded|light" % n: late for n in ("s1", "s2")}
+        looks["-screen s3|folded|light"] = ["blank"] * still + ["drawn"]
+        code, out = case.run(FAKE_CLOCK="1", FAKE_TAKES=json.dumps(looks))
+        with self.subTest("third-late"):
+            self.assertEqual(code, 0, "a late picture had no time although the hold had it:\n" + out[-2000:])
+            self.assertEqual(len(case.takes("folded-light-s3.png")), 2 * still, out[-2000:])
+
     def test_a_picture_that_never_holds_still_is_kept_at_the_bound(self):
         takes = constant("STILL", 3) + constant("RETAKES", 10)
         case = Case("spinner")
@@ -539,6 +572,16 @@ class ScreenCheck(unittest.TestCase):
         self.assertEqual(len(case.takes("pro-light-bravo.png")), takes, out)
         self.assertIn("pro-light-bravo.png: never held still in %d takes" % takes, out)
         self.assertEqual(len(case.pictures(out) or []), 1, "the picture was not kept:\n" + out)
+
+        # The hold runs out before the same picture has all its takes: a screenshot takes 100 s of the synthetic clock.
+        case = Case("spinner-cut")
+        code, out = case.run("--pose", "pro", "--theme", "light", "--screen", "bravo", FAKE_CLOCK="100",
+                             FAKE_TAKES=json.dumps({BRAVO_KEY + "|pro|light": ["frame%d" % n for n in range(takes)]}))
+        self.assertLess(len(case.takes("pro-light-bravo.png")), takes, "the hold never ran short:\n" + out)
+        self.assertNotEqual(code, 0, "a picture cut short by the hold passed:\n" + out)
+        self.assertNotIn("pro-light-bravo.png: never held still", out, "cut takes are called never still")
+        self.assertRegex(out, r"pro-light-bravo\.png[^\n]*\bhold\b|\bhold\b[^\n]*pro-light-bravo\.png",
+                         "no line says that the hold cut this picture's takes")
 
     def assert_judged(self, name, look, is_blank):
         case = Case(name)
@@ -600,8 +643,8 @@ class ScreenCheck(unittest.TestCase):
         with self.subTest("ios-adblock"):
             self.assertEqual(case.read("build.log"), "built\n", "the screens of ios-adblock were refused:\n" + out)
 
-        # 5 screens that stay blank on the Duo: the retakes of a device share the time its hold leaves, so the later pictures get
-        # fewer, and the device's run ends inside the hold. A screenshot takes 2 s of the synthetic clock.
+        # 5 screens that stay blank on the Duo: the retakes of a device take only the time its hold has left, so every picture
+        # is still taken and the device's run ends inside the hold. A screenshot takes 2 s of the synthetic clock.
         names = ["s%d" % n for n in range(5)]
         case = Case("long-blank", screens=names)
         blank = {"-screen %s|%s|%s" % (n, p, t): ["blank"]
@@ -609,13 +652,33 @@ class ScreenCheck(unittest.TestCase):
         code, out = case.run(FAKE_CLOCK="2", FAKE_TAKES=json.dumps(blank))
         self.assertNotEqual(code, 0, out[-2000:])
         still = constant("STILL", 3)
-        self.assertEqual(len(case.takes("open-dark-s4.png")), still, "the last picture of the Duo still had retakes")
+        self.assertGreaterEqual(len(case.takes("open-dark-s4.png")), still, "the last picture of the Duo was not taken")
         self.assertGreater(len(case.takes("folded-light-s0.png")), still,
                            "the first picture of the Duo was not retaken:\n" + out[-2000:])
         spent = float(case.read("clock")) - float(case.read("clock-start-duo"))
         self.assertLessEqual(spent, 900, "the retakes made the Duo's run outlast its hold")
         self.assertIn("blank picture: open-dark-s4.png", out)
         self.assert_left_as_found(case, "180.0", "light")
+
+        # A busy Mac, at 30 s a screenshot: a set that fits runs to its end, and one that the estimate admits but the hold
+        # cannot take is ended by the tool itself, inside the hold, with the count and the cause.
+        for count, fits in ((5, True), (12, False)):
+            with self.subTest("slow", screens=count):
+                names = ["s%d" % n for n in range(count)]
+                case = Case("slow-%d" % count, screens=names)
+                code, out = case.run("--pose", "pro", "--theme", "light", FAKE_CLOCK="30")
+                taken = sum(1 for n in names if case.takes("pro-light-%s.png" % n))
+                if fits:
+                    self.assertEqual((code, taken), (0, count), "a set that fits did not run to its end:\n" + out)
+                    continue
+                spent = float(case.read("clock")) - float(case.read("clock-start-pro"))
+                self.assertLessEqual(spent, 900, "the run outlasted its hold:\n" + out[-2000:])
+                self.assertNotEqual(code, 0, out[-2000:])
+                self.assertTrue(0 < taken < count, "took %d of %d pictures" % (taken, count))
+                said = [line for line in out.splitlines() if re.search(r"\b%d of %d\b" % (taken, count), line)]
+                self.assertTrue([line for line in said if re.search(r"\bhold\b", line)],
+                                "no line says that the hold ran out after %d of %d pictures:\n%s" % (taken, count, out[-2000:]))
+                self.assert_left_as_found(case, "180.0", "light")
 
     def test_a_failure_in_the_middle_restores_what_was_found(self):
         # The failing picture is in another fold and theme than the ones found, so a restore to a fixed value shows.
