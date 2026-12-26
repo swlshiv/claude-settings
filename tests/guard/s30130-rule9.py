@@ -2913,6 +2913,61 @@ FIXTURELESS_CHECKS.update((
     worktree_home_cwd_builder_scratch_case))
 
 
+# ------------------------------------------------------------------ drive paths
+#
+# `/c/x` names drive C: in Git Bash on Windows only. Off Windows it is a real folder. These cases read
+# guard_core's three path readers in a child, from the folder of the guard under test.
+DRIVE_PROBE = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import guard_core
+if sys.argv[3] == "windows":
+    os.name = "nt"   # off Windows this stands in for the host; on Windows it is already so
+path, base = sys.argv[2], "base"
+print(json.dumps({"shell_abs": guard_core.shell_abs(path, base),
+                  "_absolute": guard_core._absolute(path, base),
+                  "_expanded": guard_core._expanded(path, base)}))
+"""
+
+
+def _drive_reads(path, host):
+    """What each reader makes of `path` against the folder `base`, as HOST (`own` or `windows`) reads it."""
+    done = subprocess.run([sys.executable, "-c", DRIVE_PROBE, os.path.dirname(os.path.abspath(GUARD)),
+                           path, host], capture_output=True, text=True, timeout=120)
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        return {"probe": done.stderr.strip()[-300:]}
+
+
+def _drive_verdict(path, host, want):
+    got = _drive_reads(path, host)
+    wrong = ["%s(%r) read %r, want %r" % (name, path, got.get(name), want)
+             for name in ("shell_abs", "_absolute", "_expanded") if got.get(name) != want]
+    if "probe" in got:
+        return False, "the probe printed no reads: " + got["probe"]
+    if wrong:
+        return False, "; ".join(wrong)
+    return True, "shell_abs, _absolute and _expanded each read %r as %r" % (path, want)
+
+
+def drive_path_off_windows_case():
+    """Off Windows `/w/repo/file` is a real folder, so each reader gives it back as it is. A rewrite to
+    `W:/repo/file` makes a guard judge a path the command does not name."""
+    if os.name == "nt":
+        return SKIP, "`/w/` names drive W: on Windows; the Windows drive-path case holds that read"
+    return _drive_verdict("/w/repo/file", "own", "/w/repo/file")
+
+
+def drive_path_on_windows_case():
+    """On Windows `/c/x` reads `C:/x`. Real on a Windows run. Elsewhere the child sets os.name, the value
+    drive_form_cwd reads, and `C:/x` is then relative to POSIX path functions, so it joins onto the base."""
+    return _drive_verdict("/c/x", "windows", "C:/x" if os.name == "nt" else os.path.join("base", "C:/x"))
+
+
+FIXTURELESS_CHECKS.update((drive_path_off_windows_case, drive_path_on_windows_case))
+
+
 # ------------------------------------------------------------------ other-checkout: a separate clone
 #
 # The separate-clone act. A path in another clone of this repo is another checkout too, though no
