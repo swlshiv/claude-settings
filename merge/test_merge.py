@@ -10,7 +10,7 @@ actions/stamp/stamp.mjs, and a fake Host for the git half. The lock backend is
 GitLock against that origin. The GitHub half (Host) is covered with a fake `gh` on PATH. The lock cases, GhLock's among them, are in
 merge/test_merge_lock.py.
 """
-import argparse, ast, atexit, calendar, contextlib, inspect, io, pathlib, json, os, re, shutil, signal, socket, stat, subprocess, sys, tempfile, threading, time, tokenize, types, unittest, unittest.mock
+import argparse, ast, atexit, calendar, contextlib, errno, inspect, io, pathlib, json, os, re, shutil, signal, socket, stat, subprocess, sys, tempfile, threading, time, tokenize, types, unittest, unittest.mock
 import ctypes  # the Windows-branch test patches os.name; ctypes' own import would then take the Windows path on Linux, so it loads here first
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -7254,7 +7254,6 @@ class ResolveProgram(unittest.TestCase):
             self.assertEqual(merge.resolve_program("bash", env), git_bash)
 
 @windows_slice
-@unittest.skipUnless(os.name == "nt", "pid_alive's kernel32 branches exist only on Windows")
 class PidAlive(unittest.TestCase):
     """pid_alive (merge.py) on Windows, with kernel32 faked so it runs on any OS."""
     def probe(self, handle, last_error=0, exit_code=259):
@@ -7262,6 +7261,7 @@ class PidAlive(unittest.TestCase):
         k.OpenProcess.return_value = handle
         k.GetExitCodeProcess.side_effect = lambda h, ref: (setattr(ref._obj, "value", exit_code), 1)[1]
         with unittest.mock.patch.object(merge.os, "name", "nt"), \
+             unittest.mock.patch.object(sys, "platform", "win32"), \
              unittest.mock.patch("ctypes.WinDLL", create=True, return_value=k) as k_loader, \
              unittest.mock.patch("ctypes.get_last_error", create=True, return_value=last_error):
             result = merge.pid_alive(1234)
@@ -7269,9 +7269,32 @@ class PidAlive(unittest.TestCase):
         return result, k
 
     def test_access_denied_reads_alive(self):
-        alive, k = self.probe(0, last_error=5)
-        self.assertTrue(alive)
-        k.GetExitCodeProcess.assert_not_called()
+        for label, error, expected in (("access denied", 5, True), ("an error that proves nothing", 31, True),
+                                       ("control: no such process", 87, False)):
+            with self.subTest(label):
+                alive, k = self.probe(0, last_error=error)
+                self.assertIs(alive, expected, "OpenProcess error %d read alive=%r, expected %r" % (error, alive, expected))
+                k.GetExitCodeProcess.assert_not_called()
+
+    def test_an_odd_posix_signal_error_reads_alive(self):
+        with unittest.mock.patch.object(merge.os, "name", "posix"), unittest.mock.patch.object(sys, "platform", "linux"), \
+             unittest.mock.patch.object(merge.os, "kill", side_effect=OSError(errno.EINVAL, "odd")) as kill:
+            try:
+                alive = merge.pid_alive(1234)
+            except OSError as error:
+                alive = "raised %r" % (error,)
+        kill.assert_called_once_with(1234, 0)
+        self.assertIs(alive, True, "an OSError that proves nothing did not read as alive: %r" % (alive,))
+
+    def test_a_helper_with_no_pid_running_reads_alive(self):
+        for label, helper, expected in (("the helper did not load", subprocess, True), ("an older helper", types.SimpleNamespace(), True),
+                                        ("control: a helper that reads it dead", types.SimpleNamespace(pid_running=lambda pid: False), False)):
+            with self.subTest(label), unittest.mock.patch.object(merge, "_nowindow", helper):
+                try:
+                    alive = merge.pid_alive(1234)
+                except AttributeError as error:
+                    alive = "raised %r" % (error,)
+                self.assertIs(alive, expected, "%s: pid_alive read %r, expected %r" % (label, alive, expected))
 
     def test_a_process_that_exited_reads_dead_and_its_handle_is_closed(self):
         alive, k = self.probe(77, exit_code=1)
@@ -7313,9 +7336,11 @@ class SliceSelector(unittest.TestCase):
             "LockHolder.test_the_lock_records_the_holder_and_a_second_run_sees_it_alive",
             "LockHolder.test_the_same_host_name_on_another_platform_reads_cannot_tell_never_dead",
             "LockHolder.test_windows_liveness_never_calls_os_kill",
+            "PidAlive.test_a_helper_with_no_pid_running_reads_alive",
             "PidAlive.test_a_process_that_exited_reads_dead_and_its_handle_is_closed",
             "PidAlive.test_a_still_active_process_reads_alive_and_its_handle_is_closed",
             "PidAlive.test_access_denied_reads_alive",
+            "PidAlive.test_an_odd_posix_signal_error_reads_alive",
             "ResolveProgram.test_a_bare_name_finds_its_cmd_shim",
             "ResolveProgram.test_bash_skips_system32",
             "ResolveProgram.test_the_program_files_git_bash_wins_over_system32"})

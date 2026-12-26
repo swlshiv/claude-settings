@@ -175,6 +175,9 @@ LOG_CHECKS = (
      "off Windows", worktree_home_cwd_builder_src_case),
     ("worktree-home: a builder write to a path in no repository from a /c/ cwd is allowed "
      "off Windows", worktree_home_cwd_builder_scratch_case),
+    ("drive-path: off Windows a /<letter>/ path is a real folder and stays itself",
+     drive_path_off_windows_case),
+    ("drive-path: on Windows a /c/ path reads as drive C:", drive_path_on_windows_case),
 )
 for _label, _check in LOG_CHECKS:  # the literal above is not appended: tag it here
     LOG_FAMILY.setdefault(_label, _family(_label))

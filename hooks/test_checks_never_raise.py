@@ -123,6 +123,10 @@ OUTSIDE = {
                                          "and those callers are fuzzed",
     ("own_session", "list_sessions_read"): "raises OSError on a transcript that is missing, by design; its one caller, "
                                            "step_dup_hit, reads it inside a try that fails closed, and that caller is fuzzed",
+    ("file_lock", "replace_file"): "raises OSError when the file cannot be replaced, as os.replace does, by design; its "
+                                   "callers on the guard's path, session_home_keep (fuzzed) and scratchpad_record_writer "
+                                   "(cased in test_precompact_handoff.py), each run it inside a try that catches every "
+                                   "exception and lets the call go on",
 }
 
 RUN = _test_temp.run_folder()
