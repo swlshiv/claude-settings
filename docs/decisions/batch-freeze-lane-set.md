@@ -20,9 +20,5 @@ Sources: owner, 2026-11-08 20:24 CST: "get the fix asap so we can lift asap". Ow
 
 Tool check: the merge tool has no `--batch-build` or `--batch-drop` (its usage names no batch to open or build; `merge/test_merge.py` pins both as unknown flags). What the code checks: `take_out` refuses to take a batch's integration PR out of the merge queue while its frozen block holds its lanes. `parse_freeze` refuses a block that lists a lane twice or holds a line it cannot read, and it reads `Blamed:`. `is_integration_pr` reads a body that `parse_freeze` cannot read as a lane PR, so nothing is refused there. `combine_train.py --build` prints the block (`freeze_lines`), and the session writes it into the PR body. No code refuses a `Lane:` or `Dropped:` line changed after the build, and no code checks that only blamed lanes drop. The rest of the freeze rule rests on the session that builds the batch following this record.
 
-## One-time exceptions
-
-- Owner, 2026-11-11 15:47 CST, in the batch runner's chat: "fold #2552, #2563 and #2597 (if it's released) into batch 82 as a one-time exception to batch-freeze-lane-set, rebuild under a new batch name, and re-run its local checks. #1099 waits for the next batch." Process-only, one time. The rebuilt batch is 82c. It holds pull requests 2588, 2593, 2594, 2552, 2563 and 2597. Pull request 2597 was released at 15:48 CST (coordinator, 2026-11-11 15:48 CST). This exception changes no rule above.
-
 Kind: process
 Home: skills/ci-hygiene/merge.md

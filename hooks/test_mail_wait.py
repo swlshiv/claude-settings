@@ -362,6 +362,88 @@ class TwoWaiters(WaitCase):
         self.assert_ended_quiet(code, text)
 
 
+class Peek(WaitCase):
+    """`mail peek` and `mail mark`: the one check the session-board mod runs for a local session (decision
+    session-messages, "The doorbell: mail wait"). peek writes only a shared address's quiet baseline to the seen
+    file; mark records what the host took as a prompt."""
+    SID = "S1"
+
+    def local(self):
+        host = mock.patch("socket.gethostname", return_value=test_mail.PC_HOST)
+        host.start()
+        self.addCleanup(host.stop)
+        store = self.store()
+        store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
+        box = self.machine("pc", store, origin=test_mail.ORIGIN)
+        env = dict(box.env)
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        return store, box, env
+
+    def peek(self, env, cwd, tip=None):
+        return mail_mod.peek(env, self.SID, cwd, 0.0, known_tip=tip)
+
+    def test_peek_finds_session_mail_from_a_folder_with_no_repo_until_it_is_marked(self):
+        store, box, env = self.local()
+        addr = PC_BASE + "/" + self.SID
+        store.seed(addr, "0a1b2c3d4ef1", "inform", SENDER, "Body marker: peek-one\n")
+        first = self.peek(env, self.case)
+        self.assertEqual(first["keys"], [addr + "/0a1b2c3d4ef1"])
+        self.assertIn("peek-one", first["lines"][0])
+        self.assertEqual(self.peek(env, self.case)["keys"], first["keys"], "an unmarked message is offered again")
+        mail_mod.mark(env, self.SID, first["keys"])
+        self.assertEqual(self.peek(env, self.case)["keys"], [], "a marked message must not wake twice")
+        store.seed(addr, "0a1b2c3d4ef2", "inform", SENDER, "Body marker: peek-two\n")
+        self.assertEqual(self.peek(env, self.case)["keys"], [addr + "/0a1b2c3d4ef2"])
+
+    def test_an_unmoved_tip_reads_nothing_more(self):
+        store, box, env = self.local()
+        tip = self.peek(env, self.case)["tip"]
+        calls = []
+        real = mail_mod.git
+
+        def spy(args, *rest, **kwargs):
+            calls.append(args[0])
+            return real(args, *rest, **kwargs)
+
+        with mock.patch.object(mail_mod, "git", spy):
+            self.assertEqual(self.peek(env, self.case, tip), {"tip": tip, "lines": [], "keys": []})
+        self.assertEqual(calls, ["ls-remote"])
+
+    def test_open_mail_on_the_shared_repo_address_is_a_quiet_baseline(self):
+        store, box, env = self.local()
+        store.seed(PC_BASE, "0a1b2c3d4ef3", "inform", SENDER, "Body marker: shared-old\n")
+        self.assertEqual(self.peek(env, box.checkout)["keys"], [])
+        store.seed(PC_BASE, "0a1b2c3d4ef4", "inform", SENDER, "Body marker: shared-new\n")
+        self.assertEqual(self.peek(env, box.checkout)["keys"], [PC_BASE + "/0a1b2c3d4ef4"])
+
+    def test_a_live_waiter_keeps_peek_quiet_and_its_seen_ids_stay_quiet_after(self):
+        store, box, env = self.local()
+        addr = PC_BASE + "/" + self.SID
+        store.seed(addr, "0a1b2c3d4ef5", "inform", SENDER, "Body marker: waited\n")
+        lock = mail_mod._wait_stem(env, addr) + ".lock"
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        with open(lock, "w", encoding="utf-8") as handle:
+            json.dump({"pid": os.getpid(), "deadline": FAR}, handle)
+        self.assertIsNone(self.peek(env, self.case), "a session with a live waiter has a watcher already")
+        os.remove(lock)
+        mail_mod.write_json(mail_mod._wait_stem(env, addr) + ".seen", {addr: ["0a1b2c3d4ef5"]})
+        self.assertEqual(self.peek(env, self.case)["keys"], [])
+
+    def test_a_role_that_cannot_be_judged_gives_no_tip_to_skip_by(self):
+        store, box, env = self.local()
+        with mock.patch.object(mail_mod, "keep_own_roles", lambda env, sid, cwd, found: (found, "lease unread")):
+            self.assertIsNone(self.peek(env, box.checkout, "0" * 40)["tip"])
+
+    def test_the_page_address_wakes_the_holder_of_triage_only(self):
+        store, box, env = self.local()
+        page = mail_mod.page_addr(box.checkout)
+        store.seed(page, "0a1b2c3d4ef6", "inform", "page/phone", "Body marker: page\n")
+        with mock.patch.object(mail_mod, "_holds_role", lambda env, sid, cwd, hat: False):
+            self.assertEqual(self.peek(env, box.checkout)["keys"], [])
+        with mock.patch.object(mail_mod, "_holds_role", lambda env, sid, cwd, hat: hat == "triage"):
+            self.assertEqual(self.peek(env, box.checkout)["keys"], [page + "/0a1b2c3d4ef6"])
+
+
 class Wake(WaitCase):
     def wake_run(self, run_git=None):
         store, machine = self.fixture()
