@@ -1,0 +1,11 @@
+{
+ "id": "own-brake-spares-resource-manager",
+ "at": "2026-12-26T13:47:00-06:00",
+ "title": "A full Mac does not stop the running Resource Manager",
+ "ruling": "Owner, 13:47 CST Dec 26, typed in the load brake session's chat on card 1404: the Resource Manager is important to have running under the load brake. The load brake session reads it as yes for the Resource Manager only; he said nothing on the arbiter.",
+ "quote": "i think resource manager is kinda important to have running if its a load brake scenario",
+ "source": "mail bd94b1a2b463 from the load brake session, relaying the owner's chat answer",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "load-brake-stops-spawned-sessions"
+}

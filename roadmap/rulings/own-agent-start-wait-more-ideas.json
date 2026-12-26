@@ -1,0 +1,11 @@
+{
+ "id": "own-agent-start-wait-more-ideas",
+ "at": "2026-12-26T13:47:00-06:00",
+ "title": "The wait for new agents is not shelved",
+ "ruling": "Owner, 13:47 CST Dec 26, typed in the load brake session's chat on card 1407: do not shelve the wait for new agents; it needs more ideation.",
+ "quote": "nono don't shelve it we just need more ideation",
+ "source": "mail bd94b1a2b463 from the load brake session, relaying the owner's chat answer",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "agent-start-wait"
+}
