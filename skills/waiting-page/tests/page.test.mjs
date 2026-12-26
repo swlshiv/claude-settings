@@ -9423,7 +9423,7 @@ for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
     await mustHave(page, `li#row-${root} #close-${root}`, "That answers it press");
     const press = page.locator(`#close-${root}`);
     assert.equal((await press.innerText()).trim(), "That answers it", "the press does not read That answers it");
-    assert.match((await press.getAttribute("aria-label")) || "", new RegExp(asks[0].text.slice(0, 20).replace(/[?]/g, "\\?")), "the press's name for a screen reader does not add the ask's words");
+    assert.ok(((await press.getAttribute("aria-label")) || "").includes(asks[0].text.slice(0, 20)), "the press's name for a screen reader does not add the ask's words");
     assert.equal(await press.evaluate((b) => !!b.closest("button.frow")), false, "the press is inside the row button, not beside it");
     const before = (await dismissWrites(page)).length;
     await taiPress(page, root);
