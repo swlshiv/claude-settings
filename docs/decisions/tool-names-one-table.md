@@ -22,7 +22,8 @@ Owner, 13:16 CST Dec 26, 2026, on what comes next: "first just adapter capabilit
 | Quirk | What is odd about that part, in one sentence. | The part's docstring |
 
 - To see the Windows parts, search for functions that end `_windows`. The same works for the other systems.
-- An older act takes this form when a lane edits it. No pull request moves working code for the form alone.
+- A pull request may move an older act to its home when that closes a gap or deletes a copy. It names each change of behaviour, per system. It moves nothing for looks.
+- A read that can fail answers unknown, and its caller says what unknown means. `pid_running` in `hooks/_nowindow.py` is the example.
 - A check in `lint/test_settings_matcher.py` fails on code that compares a tool name with Bash alone, or that writes the Bash and PowerShell pair outside its table. A real Bash-only line says `# bash-only: <reason>`.
 
 ## The families
@@ -63,6 +64,9 @@ Owner, 13:16 CST Dec 26, 2026, on what comes next: "first just adapter capabilit
 - A stop by pid on Windows, and the forms that decision `a-kill-by-pid-needs-an-owned-pid` lists as limits.
 - A PowerShell write to the memory folder by a path with backslashes.
 - `sim_boot_record.py` reads Bash alone, because the settings send it no PowerShell call.
+- A lease keeps its own read of a dead holder. A lease has no expiry, so an unknown answer read as alive would hold it until someone lifts it.
+- `bin/wait-pid`, `bin/sim-lease` and `bin/verdict` read a process their own way, and `bin/wait-pid` does not cover Windows.
+- Reads of a parent, a command line and a working folder still have copies in `hooks/guard_kill.py`, `hooks/git_reads.py` and `janitor/sweep.py`.
 
 ## Cost
 
