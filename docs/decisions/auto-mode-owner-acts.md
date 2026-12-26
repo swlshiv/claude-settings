@@ -39,7 +39,7 @@ Each entry keeps `$defaults`, the classifier's built-in exceptions.
 | "Own Branch Lease Push" (`settings.json` `autoMode.allow`) | The entries' own text says what they cover. Its rulings are in this record: "Own Branch Lease Push" | this record |
 | Merge confirm (`merge/cloud_allow.json`, cloud only) | The two `--confirm` rules in that file. Their text is there, not here | mechanics in `session-tiers` |
 | "Owner PR Housekeeping" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Closing a PR" and "Marking a PR ready" | this record |
-| "Owner Session Message" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Merge go to a batch runner", "Send message allow rule" and "Incidents for the owner PR and owner message entries" | this record |
+| "Owner Session Message" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Send message allow rule" and "Incidents for the owner PR and owner message entries" | this record |
 | "Lane Own Merge" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Lane Own Merge" | this record |
 | "Merge Review Record" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Merge Review Record" | this record |
 | "Main Installer" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Main Installer" | this record |
@@ -86,7 +86,7 @@ Left to the coordinator: pull request 1372's blanket `permissions.allow` line fo
 
 ### A merge runs on the head its CI ran on
 
-Coordinator, 2026-11-08 12:55 CST: a session with a merge role (lane or standing) passes `--head` on `merge <pr> --confirm`, and the merge tool refuses the call without it. The head is the one its CI ran on.
+Coordinator, 2026-11-08 12:55 CST: a session with a merge role passes `--head` on `merge <pr> --confirm`. The head is the one its CI ran on. The merge tool refuses the call without it for the lane role anywhere, and for the standing role in a cloud session only (`merge/merge.py`).
 
 ### Merge Review Record
 
