@@ -22,6 +22,11 @@ With --block this script writes only the marked data block (window.ROADMAP_DATA 
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
 the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing.
 
+With --items-from <waiting folder> (the record branch's `waiting`, the store of a page that moved to the hosted page), the
+waiting page's items are read from items/<id>.json in place of the live file's `items`; a missing `lane` counts as null, and
+a missing `home` stays a bad row. A folder with no meta/page.json, which every store holds, reads
+the items unknown, as an unreadable doc does. Without --live, which every reader of the items needs, it is refused (exit 2) and nothing is written. It adds no git process and no network.
+
 With --status-json FILE this script also writes the same data ROADMAP_DATA holds, and under `build` the fields of
 ROADMAP_BUILD that the Status tab draws (status_build), as canonical JSON (sorted keys, a trailing newline), to FILE. Without --out or --block it writes only that file, and needs no --out.
 The folder of FILE must exist: a missing folder stops the build before anything is written.
@@ -32,8 +37,8 @@ file, in front of the page's own script, so the same viewer runs from disk and a
 artifact. It also writes window.ROADMAP_BUILD: the commit each panel read, or "unknown" and why.
 
 Live work (step o8, option a) comes from --live FILE: the project threads and the open pull requests
-and branches, which the publisher reads with its own tools just before the build. This script cannot
-reach either itself, so it only checks the file's shape and bakes it in. A step has landed by a `Step:` trailer on
+and branches, which the publisher reads just before the build (live_file.py writes the pulls and the
+ledger). The build takes them from the file, so it only checks the file's shape and bakes it in. A step has landed by a `Step:` trailer on
 main (landed_marks) or by a row in the file's optional `landedPulls` list (pull_landed_marks): the closed pull requests
 of the last 14 days with their head ref, head sha and merged flag, which the publisher fills from GitHub.
 With a live file, the build also reads the repo's live `step-<slug>` leases from origin (read_step_leases): each marks its step
@@ -861,7 +866,23 @@ def read_step_leases(repo, slug=None):
     return {name[len(step_lease_name("")):]: own_session.record_send_id(rec.fields) for name, rec in got.items()}, None
 
 
-def live_work(path, steps, slug=None, leases=(None, None)):  # leases: the answer, or a no-argument function that gives it
+def store_items(folder):
+    """(the items rows of the `waiting` folder of the record branch, None), or (None, why). Sessions set no `lane` on a new
+    item there, so a missing one reads as null; any other missing field is a bad row, as in the live file."""
+    sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent / "waiting-page"))
+    try:
+        from export_page import Stop, store_docs  # the one loader of that folder, shared with stale_pages --store
+    except ImportError as err:
+        return None, "unknown (the waiting folder's reader cannot be loaded: %s)" % err
+    try:
+        docs = store_docs(folder, "items")
+    except Stop as err:
+        return None, "unknown (%s)" % str(err).replace("unknown - ", "", 1)
+    rows = [dict({"lane": None}, **doc) for doc in docs.values()]
+    return sorted(rows, key=lambda r: r["n"] if type(r.get("n")) is int else 0), None
+
+
+def live_work(path, steps, slug=None, leases=(None, None), items_from=None):  # leases: the answer, or a no-argument function that gives it
     """window.ROADMAP_BUILD.live: the publisher's threads, pull requests and branches, or why unknown.
 
     Shape: {"readAt": ISO, "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
@@ -1026,7 +1047,12 @@ def live_work(path, steps, slug=None, leases=(None, None)):  # leases: the answe
         live_steps = sorted(set(live_steps) | set(lease_map))
     keep, keep_why = keep_sessions(raw)
     page_items, items_why = None, None
-    if read_why:
+    if items_from is not None:  # the store replaces the live file's `items`, and its rows are checked the same way
+        rows, items_why = store_items(items_from)
+        raw = dict(raw, items=rows)
+    if items_why:
+        pass
+    elif read_why:
         items_why = read_why
     elif not isinstance(raw.get("items"), list):
         items_why = ITEMS_MISSING_WHY
@@ -1261,12 +1287,12 @@ def render_block(data, info):
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
 
-STATUS_THREADS_WHY = "unknown (thread titles are not published: the status file is public)"
+STATUS_THREADS_WHY = "unknown (the status file carries no thread list)"
 
 
 def status_build(info, slug):
-    """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. The file is public, so
-    each field is taken by name. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
+    """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. Each field is
+    taken by name, so a new one goes in only on purpose. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
     counts it with no detail of the row. A list whose every row was left out is None, never empty."""
     def only(row, *keys):
         return {k: row[k] for k in keys if k in row}
@@ -1300,7 +1326,7 @@ def status_build(info, slug):
         out["read"] = "unknown (the repo's GitHub name is unknown, so no pull row was read)"
     elif "pulls" in live:
         out["pulls"] = rows(kept(live["pulls"], "open"), "number", "title", "draft", "url", "branch", "checks",
-                            "act", "actWhy", "owner", "ageHours", "red")
+                            "act", "actWhy", "owner", "ageHours", "red", "session")
         out["branches"] = rows(live["branches"], "name", "updatedAt")
         out["landedPulls"] = rows(kept(live["landedPulls"], "landed"), "number", "title", "url", "mergedAt", "merged")
     stalled_out = only(stall, "why", "paused", "itemsWhy")
@@ -1351,12 +1377,18 @@ def main(argv=None):
                     help="write only the roadmap data block (needs --out), for the page writer to splice in")
     ap.add_argument("--status-json", metavar="FILE",
                     help="write the Status tab's data as canonical JSON to FILE; with no --out it writes only FILE")
+    ap.add_argument("--items-from", metavar="FOLDER",
+                    help="read the waiting page's items from the `waiting` folder of the record branch (items/<id>.json) in "
+                         "place of the live file's `items`; a missing `lane` reads as null; a folder with no meta/page.json reads unknown; refused (exit 2) without --live")
     args = ap.parse_args(argv)
     status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
     refusal = status_path_refusal(args.status_json) if status_path is not None else None
     if refusal:
         print("--status-json: %s, so nothing was written." % refusal, file=sys.stderr)
         raise SystemExit(1)
+    if args.items_from is not None and args.live is None:
+        print("--items-from needs --live, which every reader of the items needs, so nothing was written.", file=sys.stderr)
+        raise SystemExit(2)
     page_wanted = not status_path or bool(args.out) or args.block
     repo = pathlib.Path(args.repo).resolve()
     if args.record_branch is None:
@@ -1389,7 +1421,7 @@ def main(argv=None):
     info["records"] = records(repo, found, slug, args.main_branch)
     info["health"] = health(repo, extra, where, slug, args.main_branch)
     info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug,
-                                           lambda: read_step_leases(repo, slug)))
+                                           lambda: read_step_leases(repo, slug), args.items_from))
     marks = add_marks(marks, pull_landed_marks(repo, ref, data["steps"] if data else None, info["live"]))
     info["landed"] = marks
     info["stalled"] = (stalled(data["steps"], marks, info["live"]) if data else
@@ -1681,9 +1713,15 @@ def pull_shape_why(row):
     return None
 
 
+# A cloud or local session id with no word character on either side.
+SESSION_ID = re.compile(r"(?<!\w)(?:session_[A-Za-z0-9]{20,}|local_[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?!\w)")
+
+
 def open_pulls_rest(slug):
-    """([{number, title, branch, head_repo, draft, updated_at}], None) for every open pull of `slug`, or (None, why).
-    head_repo is head.repo.full_name, None when GitHub gives no head repo (a deleted fork).
+    """([{number, title, branch, head_repo, draft, updated_at, head, createdAt, url, session}], None) for every open pull
+    of `slug`, or (None, why). head_repo is head.repo.full_name, None when GitHub gives no head repo (a deleted fork).
+    head, createdAt, url and session are each left out when GitHub gave none. session is the last session id the pull's
+    body names; the body is not kept.
 
     Reads GitHub's pulls list a page at a time (a manual page loop: the list is complete or the read is unknown, never a
     partial list). A full page is followed by one more, so N open pulls cost N // 100 + 1 calls, at most REST_PAGE_CAP.
@@ -1718,6 +1756,10 @@ def open_pulls_rest(slug):
             rows.append({"number": row["number"], "title": row.get("title") if isinstance(row.get("title"), str) else "",
                          "branch": row["head"]["ref"], "head_repo": full_name if isinstance(full_name, str) else None,
                          "draft": row["draft"], "updated_at": zoned_time(row["updated_at"])})
+            sessions = SESSION_ID.findall(row["body"]) if isinstance(row.get("body"), str) else []
+            added = (("head", row["head"].get("sha")), ("createdAt", row.get("created_at")),
+                     ("url", row.get("html_url")), ("session", sessions[-1] if sessions else None))
+            rows[-1].update((key, value) for key, value in added if isinstance(value, str))
         if len(body) < REST_PAGE_SIZE:
             return rows, None
         left = headers.get("X-RateLimit-Remaining") if headers is not None else None

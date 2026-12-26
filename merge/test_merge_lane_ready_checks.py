@@ -1097,6 +1097,7 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.host.readies, [7], "the lane PR #7 did not go ready: " + out)
         self.assertEqual([n for n, _ in self.host.posted], [9], "PR #9 did not get one comment: " + out)
         self.assertIn("merge 9 --ready", self.host.posted[0][1], "the comment on PR #9 does not say how to return: " + out)
+        self.assertEqual(self.host.push_reads, 0, "the pre-ready clash draft read the push permission, a read only the sweep makes: " + out)
 
     def test_red_clash_one_second_short_of_idle_still_fails_the_ready_check(self):  # a green control: the old code fails it too
         self.idle_red_clash(idle.IDLE_SECONDS - 1)
