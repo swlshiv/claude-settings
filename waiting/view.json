@@ -1226,8 +1226,8 @@
       "rankAt": "2026-12-24T22:07:50Z",
       "rankWhy": "Waits on the tagging questions, so it comes last.",
       "recommended": "a",
-      "replied": "2026-12-26T20:05:00Z",
-      "reply": "Yes: the gap since Dec 21 comes first, and old pull requests wait until it is fixed. The cause is being checked now.",
+      "replied": "2026-12-26T20:07:00Z",
+      "reply": "It is a mechanical gap: nothing requires a reason when a pull request closes unmerged. Since Dec 21, 57 closed that way: 21 have a line the tool can read, 21 say why in other words, 15 say nothing. The tool writes the line only when it replaces or batches one itself. I am starting a session to refuse a close with no reason; old ones wait.",
       "repo": "swlshiv/claude-settings",
       "short": "Start the tagging",
       "shown": [
