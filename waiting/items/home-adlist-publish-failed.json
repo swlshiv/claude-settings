@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-26T19:22:00Z",
+  "alone": true,
+  "checked_with": "local_c98bb4e3",
+  "context": "Goal: the block lists on your phone stay fresh, and the compliance work goes on\nProblem (goal): the home box's memory guard stopped the nightly ad-list publish at 04:01 CST Dec 26, so the session needs your word before it resumes\nBased on (notes): the compliance session reports it read this in the publish log on the home box at 13:16 CST Dec 26, with 961108 kB free against a floor of 1048576 kB\nDeparts from: main keeps the failed night unreported \u2014 the session tells home's triage about it, then does its Mac work\nWaiting on: the compliance session's new work; answer here or in its chat",
+  "home": "home-adlist-publish-failed",
+  "kind": "decision",
+  "n": 1403,
+  "options": [
+    {
+      "gain": "The follow-up reaches the session that holds it.",
+      "how": "It tells home's triage about the failed night, then does the Mac work.",
+      "id": "go-on",
+      "key": "a",
+      "label": "Go on",
+      "lose": "Nothing you would notice, since it sends a message and changes nothing on the box.",
+      "source": "unmeasured: checked the compliance session's message; it describes the act and measures nothing"
+    },
+    {
+      "gain": "No time is spent on the lists.",
+      "how": "It does the Mac work only.",
+      "id": "skip-lists",
+      "key": "b",
+      "label": "Skip the ad lists",
+      "lose": "The lists can stay at Dec 25 until someone looks.",
+      "source": "(measured 2026-12-26, compliance session's read of the publish log: the job was also killed each night from Dec 15 to Dec 24)"
+    }
+  ],
+  "port": false,
+  "rank": 10,
+  "rankAt": "2026-12-26T19:22:00Z",
+  "rankWhy": "The compliance session holds new work until you answer.",
+  "recommended": "a",
+  "ref": "step:home-adlist-publish-failed, the failed nightly ad-list publish",
+  "repo": "swlshiv/home",
+  "short": "Failed ad-list publish",
+  "shown": [
+    {
+      "id": "go-on",
+      "key": "a",
+      "label": "Go on"
+    },
+    {
+      "id": "skip-lists",
+      "key": "b",
+      "label": "Skip the ad lists"
+    }
+  ],
+  "status": "open",
+  "title": "Go on, starting with the failed ad-list publish?",
+  "why": "It costs one message and gets the failure to its owner."
+}

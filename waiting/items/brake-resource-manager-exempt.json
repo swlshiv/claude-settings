@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-26T19:22:00Z",
+  "alone": true,
+  "context": "Goal: a full Mac stops started sessions and leaves your standing sessions working\nProblem (rule): you ruled that standing roles are excepted, and the lane would excuse only a session that holds a hat lease, which these two roles do not\nBased on (notes): the brake lane and its refuter hold that only a live hat lease proves a role\nBased on (notes): the Dec 24 plan says a full Mac would then stop a started Resource Manager's commands\nDeparts from: main stops no started local session \u2014 a full Mac stops every started session without a coordinator, triage or consultant lease\nWaiting on: nothing stopped; the brake lane builds that way and changes it on your word",
+  "home": "load-brake-stops-spawned-sessions",
+  "kind": "decision",
+  "n": 1404,
+  "options": [
+    {
+      "gain": "One proof, which the machine can check.",
+      "how": "Only a coordinator, triage or consultant lease excuses a session.",
+      "id": "stop-them",
+      "key": "a",
+      "label": "Yes, stop them too",
+      "lose": "A full Mac stops the Resource Manager from freeing simulators until the coordinator or your override helps.",
+      "source": "unmeasured: checked the plan and refuter of run wf_1317e0be-c69; neither saw it happen"
+    },
+    {
+      "gain": "The session that frees the Mac keeps working on a full Mac.",
+      "how": "The Resource Manager and arbiter get a proof of their own first.",
+      "id": "excuse-them",
+      "key": "b",
+      "label": "No, excuse them",
+      "lose": "A further small build before those two are excused.",
+      "source": "unmeasured: checked the plan of run wf_1317e0be-c69; it names the extra build but no size"
+    }
+  ],
+  "port": false,
+  "rank": 20,
+  "rankAt": "2026-12-26T19:22:00Z",
+  "rankWhy": "The brake lane is building it now.",
+  "recommended": "a",
+  "ref": "step:load-brake-stops-spawned-sessions, the full-Mac stop for started sessions",
+  "repo": "swlshiv/claude-settings",
+  "short": "Brake and Resource Manager",
+  "shown": [
+    {
+      "id": "stop-them",
+      "key": "a",
+      "label": "Yes, stop them too"
+    },
+    {
+      "id": "excuse-them",
+      "key": "b",
+      "label": "No, excuse them"
+    }
+  ],
+  "status": "open",
+  "title": "On a full Mac, should a started Resource Manager or arbiter also be stopped?",
+  "why": "The override already frees a stopped session, and the Resource Manager is not built yet."
+}

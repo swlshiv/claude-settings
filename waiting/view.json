@@ -911,6 +911,57 @@
       "title": "Still want a reply blocked when it names an unchecked cause?",
       "why": "The word match mostly misfired when measured, and a lighter check now exists."
     },
+    "brake-resource-manager-exempt": {
+      "added": "2026-12-26T19:22:00Z",
+      "alone": true,
+      "context": "Goal: a full Mac stops started sessions and leaves your standing sessions working\nProblem (rule): you ruled that standing roles are excepted, and the lane would excuse only a session that holds a hat lease, which these two roles do not\nBased on (notes): the brake lane and its refuter hold that only a live hat lease proves a role\nBased on (notes): the Dec 24 plan says a full Mac would then stop a started Resource Manager's commands\nDeparts from: main stops no started local session \u2014 a full Mac stops every started session without a coordinator, triage or consultant lease\nWaiting on: nothing stopped; the brake lane builds that way and changes it on your word",
+      "home": "load-brake-stops-spawned-sessions",
+      "kind": "decision",
+      "n": 1404,
+      "options": [
+        {
+          "gain": "One proof, which the machine can check.",
+          "how": "Only a coordinator, triage or consultant lease excuses a session.",
+          "id": "stop-them",
+          "key": "a",
+          "label": "Yes, stop them too",
+          "lose": "A full Mac stops the Resource Manager from freeing simulators until the coordinator or your override helps.",
+          "source": "unmeasured: checked the plan and refuter of run wf_1317e0be-c69; neither saw it happen"
+        },
+        {
+          "gain": "The session that frees the Mac keeps working on a full Mac.",
+          "how": "The Resource Manager and arbiter get a proof of their own first.",
+          "id": "excuse-them",
+          "key": "b",
+          "label": "No, excuse them",
+          "lose": "A further small build before those two are excused.",
+          "source": "unmeasured: checked the plan of run wf_1317e0be-c69; it names the extra build but no size"
+        }
+      ],
+      "port": false,
+      "rank": 20,
+      "rankAt": "2026-12-26T19:22:00Z",
+      "rankWhy": "The brake lane is building it now.",
+      "recommended": "a",
+      "ref": "step:load-brake-stops-spawned-sessions, the full-Mac stop for started sessions",
+      "repo": "swlshiv/claude-settings",
+      "short": "Brake and Resource Manager",
+      "shown": [
+        {
+          "id": "stop-them",
+          "key": "a",
+          "label": "Yes, stop them too"
+        },
+        {
+          "id": "excuse-them",
+          "key": "b",
+          "label": "No, excuse them"
+        }
+      ],
+      "status": "open",
+      "title": "On a full Mac, should a started Resource Manager or arbiter also be stopped?",
+      "why": "The override already frees a stopped session, and the Resource Manager is not built yet."
+    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): It reports that the merge tool already names a red daily run to the next session that merges.\nDeparts from: your pick has the failed run commit a note \u2014 this writes nothing and reads the run instead.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
@@ -957,6 +1008,58 @@
       "status": "open",
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
+    },
+    "home-adlist-publish-failed": {
+      "added": "2026-12-26T19:22:00Z",
+      "alone": true,
+      "checked_with": "local_c98bb4e3",
+      "context": "Goal: the block lists on your phone stay fresh, and the compliance work goes on\nProblem (goal): the home box's memory guard stopped the nightly ad-list publish at 04:01 CST Dec 26, so the session needs your word before it resumes\nBased on (notes): the compliance session reports it read this in the publish log on the home box at 13:16 CST Dec 26, with 961108 kB free against a floor of 1048576 kB\nDeparts from: main keeps the failed night unreported \u2014 the session tells home's triage about it, then does its Mac work\nWaiting on: the compliance session's new work; answer here or in its chat",
+      "home": "home-adlist-publish-failed",
+      "kind": "decision",
+      "n": 1403,
+      "options": [
+        {
+          "gain": "The follow-up reaches the session that holds it.",
+          "how": "It tells home's triage about the failed night, then does the Mac work.",
+          "id": "go-on",
+          "key": "a",
+          "label": "Go on",
+          "lose": "Nothing you would notice, since it sends a message and changes nothing on the box.",
+          "source": "unmeasured: checked the compliance session's message; it describes the act and measures nothing"
+        },
+        {
+          "gain": "No time is spent on the lists.",
+          "how": "It does the Mac work only.",
+          "id": "skip-lists",
+          "key": "b",
+          "label": "Skip the ad lists",
+          "lose": "The lists can stay at Dec 25 until someone looks.",
+          "source": "(measured 2026-12-26, compliance session's read of the publish log: the job was also killed each night from Dec 15 to Dec 24)"
+        }
+      ],
+      "port": false,
+      "rank": 10,
+      "rankAt": "2026-12-26T19:22:00Z",
+      "rankWhy": "The compliance session holds new work until you answer.",
+      "recommended": "a",
+      "ref": "step:home-adlist-publish-failed, the failed nightly ad-list publish",
+      "repo": "swlshiv/home",
+      "short": "Failed ad-list publish",
+      "shown": [
+        {
+          "id": "go-on",
+          "key": "a",
+          "label": "Go on"
+        },
+        {
+          "id": "skip-lists",
+          "key": "b",
+          "label": "Skip the ad lists"
+        }
+      ],
+      "status": "open",
+      "title": "Go on, starting with the failed ad-list publish?",
+      "why": "It costs one message and gets the failure to its owner."
     },
     "mailaudit-allow-auto-merge": {
       "added": "2026-12-24T20:56:00-06:00",
