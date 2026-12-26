@@ -862,7 +862,7 @@ LOAD_STARTED_FULL_REASON = (
 
 def started_session_ids():
     """The ids this session goes by (its desktop id, its current chat and its earlier chats) when the desktop app's record says another
-    session started it (`spawnedFrom`), else None. A card the owner clicked counts as started. None for a session the owner opened or forked himself (`userFork`), for a fork the
+    session started it (`spawnedFrom`), else None. A card the owner clicked counts as started. None for a session the owner opened from nothing or forked himself (`userFork`), for a fork the
     record does not say who made, for one with no desktop id, and for a record that cannot be read. One glob and one file read."""
     import lease   # here, not at the top: most calls never reach this read
     import override
