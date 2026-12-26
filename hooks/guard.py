@@ -2124,7 +2124,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
             matched = readonly_write_hit(text, cwd, session_id)
             if matched:
-                refuse(tool, "deny", "readonly-shell-write", READONLY_SHELL_WRITE_REASON, matched)
+                reason = getattr(matched, "reason", READONLY_SHELL_WRITE_REASON)   # a git option names its own
+                refuse(tool, "deny", "readonly-shell-write", reason, matched)
 
     # 8. The agent model cap. The PATH comes from `shell_write_hit`, the same reader the frozen path
     # uses, so a redirect, a `tee`, a `sed -i` and a heredoc header all read as writes, while the text
