@@ -139,12 +139,14 @@ def shoot(udid, target, display=""):
         sys.exit(0)
     put("taken-" + "|".join(now), "1")
     look = json.loads(os.environ.get("FAKE_LOOKS", "{}")).get(screen, screen or "home")
-    # FAKE_TAKES: the looks of one picture's successive takes, the last one from then on.
-    key = "|".join([screen] + now)
+    # FAKE_TAKES: the looks of one picture's successive takes, the last one from then on. The picture is named by its
+    # file, or by what it shows: screen|pose|theme.
+    plan = json.loads(os.environ.get("FAKE_TAKES", "{}"))
+    key = os.path.basename(target) if os.path.basename(target) in plan else "|".join([screen] + now)
     counter = "takes-" + hashlib.sha256(key.encode()).hexdigest()
     take = int(get(counter, "0")) + 1
     put(counter, str(take))
-    looks = json.loads(os.environ.get("FAKE_TAKES", "{}")).get(key)
+    looks = plan.get(key)
     if looks:
         look = looks[min(take, len(looks)) - 1]
     if now == os.environ.get("FAKE_TERM_SHOT", "").split("|") and take >= int(os.environ.get("FAKE_TERM_TAKE", "1")):
@@ -302,7 +304,7 @@ class Case:
             "screens": [
                 {"name": "alpha", "args": ["-screen", "alpha"]},
                 {"name": "bravo", "link": BRAVO_KEY, "once": True},
-            ] if screens is None else [{"name": n, "args": ["-screen", n]} for n in screens],
+            ] if screens is None else [{"name": n, "args": ["-screen", n], "once": n.startswith("once")} for n in screens],
         }
         with open(os.path.join(self.repo, ".claude", "screens-ios.json"), "w") as f:
             json.dump(config, f)
@@ -355,8 +357,9 @@ class Case:
         return None
 
 
-def retakes():
-    """RETAKES of bin/screen-check, the most retakes of one picture."""
+def constant(name, default):
+    """A number of bin/screen-check: STILL, the takes in a row that must be one picture, or RETAKES, the most takes of one
+    picture beyond those."""
     loader = importlib.machinery.SourceFileLoader("screen_check_under_test", TOOL)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
@@ -364,7 +367,7 @@ def retakes():
         loader.exec_module(module)
     finally:
         sys.dont_write_bytecode = before
-    return getattr(module, "RETAKES", 10)
+    return getattr(module, name, default)
 
 
 class ScreenCheck(unittest.TestCase):
@@ -417,6 +420,15 @@ class ScreenCheck(unittest.TestCase):
         self.assertNotEqual(code, 0, "exit 0 with a stale outer screen:\n" + out)
         self.assertIn("outer screen does not show the app", out)
 
+        # One that updates late: an unchanged picture is not taken, however still it holds.
+        case = Case("outer-late")
+        code, out = case.run("--screen", "alpha",
+                             FAKE_TAKES=json.dumps({".outer-after.png": ["home", "home", "home", "app"]}))
+        self.assertEqual(code, 0, out)
+        still = constant("STILL", 3)
+        self.assertEqual(len(case.takes(".outer-after.png")), 3 + still, "not taken until it changed and held still:\n" + out)
+        self.assertEqual(len(case.takes(".outer-before.png")), still, "the picture before the launch did not hold still")
+
     def test_a_full_run_takes_every_picture_and_leaves_the_simulators_as_found(self):
         case = Case("full")
         code, out = case.run()
@@ -433,6 +445,31 @@ class ScreenCheck(unittest.TestCase):
         folds = [c[-1] for c in case.calls() if c[0] == "duo-fold"]
         self.assertEqual(folds[:3], ["folded", "open", "folded"], "the first close was not followed by an open and a close")
         self.assert_left_as_found(case, "180.0", "light")
+        with self.subTest("takes"):
+            for picture in pictures:
+                self.assertEqual(len(case.takes(os.path.basename(picture))), constant("STILL", 3),
+                                 "a picture drawn at once was not taken until it held still: %s" % picture)
+        with self.subTest("pauses"):
+            self.assert_pauses_only_between_takes(case)
+
+    def assert_pauses_only_between_takes(self, case):
+        """Each sleep stands between two screenshots of one file, with nothing that changes the screen between them."""
+        calls = case.calls()
+        shots = [at for at, c in enumerate(calls) if c[:3] == ["xcrun", "simctl", "io"]]
+        sleeps = [at for at, c in enumerate(calls) if c[0] == "sleep"]
+        self.assertTrue(sleeps, "no pause between two takes")
+        stray = []
+        for at in sleeps:
+            first = max((n for n in shots if n < at), default=None)
+            second = min((n for n in shots if n > at), default=None)
+            between = [] if first is None or second is None else calls[first + 1:second]
+            moved = [c for c in between if c[0] == "duo-fold" or c[1:3] in (
+                ["simctl", "terminate"], ["simctl", "launch"], ["simctl", "openurl"], ["simctl", "ui"])]
+            if (not between or moved or os.path.basename(calls[first][-1]) != os.path.basename(calls[second][-1])
+                    or [c[0] for c in between].count("sleep") != 1):
+                stray.append((at, calls[at], calls[at - 1]))
+        self.assertEqual(stray[:5], [], "a sleep outside the picture loop (%d of %d)" % (len(stray), len(sleeps)))
+        self.assertEqual({tuple(calls[at][1:]) for at in sleeps}, {("1",)}, "a pause is one second")
 
     def test_a_missing_picture_fails_the_run_and_names_the_screen(self):
         case = Case("missing")
@@ -448,15 +485,19 @@ class ScreenCheck(unittest.TestCase):
         self.assertRegex(out, r"(?i)(alpha[^\n]*bravo|bravo[^\n]*alpha)")
 
     def test_a_picture_that_does_not_show_the_screen_fails_the_run(self):
-        most = retakes()
+        still, most = constant("STILL", 3), constant("RETAKES", 10)
         one = ("--pose", "pro", "--theme", "light", "--screen")
         for label, screen, fake, cause, count in (
             ("crashed", "alpha", {"FAKE_CRASH": ALPHA_KEY}, r"not running", 1),
-            ("home", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "home"})}, r"home screen", 1 + most),
-            ("blank", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "blank"})}, r"blank picture", 1 + most),
-            ("blank-alone", "bravo", {"FAKE_LOOKS": json.dumps({BRAVO_KEY: "blank"})}, r"blank picture", 1 + most),
+            ("home", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "home"})}, r"home screen", still + most),
+            # The home screen's own picture is taken until it holds still too.
+            ("home-late", "bravo", {"FAKE_LOOKS": json.dumps({BRAVO_KEY: "home"}),
+                                    "FAKE_TAKES": json.dumps({"|pro|light": ["moving", "home"]})},
+             r"home screen", still + most),
+            ("blank", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "blank"})}, r"blank picture", still + most),
+            ("blank-alone", "bravo", {"FAKE_LOOKS": json.dumps({BRAVO_KEY: "blank"})}, r"blank picture", still + most),
             ("unreadable", "alpha", {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "garbage"})}, r"unknown", 1),
-            ("same", None, {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "same", BRAVO_KEY: "same"})}, r"same picture", 1),
+            ("same", None, {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "same", BRAVO_KEY: "same"})}, r"same picture", still),
         ):
             with self.subTest(label):
                 case = Case("picture-" + label)
@@ -466,26 +507,38 @@ class ScreenCheck(unittest.TestCase):
                 for name in (screen,) if screen else ("alpha", "bravo"):
                     self.assertEqual(len(case.takes("pro-light-%s.png" % name)), count,
                                      "wrong number of takes of a %s picture:\n%s" % (label, out))
-        self.assertEqual(most, 10, "one picture takes ten retakes at most")
+                if label == "home-late":
+                    self.assertEqual(len(case.takes(".home.png")), 1 + still, "the home screen did not hold still")
+        self.assertEqual((still, most), (3, 10), "three takes in a row hold still, and ten retakes at most")
 
     def test_a_picture_drawn_late_passes_and_names_its_tries(self):
-        for label, looks, tries in (("blank", ["blank", "blank", "app"], 3), ("home", ["home", "home", "app"], 3)):
+        still = constant("STILL", 3)
+        for label, looks in (("blank", ["blank", "blank", "app"]), ("home", ["home", "home", "app"]),
+                             ("moving", ["one", "two", "app"]), ("still-twice", ["one", "one", "app"])):
+            tries = 2 + still
             with self.subTest(label):
                 case = Case("late-" + label)
                 code, out = case.run("--pose", "pro", "--theme", "light",
                                      FAKE_TAKES=json.dumps({BRAVO_KEY + "|pro|light": looks}))
                 self.assertEqual(code, 0, "a picture that was drawn late failed:\n" + out)
-                at = case.takes("pro-light-bravo.png")
-                self.assertEqual(len(at), tries, "not taken until it was drawn:\n" + out)
-                calls = case.calls()
-                for first, second in zip(at, at[1:]):
-                    self.assertIn("sleep", [c[0] for c in calls[first + 1:second]], "a retake with no pause")
+                self.assertEqual(len(case.takes("pro-light-bravo.png")), tries, "not taken until it held still:\n" + out)
+                self.assertEqual(len(case.takes("pro-light-alpha.png")), still, out)
                 self.assertRegex(out, r"pro-light-bravo\.png[^\n]*\b%d\b|\b%d\b[^\n]*pro-light-bravo\.png" % (tries, tries),
                                  "no line names the picture and its tries")
                 self.assertNotIn("pro-light-alpha.png", out, "a picture drawn at once is named")
                 self.assertIsNotNone(case.pictures(out), "the last line names no folder:\n" + out)
                 self.assertEqual(sorted(os.listdir(case.folder)),
                                  ["plan.json", "pro-light-alpha.png", "pro-light-bravo.png"], "an extra file stays")
+
+    def test_a_picture_that_never_holds_still_is_kept_at_the_bound(self):
+        takes = constant("STILL", 3) + constant("RETAKES", 10)
+        case = Case("spinner")
+        code, out = case.run("--pose", "pro", "--theme", "light", "--screen", "bravo", FAKE_TAKES=json.dumps(
+            {BRAVO_KEY + "|pro|light": ["frame%d" % n for n in range(takes + 5)]}))
+        self.assertEqual(code, 0, "a drawn picture that never held still failed:\n" + out)
+        self.assertEqual(len(case.takes("pro-light-bravo.png")), takes, out)
+        self.assertIn("pro-light-bravo.png: never held still in %d takes" % takes, out)
+        self.assertEqual(len(case.pictures(out) or []), 1, "the picture was not kept:\n" + out)
 
     def assert_judged(self, name, look, is_blank):
         case = Case(name)
@@ -531,31 +584,34 @@ class ScreenCheck(unittest.TestCase):
                 self.assertRegex(out, r"(?i)(restor|left|still)[^\n]*(%s)|(%s)[^\n]*(restor|left|still)" % (state, state))
 
     def test_a_screen_set_too_long_for_one_hold_stops_before_it_starts(self):
-        case = Case("long-6", screens=["s%d" % n for n in range(6)])
+        case = Case("long-30", screens=["s%d" % n for n in range(30)])
         code, out = case.run()
-        self.assertNotEqual(code, 0, "a run of 6 screens passed:\n" + out[-2000:])
+        self.assertNotEqual(code, 0, "a run of 30 screens passed:\n" + out[-2000:])
         self.assertEqual([c for c in case.calls() if c[0] in ("sim-test", "xcrun", "duo-fold")], [], "it started anyway")
-        self.assertEqual(case.read("build.log"), "", "a run of 6 screens ran the build")
+        self.assertEqual(case.read("build.log"), "", "a run of 30 screens ran the build")
         self.assertRegex(out, r"\b900 s\b", "the refusal does not name the limit")
         self.assertIn("--pose", out, "the refusal does not name --pose")
 
-        # 5 screens get as far as the build, which fails here so that no picture is taken.
-        case = Case("long-5", screens=["s%d" % n for n in range(5)], build='echo built >> "$FAKE_STATE/build.log"; exit 1')
+        # ios-adblock's set, 7 screens in each pose and theme and 9 taken once, gets as far as the build, which fails
+        # here so that no picture is taken.
+        case = Case("long-adblock", screens=["s%d" % n for n in range(7)] + ["once%d" % n for n in range(9)],
+                    build='echo built >> "$FAKE_STATE/build.log"; exit 1')
         code, out = case.run()
-        self.assertEqual(case.read("build.log"), "built\n", "a run of 5 screens was refused:\n" + out)
+        with self.subTest("ios-adblock"):
+            self.assertEqual(case.read("build.log"), "built\n", "the screens of ios-adblock were refused:\n" + out)
 
         # 5 screens that stay blank on the Duo: the retakes of a device share the time its hold leaves, so the later pictures get
-        # fewer, and the device's run ends inside the hold. A screenshot takes 12 s of the synthetic clock.
+        # fewer, and the device's run ends inside the hold. A screenshot takes 2 s of the synthetic clock.
         names = ["s%d" % n for n in range(5)]
         case = Case("long-blank", screens=names)
         blank = {"-screen %s|%s|%s" % (n, p, t): ["blank"]
                  for n in names for p in ("folded", "half", "open") for t in ("light", "dark")}
-        code, out = case.run(FAKE_CLOCK="12", FAKE_TAKES=json.dumps(blank))
+        code, out = case.run(FAKE_CLOCK="2", FAKE_TAKES=json.dumps(blank))
         self.assertNotEqual(code, 0, out[-2000:])
-        most = retakes()
-        self.assertGreater(len(case.takes("folded-light-s0.png")), 1,
+        still = constant("STILL", 3)
+        self.assertEqual(len(case.takes("open-dark-s4.png")), still, "the last picture of the Duo still had retakes")
+        self.assertGreater(len(case.takes("folded-light-s0.png")), still,
                            "the first picture of the Duo was not retaken:\n" + out[-2000:])
-        self.assertLess(len(case.takes("open-dark-s4.png")), 1 + most, "the last picture of the Duo still had ten retakes")
         spent = float(case.read("clock")) - float(case.read("clock-start-duo"))
         self.assertLessEqual(spent, 900, "the retakes made the Duo's run outlast its hold")
         self.assertIn("blank picture: open-dark-s4.png", out)
