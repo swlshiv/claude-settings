@@ -16,13 +16,13 @@ def lint_body(n, head, result="PASS", ready=False):
 def ready_line_owed(root, base, cfgrel, head=None, branch=None, memo=None):
     """True when a lane-lint PASS counts only with LINT_READY_LINE: the repo's requiredChecks is "none" (the base's, or a setup head's own stamp) and its base declares
     merge.readyChecks (decision private-repos-no-ci). A config read that fails is a Stop. `memo` ({base: merge block}) keeps one base read for a caller that asks about many pull requests.
-    Cost: load_config's (one fetch of the base) once per base and memo; head_none_stamp's local reads where the base declares readyChecks and is not "none"."""
+    Cost: load_config's (one fetch of the base) once per base and memo; the setup head's local reads where the base declares readyChecks and is not "none"."""
     memo = {} if memo is None else memo
     if base not in memo:
         with _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults; two fields are read here
             memo[base] = _m.load_config(root, base, cfgrel, " " + _m.LANE_LINT_CITE)["merge"]
     cfg = memo[base]
-    return bool(cfg.get("readyChecks")) and (cfg.get("requiredChecks") == "none" or _m.head_none_stamp(root, head, cfgrel, branch, base) is not None)
+    return bool(cfg.get("readyChecks")) and (cfg.get("requiredChecks") == "none" or _m.head_none_stamp(root, head, cfgrel, branch, base) is not None)  # glossary-ok: the existing merge function that reads a head's stamp.json, not a Verified line
 
 def counted_lints(bodies, root, cfgrel, base, head=None, branch=None, memo=None):
     """-> the lane-lint comments of `bodies` that count: the one filter for every reader of a PASS (the live head, a carried head, a replaced source, `--reviewed` and `--audit-prs`).

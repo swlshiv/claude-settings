@@ -32,7 +32,7 @@ What that PASS covers, where the base declares `merge.readyChecks` (rulings abov
 - `merge --lane-lint <pr>` runs those rows in the lint tree after a lint pass (`run_lint_ready_checks`, merge/merge_lane_lint.py). A FAIL or an unknown posts no PASS, and `--lint-unknown-ok` does not lift it. A row that the lint run printed as PASS does not run again.
 - The PASS comment then ends with `Ready checks: PASS`. A PASS without that line counts for no reader: the join, a carried head, a replaced source, `merge --reviewed` and `--audit-prs` (`counted_lints`, merge/merge_review_read.py). So each PASS comment already open in such a repo stops counting once, and its pull request lints again.
 - `merge <pr> --ready` on a head with that PASS runs only the rows that read the pull request's body (`DRAFT_READY_NOT_READ`), on any base.
-- Cost: one run of the ready rows for each head that is linted (q_max, degen and ios-adblock). Time on a normal change: unmeasured.
+- Cost: one run of the ready rows for each head that is linted (q_max, degen and ios-adblock; not pinned). Time on a normal change: unmeasured.
 - Mistake it guards: a commit after the ready mark, a pull request opened as not a draft, or a ready mark set by hand merged with no test (compassdc/q_max#39, Dec 25 2026). Under `"first-proof"`, a red `ROLLUP_JOB` rollup on the head holds the head (`head_read`).
 
 - Under `"none"`, `head_state` and `head_read` read no check and no run, and return green. Under `"first-proof"`, `head_state` reads none either, unless `confirm`, the preview or the ready pass asks for the proof (`needs_proof`, in `head_state`). `confirm` skips the head read under `"none"` only.
