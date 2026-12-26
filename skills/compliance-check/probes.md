@@ -61,9 +61,9 @@ Each probe prints its group line first, then its item lines, the order the score
 
 ## Local rules
 
-- A local rule is a line of the child's `CLAUDE.md` or `.claude/rules/` that tells a session what to do in that repo. It needs no `rule:` anchor.
+- A local rule is a paragraph or list item that tells a session what to do in that repo. It needs no `rule:` anchor. It sits in a tracked file: a `CLAUDE.md` of any folder (`.claude/CLAUDE.md` included), the root `AGENTS.md`, or a `.md` file at any depth of `.claude/rules/`.
 - The reason holds what claude-settings' own map asks of its rules (`_note` in `lint/rule_mechanisms.json`). For a rule that a check could hold, it says what a hook or check would have to see. For any other rule, it says why only judgment can apply it. Several rules may share a reason that is true of each. `None enforces it yet` alone is no reason.
-- The reading checks the reason against the repo: one that is no longer true is a gap.
+- The reading checks the reason against the repo: one that is no longer true is a gap. It checks a named hook, test or CI step too: one that is gone, or that nothing runs, is a gap.
 
 ## Layout
 
