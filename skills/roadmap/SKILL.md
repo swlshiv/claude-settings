@@ -77,14 +77,16 @@ home yet, and the session board's store lives on one machine, so both read "unkn
 The Status tab's Live work line, inside Work in progress, shows each open project thread's state (asking in its chat, working,
 ready for review, failed, stopped) and the open pull requests, folded to one line of counts. Its body
 lists the threads, the pull requests and the branches. The roadmap build script cannot reach project threads or
-GitHub, so the publisher reads them just before the build and passes one file:
+GitHub, so the publisher reads them just before the build and passes one file. `live_file.py` writes its
+`readAt`, `pulls` and `ledger`; add the other keys you read. Run in order:
 
-    merge --reviewed --json     # one run before the build; its whole output goes under live.json's "ledger" key
+    merge --reviewed --json > ledger.json
+    python3 ~/.claude/skills/roadmap/live_file.py --repo <checkout> --ledger ledger.json --out live.json
     python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live live.json --block --out FILE
 
     {"readAt": "<ISO time of the reads>",
      "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
-     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?}],
+     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?, "session"?}],
      "branches": [{"name", "updatedAt"?}],
      "sessions": [{"id", "session_status", "tags", "status_bucket"?}],
      "items": [{"n", "status", "home", "lane"?}],
