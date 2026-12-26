@@ -7,7 +7,8 @@
 a root that is no folder is a usage error.
 One path prints its suites, narrowest first, one repo path per line; none prints nothing. More than one path reads the
 repository once and prints `== <path>` before each answer. A run that cannot tell prints `all: <reason>` in place of a
-list. All of these exit 0. A `reads:` or `picks` entry that matches no tracked file exits 1 and names it.
+list. All of these exit 0. A `reads:` entry, or a `picks` file, that matches no tracked file exits 1 and names it; a
+`picks` folder entry that matches nothing does not.
 
 The suites are the tracked files that a `tests` pattern of the row's parts matches. A tracked file that looks like a
 test and that no part matches is named on stderr. A suite that does not parse is always picked.
@@ -34,7 +35,9 @@ Narrowest first: a suite that names or declares the file (depth 1), then one tha
 code file it names goes on to name (depth 2 and up). A suite that is the path itself is picked only by a declaration.
 Known limits, a path in these forms is not followed: a path joined from bare segments, a template-literal import, an
 import with no file extension, a shell glob loop, a file name alone that two tracked files bear outside the naming
-file's folders, a Python dynamic import with no literal, a `sys.path` folder that no literal gives.
+file's folders, a Python dynamic import with no literal, a `sys.path` folder that no literal gives, the imports of a
+`.py` file that a shell suite names. A Python name bound in another function of the file counts too: bindings are read
+by line, not by scope.
 A `picks` entry that ends in `/` is every suite under that folder.
 Cost: one `git ls-files`, one read of each suite and code file, one node process.
 """

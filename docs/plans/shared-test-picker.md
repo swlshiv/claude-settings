@@ -30,7 +30,7 @@ Measured, 2026-12-24: each picker ran on its repo's planted defects (`.github/kn
 6. Degen, after its test split. Its gap report moves into the shared tool as a mode run by hand. Its own Python picker goes only if every pick is equal or wider. Its Swift picker stays, because it answers in test classes for a Mac run.
 7. q_max, banchi, joyous and tile_windows get a plan of their own after mailaudit.
 
-In each of lanes 4 to 6, no path names fewer tests after the switch than before it.
+In each of lanes 4 to 6, no path loses a test that can catch a mistake in it. Read each path that names fewer tests after the switch than before it.
 
 ## Left out
 
