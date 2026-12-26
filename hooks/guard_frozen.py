@@ -13,7 +13,7 @@ from guard_core import (
     CD_WORDS, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
     PowerShellScript, _expanded, _resolved, _split_heredocs, _strip_heredoc_bodies_unconditionally, basename,
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
-    segment_dirs, segment_tokens, split_segments, strip_heredoc_bodies,
+    dirs_before_segments, segment_dirs, segment_tokens, split_segments, strip_heredoc_bodies,
 )
 from guard_env import INLINE_HOME, INLINE_UNREAD, _JS_NAME, _quoted_words, _substitutions, script_spots
 
@@ -406,7 +406,7 @@ def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
         return is_frozen(path, where) and (makes_link or mixed or is_never_opened(path, where)
                                            or basename(path).lower() == "settings.json")
     predicate = shut if never_opened else is_frozen
-    hit = shell_write_hit(raw, cwd, predicate, _holds_frozen)
+    hit = shell_write_hit(raw, cwd, predicate, _holds_frozen, leaves_cwd=True)
     if hit:
         return hit
 
@@ -1417,15 +1417,27 @@ def _output_may_be_taken(parsed, scans) -> bool:
             or any(_unquoted(word).replace("\\", "") == "exec" for words in parsed for word in words))
 
 
+def _opens_with_the_only_cd(parsed, ends) -> bool:
+    """True when the command opens with `cd <folder>`, joins what follows by `&&`, `;` or a newline, names no other
+    folder move and runs no text in its own shell (`.`, `source`, `eval`). Only then is the folder the walk gives the
+    folder each later segment runs in: a `||`, a `!`, a second move or a `cd` in a shell's heredoc can make it another."""
+    bare = [[_unquoted(word).lstrip("({").replace("\\", "").lower() for word in words] for words in parsed]
+    return (len(bare) > 1 and len(bare[0]) == 2 and parsed[0][0] in CD_WORDS and ends[0] in ("&&", ";", "\n")
+            and sum(word in _FOLDER_MOVES for words in bare for word in words) == 1
+            and not any(word in (".", "source", "eval") for words in bare for word in words[:2]))
+
+
 def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
-                     command_position=False, predicate_command=False, script_data=False, protected=False) -> str:
+                     command_position=False, predicate_command=False, script_data=False, protected=False,
+                     leaves_cwd=False) -> str:
     """Return the path a shell command writes to that `predicate(path, cwd)` accepts, else ''.
     `holds(path, cwd)` tells a folder that holds such a path, for a linking `cp` (`_cp_link_source`).
     `follow_cd` hands `predicate` the folder a leading `cd` moved to (`dir_before_segment`), or `cwd`
     when that folder cannot be told. `predicate_command` also hands `predicate` the segment's command
     name as a third argument (`''` when none). `script_data` reads the script of a `python -c` or a
     `node -e` as data, for a caller that reads its shell spots on its own (`shell_write_hit`). `protected` reads the
-    write forms only the protected-path rule counts (`writes_to`)."""
+    write forms only the protected-path rule counts (`writes_to`). `leaves_cwd` drops a hit on a relative path that is
+    accepted from `cwd` but not from the folder an opening `cd` moved to. It never adds a hit."""
     holds = holds or (lambda path, where: _holds(path, where, predicate))
     cmd = _resolve_vars(cmd)
     ends = []
@@ -1443,6 +1455,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
     inner = []
     taken = _output_may_be_taken(parsed, scans)
     folders = list(segment_dirs(segments, cwd, ends)) if follow_cd else []   # one walk, so a long command stays linear
+    moved = list(dirs_before_segments(segments, cwd, ends)) if leaves_cwd and _opens_with_the_only_cd(parsed, ends) else []
     for number, raw in enumerate(parsed):
         linked = _cp_link_source(raw, holds, cwd)
         if linked:
@@ -1463,7 +1476,8 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             to_file = any(_writes_a_file(parsed[k]) for k in chain)
             searches = raw[0] == "grep" and not to_file and not taken and all(
                 kinds[k] == "printer" or parsed[k][:1] in (["head"], ["tail"]) for k in chain[1:])
-            if runs_nowhere and (quiet or not to_file):
+            # Nothing runs after the last segment, so this command cannot run what that segment writes.
+            if runs_nowhere and (quiet or not to_file or last == len(kinds) - 1):
                 data = data | _data_words(kinds[number], raw, cwd, parsed[:number])
         words, shown, script = [], [], []
         for index, word in enumerate(raw):
@@ -1505,6 +1519,9 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             if not word or word in (">", ">>"):
                 continue
             if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *position, protected=protected):
+                there, unsure = moved[number] if moved else (None, True)
+                if there and not unsure and not predicate(word, there):
+                    continue
                 return word
     for text in inner:
         hit = _shell_write_hit(text, cwd, predicate, holds, follow_cd, command_position, protected=protected)
@@ -1546,17 +1563,17 @@ def frozen_shell_hit(cmd: str, cwd: str) -> str:
     return _shell_write_hit(cmd, cwd, is_frozen, _holds_frozen)
 
 
-def shell_write_hit(raw: str, cwd: str, predicate, holds=None, follow_cd: bool = False) -> str:
+def shell_write_hit(raw: str, cwd: str, predicate, holds=None, follow_cd: bool = False, leaves_cwd: bool = False) -> str:
     """Return the path a whole shell command writes to that `predicate(path, cwd)` accepts, else ''.
     A shell reads the command with its heredoc bodies dropped, except a body a shell runs
     (`strip_heredoc_bodies`). The text a python, node, perl or ruby script holds is data: its heredoc body,
     a file written and then run by one, and the script of a `python -c` or `node -e` are read only at their
     shell spots (`script_spots`: os.system, subprocess, `%x`, a backtick in ruby). A crash of that reading
     falls back to reading every body, which refuses more and never less. `follow_cd` reads a relative path from the
-    folder a `cd` before it moved to (`_shell_write_hit`)."""
+    folder a `cd` before it moved to (`_shell_write_hit`); `leaves_cwd` reads it there only to drop a hit."""
     try:
         hit = _shell_write_hit(strip_heredoc_bodies(raw, shells_only=True, per_body=True), cwd, predicate, holds,
-                           follow_cd, script_data=True)
+                           follow_cd, script_data=True, leaves_cwd=leaves_cwd)
         texts = []
         resolved = _resolve_vars(raw)   # each body and `-c` script reads `$F` as the command's own assignment
         for lang, body, quote in interpreter_bodies(resolved):
