@@ -2682,14 +2682,20 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         with self.subTest(case="a stamp that is not JSON"):
             self.judge(self.lint_job("{not json"), 2, "unknown", draft_skip="unknown")
 
-    def read_job(self, reading, second=False, runner="ubuntu-latest", more="", comment=""):
-        """A committed child whose job `style` runs STATIC, with `reading` as its committed `ci-heavy-on-draft` reading
-        (None: no reading). `second`: one more job `guard` of the same kind."""
-        text = self.job(self.green(), "style", comment, run=self.STATIC, more=more, runner=runner)
+    SCRIPT = "python3 scripts/revert.py"  # a second step the probe cannot weigh
+
+    def read_job(self, reading, second=False, runner="ubuntu-latest", more="", comment="", run=STATIC):
+        """A committed child whose job `style` runs `run`, with `reading` as its committed `ci-heavy-on-draft` reading
+        (None: no reading). `second`: one more job `guard` that runs SCRIPT."""
+        text = self.job(self.green(), "style", comment, run=run, more=more, runner=runner)
         if second:
-            text = self.job(text, "guard", "", run="python3 scripts/revert.py")
+            text = self.job(text, "guard", "", run=self.SCRIPT)
         repo = self.repo(text).commit("base")
         return read_by_hand(repo, change={"ci-heavy-on-draft": reading})
+
+    def by_ran(self, *quotes):
+        """A `pass` reading in the `ran` form that holds each quote, joined by `" and "`."""
+        return 'pass - "%s" (ran git grep -n run: %s)' % ('" and "'.join(quotes), self.WORKFLOW)
 
     def test_a_committed_hand_reading_of_a_jobs_own_line_clears_its_unknown_line(self):
         quote = "run: " + self.STATIC
@@ -2716,8 +2722,35 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         with self.subTest(case="a stale reading: the child changed after it"):
             repo = self.read_job(ran).write("src/later.py").commit()
             self.judge(repo, 2, "unknown", draft_skip="unknown")
-        with self.subTest(case="a test step stays a gap"):
-            self.judge(self.read_job(ran, more="      - run: npm test\n"), 1, "out", draft_skip="gap")
+        with self.subTest(case="a test step stays a gap, quoted or not"):
+            reading = self.by_ran(quote, "run: npm test")
+            self.judge(self.read_job(reading, more="      - run: npm test\n"), 1, "out", draft_skip="gap")
+        other = "      - run: %s\n" % self.SCRIPT
+        with self.subTest(case="one reading with two quotes clears two jobs"):
+            self.judge(self.read_job(self.by_ran(quote, self.SCRIPT), second=True), 0, "in shape", draft_skip="pass")
+        with self.subTest(case="two unweighed steps in one job, both quoted"):
+            self.judge(self.read_job(self.by_ran(quote, self.SCRIPT), more=other), 0, "in shape", draft_skip="pass")
+        for held, left in ((self.STATIC, self.SCRIPT), (self.SCRIPT, self.STATIC)):
+            with self.subTest(case="two unweighed steps in one job, one quoted", quoted=held):
+                lines = self.judge(self.read_job(self.by_ran(held), more=other), 2, "unknown", draft_skip="unknown")
+                self.assertIn(left, lines["draft-skip"], "the line does not print the command still to quote")
+        with self.subTest(case="the line of a named step prints its command"):
+            named = "      - name: Static\n        run: %s\n" % self.STATIC
+            lines = self.judge(self.read_job(None, run=None, more=named + HANG_DOWNLOAD), 2, "unknown",
+                               draft_skip="unknown")
+            self.assertIn(self.STATIC, lines["draft-skip"], "the line does not print the command to quote")
+        for whole in (self.STATIC, "- run: " + self.STATIC):
+            with self.subTest(case="a whole line of the script", quote=whole):
+                self.judge(self.read_job(self.by_ran(whole)), 0, "in shape", draft_skip="pass")
+        for part in ("run:", "- run:", "runs-on: ubuntu-latest", "make", "ci-check-static", "run: make ci-check"):
+            with self.subTest(case="a quote that is not a whole line of the script", quote=part):
+                self.judge(self.read_job(self.by_ran(part)), 2, "unknown", draft_skip="unknown")
+        block = "|\n          # a light check only\n          " + self.STATIC
+        with self.subTest(case="a line of a block script"):
+            self.judge(self.read_job(self.by_ran(self.STATIC), run=block), 0, "in shape", draft_skip="pass")
+        with self.subTest(case="a comment line of the script"):
+            reading = self.by_ran("# a light check only")
+            self.judge(self.read_job(reading, run=block), 2, "unknown", draft_skip="unknown")
         with self.subTest(case="a macOS job stays a gap"):
             self.judge(self.read_job(ran, runner="macos-latest"), 1, "out", draft_skip="gap")
 
