@@ -64,7 +64,7 @@ The owner makes it, and it is not made: delete guard rule `agent-no-mcp-tools` (
 ## Cost
 
 - The mod starts a `python3` for each agent MCP call, reads included, and none for the session's own call (`mods/session-board/session-board.test.mjs` pins the latter). An allowed call writes no file, and a refusal appends a guard log line (`amk_cost_case`, tests/guard/s44300-agent-mcp-kind.py).
-- A terminal command costs one guard process start, in every session, and writes what a shell call writes.
+- A terminal command costs one guard process start, in every session, and writes what a shell call writes; class `McpToolMatcher` in `lint/test_settings_matcher.py` pins its matcher entry.
 - One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins the one guard entry.
 - One `rm_prompt_answer.py` process start per MCP permission prompt, in every session, from the PermissionRequest entry; class `PermissionRequestMatchers` in `lint/test_settings_matcher.py` pins that entry. The hook reads the override file, if any, and writes no file, since an agent's call cannot spend a one-act override. A refused prompt appends no guard log line.
 - An agent MCP call reads settings.json at most twice: once, or twice when the first copy cannot be read or has no permissions key. The cost case `agent_mcp_cost_case` pins it. Its file is tests/guard/s43811-agent-no-mcp-tools.py.

@@ -2456,10 +2456,12 @@ def judge(payload) -> None:
     # 8c. agent-no-mcp-tools. An agent's call to an MCP tool that the allow list does not cover would raise a permission
     # prompt that no one answers. The claude-code-remote server is judged by 8b, which refuses its outward tools first;
     # its read tools pass here, as they did before this rule. An override lifts it.
-    mcp_name = TERMINAL_RUN_TOOL if sent_tool == TERMINAL_RUN_TOOL else tool  # a terminal call is judged here as sent
-    if (payload.get("agent_id") and mcp_name.startswith("mcp__") and not mcp_name.startswith(REMOTE_SERVER + "__")
-            and not mcp_allow_covers(mcp_name, mcp_allow_entries())):
-        refuse(mcp_name, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, mcp_name)
+    if (payload.get("agent_id") and tool.startswith("mcp__") and not tool.startswith(REMOTE_SERVER + "__")
+            and not mcp_allow_covers(tool, mcp_allow_entries())):
+        refuse(tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, tool)
+    # A terminal call now read as Bash is judged here by the name sent.
+    if payload.get("agent_id") and sent_tool == TERMINAL_RUN_TOOL and not mcp_allow_covers(sent_tool, mcp_allow_entries()):
+        refuse(sent_tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, sent_tool)
     # A page call now read as ArtifactData is judged by the name sent. A claude-artifacts call keeps its mapped name.
     if (payload.get("agent_id") and tool == DATA_TOOL and sent_tool.startswith("mcp__")
             and not sent_tool.startswith(CLAUDE_ARTIFACTS_DB) and not mcp_allow_covers(sent_tool, mcp_allow_entries())):
