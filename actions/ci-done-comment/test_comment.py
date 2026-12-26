@@ -406,6 +406,7 @@ class Poster(unittest.TestCase):
 
     def test_the_poster_posts_one_failed_required_check(self):
         rc, out, got = self.post()
+        # copy-of: actions/ci-done-comment/early_red.py: a pin that must not read its subject; this case fails when the two differ
         self.assertEqual(got, {"name": REQUIRED_CHECK, "head_sha": GROUP_HEAD, "status": "completed", "conclusion": "failure",
                                "details_url": "https://example/run", "output[title]": "CI job a job name failed",
                                "output[summary]": "https://example/run"}, "the posted check run differs")
