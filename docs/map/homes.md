@@ -26,6 +26,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - the waiting page's database as a session's own `db_list` results hold it — `skills/waiting-page/session_lists.py:read_set`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
+- finding Python for a Windows launcher in `bin/`, past the WindowsApps alias — `bin/_py.cmd`
 - the list of files that make up the guard set, read by install.sh and the CI scope script — `hooks/guard-set.txt`
 - picking the suites that can catch a mistake in a file of a repository — `lint/shared_picker.py:Repo`
 
