@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "
 import _test_install  # noqa: E402  the installed copy and its pointer clone
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 import check_glossary  # noqa: E402  the glossary the words group reads; a case patches it in this process
+import check_retired_names  # noqa: E402  the retired-names table a case checks its own names against
 import layout  # noqa: E402
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # appended, so hooks/ never shadows a lint module
 import _nowindow  # noqa: E402  the hang stop's one number (decision hang-stop)
@@ -501,6 +502,214 @@ class Design(unittest.TestCase):
         parts = re.findall(r'"([^"]+)"', found.group(1))
         code, out = Repo(self).write("a.tsx").write("/".join(parts), SHOOT).run("design")
         self.assertIn("screens named: pass", out)
+
+
+SINK_BAD = "In order to save, press it."  # one STE011 error
+
+
+class ChildScreenSteps:
+    """A child whose other design items are in shape, with one clean screen file. EXCLUDE, the caller's own extra
+    exclude list, is stripped."""
+
+    APP = "ios/App.swift"
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("EXCLUDE", None)
+
+    def child(self, *files, app=True):
+        repo = Repo(self).write(".claude/shoot.json", SHOOT).write("src/tokens.css")
+        if app:
+            repo.write(self.APP, Design.CLEAN_SWIFT)
+        for rel, text in files:
+            repo.write(rel, text)
+        return repo
+
+    @staticmethod
+    def rows(out, item):
+        return [line for line in out.splitlines() if line.startswith("  %s: " % item)]
+
+
+class ChildScreenCopy(ChildScreenSteps, unittest.TestCase):
+    """`design` ui copy: what hides an app screen file from the lint, and the screen text that .js and .ts set
+    (step child-screen-rows)."""
+
+    def test_an_exclude_entry_that_hides_a_screen_file_is_a_gap(self):
+        for name, entry, files, hidden, app in (
+                ("the only screen file", "web/**", (("web/A.tsx", "<p>Save.</p>\n"),), ["web/A.tsx"], False),
+                ("one of two, clean", "web/**", (("web/A.tsx", "<p>Save.</p>\n"),), ["web/A.tsx"], True),
+                ("an exact path", "web/B.html", (("web/B.html", Design.BAD_PAGE),), ["web/B.html"], True),
+                ("two files under one entry", "web/**",
+                 (("web/A.tsx", "<p>Save.</p>\n"), ("web/B.html", "<p>Save.</p>\n")), ["web/A.tsx", "web/B.html"], True)):
+            with self.subTest(name):
+                repo = self.child((".ste-lint-exclude", entry + "\n"), *files, app=app)
+                code, out = repo.run("design")
+                for rel in hidden:
+                    self.assertIn("  ui copy: gap - %s hides screen file %s\n" % (entry, rel), out,
+                                  "%s is hidden and no row says so" % rel)
+                self.assertEqual((code, head(out).startswith("design: out")), (1, True), out)
+
+    def test_a_ste_setting_that_hides_a_screen_file_is_a_gap(self):
+        for name, settings, entry in (
+                ("exclude", {"exclude": ["web/**"]}, r"(\.ste\.json|web/\*\*)"),
+                ("disable", {"disable": ["STE011"]}, r"(\.ste\.json|STE011)")):
+            with self.subTest(name):
+                repo = self.child((".ste.json", json.dumps(settings)), ("web/A.html", Design.BAD_PAGE))
+                out = repo.run("design")[1]
+                self.assertRegex(out, r"(?m)^  ui copy: gap - .*%s.* hides screen file web/A\.html$" % entry)
+
+    def test_a_ste_disable_mark_that_hides_a_screen_line_is_a_gap(self):
+        for name, rel, text in (
+                ("same line", "ios/B.swift", 'Text("%s") // ste-disable-line STE011: short\n' % SINK_BAD),
+                ("next line", "web/A.html", "<!-- ste-disable-next-line STE011: short -->\n" + Design.BAD_PAGE)):
+            with self.subTest(name):
+                code, out = self.child((rel, text)).run("design")
+                self.assertRegex(out, r"(?m)^  ui copy: gap - .*ste-disable.* hides screen file %s$" % re.escape(rel))
+                self.assertEqual(code, 1, out)
+
+    def test_an_entry_or_mark_that_hides_no_screen_file_is_no_gap(self):
+        hidden = (".ste-lint-exclude", "docs/**\ntransfer/\nnotes/*.md\ntests/**\ngone/**\n")
+        for name, files in (
+                ("excluded documents and tests", (hidden, ("docs/mock.html", Design.BAD_PAGE),
+                                                  ("transfer/a.md", SINK_BAD + "\n"), ("notes/a.md", SINK_BAD + "\n"),
+                                                  ("tests/a.html", Design.BAD_PAGE))),
+                ("a .ste.json exclude of documents", ((".ste.json", json.dumps({"exclude": ["docs/**", "*.md"]})),
+                                                      ("README.md", SINK_BAD + "\n"))),
+                ("a .ste.json that hides nothing", ((".ste.json", json.dumps({"allow_words": ["tally"]})),)),
+                ("a mark in a document", (("README.md", "<!-- ste-disable-file -->\n" + SINK_BAD + "\n"),))):
+            with self.subTest(name):
+                code, out = self.child(*files).run("design")
+                self.assertRegex(Design.copy_line(out), r"ui copy: pass - ", name)
+                self.assertNotIn("hides screen file", out)
+                self.assertEqual(code, 0, out)
+
+    def script(self, rel, text):
+        return self.child(("web/index.html", "<p>Save.</p>\n"), (rel, text)).run("design")
+
+    def test_screen_text_set_by_a_text_sink_is_read(self):
+        sinks = [(name, "el.%s = \"%s\";" % (name, SINK_BAD)) for name in ("textContent", "innerText", "placeholder", "title")]
+        sinks += [("setAttribute %s" % name, "el.setAttribute(\"%s\", \"%s\");" % (name, SINK_BAD))
+                  for name in ("aria-label", "placeholder", "title")]
+        sinks += [("single quotes", "el.title = '%s';" % SINK_BAD),
+                  ("a template literal", "el.title = `%s`;" % SINK_BAD),
+                  ("a comment opener inside a string", 'const u = "http://x/*"; el.title = "%s";' % SINK_BAD),
+                  ("after a lone quote in a comment", "// don't\nel.title = \"%s\";" % SINK_BAD)]
+        for rel in ("web/a.js", "web/a.ts"):
+            for name, code_text in sinks:
+                with self.subTest(rel=rel, sink=name):
+                    text = "const el = document.body;\n%s\n" % code_text
+                    line = text[:text.index(SINK_BAD)].count("\n") + 1
+                    code, out = self.script(rel, text)
+                    self.assertRegex(Design.copy_line(out), r"ui copy: gap - .*%s:%d\b" % (re.escape(rel), line))
+                    self.assertEqual(code, 1, out)
+
+    def test_a_multi_line_template_literal_given_to_a_sink_is_read(self):
+        code, out = self.script("web/a.js", "el.textContent = `\n  %s\n`;\n" % SINK_BAD)
+        self.assertRegex(Design.copy_line(out), r"ui copy: gap - .*web/a\.js:[12]\b")
+        self.assertEqual(code, 1, out)
+
+    def test_a_script_string_that_no_sink_takes_passes(self):
+        for name, rel, text in (
+                ("a log line", "web/a.js", 'console.log("%s");\n' % SINK_BAD),
+                ("a plain variable", "web/a.ts", 'const why = "%s";\n' % SINK_BAD),
+                ("a sink in a comment", "web/a.js", '// el.title = "%s";\n/* el.innerText = "%s" */\n' % (SINK_BAD, SINK_BAD)),
+                ("a sink inside a string", "web/a.js", "console.log('el.title = \"%s\"');\n" % SINK_BAD),
+                ("a sink inside a template literal", "web/a.js", "log(`\nel.title = \"%s\";\n`);\n" % SINK_BAD),
+                ("another attribute", "web/a.js", 'el.setAttribute("data-why", "%s");\n' % SINK_BAD),
+                ("a clean sink", "web/a.js", 'el.title = "Press the key to save.";\n'),
+                ("a test file", "web/a.test.js", 'el.title = "%s";\n' % SINK_BAD)):
+            with self.subTest(name):
+                code, out = self.script(rel, text)
+                self.assertRegex(Design.copy_line(out), r"ui copy: pass - ", name)
+                self.assertEqual(code, 0, out)
+
+
+class ChildOwnShoot(ChildScreenSteps, unittest.TestCase):
+    """`design` screenshot command: an own command that takes the picture itself, beside .claude/shoot.json
+    (step child-screen-rows)."""
+
+    ROW = "  screenshot command: partial - own command beside .claude/shoot.json: %s\n"
+
+    def test_an_own_command_that_takes_the_picture_beside_the_config_is_partial(self):
+        for name, files, listed in (
+                ("page.screenshot", (("scripts/screenshot.mjs", "await page.screenshot({ path: 'a.png' });\n"),),
+                 "scripts/screenshot.mjs"),
+                ("a browser flag", (("scripts/shoot-pages.sh", "#!/bin/sh\nchrome --headless --screenshot http://x\n"),),
+                 "scripts/shoot-pages.sh"),
+                ("a Makefile recipe", (("Makefile", "screenshot:\n\tscreencapture -x a.png\n"),),
+                 "Makefile target screenshot"),
+                ("a package.json script", (("package.json", json.dumps({"scripts": {"screenshot": "screencapture a.png"}})),),
+                 "package.json script screenshot")):
+            with self.subTest(name):
+                code, out = self.child(*files).run("design")
+                self.assertIn(self.ROW % listed, out, "an own command takes the picture and the row passes it")
+                self.assertEqual((code, head(out).startswith("design: partial")), (1, True), out)
+
+    def test_a_wrapper_or_a_server_of_the_shared_shoot_passes(self):
+        for name, files in (
+                ("a make wrapper", (("Makefile", "shoot:\n\t~/.claude/bin/shoot\n"),)),
+                ("a script wrapper", (("scripts/screenshot.sh", '#!/bin/sh\nexec "$HOME/.claude/bin/shoot" "$@"\n'),)),
+                ("a package.json wrapper", (("package.json", json.dumps({"scripts": {"shoot": "~/.claude/bin/shoot"}})),)),
+                ("a server that shoot uses", (("tools/shoot-server.mjs", "createServer(serve).listen(5173);\n"),)),
+                ("a test that takes a picture", (("tests/screenshot.mjs", "await page.screenshot();\n"),))):
+            with self.subTest(name):
+                code, out = self.child(*files).run("design")
+                self.assertIn("  screenshot command: pass - the shared shoot reads .claude/shoot.json\n", out, name)
+                self.assertEqual(code, 0, out)
+
+    def test_a_package_json_that_cannot_be_read_is_unknown(self):
+        repo = self.child(("package.json", "{}\n"))
+        with open(os.path.join(repo.root, "package.json"), "wb") as handle:
+            handle.write(b'{"scripts": {}}\n\xff\xfe\n')
+        code, out = repo.run("design")
+        self.assertRegex(out, r"(?m)^  screenshot command: unknown - .*package\.json")
+        self.assertEqual((code != 0, head(out).startswith("design: unknown")), (True, True), out)
+
+
+class ChildOwnTool(ChildScreenSteps, unittest.TestCase):
+    """`design` own shared tool: a tracked script outside tests with the base name of a tool that bin/ holds
+    (step child-screen-rows)."""
+
+    BIN = os.path.join(os.path.dirname(HERE), "bin")
+
+    def shared(self):
+        names = sorted({os.path.splitext(name)[0] for name in os.listdir(self.BIN)
+                        if os.path.isfile(os.path.join(self.BIN, name))})
+        self.assertLessEqual({"screen-check", "duo-fold", "ios-ship", "shoot", "sim-test"}, set(names), "scope: bin/")
+        return names
+
+    def assert_own(self, rel, text="#!/bin/sh\necho own\n"):
+        code, out = self.child((rel, text)).run("design")
+        self.assertIn("  own shared tool: gap - %s\n" % rel, out, "%s is an own copy and no row names it" % rel)
+        self.assertEqual((code, head(out).startswith("design: out")), (1, True), out)
+
+    def test_a_script_named_as_a_shared_tool_is_a_gap(self):
+        for rel in ("tools/screen-check.sh", "scripts/screen-check.sh", "tools/duo-fold.py", "scripts/ios-ship.mjs",
+                    "tools/duo-fold"):
+            with self.subTest(rel):
+                self.assert_own(rel)
+
+    def test_the_tool_names_are_those_bin_holds(self):
+        self.shared()
+        for name in ("sim-test", "sim-lease", "item-search"):
+            with self.subTest(name):
+                self.assert_own("tools/%s.sh" % name)
+
+    def test_two_copies_are_two_rows(self):
+        out = self.child(("tools/screen-check.sh", "#!/bin/sh\n"), ("scripts/duo-fold.sh", "#!/bin/sh\n")).run("design")[1]
+        self.assertEqual(sorted(self.rows(out, "own shared tool")),
+                         ["  own shared tool: gap - scripts/duo-fold.sh", "  own shared tool: gap - tools/screen-check.sh"], out)
+
+    def test_a_test_a_config_a_document_or_another_name_is_no_copy(self):
+        for rel in ("tests/screen-check.sh", "test/fixtures/duo-fold.py", "tools/ios-ship.json", "docs/screen-check.md",
+                    "tools/screen-check-notes.sh", "tools/shoot-server.mjs", "scripts/my-duo-fold.sh",
+                    "node_modules/x/screen-check.sh", ".claude/skills/x/screen-check.sh"):
+            with self.subTest(rel):
+                code, out = self.child((rel, "x\n")).run("design")
+                self.assertEqual([row for row in self.rows(out, "own shared tool") if ": pass - " not in row], [], out)
+                self.assertEqual(code, 0, out)
 
 
 STARTER = os.path.join(os.path.dirname(HERE), "skills", "ios-apps", "scripts", "new_app.py")
@@ -1710,6 +1919,61 @@ class Ios(unittest.TestCase):
         sys.path.insert(0, HERE)
         import compliance_probes
         self.assertEqual(set(compliance_probes.ACCOUNT_KEYS), keys)
+
+
+class ChildScreenIos(unittest.TestCase):
+    """`ios` test diagnostics also reads action.yml files and files whose first line is a shell shebang (step
+    child-screen-rows). A Python script stays out: a docstring that shows the command is no run."""
+
+    BARE = "xcodebuild test -scheme Tally"
+    DIAG_PASS = Ios.DIAG_PASS
+
+    def action(self, run):
+        return ("name: ui\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n        %s\n" % run)
+
+    def red(self, rel, text):
+        code, out = write_starter(Repo(self)).write(rel, text).run("ios")
+        self.assertIn(Ios.diag_gap(rel), out, "%s runs tests with no diagnostics flag and the row does not name it" % rel)
+        self.assertEqual(code, 1, out)
+
+    def test_an_action_file_that_runs_tests_is_a_gap(self):
+        for rel in (".github/actions/ui/action.yml", "action.yaml"):
+            with self.subTest(rel):
+                self.red(rel, self.action(self.BARE))
+
+    def test_a_shell_shebang_file_that_runs_tests_is_a_gap(self):
+        for rel, shebang in (("bin/uitest", "#!/bin/sh"), ("bin/uitest", "#!/bin/bash"),
+                             ("tools/uitest", "#!/usr/bin/env bash"), ("tools/uitest", "#!/usr/bin/env zsh")):
+            with self.subTest(rel=rel, shebang=shebang):
+                self.red(rel, "%s\n%s\n" % (shebang, self.BARE))
+
+    def test_what_is_no_run_or_has_the_flag_passes(self):
+        flag = self.BARE + " -collect-test-diagnostics never"
+        for name, rel, text in (
+                ("an action with the flag", ".github/actions/ui/action.yml", self.action(flag)),
+                ("a shell file with the flag", "bin/uitest", "#!/bin/sh\n%s\n" % flag),
+                ("a Python docstring", "bin/uitest-py", '#!/usr/bin/env python3\n"""Shows the run:\n\n    %s\n"""\n' % self.BARE),
+                ("a .py docstring", "tools/x.py", '"""\n%s\n"""\n' % self.BARE),
+                ("a node shebang", "bin/uitest-js", "#!/usr/bin/env node\nconst shown = `\n%s\n`\n" % self.BARE),
+                ("a file with no shebang", "NOTES", "%s\n" % self.BARE),
+                ("a shebang below line 1", "NOTES", "Start a script with\n#!/bin/sh\n%s\n" % self.BARE),
+                ("a comment in a shell file", "bin/uitest", "#!/bin/sh\n# %s\necho ok\n" % self.BARE)):
+            with self.subTest(name):
+                code, out = write_starter(Repo(self)).write(rel, text).run("ios")
+                self.assertIn(self.DIAG_PASS, out, name)
+                self.assertEqual(code, 0, out)
+
+    def test_an_action_or_shell_file_that_cannot_be_read_is_unknown(self):
+        for rel, content in (("bin/uitest", b"#!/bin/sh\n\xff\xfe\n"),
+                             (".github/actions/ui/action.yml", b"name: ui\n\xff\xfe\n")):
+            with self.subTest(rel):
+                repo = write_starter(Repo(self)).write(rel)
+                with open(os.path.join(repo.root, *rel.split("/")), "wb") as handle:
+                    handle.write(content)
+                code, out = repo.run("ios")
+                self.assertIn("  test diagnostics: unknown - %s cannot be read\n" % rel, out,
+                              "an unread %s is not reported as unknown" % rel)
+                self.assertEqual(code, 2, out)
 
 
 class Excel(unittest.TestCase):
@@ -9013,6 +9277,151 @@ def job_routes(**changed):
         routes[RUNS_PATH + str(number)] = run_route(number, "completed")
         routes[jobs_path(number)] = jobs_route(number, changed.get("run%d" % number, jobs))
     return routes
+
+
+# Retired names, built from parts: lint/check_retired_names.py refuses them in this file.
+OLD_PROOF = "red" + " proof"
+OLD_PROOF_PATH = "red" + "-proof"
+OLD_WORD = "owner's" + " word"
+OLD_HELPER = "sub" + "agent"
+EVERYDAY = ("owner " + "word", "waiting " + "page", "hand" + "over")
+
+
+class ChildNamesSteps(StrictSteps):
+    """A pushed, clean child, so that each name in it is on an old line, and `words` is the one real group."""
+
+    def pushed(self, *files):
+        repo = Repo(self, origin=True)
+        for rel, text in files:
+            repo.write(rel, text)
+        return self.child(repo=repo)  # its base commit holds `files`, so the hand readings stay fresh
+
+    def scope(self):
+        with open(os.path.join(os.path.dirname(HERE), "GLOSSARY.md"), encoding="utf-8") as handle:
+            table = {row[0] for row in check_retired_names.retired_rows(handle.read())}
+        self.assertLessEqual({OLD_PROOF, OLD_PROOF_PATH, OLD_WORD, OLD_HELPER}, table, "scope: the table lost a name")
+        self.assertFalse(table & set(EVERYDAY), "scope: an everyday word is in the table")
+
+    def counted_names(self, result, *found):
+        """One miss for each of `found`, each a (name, `path:line`) pair that the output holds."""
+        code, lines = result[0], result[1]
+        out = "\n".join(lines)
+        for name, place in found:
+            self.assertRegex(out, "(?i)%s: %s " % (re.escape(name), re.escape(place)), "no row names %s" % place)
+        self.assertEqual(code, 1, out)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), 0 unknown;" % len(found)), out)
+
+
+class ChildOldNames(ChildNamesSteps, unittest.TestCase):
+    """`words` reads the parent's retired names over a child's whole code and rule files (step child-screen-rows)."""
+
+    def names(self, *files):
+        return self.strict(self.pushed(*files), real=("words",))
+
+    def test_a_retired_name_on_an_old_line_of_code_or_a_rule_file_is_a_miss(self):
+        self.scope()
+        for label, rel, text, name, line in (
+                ("a Python comment", "src/checks.py", "# a %s comes first\n" % OLD_PROOF, OLD_PROOF, 1),
+                ("CLAUDE.md", "CLAUDE.md", "# App\n\n- Show a %s.\n" % OLD_PROOF, OLD_PROOF, 3),
+                ("a path rule", ".claude/rules/ios.md", "Show a %s.\n" % OLD_PROOF, OLD_PROOF, 1),
+                ("a shell comment", "tools/build.sh", "#!/bin/sh\n# the %s run\n" % OLD_PROOF, OLD_PROOF, 2),
+                ("a Swift test", "AppTests/A.swift", "// these cases are the %s\n" % OLD_PROOF, OLD_PROOF, 1),
+                ("inside a longer word", "src/a.js", "const run_%s_id = 1;\n" % OLD_HELPER, OLD_HELPER, 1),
+                ("a whole-word name", "web/a.js", "// this needs the %s\n" % OLD_WORD, OLD_WORD, 1),
+                ("after a comment opener in a string", "web/a.js",
+                 'const u = "http://x/*"; // the %s step\n' % OLD_PROOF, OLD_PROOF, 1),
+                ("after a lone quote in JSX text", "web/A.tsx",
+                 "export const A = () => <p>Don't stop</p>;\n// the %s step\n" % OLD_PROOF, OLD_PROOF, 2),
+                ("in a multi-line template literal", "web/a.js", "const s = `\n  the %s step\n`;\n" % OLD_PROOF, OLD_PROOF, 2),
+                ("outside the owner's quotes", "src/a.py",
+                 '# owner, 2026-01-02: "yes", so keep the %s\n' % OLD_PROOF, OLD_PROOF, 1),
+                ("a child with its own glossary", "src/b.py", "# a %s\n" % OLD_PROOF, OLD_PROOF, 1)):
+            with self.subTest(label):
+                files = [(rel, text)]
+                if label == "a child with its own glossary":
+                    files.append(("GLOSSARY.md", "# Glossary\n\n## Terms\n\n| Term | Meaning | Home | Not |\n|---|---|---|---|\n"
+                                                 "| tally | A count. | `README.md` | - |\n"))
+                self.counted_names(self.names(*files), (name, "%s:%d" % (rel, line)))
+
+    def test_a_retired_name_in_an_old_path_is_a_miss(self):
+        self.scope()
+        self.counted_names(self.names(("scripts/%s.sh" % OLD_PROOF_PATH, "#!/bin/sh\n")),
+                           (OLD_PROOF_PATH, "scripts/%s.sh:-" % OLD_PROOF_PATH))
+
+    def test_each_retired_name_is_its_own_miss(self):
+        self.scope()
+        self.counted_names(self.names(("src/a.py", "# a %s\n\n# the %s\n" % (OLD_PROOF, OLD_WORD))),
+                           (OLD_PROOF, "src/a.py:1"), (OLD_WORD, "src/a.py:3"))
+
+    def test_what_is_no_retired_name_of_the_child_passes(self):
+        self.scope()
+        everyday = "".join("# the %s\n" % word for word in EVERYDAY)
+        for label, rel, text in (
+                ("the owner's quoted words", "src/a.py", '# owner, 2026-01-02 10:00 CST: "show the %s first"\n' % OLD_PROOF),
+                ("quoted words in a rule file", "CLAUDE.md", '- Cases run (owner, 2026-01-02: "no %s, no merge").\n' % OLD_PROOF),
+                ("a marked fixture line", "tests/test_names.py",
+                 'GONE = "%s"  # glossary-ok: the case checks that the name is gone\n' % OLD_PROOF),
+                ("inside another word", "src/a.py", "# a %s\n" % ("shared " + "proof")),
+                ("Claude Code's own key", "src/a.py", "kind = data['%s_type']\n" % OLD_HELPER),
+                ("docs", "docs/a.md", "A %s.\n" % OLD_PROOF),
+                ("records", "records/a.md", "A %s.\n" % OLD_PROOF),
+                ("a README", "README.md", "A %s.\n" % OLD_PROOF),
+                ("everyday words on old lines", "src/a.py", everyday),
+                ("everyday words in a rule file", "CLAUDE.md", everyday.replace("# ", "- "))):
+            with self.subTest(label):
+                code, lines = self.names((rel, text))[:2]
+                self.assertEqual((code, len(lines)), (0, 1), "%s: %r" % (label, lines))
+
+    def test_a_change_run_is_not_red_on_an_old_line(self):
+        self.scope()
+        repo = self.pushed(("src/a.py", "# a %s\n" % OLD_PROOF), ("CLAUDE.md", "Show a %s.\n" % OLD_PROOF))
+        repo.branch("lane").write("src/b.py", "NEW = 2\n").commit("change")
+        code, out = repo.run("words")
+        self.assertEqual((code, head(out), hits(out)), (0, "words: in shape", []), out)
+
+    def test_a_words_run_with_no_base_reads_the_retired_names_over_the_tree(self):
+        self.scope()
+        code, out = Repo(self).write("src/a.py", "# a %s\n" % OLD_PROOF).run("words")
+        self.assertEqual([(name.lower(), rel, line) for name, rel, line in hits(out)], [(OLD_PROOF, "src/a.py", "1")], out)
+        self.assertEqual((code, head(out)), (1, "words: out"), out)
+
+
+class ChildScreenStrict(ChildNamesSteps, unittest.TestCase):
+    """`strict` counts each gap of the child-screen-rows groups as a miss of its own."""
+
+    def gaps(self, group, files, misses, *named, make=None):
+        repo = Repo(self, origin=True)
+        if make:
+            make(repo)
+        for rel, text in files:
+            repo.write(rel, text)
+        self.child(repo=repo)
+        code, lines = self.strict(repo, real=(group,))[:2]
+        out = "\n".join(lines)
+        for part in named:
+            self.assertIn(part, out)
+        self.assertEqual(code, 1, out)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), 0 unknown;" % misses), out)
+
+    SCREENS = ((".claude/shoot.json", SHOOT), ("src/tokens.css", "x\n"), ("ios/App.swift", Design.CLEAN_SWIFT))
+
+    def test_a_test_run_in_a_shebang_file_is_one_miss(self):
+        self.gaps("ios", [("bin/uitest", "#!/bin/sh\nxcodebuild test -scheme Tally\n")], 1,
+                  "test diagnostics: gap - bin/uitest ", make=write_starter)
+
+    def test_each_hidden_screen_file_is_a_miss(self):
+        self.gaps("design", [*self.SCREENS, (".ste-lint-exclude", "web/**\n"), ("web/A.html", "<p>Save.</p>\n"),
+                             ("web/B.html", "<p>Save.</p>\n")], 2,
+                  "hides screen file web/A.html", "hides screen file web/B.html")
+
+    def test_an_own_screenshot_command_is_one_miss(self):
+        self.gaps("design", [*self.SCREENS, ("scripts/screenshot.mjs", "await page.screenshot();\n")], 1,
+                  "own command beside .claude/shoot.json: scripts/screenshot.mjs")
+
+    def test_each_own_tool_copy_is_a_miss(self):
+        self.gaps("design", [*self.SCREENS, ("tools/screen-check.sh", "#!/bin/sh\n"),
+                             ("scripts/duo-fold.sh", "#!/bin/sh\n")], 2,
+                  "own shared tool: gap - tools/screen-check.sh", "own shared tool: gap - scripts/duo-fold.sh")
 
 
 class HandRows(StrictSteps, unittest.TestCase):
