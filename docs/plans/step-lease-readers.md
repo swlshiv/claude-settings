@@ -30,7 +30,7 @@ Left, still read as tags: `merge --idle-lanes` and `skills/roadmap/build.py`, wh
 
 ## Picks that keep what main does
 
-- The load brake's tag check is deleted: no start writes the tag it read. Local lanes get no new brake.
+- The load brake's tag check is deleted: no start writes the tag it read. A local lane that another session started stops at Full by the app's own record of the start (decision `machine-load-brake`, Started sessions).
 - A lane dropped for a bad slug still prints an unknown line.
 - An untagged lane is still listed as before.
 - The slice 7 read is a command, with no new CI check.

@@ -35,8 +35,8 @@ from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 # explicit background Agent or Task call. An Agent or Task call passes at busy only when it leaves
 # run_in_background out or sets it false. (In the desktop harness a left-out call still runs in the background
 # and the field is not offered, so busy does not slow an Agent call there.) Full (memory over its Full point, row memory-full, disk free
-# under the smaller of 15% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. Only an
-# agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
+# under the smaller of 15% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. A shell
+# or file write also reads load (RUNNING_AGENT_TOOLS, below) when an agent makes it, or on a Mac a session with a desktop id. A cloud session (CLAUDE_CODE_REMOTE
 # "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy memory,
 # busy disk and every running-agent call. A cloud start and a cloud heavy shell command are also judged on the CPU, by the
 # "cloud" row of hooks/limits.json (decision machine-load-brake, "Cloud sessions").
@@ -775,8 +775,8 @@ def load_hit(tool: str, tool_input) -> tuple:
 
 # A RUNNING AGENT (decision machine-load-brake, "Running agents"). An agent's own call that can fill a disk (a shell or
 # a file write) reads the load once, inside this hook that already runs for the call. Full refuses it, so an agent
-# stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. The orchestrator's own calls read nothing,
-# so the session that frees the disk is never braked by the full disk.
+# stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. An orchestrator the owner opened from
+# nothing or forked himself, or one with a hat of lease.BRAKE_HATS, is never braked by the full disk, so it can free it; started_session_hit judges the other sessions.
 RUNNING_AGENT_TOOLS = SHELL_TOOLS + WRITE_TOOLS
 LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
                            "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
@@ -867,7 +867,7 @@ def last_commit_call(tool: str, tool_input) -> bool:
 
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
-    per such call; none for the orchestrator, and none for a
+    per such call; none for a session's own call, which started_session_hit judges, and none for a
     start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
@@ -884,9 +884,95 @@ def running_agent_hit(payload, tool: str) -> tuple:
     return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
+# A SESSION THAT ANOTHER SESSION STARTED (owner, 17:47 CST Dec 24 2026, card 1361; decision machine-load-brake, "Started sessions").
+# Its own shell and file writes stop at Full as a running agent's do. The desktop app's record of the session names the one that
+# started it. A session that holds a hat of lease.BRAKE_HATS goes on: it is the one that frees the machine.
+LOAD_STARTED_FULL_REASON = (
+    "the machine is full (%s), and another session started this one, so its commands and file writes stop until the load drops. "
+    "If you changed files, first keep your work: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
+    "(in another folder, `git -C <dir>` on each). Write your own handoff too: that passes. Then set one one-time check-in to go on, tell the session that started you the "
+    "reading, and end your turn. (decision machine-load-brake, a full machine stops a session that another session started)")
+
+
+STARTED_STOP_PLATFORM = "darwin"   # the ruling names a full Mac
+
+
+def started_session_ids():
+    """The ids this session goes by (its desktop id, its current chat and its earlier chats) when the desktop app's record says another
+    session started it (`spawnedFrom`), else None. A card the owner clicked counts as started. None for a session the owner opened from nothing or forked himself (`userFork`), for a fork the
+    record does not say who made, for one with no desktop id, and for a record that cannot be read. One glob and one file read."""
+    import lease   # here, not at the top: most calls never reach this read
+    import override
+    host = lease.host_local_id()
+    record, _why = override.desktop_record(host[len(override.DESKTOP_PREFIX):]) if host else (None, "")
+    parent = record.get("spawnedFrom") if record else None
+    if not isinstance(parent, dict) or not parent.get("sessionId"):
+        return None
+    if record.get("forkedFromSessionId") and parent.get("userFork") is not False:
+        return None
+    prior = record.get("priorCliSessionIds")
+    return [host, record.get("cliSessionId")] + (prior if isinstance(prior, list) else [])
+
+
+def holds_standing_hat(payload, ids):
+    """Whether a live hat that goes on at Full (lease.BRAKE_HATS) names one of `ids` or this session's holder id. It reads the lease refs of the
+    project's checkout, of the cwd, and of the clone that the config folder's hooks link into: a hat holder may work in another repo, whose
+    refs hold no such lease. True at the first match, False when a read found none, None when no lease refs could be read. One local
+    git start per checkout, no network."""
+    import lease
+    import own_session
+    from shared_names import config_dir
+    holders = [one for one in ids if isinstance(one, str)] + [lease.holder_id(os.environ, payload.get("session_id"))]
+    answer = None
+    clone = os.path.dirname(os.path.realpath(os.path.join(config_dir(), "hooks", "guard.py")))   # each installed hook links into it
+    for where in dict.fromkeys((os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd"), clone)):
+        held = own_session.lease_held_by(where, lease.BRAKE_HATS, holders)
+        if held:
+            return True
+        answer = held if answer is None else answer
+    return answer
+
+
+def own_record_write(payload, tool: str) -> bool:
+    """True when this Write or Edit has one target, the session's own handoff or its own feedback log. Those two files hold what the
+    session must not lose, and the Stop hooks ask for both. No file is read."""
+    given, session = payload.get("tool_input"), payload.get("session_id")
+    path = given.get("file_path") if isinstance(given, dict) else None
+    if tool not in ("Write", "Edit", "MultiEdit") or not isinstance(path, str) or not isinstance(session, str) or not session:
+        return False
+    import swlshiv_precompaction
+    own = swlshiv_precompaction.handoff_path(session)
+    return os.path.realpath(os.path.expanduser(path)) in (os.path.realpath(own), os.path.realpath(own[:-3] + ".inbox.md"))
+
+
+def started_session_hit(payload, tool: str) -> tuple:
+    """(rule reason, matched) when the own shell or file-write call of a session that another session started meets a full machine,
+    else ("", ""). An agent's call is running_agent_hit's. The load is read first, so the record and the lease are read only at
+    Full. An unread record, no lease refs that can be read (holds_standing_hat) or any error stops nothing. The last commit passes (last_commit_call), and so do a
+    disk cleanup (audit_cleanup_form) and a write of its own handoff or feedback log (own_record_write)."""
+    if (not isinstance(payload, dict) or sys.platform != STARTED_STOP_PLATFORM or is_cloud() or tool not in RUNNING_AGENT_TOOLS
+            or payload.get("agent_id")):
+        return "", ""
+    try:
+        import lease
+        if not lease.host_local_id():
+            return "", ""
+        reading = read_load()
+        full = load_full(reading, critical=False) + cpu_full(reading)
+        given = payload.get("tool_input")
+        if not full or last_commit_call(tool, given) or audit_cleanup_form(tool, given) or own_record_write(payload, tool):
+            return "", ""
+        ids = started_session_ids()
+        if ids is None or holds_standing_hat(payload, ids) is not False:
+            return "", ""
+    except Exception:
+        return "", ""
+    return LOAD_STARTED_FULL_REASON % ", ".join(full), ", ".join(full)
+
+
 def cpu_full(reading) -> list:
     """The CPU reading as text when it is at or over the Full limit, else []. A start call's Full (load_full) leaves the CPU out:
-    the CPU Full limit stops a running agent's shell and file writes only (owner, 22:05 CST Dec 6 2026).
+    the CPU Full limit stops the shell and file writes of a running agent (owner, 22:05 CST Dec 6 2026) and of a started session.
     An unread or malformed reading counts as normal."""
     if not isinstance(reading, dict):
         return []
