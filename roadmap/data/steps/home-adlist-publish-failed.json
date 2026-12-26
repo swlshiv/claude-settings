@@ -2,11 +2,11 @@
  "repo": "swlshiv/home",
  "phase": "next",
  "blockedBy": [],
- "status": "dropped",
- "updatedAt": "2026-12-26T13:53:52-06:00",
+ "status": "doing",
+ "updatedAt": "2026-12-26T14:01:42-06:00",
  "id": "home-adlist-publish-failed",
  "title": "Fix the nightly ad-list publish the memory guard stopped",
  "why": "The block lists on the phone go stale.",
  "source": "Compliance session mail 56927490699d, Dec 26.",
- "note": "Waiting page card 1403. Card 1403 answered: skip the ad lists; the card is still open on the page (ruling own-home-adlists-skipped)."
+ "note": "Card 1403: go on (ruling own-home-adlists-skipped). The compliance session was told."
 }

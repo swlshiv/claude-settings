@@ -1,0 +1,11 @@
+{
+ "id": "own-receipt-record-after-fresh-review",
+ "at": "2026-12-26T13:59:00-06:00",
+ "title": "The receipt lane may post its review record after a fresh review",
+ "ruling": "Owner, 13:59 CST Dec 26, on waiting-page card 1408: option a. A new reviewer reads the newest commit, then the receipt session posts a record that says only what was read. It covers pull request 5907 only.",
+ "quote": "Yes, after a fresh review of it (option a of card 1408)",
+ "source": "waiting page answer saved 13:59 CST Dec 26",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "mail-sent-claim-needs-receipt"
+}
