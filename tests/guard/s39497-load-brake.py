@@ -266,6 +266,8 @@ try:
             if m is g or hasattr(m, name):
                 setattr(m, name, fn)
 
+    if "mac" in spec:   # this host stands in for the Mac, or for a machine that is none
+        put("STARTED_STOP_PLATFORM", sys.platform if spec["mac"] else "another platform")
     before = listing()
     if spec.get("spy"):
         # The spy counts each open of the transcript path, through builtins.open and io.open, the two names a guard
@@ -435,9 +437,9 @@ def lb_hat_checkout(where, hat, holder, line="holder"):
 
 
 def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own_env=None, transcript=None,
-           spy=False, limits_rows=None, mode=None, clock=None, desktop=None, hat=None):
+           spy=False, limits_rows=None, mode=None, clock=None, desktop=None, hat=None, mac=True):
     """One guard run in the probe. `desktop` is the desktop app's record of this session (a dict, or a str written as it is), put in
-    a home folder of the run with the env id that names it; None leaves both out. `hat` is (hat, holder), with
+    a home folder of the run with the env id that names it; None leaves both out, and `mac` says whether that app runs on a Mac. `hat` is (hat, holder), with
     an optional place and lease line: the cwd becomes a checkout, and the fetched lease ref of that hat names the holder there, or in
     the "project" checkout (CLAUDE_PROJECT_DIR) or the "clone" that the files of the config folder's hooks link into. Returns (decision, reason, side): the decision the run printed,
     and what the probe saw (reads, children, files, had_reader, reading, opened...). `agent` is the payload's
@@ -501,6 +503,7 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
         env.pop("CLAUDE_CODE_HOST_SESSION_ID", None)   # the desktop app sets one: only a case with `desktop` has one
         env.pop("CLAUDE_PROJECT_DIR", None)
         if desktop is not None:
+            spec = dict(spec, mac=mac)
             home = os.path.join(run, "home")
             folder = os.path.join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "a", "b")
             os.makedirs(folder)
@@ -559,7 +562,7 @@ def lb_names(word, *numbers, percent=True):
 def lb_decision_check(tool, reading, want, names=(), background=None, tool_input=None, reads=1, lacks=(),
                       fake=None, agent=None, remote=None, own_env=None, transcript=None, spy=False,
                       disk_paths=None, disk_reads=None, loaded=None, limits_rows=None, mode=None, clock=None,
-                      desktop=None, hat=None):
+                      desktop=None, hat=None, mac=True):
     """A start call under a forced reading, or under THE FAKE HOST when `fake` is given (then `reading`
     is unused and the real read_load runs). `background` is the call's run_in_background: True, False, or
     None to leave it out. `tool_input` replaces the whole input. `remote` is CLAUDE_CODE_REMOTE (see lb_run),
@@ -572,7 +575,7 @@ def lb_decision_check(tool, reading, want, names=(), background=None, tool_input
             spec["loaded"] = loaded
         got, reason, side = lb_run(tool, spec, given, agent=agent, remote=remote, own_env=own_env,
                                    transcript=transcript, spy=spy, limits_rows=limits_rows, mode=mode, clock=clock,
-                                   desktop=desktop, hat=hat)
+                                   desktop=desktop, hat=hat, mac=mac)
         if got == "error":
             return False, reason
         called = side.get("reads")
@@ -1628,6 +1631,9 @@ lb_add("a session whose desktop record does not parse, memory 97.2%: unread, all
        lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop="{", hat=LB_NO_HAT))
 lb_add("a started session in no checkout, memory 97.2%: its hats are unread, allowed",
        lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED))
+lb_add("a started session on a PC, memory 97.2%: allowed, no read",   # his ruling names a full Mac
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED,
+                         hat=LB_NO_HAT, mac=False, reads=0))
 lb_add("a started session's agent, memory 97.2%: the agent's own refusal",
        lb_decision_check("Bash", lb_reading(memory_pct=97.2), "deny", (LB_STOP_AGENT,), tool_input={"command": "echo hi"},
                          agent=LB_AGENT, desktop=LB_STARTED, hat=LB_NO_HAT, lacks=(LB_STARTED_STOP,)))
