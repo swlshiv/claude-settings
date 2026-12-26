@@ -1,0 +1,11 @@
+{
+ "id": "own-mail-waiter-build-now",
+ "at": "2026-12-26T13:38:00-06:00",
+ "title": "Build the self-restarting mail watcher now",
+ "ruling": "Owner, 13:38 CST Dec 26, typed in the load brake session's chat on the line \"Yes, build it\": a new session builds a mail watcher that restarts itself (card 1406). He had not been told of the Dec 16 mailbox wait (own-messaging-split-mailbox-waits) when he answered; the load brake session tells him, and reads his yes as lifting it for this one change.",
+ "quote": "spawn a new session to build it",
+ "source": "mail bd9edb75d837 from the load brake session, relaying the owner's chat answer",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "mail-waiter-restarts-itself"
+}
