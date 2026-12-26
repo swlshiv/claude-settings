@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "doing",
- "updatedAt": "2026-12-26T14:01:42-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-26T17:28:55-06:00",
  "id": "mail-sent-claim-needs-receipt",
  "title": "A session claims a git mail message arrived only after it is verified",
  "why": "A sent line says nothing about whether anyone received the message.",
  "source": "Owner, triage chat, 13:26 CST Dec 26: \"spawn a third session that ensures that git messaging has the same blockers our send message native to claude has in that it needs to be verified that message was received before you just claim the message was sent\"",
- "note": "A child session of triage builds it. Card 1408: post the record after a fresh review (ruling own-receipt-record-after-fresh-review)."
+ "note": "Done check green on main: #5907 (789b52d71). A claim that a mail arrived needs mail status <id> to read taken."
 }
