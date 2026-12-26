@@ -62,6 +62,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `Facts`: each `Facts:` line in the child's records, read against GitHub (`probes.md`, Facts).
 - `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
   Test pick). A repo it cannot grade is `unknown`.
+- `Fixed-wait`: each file of the child's whole tree with a fixed sleep or a wall-clock assert (`probes.md`,
+  Verification).
 - `Caution`: listing only, for the owner to prune. It has no grade, so it goes in the report and never into `scorecard`. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
   restricts what Claude does with a password, a token, a login, a secret or a private datum, as

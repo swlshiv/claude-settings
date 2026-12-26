@@ -19,6 +19,7 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
+    python3 lint/compliance_probes.py fixed-wait <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py strict <child root>
 
@@ -253,6 +254,11 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
   because, until or since, in at least four words), is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
+fixed-wait: each file of the child's whole tree with a fixed wait, one item per file with the count per category
+  and the first line. lint/find_time_pinned.py chooses the files and judges them, and the group grades what its
+  `--check` fails on: a `sleep` or an `elapsed-assert`. A hang guard (`wait-cap`, `test-cap`) and a finding that
+  `time-pinned-ok` keeps are no gap. A file it cannot read makes the group unknown unless a gap stands. A child
+  where it reads no file is n/a.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source.
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision
@@ -4582,6 +4588,47 @@ def probe_ci(root):
     return finish("ci", lines, "in shape", 0)
 
 
+def probe_fixed_wait(root):
+    import find_time_pinned as finder  # the one home of which files are read and what is a fixed wait
+    seen, scan = [], finder.scan_file
+
+    def counted(top, rel, kind):
+        seen.append(rel)
+        return scan(top, rel, kind)
+
+    # The finder's report does not say whether it read any file, which is what tells n/a from in shape.
+    finder.scan_file = counted
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            finder.main([root, "--check", "--json"])
+    finally:
+        finder.scan_file = scan
+    try:
+        found = json.loads(out.getvalue())
+    except ValueError:
+        raise CannotRun("find_time_pinned.py: %s" % one_line(out.getvalue()))
+    waits = {}  # path -> the findings that --check fails on
+    for finding in found["findings"]:
+        if finding["category"] in finder.CHECK_FAILS:
+            waits.setdefault(finding["path"], []).append(finding)
+    lines = []
+    for rel, hits in sorted(waits.items()):
+        kinds = [hit["category"] for hit in hits]
+        counts = ", ".join("%s %d" % (name, kinds.count(name)) for name in finder.CHECK_FAILS if name in kinds)
+        lines.append("  %s: gap - %s, first at line %d (find_time_pinned.py)"
+                     % (rel, counts, min(hit["line"] for hit in hits)))
+    unread = [entry["path"] for entry in found["unread"]]
+    lines += unread_lines(unread)
+    if waits:
+        return finish("fixed-wait", lines, "out - %d file(s) with a fixed wait" % len(waits), 1)
+    if unread:
+        return finish("fixed-wait", lines, "unknown - %d file(s) cannot be read" % len(unread), 2)
+    if not seen:
+        return finish("fixed-wait", lines, "n/a - no file the finder reads", 0)
+    return finish("fixed-wait", lines, "in shape - %d file(s) read" % len(seen), 0)
+
+
 def pick_line_kinds():
     """pick_check.LINE_KINDS, read beside this file: a case may point PICK_CHECK at a stub."""
     folder = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene")
@@ -5028,7 +5075,8 @@ def probe_lag(root):
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag,
+          "fixed-wait": probe_fixed_wait, "scorecard": scorecard}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
 
