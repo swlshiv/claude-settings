@@ -74,7 +74,8 @@ an unflagged close gets no run read. It starts no long-lived process.
 first-parent line) in N processes, by default the processors the process may use. The output is that of `--jobs 1`,
 which starts no process. A commit that cannot be read is named and ends the audit as UNKNOWN. Stderr gets one line
 per 100 items, and one for each item that took over 60 s. A line is compared by `ratio()` only when both quick
-ratios, its upper bounds, reach the limit, and once per pair in a process. A pair of very long lines stays slow: no
+ratios, its upper bounds, reach the limit. A process keeps its last 256 `ratio()` results, so a pair among them is
+not compared again. A worker ends when its parent is gone, and Ctrl-C stops the audit at once. A pair of very long lines stays slow: no
 faster read is used that is not a proven bound of `ratio()`. Why: the serial audit of one repo did not end in an
 hour. Cost: N worker processes for the run, and no file.
 

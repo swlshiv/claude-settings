@@ -1469,6 +1469,18 @@ _audit = ()  # (cwd, line, window) of a worker process, set by audit_init: a spa
 def audit_init(*state):
     global _audit
     _audit = state
+    import signal
+    import threading
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl-C ends a worker at once, with no traceback
+    threading.Thread(target=end_with_parent, daemon=True).start()
+
+
+def end_with_parent():
+    """A parent that is killed tells its workers nothing: each one waits for it and ends itself. Under fork a later
+    worker holds an earlier one's wait open, so they end last first."""
+    import multiprocessing
+    multiprocessing.parent_process().join()
+    os._exit(1)
 
 
 def audit_task(task):
@@ -1523,8 +1535,10 @@ def history(cwd, rev, window, jobs=1):
                 except Exception as e:  # a dead worker
                     raise unread(names[sent[read]], e)
                 read += 1
-    finally:
+    except Exception:  # not KeyboardInterrupt: a shutdown waits for the running tasks
         pool.shutdown(cancel_futures=True)
+        raise
+    pool.shutdown()
     return len(line), out
 
 
@@ -1617,4 +1631,7 @@ def main(argv):
 if __name__ == "__main__":
     import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
     utf8_streams.force_utf8_streams()
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        os._exit(130)  # no traceback, and no exit hook that waits for the workers: each ends with this process
