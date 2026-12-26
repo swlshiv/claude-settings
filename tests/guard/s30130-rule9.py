@@ -271,6 +271,8 @@ FORBIDDEN_IN_A_REASON = (ENV, ROOT, slash(ROOT),"settings.json", "CLAUDE.md", "g
 # cannot widen it, and a fragment left off this list, `CLAUDE.md` or `guard.py`, stays forbidden in
 # rule 8's reason too.
 REASON_MAY_NAME = {
+    # The lane step remedy is the merge tool's own shim: its path is the command to run.
+    "merge-confirm-repo": (".claude",),
     "agent-model-cap": (ROOT, slash(ROOT), "settings.json", ".claude"),
     # The role row names the owner's held haiku ceiling: haiku is the remedy here, not the forbidden target.
     "agent-role-model": ("haiku",),

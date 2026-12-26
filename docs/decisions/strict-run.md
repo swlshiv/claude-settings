@@ -22,7 +22,7 @@ Limits of the command:
 - A hang in a probe other than `words` and `test-pick` stalls the command.
 - A hung git inside `words` also stalls it: `git` in `lint/check_glossary.py` takes no hang stop.
 - A child's `known exemption` text counts as a miss only where the supersede probe prints it.
-- claude-settings' own jobs still read unknown in the `ci` probe: their scope comes from its own script, and the probe reads only the shared `queue-scope` action.
+- claude-settings' own jobs still read unknown in the `ci` probe: their scope comes from its own script. The probe reads the shared `queue-scope` action, and, on `merge_group`, a test in an `env:` value that a step's script writes as an output.
 
 ## Picks
 

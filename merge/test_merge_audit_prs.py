@@ -551,7 +551,7 @@ class StatusEnv(tm.Env):
         #8 closed, a `Replaced by #9` reply with no marker (5); #9 closed, `Merged in #7 as` (the close_members_after_merge text) (5); #10 closed, `Dead end:` (5);
         #11 closed, the marker form of `Replaced by #9` (5); #12 merged (5); #13 draft, no Waits on: line, its head 20 days old, updated after the --since day;
         #14 draft, a `Waits on: debt:merge-flake` line (2); #15 ready (2); #16 closed, a `Replaced by #9` then a later `Dead end:` (5); #17 closed, a `Replaced by #9`
-        reply (5), held by default; #18 closed, every time before the default floor (58); #19 closed, no pointer (5); #20 draft, no Waits on: line (2).
+        reply (5), held by default; #18 closed, every time before the default floor (58); #19 closed, a `Dead end:` with no reason, so no pointer (5); #20 draft, no Waits on: line (2).
         Every pull request but #18 is created and updated inside the default floor. -> {number: head sha}. `labels` replaces the default label seed."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
@@ -576,6 +576,7 @@ class StatusEnv(tm.Env):
             pointer_comment(16, "Replaced by #9, which carries this work.", "2026-11-23T04:00:00Z"),
             pointer_comment(16, "Dead end: the second try was dropped.", "2026-11-24T04:00:00Z"),
             pointer_comment(17, "Replaced by #9, which carries this work.", "2026-11-25T04:00:00Z"),
+            pointer_comment(19, "Dead end:   ", "2026-11-25T05:00:00Z"),
         ]
         self.set(open_prs=rows, pr_extra=extra, issue_comments=comments, list_all_states=True, comments_since_filter=True,
                  labels=labels if labels is not None else {"17": ["held"]})

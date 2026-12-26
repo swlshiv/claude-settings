@@ -49,6 +49,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
@@ -57,9 +58,11 @@ SCRIPT = os.path.join(SKILL, "pick_check.py")
 sys.path.insert(0, os.path.join(REPO, "lint"))
 sys.path.insert(0, os.path.join(REPO, "hooks"))
 sys.path.insert(0, SKILL)
+import _test_install  # noqa: E402  the installed copy and its pointer clone
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402  the home of WHOLE_TREE_SUITES
 import pick_check  # noqa: E402
+import select_words  # noqa: E402
 
 RUN_FOLDER = _test_temp.run_folder()
 TESTS = ["t/test_%s.py" % letter for letter in "abcd"]
@@ -521,7 +524,7 @@ CHILD_PICKS = [
         ("native/Degen/Shell.swift", "native/DegenUITests/ShellUITests.swift"),
         ("app/src/feed.ts", "app/tests/feed.spec.ts"),
         ("native/DegenKit/Sources/DegenKit/Bare.swift", None)]),
-    ("ios_adblock", "scripts/tests-for.mjs", "chrome/test/a.test.mjs", [
+    ("ios_adblock", None, "chrome/test/a.test.mjs", [  # its select is the shared picker, which runs for real
         ("ios/AdBlockKit/Sources/AdBlockKit/Rules.swift", "ios/AdBlockKit/Tests/AdBlockKitTests/RulesTests.swift"),
         ("ios/Shared/Lists.swift", "ios/Tests/ListsTests.swift"),
         ("ios/Shared/Bare.swift", None)]),
@@ -535,18 +538,26 @@ console.log((picks[process.argv.at(-1)] ?? []).join('\\n'));
 
 
 class ChildParts(ReportCase):
-    """The real profile of a child, with the child's select faked in its place."""
+    """The real profile of a child. A child's own select is faked in its place; the shared picker reads `reads:` lines."""
 
     def test_a_swift_or_web_file_whose_select_names_its_test_needs_no_rule(self):
         for name, script, old_test, rows in CHILD_PICKS:
             with self.subTest(profile=name):
                 picks = {path: [suite] for path, suite in rows if suite}
                 fixture = Fixture("child-" + name, picks, origin=name)
-                if script.endswith(".py"):
-                    fixture.put(script, FAKE_SELECT % {"log": fixture.log, "picks": fixture.picks})
+                suites = [suite for _, suite in rows if suite]
+                if script is None:
+                    for path, suite in rows:
+                        if suite:
+                            fixture.put(suite, "// reads: %s\n" % path)
+                    fixture.put(old_test, "export const ok = 1;\n")
+                    fixture.commit([], "tests")
                 else:
-                    fixture.put(script, FAKE_NODE_SELECT % json.dumps(fixture.picks))
-                fixture.commit([old_test] + [suite for _, suite in rows if suite], "tests and select")
+                    if script.endswith(".py"):
+                        fixture.put(script, FAKE_SELECT % {"log": fixture.log, "picks": fixture.picks})
+                    else:
+                        fixture.put(script, FAKE_NODE_SELECT % json.dumps(fixture.picks))
+                    fixture.commit([old_test] + suites, "tests and select")
                 for path, _ in rows:
                     fixture.squash(path)
                 done = self.report(fixture, len(rows), "--profile", name)
@@ -595,6 +606,49 @@ Q_TEST = "harness/tests/a.test.mjs"
 # Python that runs pick_check as on a machine of two cores.
 TWO_CORES = ("import os, runpy, sys; os.cpu_count = lambda: 2; os.process_cpu_count = lambda: 2; "
              "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+
+
+# A picker that notes the paths of each run, and answers `all:` for one of them.
+NOTING_PICKER = """\
+import os, sys
+paths = sys.argv[1:]
+with open(%(log)r, "a") as log:
+    log.write(" ".join(paths) + "\\n")
+for path in paths:
+    if len(paths) > 1:
+        print("== " + path)
+    print("all: cannot read it" if path == "src/odd.py" else "t/for_" + os.path.basename(path))
+"""
+
+
+class Batched(unittest.TestCase):
+    def test_the_shared_picker_is_asked_once_for_many_paths(self):
+        home = tempfile.mkdtemp(dir=RUN_FOLDER)
+        log = os.path.join(home, "runs")
+        os.makedirs(os.path.join(home, "lint"))
+        for name in ("lint/shared_picker.py", "lint/own_picker.py"):
+            with open(os.path.join(home, name), "w", encoding="utf-8") as handle:
+                handle.write(NOTING_PICKER % {"log": log})
+        paths = ["src/b.py", "src/odd.py", "src/a.py"]
+        want = {"src/b.py": (["t/for_b.py"], None), "src/odd.py": (["all: cannot read it"], None),
+                "src/a.py": (["t/for_a.py"], None)}
+
+        def asked(command):
+            if os.path.exists(log):
+                os.remove(log)
+            with pick_check.Selects(home) as selects:
+                selects.ask_all(command, paths)
+                got = {path: selects.answer(command, path) for path in paths}
+            with open(log, encoding="utf-8") as handle:
+                return got, sorted(handle.read().splitlines())
+
+        with mock.patch.object(select_words, "SETTINGS_HOME", home):
+            got, runs = asked((sys.executable, select_words.SHARED_PICKER, "{path}"))
+            self.assertEqual(got, want, "a batched answer differs from the one-path answer, or `all:` spread")
+            self.assertEqual(runs, [" ".join(paths)], "the shared picker was not asked once for all the paths")
+            got, runs = asked((sys.executable, "{settings}/lint/own_picker.py", "{path}"))
+            self.assertEqual(got, want, "another picker's answer differs")
+            self.assertEqual(runs, sorted(paths), "another picker was not asked path by path")
 
 
 class SideBySide(ReportCase):
@@ -820,9 +874,10 @@ class ProfileParts(unittest.TestCase):
             with self.subTest(profile=name):
                 self.parts_of(name)
 
-    def test_banchi_reads_as_its_two_product_parts(self):
+    def test_banchi_reads_without_its_no_product_parts(self):
         parts = mutate_guard.REPLAY_PROFILES["banchi"]["parts"]
-        self.assertEqual(self.parts_of("banchi"), [parts["ts"], parts["py"]], "banchi's parts read are not ts and py")
+        self.assertEqual(self.parts_of("banchi"), [parts.get(name) for name in ("ts", "py", "browser", "scripts")],
+                         "banchi's parts read are not ts, py, browser and scripts")
 
     def test_a_product_part_without_select_is_unread(self):
         good = {"code": r"\.py$", "tests": TESTS_PATTERN, "select": ["true"]}
@@ -1207,6 +1262,26 @@ class UnknownIsNotAPass(unittest.TestCase):
         done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile())
         self.assertEqual(lines(done, "missing-test"), ["src/one.py: t/test_gone.py"], done.stdout + done.stderr)
         self.assertNotEqual(done.returncode, 0, done.stdout)
+
+
+class InstalledCopy(unittest.TestCase):
+    """An installed copy holds no testing/ folder, so a run from it hands over to the pointer clone's script."""
+
+    def test_a_run_from_an_installed_copy_runs_the_clones_script(self):
+        copy = _test_install.installed_copy(RUN_FOLDER)
+        script = "skills/ci-hygiene/pick_check.py"
+        for pointer, args in (("good", ["--root", "a child"]), ("none", ["--root", RUN_FOLDER])):
+            with self.subTest(pointer=pointer):
+                env = _test_install.pointer_env(RUN_FOLDER, script, pointer)
+                done = subprocess.run([sys.executable, os.path.join(copy, *script.split("/")), *args], env=env,
+                                      cwd=RUN_FOLDER, capture_output=True, text=True, timeout=120)
+                said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+                if pointer == "good":
+                    self.assertEqual((done.returncode, done.stdout),
+                                     (_test_install.STUB_EXIT, "CLONE %r\n" % args), done.stderr[-600:])
+                else:
+                    self.assertEqual((done.returncode, len(said)), (2, 1), said[-5:])
+                    self.assertIn("claude-settings", said[0])
 
 
 if __name__ == "__main__":

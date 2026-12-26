@@ -1880,7 +1880,8 @@ def reopen_dropped(host, n, info):
 
 STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # the labels the status sweep reads or writes; it never writes `parked`, which a person sets; none is in PR_HOLD_LABELS, so none holds a pull request
 STATUS_WRAPPED, STATUS_SUPERSEDED, STATUS_DEAD_END, STATUS_UNKNOWN = STATUS_LABELS
-STATUS_POINTERS = ((STATUS_SUPERSEDED, re.compile(r"Replaced by #\d+\b")), (STATUS_WRAPPED, re.compile(r"Merged in #\d+\b")), (STATUS_DEAD_END, re.compile(r"Dead end:")))  # a whole comment line that starts so names the status of a closed pull request: close_replaced and close_members_after_merge post the first two
+STATUS_POINTERS = ((STATUS_SUPERSEDED, re.compile(r"Replaced by #\d+\b")), (STATUS_WRAPPED, re.compile(r"Merged in #\d+\b")), (STATUS_DEAD_END, re.compile(r"Dead end:\s*(?!<why>)\S")))  # a whole comment line that starts so names the status of a closed pull request: close_replaced and close_members_after_merge post the first two
+STATUS_FORMS = ("Replaced by #N", "Merged in #N", "Dead end: <why>")  # STATUS_POINTERS in words, which the guard's refusal prints (decision pr-close-needs-reason)
 
 LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
 UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it

@@ -13,7 +13,7 @@
 # While the child runs, verdict reads the home and temp drives every second (hooks/_nowindow.py DiskWatch; row disk-watch-seconds). A drive under the stop floor whose free space fell kills the tree at once (no TERM, no grace), prints one `DISK ...` line, exit 28; with $VERDICT_FULL_LOG=1 the log follows it. Off in CI and inside a wrapper that can stop. A recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped (decision machine-load-brake).
 # A PASS, SKIP or FAIL also prints, after its line, each output line that opens a ready-run line the merge guard reads (READY_LITERAL_KEPT prefixes and READY_FIELD_LINES patterns) or the merge tool's enqueue or claim line (ENQUEUE_KEPT), word for word, and no other log line: the merge guard reads the merge tool's ready-pass line, or in a repo with no ready checks its head-naming lines, from the transcript (hooks/guard_merge.py _ready_pass_shas), and a run that prints it can still exit 1. A FAIL with $VERDICT_FULL_LOG=1 prints the whole log, which holds those lines. A HANG prints as before.
 # Killed by signal N: exit 128+N. Ctrl-C: exit 130. Windows: bin/verdict.cmd.
-import codecs, os, re, signal, subprocess, sys, tempfile, time
+import codecs, math, os, re, signal, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -191,6 +191,10 @@ def beat_seconds():  # the beat interval from $VERDICT_HEARTBEAT, in seconds: 12
     except ValueError: return 120
     return n if n >= 1 else 120
 BEAT_WORDS, QUIET_WORDS = "verdict: still running, ", "verdict: quiet stretch: "  # verdict's own lines: the repeat rule reads them as no line at all
+LONGEST_WORDS = "verdict: longest quiet stretch: seconds="  # one per run under the hang stop, at its end; lint/quiet_stretch_report.py reads it (decision hang-stop)
+def run_label(text): return next((s.strip() for s in text.splitlines() if s.strip()), "")[:200]  # the run's name: its first non-blank line, as a CI step's `##[group]Run` header shows it
+def stretch_line(seconds, label, beats=False):  # `beats`: the run's output held a heartbeat, so no stretch is longer than the beat interval. `step`: the CI step's id, since two steps can share a first line
+    return f"{LONGEST_WORDS}{math.ceil(seconds)}{' beats' if beats else ''} step={os.environ.get('GITHUB_ACTION') or '-'} run={label}"
 VARIES = re.compile(SGR + rb"|0x[0-9a-fA-F]+|\b[0-9a-fA-F]{7,}\b|\d+")  # what differs between two printings of one line: colour, hex run, number
 PROGRESS_ROW = re.compile(rb"^[.FEsxXR]+(?: *\[ *\d+%\])?\r?\n", re.M)  # a finished pytest progress row, alike for long in a healthy run: the repeat rule reads it as no line
 class Tail:  # how far the repeat rule has read one output file, and its unfinished line
@@ -209,7 +213,7 @@ class Repeats(Tail):
     wake outlast the gap rule, or hold up the disk watch; older unread output is skipped, not judged. Memory is bounded on any log: an
     unfinished line is held up to KEPT_CARRY bytes (a longer one counts as new), and at most 2 x KEPT_CARRY line hashes are kept, in two
     generations. A forgotten line reads as new, so that bound cannot cause a stop. Stdout and stderr in two files are one output: a new line in either ends the stretch."""
-    ignored = (BEAT_WORDS.encode(), QUIET_WORDS.encode())
+    ignored = (BEAT_WORDS.encode(), QUIET_WORDS.encode(), LONGEST_WORDS.encode())
     def __init__(self, at):  # its own cursor is the first file's; `rest` holds one for each further file
         super().__init__(at)
         self.start, self.rest, self.new, self.old, self.since, self.latest, self.off = at, [], set(), set(), None, None, False
@@ -356,7 +360,7 @@ class Quiet:
     It stops nothing (hang_check does). Cost: one size read per wake; no process table read until no output has come for QUIET_TICK s, then one read per
     QUIET_TICK s of the stretch and one at the end of a recorded one. CPU, new processes and bytes read are counted between the first read and the last,
     so work before the first, or that starts and ends between two, is not seen. A figure that cannot be read prints `unknown`: bytes read outside Linux."""
-    def __init__(self, proc, f, now): self.proc, self.f, self.seen_at = proc, f, now; self.reset(output_stat(f)[0], now)
+    def __init__(self, proc, f, now): self.proc, self.f, self.seen_at, self.longest = proc, f, now, 0.0; self.reset(output_stat(f)[0], now)
     def reset(self, size, now): self.size, self.since, self.due, self.first, self.last, self.pids = size, now, now + QUIET_TICK - 1, None, None, set()
     def look(self, now):  # one wake with the child still running
         (size, written), seen_at, self.seen_at = output_stat(self.f), self.seen_at, now
@@ -371,6 +375,7 @@ class Quiet:
         self.pids |= self.last[2]
     def record(self, now):  # the stretch ends here: output came, or the child ended
         quiet = now - self.since
+        self.longest = max(self.longest, quiet)  # every stretch ends here, so this is the run's longest, at most one wake over
         if quiet <= QUIET_RECORD: return
         self.sample()  # None for a child that has ended: the figures then stand at the last read
         cpu = new = read = "unknown"
@@ -380,11 +385,14 @@ class Quiet:
         try: print(f"{QUIET_WORDS}seconds_quiet={quiet:.0f} cpu_seconds={cpu} new_processes={new} bytes_read={read}", file=sys.stderr, flush=True)
         except OSError: pass
         self.since = now  # one line per stretch
-def hang_wait(proc, f, hang, beat=False):
+def hang_wait(proc, f, hang, beat=False, longest=None):
     """Wait for `proc` under the hang stop at N = `hang` seconds (0: no stop), the child's output being the growth of the open file `f`, or of a tuple of files.
     -> (rc, None), or (HANG_EXIT, the sample) when the stop ended the child's tree. For a caller that watches its own child (bin/hang-shell, merge.py).
     `beat` True, only with a stop on: every beat_seconds() of the wait print one line to this process's own stdout, so a stop around this caller sees it
-    wait. Never into `f`: that would read as the child's output, and this stop would not fire."""
+    wait. Never into `f`: that would read as the child's output, and this stop would not fire.
+    `longest`, a list, only with a stop on: gets the run's longest quiet stretch in seconds; this prints no line for it."""
+    def gap_out():
+        if longest is not None: longest.append(quiet.longest)
     if not hang: return proc.wait(), None
     tick, now = hang_tick(hang), time.monotonic()
     watch, quiet, due = {"seen": 0, "quiet": None, "base": None}, Quiet(proc, f, now), now + tick
@@ -404,9 +412,16 @@ def hang_wait(proc, f, hang, beat=False):
             due = now + tick
             tree = hang_check(proc, f, watch, hang, now)
             if tree is None or not hang_stop(proc, f, 0, tree, full=True): continue
-            quiet.record(time.monotonic()); return _nowindow.HANG_EXIT, tree
-        quiet.record(time.monotonic()); return rc, None
+            quiet.record(time.monotonic()); gap_out(); return _nowindow.HANG_EXIT, tree
+        quiet.record(time.monotonic()); gap_out(); return rc, None
 def main(argv):
+    after = []  # stderr lines that follow the verdict: the first line of the output stays the verdict's, which a reader of both streams takes
+    try: return run_and_judge(argv, after)
+    finally:
+        for line in after:
+            try: sys.stdout.flush(); print(line, file=sys.stderr, flush=True)
+            except OSError: pass
+def run_and_judge(argv, after):
 
     utf8_streams.force_utf8_streams(errors="replace")  # a cp1252 pipe cannot print the excerpt
     if not argv: sys.exit("usage: verdict <cmd...>")
@@ -480,12 +495,13 @@ def main(argv):
                                 with open(beat_file, "a", encoding="utf-8") as b: b.write(line + "\n")
                             except OSError: pass
             except KeyboardInterrupt:
-                rc, reached = 130, []
+                rc, reached, stretch = 130, [], None  # a run the user cut short has no stretch to report
                 try:
                     reached = _nowindow.kill_tree(proc, signal.SIGTERM)  # an INT to verdict alone leaves the child's tree running
                     proc.wait(timeout=5)
                 except (subprocess.TimeoutExpired, KeyboardInterrupt): pass
                 finally: _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM), alive(proc, reached)); proc.kill(); proc.wait()
+            if stretch and not disk and say: after.append(stretch_line(stretch.longest, run_label(name)))
         f.flush(); end = f.tell()
     secs = f"{time.time() - t:.1f}s"
     if disk:

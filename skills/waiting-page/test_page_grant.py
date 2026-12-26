@@ -1078,6 +1078,9 @@ class MailMode(SW.MailSide):
         self.mail("other-ans", "answer", dict(saved(), item=other), re=other)
         self.mail("other-undo", "undo", {"coll": "answers", "id": other, "of": FIRST_AT, "prior": None, "at": FIRST_AT})
         self.assertMailCounted(self.check())  # control: open mail names another item only
+        # Mail to a role of the repo sits in a folder under the page address and is no page mail.
+        self.mail("to-triage", "answer", dict(saved(), item=MAIL_ITEM), re=MAIL_ITEM, addr=SW.PAGE_ADDR + "/triage")
+        self.assertMailCounted(self.check())
         undo = {"coll": "answers", "id": MAIL_ITEM, "of": FIRST_AT, "prior": None, "at": SECOND_AT}
         for mid, kind, body, re_id in (("open-ans", "answer", saved("b", SECOND_AT), MAIL_ITEM),
                                        ("open-undo", "undo", undo, "-")):

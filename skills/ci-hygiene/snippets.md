@@ -216,8 +216,8 @@ defaults:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 ```
 
-- The `env:` lines make git end a transfer that gets no byte for 600 s, so a stalled `actions/checkout` fetch ends and
-  checkout tries again. A workflow that has an `env:` block takes the two lines inside it. 600 is the hang stop's
+- The `env:` lines make git end a transfer that gets under 1 byte a second for 600 s, a dead connection, and checkout
+  tries again. It mostly does not end on time a stuck server that keeps sending keepalives (8 of 10 test fetches ended, 5 of them late), and it never ends a slow download. A workflow that has an `env:` block takes the two lines inside it. 600 is the hang stop's
   default, not a number the owner picked for CI.
 - A Windows job's line starts `python`, not `python3`.
 - A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.

@@ -7473,12 +7473,14 @@ test("a waiting ask says who has not read it, or who read it and is working on i
   const asks = {
     "ask-w01": { id: "ask-w01", text: "Nobody has read this yet", at: "2026-10-31T08:00:00Z" },
     "ask-w02": { id: "ask-w02", text: "The writer has read this", at: "2026-10-31T07:00:00Z", owner: "triage", read: "2026-10-31T07:30:00Z" },
+    "ask-w03": { id: "ask-w03", text: "Read with no owner written", at: "2026-10-31T06:00:00Z", read: "2026-10-31T06:30:00Z" },
   };
   const page = await open(t, { dbExtra: { asks } }); if (!page) return;
   await shownBox(page, "Waiting for triage to read it.");
   await shownBox(page, /^Read by triage/);
   await shownBox(page, /Waiting for its answer\./);
   assert.equal(await page.getByText("Waiting for triage to read it.", { exact: true }).count(), 1, "the read ask also says it waits to be read");
+  assert.match(await reachOf(page, "Read with no owner written"), /^Read by triage .+\. Waiting for its answer\.$/, "a read ask with no owner does not say the writer read it");
 });
 
 // Red cases for the Ask box: no stray null, the cap on new answers, the 4000-character limit, Ctrl+Enter, paste and Copy ask.
@@ -19977,7 +19979,7 @@ for (const viewport of SIZES_REPO) {
     await send(page);
     assert.ok(await store.until(() => store.writes.some((w) => w.input.addr === addr && w.status === 200)), "Send did not reach the Worker, or the Worker refused it");
   };
-  // The address wrangler.toml holds sends to.
+  // The SEND_ONLY_ADDRS wrangler.toml deploys.
   const committed = () => /^SEND_ONLY_ADDRS = "([^"]*)"/m.exec(fs.readFileSync(path.join(HERE, "..", "host", "wrangler.toml"), "utf8"))[1];
 
   test("not hosted: the questions show, with no Send, Ask or Reply, and the bar says this repo takes no answers here yet" + at, async (t) => {
@@ -20004,17 +20006,12 @@ for (const viewport of SIZES_REPO) {
     assert.deepEqual(await pointing({ viewMarked: false, marked: false }), [], "a repo that takes no sends says these words, which point at sending");
   });
 
-  test("not hosted: a marked repo whose address the committed SEND_ONLY_ADDRS does not name shows its questions and no Send" + at, async (t) => {
-    assert.ok(!committed().split(",").includes(HERE_ADDR) && committed() !== "*", "setup: wrangler.toml now opens sends to the real address");
-    const page = await openRepo(t, make({ sendOnly: committed() }), { viewport }); if (!page) return;
-    await noControls(page);
-  });
-
-  test("takes sends: the test address the committed SEND_ONLY_ADDRS names offers Send and sends, with no hosted mark on its store" + at, async (t) => {
-    const addr = committed();
-    const store = make({ addr, sendOnly: addr, viewMarked: false, marked: false });
-    const page = await openRepo(t, store, { viewport }); if (!page) return;
-    await takesAnswer(page, store, addr);
+  test("under the committed SEND_ONLY_ADDRS his real page shows no Send before the hosted mark is set, and offers Send and sends after" + at, async (t) => {
+    const before = await openRepo(t, make({ sendOnly: committed(), viewMarked: false, marked: false }), { viewport }); if (!before) return;
+    await noControls(before);
+    const store = make({ sendOnly: committed() });
+    const after = await openRepo(t, store, { viewport }); if (!after) return;
+    await takesAnswer(after, store, HERE_ADDR);
   });
 
   test("takes sends: a /state reply with no takesSends leaves the controls, and the Worker decides" + at, async (t) => {
