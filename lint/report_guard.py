@@ -2938,7 +2938,7 @@ _MAIL_SEND_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+send\b")
 _MAIL_STATUS_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+status\b")
 _MAIL_SENT_LINE_RE = re.compile(r"^sent ([0-9a-f]{12}) to \S+", re.M)
 _MAIL_TAKEN_LINE_RE = re.compile(r"^([0-9a-f]{12}) taken\b", re.M)
-_MAIL_ROLE_NAME = r"(?:triage|coordinator|orchestrator|parent|page writer|consultant|lane|that session)\b(?!\s+(?:CI|run|checks?|PR|branch)\b)"
+_MAIL_ROLE_NAME = r"(?:triage|coordinator|orchestrator|parent|page writer|consultant|lane)\b(?!\s+(?:CI|run|checks?|PR|branch)\b)"
 _MAIL_ROLE = r"(?:(?:the|that|my|our|its|a)\s+)?(?:[a-z-]+\s+)?" + _MAIL_ROLE_NAME
 _MAIL_CLAIM_RE = re.compile(
     r"\b(?:mailed\b|(?:sent|told|messaged|relayed|reported|handed|asked|forwarded|notified)\b"

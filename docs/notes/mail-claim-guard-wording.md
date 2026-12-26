@@ -1,1 +1,1 @@
-- mail-claim-guard-wording: the report guard `mail_claim_problem` reads wording, so on an untaken mail it refuses "No acts are waiting for the coordinator." and passes "Triage was told." (decision `session-messages`, "Receipt"). Seen: 2026-12-26 x1
+- mail-claim-guard-wording: the report guard `mail_claim_problem` reads wording, so on an untaken mail it refuses "No acts are waiting for the coordinator." and passes "Triage was told." and "Waiting for that session." (decision `session-messages`, "Receipt"). Seen: 2026-12-26 x1

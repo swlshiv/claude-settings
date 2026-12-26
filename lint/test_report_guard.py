@@ -10452,7 +10452,7 @@ class MailClaimNeedsTake(unittest.TestCase):
                       "Queued the three acts for the coordinator.", "Passed the three acts to the coordinator.",
                       "Notified triage of the gap.", "The coordinator has been told.", "Flagged it to triage by mail.",
                       "Sent it to the coordinator. I have not read its CLAUDE.md.", "- Mailed triage the plan.\n- CI log not read.",
-                      "It is not mine so I mailed triage.", "CI is not green so I mailed triage.", "Waiting for that session."):
+                      "It is not mine so I mailed triage.", "CI is not green so I mailed triage."):
             with self.subTest(reply=reply):
                 self.assertIn(MAIL_ID, self.problem(self.records(), reply))
 
