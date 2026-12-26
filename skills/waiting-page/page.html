@@ -1391,17 +1391,25 @@ body.sheet-open { overflow: hidden; }
 .askc.dropped .sline { row-gap: 0; }
 .askc.dropped .sline > .dnote { grid-column: 2 / -1; display: block; overflow: visible; color: var(--muted); white-space: normal; padding-bottom: 6px; }
 .askc.dropped > .msgrow { margin: 0 0 8px 12px; }
-/* A folded ask with the press: the press is the row button's sibling, under the row on a phone and beside it from 521px. */
-.askc.folded.askd > .fwait { grid-column: 1 / -1; }
-@media (max-width: 520px) {
+/* A folded ask with the press: the press is the row button's sibling, beside it only where the list leaves the ask's words room (170px or more),
+   else under it, with the row in its phone shape. */
+.asklist { container-type: inline-size; }
+.askc.folded.askd > .fwait, .askc.folded.askd > .closewhy { grid-column: 1 / -1; }
+@container (max-width: 719px) {
   .askc.folded.askd { row-gap: 0; }
   .askc.folded.askd > .closeask { justify-self: start; margin-inline-start: 30px; }
   .askc.folded.askd:has(> .frow .newmark) > .closeask { margin-inline-start: 52px; }
+  .askc.folded.askd:not(.rline) .frow { grid-template-columns: auto minmax(0, 1fr) auto; padding-block: 8px; }
+  .askc.folded.askd:not(.rline) .frow .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .askc.folded.askd:not(.rline) .frow .fwhen { grid-column: 2; grid-row: 2; }
+  .askc.folded.askd:not(.rline) .frow .fgo { grid-column: 3; grid-row: 1 / span 2; }
 }
-@media (min-width: 521px) {
+@container (min-width: 720px) {
   .askc.folded.askd { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; padding-inline-end: 8px; }
   .askc.folded.askd > .fwait { margin-inline-end: -8px; }
 }
+.closewhy { margin: 0; align-self: center; font-size: 14px; color: var(--muted); }
+.askc.folded.askd > .closewhy { padding: 0 16px 8px; }
 @media (max-width: 520px) {
   /* With a side press, the row has no room for "Show answer" on a phone: the words stay in the row button's name, and the row is the press. */
   .askc.folded.withd .frow { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: 4px; }
@@ -5283,7 +5291,7 @@ function syncUndo() {
     const back = document.activeElement === u && $(u.id.replace("rsundo-", "rsreply-"));
     u.remove(); if (back) back.focus({ preventScroll: true });
   });
-  document.querySelectorAll("#askList [data-close]").forEach((c) => { c.disabled = closeOff(c.dataset.close); });
+  document.querySelectorAll("#askList [data-close]").forEach((c) => { c.disabled = closeOff(c.dataset.close); $("close-why-" + c.dataset.close).hidden = !replyHeld(c.dataset.close); });
   const b = $("askUndo"); if (!b) { showTray(); return; }
   const count = b.lastElementChild;
   // While Undo's deletes run, the button is spent as after the count, so a second press cannot start.
@@ -5520,8 +5528,9 @@ function askFoldedMine(r) {
 /* The read mark and Mark unread: one write of `dismissed`, on the thread's root ask or on an item, with update. It never sets, deletes or touches the text or a reply (SKILL.md, "The database"). */
 // The label of a press that waits for its write sits in the box of the widest label, so the button does not move.
 // One press for Mark read and Mark unread: label is the name of the thing it acts on.
-const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, onclick, ...extra },
-  h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, busyWord));
+// widest: the longer of the two words, which sizes the box, so the press keeps its width while it waits.
+const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra, widest = busyWord) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, onclick, ...extra },
+  h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, widest));
 const gonePress = (k, kind) => { const g = askState.gone[k]; return !!g && g.kind === kind && g.state === "busy"; };
 const restoreBtn = (t, cls = "quiet") => markPress(cls + " restore", "res-" + t.id, askShort(t.text), "Mark unread", gonePress(t.id, "restore"), "Unmarking…", () => restoreAsk(t.id), { "data-ask": t.id });
 // The answer to a press on a row of an ask or an item: where it failed, or that a Mark unread is done. It sits in the row, outside the row button.
@@ -5542,13 +5551,15 @@ function markView(g, isReadNow, dl) {
 // ids: the DOM ids to focus, { read, undo, row }; each is a function of the record id. patch runs when the write lands.
 async function writeRead(coll, k, to, gone, ids, patch, redraw, opened) {
   const g = gone[k], kind = to ? "dismiss" : "restore";
-  if (!state.db || noSends() || (g && g.state === "busy")) return; // opening a reply marks it read with no press
+  // Opening a reply marks it read with no press. A press made while that write is under way is not lost to it: the press's write takes over.
+  if (!state.db || noSends() || (g && g.state === "busy" && !(g.opened && !opened))) return;
   const back = !!g && (g.back || (g.kind === "restore" && g.state === "done"));
-  gone[k] = { kind, state: "busy", back }; redraw();
+  const mine = (gone[k] = { kind, state: "busy", back, opened }); redraw();
   let code = "";
   // With the mark unread nothing is written. Opening a reply still shows it read; a press says it was not saved.
   if (markUnread()) code = opened ? "" : "unavailable";
   else try { await state.db.collection(coll).doc(k).update({ dismissed: to }); } catch (e) { code = (e && e.code) || "error"; }
+  if (gone[k] && gone[k] !== mine) return; // a later press took over
   if (code) gone[k] = { kind, state: "fail", code, back };
   else { gone[k] = { kind, state: "done", back }; patch(); }
   redraw();
@@ -5562,7 +5573,7 @@ function writeDismissed(k, to, opened, group) {
   if (opened) { const t = threadOf(k); if (!t || askWaitsIn(t)) return; }
   const patch = () => {
     if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to };
-    delete s.back[k];
+    if (!opened) delete s.back[k]; // a card read by opening still says why it came back
     if (group) s.pressed.set(k, group);
     // A card with words typed on it comes back open, so Reply is at hand.
     if (!to) { s.pressed.delete(k); if (s.hid) s.hid.delete(k); if (repOf(k).text.trim()) s.open[k] = true; }
@@ -5577,8 +5588,15 @@ function closeAsk(k) {
   return writeDismissed(k, new Date(askWaitsIn(t) && Number.isFinite(newest) ? newest : Date.now()).toISOString(), false, askGroup(t));
 }
 // Off while a reply in the thread is being sent or can be undone, so its Undo stays in reach.
-const closeOff = (k) => !state.db || receiptAt(k) || rowReceipt("a-" + k);
-const closePress = (t, cls) => (noSends() ? null : markPress(cls + " closeask", "close-" + t.id, askShort(t.text), "That answers it", gonePress(t.id, "dismiss"), "Marking…", () => closeAsk(t.id), { "data-close": t.id, disabled: closeOff(t.id) }));
+const replyHeld = (k) => receiptAt(k) || rowReceipt("a-" + k);
+const closeOff = (k) => !state.db || replyHeld(k);
+// The press, and the words that say why it is off while a reply holds it.
+const closePress = (t, cls) => {
+  if (noSends()) return null;
+  const k = t.id, g = askState.gone[k], why = "close-why-" + k;
+  return [markPress(cls + " closeask", "close-" + k, askShort(t.text), "That answers it", gonePress(k, "dismiss") && !g.opened, "Marking…", () => closeAsk(k), { "data-close": k, "aria-describedby": why, disabled: closeOff(k) }, "That answers it"),
+    h("p", { class: "closewhy", id: why, hidden: !replyHeld(k) }, "Off until Undo ends.")];
+};
 const restoreAsk = (k) => writeDismissed(k, null);
 // The thread's end: Reply on an answered thread, "That answers it", and Mark unread on a read ask, or the reply box. It shows where the line of Send reply and Undo goes.
 function askReplyEnd(t) {
