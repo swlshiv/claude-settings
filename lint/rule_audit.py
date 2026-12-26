@@ -66,6 +66,13 @@ reads as debt paid rather than as debt hidden. Both directions are guarded: buil
 for a rule and lower this pin in the same commit, or add a rule with no mechanism and raise it
 and say why.
 
+THE CHILD TABLE (`child_problems`). lint/rule_mechanisms.json also says how each shared source reaches a child repo.
+An entry of section `checks` (each lint/check_*.py and lint/find_*.py, by stem), `actions` (each actions/ folder with an
+action.yml), `rows` (a strict row with a known hole), `decisions` (a record that an open hole names) or `rules` holds
+`child`: `rows` (strict rows that read it) and `open` (debt slugs), or `none` (CHILD_NONE) with `names` and `why`. Each
+source of `checks` and `actions` needs an entry, and each debt with a `Holes:` line needs an entry that names it. It runs
+from main(), on this repo only. It cannot judge that a row reads the whole rule, or that a reason is true.
+
 WHAT THIS CANNOT SEE, BY NAME. It reads a citation, not the coverage behind it: a row can name
 a real guard rule, or a real test, that does not actually cover what the rule sentence
 demands, and this check passes it anyway. It proves a cited test exists and is collected, not
@@ -119,6 +126,11 @@ JUDGMENT_EXPECTED = 29
 REASON_MIN_WORDS = 8
 
 KINDS = {"guard", "check", "ci", "unmechanized", "judgment"}
+# The reasons a `child` answer may give for `none`, and the sections of the table that hold `child` answers.
+CHILD_NONE = ("parent-only", "no-file", "same-as", "owner")
+CHILD_SECTIONS = ("checks", "actions", "rows", "decisions", "rules")
+CHILD_FORMS = ('Give it `child` in lint/rule_mechanisms.json: `rows` (strict rows that read it), `open` (slugs of '
+               'files in %s/), or `none` (%s) with `names` and `why`.')
 # A case-registering call whose first argument is a literal case name.
 CASE_REGISTRARS = {"add", "sh", "check"}
 # The guard runner's lists of (label, check) rows (hooks/test_guard.py): a case also joins one with no registrar call.
@@ -823,6 +835,112 @@ def emitted_rule_ids(root: str = ROOT) -> set:
     return ids
 
 
+def child_sources(root: str) -> dict:
+    """{section: the names that must have an entry}, read off disk under `root`."""
+    top = glob.escape(root)
+    checks = {os.path.splitext(os.path.basename(p))[0] for shape in ("check_*.py", "find_*.py")
+              for p in glob.glob(os.path.join(top, "lint", shape))}
+    actions = {os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(top, "actions", "*", "action.yml"))}
+    return {"checks": checks, "actions": actions}
+
+
+def _read_or_empty(path: str) -> str:
+    return read(path) if os.path.isfile(path) else ""
+
+
+def child_problems(root: str = ROOT) -> List[str]:
+    """What is wrong with the `child` answers of `root`'s lint/rule_mechanisms.json, one line for each cause."""
+    import compliance_probes as probes  # here, as in emitted_rule_ids: a top import widens every suite pick
+    import layout
+
+    debts, decisions = layout.path(ROOT, "debts"), layout.path(ROOT, "decisions")
+    forms = CHILD_FORMS % (debts, ", ".join(CHILD_NONE))
+    try:
+        table = json.loads(read(os.path.join(root, "lint", "rule_mechanisms.json")))
+        sections = {name: dict(table.get(name, {})) for name in CHILD_SECTIONS}
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        return ["lint/rule_mechanisms.json cannot be read, so no `child` answer was judged: %s" % e]
+    probes_text = _read_or_empty(os.path.join(root, "lint", "compliance_probes.py"))
+    groups = set(probes.GROUPS) - set(probes.NOT_STRICT) - {"hooks"}  # `hooks` reads the parent, never the child
+    fixed = {"copies", "agents"}  # strict's two rows outside GROUPS
+    for rel, heading, row in probes.HAND_FILES:
+        fixed |= {"hand:" + name for name in probes.hand_rows(_read_or_empty(os.path.join(root, rel)), heading, row)}
+
+    def resolves(row):
+        group, colon, item = row.partition(": ")
+        return row in fixed or (group in groups and (not colon or bool(item) and item in probes_text))
+
+    def answer_of(entry):
+        answer = entry.get("child") if isinstance(entry, dict) else None
+        return answer if isinstance(answer, dict) else {}
+
+    def none_problem(section, key, answer):
+        reason, names, why = answer.get("none"), str(answer.get("names", "")), str(answer.get("why", ""))
+        beside = [k for k in answer if k not in ("none", "names", "why")]
+        if beside:
+            return "`none` stands alone, but `%s` is beside it" % "`, `".join(beside)
+        if reason not in CHILD_NONE:
+            return "`none` is `%s`, not one of %s" % (reason, ", ".join(CHILD_NONE))
+        if len(why.split()) < REASON_MIN_WORDS:
+            return "`why` holds under %d words" % REASON_MIN_WORDS
+        if reason == "parent-only":
+            if not os.path.isfile(os.path.join(root, names)):
+                return "parent-only: `names` is `%s`, which is no file" % names
+            if section == "checks" and names not in _read_or_empty(os.path.join(root, "lint", key + ".py")):
+                return "parent-only: lint/%s.py never names `%s`" % (key, names)
+        if reason == "no-file" and section == "checks":
+            return "no-file: a check reads files, so it takes another answer"
+        if reason == "same-as":
+            found = [answer_of(entries[names]) for other, entries in sections.items()
+                     if names in entries and (other, names) != (section, key)]
+            if not found or any(not a or a.get("none") == "same-as" for a in found):
+                return "same-as: `%s` is no other entry with an answer of its own" % names
+        if reason == "owner" and not probes.full_grant(names):
+            return "owner: `names` holds no quoted words with a date and a time"
+        return None
+
+    def answer_problems(section, key, answer):
+        if "none" in answer:
+            found = none_problem(section, key, answer)
+            return [found] if found else []
+        unknown = [k for k in answer if k not in ("rows", "open")]
+        if unknown:
+            return ["`%s` is no part of an answer" % "`, `".join(unknown)]
+        rows, open_slugs = answer.get("rows", []), answer.get("open", [])
+        if not all(isinstance(v, list) and all(isinstance(s, str) for s in v) for v in (rows, open_slugs)):
+            return ["`rows` and `open` are lists of names"]
+        if not rows and not open_slugs:
+            return ["the answer is empty. " + forms]
+        return (["row `%s` is no strict row that reads a child" % row for row in rows if not resolves(row)]
+                + ["`open` names `%s`, and %s/%s.md is no file" % (slug, debts, slug) for slug in open_slugs
+                   if not os.path.isfile(os.path.join(root, debts, slug + ".md"))])
+
+    sources = child_sources(root)
+    problems, named = [], set()
+    for section, names in sources.items():
+        problems += ["%s: `%s` has no entry. %s" % (section, name, forms) for name in sorted(names - set(sections[section]))]
+    for section, entries in sections.items():
+        for key, entry in entries.items():
+            gone = (key not in sources[section] if section in sources
+                    else not resolves(key) if section == "rows"
+                    else not os.path.isfile(os.path.join(root, decisions, key + ".md")) if section == "decisions"
+                    else False)
+            if section == "rules" and "child" not in (entry if isinstance(entry, dict) else {}):
+                continue  # `rules` entries need no answer yet
+            answer = answer_of(entry)
+            named.update(s for s in answer.get("open", []) if isinstance(s, str))
+            if gone:
+                problems.append("%s: `%s` has an entry, but its source is gone" % (section, key))
+            else:
+                problems += ["%s: `%s`: %s" % (section, key, p) for p in answer_problems(section, key, answer)]
+    for path in sorted(glob.glob(os.path.join(glob.escape(root), debts, "*.md"))):
+        slug = os.path.splitext(os.path.basename(path))[0]
+        if slug not in named and re.search(r"(?m)^Holes:", read(path)):
+            problems.append("%s/%s.md has a `Holes:` line, and no entry of lint/rule_mechanisms.json names it in "
+                            "`open`" % (debts, slug))
+    return problems
+
+
 def ci_step_names(text: str):
     return {m.group(1).strip().strip('"').strip("'") for m in CI_STEP_RE.finditer(text)}
 
@@ -1124,8 +1242,15 @@ def main(argv=None) -> None:
     ap.add_argument("--base", help="judge only where new guard rule ids are placed, against the merge base with this ref")
     ap.add_argument("--root", default=ROOT, help="the repo --base reads (default: this one)")
     args = ap.parse_args(argv)
+    own = os.path.realpath(args.root) == ROOT  # the child table is this repo's: a --root fixture holds none
     if args.base:
-        sys.exit(run_range(args.base, os.path.abspath(args.root)))
+        code = run_range(args.base, os.path.abspath(args.root))
+        problems = child_problems(ROOT) if own else []
+        if problems:
+            print("rule_audit: FAIL")
+            for p in problems:
+                print(" - " + p)
+        sys.exit(1 if problems else code)
     for path in RULE_FILES:
         if not os.path.exists(os.path.join(ROOT, path)):
             print(f"rule_audit: FAIL\n - {path} does not exist.")
@@ -1149,6 +1274,7 @@ def main(argv=None) -> None:
         print(f"rule_audit: FAIL\n - {e}")
         sys.exit(1)
     problems = check(claude_text, rule_map, guard_text(ROOT), workflow_text)
+    problems += child_problems(ROOT) if own else []
     if problems:
         print("rule_audit: FAIL")
         for p in problems:
