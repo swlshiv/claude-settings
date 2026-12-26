@@ -5804,6 +5804,16 @@ await test('mail: a check that cannot read (exit 2) sends nothing and keeps look
   same([mailCalls(h, 'peek').length, h.submits.length], [2, 0], 'two checks, no prompt')
 })
 
+await test('mail: a turn may change the session\'s folder or leases, so the check after it asks again with no last tip', async () => {
+  const h = await mailHost()
+  await tickBeat(h)
+  await fire(h, 'turn.start', { text: '', turnId: 't1' })
+  await fire(h, 'turn.complete', { durationMs: 1000, isAborted: false, turnId: 't1' })
+  await settle()
+  await tickBeat(h)
+  same(mailCalls(h, 'peek').map(a => a.includes('--tip')), [false, false], 'no tip goes with the check after a turn')
+})
+
 const fails =results.filter(r => r.startsWith('FAIL')).length
 console.log(results.join('\n'))
 console.log(`session-board pins: ${results.length - fails} pass, ${fails} fail of ${results.length}`)

@@ -429,6 +429,11 @@ class Peek(WaitCase):
         mail_mod.write_json(mail_mod._wait_stem(env, addr) + ".seen", {addr: ["0a1b2c3d4ef5"]})
         self.assertEqual(self.peek(env, self.case)["keys"], [])
 
+    def test_a_role_that_cannot_be_judged_gives_no_tip_to_skip_by(self):
+        store, box, env = self.local()
+        with mock.patch.object(mail_mod, "keep_own_roles", lambda env, sid, cwd, found: (found, "lease unread")):
+            self.assertIsNone(self.peek(env, box.checkout, "0" * 40)["tip"])
+
     def test_the_page_address_wakes_the_holder_of_triage_only(self):
         store, box, env = self.local()
         page = mail_mod.page_addr(box.checkout)

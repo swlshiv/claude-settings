@@ -120,6 +120,7 @@ export function register(on) {
     const result = await next(e)
     if (!e.agentId) {
       gen++
+      mailTip = '' // a turn can change the folder or a lease: the next mail check reads the mailbox whole
       tracker.turnStart() // working first: the clock read below can wait, and a beat in between must not write waiting
       tracker.touch(await clockAt($))
       // All run on their own; the hook waits at most GRACE_MS.
@@ -1166,7 +1167,9 @@ async function mailRun($, args) {
     try {
       const r = await bounded($, $.process.run([py, '-I', '-B', config + sep + 'bin' + sep + 'mail', ...args], { cwd, timeoutMs: MAIL_TIMEOUT_MS }), MAIL_TIMEOUT_MS + 1000)
       if (r.exitCode === 0) return String(r.stdout)
-      if (r.exitCode === 2 || r.exitCode === 3) return null
+      if (r.exitCode === 3) return null
+      note($, 'mail unknown: ' + clean(String(r.stderr).trim().split('\n').pop(), 120))
+      if (r.exitCode === 2) return null
     } catch (err) { note($, 'mail did not run: ' + clean(err && err.message, 100)) }
   }
   return null

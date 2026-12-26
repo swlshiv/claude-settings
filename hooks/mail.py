@@ -732,7 +732,7 @@ def peek(env, session_id, cwd, now, known_tip=None):
     fresh = [m for m in found if m["id"] not in known.get(m["addr"], ())]
     named, lines = _wake_lines(env, tip, fresh, None)
     if problem:
-        tip = known_tip  # an unjudged hat: the next check reads this tip again
+        tip = None  # an unjudged hat: no tip to skip by, so the next check reads again
     return {"tip": tip, "lines": lines, "keys": ["%s/%s" % (m["addr"], m["id"]) for m in named]}
 
 

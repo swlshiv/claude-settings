@@ -20,7 +20,7 @@ The receiver of an answer is the roadmap step in its item's `home`, and the addr
 ## Rotate the writer
 
 A rotation moves the writer role to a new session, and the page and its open asks must follow it.
-The steps are in project-ops `templates/operating-model.md`, "Rotation of standing sessions", steps 1 and 5. The new writer starts its doorbell as `mail wait --also repo/<owner>-<repo>` and runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start. The old writer's doorbell ends with its session.
+The steps are in project-ops `templates/operating-model.md`, "Rotation of standing sessions", steps 1 and 5. The new writer runs `mail read --addr repo/<owner>-<repo>` at each turn start. One with no session-board mod also starts its doorbell as `mail wait --also repo/<owner>-<repo>` and runs that read before each doorbell start. The old writer's doorbell ends with its session.
 
 ## Route an ask
 
