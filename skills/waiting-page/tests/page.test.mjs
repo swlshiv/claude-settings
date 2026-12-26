@@ -9577,15 +9577,22 @@ test("thats-it: reply words typed and not sent stay on the closed line at the ne
 });
 
 test("thats-it: the press is off while a reply's Undo counts in the thread", async (t) => {
-  const page = await taiOpen(t, [TAI_HOMELESS], { storage: RPL_NEW }); if (!page) return;
+  const page = await taiOpen(t, [TAI_HOMELESS], { storage: RPL_NEW, timers: true }); if (!page) return;
   await mustHave(page, `#close-${RPL_ROOT}`, "That answers it press");
+  // The words a screen reader reads as the press's description: the text of each node aria-describedby names, hidden ones too.
+  const description = () => page.locator(`#close-${RPL_ROOT}`).evaluate((b) => (b.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map((id) => (document.getElementById(id) || {}).textContent || "").join(" "));
   assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), false, "setup: the press is off before any reply");
+  assert.equal(await description(), "", "an enabled press has a description before any reply");
   await openReply(page, RPL_ROOT);
   await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
   await page.click(`#rs-${RPL_ROOT}`);
   await mustHave(page, `li#row-${RPL_ROOT} .replyend #askUndo`, "the reply's Undo on the card");
   await mustHave(page, `li#row-${RPL_ROOT} #close-${RPL_ROOT}`, "That answers it press beside the Undo");
   assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), true, "the press is on while the reply's Undo counts");
+  assert.equal(await description(), "Off until Undo ends.", "the held press does not say why it is off");
+  await page.clock.runFor(9000); // the count runs out, with the page's timers on a fake clock
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), false, "setup: the press is still off after the count");
+  assert.equal(await description(), "", "the press keeps the description after the count ends");
 });
 
 for (const width of [390, 1280]) {
