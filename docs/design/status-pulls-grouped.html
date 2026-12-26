@@ -331,7 +331,7 @@ function prList(w, o) {
   const group = (g) => {
     const n = g.rows.length, nred = g.rows.filter(red).length, ny = g.rows.filter(yours).length, cloud = g.id.startsWith("session_");
     const kind = cloud ? "Cloud session" : "Local session", tail = g.id.slice(-4);
-    const first = pulls.find((p) => (p.session || "") === g.id), branch = g.id ? String(first.branch || "").replace(/^lane\//, "") : "";
+    const lead = g.hot ? g.rows[0] : g.rows.reduce((a, p) => (p.number > a.number ? p : a)), branch = g.id ? String(lead.branch || "").replace(/^lane\//, "") : "";
     const plain = !g.id ? "No session named" : branch || `${kind} ${tail}`;
     const name = !g.id ? '<h5 class="gn anon">No session named</h5>' : (branch ? `<h5 class="gn">${esc(branch)}</h5> ` : "") + `<span class="gk">${kind} <span class="id">${esc(tail)}</span></span>`;
     const tags = (nred ? `<span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span></span>` : "") + (ny ? `<span class="tag you">${ny} ${ny === 1 ? "waits" : "wait"} on you</span>` : "");
@@ -339,9 +339,10 @@ function prList(w, o) {
     const ring = known ? "" : `<span role="img" aria-label="acts unknown" title="acts unknown">${RING}</span>`;
     const fold = !known || o.hide.includes("acts") ? "" : `<span class="gs"${g.hot ? "" : mark("new", "gs", "acts and longest wait")}>${folded(g.rows)}</span>`;
     return `<li class="grp"${g.id ? "" : ' id="pick-nosession"'}>`
-      + (cloud ? `<a class="gopen" href="https://claude.ai/code/${esc(g.id)}" target="_blank" rel="noopener" aria-label="Open ${esc(plain)}" title="Open ${esc(plain)}">${GO_GLY}</a>` : "")
       + `<details${g.hot ? " open" : ""}><summary${mark("new", "head", "one heading per session")}><span class="gh">${name}${tags}${fold}</span>${ring}<span class="gc num" role="img" aria-label="${n} pull request${n === 1 ? "" : "s"}">${n}</span></summary>`
-      + `<ul>${g.rows.map((p, i) => row(p, i >= shown)).join("")}</ul>${shown === n ? "" : `<button type="button" class="morelink" data-more${mark("new", "more", "the rest of a marked group")}>Show the other ${n - shown}</button>`}</details></li>`;
+      + `<ul>${g.rows.map((p, i) => row(p, i >= shown)).join("")}</ul>${shown === n ? "" : `<button type="button" class="morelink" data-more${mark("new", "more", "the rest of a marked group")}>Show the other ${n - shown}</button>`}</details>`
+      + (cloud ? `<a class="gopen" href="https://claude.ai/code/${esc(g.id)}" target="_blank" rel="noopener" aria-label="Open ${esc(plain)}" title="Open ${esc(plain)}">${GO_GLY}</a>` : "")
+      + "</li>";
   };
   const last = groups[groups.length - 1], jump = !last.id && last.hot && o.nos === "last"
     ? `<button type="button" class="jump" data-jump>The last group holds ${[last.rows.filter(red).length, last.rows.filter(yours).length].map((n, i) => (n ? (i ? `${n} that ${n === 1 ? "waits" : "wait"} on you` : `${n} red`) : "")).filter(Boolean).join(" and ")}</button>` : "";
@@ -374,7 +375,11 @@ function wire(doc) {
       const open = b.textContent.startsWith("Open");
       groups().forEach((d) => { d.open = open; }); doc.querySelectorAll("[data-more]").forEach((m) => rest(m, open)); say();
     }
-    if (b.dataset.more != null) { rest(b, !!b.previousElementSibling.querySelector("[data-late][hidden]")); say(); }
+    if (b.dataset.more != null) {
+      const show = !!b.previousElementSibling.querySelector("[data-late][hidden]");
+      rest(b, show); say();
+      if (!show) b.scrollIntoView({ block: "nearest" });
+    }
     if (b.dataset.jump != null) { const g = doc.getElementById("pick-nosession"); g.querySelector("details").open = true; g.scrollIntoView(); g.querySelector("summary").focus(); }
   });
 }

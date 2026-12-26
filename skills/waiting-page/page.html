@@ -904,6 +904,7 @@ body.sheet-open { overflow: hidden; }
 .live .tag.you { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
 .live .gopen { position: absolute; z-index: 1; inset: 0 0 auto auto; width: 44px; height: 44px; display: grid; place-items: center; }
 .live .gopen svg { width: 16px; height: 16px; }
+.live .morelink { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
 /* A row starts under its heading's words; an act that waits on the reader has an edge, as a red row has. */
 .live .grp li, .live .grp .morelink { padding-left: 34px; }
 .live .grp li.yours { box-shadow: inset 3px 0 0 var(--acc); }
@@ -6929,7 +6930,8 @@ function readAt() {
 /* Open pull requests with each next act (step status-tab-lists-coord-prs), one heading per owning session (owner, card 964 option c,
    11:04 CST Nov 18, 2026). The build bakes `act`, `owner`, `ageHours` and `red` on each pull from the live file's ledger (build.py
    live_ledger); this only draws them. A pull with no act reads "act unknown", never blank. A pull with no `session` of a known shape sits
-   under "No session named". `span` turns milliseconds into "3 hours". The same code is in skills/roadmap/page/index.html: each page is one file with its own
+   under "No session named". A feed whose pulls hold no `session` key at all is one open group, "Sessions not read". `span` turns
+   milliseconds into "3 hours". The same code is in skills/roadmap/page/index.html: each page is one file with its own
    script, so the two cannot share it. */
 const PR_RED_GLY = '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.5" fill="currentColor"/><path d="M7 3.4v4.4" stroke="var(--surface)" stroke-width="1.9" stroke-linecap="round"/><circle cx="7" cy="10.3" r="1.1" fill="var(--surface)"/></svg>';
 const PR_GO_GLY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.2 2.8 7.5 8.5"/></svg>';
@@ -6944,6 +6946,7 @@ function prActs(w, pulls, day, span) {
   const owner = (p) => (p.owner === "owner" ? "you" : typeof p.owner === "string" && p.owner ? p.owner : "unknown");
   const aged = (p) => typeof p.ageHours === "number" && Number.isFinite(p.ageHours) && p.ageHours >= 0;
   const laneWhy = unwrap(w.laneWhy || "the build gave no reason");
+  const sessionsRead = pulls.some((p) => "session" in p);  // no row has the key: the file's writer read no session, which is not "none named"
   const line = (p) => {
     if (missing(p)) return `<span class="act"><span class="unk">${ring} act unknown${known ? ": " + esc(p.actWhy || "no ledger row for this pull request") : ""}</span></span>`;
     const lane = p.act === "lane unknown", mark = red(p) ? `<span class="tag ic redm" role="img" aria-label="Red" title="Red">${PR_RED_GLY}</span>` : "";
@@ -6962,7 +6965,7 @@ function prActs(w, pulls, day, span) {
       by.get(id).push(p);
     });
     const place = (g) => (g.id ? (g.hot ? 0 : 2) : g.hot ? 1 : 3);
-    return [...by].map(([id, mine]) => ({ id, first: mine[0], hot: mine.filter(hot).length,
+    return [...by].map(([id, mine]) => ({ id, newest: mine.reduce((a, p) => (p.number > a.number ? p : a)), hot: mine.filter(hot).length,
       rows: [...mine.filter(red), ...mine.filter((p) => !red(p) && yours(p)), ...mine.filter((p) => !hot(p))] })).sort((a, b) => place(a) - place(b));
   };
   const folded = (rows) => {  // what a folded group still says: its next acts and its longest wait
@@ -6977,21 +6980,25 @@ function prActs(w, pulls, day, span) {
   };
   const group = (g, link) => {
     const n = g.rows.length, nred = g.rows.filter(red).length, ny = g.rows.filter(yours).length, cloud = g.id.startsWith("session_");
-    const branch = g.id && typeof g.first.branch === "string" ? g.first.branch.replace(/^lane\//, "") : "";
+    const lead = g.hot ? g.rows[0] : g.newest;  // rows start with the red pulls, then those that wait on him
+    const branch = g.id && typeof lead.branch === "string" ? lead.branch.replace(/^lane\//, "") : "";
     const kind = cloud ? "Cloud session" : "Local session", tail = g.id.slice(-4);
-    const name = !g.id ? '<h5 class="gn anon">No session named</h5>'
+    const name = !g.id ? `<h5 class="gn anon">${sessionsRead ? "No session named" : "Sessions not read"}</h5>`
       : (branch ? `<h5 class="gn">${esc(branch)}</h5> ` : "") + `<span class="gk">${kind} <span class="id">${esc(tail)}</span></span>`;
     const tags = (nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span></span>` : "")
       + (ny ? ` <span class="tag you">${ny} ${ny === 1 ? "waits" : "wait"} on you</span>` : "");
-    const shown = g.hot || n;  // a marked group opens to its marked rows
-    const gist = known ? ` <span class="gs">${folded(g.rows)}</span>` : "";
-    const unread = known ? "" : `<span role="img" aria-label="acts unknown" title="acts unknown">${ring}</span>`;
+    const shown = (sessionsRead && g.hot) || n;  // a marked session opens to its marked rows
+    // The one group of unread sessions is always open with every row, so it needs no line for its folded state.
+    const gist = known && sessionsRead ? ` <span class="gs">${folded(g.rows)}</span>` : "";
+    const gap = !sessionsRead ? "sessions not read" : known ? "" : "acts unknown";
+    const unread = gap ? `<span role="img" aria-label="${gap}" title="${gap}">${ring}</span>` : "";
     const to = cloud ? `Open ${branch || kind + " " + tail}` : "";
     return `<li class="grp" data-g="${esc(g.id)}">`
-      + (cloud ? `<a class="gopen" href="https://claude.ai/code/${esc(g.id)}" target="_blank" rel="noopener" aria-label="${esc(to)}" title="${esc(to)}">${PR_GO_GLY}</a>` : "")
-      + `<details${g.hot ? " open" : ""}><summary><span class="gh">${name}${tags}${gist}</span>${unread} <span class="gc num" role="img" aria-label="${n} pull request${n === 1 ? "" : "s"}">${n}</span></summary>`
+      + `<details${g.hot || !sessionsRead ? " open" : ""}><summary><span class="gh">${name}${tags}${gist}</span>${unread} <span class="gc num" role="img" aria-label="${n} pull request${n === 1 ? "" : "s"}">${n}</span></summary>`
       + `<ul>${g.rows.map((p, i) => row(p, link, i >= shown)).join("")}</ul>`
-      + (shown === n ? "" : `<button type="button" class="morelink" data-pr-more>Show the other ${n - shown}</button>`) + "</details></li>";
+      + (shown === n ? "" : `<button type="button" class="morelink" data-pr-more>Show the other ${n - shown}</button>`) + "</details>"
+      + (cloud ? `<a class="gopen" href="https://claude.ai/code/${esc(g.id)}" target="_blank" rel="noopener" aria-label="${esc(to)}" title="${esc(to)}">${PR_GO_GLY}</a>` : "")
+      + "</li>";
   };
   let cts = "";
   if (pulls.length && !known) cts = '<span class="cts unk">owners unknown</span>';
@@ -7033,7 +7040,11 @@ function prWire(box) {
   box.addEventListener("toggle", say, true);
   box.addEventListener("click", (e) => {
     const more = e.target.closest("[data-pr-more]"), all = e.target.closest("[data-pr-all]");
-    if (more) { prRest(more.parentElement, more.textContent.startsWith("Show the other")); say(); }
+    if (more) {
+      const show = more.textContent.startsWith("Show the other");
+      prRest(more.parentElement, show); say();
+      if (!show) more.scrollIntoView({ block: "nearest" });  // the hidden rows were above the button, which left the screen with them
+    }
     if (all) { const open = all.textContent.startsWith("Open"); folds().forEach((d) => { d.open = open; prRest(d, open); }); say(); }
   });
 }

@@ -43,15 +43,16 @@ Measured on the phone, Live work box, fallback fonts: today's flat list is 9,386
      Gain: one fixed place. Loss: what waits on him is at the end of 37 groups, and costs a press.
    Pick: Rises when it holds a marked pull.
 
-5. **Names.** The branch of the group's first pull in the feed, without a leading `lane/`, in bold. Then "Cloud session" or
+5. **Names.** A branch without a leading `lane/`, in bold: that of the group's first red pull, else of its first that waits on
+   him, else of its newest pull. Then "Cloud session" or
    "Local session" with the last four characters of its id, in a quiet style. With no branch, the quiet part stands alone.
    There are no session titles: the status file is public. Four characters are unique across the 36 ids here.
    Gain: the heading says what the work is, and nothing is guessed.
-   Loss: a branch names one pull of the group, not the whole session.
+   Loss: a branch names one pull of the group, not the whole session, and the name changes when another pull turns red.
    Pick: as drawn.
 
 6. **Session link.** A cloud group has a 44 px link at the right edge to its page on claude.ai. It is outside the heading's press area,
-   so a press on the name always folds. A local session has no page, so it has no link.
+   so a press on the name always folds. In the source it follows the group, so Tab reaches the heading first. A local session has no page, so it has no link.
    Gain: no wrong press on a phone. Loss: one new glyph. Pick: as drawn.
 
 7. **"You" for the owner role `owner`.** Today's row reads "owner owner", and the head reads "owner 3". The new row reads "owner you", the
@@ -68,12 +69,16 @@ Measured on the phone, Live work box, fallback fonts: today's flat list is 9,386
 10. **Lanes not read** (`s=lanes`) and **no open pull requests** (`s=empty`) keep today's words. The empty list has no groups and no
     control. A pull list that was not read keeps today's one line, and is not drawn here.
 
+11. **Sessions not read.** No pull row has a `session` key: one group headed "Sessions not read", with the unknown ring in its
+    heading. It is open with every row shown, and has no "Show the other". It is not "No session named", which says a session
+    was looked for. This state is not drawn.
+
 ## For the builder
 
-- Each pull may hold `session`. `status_build` (`skills/roadmap/build.py`) copies named keys only, and `session` is not one, so
-  the hosted page shows every pull under "No session named" until the build passes it.
+- Each pull may hold `session`. `live_file.py` writes it and `status_build` (`skills/roadmap/build.py`) copies it to the hosted page.
 - Match a whole id: `session_` and at least 16 letters or digits that start with a digit, or `local_` and a UUID. A looser match reads
   the word `session_queue` in one body as a session.
 - `renderWip` keeps Live work and each group's open state over a rebuild, by session id.
 - "Open all groups" reads "Fold all groups" only when every group is open and no row is hidden.
+- A press on "Show fewer" keeps that button on the screen. No other press scrolls.
 - `skills/roadmap/page/index.html` holds the same list code, so it changes too.
