@@ -3664,17 +3664,17 @@ def py_bracket(assert_line):
 
 
 class BracketTest(TableCase):
-    def test_a_stamp_between_two_clock_readings_is_not_listed(self):
+    def test_a_value_between_two_clock_readings_is_not_listed(self):
         self.assert_table("tests/test_%s.py", rows_of(PY_TOOK, GONE, {
             "plain_assert": py_bracket("assert before <= stamp <= after"),
             "assert_true_with_a_message": py_bracket("self.assertTrue(before <= stamp[0][2] <= after, stamp)"),
         }))
-    def test_a_js_stamp_between_two_clock_readings_is_not_listed(self):
+    def test_a_js_value_between_two_clock_readings_is_not_listed(self):
         self.assert_table("tests/%s.test.js", rows_of("", GONE, {
             "both_bounds": src("const before = Date.now();", "const s = make();", "const after = Date.now();",
                                "assert.ok(before <= s && s <= after);"),
         }))
-    def test_a_swift_stamp_between_two_clock_readings_is_not_listed(self):
+    def test_a_swift_value_between_two_clock_readings_is_not_listed(self):
         self.assert_table("tests/%sTests.swift", rows_of("", GONE, {
             "both_bounds": swift_test("let before = Date()", "let s = make()", "let after = Date()",
                                       "#expect(before <= s && s <= after)"),
