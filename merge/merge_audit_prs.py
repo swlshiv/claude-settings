@@ -173,7 +173,7 @@ def audit_status_labels(h, since, write=False):
 
 def audit_prs(h, labels=False):
     """-> (lines, counts) of `merge --audit-prs`: one line per open pull request, then the gh calls of each route. Two bulk reads and no per-PR call: the open pull
-    list (one call per 100) and the repo's comments since the oldest open pull request (issue_comments). A lane-lint PASS counts as counted_lints reads it: one git fetch per base that holds a PASS with no ready line. A line holds the number, branch, head, draft or ready,
+    list (one call per 100) and the repo's comments since the oldest open pull request (issue_comments). A lane-lint PASS counts as counted_lints reads it: one git fetch per base that holds a PASS with no ready line, and, where that base declares readyChecks and is not "none", head_none_stamp's reads for each pull request with such a PASS (a branch fetch when its head is not local). A line holds the number, branch, head, draft or ready,
     the mergeable state (UNKNOWN: the list does not carry it, and a read for each pull request is the cost this audit avoids), the newest review record's
     last round and verdict, and the lane-lint state at that head. Writes nothing, no file and no temp file. A bulk read under a tenth of the budget is a Stop.
     With `labels` it prints audit_type_labels' lines instead."""

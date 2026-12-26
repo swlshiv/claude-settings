@@ -16,7 +16,7 @@ def lint_body(n, head, result="PASS", ready=False):
 def ready_line_owed(root, base, cfgrel, head=None, branch=None, memo=None):
     """True when a lane-lint PASS counts only with LINT_READY_LINE: the repo's requiredChecks is "none" (the base's, or a setup head's own stamp) and its base declares
     merge.readyChecks (decision private-repos-no-ci). A config read that fails is a Stop. `memo` ({base: merge block}) keeps one base read for a caller that asks about many pull requests.
-    Cost: load_config's (one fetch of the base) once per base and memo; the setup head's local reads where the base declares readyChecks and is not "none"."""
+    Cost: load_config's (one fetch of the base) once per base and memo; where the base declares readyChecks and is not "none", head_none_stamp's reads on each call, with a fetch of `branch` when the head is not local."""
     memo = {} if memo is None else memo
     if base not in memo:
         with _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults; two fields are read here
@@ -460,14 +460,16 @@ def lint_check(h, n, info, root, cfgrel):
     if _m.rollup_green(h, n, info["head"]):
         _m.say(f"merge: lane lint skipped for #{n}: {_m.ROLLUP_JOB} is green on {info['head'][:9]}, so CI already proved this head.")
         return
-    lint = lint_verdict(h, n, info, root, cfgrel)
+    dropped = []
+    lint = lint_verdict(h, n, info, root, cfgrel, dropped)
     if lint != "pass":
-        raise _m.Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}. {_m.PROOF_WAYS.format(n=n)} Then join again. {_m.LANE_LINT_CITE}")
+        unsaid = f" A lane-lint PASS comment does not count, because it lacks the line `{LINT_READY_LINE}`." if dropped and lint == "none" else ""
+        raise _m.Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}.{unsaid} {_m.PROOF_WAYS.format(n=n)} Then join again. {_m.LANE_LINT_CITE}")
 
-def lint_verdict(h, n, info, root, cfgrel):
+def lint_verdict(h, n, info, root, cfgrel, dropped=None):
     """-> "pass", "fail", "unknown" or "none": the lane lint of the live head info["head"], read from the repo's comment list. "pass" also when a PASS for an earlier
     head is carried to it (lint_carried). The one home of that read, for the join (lint_check) and the pending-run lift (lint_proves_head). It does not read the rollup.
-    A failed comment read is a Stop that reads `lane lint unknown`, never a pass."""
+    A failed comment read is a Stop that reads `lane lint unknown`, never a pass. `dropped`, when given, gets each comment that counted_lints left out."""
     try:
         lints = h.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
     except _m.Stop as e:
@@ -475,7 +477,10 @@ def lint_verdict(h, n, info, root, cfgrel):
     memo = {}
 
     def counted(bodies):
-        return counted_lints(bodies, root, cfgrel, info["base"], info["head"], info.get("branch"), memo)
+        kept = counted_lints(bodies, root, cfgrel, info["base"], info["head"], info.get("branch"), memo)
+        if dropped is not None:
+            dropped.extend(b for b in bodies if b not in kept)
+        return kept
     try:
         own = counted(lints.get(n, []))
     except _m.Stop as e:
