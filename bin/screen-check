@@ -22,14 +22,18 @@ per device through `sim-test --hold`, folds the Duo through `duo-fold`, and writ
 TMPDIR, named on the last line.
 
 A picture counts once it holds still: it is taken, and taken again after a one-second pause, until STILL takes in a row
-are one file and the picture is wanted. The status bar is fixed, so one screen shot twice is one file. Three takes, not
+are one file and the picture is wanted. One failed screenshot is tried once more. The status bar is fixed, so one screen shot twice is one file. Three takes, not
 two: a busy Mac takes slow screenshots, so the time a picture must hold still grows with the load. A launch's picture is
 unwanted while it is blank, or is the home screen's, and the outer-screen picture after the second close while the launch
-has not changed it. One picture gets RETAKES takes beyond STILL at most, and the retakes of one device share the time its
-hold leaves after check_hold's estimate. At that bound the last picture is judged and kept: a wanted one that never held
-still (a spinner, a video) passes with its own line, and any other one taken more than STILL times is named with its
-number of takes. A screen that shows a still "Loading" text for STILL takes is taken as drawn: the session that opens the
-pictures judges that.
+has not changed it. One picture gets RETAKES takes beyond STILL at most, and only while the hold has time for one more
+and still for the pictures to come, each at the median time the device's pictures have needed, from the one before to
+their STILL-th take (PICTURE_SECONDS until one is timed). After all its takes the last picture is judged and kept: a wanted one that never
+held still (a spinner, a video) passes with its own line, and any other one taken more than STILL times is named with its
+number of takes. A picture whose takes the hold cut short fails. A home-screen picture that is blank or never held still
+is nothing to compare with. When the hold has no time for one more picture, the run of that device stops, says how many of
+its pictures it took, and fails. The limit of this: a drawn screen that changes after it held still for STILL takes (a
+still "Loading" text, late data, a scroll at launch) is taken as it stood, and the session that opens the pictures judges
+that.
 
 It fails on a missing picture, on a blank picture or one it cannot read as a PNG,
 on a picture taken with the app not running, on a picture byte-identical to the home screen's in that pose and theme, on
@@ -43,7 +47,7 @@ so it can put the posture back.
 
 Cost per run: the build, one sim-test hold per device, per fold one duo-fold, per picture a terminate, a launch, STILL
 screenshots with a sleep between two, and a `launchctl list` (and one openurl for a deep link), and per pose and theme one
-home-screen picture of STILL screenshots. A retake adds a sleep and a screenshot, and a retaken picture of an app one more
+home-screen picture of STILL screenshots. A failed screenshot adds one more. A retake adds a sleep and a screenshot, and a retaken picture of an app one more
 `launchctl list`.
 It writes the pictures and one plan file in the new folder, and no log.
 """
@@ -75,10 +79,11 @@ POSES = {
 }
 ANGLES = {"folded": 0, "half": 90, "open": 180}
 HOLD = 900  # sim-test's longest hold
-# For check_hold's estimate. No Mac run has timed a picture of STILL takes: PICTURE_SECONDS is the largest whole number
-# that still admits a set of 42 pictures and 6 home-screen ones on one device in one hold. A home-screen picture counts.
-PICTURE_SECONDS = 13  # time-pinned-ok: an estimate that refuses a too-large set before it starts; it stops nothing running
+# The cost of one picture, a home-screen one too, until the run has timed one. The slowest picture timed on the owner's
+# Mac (iPhone Duo, load 19 to 23 on 15 CPUs) took 6 takes, about 8 s; one drawn at once took 3 to 4 s.
+PICTURE_SECONDS = 8  # time-pinned-ok: an estimate that refuses a too-large set before it starts; it stops nothing running
 SETUP_SECONDS = 240  # time-pinned-ok: the same estimate: boot settle, install, the first close and the restore
+RESTORE_SECONDS = 60  # time-pinned-ok: kept free at the end of the hold, so sim-test does not cut the restore; not timed
 PAUSE = "1"  # seconds between two takes of one picture
 STILL = 3  # takes in a row that are one file, for a picture that holds still
 RETAKES = 10  # of one picture beyond STILL, at most
@@ -192,7 +197,10 @@ class Device:
         self.appearance = None
         self.angle_before = None
         self.folded_yet = False
-        self.retake_left = 0.0  # seconds of the hold that the retakes of this device may still use
+        self.end = float("inf")  # on time.monotonic, when the takes of this device must be over
+        self.to_come = 0  # the pictures still to take after the one in hand, home-screen ones too
+        self.costs = []  # for each picture, the seconds from the one before it to its STILL-th take
+        self.mark = None  # when the takes of the last picture ended
         self.retake_cost = 0.0  # what the next one is expected to take: the last pause and screenshot's time
         self.notes = []  # the pictures that took more than STILL takes, or never held still
 
@@ -219,43 +227,52 @@ class Device:
             os.remove(path)
         return self.simctl("io", "screenshot", *(flags + [path]))[0] and os.path.isfile(path) and os.path.getsize(path) > 0
 
+    def picture_cost(self):
+        # The median, so the few pictures that a fold precedes do not set the cost of the rest.
+        return sorted(self.costs)[len(self.costs) // 2] if self.costs else PICTURE_SECONDS
+
     def still(self, name, path, display, unwanted=lambda empty, now: False, of_app=False):
         """Take `path` until STILL takes in a row are one file and `unwanted(blank, digest)` is false, or to the bound.
         With `of_app`, an app that is not running ends the takes: it never draws. An unreadable picture ends them too.
-        Returns (takes, app running), takes being 0 when a screenshot failed."""
-        same, last, running, deadline = 0, None, True, None
+        Returns (takes, app running, counted): takes is 0 when a screenshot
+        failed twice, and counted says that the picture is wanted and held still."""
+        began = time.monotonic() if self.mark is None else self.mark  # the launch and the theme are part of a picture
+        same, last, running, bad, cut = 0, None, True, True, False
         for takes in range(1, STILL + RETAKES + 1):
             if takes > 1:
-                began = time.monotonic()
+                paused = time.monotonic()
                 command(["sleep", PAUSE])  # time-pinned-ok: the interval of a capped poll, for a still picture
-            ok = self.capture(path, display)
+            ok = self.capture(path, display) or self.capture(path, display)  # one failed screenshot is tried once more
             if takes > 1:
-                self.retake_cost = time.monotonic() - began
-            if deadline is not None:
-                self.retake_left = deadline - time.monotonic()
+                self.retake_cost = time.monotonic() - paused
             if not ok:
-                return 0, running
+                return 0, running, False
+            if takes == STILL:
+                self.costs.append(time.monotonic() - began)
             if takes == 1 and of_app and not self.running():
-                return takes, False
+                return takes, False, False
             empty = blank(path)
             if empty is None:
-                return takes, running
+                return takes, running, False
             now = digest(path)
             same, last = same + 1 if now == last else 1, now
             bad = unwanted(empty, now)
             if same >= STILL and not bad:
                 break
-            if takes == STILL:  # the takes from here on are retakes, on the time the device's retakes share
-                deadline = time.monotonic() + self.retake_left
-            if deadline is not None and time.monotonic() + self.retake_cost > deadline:
+            free = self.end - self.to_come * self.picture_cost()
+            if STILL <= takes < STILL + RETAKES and time.monotonic() + self.retake_cost > free:
+                cut = True
                 break
-        if same < STILL and not bad:
+        if cut:
+            self.failed.append("%s: the hold cut its takes at %d, before the picture counted" % (name, takes))
+        elif same < STILL and not bad:
             self.notes.append("%s: never held still in %d takes" % (name, takes))
         elif takes > STILL:
             self.notes.append("%s: %d takes" % (name, takes))
         if of_app and takes > STILL:
             running = self.running()  # it may have ended since the first take
-        return takes, running
+        self.mark = time.monotonic()
+        return takes, running, same >= STILL and not bad
 
     def running(self):
         ok, text = self.simctl("spawn", "launchctl", "list")
@@ -267,8 +284,8 @@ class Device:
         """The digest of the home screen as it is now, or None."""
         path = os.path.join(self.out, ".home.png")
         self.close()
-        takes = self.still("the home screen in %s" % where, path, display, lambda empty, now: empty)[0]
-        found = digest(path) if takes else None
+        counted = self.still("the home screen in %s" % where, path, display, lambda empty, now: empty)[2]
+        found = digest(path) if counted else None
         if os.path.exists(path):
             os.remove(path)
         return found
@@ -288,6 +305,7 @@ class Device:
                                of_app=True)[0]
         if not takes or digest(after) == was:
             self.failed.append("the outer screen does not show the app after the second close")
+        self.costs, self.mark = [], None  # the outer screen's takes are no measure of a picture
         for path in (before, after):
             if os.path.exists(path):
                 os.remove(path)
@@ -340,9 +358,17 @@ class Device:
 
     def shoot(self, shots):
         posture = theme = home = None
-        home_of = None  # the (posture, theme) `home` was taken in
-        for shot in shots:
+        home_of = None  # the (pose, theme) `home` was taken in
+        taken = 0
+        for at, shot in enumerate(shots):
             _, want, display = POSES[shot["pose"]]
+            key = (shot["pose"], shot["theme"])
+            homes = {(s["pose"], s["theme"]) for s in shots[at:]} - {home_of}
+            if time.monotonic() + self.picture_cost() * (1 + (key in homes)) > self.end:
+                self.failed.append("the hold ran out after %d of %d pictures: a busy Mac, no fault of the app"
+                                   % (taken, len(shots)))
+                break
+            self.to_come = len(shots) - at + len(homes - {key})
             if want and want != posture:
                 if want == "folded" and not self.folded_yet:
                     self.folded_yet = True
@@ -356,19 +382,21 @@ class Device:
                     self.failed.append("%s: the theme %s failed" % (shot["pose"], shot["theme"]))
                     continue
                 theme = shot["theme"]
-            if home_of != (want, shot["theme"]):
-                home, home_of = self.home(display, "%s-%s" % (shot["pose"], shot["theme"])), (want, shot["theme"])
+            if home_of != key:
+                home, home_of = self.home(display, "%s-%s" % key), key
                 if home is None:
                     self.failed.append("%s-%s: no home-screen picture to compare with" % (shot["pose"], shot["theme"]))
             path = os.path.join(self.out, file_name(shot))
             takes, running = 0, False
+            self.to_come -= 1
             if self.launch(shot["screen"]):
-                takes, running = self.still(file_name(shot), path, display,
-                                            lambda empty, now: empty or now == home, of_app=True)
+                takes, running, _ = self.still(file_name(shot), path, display,
+                                               lambda empty, now: empty or now == home, of_app=True)
             if not takes:
                 if os.path.exists(path):
                     os.remove(path)
                 continue
+            taken += 1
             if not running:
                 self.failed.append("the app was not running: %s" % file_name(shot))
             if digest(path) == home:
@@ -404,7 +432,7 @@ def worker(plan_path, role):
     for name in SIGNALS:
         signal.signal(getattr(signal, name), on_signal)
     shots = [s for s in job["shots"] if POSES[s["pose"]][0] == role]
-    device.retake_left = HOLD - estimate(shots)
+    device.end = time.monotonic() + HOLD - RESTORE_SECONDS  # sim-test's hold starts with this process
     try:
         device.start(role == "duo")
         device.shoot(shots)
