@@ -1,0 +1,11 @@
+{
+ "id": "own-home-adlists-skipped",
+ "at": "2026-12-26T13:50:00-06:00",
+ "title": "The home ad-list publish is not chased from this work",
+ "ruling": "Owner, 13:50 CST Dec 26, typed in the compliance session's chat: go on from here; the compliance session reads it as skipping the ad lists (card 1403). He also asked why this work needs that detail about the home repo, since such granular flaws are discussed with that repo's own coordinator.",
+ "quote": "i think just go from here?",
+ "source": "mail bdf458f0b8d0 from the compliance session, relaying the owner's chat answer",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "home-adlist-publish-failed"
+}
