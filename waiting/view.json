@@ -982,94 +982,36 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
-    "lanes-clash-trigger": {
-      "added": "2026-12-26T20:50:00Z",
-      "alone": true,
-      "context": "Goal: two sessions never build changes that collide and leave one waiting\nProblem (rule): today no check looks before work starts, so what should the new one stop\nBased on (notes): the planning session reports that your standing rule says no coded guard covers two jobs on the same file\nBased on (notes): today two sessions changed the mail code at once and one had to wait for the other\nDeparts from: main checks for a collision only when a change is marked ready \u2014 a new check runs before the work starts\nWaiting on: the planning session finishes its plan after your answer; it acts next\nAn answer in the planning session's chat closes this too.",
-      "home": "lanes-clash-same-files",
-      "kind": "decision",
-      "n": 1413,
-      "options": [
-        {
-          "gain": "Work in the same file still runs side by side when it does not collide.",
-          "how": "Starting a job says who is already in those files, and stops only when a merge would really conflict.",
-          "id": "real-clash",
-          "key": "a",
-          "label": "Name the owner, stop real clashes",
-          "lose": "A conflict that appears later is still found late.",
-          "source": "unmeasured: checked today's clash only; no count of how often shared files conflict"
-        },
-        {
-          "gain": "No two sessions ever edit one file at once.",
-          "how": "A job cannot start while another session holds any file it needs.",
-          "id": "any-shared",
-          "key": "b",
-          "label": "Stop any shared file",
-          "lose": "More jobs wait, and your standing rule for shared files is reversed.",
-          "source": "docs/decisions/session-tiers.md:90"
-        }
-      ],
-      "port": false,
-      "rank": 42,
-      "rankAt": "2026-12-26T20:50:00Z",
-      "rankWhy": "You asked for this plan just now.",
-      "recommended": "a",
-      "ref": "step:lanes-clash-same-files, a new session is not started into files a live session is changing",
-      "repo": "swlshiv/claude-settings",
-      "short": "Same-files check",
-      "shown": [
-        {
-          "id": "real-clash",
-          "key": "a",
-          "label": "Name the owner, stop real clashes"
-        },
-        {
-          "id": "any-shared",
-          "key": "b",
-          "label": "Stop any shared file"
-        }
-      ],
-      "status": "open",
-      "title": "What should the new check stop when two jobs want the same files?",
-      "why": "It keeps your rule that jobs run side by side and still warns before the work starts."
-    },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
       "command": {
         "mac": "test -s ~/.claude/state/hook-api-key && echo present || echo missing",
         "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host \"saved $($p.Length) characters\"; Remove-Variable p, s"
       },
-      "context": "Why yours: only you can paste a key, and no session may hold it (measured 2026-12-24, this cloud session has no key stored).\nUse a separate key with a small spend limit for the cloud.\nSecurity warning: a cloud setting is plain text, so anyone who uses that environment, and Claude's own commands, can read the key.\nIf your cloud environment's network access is not Full, the key is reported to be refused and the checks fail there; set Full or skip the cloud.\nDo not use a network secret or the name ANTHROPIC_API_KEY.",
+      "context": "Why yours: only you can paste a key, and no session may hold it (measured 2026-12-24, this cloud session has no key stored).",
       "home": "step headless-api-key",
       "kind": "task",
       "lastAnswer": {
-        "at": "2026-12-26T20:34:31.395Z",
-        "note": "Doesn't that just leave an api key in plain text then or env variables are more portected than that? I believe env variables inc laude cloud sessions are useless ?"
+        "at": "2026-12-26T20:56:18.541Z",
+        "note": "agreed drop cloud will just do windows"
       },
-      "links": [
-        {
-          "label": "Cloud environment settings",
-          "url": "https://claude.ai/code"
-        }
-      ],
+      "links": [],
       "minutes": 5,
       "n": 1389,
       "rank": 40,
       "rankAt": "2026-12-24T19:54:00-06:00",
       "rankWhy": "Money: the checks spend from another login where there is no key.",
       "ref": "your pick on card 1355 (the checks key on Windows and in the cloud)",
-      "replied": "2026-12-26T20:35:00Z",
-      "reply": "Yes, it is plain text, and no better protected: anyone using that environment can read it, and so can Claude's commands there. Cloud checks already seem to run without your key, so skip the cloud step and add only the Windows one.",
+      "replied": "2026-12-26T20:57:00Z",
+      "reply": "Done: the cloud steps are gone. Only the Windows step is left.",
       "repo": "swlshiv/claude-settings",
       "short": "Add the checks key",
       "status": "open",
       "steps": [
         "On the Windows PC, paste the command below into PowerShell, then paste the key when it asks. It should say about 100 characters.",
-        "In claude.ai/code, open your environment's settings and check that Network access is Full.",
-        "In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.",
-        "Tell me here when both are done, and a session tests that the key is used."
+        "Tell me here when it is done, and a session tests that the key is used."
       ],
-      "title": "Add the checks key on the Windows PC and in your cloud settings"
+      "title": "Add the checks key on the Windows PC"
     },
     "reply-checker-remaining-limits": {
       "added": "2026-12-26T19:28:30Z",
@@ -1277,10 +1219,10 @@
       "home": "typed-message-lifts-handoff-stop",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-26T20:34:31.395Z",
+        "at": "2026-12-26T20:56:18.541Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Status on this?"
+        "note": "what about the work to improve the audit agent's speed itself? ie pre auditing, determining what needs tob e held, etc?"
       },
       "n": 1398,
       "options": [
@@ -1307,8 +1249,8 @@
       "rankWhy": "A session reported that your own request had to wait.",
       "recommended": "b",
       "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-      "replied": "2026-12-26T20:35:00Z",
-      "reply": "Holding less is merged and worked today: reads passed while the check ran. That one check took about 5.5 minutes, one sample, so no speed-up to report yet.",
+      "replied": "2026-12-26T20:57:00Z",
+      "reply": "What the check holds is already narrowed. The speed work, a script that prepares the list it checks, was not started. I am starting a session to plan it now, with one trial check before any build.",
       "repo": "swlshiv/claude-settings",
       "short": "Typed message and stop",
       "shown": [
@@ -1329,7 +1271,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-26T20:34:31.395Z",
+    "lastSend": "2026-12-26T20:56:18.541Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
@@ -1351,7 +1293,7 @@
       "read": "2026-12-26T20:05:00Z"
     },
     "put-checks-key-on-windows-and-cloud": {
-      "read": "2026-12-26T20:05:00Z"
+      "read": "2026-12-26T20:57:00Z"
     },
     "reply-checker-remaining-limits": {
       "read": "2026-12-26T20:05:00Z"
@@ -1360,7 +1302,7 @@
       "read": "2026-12-26T20:05:00Z"
     },
     "typed-message-lifts-handoff-stop": {
-      "read": "2026-12-26T20:01:00Z"
+      "read": "2026-12-26T20:57:00Z"
     }
   },
   "v": 1

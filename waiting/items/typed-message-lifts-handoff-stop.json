@@ -17,10 +17,10 @@
   "home": "typed-message-lifts-handoff-stop",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-26T20:34:31.395Z",
+    "at": "2026-12-26T20:56:18.541Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Status on this?"
+    "note": "what about the work to improve the audit agent's speed itself? ie pre auditing, determining what needs tob e held, etc?"
   },
   "n": 1398,
   "options": [
@@ -47,8 +47,8 @@
   "rankWhy": "A session reported that your own request had to wait.",
   "recommended": "b",
   "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-  "replied": "2026-12-26T20:35:00Z",
-  "reply": "Holding less is merged and worked today: reads passed while the check ran. That one check took about 5.5 minutes, one sample, so no speed-up to report yet.",
+  "replied": "2026-12-26T20:57:00Z",
+  "reply": "What the check holds is already narrowed. The speed work, a script that prepares the list it checks, was not started. I am starting a session to plan it now, with one trial check before any build.",
   "repo": "swlshiv/claude-settings",
   "short": "Typed message and stop",
   "shown": [

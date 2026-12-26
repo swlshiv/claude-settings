@@ -1,9 +1,15 @@
 {
   "added": "2026-12-26T20:50:00Z",
   "alone": true,
+  "closed": "2026-12-26T20:57:00Z",
   "context": "Goal: two sessions never build changes that collide and leave one waiting\nProblem (rule): today no check looks before work starts, so what should the new one stop\nBased on (notes): the planning session reports that your standing rule says no coded guard covers two jobs on the same file\nBased on (notes): today two sessions changed the mail code at once and one had to wait for the other\nDeparts from: main checks for a collision only when a change is marked ready \u2014 a new check runs before the work starts\nWaiting on: the planning session finishes its plan after your answer; it acts next\nAn answer in the planning session's chat closes this too.",
   "home": "lanes-clash-same-files",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-26T20:56:18.541Z",
+    "choice": "a",
+    "note": "pretty sure option A is already somethign i've had ruled and built so if anything there's probs just a gap and a remolding is needed"
+  },
   "n": 1413,
   "options": [
     {
@@ -45,7 +51,7 @@
       "label": "Stop any shared file"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should the new check stop when two jobs want the same files?",
   "why": "It keeps your rule that jobs run side by side and still warns before the work starts."
 }
