@@ -9560,8 +9560,9 @@ test("thats-it: the press is off while a reply's Undo counts in the thread", asy
   await openReply(page, RPL_ROOT);
   await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
   await page.click(`#rs-${RPL_ROOT}`);
-  await mustHave(page, "[id^='rsundo-']", "the reply's Undo");
-  assert.equal(await page.locator(`#close-${RPL_ROOT}:enabled`).count(), 0, "the press is on while the reply's Undo counts");
+  await mustHave(page, `li#row-${RPL_ROOT} .replyend #askUndo`, "the reply's Undo on the card");
+  await mustHave(page, `li#row-${RPL_ROOT} #close-${RPL_ROOT}`, "That answers it press beside the Undo");
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), true, "the press is on while the reply's Undo counts");
 });
 
 for (const width of [390, 1280]) {
