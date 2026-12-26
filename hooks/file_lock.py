@@ -8,6 +8,7 @@ it: a child that inherits the handle does not keep it.
 """
 import errno
 import os
+import stat
 import time
 
 REPLACE_RETRY_SECONDS = 0.02  # time-pinned-ok: the pause between two tries at a replace; it stops nothing
@@ -51,6 +52,16 @@ def wait_lock(path):
                 raise
 
 
+def _refuses_every_replace(path):
+    """True when no wait ends a refused replace: `path` is a folder or a read-only file. A `path` that cannot be read,
+    such as one deleted while another process still holds it, can still clear, so it is False."""
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return False
+    return stat.S_ISDIR(mode) or not mode & stat.S_IWRITE
+
+
 def replace_file(temp, path, clock=None, sleep=None, give_up_at=None):
     """os.replace(temp, path), tried again while it raises PermissionError, then raised as it came.
 
@@ -71,8 +82,8 @@ def replace_file(temp, path, clock=None, sleep=None, give_up_at=None):
             if give_up_at is None:
                 if os.name != "nt":
                     raise
-                if os.path.isdir(path) or (os.path.exists(path) and not os.access(path, os.W_OK)):
-                    raise  # no wait ends this refusal
+                if _refuses_every_replace(path):
+                    raise
                 import git_reads  # lazy: only a refused replace pays for these two
                 import limits
                 give_up_at = clock() + limits.limit(git_reads.READ_SILENCE_ROW) - REPLACE_RETRY_SECONDS

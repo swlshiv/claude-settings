@@ -512,14 +512,19 @@ class Windows(MailCase):
 
     @unittest.skipUnless(os.name == "nt", "a real Windows process tree: the Windows CI job runs this")
     def test_on_windows_a_real_grandchild_of_a_timed_out_git_is_ended(self):
-        """git runs an alias that starts Python. That grandchild writes its pid, sleeps 60 s and ends by itself."""
-        script, started = (os.path.join(self.case, name).replace("\\", "/") for name in ("hang.py", "started"))
+        """git runs an alias that starts Python. That grandchild writes its pid, sleeps 60 s, marks its own end and ends.
+
+        Two faults, one assert each: a git call that waits the grandchild out, and one that returns while it still runs."""
+        script, started, outlived = (os.path.join(self.case, name).replace("\\", "/") for name in ("hang.py", "started", "outlived"))
         with open(script, "w", encoding="utf-8") as handle:
-            handle.write("import os, sys, time\nwith open(sys.argv[1], 'w') as f:\n    f.write(str(os.getpid()))\ntime.sleep(60)\n")
-        alias = "alias.hang=!'%s' '%s' '%s'" % (sys.executable.replace("\\", "/"), script, started)
+            handle.write("import os, sys, time\nwith open(sys.argv[1], 'w') as f:\n    f.write(str(os.getpid()))\n"
+                         "time.sleep(60)\nopen(sys.argv[2], 'w').close()\n")
+        alias = "alias.hang=!'%s' '%s' '%s' '%s'" % (sys.executable.replace("\\", "/"), script, started, outlived)
         with self.assertRaisesRegex(mail_mod.MailError, "timeout in"):
             mail_mod.git(["-c", alias, "hang"], fixture_env(self.case), timeout=20)
         self.assertTrue(os.path.exists(started), "scope: the grandchild never started, so no tree was there to end")
+        self.assertFalse(os.path.exists(outlived),
+                         "git's grandchild ran to its own end: the timeout on git waited for it")
         with open(started, encoding="utf-8") as handle:
             pid = int(handle.read())
         end = time.monotonic() + 10  # the tree stop may return before the process is gone; far under its 60 s sleep

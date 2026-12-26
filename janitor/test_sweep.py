@@ -4568,10 +4568,10 @@ def _typed_timeouts(fn):
 # a static sum a test pins.
 TIME_NAME_WORDS = ("SECOND", "MINUTE", "TIMEOUT", "BUDGET", "DEADLINE", "WAIT", "DONE_BY")
 NOT_A_TIME_LIMIT = {
-    "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock, read or replace",
+    "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock or read",
     "SETTLE_POLL_SECONDS": "a pause between two reads of the process table while a stopped process exits",
-    "GUARD_GIT_CALL_TIMEOUT_SECONDS": "a copy of the guard's own git timeout, read only into the static "
-    "worst-case sum that a test pins to the live guard value",
+    "GUARD_GIT_CALL_TIMEOUT_SECONDS": "a copy of the guard's own git timeout, which a test pins to the live guard value. It "
+    "feeds the static worst-case sum, and the SessionEnd pointer write of hooks/swlshiv_precompaction.py stops at it",
 }
 REAP_MODULES = ("agent_end_reap.py", "session_end_sweep.py")
 # A fixture for the two scans: a bound named only in a comment, a string or a multi-line string, a `#` inside a

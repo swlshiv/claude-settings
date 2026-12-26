@@ -5974,15 +5974,16 @@ def case_replace_file_raises_at_once_for_a_refusal_that_cannot_end():
     os.mkdir(a_folder)
     put(read_only, "old")
     os.chmod(read_only, 0o444)
-    real_replace, real_access = os.replace, os.access
+    pending = os.path.join(folder, "pending.json")
+    real_replace, real_stat = os.replace, os.stat
 
     def refuse(src, dst, *a, **k):
         raise _refusal()
 
-    def access(target, mode, *a, **k):  # root may write a 0444 file, so the mode bit answers, as Windows does
-        if target == read_only and mode & os.W_OK:
-            return bool(os.stat(target).st_mode & 0o200)
-        return real_access(target, mode, *a, **k)
+    def stat_or_refused(target, *a, **k):  # a file deleted while another process holds it refuses a read of its own
+        if target == pending:
+            raise _refusal()
+        return real_stat(target, *a, **k)
 
     def tried(target, give_up_in=None):
         clock, sleep, waits = _fake_time()
@@ -5990,13 +5991,14 @@ def case_replace_file_raises_at_once_for_a_refusal_that_cannot_end():
         err = _replace_as("nt", temp, target, clock, sleep, **more)
         return (err or "").startswith("PermissionError"), err, len(waits)
 
-    os.replace, os.access = refuse, access
+    os.replace, os.stat = refuse, stat_or_refused
     try:
         for label, target in (("a folder", a_folder), ("a read-only file", read_only)):
             raised, err, waits = tried(target)
             check("replace: %s at the destination raises at once on Windows" % label, raised and not waits,
                   "error %s, waits %d" % (err, waits))
-        for label, target in (("a writable file", path), ("no file", os.path.join(folder, "absent.json"))):
+        for label, target in (("a writable file", path), ("no file", os.path.join(folder, "absent.json")),
+                              ("a file that cannot be read", pending)):
             raised, err, waits = tried(target)
             check("replace control: %s at the destination is still tried again" % label, raised and waits,
                   "error %s, waits %d" % (err, waits))
@@ -6004,7 +6006,7 @@ def case_replace_file_raises_at_once_for_a_refusal_that_cannot_end():
         check("replace control: a caller's own give_up_at still retries a read-only destination", raised and waits,
               "error %s, waits %d" % (err, waits))
     finally:
-        os.replace, os.access = real_replace, real_access
+        os.replace, os.stat = real_replace, real_stat
         os.chmod(read_only, 0o644)
 
 
