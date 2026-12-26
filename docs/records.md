@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 16ecae15ddb2a39882cd3d34c2f48dd28dd01ed8
+Built from commit ada1bcc2a45eb91f38803450448722e353ec5c33
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -789,7 +789,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `mac-runner-state-persists` | Code from a same-repository pull request runs on the owner's Mac as the runner's guest account, not the owner's main account. | [`docs/debts/mac-runner-state-persists.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mac-runner-state-persists.md) |
 | `mail-state-claim-unchecked` | A session can send a git mail that says an act is done while the act still runs. | [`docs/debts/mail-state-claim-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-state-claim-unchecked.md) |
 | `mail-wait-outlives-app-restart` | On Windows, a background `mail wait` kept running after the Claude desktop app was quit and reopened. | [`docs/debts/mail-wait-outlives-app-restart.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-wait-outlives-app-restart.md) |
-| `mail-windows-timeout-hang` | On Windows, `subprocess.run` calls `communicate()` after a timeout, which waits for any helper child that still holds the pipe. | [`docs/debts/mail-windows-timeout-hang.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-windows-timeout-hang.md) |
+| `mail-windows-timeout-hang` | On Windows, a timed-out mail git ends its whole process tree (`_nowindow.run` with `tree=True`), so a helper child no longer holds the pipe past the bound. | [`docs/debts/mail-windows-timeout-hang.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-windows-timeout-hang.md) |
 | `main-build-skips-pr-search` | On 2026-12-19 a session changed the guard beat step's cap with no search of open pull requests. | [`docs/debts/main-build-skips-pr-search.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/main-build-skips-pr-search.md) |
 | `main-state-read-by-rest` | A report can call main's state unknown without first reading main's newest run. | [`docs/debts/main-state-read-by-rest.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/main-state-read-by-rest.md) |
 | `map-import-alias-unread` | The import reader skips a specifier that does not start with `.`. | [`docs/debts/map-import-alias-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/map-import-alias-unread.md) |
