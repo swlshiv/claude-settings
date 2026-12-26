@@ -1867,6 +1867,8 @@ class ProvenBaseWiring(unittest.TestCase):
         self.assertEqual(len(checkouts), 1, f"the scope job has {len(checkouts)} checkout steps, want 1")
         self.assertEqual(step_with(checkouts[0]).get("fetch-depth"), "0",
                          "the scope checkout is not fetch-depth 0, so the proven base is not in the clone and the range does not read")
+        self.assertEqual(step_with(checkouts[0]).get("filter"), "blob:none",
+                         "the scope checkout filter is not blob:none: with none it fetches every old file, and tree:0 fetches old trees one by one")
 
 
 PROOF_CONSTANT = "PROOF_EVENTS"  # the one list, in push-skip.py, of the events whose full run proves a push; its run reads use it too
