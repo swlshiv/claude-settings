@@ -1,1 +1,1 @@
-- git-bash-launchers-alias: under Git Bash, the extensionless launchers in bin/ run by their `#!` line and do not use bin/_py.cmd, so a WindowsApps python alias first on PATH can still take them and exit 9009. Seen: 2026-12-26 x1
+- git-bash-launchers-alias: under Git Bash, the extensionless launchers in bin/ run by their `#!` line and do not use bin/_py.cmd, so a WindowsApps python3 alias first on PATH can still take them and fail. Seen: 2026-12-26 x1

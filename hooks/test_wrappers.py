@@ -1255,8 +1255,8 @@ def cmd_text_case():
         code = [t for t in (line.strip() for line in raw.decode("utf-8").splitlines())
                 if t and not re.match(r"(?i)(@?rem\b|::|@echo off$)", t)]
         calls = [t for t in code if PY_HOME in t]
-        if len(calls) != 1 or '%%~dp0%s"' % name not in calls[0] or "%*" not in calls[0]:
-            wrong.append("%s: no one line that calls %s with its script and %%*" % (name, PY_HOME))
+        if calls != ['"%%~dp0%s" "%%~dp0%s" %%*' % (PY_HOME, name)]:  # the whole line: a `call` before it changes the arguments
+            wrong.append("%s: no one line that calls %s with its script and %%*, and nothing else" % (name, PY_HOME))
         elif any(re.search(r"(?i)\b(python|py|where)\b", t) for t in code if t not in calls):
             wrong.append("%s: still looks for Python itself" % name)
         elif raw.count(b"\r\n") != raw.count(b"\n"):
