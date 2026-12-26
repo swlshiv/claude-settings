@@ -181,8 +181,10 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   that is not bash or sh, and a script not read in full (a folded `>` script, a value over several lines, an open
   quote) leave the step unexcused. A `uses:` step is excused only by the three lists above. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
   CI_NOT_HEAVY does not match. Off a Mac, a `run:` step is also light when ci_run_weight resolves each of its commands,
-  through the tracked Makefile and package.json, to CI_LIGHT_LINTERS or CI_LIGHT_SHELL; one resolved to a test or a
-  build is heavy. A linter's config and plugins are not read. A `startsWith(github.head_ref, ...)` in an `if:` is tried
+  through the tracked Makefile and package.json, to CI_LIGHT_LINTERS, CI_LIGHT_SHELL or a package install
+  (ci_install); one resolved to a test or a build is heavy. Off a Mac, a step not shown to be heavy is also light in a
+  job that .github/stamp.json lists in merge.lintJobs, and a `run:` step is when the committed, fresh `pass` hand reading
+  of ci-heavy-on-draft quotes a whole line of its script (ci_hand_quotes). A linter's config and plugins are not read. A `startsWith(github.head_ref, ...)` in an `if:` is tried
   as true and as false. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready (with no
@@ -3096,6 +3098,25 @@ def queue_scope_outputs(actions_dir, event, draft, queued):
     return outputs
 
 
+def ci_script_lines(step):
+    """The lines of the step's `run:` script that a hand reading may quote: each stripped, no blank or comment line."""
+    return [line for line in map(str.strip, ci_script(step).split("\n")) if line and not line.startswith("#")]
+
+
+def ci_install(words):
+    """True for a command that only installs packages: `npm ci` or `npm install`, `pip install`, `apt-get install`."""
+    if words[:1] == ["sudo"]:
+        words = words[1:]
+    if words[:1] == ["npm"]:
+        args = [word for word in words[1:] if word not in ("-s", "--silent")]
+        if args[:1] == ["--prefix"]:
+            args = args[2:]
+        return args[:1] in (["ci"], ["install"])
+    if words[:1] in (["python"], ["python3"]) and words[1:2] == ["-m"]:
+        words = words[2:]
+    return words[:2] in (["pip", "install"], ["pip3", "install"], ["apt-get", "install"])
+
+
 def ci_heavy(step):
     """True when the step's `run:` script is shown to test or build."""
     return any(not CI_NOT_HEAVY.fullmatch(hit) for hit in ci_heavy_hits(step))
@@ -3153,6 +3174,8 @@ def ci_run_weight(script, root, files, folder="", seen=()):
                     weights.append(ci_make_weight(words[1:], root, files, folder, seen))
                 elif ci_hit_heavy(part):
                     weights.append("heavy")
+                elif ci_install(words):
+                    weights.append("light")
                 elif command == "npm":
                     weights.append(ci_npm_weight(words[1:], root, files, folder, seen))
                 else:
@@ -3633,10 +3656,12 @@ class CiWorkflow:
         return (ci_inert("\n".join(line for line in lines if not write.fullmatch(line)))
                 and self.outputs_judged(job, step))
 
-    def draft_load(self, job, root, files):
+    def draft_load(self, job, root, files, lint_job=False, quoted=frozenset):
         """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script
         on macOS. What is neither that nor shown to be light is unknown. Off a Mac, a `run:` step whose every resolved
-        command is a linter or a shell word is light. A linter's own config and plugins are not read."""
+        command is a linter, a shell word or a package install is light. A linter's own config and plugins are not read.
+        A step that is not shown to be heavy, off a Mac, is light too in a job of merge.lintJobs (`lint_job`), or when
+        `quoted()`, the lines a hand reading quotes (ci_hand_quotes), holds a whole line of its script."""
         from all_jobs_passed_rules import job_key, step_key, yaml_scalar
         if job_key(self.block(job), "uses"):
             return "unknown", "calls a reusable workflow, which is not read"
@@ -3655,6 +3680,7 @@ class CiWorkflow:
             detects = set()
         off_mac = ci_runner_off_mac(self.block(job))
         heavy, hidden = False, None
+        unweighed = []  # (step, a line of its script) of each `run:` step not read, for the reading that clears it
         ready, listed = ready_step_names(root, files, self.text, self.block(job), job), False
         for step, answer in running:
             script = step_key(step, "run") is not None
@@ -3670,17 +3696,28 @@ class CiWorkflow:
             if weight == "light" and off_mac:
                 continue
             label = ci_label(step)
+            heavy_step = macos or weight == "heavy" or (script and ci_heavy(step))
+            if not heavy_step and (lint_job or (script and not quoted().isdisjoint(ci_script_lines(step)))):
+                continue
             if answer is None:
                 hidden = "has a step `if:` that cannot be read (step %s)" % label
-            elif macos or weight == "heavy" or (script and ci_heavy(step)):
+            elif heavy_step:
                 heavy = heavy or label
             elif script:
-                hidden = "has a `run:` step that is not shown to be heavy or light (step %s)" % label
+                unweighed.append((label, (ci_script_lines(step) or [label])[0]))
             else:
                 hidden = "runs an action of unknown weight (step %s)" % label
         if heavy:
             where = " on macOS" + ("; merge.readyChecks excuses no macOS job" if listed else "")
-            return "gap", "runs on a draft%s" % (where if macos else " with a test or build step (step %s)" % heavy)
+            if not macos:
+                where = " with a test or build step (step %s)" % heavy
+                where += "; merge.lintJobs excuses no such step" if lint_job else ""
+            return "gap", "runs on a draft%s" % where
+        if unweighed:
+            hidden = ("has a `run:` step that is not shown to be heavy or light (step %s); add %s to merge.lintJobs in "
+                      ".github/stamp.json, or commit a `ci-heavy-on-draft` reading `pass - %s (ran <the git grep that "
+                      "finds each quote>)`" % (unweighed[0][0], job,
+                                              " and ".join('"%s"' % line for _, line in unweighed)))
         if hidden:
             return "unknown", "may run on a draft and %s" % hidden
         return "pass", "only detect steps, lint commands and bookkeeping, lint or setup actions run on a draft"
@@ -3943,6 +3980,38 @@ def ci_group_clash(rel, text):
     return found
 
 
+def ci_lint_jobs(root, files):
+    """(the jobs that .github/stamp.json lists in merge.lintJobs, why the list cannot be read or None). No file and no
+    key list none: the lint family's default is not the repo's own word."""
+    rel = ".github/stamp.json"
+    if rel not in files:
+        return set(), None
+    try:
+        listed = (json.loads((read(root, rel) or "").lstrip("\ufeff")).get("merge") or {}).get("lintJobs")
+    except (ValueError, AttributeError):
+        return set(), "%s cannot be read as a JSON object" % rel
+    if listed is None:
+        return set(), None
+    if not isinstance(listed, list) or not all(isinstance(name, str) for name in listed):
+        return set(), "merge.lintJobs in %s is not a list of job names" % rel
+    return set(listed), None
+
+
+def ci_hand_quotes(root):
+    """The script lines that the child's committed, fresh `pass` reading of the row ci-heavy-on-draft quotes, joined by
+    `" and "`, by the rules of every hand reading (strict_hand). Empty when the reading does not hold."""
+    row, passed = "ci-heavy-on-draft", {}
+    try:
+        faults = strict_hand(root, layout.repo_name(root), only=row, passed=passed)[0]
+        card = layout.path(root, "scorecard")
+    except (CannotRun, layout.LayoutError):
+        return frozenset()
+    done = git_ok(root, "diff", "--quiet", "HEAD", "--", card)
+    if faults or row not in passed or done is None or done.returncode != 0:
+        return frozenset()
+    return frozenset(re.sub(r"^(?:- )?run:[ \t]+", "", quote.strip()) for quote in passed[row][1:-1].split('" and "'))
+
+
 def ci_items(root, files, rel, flow):
     """(item lines, grades) for one workflow that holds the rollup."""
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup  # lazy, as in ci_eval
@@ -3970,12 +4039,16 @@ def ci_items(root, files, rel, flow):
     needed = flow.needs(rollup)
     if not needed:
         items.append(("draft-skip", "unknown", "%s needs no job that can be read" % rollup))
+    lint_jobs, unread = ci_lint_jobs(root, files)
+    if unread:
+        items.append(("draft-skip", "unknown", unread))
+    quoted = functools.lru_cache(maxsize=None)(lambda: ci_hand_quotes(root))  # read once, only for a step not weighed
     for job in needed:
         state = flow.runs(job, "pull_request", True)
         if state is None:
             items.append(("draft-skip", "unknown", "job %s: its `if:` or a job it needs cannot be read, or depends on an output" % job))
         elif state:
-            grade, why = flow.draft_load(job, root, files)
+            grade, why = flow.draft_load(job, root, files, job in lint_jobs, quoted)
             if grade != "pass":
                 items.append(("draft-skip", grade, "job %s %s" % (job, why)))
 
@@ -5389,8 +5462,9 @@ def sleep_hits(root, card):
     return hits
 
 
-def strict_hand(root, repo, exceptions=None):
-    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings."""
+def strict_hand(root, repo, exceptions=None, only=None, passed=None):
+    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings. With
+    `only`, a marker id, that row's reading is judged and no other. `passed` gets {id: finding} of each proven `pass`."""
     parent = os.path.dirname(HERE)
     marks = {}
     for rel, heading, row in HAND_FILES:
@@ -5431,9 +5505,11 @@ def strict_hand(root, repo, exceptions=None):
             then = None
             break
         then.update(hand_rows(done.stdout.decode("utf-8", "replace"), heading, row))
-    for rid in sorted(set(readings) - set(marks)):
+    for rid in () if only else sorted(set(readings) - set(marks)):
         rows.append(("unknown", "hand: %s: unknown - no marker has this id" % rid))
     for rid, (may_na, words) in marks.items():
+        if only and rid != only:
+            continue
         got = readings.get(rid, [])
         fault = None
         if len(got) != 1:
@@ -5468,6 +5544,8 @@ def strict_hand(root, repo, exceptions=None):
                     notes += [one_line("hand: %s: %s" % (rid, line)) for line in timed]
                 if not fault and source.startswith("ran "):
                     notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
+                if not fault and passed is not None:
+                    passed[rid] = finding
         if fault:
             rows.append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
             if exceptions:
