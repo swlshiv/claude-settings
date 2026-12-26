@@ -35,8 +35,8 @@ from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 # explicit background Agent or Task call. An Agent or Task call passes at busy only when it leaves
 # run_in_background out or sets it false. (In the desktop harness a left-out call still runs in the background
 # and the field is not offered, so busy does not slow an Agent call there.) Full (memory over its Full point, row memory-full, disk free
-# under the smaller of 15% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. Only an
-# agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
+# under the smaller of 15% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. A shell
+# or file write also reads load (RUNNING_AGENT_TOOLS, below) when an agent makes it, or on a Mac a session with a desktop id. A cloud session (CLAUDE_CODE_REMOTE
 # "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy memory,
 # busy disk and every running-agent call. A cloud start and a cloud heavy shell command are also judged on the CPU, by the
 # "cloud" row of hooks/limits.json (decision machine-load-brake, "Cloud sessions").
@@ -775,8 +775,8 @@ def load_hit(tool: str, tool_input) -> tuple:
 
 # A RUNNING AGENT (decision machine-load-brake, "Running agents"). An agent's own call that can fill a disk (a shell or
 # a file write) reads the load once, inside this hook that already runs for the call. Full refuses it, so an agent
-# stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. An orchestrator the owner opened, or
-# one with a standing hat, is never braked by the full disk, so it can free it; started_session_hit judges the other sessions.
+# stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. An orchestrator the owner opened from
+# nothing or forked himself, or one with a hat of lease.BRAKE_HATS, is never braked by the full disk, so it can free it; started_session_hit judges the other sessions.
 RUNNING_AGENT_TOOLS = SHELL_TOOLS + WRITE_TOOLS
 LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
                            "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
@@ -852,12 +852,15 @@ def running_agent_hit(payload, tool: str) -> tuple:
 
 # A SESSION THAT ANOTHER SESSION STARTED (owner, 17:47 CST Dec 24 2026, card 1361; decision machine-load-brake, "Started sessions").
 # Its own shell and file writes stop at Full as a running agent's do. The desktop app's record of the session names the one that
-# started it. A session that holds a standing hat goes on: it is the one that frees the machine.
+# started it. A session that holds a hat of lease.BRAKE_HATS goes on: it is the one that frees the machine.
 LOAD_STARTED_FULL_REASON = (
     "the machine is full (%s), and another session started this one, so its commands and file writes stop until the load drops. "
     "If you changed files, first keep your work: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
     "(in another folder, `git -C <dir>` on each). Write your own handoff too: that passes. Then set one one-time check-in to go on, tell the session that started you the "
     "reading, and end your turn. (decision machine-load-brake, a full machine stops a session that another session started)")
+
+
+STARTED_STOP_PLATFORM = "darwin"   # the ruling names a full Mac
 
 
 def started_session_ids():
@@ -913,7 +916,8 @@ def started_session_hit(payload, tool: str) -> tuple:
     else ("", ""). An agent's call is running_agent_hit's. The load is read first, so the record and the lease are read only at
     Full. An unread record, no lease refs that can be read (holds_standing_hat) or any error stops nothing. The last commit passes (last_commit_call), and so do a
     disk cleanup (audit_cleanup_form) and a write of its own handoff or feedback log (own_record_write)."""
-    if not isinstance(payload, dict) or is_cloud() or tool not in RUNNING_AGENT_TOOLS or payload.get("agent_id"):
+    if (not isinstance(payload, dict) or sys.platform != STARTED_STOP_PLATFORM or is_cloud() or tool not in RUNNING_AGENT_TOOLS
+            or payload.get("agent_id")):
         return "", ""
     try:
         import lease

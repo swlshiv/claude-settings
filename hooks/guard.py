@@ -516,7 +516,7 @@ Other tools, in `judge` order:
   load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
                        machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
                        it stops a background lint start at full, a heavy shell command at a busy CPU, and at full every one in a
-                       session that another session started and that holds no standing hat. The record's
+                       session that another session started and that holds no hat of lease.BRAKE_HATS (on a Mac only). The record's
                        bullet Cloud sessions says what a cloud session keeps. An override lifts it, and
                        the later rules still judge the call. A shell or file write that `never_lifted` names skips it.
                        (machine-load-brake)
@@ -2473,7 +2473,8 @@ def judge(payload) -> None:
     if role_reason:
         refuse(tool, "deny", "agent-role-model", role_reason, role_matched)
 
-    # 9c. The machine-load brake: one read on a start call, and one on an agent's shell or file write.
+    # 9c. The machine-load brake: one read on a start call, and one on a shell or file write of an agent or, on a Mac,
+    # of a session with a desktop id.
     # A lift skips only the brake, and every later rule still judges the call. A shell or file-write call that no override
     # lifts (never_lifted) skips the brake too, so its own rule refuses it. A veto that cannot be read keeps the brake.
     load_reason, load_matched = load_hit(tool, tool_input)
