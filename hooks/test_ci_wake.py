@@ -507,6 +507,9 @@ def main(args):
     if obj == "run" and verb == "list":
         commit = flag(args, "--commit")
         n = lists_of()
+        if fx.get("sweep_at_list"):   # the session's folder is swept while the watch waits
+            import shutil
+            shutil.rmtree(fx["sweep_at_list"], ignore_errors=True)
         if fx.get("list_error_from") and n >= fx["list_error_from"]:   # the lists from that call on are refused
             sys.stderr.write("HTTP 403: Forbidden\n")
             return 1
@@ -4402,8 +4405,8 @@ def case_claim_line_of_a_confirm_wakes_on_the_new_head():
         label = "claim line of %s" % command
         res = run_claim([pr(12)], [GREEN], claim_payload(command))
         expect_verdict(label, res, "green")
-        check("%s: the green line ends with run merge 12 --confirm" % label,
-              first_line(res).endswith("; run merge 12 --confirm"), why(res))
+        check("%s: the green line ends with run merge 12 --confirm --head <claim head>" % label,
+              first_line(res).endswith("; run merge 12 --confirm --head " + SHA), why(res))
         expect_watch(label, res, ["901"])
 
     for command in ("cd {base}/clone && merge 12 --confirm", "merge -C {base}/clone 12 --confirm"):
@@ -4758,6 +4761,13 @@ def case_queued_pr_the_queue_merges_wakes_run_merge_confirm():
           res.rc == 2 and not res.hung and "merged" in first_line(res), why(res))
     check("queued PR, merged by the queue: the line names the merge commit and run merge 4399 --confirm",
           MERGE_SHA[:7] in out and "run merge 4399 --confirm" in out, why(res))
+    check("queued PR, merged by the queue: the command carries the PR's own head, not the merge commit",
+          first_line(res).endswith(": run merge 4399 --confirm --head " + SHA), why(res))
+
+    res = run_hook(bash(MERGE_CMD), fixture([dict(flip_pr(4399, 2), headRefOid=None)], [group], branch_rules=MERGE_QUEUE_RULES),
+                   launcher=FAST_SLEEP_LAUNCHER)
+    check("queued PR, merged, head not read: the line is the old text, with no --head",
+          first_line(res) == "PR 4399 merged as %s: run merge 4399 --confirm" % SHA9, why(res))
 
 
 def case_queued_pr_still_queued_at_the_deadline_wakes_still_queued():
@@ -5259,13 +5269,92 @@ def case_background_ready_ends_silent_when_the_pr_closes():
         check("%s: no run is listed or watched" % label, count(res, "run", "list") == 0 and watched(res) == [], why(res))
 
 
+def case_ready_green_line_carries_the_head_and_stall_watch_reads_it():
+    """The next step of a green line is a command the merge tool accepts: it carries the full head (`--head`, merge.py
+    CONFIRM_NEEDS_HEAD). stall_watch reads the PR number and short sha back from that line, and still from the line with no
+    head, which running sessions hold in their transcripts."""
+    res = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]))
+    expect_verdict("gh pr ready 12 (green)", res, "green")
+    check("gh pr ready 12 (green): the line ends with the next step, run merge 12 --confirm --head <full head>",
+          first_line(res).endswith("; run merge 12 --confirm --head " + SHA), why(res))
+    expect_watch("gh pr ready 12", res, ["901"])
+    import stall_watch
+    old = "CI green on %s: no failing jobs; run merge 12 --confirm" % SHA7
+    for label, line in (("with no head", old), ("with --head", old + " --head " + SHA)):
+        events = stall_watch.verdict_events(line)
+        check("stall_watch reads PR 12 and the sha from the green line %s" % label,
+              ("green", "12", SHA7) in events, "events=%r" % (events,))
+
+
+def swept_run(label, payload, prs, runs, deadline=BG_DEADLINE, **extra):
+    """Run the hook in a checkout folder of its own that the first `gh run list` removes. -> the result."""
+    work = checkout_folder(CHECKOUT_DEFINES, prefix="swept-", git="dir")
+    res = run_hook(dict(payload, cwd=work), fixture(prs, runs, sweep_at_list=work, **extra), launcher=FAST_SLEEP_LAUNCHER,
+                   extra={"CI_WAKE_DEADLINE": deadline})
+    check("%s: the folder was removed during the watch" % label, not os.path.exists(work), why(res))
+    return res
+
+
+def names_the_repo(call, slug="swlshiv/claude-settings"):
+    """True when this gh call reaches `slug` by its own words, whatever folder it runs in."""
+    if call[:1] == ["api"]:
+        return any(a.startswith("repos/%s/" % slug) for a in call)
+    return any(a in ("-R", "--repo") and call[i + 1:i + 2] == [slug] for i, a in enumerate(call))
+
+
+def case_a_watch_goes_on_after_its_folder_is_removed():
+    """A helper's worktree is swept while the watch waits (banchi: `gh run view failed: FileNotFoundError`). The head and
+    the repo are known by then, so gh runs from a folder that stays, with the repo named: a green run wakes green with the
+    next step, a red one red with its log line, and a queued PR still wakes on its merge. A draft-era run stays no result:
+    the removed workflow files must not turn it green."""
+    if sys.platform == "win32":
+        SKIPPED.append("a removed folder: Windows keeps the folder a process runs in")
+        return
+    res = swept_run("swept, green run", bash("gh pr ready 12"), READY, [GREEN])
+    expect_verdict("swept, green run", res, "green")
+    check("swept, green run: the next step is still named, with the head",
+          first_line(res).endswith("; run merge 12 --confirm --head " + SHA), why(res))
+    lists = [i for i, c in enumerate(res.calls) if GH.strip_repo(c)[:2] == ["run", "list"]]
+    after = res.calls[lists[0] + 1:] if lists else []
+    check("swept, green run: every gh call after the removal names the repo",
+          bool(after) and all(names_the_repo(c) for c in after), "after=%r" % (after[:4],))
+
+    res = swept_run("swept, red run", bash("gh pr ready 12"), READY, [RED])
+    expect_verdict("swept, red run", res, "red", names_in=("unit",))
+    check("swept, red run: the failed job's log is still read, from the PR's repo",
+          len(log_reads(res)) == 1 and names_the_repo(log_reads(res)[0]), "reads=%r" % (log_reads(res),))
+
+    res = swept_run("swept, draft-era run only", bash("gh pr ready 12"), READY, [DRAFT_RAN], deadline=BG_CUT)
+    check("swept, draft-era run only: unknown for no passed rollup job, never green",
+          first_line(res) == "CI unknown on %s: no run with a passed rollup job yet" % SHA7, why(res))
+
+    group = group_run(1301, 4399, None, [], status="in_progress")
+    res = swept_run("swept, queued PR", bash(MERGE_CMD), [flip_pr(4399, 2)], [group], branch_rules=MERGE_QUEUE_RULES)
+    check("swept, queued PR: the queue's merge still wakes, with the command and the head",
+          first_line(res) == "PR 4399 merged as %s: run merge 4399 --confirm --head %s" % (SHA9, SHA), why(res))
+
+
+def case_a_call_whose_folder_is_gone_never_reads_another_folders_repo():
+    """The folder of a `gh pr ready 12` is gone before the first read. Only the folder could say which repo PR 12 is in, so
+    the line is unknown: no read falls back to the repo of the folder the hook process runs in. Control: the same call
+    that names its repo is watched."""
+    gone = os.path.join(TMP, "swept-before-the-watch")
+    res = run_hook(dict(bash("gh pr ready 12"), cwd=gone), fixture(READY, [GREEN], cwd_repo="swlshiv/claude-settings"))
+    check("folder gone, no repo named: exit 2, one unknown line",
+          res.rc == 2 and not res.hung and len(res.lines) == 1 and first_line(res).startswith("CI unknown on "), why(res))
+    res = run_hook(dict(bash("gh pr ready 12 -R swlshiv/claude-settings"), cwd=gone), fixture(READY, [GREEN]))
+    expect_verdict("folder gone, repo named (control)", res, "green")
+
+
 def case_background_merge_ready_watches_the_head_then_says_the_next_step():
     """A backgrounded `merge 12 --ready` on a PR that reads draft at its first read and ready at its second: the watch
     re-reads the PR on the pauses schedule, then watches the head. Green wakes with the CI line and the next step, `run merge
     12 --confirm`, for a repo of the merge grant only: a PR of any other repo gets the plain green line."""
     label = "background merge 12 --ready, PR ready at its second read"
-    res = run_hook(bash("merge 12 --ready", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=2)], [GREEN]),
-                   launcher=FAST_SLEEP_LAUNCHER)
+    moved = dict(pr(12, draft=True), turns_ready_at_read=2, head_before=OLD_PUSH_SHA, head_until_read=2)
+    res = run_hook(bash("merge 12 --ready", background=True), fixture([moved], [GREEN]), launcher=FAST_SLEEP_LAUNCHER)
+    check("%s: the next step carries the head that was watched, not the launch head" % label,
+          first_line(res).endswith("; run merge 12 --confirm --head " + SHA), why(res))
     check("%s: exit 2, the green CI line on sha7 names the next step" % label,
           res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7)
           and first_line(res).count("run merge 12 --confirm") == 1, why(res))
@@ -5601,11 +5690,7 @@ def main(args=()):
         return finish()
 
     # Watch starts: only gh pr ready.
-    res = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]))
-    expect_verdict("gh pr ready 12 (green)", res, "green")
-    check("gh pr ready 12 (green): the line ends with the next step, run merge 12 --confirm",
-          first_line(res).endswith("; run merge 12 --confirm"), why(res))
-    expect_watch("gh pr ready 12", res, ["901"])
+    case_ready_green_line_carries_the_head_and_stall_watch_reads_it()
 
     res = run_hook(powershell("gh pr ready 12"), fixture(READY, [GREEN]))
     expect_verdict("PowerShell tool, gh pr ready 12 (green)", res, "green")
@@ -5639,7 +5724,7 @@ def main(args=()):
           vs is not None and sorted((v[0], v[1]) for v in vs) == sorted([("green", SHA7), ("red", SHA7_B)]),
           why(res))
     check("gh pr ready 12 && gh pr ready 13: the green line names its own PR's next step, the red one names none",
-          [x.rsplit("; ", 1)[-1] for x in res.lines if "run merge" in x] == ["run merge 12 --confirm"], why(res))
+          [x.rsplit("; ", 1)[-1] for x in res.lines if "run merge" in x] == ["run merge 12 --confirm --head " + SHA], why(res))
     check("gh pr ready 12 && gh pr ready 13: reads the status of runs 901 and 911, one each, no run watch",
           sorted(watched(res)) == ["901", "911"] and run_watches(res) == [], why(res))
     check("gh pr ready 12 && gh pr ready 13: run list read at most four times (one list and one re-list per PR)",
@@ -5920,6 +6005,8 @@ def main(args=()):
     case_background_ready_ends_silent_when_the_pr_closes()
     case_background_merge_ready_watches_the_head_then_says_the_next_step()
     case_background_merge_confirm_waits_for_the_merge_then_judges_main()
+    case_a_watch_goes_on_after_its_folder_is_removed()
+    case_a_call_whose_folder_is_gone_never_reads_another_folders_repo()
     case_background_ready_on_a_draft_holds_no_lock_then_the_foreground_ready_wakes_once()
     case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_confirm_wakes_once()
 
