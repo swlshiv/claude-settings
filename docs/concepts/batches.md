@@ -1,6 +1,6 @@
 # Concept: batches
 
-Built from commit a9ffa824819fb69b623fbaac3876648102fa3a1e
+Built from commit 8c1ff9cbba53facb1abeefaab0ac0d1d0c87c6fe
 
 Batches covers how lanes are batched and combined when the situation calls for a batch. This page is split: its sibling, merging, covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -41,9 +41,9 @@ Batches covers how lanes are batched and combined when the situation calls for a
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit b5d3cfd3f9270285b8a88d576c43cd3da71b8eef
+Built from store commit e29b657194248ea4252738deb10eefe806060d46
 
-Built from records commit a9ffa824819fb69b623fbaac3876648102fa3a1e
+Built from records commit 8c1ff9cbba53facb1abeefaab0ac0d1d0c87c6fe
 
 - owner, 2026-11-15T18:24:00-06:00: `"this is correct. kind of. remember its either or depending on whats faster which is the isntruction u messaged batch runber a while ago, it applies conceptually here too"` — store own-merge-or-hand-off-by-speed, step lane-merges-own-pr-code
 - owner, 2026-11-15T14:12:00-06:00: `"x and y together was about doing either combinations or merging things alone and not having u decide only one route and instead either route is good u just need to judge off the outcome of speed so what the current situation decides whether to do x or y | kill these 7 after getting their handoff and hand them to ur subagents to resume"` — store own-merge-or-combine-by-speed, step rewrite-merge-decisions-for-lane-merge
