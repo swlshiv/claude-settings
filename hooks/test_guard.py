@@ -190,6 +190,7 @@ SLICE_TAG = {"windows-slice": "windows", "macos-slice": "macos"}
 # except a case named "rm-var", which is its own family wherever it sits. An unknown name stops the
 # run before any fixture is built, and the message lists these names.
 FAMILIES = {
+    "verified-needs-run": "a commit whose Verified line names a check the record shows refused, running or failed is refused; what the record cannot prove passes; its cost",
     "shared-tree": "stash, reset, restore, checkout and the subject read",
     "branch-worktree": "branch delete and worktree remove/prune",
     "two-worktrees-one-branch": "a checkout, switch or worktree add that would take a branch another worktree of the clone holds is refused; the forms that take no such branch, and the holder's own checkout, pass",
