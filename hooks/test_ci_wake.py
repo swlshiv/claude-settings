@@ -83,7 +83,7 @@ Seams under test:
 
 The gh stub: a `gh` launcher in a temp folder, the only PATH entry for these cases, so no real gh
 is ever reached. On Windows the launcher is `gh.cmd`, and a list-form subprocess call of "gh"
-skips a .cmd stand-in (decision list-form-subprocess-ignores-a-path-shim-on-windows). So the hook
+skips a .cmd stand-in (decision windows-list-argv-skips-shim). So the hook
 must find gh with shutil.which. The stub answers `gh api repos/O/R/pulls/N` and
 `gh api -X GET repos/O/R/pulls -F head=OWNER:BRANCH -f state=open` (it refuses any argument holding `&`) in the REST field names only (the cloud proxy
 refuses GraphQL: every `gh pr ...` call and `gh api graphql` exit 1 with the proxy's 403 text), and the --json forms of `run list --commit SHA` and `run view <id>` from a JSON fixture. `run view`

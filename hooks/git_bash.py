@@ -2,7 +2,7 @@
 
 Why: on Windows, PATH lists C:\\Windows\\System32 ahead of Git's own bin folder, and System32\\bash.exe
 is the WSL launcher, not Git Bash. It runs the script inside Linux, where a Windows path never
-resolves (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub). `shutil.which("bash")` is a
+resolves (decision windows-bash-may-be-wsl-stub). `shutil.which("bash")` is a
 plain PATH scan, so it returns that launcher. Every product file that hands a script to bash on
 Windows asks here, never for a bare "bash".
 """

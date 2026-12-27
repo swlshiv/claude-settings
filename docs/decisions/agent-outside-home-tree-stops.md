@@ -71,4 +71,4 @@ Owner ask, 2026-10-29 16:49 CDT: a resumed top-level session whose worktree was 
 - **The predicate is the act** (`predicate-is-the-act`). The rule reads `agent_id`, `cwd` and the write target.
 
 Kind: build
-Plan: docs/decisions/an-agent-outside-its-home-tree-must-stop.md#the-ruling (all)
+Plan: docs/decisions/agent-outside-home-tree-stops.md#the-ruling (all)
