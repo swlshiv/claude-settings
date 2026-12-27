@@ -27,7 +27,8 @@ run the checks from the repo root, each through `~/.claude/bin/verdict`. In clau
 `python3 lint/stale_cites.py --range origin/main...HEAD`.
 In any other repo, which holds none of these files, run them from the parent checkout: `<parent>` is
 the folder of the `CLAUDE.md` that the `@` line in `~/.claude/CLAUDE.md` names. Run
-`python3 "<parent>/lint/compliance_probes.py" slugs .`,
+`python3 "<parent>/lint/compliance_probes.py" slugs . --report-only` (mend only a line that names a
+file of your own change),
 `python3 "<parent>/lint/compliance_probes.py" words .`,
 `python3 "<parent>/lint/ste_lint.py" <your folder>` and
 `python3 "<parent>/lint/stale_cites.py" --range origin/main...HEAD`. Do not run the parent's

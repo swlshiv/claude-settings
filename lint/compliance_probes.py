@@ -35,7 +35,8 @@ layout: lint/layout.json through lint/layout.py, plus the child's extras file. I
   with no extras file, or none marked "rolled-out": true, is "not rolled out": it exits 0, and
   lists the same findings as a preview.
   It also names each file that holds many records, one item each: a tracked `<record folder>.md` that is no layout
-  kind, and a .md file in a record folder with two or more level-one headings outside fenced code and HTML comments. It reads the
+  kind, and a .md file in a record folder with two or more level-one headings outside front matter, fenced code, HTML
+  comments and `<pre>` blocks. It compares file names in lower case. It reads the
   child's `shared-resources` key with layout.shared_resources: an entry that function refuses is one item, and so is
   a `holds` path that the owner repo does not track. `holds` is judged only where the child is the entry's owner:
   a path in another repo is not judged. With entries and no GitHub origin, whether the child is the owner cannot be
@@ -401,9 +402,9 @@ def tracked(root):
     return [p for p in done.stdout.decode("utf-8", "replace").split("\0") if p]
 
 
-def read(root, rel):
+def read(root, rel, encoding="utf-8"):
     try:
-        with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as handle:
+        with open(os.path.join(root, *rel.split("/")), encoding=encoding) as handle:
             return handle.read()
     except (OSError, UnicodeDecodeError):
         return None
@@ -525,27 +526,48 @@ def probe_layout(root):
     return finish("layout", lines, "in shape", 0)
 
 
+def comment_stays_open(line, later):
+    """True when `line` opens an HTML comment that does not close on it. `later` are the lines after it."""
+    rest = CODE_SPAN.sub("", line)  # `<!--` in a code span is text
+    at = rest.find("<!--")
+    while at >= 0:
+        end = rest.find("-->", at + 2)  # "<!-->" is a whole comment
+        if end < 0:
+            # A comment that starts its line hides the rest of the file. One in mid-line that nothing closes is text.
+            return line.lstrip().startswith("<!--") or any("-->" in row for row in later)
+        at = rest.find("<!--", end + 3)
+    return False
+
+
 def level_one_headings(text):
-    """The count of level-one headings of the Markdown `text`, outside front matter, fenced code and HTML comments."""
+    """The count of level-one headings of the Markdown `text`, outside front matter, fenced code, HTML comments and
+    `<pre>` blocks. A fence that nothing closes hides the rest of the file, as it does when Markdown renders it."""
     rows = text.splitlines()
     if rows[:1] == ["---"] and "---" in rows[1:]:
         rows = rows[rows.index("---", 1) + 1:]
-    found, fence, comment, above = 0, None, False, ""
-    for line in rows:
+    found, fence, shut, above = 0, None, None, ""  # `shut` closes the open comment or `<pre>` block
+    for number, line in enumerate(rows, 1):
+        if shut:
+            end = line.lower().find(shut)
+            if end >= 0:
+                shut = "-->" if comment_stays_open(line[end + len(shut):], rows[number:]) else None
+            above = ""
+            continue
         opened = fence_after(fence, line)
-        if comment:
-            comment, above = "-->" not in line, ""
-        elif fence or opened:
+        if fence or opened:
             fence, above = opened, ""
-        elif line.lstrip().startswith("<!--"):
-            comment, above = "-->" not in line, ""
+        elif PRE_BLOCK.match(line):
+            shut, above = None if "</pre>" in line.lower() else "</pre>", ""
         else:
+            starts = line.lstrip().startswith("<!--")
             # `# Title`, or a line of `=` under a paragraph's line.
             if re.match(r" {0,3}#(\s|$)", line) or (above and re.match(r" {0,3}=+\s*$", line)):
                 found += 1
                 above = ""
             else:
-                above = "" if LIST_ITEM.match(line) or re.match(r"\s*([#>|]|$)", line) else line
+                above = "" if starts or LIST_ITEM.match(line) or re.match(r"\s*([#>|]|$)", line) else line
+            if comment_stays_open(line, rows[number:]):
+                shut, above = "-->", ""
     return found
 
 
@@ -556,14 +578,18 @@ def many_records(root, files, homes):
         folders = layout.folders(root, "record")
     except layout.LayoutError as err:
         raise CannotRun(str(err))
+    # Names are compared in lower case: a file system that ignores case takes DECISIONS.MD for decisions.md.
+    folders = [folder.lower() for folder in folders]
+    homes = {home.lower() for home in homes}
     out = []
     for rel in files:
-        if rel in homes or not rel.endswith(".md"):
+        name = rel.lower()
+        if name in homes or not name.endswith(".md"):
             continue
-        if rel[:-3] in folders:
+        if name[:-3] in folders:
             out.append((rel, None))
-        elif rel.startswith(tuple(folder + "/" for folder in folders)):
-            text = read(root, rel)
+        elif name.startswith(tuple(folder + "/" for folder in folders)):
+            text = read(root, rel, "utf-8-sig")  # a byte order mark would hide the first heading or the front matter
             if text is None:
                 out.append((rel, "cannot be read"))
             elif level_one_headings(text) > 1:
@@ -586,7 +612,7 @@ def shared_faults(root, files):
     for entry in entries:
         if "holds" not in entry or entry["owner"].lower() != name:
             continue  # a path of another repo's tree is not judged here
-        held = posixpath.normpath(entry["holds"])
+        held = posixpath.normpath(entry["holds"].replace("\\", "/"))
         if held != "." and not any(f == held or f.startswith(held + "/") for f in files):
             faults.append("shared-resources %s: holds %s is missing in the owner repo"
                           % (one_line(entry["name"]), one_line(entry["holds"])))
@@ -814,6 +840,8 @@ ANCHOR_COMMENT = re.compile(r"<!--.*?-->", re.S)
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 # Each of these lines starts a unit of its own, so one bullet's exemption never passes another bullet's departure.
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")  # a code span that opens and closes on one line
+PRE_BLOCK = re.compile(r" {0,3}<pre(?=[\s>]|$)", re.IGNORECASE)
 # A heading and a table row are each one whole unit; the lines after them never join them.
 ONE_LINE_UNIT = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)|^\s*\|")
 SUPERSEDE_SCOPE = re.compile(r"(^|/)CLAUDE\.md$|^AGENTS\.md$|^\.claude/.+\.md$")
