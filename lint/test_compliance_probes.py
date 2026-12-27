@@ -9786,6 +9786,10 @@ class ChildSuites(unittest.TestCase):
         for label, files, run, path in (
                 ("cd", {}, "cd tests && python3 test_x.py", rel),
                 ("dot slash", {}, "./tests/test_x.py", rel),
+                ("if not", {}, "if ! ./tests/test_x.py; then\n  exit 1\nfi", rel),
+                ("elif", {}, "if false; then\n  :\nelif ./tests/test_x.py; then\n  :\nfi", rel),
+                ("while", {}, "while ./tests/test_x.py; do\n  break\ndone", rel),
+                ("until not", {}, "until ! ./tests/test_x.py; do\n  break\ndone", rel),
                 ("wrapper", {}, "~/.claude/bin/verdict python3 tests/test_x.py", rel),
                 ("venv python", {"Makefile": "test:\n\t$(BIN)/python tests/test_x.py\n"}, "make test", rel),
                 ("for loop", {}, 'for f in tests/test_*.py; do\n  python3 "$f"\ndone', rel),
@@ -9833,6 +9837,7 @@ class ChildSuites(unittest.TestCase):
                 ("unittest name", {}, "python3 -m unittest tests.test_x"),
                 ("discover", {}, "python -m unittest discover -s tests"),
                 ("pytest folder", {}, "pytest tests"),
+                ("pytest after if not", {}, "if ! pytest tests; then\n  exit 1\nfi"),
                 ("pytest bare", {}, "python3 -m pytest"),
                 ("pytest testpaths glob", {"pytest.ini": "[pytest]\ntestpaths = te?ts*\n"}, "pytest"),
                 ("own runner", {"tests/run.py": CHILD_LOADER, "Makefile": "test:\n\tpython3 tests/run.py\n"}, "make test"),
@@ -9884,7 +9889,15 @@ class ChildSuites(unittest.TestCase):
                 ("helper with no TestCase", {"tests/test_x.py": "def helper():\n    return 1\n"}, "python3 tests/test_x.py", 1),
                 ("builtin base", {"tests/test_x.py": "class Fake(dict):\n    def test_one(self):\n        pass\n"}, None, 1),
                 ("empty file", {"tests/test_x.py": ""}, None, 1),
-                ("imported abstract base", {"tests/test_base.py": abstract, "tests/test_x.py": user}, "python3 tests/test_x.py", 2)):
+                ("imported abstract base", {"tests/test_base.py": abstract, "tests/test_x.py": user}, "python3 tests/test_x.py", 2),
+                ("abstract base used as module.Base",
+                 {"tests/test_base.py": abstract,
+                  "tests/test_x.py": py_suite(head="import test_base\n", base="test_base.Base", tail=PY_MAIN)},
+                 "python3 tests/test_x.py", 2),
+                ("abstract base used as module.Base from a package",
+                 {"tests/pkg/test_base.py": abstract,
+                  "tests/test_x.py": py_suite(head="from pkg import test_base\n", base="test_base.Base", tail=PY_MAIN)},
+                 "python3 tests/test_x.py", 2)):
             with self.subTest(label):
                 self.in_shape(self.repo(files, run), read, 0)
 

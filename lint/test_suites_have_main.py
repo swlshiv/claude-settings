@@ -360,6 +360,10 @@ class FixtureCases(unittest.TestCase):
         found = checker().problems(fixture("bare_run_cases", BARE_RUN_CASES))
         named = [p for p in found if "run_cases" in p and "return value" in p]
         self.assertTrue(named, "a suite whose __main__ path calls run_cases as a bare statement is not reported with 'run_cases' and 'return value': %r" % found)
+        dropped = SUITE_WITHOUT_MAIN + '\n\nimport pytest\n\nif __name__ == "__main__":\n    pytest.main([__file__])\n'
+        found = checker().problems(fixture("bare_pytest_main", dropped))
+        self.assertTrue([p for p in found if "pytest.main" in p],
+                        "a bare pytest.main(...) statement drops its exit code, yet no finding names pytest.main: %r" % found)
 
     def test_run_cases_inside_sys_exit_is_clean(self):
         found = checker().problems(fixture("run_cases_in_sys_exit", RUN_CASES_IN_SYS_EXIT))
