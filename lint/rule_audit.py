@@ -959,7 +959,7 @@ def names_in_code(source: str, own: str, path: str) -> bool:
 
 def run_by_action(root: str, key: str) -> bool:
     """True when a code file of a shared action runs lint/<key>.py: it imports the check, holds its file name as a
-    value, or names its path outside a comment."""
+    value, or names its path outside a comment. A check that only another program of the action uses is not seen."""
     own = key + ".py"
     for path in glob.glob(os.path.join(glob.escape(root), "actions", "*", "*")):
         name = os.path.basename(path)
