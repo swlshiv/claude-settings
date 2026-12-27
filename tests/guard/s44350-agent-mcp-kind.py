@@ -1,4 +1,4 @@
-# section 44300
+# section 44350
 FAMILY = "agent-mcp-kind"
 # What kind of MCP call an agent may make (rule agent-mcp-kind, decision agent-no-remote-tools; owner, 13:48 CST Dec 26
 # 2026). An agent's call passes this rule only as a read or as an act on the allowed list, and every other mcp__ call is

@@ -4,8 +4,8 @@ FAMILY = "one-driver"
 # session and the agent_id, empty for the main loop. An input action takes a hold and is checked; a read never is. The
 # main loop's hold never blocks its own session's agents. A hold ends at SubagentStop, or 600 s after the last input.
 # Each story runs its own config folder, so its holds are its own, on the fixed clock LOCAL_TIME_NOW. The guard copy is
-# section 44300's, whose allow list covers every mcp__ tool, so a refusal is this rule's and an allow is a real one.
-# Uses from earlier sections: AMK_GUARD, AMK_SIM (44300); ov_case, ov_want, ov_type, ov_restamp (36421); decide (27664).
+# section 44350's, whose allow list covers every mcp__ tool, so a refusal is this rule's and an allow is a real one.
+# Uses from earlier sections: AMK_GUARD, AMK_SIM (44350); ov_case, ov_want, ov_type, ov_restamp (36421); decide (27664).
 OD_RULE = "one-driver"
 OD_CHROME = "mcp__claude-in-chrome__"
 OD_SCREEN = "mcp__computer-use__"
