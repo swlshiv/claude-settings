@@ -203,6 +203,9 @@ class Device:
         self.mark = None  # when the takes of the last picture ended
         self.retake_cost = 0.0  # what the next one is expected to take: the last pause and screenshot's time
         self.notes = []  # the pictures that took more than STILL takes, or never held still
+        self.taken, self.retried, self.timed = 0, 0, []  # for the timing line: `timed` holds "<seconds>/<takes>" of each
+        self.began = time.monotonic()
+        self.first = None  # the seconds before the takes of the first picture ended
 
     def simctl(self, *args):
         return command(["xcrun", "simctl", args[0], self.udid] + list(args[1:]))
@@ -242,7 +245,10 @@ class Device:
             if takes > 1:
                 paused = time.monotonic()
                 command(["sleep", PAUSE])  # time-pinned-ok: the interval of a capped poll, for a still picture
-            ok = self.capture(path, display) or self.capture(path, display)  # one failed screenshot is tried once more
+            ok = self.capture(path, display)
+            if not ok:  # one failed screenshot is tried once more
+                self.retried += 1
+                ok = self.capture(path, display)
             if takes > 1:
                 self.retake_cost = time.monotonic() - paused
             if not ok:
@@ -272,6 +278,9 @@ class Device:
         if of_app and takes > STILL:
             running = self.running()  # it may have ended since the first take
         self.mark = time.monotonic()
+        self.timed.append("%.1f/%d" % (self.mark - began, takes))
+        if self.first is None:
+            self.first = self.mark - self.began
         return takes, running, same >= STILL and not bad
 
     def running(self):
@@ -356,17 +365,23 @@ class Device:
                 self.failed.append("restore failed: %s" % state)
         say("restore took %.1f s" % (time.monotonic() - began))
 
+    def say_times(self, planned):
+        """One line a person reads to check PICTURE_SECONDS and HOLD against a real device. It moves no verdict."""
+        say("timed: %d of %d pictures in %.0f s of the %d s hold; the first after %.0f s; median %.1f s; %d screenshots "
+            "tried again; seconds/takes, home screens too: %s"
+            % (self.taken, planned, time.monotonic() - self.began, HOLD, self.first or 0, self.picture_cost(),
+               self.retried, " ".join(self.timed)))
+
     def shoot(self, shots):
         posture = theme = home = None
         home_of = None  # the (pose, theme) `home` was taken in
-        taken = 0
         for at, shot in enumerate(shots):
             _, want, display = POSES[shot["pose"]]
             key = (shot["pose"], shot["theme"])
             homes = {(s["pose"], s["theme"]) for s in shots[at:]} - {home_of}
             if time.monotonic() + self.picture_cost() * (1 + (key in homes)) > self.end:
                 self.failed.append("the hold ran out after %d of %d pictures: a busy Mac, no fault of the app"
-                                   % (taken, len(shots)))
+                                   % (self.taken, len(shots)))
                 break
             self.to_come = len(shots) - at + len(homes - {key})
             if want and want != posture:
@@ -396,7 +411,7 @@ class Device:
                 if os.path.exists(path):
                     os.remove(path)
                 continue
-            taken += 1
+            self.taken += 1
             if not running:
                 self.failed.append("the app was not running: %s" % file_name(shot))
             if digest(path) == home:
@@ -439,6 +454,7 @@ def worker(plan_path, role):
     finally:
         ignore_signals()  # sim-test sends a second TERM; the restore goes on
         device.restore()
+    device.say_times(len(shots))
     for line in device.notes + device.failed:
         say(line)
     return 1 if device.failed else 0
