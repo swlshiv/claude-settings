@@ -680,6 +680,8 @@ ALLOWED = {
     "hooks/test_session_start.py": ([".claude/CLAUDE.md", "CLAUDE.md"], "written into temp config and checkout dirs"),
     "hooks/test_page_link_check.py": (["README.md"], "the shared fixture writes it into a temp repo; it is never read"),
     "hooks/test_waiting_export.py": (["README.md"], "a fixture tool result line"),
+    "lint/rule_audit.py": (["GLOSSARY.md", "README.md"], "file names in EVERY_CHILD_HAS, compared as strings; the repo's own copies are never opened"),
+    "lint/test_rule_audit.py": (["GLOSSARY.md", "README.md"], "written into temp trees and named in EVERY_CHILD_HAS; the repo's own copies are never opened"),
     "lint/test_report_guard_sheet_check.py": (["GLOSSARY.md", "docs/decisions/guard-guards-mistakes-only.md"], "paths inside fixture search calls in transcript records; neither file is opened"),
     "lint/check_python_floor.py": (["README.md"], "named in the module docstring; the check does not open it"),
     "hooks/test_sendmessage_state.py": (["CLAUDE.md", "README.md"], "written into a temp CLAUDE_CONFIG_DIR and a temp repo"),
