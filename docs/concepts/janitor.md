@@ -1,6 +1,6 @@
 # Concept: janitor
 
-Built from commit d52922f15ac3f35031a58ec8e0c98b92d51194d0
+Built from commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 
 Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says how the janitor or a reap finds and removes machine leftovers, or what it keeps. Leftovers are branches, worktrees, orphan processes, temp or run folders, and idle simulators. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -28,9 +28,9 @@ Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 1a96b8442e4aa5fee23f84110b33f53daad79f63
+Built from store commit 6dae68b81046c454567779569a493b6f5ea4bb8d
 
-Built from records commit d52922f15ac3f35031a58ec8e0c98b92d51194d0
+Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 
 - owner, 2026-11-14T19:57:58-06:00: `"a"` — store own-828-a-sessionend-this-repo-only, step watcher-builtin-hook-survey
 - owner, 2026-11-07T15:05:00-06:00: `"a live-form lock whose pid is dead keeps the tree unless the agent's stop row and idle proof exist (owner pick 15:05 CST Nov 7, confirmed 07:51 CST Nov 12)"` — store dead-host-lock-keeps-tree, step backlog-drain
