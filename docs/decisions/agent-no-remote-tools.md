@@ -19,7 +19,7 @@ Lane picks the owner may reverse:
 
 ## The agent-mcp-kind rule
 
-- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of the exact names in `AGENT_READ_NAMES`. No suffix pattern counts.
+- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of the exact names in `AGENT_READ_NAMES`. No suffix pattern counts. The GitHub reads that the shape misses are listed in `AGENT_ACTS` under `github`.
 - An act: `AGENT_ACTS`, by server:
   - the built-in browser and preview tools (not `request_access` or `file_upload`), and the same browser of the `remote-devices` server;
   - the iOS Simulator `control` (not action `set_clipboard`) and `build`;

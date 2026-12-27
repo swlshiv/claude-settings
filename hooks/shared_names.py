@@ -115,12 +115,14 @@ AGENT_ACTS = {
         "resize_window", "select_browser", "tabs_close_mcp", "tabs_context_mcp", "tabs_create_mcp"),
     "claude-artifacts": (
         "db_write", "db_write_files", "db_str_replace", "publish_files", "publish_version", "db_query", "db_usage",
-        "db_whoami", "db_profiles", "db_rules_get", "guide"),
+        "db_whoami", "db_profiles", "db_rules_get", "guide", "db_get", "db_list"),
     "1a59c906-04da-521d-bda7-7f71b9f9e01c": _DOCS_ACTS,   # Claude Docs
     "claude_ai_Claude_Docs": _DOCS_ACTS,
     "visualize": _VISUALIZE_ACTS,
     "6f616b42-0ed8-571e-823f-ee4aca6b7ce9": _VISUALIZE_ACTS,
     "ccd_turn": ("update_plan", "wrap_up"),
+    # Reads that AGENT_READ_SHAPE misses, listed on their own server only.
+    "github": ("pull_request_read", "issue_read", "actions_get", "actions_list"),
 }
 # The short name of a listed act that runs other tools by name; each item is judged too.
 AGENT_BATCH_TOOL = "browser_batch"
@@ -138,6 +140,9 @@ AGENT_ONLY_MATCHED_TOOLS = tuple("mcp__" + name for name in (
     "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
     "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
     "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab")) + (TERMINAL_RUN_TOOL,)
+
+# A simulator's UDID. hooks/sim_boot_record.py finds it in a command, and rule one-driver asks for it whole.
+UDID_RE = re.compile(r"\b[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\b")
 
 # THE INPUT ACTS ONE HOLDER DRIVES (rule one-driver, hooks/guard_holder.py). A read is in none of them.
 # The iOS Simulator `control` actions that act on the device. `attach`, `screenshot` and `inspect` are not here.

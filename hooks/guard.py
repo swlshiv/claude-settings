@@ -1871,7 +1871,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if matched:
         refuse(tool, "deny", "agent-full-lint", agent_full_lint_reason(matched), matched)
     # A terminal call counts as background and has no description to hold the `until:` note, so it is exempt from this rule alone.
-    matched = "" if (payload or {}).get("tool_name") == TERMINAL_RUN_TOOL else \
+    matched = "" if (payload or {}).get("sent_tool") == TERMINAL_RUN_TOOL else \
         background_end_hit(split_segments(stripped), background, description)
     if matched:
         refuse(tool, "deny", "background-end", BACKGROUND_END_REASON, matched)
@@ -2316,13 +2316,14 @@ def judge(payload) -> None:
         cwd = ""
     keep_cwd = cwd  # the folder of the session itself, which a terminal call's own `cwd` never replaces
     # An agent's terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
-    # keeps the sent tool name, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
+    # becomes that Bash call too, since rules that read it (the send readers) judge its tool name. `sent_tool` keeps the name
+    # sent, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
     if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
         own = tool_input.get("cwd")
         if isinstance(own, str) and own:
             cwd = os.path.join(cwd, os.path.expanduser(own))
         tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
-        payload = dict(payload, tool_input=tool_input, cwd=cwd)
+        payload = dict(payload, tool_name=tool, sent_tool=sent_tool, tool_input=tool_input, cwd=cwd)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
     # `.env*` at any depth, `.env.example` carved out), and a frozen path stays readable.

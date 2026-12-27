@@ -29,10 +29,11 @@ import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
-    from shared_names import SIM_BOOT_ACTIONS, config_dir  # the one home of the boot actions and of the config dir
+    from shared_names import SIM_BOOT_ACTIONS, UDID_RE, config_dir  # the one home of the boot actions, the UDID shape and the config dir
 except ImportError:  # a copy by need: this hook exits 0 in every case, and lands before its sibling in an install
     # copy-of: hooks/shared_names.py: the hook still records a boot when the sibling is missing or older than it
     SIM_BOOT_ACTIONS = ("launch", "attach")
+    UDID_RE = re.compile(r"\b[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\b")
 
     def config_dir():
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
@@ -83,7 +84,6 @@ def launchd(udid):
         return None, None
 
 
-UDID_RE = re.compile(r"\b[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\b")
 BOOT_ARG_RE = re.compile(r"\bsimctl\s+boot\s+(\"[^\"]+\"|'[^']+'|\S+)")
 DEST_RE = re.compile(r"-destination[= ]\s*('[^']*'|\"[^\"]*\"|\S+)")
 OS_RE = re.compile(r"\bOS=([0-9][0-9.]*)")

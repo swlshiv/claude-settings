@@ -5,8 +5,8 @@ another rule refuses records no hold, and `release` at SubagentStop.
 
 Rule index:
   one-driver           deny. An input action on a simulator (by UDID), a claude-in-chrome tab (by tabId) or the screen
-                       (computer-use) that another live holder drives, and an agent's simulator input that names no
-                       device. A holder is the session and the agent_id, empty for the main loop. The main loop's hold
+                       (computer-use) that another live holder drives, and an agent's simulator input whose device is
+                       missing or no UDID. A holder is the session and the agent_id, empty for the main loop. The main loop's hold
                        never blocks its own session's agents. A hold ends at SubagentStop, or 600 s after the last
                        input. A read takes no hold and is never refused. An unreadable state allows. An override lifts it.
 """
@@ -19,9 +19,10 @@ import guard_core
 from guard_simulator import SIM_MCP
 from shared_names import (
     AGENT_BATCH_TOOL, CHROME_INPUT_TOOLS, CHROME_PREFIX, CHROME_READ_ACTIONS, SCREEN_INPUT_TOOLS, SIM_INPUT_ACTIONS,
+    UDID_RE,
 )
 
-HOLD_SECONDS = 600
+HOLD_SECONDS = 600  # time-pinned-ok: the case one-driver `age` pins it on both sides
 # A holder's own hold is rewritten only when it is this old, so a run of input calls writes about once a minute.
 REWRITE_SECONDS = 60  # time-pinned-ok: only how often a holder's own state is rewritten; it refuses nothing
 
@@ -30,8 +31,8 @@ HELD_REASON = (
     "or 10 minutes after its last input. A screenshot and other reads still pass. (decision one-driver)"
 )
 UNNAMED_REASON = (
-    "An agent names the simulator it drives: pass `device` with its UDID. (decision one-driver, one holder per "
-    "simulator)"
+    "An agent names the simulator it drives: pass `device` with its UDID, not its name or `booted`. (decision "
+    "one-driver, one holder per simulator)"
 )
 
 
@@ -117,10 +118,13 @@ def hold_check(payload) -> None:
     session, agent = _holder(payload)
     if not session or not isinstance(tool_input, dict):
         return
+    # A device name or `booted` would be a second key for a device that another holder drives.
+    if agent and tool == SIM_MCP and tool_input.get("action") in SIM_INPUT_ACTIONS:
+        names = [v for v in map(tool_input.get, ("device", "udid")) if v]
+        if not names or not all(isinstance(v, str) and UDID_RE.fullmatch(v) for v in names):
+            guard_core.refuse(tool, "deny", "one-driver", UNNAMED_REASON, str(tool_input.get("action")))
     wanted = targets(tool, tool_input)
     if not wanted:
-        if agent and tool == SIM_MCP and tool_input.get("action") in SIM_INPUT_ACTIONS:
-            guard_core.refuse(tool, "deny", "one-driver", UNNAMED_REASON, str(tool_input.get("action")))
         return
 
     def take(now):
