@@ -1,0 +1,12 @@
+{
+ "id": "banchi-tmp-run-branches",
+ "title": "Delete banchi's piled-up tmp-run branches and find what pushes them",
+ "status": "todo",
+ "repo": "swlshiv/banchi",
+ "phase": "next",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T21:28:13-06:00",
+ "why": "banchi's origin held 708 tmp-run-* branches on Dec 26, up from 237 two days before.",
+ "source": "CI speed lane, 21:27 CST Dec 26.",
+ "note": "For a session on the owner's computer: delete those whose last commit is on main or an archive branch (standing grant), and find the job or test that makes them. The cloud cannot delete remote branches."
+}
