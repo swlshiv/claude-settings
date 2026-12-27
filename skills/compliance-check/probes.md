@@ -52,7 +52,7 @@ session transcripts, not a repo.
 | Building | `git ls-files ':(icase)*test*'` against product files | each product module has a test <!-- hand:module-tests n/a reads: * :!*.md --> |
 | Building | designs in `docs/` or `plans/` with no record | each design has a record, or is marked abandoned <!-- hand:design-records n/a reads: docs plans *.md --> |
 | Speak plainly | `` grep -rnE -e "\bD-?[0-9]+\b" -e "\b[Dd]ecision [a-z0-9]+(-[a-z0-9]+)+" -e "\brecord [a-z0-9]+(-[a-z0-9]+)+" -e "\bD ?\`[a-z0-9]+(-[a-z0-9]+)*\`" --include=*.md . `` finds numbered ids (D12, D-570), keyword cites (Decision draft-until-reviewed) and a D before a backtick slug. `grep -rnwF -f <(basename -s .md docs/decisions/*.md) --include=*.md .` finds bare slugs. `grep -rnE -e "#[0-9]+\b" -e "\b[Ll]ane [0-9]+\b" -e "\b[0-9a-f]{7,40}\b" --include=*.md .` finds PR, issue, lane and commit ids (skip hex words with no digit) | each cited id has a short plain name beside it <!-- hand:cited-id-names reads: *.md --> |
-| Output | `ste_lint` totals on the child's `*.md` | 0 errors <!-- hand:child-prose-ste reads: *.md *.ste.json *.ste.toml --> |
+| Output | `ste_lint` totals on the child's `*.md` | 0 errors <!-- hand:child-prose-ste reads: *.md *.ste.json *.ste.toml .ste-lint-exclude .github --> |
 | Output | the Design probe's `ui copy` item: `lint/ste_lint.py` reads the text of each app screen file. CI's STE step reads the changed ones | `ui copy` is `pass` <!-- probe:design --> |
 | Style | none: `output-styles/shiv-stylisms.md` governs replies, a session act | `n/a (session)` <!-- none --> |
 | Reports | none: `report_guard.py` covers it | `parent-covered` <!-- none --> |

@@ -5651,6 +5651,8 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
                 elif moved:
                     rows.append(("unknown", one_line("hand: %s: unknown - stale: files this row reads changed since child "
                                                      "%s: %s" % (rid, child_sha[:7], named_files(moved)))))
+                if exceptions and (moved or moved is None):  # a stale reading proves no pass, so its row is not stale
+                    exceptions.unread.add("hand: %s" % rid)
             if grade in HAND_MISS:
                 row = ("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source)))
                 rows.append(exceptions.apply("hand: %s" % rid, grade, finding, row) if exceptions else row)
