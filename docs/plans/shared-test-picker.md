@@ -27,7 +27,7 @@ Measured, 2026-12-24: each picker ran on its repo's planted defects (`.github/kn
 3. Two `reads:` lines in ios-adblock, so its three misses are gone. **Landed:** ios-adblock pull request 220 (merge 616dd880c3).
 4. The shared picker, with ios-adblock as its first user. Then an ios-adblock pull request deletes its own picker and the CI step that tests it, and moves its cases to the shared table.
 5. Home, then mailaudit, the same way. mailaudit's `test/tests-for-real.json` goes with its picker, and its rule for `app.test.mjs` stays as a profile key.
-6. Degen, after its test split. Its gap report moves into the shared tool as a mode run by hand. Its own Python picker goes only if every pick is equal or wider. Its Swift picker stays, because it answers in test classes for a Mac run.
+6. Degen, after its test split. Its gap report moves into the shared tool as a mode run by hand. Its own Python picker stays: the shared one gives 50 of its files every suite, its own gives 7 (measured 2026-12-27). Its Swift picker stays, because it answers in test classes for a Mac run.
 7. q_max, banchi, joyous and tile_windows get a plan of their own after mailaudit.
 
 In each of lanes 4 to 6, no path loses a test that can catch a mistake in it. Read each path that names fewer tests after the switch than before it.
@@ -35,5 +35,6 @@ In each of lanes 4 to 6, no path loses a test that can catch a mistake in it. Re
 ## Left out
 
 - A stored map from recorded runs: tests ran 1.66 times as slow, and the map goes stale.
+- A test helper counted by the names a suite uses, and a call that loads a module by its name. Each form that was narrow could lose a suite. The form that loses none names as many files wide as before: degen 50 and 50 (measured 2026-12-27). The code is on branch `archive/picker-loader-calls`.
 - A narrower merge queue by data file: at most 0.2 percent of queue job time.
 - Narrowing any child's CI by this pick. Before that, the child needs a full run each day and stored red runs with no miss.
