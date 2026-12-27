@@ -9,7 +9,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Read the o
 | --- | --- |
 | `snippets.md` | you write a workflow: the commands and the YAML |
 | `merge.md` | you merge, queue, batch or fix a red batch: with a merge queue, without one, and in the cloud |
-| `platforms.md` | a job uses a Mac, a browser, a package cache, a container, a secret or a release |
+| `platforms.md` | code or a job differs per system, or a job uses a Mac, a browser, a package cache, a container, a secret or a release |
 | `../ios-apps/ci.md` | the repo ships an iPhone app: Xcode, simulators, screenshots of an app, signing |
 
 Each repo keeps its own CI facts, such as its job names, its check scripts and its own rulings, in its
