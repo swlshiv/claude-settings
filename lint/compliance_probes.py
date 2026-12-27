@@ -4787,7 +4787,7 @@ CI_FILTERS = ("grep", "egrep", "fgrep", "jq", "head", "tail", "cut", "tr", "wc",
 # A quoted text or an escape, else a write of stdout (group 1 is its target); `2>` writes stderr.
 CI_STDOUT_TO = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<![\d<>])1?>>?\|?[ \t]*("[^"]*"|'[^']*'|[^\s;&|<>()]+)""")
 CI_NOT_KEPT = re.compile(r"""["']?(/dev/(null|stdout|stderr)|\d+|-)["']?""")  # a target that keeps nothing
-CI_EXEC_VALUE_FLAGS = ("-e", "--env", "--env-file", "-u", "--user", "-w", "--workdir", "--index", "--detach-keys")
+CI_EXEC_VALUE_FLAGS = WRAPPER_VALUE_FLAGS["docker"] | {"--index"}  # `--index` is compose's own
 CI_IDLE = ("sleep", "echo", "printf", "true", ":", "break", "exit", "done")  # what a wait loop does besides asking
 
 
