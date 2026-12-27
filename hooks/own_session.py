@@ -72,6 +72,18 @@ def own_session_link(body):
     return own in re.findall(r"https://claude\.ai/code/(session_[A-Za-z0-9_-]+)", body, re.ASCII)
 
 
+def body_session(body):
+    """The session a pull request body names: the one on its `Session:` line, else its first plain
+    https://claude.ai/code/session_<x> link (the create guard accepts either), else None."""
+    if not isinstance(body, str):
+        return None
+    found = BODY_LINE.search(body)
+    if found:
+        return found.group(0)[len(BODY_LINE_LEAD):]
+    found = re.search(re.escape(SESSION_LINK_BASE) + _SESSION_ID.pattern, body, re.ASCII)
+    return found.group(0) if found else None
+
+
 def _created_session_id(body, is_error=False):
     """The id a successful create_session result names: the `id` or `session_id` string of a JSON object or of its
     top-level `ccr` object, or a `Created session <id>` line. None for an errored result, and for any other text, so
