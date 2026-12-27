@@ -35,7 +35,7 @@ Two sessions or agents tap, type or click the same device, tab or screen, and ea
 
 - State: one file under `<config>/state/` and its lock file beside it, not pinned by name. Each input call takes the lock and reads the file. It writes only when the holder changes. A read and a refused call write no hold. The case `one-driver: a read writes no hold, and a holder's further input writes nothing` (tests/guard/s44400-one-driver.py) pins the writes.
 - An agent's SubagentStop and the main loop's Stop take the lock and read the file only when the file exists, and write only when they drop a hold. The case `one-driver: the main loop's Stop writes nothing with no hold, and a broken state changes no output` pins the Stop.
-- At a conflict: one tail read of an agent holder's transcript, then the session records and a process start-time read for each record of the holder's session. The time is unmeasured. The Stop adds no hook entry and no process; its added time is unmeasured.
+- At a conflict: a tail read of an agent holder's transcript, then the session records and a process start-time read for each record of the holder's session. The time is unmeasured. The Stop adds no hook entry and no process; its added time is unmeasured.
 - Processes: at most one guard start per call to a Chrome or computer-use tool that the matcher names, in every session, a Chrome `computer` screenshot included. The simulator tool was matched already. The time of a start is unmeasured. In `lint/test_settings_matcher.py`, class `ActingToolMatcher` pins the driving names, and class `McpGuardStarts` pins that an unlisted MCP tool starts none.
 
 ## Gaps
