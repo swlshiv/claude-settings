@@ -30,9 +30,11 @@ module path, which a stub run uses.
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +44,8 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 MODULE = os.path.abspath(os.environ.get("CHECK_RED_RUN_UNDER_TEST") or os.path.join(HERE, "check_red_run.py"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+import _nowindow  # noqa: E402  the one home of whether a pid runs (hooks/_nowindow.py)
 
 CHECK_REL = "lint/check_red_run.py"
 PENDING_REL = ".github/scripts/pending-red-runs.py"  # the script the `checks` run proves a ci-pending line with
@@ -1073,6 +1077,68 @@ jobs:
       - run: python3 lint/test_win.py
 """
 SCRIPT_HANG_CAP = 600  # a hang guard, far above one script run of a few one-case suites
+SUITE_HANG_CAP = 20  # a hang guard inside a fixture suite that waits for another run or for the case
+TERM_HANG_CAP = 30  # a hang guard for the script's end after TERM, below the 60 s the sleeping suite waits
+# The head of a fixture suite that waits. `wait(ok, cap)` polls until `ok()` is true, and is False when the hang guard ended it.
+WAITING_HEAD = """import os
+import time
+
+
+def wait(ok, cap=%d):
+    end = time.monotonic() + cap
+    while not ok():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+""" % SUITE_HANG_CAP
+# ALPHA's test-commit run: it writes `met` once BETA's suite has started, then ends only after both of BETA's runs ended, so
+# line 2 is always done before line 1. Filled with BETA's mark, `met` and the script's output file.
+MEETS_BETA = WAITING_HEAD + """def beta_ended():
+    with open(%(out)r, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    return all("run end: line 2 of 2, run %%d of 2" %% n in text for n in (1, 2))
+
+
+if wait(lambda: os.path.exists(%(beta)r)):
+    open(%(met)r, "w").close()
+    wait(beta_ended)
+"""
+# A suite that does not end until the case writes `release`. It writes `expired` when the hang guard ended the wait instead.
+WAITS_FOR_RELEASE = WAITING_HEAD + """if not wait(lambda: os.path.exists(%(release)r)):
+    open(%(expired)r, "w").close()
+"""
+# A suite that names its process in `pid` and then sleeps far past TERM_HANG_CAP.
+SLEEPS = WAITING_HEAD + """with open(%(pid)r + ".part", "w") as handle:
+    handle.write(str(os.getpid()))
+os.replace(%(pid)r + ".part", %(pid)r)
+wait(lambda: False, 60)
+"""
+# A suite that writes `overlap` when another run of such a suite is live beside it. It stays live for up to 3 s to be seen.
+SEEKS_A_SECOND_RUN = WAITING_HEAD + """live = %(live)r
+own = os.path.join(live, str(os.getpid()))
+open(own, "w").close()
+if wait(lambda: len(os.listdir(live)) > 1, 3):
+    open(%(overlap)r, "w").close()
+    wait(lambda: False, 1)
+os.remove(own)
+"""
+# A suite that appends the two product facts it read to `facts`: one line per run.
+READS_FACTS = """import os
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "value.txt")) as handle:
+    value = handle.read().strip()
+"""
+# The second fact's test, which the second test commit adds to the suite.
+VALUE_CASE = """class ValueCase(unittest.TestCase):
+    def test_value(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "value.txt")) as handle:
+            self.assertEqual(handle.read().strip(), "2")
+
+
+"""
 
 
 def widget(value):
@@ -1121,11 +1187,71 @@ class PendingRedRunsCase(Fixture):
     def product(self, value):
         return self.commit("change the product", {PRODUCT_REL: widget(value), "src/value.txt": "%d\n" % value})
 
-    def prove(self, base=None):
-        done = subprocess.run([sys.executable, os.path.join(*PENDING_REL.split("/")), "--base", base or self.base_sha],
-                              cwd=self.tree, capture_output=True, text=True, encoding="utf-8", errors="replace", env=GIT_ENV,
-                              stdin=subprocess.DEVNULL, timeout=SCRIPT_HANG_CAP)
+    def script_argv(self, base=None):
+        return [sys.executable, os.path.join(*PENDING_REL.split("/")), "--base", base or self.base_sha]
+
+    def script_env(self, jobs):
+        """MUTATE_JOBS is set, so the host's core count does not decide a case. PYTHONUNBUFFERED is left out: the script flushes itself."""
+        env = dict(GIT_ENV, MUTATE_JOBS=str(jobs))
+        env.pop("PYTHONUNBUFFERED", None)
+        return env
+
+    def prove(self, base=None, jobs=4):
+        done = subprocess.run(self.script_argv(base), cwd=self.tree, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", env=self.script_env(jobs), stdin=subprocess.DEVNULL, timeout=SCRIPT_HANG_CAP)
         return done.returncode, done.stdout + done.stderr
+
+    def named(self, name):
+        return os.path.join(self.marks, name)
+
+    def read(self, path):
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+
+    def start_script(self, jobs=4):
+        """The script, running, with both streams in one file. The case's end stops what is left of its process group."""
+        with open(self.named("script.out"), "wb") as out:
+            proc = subprocess.Popen(self.script_argv(), cwd=self.tree, env=self.script_env(jobs), stdin=subprocess.DEVNULL,
+                                    stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+
+        def stop():
+            if os.name == "posix":
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            proc.kill()
+            proc.wait()
+
+        self.addCleanup(stop)
+        return proc
+
+    def wait_while_running(self, proc, ok):
+        """Poll until `ok()` is true or the script has ended. Returns the last `ok()`."""
+        end = time.monotonic() + SCRIPT_HANG_CAP
+        while not ok() and proc.poll() is None and time.monotonic() < end:
+            time.sleep(0.05)
+        return ok()
+
+    def pend_two_facts(self, first="", second=""):
+        """Two ci-pending lines on one file, each followed by the product commit that makes its new test green.
+        The second test commit adds a case on a second product fact. Returns the two shas."""
+        facts = READS_FACTS + "with open(%r, \"a\") as handle:\n    handle.write(\"value=%%s\" %% value)\n" % self.named("facts")
+        facts += "import sys\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), \"..\", \"src\"))\n"
+        facts += "import widgets\n\nwith open(%r, \"a\") as handle:\n    handle.write(\" widget=%%d\\n\" %% widgets.widget())\n\n\n" % self.named("facts")
+        suite = facts + MARKED_SUITE % self.mark(ALPHA)
+        self.start()
+        one = self.pend(ALPHA, first, text=suite)
+        self.commit("fix the widget", {PRODUCT_REL: widget(2)})
+        two = self.pend(ALPHA, second, text=suite.replace('if __name__ == "__main__":', VALUE_CASE + 'if __name__ == "__main__":'))
+        self.commit("fix the value", {"src/value.txt": "2\n"})
+        return one, two
+
+    def runs_with_both_facts(self):
+        """How many runs read both fixed facts: only a run at HEAD can."""
+        runs = self.read(self.named("facts")).splitlines()
+        self.assertIn("value=1 widget=1", runs, "scope: no run at the first test commit: %r" % runs)
+        return runs.count("value=2 widget=2")
 
     def assertProven(self, rel, sha, rc, out):
         self.assertEqual(rc, 0, "a test that is red at its commit is not taken as proof:\n" + out)
@@ -1196,7 +1322,7 @@ class PendingRedRunsCase(Fixture):
         self.product(3)
         rc, out = self.prove()
         self.assertEqual(rc, 1, "a test that is still red after the product commit passed as proof:\n" + out)
-        self.assertIn(sha[:7], out, out)
+        self.assertTrue(self.line_of(sha, out).startswith("FAIL:"), out)
 
     def test_green_at_the_test_commit_is_not_red(self):
         self.start(value=2)
@@ -1321,8 +1447,108 @@ class PendingRedRunsCase(Fixture):
         good = self.pend(BETA)
         rc, out = self.prove()
         self.assertEqual(rc, 1, out)
-        self.assertIn(bad[:7], out, "the bad pending commit is not reported:\n" + out)
-        self.assertIn(good[:7], out, "the pending commit after the bad one is not reported:\n" + out)
+        self.assertTrue(self.line_of(bad, out).startswith("FAIL:"), "the bad pending commit is not refused:\n" + out)
+        self.assertEqual(self.line_of(good, out), "%s %s: assert" % (good[:7], BETA), out)
+
+    def test_two_lines_with_one_command_share_the_run_at_head(self):
+        one, two = self.pend_two_facts()
+        head = self.git("rev-parse", "HEAD")
+        rc, out = self.prove()
+        self.assertEqual(rc, 0, out)
+        for sha in (one, two):
+            self.assertEqual(self.line_of(sha, out), "%s %s: assert" % (sha[:7], ALPHA), out)
+        self.assertEqual(self.runs_with_both_facts(), 1, "two lines with one command did not share one run at HEAD:\n" + out)
+        shared = "run start: line 1 of 2, run 3 of 3, HEAD; line 2 of 2, run 3 of 3, HEAD: %s %s" % (head[:7], ALPHA)
+        self.assertEqual(out.splitlines().count(shared), 1, "the shared run does not name both lines:\n" + out)
+
+    def test_control_lines_with_different_case_words_each_run_head(self):
+        one, two = self.pend_two_facts(" WidgetCase", " ValueCase")
+        rc, out = self.prove()
+        self.assertEqual(rc, 0, out)
+        for sha, name in ((one, "WidgetCase"), (two, "ValueCase")):
+            self.assertEqual(self.line_of(sha, out), "%s %s %s: assert" % (sha[:7], ALPHA, name), out)
+        self.assertEqual(self.runs_with_both_facts(), 2, "two commands did not each get a run at HEAD:\n" + out)
+
+    def test_lines_run_side_by_side_and_print_in_line_order(self):
+        self.start()
+        met = self.named("met")
+        waits = MEETS_BETA % {"beta": self.mark(BETA), "met": met, "out": self.named("script.out")}
+        first = self.pend(ALPHA, text=waits + MARKED_SUITE % self.mark(ALPHA))
+        second = self.pend(BETA)
+        proc = self.start_script()
+        rc = proc.wait(timeout=SCRIPT_HANG_CAP)
+        out = self.read(self.named("script.out"))
+        self.assertTrue(os.path.exists(met), "line 2 did not start while line 1 was still running:\n" + out)
+        self.assertEqual(rc, 0, out)
+        lines = out.splitlines()
+        verdicts = ["pending-red-runs: %s %s: assert" % (sha[:7], rel) for sha, rel in ((first, ALPHA), (second, BETA))]
+        self.assertEqual([line for line in lines if line.startswith("pending-red-runs:")], verdicts,
+                         "the verdicts are not in line order, though line 2 ended first:\n" + out)
+
+    def test_control_one_job_runs_one_suite_at_a_time(self):
+        self.start()
+        live, overlap = self.named("live"), self.named("overlap")
+        os.mkdir(live)
+        seeks = SEEKS_A_SECOND_RUN % {"live": live, "overlap": overlap}
+        for rel in (ALPHA, BETA):
+            self.pend(rel, text=seeks + MARKED_SUITE % self.mark(rel))
+        rc, out = self.prove(jobs=1)
+        self.assertTrue(self.ran(ALPHA) and self.ran(BETA), "scope: both suites did not run:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(os.path.exists(overlap), "two runs were live at once with MUTATE_JOBS=1:\n" + out)
+
+    def test_a_run_is_named_while_it_goes_on(self):
+        self.start()
+        release, expired = self.named("release"), self.named("expired")
+        waits = WAITS_FOR_RELEASE % {"release": release, "expired": expired}
+        sha = self.pend(ALPHA, text=waits + MARKED_SUITE % self.mark(ALPHA))
+        proc = self.start_script()
+        start = "run start: line 1 of 1, run 1 of 2, the test commit: %s %s" % (sha[:7], ALPHA)
+        self.wait_while_running(proc, lambda: start in self.read(self.named("script.out")).splitlines())
+        open(release, "w").close()
+        rc = proc.wait(timeout=SCRIPT_HANG_CAP)
+        out = self.read(self.named("script.out"))
+        self.assertIn(start, out.splitlines(), "no line names the running run:\n" + out)
+        self.assertFalse(os.path.exists(expired), "the line naming the run came only after the suite gave up waiting:\n" + out)
+        self.assertRegex(out, r"(?m)^run end: line 1 of 1, run 1 of 2, the test commit: \d+ s$")
+        self.assertEqual(rc, 0, out)
+
+    def test_control_a_refused_line_prints_its_output_before_its_verdict(self):
+        self.start()
+        bad = self.pend(ALPHA, " OtherCase", text='print("alpha-suite-output", flush=True)\n' + MARKED_SUITE % self.mark(ALPHA))
+        good = self.pend(BETA)
+        rc, out = self.prove()
+        self.assertEqual(rc, 1, out)
+        verdict = "pending-red-runs: FAIL: %s %s OtherCase: not red: the run passed" % (bad[:7], ALPHA)
+        lines = out.splitlines()
+        self.assertIn(verdict, lines, out)
+        self.assertIn("alpha-suite-output", lines[:lines.index(verdict)], "line 1's test output is not before its verdict:\n" + out)
+        self.assertEqual(self.line_of(good, out), "%s %s: assert" % (good[:7], BETA), out)
+
+    @unittest.skipUnless(os.name == "posix", "TERM is POSIX only")
+    def test_term_stops_the_running_suite_and_starts_no_queued_run(self):
+        """One job, so BETA's runs are queued behind ALPHA's sleeping one. A TERM ends the script as UNKNOWN, exit 2."""
+        self.start()
+        pid_file = self.named("pid")
+        self.pend(ALPHA, text=SLEEPS % {"pid": pid_file} + MARKED_SUITE % self.mark(ALPHA))
+        self.pend(BETA)
+        proc = self.start_script(jobs=1)
+        self.assertTrue(self.wait_while_running(proc, lambda: os.path.exists(pid_file)),
+                        "scope: the sleeping suite never started:\n" + self.read(self.named("script.out")))
+        self.assertFalse(self.ran(BETA), "scope: BETA ran before the TERM, so no run was queued")
+        suite = int(self.read(pid_file))
+        proc.send_signal(signal.SIGTERM)
+        try:
+            rc = proc.wait(timeout=TERM_HANG_CAP)
+        except subprocess.TimeoutExpired:
+            self.fail("the script did not end after TERM:\n" + self.read(self.named("script.out")))
+        out = self.read(self.named("script.out"))
+        end = time.monotonic() + TERM_HANG_CAP
+        while _nowindow.pid_running(suite) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertFalse(_nowindow.pid_running(suite), "the suite still runs after the script ended:\n" + out)
+        self.assertFalse(self.ran(BETA), "a queued run started after the TERM:\n" + out)
+        self.assertEqual(rc, 2, "a TERM did not end the script as UNKNOWN, exit 2:\n" + out)
 
     def test_control_no_pending_commit_starts_no_test(self):
         self.start()
