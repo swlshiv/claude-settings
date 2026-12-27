@@ -28,6 +28,7 @@ URL = "https://github.com/owner/fixture/pull/%d"
 BEFORE = "2026-12-20T10:00:00+00:00"  # the command's clock until the pulls read
 AFTER = "2026-12-20T10:05:00+00:00"  # the command's clock from the pulls read on
 OLD = b"the file of an earlier good run\n"
+_NO_TITLE = object()  # a sessions row with no title key
 CLOUD = "session_01AbCdEfGhIjKlMnOpQr"
 LOCAL = "local_0f8fad5b-d9cb-469f-a165-70867728950e"
 BODY = "Words of the description.\n\nhttps://claude.ai/code/%s\n"
@@ -162,6 +163,27 @@ class StatusFile(LiveFileFixture):
         self.assertEqual({k: pulls[0].get(k) for k in ("session", "url")}, {"session": CLOUD, "url": URL % 3})
         self.assertEqual([k for k in ("head", "createdAt") if k in pulls[0]], [], "a private key is published")
 
+    def test_a_pull_carries_its_sessions_title_into_the_status_file(self):
+        ids = {n: "session_01TitleRow%016d" % n for n in range(3, 11)}
+        rows = [tb.session_row(ids[3], "running"), tb.session_row(ids[4], build.ARCHIVED_SESSION),
+                tb.session_row(ids[5], "running"), tb.session_row(ids[6], "running"),
+                tb.session_row(ids[7], "running"), tb.session_row(ids[9], "running"), tb.session_row(ids[10], "running")]
+        for row, title in zip(rows, ("Wake Fixes", "Old Work", _NO_TITLE, "   ", 7, "No Pull Names This", None)):
+            if title is not _NO_TITLE:
+                row["title"] = title
+        pulls = [dict(self.live_pull(n, "feat-%d" % n), session=ids[n], url=URL % n) for n in ids]
+        pulls[-2]["session"] = None  # #9 names no session
+        self.publish(pulls=pulls, sessions=rows)
+        live = build.live_work(str(self.live), {}, "owner/fixture")
+        self.assertEqual((live["skipped"], live["staleWhy"]), ([], None), "a title made the read unknown")
+        out = json.loads(self.status_from_main("--live", str(self.live))[0])["build"]["live"]
+        self.assertEqual({p["number"]: p["sessionTitle"] for p in out["pulls"] if "sessionTitle" in p},
+                         {3: "Wake Fixes", 4: "Old Work"}, "the pulls do not carry their sessions' titles")
+        self.publish(pulls=pulls)
+        out = json.loads(self.status_from_main("--live", str(self.live))[0])["build"]["live"]
+        self.assertEqual([p["number"] for p in out["pulls"] if "sessionTitle" in p], [],
+                         "a file with no sessions list gave a title")
+
 
 class Refusals(LiveFileFixture):
     def assert_refused(self, *words):
@@ -264,6 +286,7 @@ class AddedPullKeys(LiveFileFixture):
             "a null body": (None, None),
             "look-alike words": ("test_session_start.py session_queue session_start", None),
             "19 characters after session_": (CLOUD[:-1], None),
+            "a letter first after session_": ("session_abcdefghijklmnopqrstuvwx", None),
             "a word character before": ("x" + CLOUD, None),
             "a word character after": (CLOUD + "_x", None),
             "a local id that is not a full uuid": (LOCAL[:-1], None),
