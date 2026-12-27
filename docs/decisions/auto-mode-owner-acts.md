@@ -195,6 +195,9 @@ Owner, 2026-12-25 00:45 CST, typed in lane off-artifacts' chat: "I think you jus
 - The tool can read, create, change and delete anything in the owner's Cloudflare account, and an allow rule cannot tell a read from a change. So the rule fails the test "can be undone, or loses nothing". The owner was told this in the same chat, before the merge.
 - The filing session's bound, not the owner's words: a session only reads with it, unless the owner names the change. No check reads that bound. No deploy of the waiting page rests on this rule (decision `page-moves-off-claude-artifacts`).
 - Agents: every agent file withholds the Cloudflare server (decision `agent-no-remote-tools`). An agent with no file of its own is not held back.
+- Owner, 2026-12-27 14:16 CST, typed in lane off-artifacts' chat, about the same read: "Add this to your allowlist permisisons for auto mode I grant it". The rule was already there, so no second entry was added.
+- Measured, 2026-12-27 14:15 CST, a new cloud session whose installed settings hold this rule: the call still raised a permission prompt, twice, and `hooks/rm_prompt_answer.py` refused it. The classifier did not refuse it, so an `autoMode.allow` entry cannot lift it.
+- Likely cause, not proved: the connector's own setting for the tool is "Always ask". Claude Code's permission modes page (read 2026-12-27) names that setting as the one that makes Claude ask first in a cloud session. The owner changes it at https://claude.ai/customize/connectors.
 - Never covers: any other Cloudflare tool, or the server-level form.
 - Undo: remove the line from `settings.json`.
 
