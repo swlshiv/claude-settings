@@ -285,7 +285,7 @@ lifts: the child's tracked .claude/settings.json and settings.local.json lift no
   `autoMode` key, an `env` name that our settings.json sets or that a file of the guard set reads from its environment
   (but for the names the system or the runner owns, SYSTEM_ENV), or a PreToolUse or PermissionRequest hook whose
   command or script answers allow once comments and Python docstrings are left out. The script of a `run-hook.sh` is
-  the one in the wrapper's folder, and a path after a `cd` is read from that folder. A script that is no tracked file
+  the one in the wrapper's folder, never a root file of that name, and a path after a `cd` is read from that folder. A script that is no tracked file
   is unknown. A paragraph of the child's rule files that names the key, or the hook's script, says "known exemption"
   and names a live `rule:<id>` passes it, as for `supersede`. No tracked settings file is n/a; an unreadable one is
   unknown. Limits: the env names are the reads written with `os.environ`, `getenv` or `env`, of a literal or a named
@@ -5207,13 +5207,16 @@ def hook_code(rel, text):
 # The wrapper a child runs a hook through (skill compliance-check, run-hook.sh): its first argument is a script in the
 # wrapper's own folder.
 HOOK_WRAPPER = "run-hook.sh"
+# The wrapper and the script word after it, as text: the word names a file of the wrapper's folder, never of the root.
+WRAPPED = re.compile(r"""(?<![\w.-])(%s["']?[ \t]+)["']?([^\s;&|()<>"'`]+)""" % re.escape(HOOK_WRAPPER))
 PROJECT_DIR = re.compile(r"\$\{CLAUDE_PROJECT_DIR(?::-[^}]*)?\}|\$CLAUDE_PROJECT_DIR(?!\w)")
 PROJECT_ROOT = "\0"  # stands for the project folder in an expanded word
 SHELL_VAR = re.compile(r"\$\{(\w+)\}|\$(\w+)")
 
 
 def hook_scripts(command, files):
-    """(the tracked scripts that hook text `command` runs, the script words that name no tracked file)."""
+    """(the tracked scripts that hook text `command` runs, the script words that name no tracked file, the script
+    words that a wrapper run takes)."""
     values = {}
     for segment in shell_segments(command, False):
         for token in segment_tokens(strip_redirections(segment)) or ():
@@ -5236,11 +5239,13 @@ def hook_scripts(command, files):
             return None
         return posixpath.normpath(posixpath.join(folder, word))
 
-    found, unfound = [], []
+    found, unfound, wrapped = [], [], []
     for moves, script, after, program in script_runs(command):
         name = basename(script)
         if program and (name in FG_INTERPRETERS | INLINE_SCRIPT_SHELLS or SCRIPT_INTERPRETER.match(name)):
             continue  # its script is the next run
+        if name == HOOK_WRAPPER:
+            wrapped += after[:1]
         folder = ""
         for target in moves:
             folder = path_of(target, folder)
@@ -5252,7 +5257,7 @@ def hook_scripts(command, files):
         if name == HOOK_WRAPPER and after:
             inner = posixpath.join(posixpath.dirname(rel), after[0])
             found.append(inner) if inner in files else unfound.append(inner)
-    return found, unfound
+    return found, unfound, wrapped
 
 
 def allow_hooks(root, files, hooks):
@@ -5262,13 +5267,17 @@ def allow_hooks(root, files, hooks):
     for event, command in hook_commands({e: hooks[e] for e in LIFT_EVENTS if e in hooks}):
         if ALLOW_ANSWER.search(hook_code("", command)):
             found.append((event, one_line(command)[:80], False))
-        scripts, missing = hook_scripts(command, files)
+        scripts, missing, wrapped = hook_scripts(command, files)
+        # A wrapper that the walk did not read, as after `xargs`: which file it runs cannot be told.
+        missing += [word for _, word in WRAPPED.findall(hook_code("", command))
+                    if posixpath.splitext(word)[1] and word not in wrapped]
         unfound += [(event, word) for word in missing]
         # A tracked file that the command names some other way, as through `xargs`. After a `cd` a bare name may
         # mean another file, so only the walk reads it.
         if not any(basename(word) in CD_WORDS for word in command.split()):
+            named = WRAPPED.sub(r"\1", command)
             scripts += [rel for rel in sorted(files) if rel not in LIFT_SETTINGS
-                        and re.search(r"(?<![\w.-])%s(?![\w.-])" % re.escape(rel), command)]
+                        and re.search(r"(?<![\w.-])%s(?![\w.-])" % re.escape(rel), named)]
         for rel in dict.fromkeys(scripts):
             text = read(root, rel)
             if text is None:
