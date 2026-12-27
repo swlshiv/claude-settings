@@ -70,7 +70,7 @@ except ImportError:  # same: a hook never dies for a helper that has not landed
     def find_git_bash():
         return None
 
-from shared_names import LIVE_PIN_SUFFIX, PIN_SCRIPT, PIN_TREE  # the one home of the pin's names (hooks/shared_names.py); not guard_frozen, which is costly to import
+from shared_names import LIVE_PIN_SUFFIX, PIN_SCRIPT, PIN_TREE, is_cloud  # the one home of the pin's names (hooks/shared_names.py); not guard_frozen, which is costly to import
 
 RECORD_NAME = ".claude-settings-install.json"
 SEEN_NAME = ".claude-settings-refresh-seen"
@@ -572,7 +572,7 @@ def pin_record():
 
 def check():
     """The lines to print for one prompt."""
-    remote = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+    remote = is_cloud()
     record, reason = load_record()
     if record is None and not remote:
         record = pin_record()  # a Mac or Windows session has no record; no pin means nothing to say

@@ -136,6 +136,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     outputs:
       checks_windows: ${{ steps.scope.outputs.checks_windows }}
@@ -223,10 +224,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: scope
+          early-red: true
 
   checks:
     name: "Linux: lint checks"
@@ -242,6 +244,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
@@ -546,10 +549,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks
+          early-red: true
 
   checks-2:
     name: "Linux: Stop-hook and record tool suites"
@@ -565,6 +569,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
@@ -644,10 +649,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-2
+          early-red: true
 
   checks-3:
     name: "Linux: CI and lint tool suites"
@@ -662,6 +668,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
@@ -796,10 +803,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-3
+          early-red: true
 
   # The Stop-hook guard fixture suite, a lint-family job of its own (merge.lintJobs): split off checks-2 for wall time.
   checks-4:
@@ -810,6 +818,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -830,10 +839,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-4
+          early-red: true
 
   # The bin/ci-job and compliance probe fixture suites, a lint-family job (merge.lintJobs): split off checks-3 and checks for wall time.
   checks-5:
@@ -844,6 +854,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # reads history, so depth 0: lint/test_ci_job.py RealChecks runs bin/ci-job with --base origin/main on this checkout (decision ci-checkout-cut)
@@ -862,10 +873,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-5
+          early-red: true
 
   checks-6:
     name: "Linux: stale prose and verdict suites"
@@ -876,6 +888,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # reads history, so depth 0: lint/test_stale_cites.py reads evidence commits with git cat-file and git show in this checkout, and skips each row on a shallow clone (decision ci-checkout-cut)
@@ -908,10 +921,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-6
+          early-red: true
 
   checks-7:
     name: "Linux: layout, glossary and style suites"
@@ -922,6 +936,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -965,10 +980,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-7
+          early-red: true
 
   checks-8:
     name: "Linux: scope and test-pick suites"
@@ -979,6 +995,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # depth 0, the same checkout as checks-13, whose lint/test_touched_tests.py reads history; no history reader of this job's own is known (decision ci-checkout-cut)
@@ -997,10 +1014,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-8
+          early-red: true
 
   checks-9:
     name: "Linux: lint checks, second part"
@@ -1011,6 +1029,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
@@ -1132,17 +1151,17 @@ jobs:
       - name: One-home UTF-8 check
         background: true
         if: ${{ !cancelled() }}
-        run: python3 lint/check_one_utf8_home.py
+        run: python3 lint/check_one_home.py
 
       - name: UTF-8 stream function suite
         background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_utf8_streams.py ')) }}
         run: python3 hooks/test_utf8_streams.py
 
-      - name: One-home UTF-8 fixture suite
+      - name: One-home fixture suite
         background: true
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_one_utf8_home.py ')) }}
-        run: python3 lint/test_one_utf8_home.py
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_one_home.py ')) }}
+        run: python3 lint/test_one_home.py
 
       - name: No-window spawn fixture suite
         background: true
@@ -1281,10 +1300,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-9
+          early-red: true
 
   checks-10:
     name: "Linux: Stop-hook and record tool suites, second part"
@@ -1295,6 +1315,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
@@ -1438,10 +1459,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-10
+          early-red: true
 
   checks-11:
     name: "Linux: CI and lint tool suites, second part"
@@ -1452,6 +1474,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
@@ -1674,10 +1697,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-11
+          early-red: true
 
   checks-12:
     name: "Linux: Stop-hook guard suite, second part"
@@ -1688,6 +1712,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -1707,10 +1732,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-12
+          early-red: true
 
   checks-13:
     name: "Linux: scope and test-pick suites, second part"
@@ -1721,6 +1747,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # reads history, so depth 0: lint/test_touched_tests.py reads old commits' blobs in this checkout, and skips that case when they are missing (decision ci-checkout-cut)
@@ -1764,10 +1791,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-13
+          early-red: true
 
   checks-14:
     name: "Linux: compliance probe suite"
@@ -1778,6 +1806,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # depth 0: lint/test_compliance_probes.py test_this_repo_is_in_shape reads the record branch, and passes unjudged without it (decision ci-checkout-cut)
@@ -1825,10 +1854,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-14
+          early-red: true
 
   # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard to read their results and trees
   # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any shard result, and a shard that failed or skipped
@@ -1844,6 +1874,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: write
       pull-requests: write
     steps:
       # reads history, so depth 0: git archive and check_debt_retire.py read origin/$BASE_REF and the PR head (decision ci-checkout-cut)
@@ -1926,10 +1957,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-debt-retire
+          early-red: true
 
   # The `checks` job split by test family, for wall time: it took 35.1 min over 161 serial steps in run 43234925158 (batch 103),
   # and no one suite dominated. The lint steps stay in the lint family, `checks` to `checks-14` (merge.lintJobs in .github/stamp.json;
@@ -1943,6 +1975,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2095,10 +2128,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-hooks
+          early-red: true
 
   # More hooks/ suites, split off checks-hooks for wall time.
   checks-hooks-2:
@@ -2108,6 +2142,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2134,10 +2169,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-hooks-2
+          early-red: true
 
   # More hooks/ suites, split off checks-hooks for wall time.
   checks-hooks-3:
@@ -2148,6 +2184,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2245,10 +2282,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-hooks-3
+          early-red: true
 
   # Shard 1 of the longest hooks/ suite, and its reach suite, split off checks-hooks-2 for wall time.
   checks-hooks-4:
@@ -2258,6 +2296,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2282,10 +2321,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-hooks-4
+          early-red: true
 
   # More hooks/ suites, split off checks-hooks, -2 and -3 for wall time.
   checks-hooks-5:
@@ -2295,6 +2335,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2324,10 +2365,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-hooks-5
+          early-red: true
 
   # More hooks/ suites, split off checks-hooks, -2 and -3 for wall time.
   checks-hooks-6:
@@ -2337,6 +2379,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2362,10 +2405,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-hooks-6
+          early-red: true
 
   # Shard 2 of the longest hooks/ suite; checks-hooks-4 runs shard 1.
   checks-hooks-7:
@@ -2375,6 +2419,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2394,10 +2439,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-hooks-7
+          early-red: true
 
   # The janitor, mutation, skills, actions-script, PowerShell and mod suites of the old `checks` job. See checks-hooks for why it split.
   checks-rest:
@@ -2412,6 +2458,7 @@ jobs:
     # The mod step is the last step, as in every job that runs it (lint/test_windows_split.py MOD_JOBS).
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2478,10 +2525,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-rest
+          early-red: true
 
   # The two longest suites of checks-rest, split off it for wall time.
   checks-rest-2:
@@ -2491,6 +2539,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2522,10 +2571,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-rest-2
+          early-red: true
 
   # The page tool, roadmap and skill suites of checks-rest, split off it for wall time (decision ci-job-caps).
   checks-rest-3:
@@ -2535,6 +2585,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2604,10 +2655,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-rest-3
+          early-red: true
 
   # The merge tool and install suites, split off `checks` for wall time: `checks` took 33.4 min in run 41730427997 and
   # these CI steps took about 16 of them. Each keeps its own `if:` and its shell. This job has no scope condition of
@@ -2623,6 +2675,7 @@ jobs:
     # The two slow suites, install.sh checkout detection and the merge tool git half, moved to checks-install-checkout and checks-merge-git (step ci-merge-install-split).
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2881,10 +2934,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-merge-install
+          early-red: true
 
   # The install.sh checkout-detection suite, split off checks-merge-install for wall time (step ci-merge-install-split):
   # that job took 29.4 min and this suite 13.8 of them (retrospective CI audit 14:12 CST Nov 12, in the step's why). Same step and `if:` as before; the hang stop (decision hang-stop) replaced its own cap.
@@ -2897,6 +2951,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'true') }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2934,10 +2989,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-install-checkout
+          early-red: true
 
   checks-install-checkout-2:
     name: "Linux: install.sh checkout detection (2 of 4)"
@@ -2946,6 +3002,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'true') }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -2978,10 +3035,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-install-checkout-2
+          early-red: true
 
   checks-install-checkout-3:
     name: "Linux: install.sh checkout detection (3 of 4)"
@@ -2990,6 +3048,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'true') }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3022,10 +3081,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-install-checkout-3
+          early-red: true
 
   checks-install-checkout-4:
     name: "Linux: install.sh checkout detection (4 of 4)"
@@ -3034,6 +3094,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'true') }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3066,10 +3127,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-install-checkout-4
+          early-red: true
 
   # The merge tool git-half fixture suite, split off checks-merge-install for wall time (step ci-merge-install-split): 10.7 min (same audit).
   checks-merge-git:
@@ -3079,6 +3141,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3110,10 +3173,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-merge-git
+          early-red: true
 
   checks-merge-git-2:
     name: "Linux: merge tool git half (2 of 2)"
@@ -3123,6 +3187,7 @@ jobs:
     # Shard 2/2 of the merge tool git-half suite; see checks-merge-git. The mutation verdict and mutation replay suites run here too.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3164,10 +3229,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-merge-git-2
+          early-red: true
 
   # The guard fixture suite, shard 1 of 4. checks-guard-2 to checks-guard-4 run shards 2 to 4; hooks/test_guard.py holds the shard switch.
   checks-guard:
@@ -3182,6 +3248,7 @@ jobs:
     # old 27 min cap then in force; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3219,10 +3286,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-guard
+          early-red: true
 
   # The guard fixture suite, shard 2 of 4, a copy of checks-guard (same steps, same scope flag, plus the waiting-raw-commit cost suite).
   checks-guard-2:
@@ -3237,6 +3305,7 @@ jobs:
     # old 27 min cap then in force; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3278,10 +3347,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-guard-2
+          early-red: true
 
   checks-guard-3:
     name: "Linux: guard fixture suite (3 of 4)"
@@ -3295,6 +3365,7 @@ jobs:
     # old 27 min cap then in force; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3332,10 +3403,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-guard-3
+          early-red: true
 
   checks-guard-4:
     name: "Linux: guard fixture suite (4 of 4)"
@@ -3349,6 +3421,7 @@ jobs:
     # old 27 min cap then in force; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3386,10 +3459,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-guard-4
+          early-red: true
 
   # A push runs no step here (owner page item 880: the suite ran in a mutation job, which a push skips), though the job starts.
   checks-guard-progress:
@@ -3399,6 +3473,7 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3423,10 +3498,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-guard-progress
+          early-red: true
 
   # The fixtureless family of the guard suite: each member runs fresh, in its own process, with only its
   # named fixtures built. It is opt-in, so no GUARD_SHARD job runs it.
@@ -3441,6 +3517,7 @@ jobs:
     # zsh suites run here too: they take the same checks_guard flag.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -3480,10 +3557,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-fixtureless
+          early-red: true
 
   # The bin/shoot suite, in its own job so that a slow browser install never holds up the
   # `checks` lint job. bin/shoot needs Playwright and Chromium, and this runner has neither. The job
@@ -3499,6 +3577,7 @@ jobs:
     # All of them predate the guard fixtureless shard, the last suite here. The browser install is the only network step.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # The setup steps wait on either flag: the family shard below runs on checks_guard, the other suites on shoot.
@@ -3549,10 +3628,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-shoot
+          early-red: true
 
   # The page suite, split from checks-shoot after it ran 9.5 min there. Same install as checks-shoot. Every step waits on the shoot flag alone.
   checks-waiting-page:
@@ -3563,6 +3643,7 @@ jobs:
     # The suite split off checks-shoot. page.test.mjs runs in two shards (PAGE_SHARD, testing/shards.mjs): shard 1 and the small files here, shard 2 in checks-page-2.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -3593,10 +3674,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-waiting-page  # glossary-ok: the job's existing id
+          early-red: true
 
   checks-page-2:
     name: "Linux: waiting page suite (2 of 2)"
@@ -3606,6 +3688,7 @@ jobs:
     # Shard 2 of the page suite. Shard 1 is the job above, and its comments are there.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -3630,10 +3713,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-page-2
+          early-red: true
 
   # Windows PowerShell 5.1 runs the thin start and the PowerShell suites that need it.
   pointer-windows:
@@ -3643,6 +3727,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -3676,10 +3761,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: pointer-windows
+          early-red: true
 
   # /bin/bash on macOS is 3.2.57 (2007) and /var is a symlink to /private/var. The
   # checkout-detection suite, the ios-ship suite, the sim-test suite and the duo-fold suite (bash 3.2 scripts for macOS) are the only checks
@@ -4191,6 +4277,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -4300,10 +4387,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows
+          early-red: true
 
   # The mutation test for the guard, moved off `checks` by cut F so it runs in parallel, then split into 8 shards that run in
   # parallel too: this job and its -b to -h copies. Each sets MUTATE_SHARD=i/8 on its mutate step, so `run_mutants` runs
@@ -4315,8 +4403,8 @@ jobs:
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     # One shard holds an eighth of the list: 249 s of fixed start plus 5.8 s a mutant, about 17 min a shard (projected).
-    # checks: write, on these eight shards only: in the merge queue a failing one posts the required check red (decision
-    # run-cancel, a trial).
+    # checks: write, on each job that all-jobs-passed needs and that ends in the wake step: in the merge queue a failing one
+    # posts the required check red (decision run-cancel).
     permissions:
       contents: read
       checks: write
@@ -4830,6 +4918,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || github.event_name == 'schedule') }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # reads history, so depth 0: the mutation-report action diffs the PR base (actions/mutation-report/action.yml) (decision ci-checkout-cut)
@@ -4852,10 +4941,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: mutation-report
+          early-red: true
 
   # The guard fixture suite on Windows, split off checks-windows by cut F. A schedule and a dispatch run the full suite in shards; a ready
   # pull_request runs only the Windows-marked cases, one slice step here (owner, 21:19 CST Nov 24 2026, over R62's full shards on a ready PR):
@@ -4882,6 +4972,7 @@ jobs:
     # 15.27 to 19.98 min.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -4912,10 +5003,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-guard
+          early-red: true
 
   checks-windows-guard-2:
     name: "Windows: guard fixture suite (2 of 5)"
@@ -5074,6 +5166,7 @@ jobs:
     # The job-level `if` is the base guard job's, so a ready pull_request that starts Windows jobs starts it too, and only the suite step skips.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5098,10 +5191,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-guard-6
+          early-red: true
 
   checks-windows-guard-7:
     name: "Windows: guard fixture suite (11 of 20)"
@@ -5111,6 +5205,7 @@ jobs:
     # A queue shard, as checks-windows-guard-6: its notes are there.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5135,10 +5230,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-guard-7
+          early-red: true
 
   checks-windows-guard-8:
     name: "Windows: guard fixture suite (16 of 20)"
@@ -5148,6 +5244,7 @@ jobs:
     # A queue shard, as checks-windows-guard-6: its notes are there.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5172,10 +5269,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-guard-8
+          early-red: true
 
   # The merge suites on Windows. The full git-half suite runs in shards, shard 1 here and the rest in checks-windows-merge-<i> (the shard
   # switch in merge/test_merge.py). A ready pull_request runs a step only when checks_windows_merge is set, and runs the Windows slice here in place of the full shard 1, as a merge queue run does; the scheduled and dispatched runs run every shard (a push or a pull_request skips shards 2 to 10).
@@ -5188,6 +5286,7 @@ jobs:
     # 29 green, median 17.6, slowest 21.2 min (run 43155288101), measured under the 5-shard split.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5247,10 +5346,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-merge
+          early-red: true
 
   # Whole-file merge suites, apart from checks-windows-merge so that a merge queue run waits for one job and not for the sum.
   checks-windows-merge-state:
@@ -5260,6 +5360,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5295,10 +5396,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-merge-state
+          early-red: true
 
   # The other whole-file merge suites, apart for the same reason as checks-windows-merge-state.
   checks-windows-merge-reads:
@@ -5308,6 +5410,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5367,10 +5470,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-merge-reads
+          early-red: true
 
   checks-windows-merge-2:
     name: "Windows: merge tool git half (2 of 10)"
@@ -5822,6 +5926,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5846,10 +5951,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-sweep
+          early-red: true
 
   # One step per Windows sweep job: the fixture suite in three shards (SWEEP_SHARD, testing/shards.py), the mutation test in
   # two halves (MUTATE_SHARD), checks-windows-sweep-mutation and -b.
@@ -5860,6 +5966,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5884,10 +5991,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-sweep-2
+          early-red: true
 
   checks-windows-sweep-3:
     name: "Windows: janitor sweep (3 of 3)"
@@ -5896,6 +6004,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5920,10 +6029,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-sweep-3
+          early-red: true
 
   checks-windows-sweep-mutation:
     name: "Windows: janitor sweep mutation test (1 of 2)"
@@ -5932,6 +6042,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5956,10 +6067,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-sweep-mutation
+          early-red: true
 
   checks-windows-sweep-mutation-b:
     name: "Windows: janitor sweep mutation test (2 of 2)"
@@ -5968,6 +6080,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -5992,10 +6105,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-sweep-mutation-b
+          early-red: true
 
   # Split in two by R62 (step ci-linux-windows-once): the job took 30.1 to 31.7 min on the batch PR runs 43234925158 and 43288661492, and
   # the cost is Windows process start, so a split is a bandaid. checks-windows-rest-2 split again into -2 and -3 for wall time (ruling 70a, owner,
@@ -6009,6 +6123,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6092,10 +6207,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest
+          early-red: true
 
   # The second part of the Windows rest suites: the verdict runner, janitor and record stamp suites. Same scope flag and step shape as checks-windows-rest.
   checks-windows-rest-2:
@@ -6105,6 +6221,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6177,12 +6294,18 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python actions/touched-tests/test_action.py
 
+      # The merge queue runs the early red poster's cases on Windows here (decision run-cancel).
+      - name: Early red poster suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python actions/ci-done-comment/test_comment.py
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest-2
+          early-red: true
 
   # The third part of the Windows rest suites, split out of checks-windows-rest-2 for wall time (ruling 70a, owner, 11:46 CST Dec 3, 2026):
   # the Stop-hook and shell-job suites. It reads checks-windows-rest-2's scope flag, which repeats the rest flag.
@@ -6193,6 +6316,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6254,10 +6378,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest-3
+          early-red: true
 
   # The fourth part of the Windows rest suites: CI wake and lease, under checks-windows-rest's scope flag.
   checks-windows-rest-4:
@@ -6267,6 +6392,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6294,10 +6420,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest-4
+          early-red: true
 
   # Shard 1 of 3 of the Stop-hook guard fixture suite and shard 1 of 2 of the session start suite, under checks-windows-rest-2's scope flag.
   checks-windows-rest-5:
@@ -6307,6 +6434,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6338,10 +6466,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest-5
+          early-red: true
 
   # Shard 2 of 3 of the Stop-hook guard fixture suite and shard 2 of 2 of the session start suite, under the same scope flag.
   checks-windows-rest-6:
@@ -6351,6 +6480,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6382,10 +6512,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest-6
+          early-red: true
 
   # Shard 3 of 3 of the Stop-hook guard fixture suite, with the wrappers, stall watch stop and session setup suites. The job holds
   # steps of both rest flags: stall watch stop and session setup read checks_windows_rest, which checks_windows_rest_2 repeats.
@@ -6396,6 +6527,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6433,10 +6565,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest-7
+          early-red: true
 
   # The brief, time and mail suites, split off checks-windows-rest under the same scope flag.
   checks-windows-rest-8:
@@ -6446,6 +6579,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6518,10 +6652,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest-8
+          early-red: true
 
   # The handoff and feedback inbox suites, split off checks-windows-rest-4 under the same scope flag.
   checks-windows-rest-9:
@@ -6531,6 +6666,7 @@ jobs:
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     defaults:
       run:
@@ -6558,10 +6694,11 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-rest-9
+          early-red: true
 
   # The rollup check. Main requires no check (merge.requiredChecks "none"); a repo set up with protect.py requires this one. It fails on a needed job that failed, was cancelled or was
   # skipped, so every needed job runs on a ready PR and puts its scope condition on its steps, never on the job. There are three

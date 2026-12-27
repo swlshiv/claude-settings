@@ -21,13 +21,15 @@ tmp="$work/case"; mkdir -p "$tmp/bin"
 # fake that breaks never passes its runs through unfiltered; RAW_RUNS=1 (set by a junk-run case only) echoes the file raw instead. `api` routes
 # the jobs of a run to $JOBS/<run id> and records each such read in $READS; a run with no jobs fixture
 # fails the read, so an unexpected read is unknown. The dropped-start routes (pulls, check runs, issue
-# comments, and a POST of a comment) serve DROP_PULLS/<page>, one JSON document per page (--paginate serves
-# every page, without it only page 1), DROP_CHECKS/<sha> and DROP_COMMENTS/<pr>, log each api call to
-# DROP_READS and each POST to DROP_LOG, and fail a read with no fixture. Each issue call logs `issue <subcommand>` to ISSUES
+# comments, workflow runs, and a POST of a comment) serve DROP_PULLS/<page>, one JSON document per page (--paginate serves
+# every page, without it only page 1), DROP_CHECKS/<sha>, DROP_COMMENTS/<pr> and DROP_RUNS/<workflow file>/<sha> (the
+# repo-wide runs route serves every file's runs of the sha), log each api call to DROP_READS and each POST to DROP_LOG, and
+# fail a read with no fixture. After the first of a head's runs read and check-runs read, DROP_THEN/<sha>.runs and .checks,
+# when a case sets them, replace that head's checks.yml runs and its check runs. Each issue call logs `issue <subcommand>` to ISSUES
 # (a case's issue-call log, ISSUE_CALLS in t), so a case sees every issue call the alarm makes, close and list included.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
-# classify: what one api call is, for the reads log: pulls, checks <route>, comments <pr>, post <pr>, other.
+# classify: what one api call is, for the reads log: pulls, checks <route>, runs <route>, comments <pr>, post <pr>, other.
 classify() {
   local route method=GET n
   route="$(printf '%s\n' "$@" | sed -n '/^repos\//{p;q;}')"
@@ -35,6 +37,7 @@ classify() {
   case "$route" in
     */pulls|*/pulls\?*) echo pulls ;;
     */check-runs*) echo "checks $route" ;;
+    */actions/workflows/*/runs\?*|*/actions/runs\?*) echo "runs $route" ;;
     */issues/*/comments*)
       n="${route#*issues/}"; n="${n%%/*}"
       if [ "$method" = POST ]; then echo "post $n"; else echo "comments $n"; fi ;;
@@ -55,7 +58,7 @@ serve_pages() {
 }
 # dropped_api: serves a dropped-start read from its fixture, or logs a POST with its body.
 dropped_api() {
-  local route body="" jqf="" prev="" paged="" a file="" sha n
+  local route body="" jqf="" prev="" paged="" a file="" sha="" n flow rc=0
   route="$(printf '%s\n' "$@" | sed -n '/^repos\//{p;q;}')"
   for a in "$@"; do
     case "$a" in body=*) body="${a#body=}" ;; esac
@@ -66,12 +69,21 @@ dropped_api() {
   if [ "$2" = --method ]; then printf 'POST %s\n%s\n' "$route" "$body" >> "$DROP_LOG"; echo '{"id": 1}'; exit 0; fi
   case "$route" in
     */pulls|*/pulls\?*) serve_pages "$DROP_PULLS" "$jqf" "$paged" ;;
-    */check-runs*) sha="${route#*commits/}"; file="$DROP_CHECKS/${sha%%/*}" ;;
+    */check-runs*) sha="${route#*commits/}"; sha="${sha%%/*}"; file="$DROP_CHECKS/$sha" ;;
+    */actions/workflows/*/runs\?*)
+      sha="${route#*head_sha=}"; sha="${sha%%&*}"; flow="${route#*actions/workflows/}"; file="$DROP_RUNS/${flow%%/*}/$sha" ;;
+    */actions/runs\?*)
+      sha="${route#*head_sha=}"; sha="${sha%%&*}"; file="$DROP_RUNS/all"
+      jq -s '{workflow_runs: (map(.workflow_runs) | add)} | .total_count = (.workflow_runs | length)' "$DROP_RUNS"/*/"$sha" > "$file" || exit 1 ;;
     */issues/*/comments*) n="${route#*issues/}"; serve_pages "$DROP_COMMENTS/${n%%/*}" "$jqf" "$paged" ;;
   esac
   [ -f "$file" ] || { echo "gh: no fixture for $route (fake)" >&2; exit 1; }
-  if [ -n "$jqf" ]; then jq -r "$jqf" "$file"; exit $?; fi
-  cat "$file"
+  if [ -n "$jqf" ]; then jq -r "$jqf" "$file" || rc=$?; else cat "$file"; fi
+  if [ -n "$sha" ] && [ -f "${DROP_THEN:-/nonexistent}/$sha.runs" ]; then
+    mv "$DROP_THEN/$sha.runs" "$DROP_RUNS/checks.yml/$sha"
+    mv "$DROP_THEN/$sha.checks" "$DROP_CHECKS/$sha"
+  fi
+  exit "$rc"
 }
 # contents_api "$@": one workflow file at a head, `repos/<repo>/contents/<path>` with the ref in the query or as an -f ref= field.
 # Serves $CONTENTS/<ref>/<path> when that file exists, else $CONTENTS_DEFAULT, a file with one job and no if:, so a case that
@@ -112,6 +124,7 @@ case "$1 $2" in
         echo "$2" >> "${READS:-/dev/null}"
         if [ -f "${JOBS:-/nonexistent}/$id" ]; then cat "$JOBS/$id"; else echo "gh: no jobs fixture for run $id (fake)" >&2; exit 1; fi ;;
       --method|*/pulls|*/pulls\?*|*/check-runs*|*/issues/*/comments*) dropped_api "$@" ;;
+      */actions/workflows/*/runs\?*|*/actions/runs\?*) dropped_api "$@" ;;
       */contents/*) contents_api "$@" ;;
       *) cat "$WORKFLOWS" ;;
     esac ;;
@@ -540,7 +553,7 @@ SHA_A=0123456789abcdef0123456789abcdef01234567
 SHA_B=fedcba9876543210fedcba9876543210fedcba98
 dd="$tmp/dropped"
 # dnew: an empty fixture folder for one case.
-dnew() { rm -rf "$dd"; mkdir -p "$dd/checks" "$dd/comments"; : > "$dd/pulls.lines"; }
+dnew() { rm -rf "$dd"; mkdir -p "$dd/checks" "$dd/comments" "$dd/runs/checks.yml" "$dd/then"; : > "$dd/pulls.lines"; }
 # dpr <number> <head sha> <updated_at> [draft]: one open pull request, as the pulls list gives it.
 dpr() {
   jq -cn --argjson n "$1" --arg sha "$2" --arg u "$3" --argjson d "${4:-false}" \
@@ -549,7 +562,21 @@ dpr() {
 # dpage: the pull requests after this line are on the next page of the pulls list.
 dpage() { echo PAGE >> "$dd/pulls.lines"; }
 # dchecks <sha> <json array>: the check runs of one head commit, as the check-runs read gives them.
-dchecks() { jq -n --argjson r "$2" '{total_count: ($r | length), check_runs: $r}' > "$dd/checks/$1"; }
+# A head given no workflow runs gets an empty checks.yml list.
+dchecks() {
+  jq -n --argjson r "$2" '{total_count: ($r | length), check_runs: $r}' > "$dd/checks/$1"
+  [ -f "$dd/runs/checks.yml/$1" ] || druns "$1" '[]'
+}
+# druns <sha> <json array> [workflow file, default checks.yml]: the runs of one workflow at one head commit.
+druns() {
+  mkdir -p "$dd/runs/${3:-checks.yml}"
+  jq -n --argjson r "$2" '{total_count: ($r | length), workflow_runs: $r}' > "$dd/runs/${3:-checks.yml}/$1"
+}
+# dthen <sha> <runs array> <checks array>: what that head's two reads give after the first of them is served.
+dthen() {
+  jq -n --argjson r "$2" '{total_count: ($r | length), workflow_runs: $r}' > "$dd/then/$1.runs"
+  jq -n --argjson r "$3" '{total_count: ($r | length), check_runs: $r}' > "$dd/then/$1.checks"
+}
 # dcomments <pr> [body]: page 1 of the comments of one PR; a PR given no body has none.
 dcomments() {
   mkdir -p "$dd/comments/$1"
@@ -568,7 +595,7 @@ drun() {
   jq -s . "$dd/page.lines" > "$dd/pulls/$n"
   : > "$dd/reads"; : > "$dd/log"
   out="$(env -u CHECK PATH="$tmp/bin:$PATH" DROP_PULLS="$dd/pulls" DROP_CHECKS="$dd/checks" DROP_COMMENTS="$dd/comments" \
-    DROP_READS="$dd/reads" DROP_LOG="$dd/log" FAIL="$1" GH_TOKEN=x GITHUB_REPOSITORY=o/r NOW="$DNOW" \
+    DROP_RUNS="$dd/runs" DROP_THEN="$dd/then" DROP_READS="$dd/reads" DROP_LOG="$dd/log" FAIL="$1" EMPTY="${EMPTY:-}" GH_TOKEN=x GITHUB_REPOSITORY=o/r NOW="$DNOW" \
     bash "$dropped" 2>"$dd/err")"
   code=$?
 }
@@ -578,6 +605,7 @@ countok() { [ "$1" = '*' ] || [ "$1" = "$2" ]; }
 # Runs drun and names the first cause that fails: exit code, verdict, the ::warning:: line of unknown, the api
 # reads per route (`*` is any count), a read outside the routes, then each text, which must be in the log of
 # POST lines and bodies. A text with a leading `!` must not be there; `re:` makes the rest an extended regex.
+# Env, per case: WANT_RUNS (the number of workflow runs reads; unset is any), EMPTY (the fake gh's EMPTY glob).
 td() {
   local want="$1" label="$2" fail="$3" ep="$4" ek="$5" ec="$6" ew="$7" got gp gk gc gw why="" m shown
   shift 7
@@ -591,6 +619,8 @@ td() {
   elif ! countok "$ep" "$gp" || ! countok "$ek" "$gk" || ! countok "$ec" "$gc" || ! countok "$ew" "$gw"; then
     why="api reads pulls/checks/comments/posts $got, want $ep/$ek/$ec/$ew"
   elif grep -q '^other' "$dd/reads"; then why="an api read outside the routes"
+  elif [ -n "${WANT_RUNS:-}" ] && [ "$(grep -c '^runs' "$dd/reads")" != "$WANT_RUNS" ]; then
+    why="runs reads $(grep -c '^runs' "$dd/reads"), want $WANT_RUNS"
   else
     for m in "$@"; do
       case "$m" in
@@ -614,8 +644,10 @@ td green dropped-update-300s-old-is-green "" 1 0 0 0 "!POST repos/"
 dnew; dpr 1 "$SHA_A" "$AT301"; dchecks "$SHA_A" '[]'; dcomments 1
 td red dropped-update-301s-old-is-red "" 1 1 1 1 "POST repos/o/r/issues/1/comments"
 dnew; dpr 1 "$SHA_A" "$OLD"; dchecks "$SHA_A" '[{"name":"all-jobs-passed","conclusion":"skipped"}]'; dcomments 1
+druns "$SHA_A" '[{"status":"completed","conclusion":"success"}]'
 td red dropped-skipped-only-run-counts-as-absent "" 1 1 1 1 "POST repos/o/r/issues/1/comments"
 dnew; dpr 1 "$SHA_A" "$OLD"; dchecks "$SHA_A" '[{"name":"all-jobs-passed","conclusion":"success"}]'
+druns "$SHA_A" '[{"status":"completed","conclusion":"success"}]'
 td green dropped-success-run-is-green-with-no-comment "" 1 1 0 0 "!POST repos/"
 dnew; dpr 1 "$SHA_A" "$OLD"; dchecks "$SHA_A" '[]'
 dcomments 1 "<!-- dropped-start-alarm:$SHA_A -->
@@ -721,6 +753,48 @@ dnew; dpr 1 "$SHA_A" "$OLD"; dchecks "$SHA_A" '[]'; dcomments 1 "an unrelated co
 dcommentpage 1 2 "<!-- dropped-start-alarm:$SHA_A -->
 already flagged"
 td green dropped-marker-on-page-two-of-comments-is-green-with-no-post "" 1 1 1 0 "!POST repos/"
+
+# --- a run of checks.yml still going: GitHub makes the check run only when the jobs before it end, so no check run is no proof
+# of a dropped event. dstart: one settled ready pull request with no check run and these checks.yml runs.
+dstart() { dnew; dpr 1 "$SHA_A" "$OLD"; dchecks "$SHA_A" '[]'; dcomments 1; druns "$SHA_A" "$1"; }
+GOING='[{"status":"in_progress","conclusion":null}]'
+dstart "$GOING"
+WANT_RUNS=1 td green dropped-run-in-progress-is-green-with-no-comment "" 1 0 0 0 "!POST repos/"
+for st in queued waiting pending requested; do
+  dstart "[{\"status\":\"$st\",\"conclusion\":null}]"
+  WANT_RUNS=1 td green "dropped-run-$st-is-green-with-no-comment" "" 1 0 0 0 "!POST repos/"
+done
+# A fork run that no maintainer has let start yet reads completed with action_required.
+dstart '[{"status":"completed","conclusion":"action_required"}]'
+WANT_RUNS=1 td green dropped-run-action-required-is-green "" 1 0 0 0 "!POST repos/"
+dstart "$GOING"; dthen "$SHA_A" '[{"status":"completed","conclusion":"success"}]' '[{"name":"all-jobs-passed","conclusion":"success"}]'
+td green dropped-run-that-ends-between-the-reads-is-green "" 1 '*' 0 0 "!POST repos/"
+dstart "$GOING"
+WANT_RUNS=1 td unknown dropped-runs-read-fails-is-unknown-with-no-post "api *checks.yml/runs*" 1 0 0 0 "!POST repos/"
+dstart '[]'; echo '{}' > "$dd/runs/checks.yml/$SHA_A"
+WANT_RUNS=1 td unknown dropped-runs-read-with-no-list-is-unknown "" 1 0 0 0 "!POST repos/"
+dstart '[]'
+EMPTY="api *checks.yml/runs*" WANT_RUNS=1 td unknown dropped-runs-read-with-no-output-is-unknown "" 1 0 0 0 "!POST repos/"
+dnew; dpr 1 "$SHA_A" "$OLD"; dpr 2 "$SHA_B" "$OLD"; druns "$SHA_A" "$GOING"
+dchecks "$SHA_A" '[]'; dchecks "$SHA_B" '[]'; dcomments 1; dcomments 2
+WANT_RUNS=2 td red dropped-open-run-does-not-hide-the-next-pull-request "" 1 1 1 1 "POST repos/o/r/issues/2/comments" "!POST repos/o/r/issues/1/comments"
+# Another workflow's run on the head must not hide a dropped event of checks.yml.
+dstart '[]'; druns "$SHA_A" "$GOING" other.yml
+td red dropped-run-of-another-workflow-does-not-suppress "" 1 1 1 1 "POST repos/o/r/issues/1/comments"
+# The workflow file the runs read names is push-skip's default, read from its source (decision copied-lists-fail).
+dstart '[]'; drun ""
+want_flow="$(python3 -I - "$root/actions/push-skip/push-skip.py" <<'PY'
+import ast, posixpath, sys
+for node in ast.parse(open(sys.argv[1], encoding="utf-8").read()).body:
+    if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "DEFAULT_WORKFLOW" for t in node.targets):
+        print(posixpath.basename(ast.literal_eval(node.value)))
+PY
+)" || want_flow=""
+got_flow="$(sed -n 's|^runs .*actions/workflows/\([^/]*\)/runs?.*|\1|p' "$dd/reads")"
+if [ -z "$want_flow" ]; then echo "FAIL dropped-workflow-file-is-the-shared-default: push-skip.py gave no DEFAULT_WORKFLOW"; bad=1
+elif [ -z "$got_flow" ]; then echo "FAIL dropped-workflow-file-is-the-shared-default: no runs read of a named workflow file is logged"; bad=1
+elif [ "$got_flow" != "$want_flow" ]; then echo "FAIL dropped-workflow-file-is-the-shared-default: the runs read names '$got_flow', want '$want_flow'"; bad=1
+else echo "ok   dropped-workflow-file-is-the-shared-default"; fi
 
 # --- the full-run alarm is its own workflow (ruling own-1155-b). A scheduled or dispatched full run that ends red is judged by
 # full-run-alarm.yml, after its rerun. A job in checks.yml would judge its own run, which has not finished, so checks.yml wires

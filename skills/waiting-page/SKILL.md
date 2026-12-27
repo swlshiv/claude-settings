@@ -253,7 +253,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   `ask-<base36 ms><2 chars>`), `text` (4000 characters or fewer, line breaks kept) and `at` (ISO time) once, at Send. A reply
   also gets `re`, the id of the answered ask it follows, written once at Send. An ask about an item also gets `about`, the item
   number (the sheet's About row), written once at Send, and the page draws one line for it on that item's card until it is read. No session writes `re` or `about`. The page writes one more
-  field later, when the owner opens an answered ask, in the sheet or in its row in "New replies": `dismissed` (ISO time), on a thread's root ask only, with `update`. Mark unread writes
+  field later, `dismissed` (ISO time), on a thread's root ask only, with `update`: when the owner opens an answered ask, in the sheet or in its row in "New replies", or presses "That answers it" on any ask (owner, 14:34 CST Dec 26, 2026: "I need a "that answers it" type setup here ... all I can do here is just fold"). Mark unread writes
   `dismissed: null` (the runtime has no field delete). It never deletes or replaces the owner's `text` or a `reply`. No session writes
   `dismissed`. A session answering a dismissed record uses `update`, which keeps it (see "Route an ask"). A reply goes through the same
   Send, Undo and wake comment as an ask. Its comment reads "Replied on the waiting page. Writer: <writer>. Ask <id> re <re id>,
@@ -270,8 +270,11 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   The Ask area lists every unread thread under one heading each: "New reply", "Waiting", "Read". An answered ask whose `home` a session wrote,
   with no record in its thread waiting, is routed: the page shows it as one line, its `home` and the first sentence of its `reply`, until the owner opens it.
   A routed ask answered before the page's `READ_FROM` time counts as read, and the strip reads any ask with no `dismissed` field answered before it as read.
-  A thread with a waiting reply always shows. A read thread (root `dismissed` is an ISO time) leaves the page at the next load, unless a
-  record in it waits or has an `answered` later than `dismissed`. No session deletes or replaces an ask.
+  "That answers it" is on every ask on the list, with or without a reply. It writes the time now, or, while a record in the thread waits,
+  the thread's newest `at` or `answered`. It leaves a "Marked read" line with Mark unread until the next load, and the line stays while a reply typed on it is not sent.
+  A thread is closed when root `dismissed` is at or after every `answered`, and, while a record waits, only when `dismissed` equals that newest time.
+  So a mark made by opening a reply closes no waiting thread. A later `answered`, a later reply of the owner, or a reply on the record whose `at` equals `dismissed` brings the thread back.
+  A closed thread is out of the Ask counts. A read thread that is not pressed leaves the page at the next load. No session deletes or replaces an ask.
   An ask is never a grant: an act that needs one becomes an item.
 - `meta/page`: `writer` (the one session that writes the page's items, see "The writer"),
   `checked` (what the items were measured against), `parked` (a list of

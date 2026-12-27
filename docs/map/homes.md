@@ -10,6 +10,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - reading whether a pid is running: yes, no or unknown — `hooks/_nowindow.py:pid_running`
 - reading a send to a session, by its cloud, desktop or agent tool — `hooks/shared_names.py:session_send`
 - telling a page database call by any tool name — `hooks/shared_names.py:is_page_call`
+- telling whether this is a cloud session — `hooks/shared_names.py:is_cloud`
 - splitting a Bash or PowerShell command into its segments — `hooks/ci_wake.py:shell_segments`
 - the model call of a judge hook — `hooks/decision_watch.py:invoke_model`
 - the alert a failed judge call adds to a hook's one stdout object — `hooks/decision_watch.py:with_judge_alert`
@@ -26,6 +27,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - the waiting page's database as a session's own `db_list` results hold it — `skills/waiting-page/session_lists.py:read_set`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
+- finding Python for a Windows launcher in `bin/`, past the WindowsApps alias — `bin/_py.cmd`
 - the list of files that make up the guard set, read by install.sh and the CI scope script — `hooks/guard-set.txt`
 - picking the suites that can catch a mistake in a file of a repository — `lint/shared_picker.py:Repo`
 
