@@ -3877,8 +3877,7 @@ class ChildCiRollup(ChildCiSteps, unittest.TestCase):
             self.assert_passes(self.repo(text, path=path), path)
 
     def test_the_parents_own_rollup_is_not_judged_by_the_child_rules(self):
-        anchors = "".join("Text. <!-- rule:%s -->\n" % anchor for anchor in live_anchors())
-        repo = self.repo(self.run_by("echo ok")).write("CLAUDE.md", anchors)
+        repo = settings_copy(self).write(self.WORKFLOW, self.run_by("echo ok"))
         out, found = self.rollup_lines(repo)[1:]
         self.assertEqual(found, ["  rollup: n/a - lint/check_all_jobs_passed.py checks claude-settings' own rollup (%s)"
                                  % self.WORKFLOW], out)
@@ -4133,8 +4132,8 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
                               " (if: ", ("batch-",), self.skips(text))
         start = self.at("zizmor") + ": whether it runs on a ready pull request cannot be told (if: "
         hand = self.swap(text, "      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable # v1.2.0\n"
-                         "        with:\n          needs: ${{ toJSON(needs) }} # every job above\n",
-                         "      - run: echo ok\n")
+                         "        with:\n          workflow: %s\n          needs: ${{ toJSON(needs) }} # every job above\n"
+                         % self.WORKFLOW, "      - run: echo ok\n")
         with self.subTest(case="a hand-written rollup, which a skip may not turn red"):
             self.assert_parts("unknown", start, ("batch-",), hand)
         for case, value in (("a block", ">-\n            {\"shared\": [\"full\"]}"),
