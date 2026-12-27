@@ -423,9 +423,13 @@ When the edited files take too long in one job, split them over runners. The inp
 `n` parts together hold each edited test file once, whatever `n` is, so the count changes only the speed. Any other value is red.
 The `count` job starts one shard per edited file under the test folder, three at most. In a folder that holds only test files,
 no shard is then empty. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
-shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. Replace `touched` with these two jobs:
+shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. The `count` job has a
+`run:` step, so the file takes the hang stop's `defaults:` too ("Hang stop in a child repo"). Replace `touched` with these two jobs:
 
 ```yaml
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 jobs:
   count:
     if: ${{ github.event.pull_request.draft }}
@@ -435,6 +439,9 @@ jobs:
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {fetch-depth: 2, persist-credentials: false}
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - id: count
         run: |
           files=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- '<test folder>')
