@@ -131,6 +131,10 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 - An unreadable agent list lets the box through, and the debug log and `guard.log` say unknown.
 - Each refusal writes one `guard.log` line through `hooks/guard_core.py`, rule `question-box-while-work`.
 
+## An agent's MCP calls
+
+An agent's call to an `mcp__` tool is put to `hooks/guard_agent_tools.py` (rule `agent-mcp-kind`, decision `agent-no-remote-tools`), and its refusal denies the call. Each such call starts one `python3`. The session's own calls start none. A run that fails lets the call through.
+
 ## The /brake command
 
 `/brake` shows both brakes: the usage lines below and the load brake's mode.

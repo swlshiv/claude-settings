@@ -1349,12 +1349,12 @@ archive_refuse("a record tagged cs-build:lane alone whose named branch is on an 
                role_path("arch-tags-lane-only"), fake_gh_path(ARCHINC_OPEN), carries=ARCHIVE_OPEN_PIN,
                lacks=ARCHIVE_NO_RECORD_PIN)
 # A desktop record is judged by the desktop checks beside a tagged cloud record too. The two records sit in two transcripts,
-# an agent's and the main one, so where this rule lets the call through, the agent rule refuses it (the MERGED case).
+# an agent's and the main one, so where this rule lets the call through, rule agent-mcp-kind refuses it (the MERGED case).
 archive_refuse("a desktop lane record with an open pull request beside a tagged cloud record is refused for that pull request",
                role_path("desk-beside-cloud-open"), fake_gh_path(ARCHCLOSED), agent_id=AGENT_OWN_ID, target=DESK_LANE,
                tools=DESK_TOOLS, carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_NO_RECORD_PIN)
 add("lane-closes-after-records: a desktop lane record with a MERGED pull request beside a tagged cloud record passes this "
-    "rule, and agent-no-mcp-tools refuses the agent", "deny", rule="agent-no-mcp-tools", tool=DESKTOP_ARCHIVE_TOOL, cwd=NOGIT,
+    "rule, and agent-mcp-kind refuses the agent", "deny", rule="agent-mcp-kind", tool=DESKTOP_ARCHIVE_TOOL, cwd=NOGIT,
     lacks=ARCHIVE_NAMED + ARCHIVE_OPEN_PIN, transcript=role_path("desk-beside-cloud-merged"), env=ROLE_ENV,
     env_path=fake_gh_path(ARCHCLOSED), session_id=DESK_LANE, agent_id=AGENT_OWN_ID)
 archive_refuse("a desktop lane record beside a tagged cloud record is refused on the cloud archive tool",
