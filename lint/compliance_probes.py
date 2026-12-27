@@ -5641,7 +5641,7 @@ def probe_lists(root):
             if copies.is_test(rel) or NOT_PRODUCT.search(rel) or rel in marked:
                 return False
             text = read(root, rel)  # None: scan_all names the file it cannot read
-            return text is None or not GENERATED_MARK.search("\n".join(text.split("\n", 5)[:5])[:2000])
+            return text is None or not GENERATED_MARK.search(re.match(r"(?:.*\n?){0,5}", text).group(0)[:2000])
 
         rows, unread, _ = copies.scan_all(root, product, calls=False)
     except (copies.Unread, OSError) as err:
