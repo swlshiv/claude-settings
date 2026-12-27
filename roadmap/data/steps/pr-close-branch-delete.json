@@ -1,12 +1,12 @@
 {
  "id": "pr-close-branch-delete",
  "title": "Deleting a branch cannot close its pull request with no reason line",
- "status": "todo",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "updatedAt": "2026-12-26T14:27:49-06:00",
+ "updatedAt": "2026-12-26T22:36:59-06:00",
  "why": "A branch or ref delete closes the pull request, outside the close guard.",
  "source": "Lane pr-close-needs-reason, 14:14 CST Dec 26.",
- "note": "Left out of pr-close-needs-reason on purpose. Its guard covers close calls only."
+ "note": "Done check green on main: #5983 (54f30754c). A branch delete needs the reason line a PR close needs. Not covered: mirror or prune push, branch rename, fork deletes, one xargs colon form (lane, 22:36 CST Dec 26)."
 }
