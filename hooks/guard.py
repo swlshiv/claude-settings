@@ -736,6 +736,7 @@ while True:
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             is_powershell, segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
             amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
+            command_segments,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -1798,7 +1799,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     for text in kill_texts():
         previous, piped = None, []   # a pipe never reaches across a substitution's edge
         closers = []
-        parts = split_segments(text, closers)
+        parts = command_segments(text, closers)
         for segment, closer in zip(parts, closers if len(closers) == len(parts) else [""] * len(parts)):
             if not segment.strip():
                 continue
@@ -2241,7 +2242,8 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: boo
         raw = tool_input.get("command", "") or ""
         stripped = strip_heredoc_bodies(raw)
         return bool(frozen_write_hit(raw, cwd, own_frozen) or pin_hit(raw, stripped, cwd)
-                    or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))
+                    or any(t and kills_group_pid(t) for text in (stripped, *nested_kill_texts([stripped]))
+                           for t in map(segment_tokens, command_segments(text)))
                     or (relayed and (git_env_command_hit(raw, stripped)
                                      or (shell_write_hit(raw, cwd, is_settings_file) and cap_change(raw))
                                      or (agent_role(payload) == BUILDER_ROLE and builder_shell_test_hit(raw, stripped, cwd, tool)))))
