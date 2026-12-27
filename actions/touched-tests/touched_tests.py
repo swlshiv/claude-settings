@@ -134,8 +134,8 @@ def execute(root: str, part: dict, suite: str, folder):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     # action.yml passes its own inputs in these; a caller's test must not read them.
-    env.pop("SHARD", None)
-    env.pop("TIMING", None)
+    env.pop("TOUCHED_SHARD", None)
+    env.pop("TOUCHED_SECONDS", None)
     return mutate_shared.run_in_group(mutate_shared.suite_command(part, suite, folder),
                                       os.path.join(root, part.get("cwd", "")), env=env)
 

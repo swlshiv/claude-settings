@@ -421,8 +421,9 @@ jobs:
 
 When the edited files take too long in one job, split them over runners. The input `shard` is `<i>/<n>`: part `i` of `n`. The
 `n` parts together hold each edited test file once, whatever `n` is, so the count changes only the speed. Any other value is red.
-The `count` job starts one shard per edited file under the test folder, three at most. A folder that holds only test files then
-starts no empty shard. Replace `touched` with these two jobs:
+The `count` job starts one shard per edited file under the test folder, three at most. In a folder that holds only test files,
+no shard is then empty. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
+shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. Replace `touched` with these two jobs:
 
 ```yaml
 jobs:

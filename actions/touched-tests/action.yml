@@ -25,9 +25,9 @@ runs:
       env:
         TOOL: ${{ github.action_path }}/touched_tests.py
         PROFILE: ${{ inputs.profile }}
-        SHARD: ${{ inputs.shard }}
-        TIMING: ${{ inputs.seconds }}
-      run: python3 "$TOOL" --profile "$PROFILE" --shard="$SHARD" --seconds="$TIMING"
+        TOUCHED_SHARD: ${{ inputs.shard }}
+        TOUCHED_SECONDS: ${{ inputs.seconds }}
+      run: python3 "$TOOL" --profile "$PROFILE" --shard="$TOUCHED_SHARD" --seconds="$TOUCHED_SECONDS"
     # A Windows runner starts the hang shell and the script with `python`, not the `python3` of the Microsoft Store alias.
     - name: Run the edited test files (Windows)
       if: runner.os == 'Windows'
@@ -35,6 +35,6 @@ runs:
       env:
         TOOL: ${{ github.action_path }}/touched_tests.py
         PROFILE: ${{ inputs.profile }}
-        SHARD: ${{ inputs.shard }}
-        TIMING: ${{ inputs.seconds }}
-      run: python "$TOOL" --profile "$PROFILE" --shard="$SHARD" --seconds="$TIMING"
+        TOUCHED_SHARD: ${{ inputs.shard }}
+        TOUCHED_SECONDS: ${{ inputs.seconds }}
+      run: python "$TOOL" --profile "$PROFILE" --shard="$TOUCHED_SHARD" --seconds="$TOUCHED_SECONDS"
