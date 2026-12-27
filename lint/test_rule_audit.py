@@ -4619,6 +4619,9 @@ class ChildTableTests(unittest.TestCase):
             with self.subTest(what):
                 self.assert_one_problem("checks", "check_x", "parent-only", checks={"check_x": entry},
                                         files={"lint/check_x.py": source, "actions/other/action.yml": ACTION % step})
+        with self.subTest("a .py file of an action that imports it"):
+            self.assert_one_problem("checks", "check_x", "parent-only", "a shared action runs", checks={"check_x": entry},
+                                    files={"lint/check_x.py": source, "actions/other/run.py": "import check_x\n"})
         for what, action in (("named in a comment only", ACTION % ("true  # " + run)),
                              ("a comment after a lone quote", "description: Don't\n" + ACTION % ("true  # " + run))):
             with self.subTest(what):
