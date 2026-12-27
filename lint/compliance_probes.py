@@ -5709,8 +5709,8 @@ def probe_lag(root):
 
 
 TV_ALIASES = {"nodejs": "node", "golang": "go"}
-TV_HOME_FILES = (".nvmrc", ".python-version", ".tool-versions")  # root files only
-TV_PLAIN_HOMES = {".nvmrc": "node", ".python-version": "python"}
+TV_HOME_FILES = (".nvmrc", ".node-version", ".python-version", ".tool-versions")  # root files only
+TV_PLAIN_HOMES = {".nvmrc": "node", ".node-version": "node", ".python-version": "python"}
 TV_KNOWN = {"python", "node", "go"}  # read on any step, beside each tool a home or a setup action names
 TV_READS_TOOL_VERSIONS = {"python", "node"}  # setup-go reads a `golang` line there and no `go` line, so no edit tells it to
 TV_ACTION = re.compile(r"(^|/)action\.ya?ml$")
@@ -5721,7 +5721,8 @@ TV_INPUT = re.compile(r"\b([a-z][a-z0-9]*)-version(?:-file)?\b", re.I)
 TV_EXPRESSION = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 TV_LITERAL = re.compile(r"v?(\d+(?:\.\d+)*)((?:\.[xX*])*)")
 TV_ENGINE = re.compile(r"\s*(>=|<=|>|<|\^|~|)\s*v?(\d+(?:\.\d+)*)(?:\.[xX*])*(?=\s|$|[<>^~])")
-TV_NO_EXPRESSION = "the version is an expression that is not read - state it in a version file and use %s-version-file"
+TV_VERSION_FILE = {"python", "node", "go", "java"}  # the tools whose setup action has a `<tool>-version-file` input
+TV_NO_EXPRESSION = "the version is an expression that is not read - %s"
 TV_NO_STEP = "its step or its with: is not read"
 
 
@@ -5814,7 +5815,7 @@ def tv_values(text):
 
 
 def tv_matrix(blank, at, name):
-    """[(value text, line index)] of `matrix.<name>` in the job of line `at`, its include legs too; None when not read."""
+    """[(value text, line indexes where a reason may sit, its own first)] of `matrix.<name>` in the job of line `at`, its include legs too; None when not read."""
     job = tv_job(blank, at)
     strategy = tv_children(blank, job).get("strategy") if job is not None else None
     matrix = tv_children(blank, strategy[1]).get("matrix") if strategy else None
@@ -5825,12 +5826,12 @@ def tv_matrix(blank, at, name):
     if name in keys:
         inline, line = keys[name]
         if inline:
-            found += [(value, line) for value in tv_values(inline)]
+            found += [(value, [line]) for value in tv_values(inline)]
         else:
             for number in tv_under(blank, line):
                 item = re.match(r"\s*- (.*)$", blank[number])
                 if item:
-                    found += [(value, number) for value in tv_values(item.group(1))]
+                    found += [(value, [number, line]) for value in tv_values(item.group(1))]
                 elif blank[number]:
                     return None
     if "include" in keys:
@@ -5840,7 +5841,7 @@ def tv_matrix(blank, at, name):
         for number in tv_under(blank, line):
             leg = re.match(r"\s*(?:- )?%s:(.*)$" % re.escape(name), blank[number])
             if leg:
-                found += [(value, number) for value in tv_values(leg.group(1).strip())]
+                found += [(value, [number]) for value in tv_values(leg.group(1).strip())]
             elif re.match(r"\s*- \{", blank[number]) and name in blank[number]:
                 return None
     return found or None
@@ -5867,11 +5868,11 @@ def tv_env(blank, start, at, name):
 
 
 def tv_resolve(blank, start, at, text):
-    """[(version text, line index of its definition)] for the input text `text` at line `at`. [] for a dispatch or
-    call input. None for an expression that is not read."""
+    """[(version text, line indexes where a reason may sit, its definition first)] for the input text `text` at line
+    `at`. [] for a dispatch or call input. None for an expression that is not read."""
     found = TV_EXPRESSION.fullmatch(text)
     if not found:
-        return None if "${{" in text else [(text, at)]
+        return None if "${{" in text else [(text, [at])]
     name = found.group(1)
     if re.fullmatch(r"(?:github\.event\.)?inputs\.[\w-]+", name):
         return []
@@ -5880,7 +5881,7 @@ def tv_resolve(blank, start, at, text):
         values = tv_matrix(blank, at, name[len("matrix."):])
     elif re.fullmatch(r"env\.\w+", name):
         hit = tv_env(blank, start, at, name[len("env."):])
-        values = [(value, hit[1]) for value in tv_values(hit[0])] if hit and hit[0] else None
+        values = [(value, [hit[1]]) for value in tv_values(hit[0])] if hit and hit[0] else None
     if values is None or any("${{" in value for value, _ in values):
         return None
     return values
@@ -5960,12 +5961,68 @@ def version_uses(root, rel, known):
             for text in tv_values(value):
                 resolved = tv_resolve(blank, start, number, text)
                 if resolved is None:
-                    unread.append((name, TV_NO_EXPRESSION % name, place))
+                    unread.append((name, tv_no_expression(name), place))
                     continue
                 for version, defined in resolved:
-                    at_rows = [(rows, defined), (rows, number)] + ([(rows, start)] if start is not None else [])
+                    at_rows = [(rows, at) for at in defined + [number]] + ([(rows, start)] if start is not None else [])
                     uses.append((name, bool(named.group(2)), version, at_rows, place))
+    for name, value, number, head in tv_defaults(blank, rel):
+        if name not in known:
+            continue
+        place = "%s:%d" % (rel, number + 1)
+        if value is None:
+            unread.append((name, TV_NO_STEP, place))
+            continue
+        for text in tv_values(value):
+            resolved = tv_resolve(blank, None, number, text) if text else []
+            if resolved is None:
+                unread.append((name, tv_no_expression(name), place))
+                continue
+            for version, defined in resolved:
+                uses.append((name, False, version, [(rows, at) for at in defined + [number, head]], place))
     return uses, unread, setup
+
+
+def tv_no_expression(tool):
+    remedy = ("state it in a version file and use %s-version-file" % tool if tool in TV_VERSION_FILE
+              else "write it as a literal")
+    return TV_NO_EXPRESSION % remedy
+
+
+def tv_defaults(blank, rel):
+    """[(tool, value text, line index, line index of the input)] of each `<tool>-version` input's `default:`, in an
+    action file or a called or dispatched workflow. The value is None for a flow map, which is not read."""
+    found = []
+    for at, line in enumerate(blank):
+        key = re.match(r"\s*inputs:(.*)$", line)
+        if not key:
+            continue
+        above = tv_parent(blank, at)
+        if not (TV_ACTION.search(rel) if above is None else
+                blank[above].strip() in ("workflow_call:", "workflow_dispatch:")):
+            continue
+        inline = key.group(1).strip()
+        entries = tv_children(blank, at).items() if not inline else [(n + "-version", (inline, at))
+                                                                     for n in TV_INPUT.findall(inline)]
+        for name, (value, head) in entries:
+            named = re.fullmatch(r"([a-z][a-z0-9]*)-version", name)
+            if not named:
+                continue
+            tool = TV_ALIASES.get(named.group(1), named.group(1))
+            if value or inline:
+                if "default" in value:
+                    found.append((tool, None, head, head))
+                continue
+            default = tv_children(blank, head).get("default")
+            if default and default[0]:
+                found.append((tool, default[0], default[1], head))
+    return found
+
+
+def tv_unquoted(version, rows, at):
+    """True when line `at` states `version` as a plain YAML scalar that YAML reads as a shorter number (`3.10` -> 3.1)."""
+    return bool(re.fullmatch(r"\d+\.\d*0", version)
+                and re.search(r"(?:[:\[,{]|^\s*-)\s*%s\s*(?=$|[,\]}])" % re.escape(version), rows[at][0].rstrip()))
 
 
 def version_reason(rows, at):
@@ -6177,6 +6234,9 @@ def probe_tool_versions(root):
         for _, text, at_rows, places, source in (value for value in values if value[0] == tool):
             literal = TV_LITERAL.fullmatch(text)
             if literal:
+                if source is None and tv_unquoted(text, *at_rows[0]):
+                    found.append(("%s in CI" % tool, "gap", '%s is unquoted, and YAML reads it as %s - quote it, as "%s" '
+                                  "(%s)" % (text, text.rstrip("0").rstrip("."), text, ", ".join(places))))
                 literals.append((literal.group(1), bool(literal.group(2)), at_rows, places, source))
             else:
                 found.append(("%s in CI" % tool, "unknown", "%s is an alias or a range that is not read (%s)"

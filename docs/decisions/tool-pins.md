@@ -17,7 +17,7 @@ Owner, 2026-11-25, typed in the consultant's chat unless said:
 
 The consultant reads the ruling this way; the owner's words are quoted above.
 
-- Each repo states each tool's version once, in its root `.tool-versions`. A root `.python-version` or `.nvmrc` is a home too, and a `package.json` `engines` range is a floor that must allow the home.
+- Each repo states each tool's version once, in its root `.tool-versions`. A root `.python-version`, `.nvmrc` or `.node-version` is a home too, and a `package.json` `engines` range is a floor that must allow the home.
 - `lint/check_tool_pins.py` compares the tools on the machine it runs on with that repo's own file.
 - A new tool is one line. A tool with odd output takes up to three: the pin, a `# read:` line, and a `# match:` line. Example, swift: `swift 6.4` and `# match: swift = Apple Swift version (\d+(?:\.\d+)*)`. Its default read, `swift --version`, needs no line.
 - Values belong to each repo. No shared values. No repo must hold another repo's value. A strict run uses claude-settings' python pin only to ask an older child for its reason.

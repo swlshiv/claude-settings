@@ -145,7 +145,7 @@ lint is owed.
    `.github/zizmor.yml` allows `swlshiv/claude-settings/*: ref-pin`, or its zizmor step is red. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor`
    only (decision `action-pins-follow-sessions`), so it reads no `@stable` pin.
    Third-party actions keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
-   State each tool's version once, in the root `.tool-versions`, `.python-version` or `.nvmrc`. CI and the machines
+   State each tool's version once, in the root `.tool-versions`, `.python-version`, `.nvmrc` or `.node-version`. CI and the machines
    match it. Python is the newest that passes, unless a comment `pinned: <reason>` says why (decisions `tool-pins` and
    `ci-pins-newest-interpreter`). The strict run's `tool-versions` group reads a child's homes and workflows. No CI job
    compares the machine's tools yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
