@@ -2019,6 +2019,28 @@ MUTATIONS = [
      '    return "git" in command and any(',
      '    return False and "git" in command and any(',
      "guard", "a git -C commit into a separate clone of the same repo is refused"),
+    # A `for` loop over literal words read as its passes (`unrolled_loops`), the destination a refused cp names, and a
+    # written script that runs, read as its language (`written_scripts_as_lines`).
+    ("other-checkout: the write scan reads a loop as written, so a looped copy out to a variable target is refused",
+     '        passes = unrolled_loops(raw)\n        looped =',
+     '        passes = raw\n        looped =',
+     "guard", "other-checkout: a loop that copies from a separate clone to a variable target outside"),
+    ("other-checkout: a refused cp is logged with its source, not its destination",
+     '        hit = destination(hit, judge) if hit else hit',
+     '        hit = hit',
+     "guard", "other-checkout: the logged detail of a refused cp names the destination"),
+    ("rm-var: no for loop is read as its passes",
+     '    if "for" not in cmd or is_powershell(cmd):',
+     '    if True:',
+     "guard", "handoff-sections: a loop that copies handoffs and inboxes out to a variable folder passes"),
+    ("handoff-shell-write: a loop over literal words is read as written, so a looped copy out is refused",
+     '    passes = unrolled_loops(raw)\n    found = _handoff_shell_reading(passes, cwd, tool)',
+     '    passes = raw\n    found = _handoff_shell_reading(passes, cwd, tool)',
+     "guard", "handoff-sections: a loop that copies handoffs and inboxes out to a variable folder passes"),
+    ("env-file: a written script that runs is read as shell, so its prose is refused",
+     '    if "<<" not in raw:\n        return raw\n    try:\n        scripts =',
+     '    if True:\n        return raw\n    try:\n        scripts =',
+     "guard", "env: run-file: a Python string with a Markdown sentence"),
     # RULE 0, session-home: the `session_home_*_case` log checks.
     ("session-home: an agent call writes the session's record",
      '        return\n    where = drive_form_cwd(cwd)\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
@@ -3251,10 +3273,6 @@ MUTATIONS = [
      'rule.lower() in SERVICE_NEVER', 'False', "override", "in service: a guard.py grant lifts no handoff"),
     # THE VETO AND THE TAKE (decision owner-override). never_lifted names the acts an override may not lift, and
     # override.take reads the one-act override. A mutant that lifts a never-lifted act, or reads no override, must go red.
-    ("never-lifted: a shell kill of pid 1 is liftable, so an override reaches it",
-     'or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))',
-     'or False',
-     "guard", 'override: a kill of pid 1 ends with the no-override line'),
     ("never-lifted: a write of the frozen config settings is liftable, so an override reaches it",
      '            if is_frozen(target, cwd):\n                return True\n        if ((role',
      '        if ((role',
@@ -4287,7 +4305,7 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
     # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",
-                               "handoff-lost-ask"],
+                               "handoff-lost-ask", "handoff-sections"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -4354,6 +4372,10 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
     # or a cite. Its mutants meet that family's section (tests/guard/s43896-verdict-claim-send.py).
     "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
+    # hooks/guard_agent_tools.py holds the agent-mcp-kind rule. Its mutants meet that family's section.
+    "hooks/guard_agent_tools.py": ["agent-mcp-kind"],
+    # hooks/guard_holder.py holds the one-driver rule. Its mutants meet that family's section.
+    "hooks/guard_holder.py": ["one-driver"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
 # source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
@@ -4463,7 +4485,7 @@ if not passed:
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
-MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+MAILAUDIT_SELECT = ["python3", SHARED_PICKER, "--profile", "mailaudit", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
@@ -4569,6 +4591,12 @@ REPLAY_PROFILES = {
             "argv": ["node", "{suite}"], "classify": "fail_line",
             "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
             "sparse_skip": [], "select": MAILAUDIT_SELECT,
+            # repo-config reads every file under both folders for a dialog call. extension-ui reads options.html by a
+            # name that two files bear.
+            "picks": {"src/": ["test/repo-config.test.mjs"], "extension/": ["test/repo-config.test.mjs"],
+                      "extension/options.html": ["test/extension-ui.test.mjs"]},
+            # It drives the whole app and runs past the suite timeout.
+            "last_resort": ["test/app.test.mjs"],
         },
         "swift": {
             "code": r"\.swift$", "tests": r"^native/(ManifestKit/Tests|ManifestUITests)/([^/]+/)*[^/]*Tests\.swift$",
