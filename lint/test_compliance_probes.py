@@ -9855,6 +9855,10 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
         self.passes(self.repo({}, blobs={"say.sh": crlf("echo \\\n  pkill node\n").encode(),
                                          "Makefile": crlf("say:\n\techo a \\\n\t  pkill node\n").encode()}))
 
+    def test_a_kill_on_the_line_after_a_pipe_is_named(self):
+        self.killed("stop.sh", "pgrep node |\n  xargs kill\n")
+        self.passes(self.repo({"say.sh": "echo node |\n  cat\n"}))  # control: a harmless pipe over two lines
+
     def test_a_kill_in_a_case_arm_on_its_own_line_is_named(self):
         self.killed("ctl.sh", 'case "$1" in\n  stop) pkill node ;;\nesac\n')
 
