@@ -1,6 +1,6 @@
 # Plan: switch degen's waiting page to the hosted page
 
-Status: planned, not granted, not run. This is the first full test of the page move (decision `page-moves-off-claude-artifacts`, "Order of the switches"). The claude-settings switch has its own plan, `docs/plans/switch-this-repo-page.md`, and runs after this test.
+Status: granted by the owner on 2026-12-27 (his words: decision `page-moves-off-claude-artifacts`, "Order of the switches"), not run. This is the first full test of the page move (decision `page-moves-off-claude-artifacts`, "Order of the switches"). The claude-settings switch has its own plan, `docs/plans/switch-this-repo-page.md`, and runs after this test.
 
 Read on 2026-12-27: claude-settings main 9f3d5e3e1d; degen `roadmap` 7cb0bf9c7 and `main` 8c285531b.
 
@@ -14,13 +14,11 @@ Read on 2026-12-27: claude-settings main 9f3d5e3e1d; degen `roadmap` 7cb0bf9c7 a
 ## What blocks it
 
 - The second deploy. The live program takes sends only for the test address.
-- degen's triage lease. Session b1c5f743-5037-4ed7-b3aa-e48291cfa338 has held it since Dec 11, 2026 (`lease show triage`). Only the holder's give back or the owner's lift ends it (decision `lease`). That session holds the coordinator lease too, which stays.
-- Write access to degen from the session that runs the switch.
 - The old page's code. degen's page copy in git has no "This page has moved" code, so the mark alone would not stop its Send. Republish it first.
 
 ## His acts
 
-1. One typed message. It grants the Relayed Grant reword, the second deploy, degen's switch and the lift of degen's triage lease.
+1. Done: his typed grants for the Relayed Grant reword, the second deploy, degen's switch and the lift of degen's triage lease.
 2. One paste, the deploy command.
 3. On the phone, after step 8: open the icon, tap the repo name, pick Degen, check the mockup, send one answer, open the Status tab.
 
@@ -34,7 +32,7 @@ D is a full degen checkout. "Session" is the one session that holds degen's tria
 
 0. Build A6 from his typed words and wait until it is on stable (decision `page-moves-off-claude-artifacts`, Q3: the reword comes before a Send is frozen).
 1. After his paste, check the deploy: `GET /` names claude-settings, and `/state` with no key gives 401.
-2. Get write access and D. Then `lease lift triage --repo-dir D` and `lease take triage --repo-dir D`. Check: `lease show triage --repo-dir D` names this session.
+2. Get D. Then `lease take triage --repo-dir D`: the lease was lifted on 2026-12-27. Check: `lease show triage --repo-dir D` names this session.
 3. Read each unread answer and ask on the old page and give each a home. Start `mail wait --also repo/swlshiv-degen`.
 4. Republish the old page from main's `page.html` (skill waiting-page, `reference/republish.md`). Check: a fresh read of the page holds "This page has moved".
 5. `ArtifactData update meta/page {hosted: true}` on the old page. Check: the page says it has moved and shows no Send.
@@ -43,7 +41,7 @@ D is a full degen checkout. "Session" is the one session that holds degen's tria
 8. Give the mockups of `ig-follow-upload-pick` their commit with `store_write.py`: the Worker refuses a design with no `commit` (`core.mjs`, line 699). Check: exit 0, with no note that the picture check did not run. The store writer also runs its question checks and may refuse the write: fix what it names, then write again.
 9. Build `status.json` to a scratch path and commit it with `store_write.py --status`.
 10. He does act 3.
-11. In D, `mail take --addr repo/swlshiv-degen <id> --store-branch roadmap`, then `page_grant.py --mail`. Check: `counted`, and no "no grant yet" line once the reword is on stable.
+11. In D, `mail take --addr repo/swlshiv-degen <id> --store-branch roadmap`, then `page_grant.py --mail`. Check: `counted`.
 12. List the old page's answers now and the next day.
 13. Hand the lease and `mail wait --also repo/swlshiv-degen` to the session that will read degen's answers from then on. Until then this session reads them.
 

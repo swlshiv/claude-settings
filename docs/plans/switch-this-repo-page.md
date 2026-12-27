@@ -1,6 +1,6 @@
 # Plan: switch claude-settings' waiting page to the hosted page
 
-Status (read from GitHub 2026-12-26 14:08 CST): A1 is merged as pull request 5895 (11:43 CST, commit 0ea7d39c9). A2 is merged as pull request 5897 (12:22 CST, commit 3cfff2d7d). A3 is merged as pull request 5894 (commit 59f14c905). A4 is merged as pull request 5900 (commit a9ffa8248). The page check that reads the store in git is merged as pull request 5902 (commit 8e31a23dd). A5 is on lane/hosted-page-words. A7 is being built. A6 and the switch are not built. Base: origin/main a9ffa8248, merged into lane/hosted-page-words on 2026-12-26. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
+Status (read from GitHub 2026-12-26 14:08 CST): A1 is merged as pull request 5895 (11:43 CST, commit 0ea7d39c9). A2 is merged as pull request 5897 (12:22 CST, commit 3cfff2d7d). A3 is merged as pull request 5894 (commit 59f14c905). A4 is merged as pull request 5900 (commit a9ffa8248). The page check that reads the store in git is merged as pull request 5902 (commit 8e31a23dd). A5 is merged as pull request 5903 (15:21 CST), and A7 as pull requests 5928, 5945 and 5955 (all merged by 20:34 CST). A6 is built on lane/relayed-grant-mail (2026-12-27). The switch is not done. Base: origin/main a9ffa8248, merged into lane/hosted-page-words on 2026-12-26. This plan carries out slice 3 of decision `page-moves-off-claude-artifacts` (the page-move decision). Code claims come from a read at cfa6f660b7; line numbers are from that commit. Claims not re-read on this base are marked unread.
 
 Refuter: refuter (model not recorded), 2026-12-25, revise (run ada63a01aa4fb48af). It read the first draft, not this text; its changes are in this text.
 
@@ -13,7 +13,7 @@ The page-move decision holds the first three in full.
 - Owner, 2026-12-24 19:26 CST, page item 1351 (Q4): the old page checks stay until every repo can make its page in one easy step. Nothing retires at this switch.
 - Owner, 2026-12-24 19:44 CST, page item 1386: one device key opens every repo's page.
 - Owner, 2026-12-25 00:38 CST, page item 1392: the deploy grant covers the test page only. A redeploy is his command, and this switch keeps its own grant.
-- Ruling `own-1102-a` (Q3): a mail answer is no grant until the Relayed Grant entry in `settings.json` is reworded. Only his typed words may change that entry.
+- Ruling `own-1102-a` (Q3): a mail answer is a grant only by the Relayed Grant entry in `settings.json`. He typed the reword on 2026-12-27, 15:38 CST (decision `relayed-grant-read-from-page`). Only his typed words may change that entry.
 - Slice 3 of the page-move decision: one live Send per repo at any time.
 - Rule `roadmap-one-writer`: triage is the only session that pushes the record branch.
 
@@ -91,7 +91,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
   - Triage's routine runs `roadmap build --status-json` to a scratch path, then `store_write.py --status` commits it.
 - Facts for the builder, from the planner's read: `stale_pages.py --close-batch` already prints the `{"writes": [...]}` shape that `store_write.py` reads. `--unread` wants four list files, not the store folder. The hosted path uses the lines `store_write.py` prints.
 - Red first: no test is named in the sources. The builder names one before the edit.
-- Done state: on lane/hosted-page-words (this branch), not merged.
+- Done state: merged as pull request 5903 (2026-12-26).
 
 ### A7, the open pull requests in the Status tab
 
@@ -142,7 +142,7 @@ Gate: A1 to A5 are on stable, and so is the page-check command: `stale_pages.py 
     Then list the old answers again. If any changed since step 9, drop the worktree and run step 9 again in a new one: a second export on an unpushed commit is refused (`check_record_branch`, `skills/waiting-page/export_page.py`). Then push. New Send on. An open page shows it at its next 30-second poll.
 11. Write a fresh `status.json` to a scratch path, outside the record worktree. Commit it with `store_write.py --status <scratch file>`. It waits for the push in step 10: the store writer refuses the record branch until the mark is on origin.
 12. After the push, list the old answers once more. An answer new since step 10 is a risk. See Risks.
-13. He opens the icon. It may still remember the test address, which no longer opens. Then he taps the repo name and picks claude-settings, once. He sends one real answer and opens the Status tab. Triage runs `mail take --addr repo/swlshiv-claude-settings <id> --store-branch roadmap` for that mail. Then `page_grant.py --mail` must print `counted`, with no "no grant yet" line.
+13. He opens the icon. It may still remember the test address, which no longer opens. Then he taps the repo name and picks claude-settings, once. He sends one real answer and opens the Status tab. Triage runs `mail take --addr repo/swlshiv-claude-settings <id> --store-branch roadmap` for that mail. Then `page_grant.py --mail` must print `counted`.
 
 Two live Sends cannot overlap, except in an old tab still running pre-A1 code.
 

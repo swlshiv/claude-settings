@@ -10,7 +10,7 @@ Owner ruling, 2026-12-27 15:38 CST, typed in lane off-artifacts' chat: "approved
 
 ## What counts
 
-A relayed act has the owner's grant only when all hold:
+A relayed act has the owner's grant only when all hold. An answer that came as page mail skips the fetch lines, as the mail line below says:
 
 - The receiving session fetched `answers/<id>` and `items/<id>` itself, with ArtifactData, from the registered waiting page, into an empty folder that `page_grant.py --new-fetch` made for that check. The checker proves it: the folder's stamp sits beside it, a check uses the stamp up, the folder holds only those two files, and neither is older than the stamp. A reused folder (a withdrawn answer stays in it, as a re-fetch of an absent doc saves no file) or a folder with no stamp is not counted. A check uses the stamp up as its first step, so every verdict uses the folder up. Measured 2026-11-06 11:45 CST (the fetched file's mtime): one `ArtifactData get` with `out_dir` wrote only `items/<id>.json`, timed after the stamp.
 - `skills/waiting-page/page_grant.py` printed `counted` for that item, run with `--pick` equal to the page's choice. The line ends with `label=<label>`: the picked option's label as one JSON string, a JSON list for a multi item, `null` for an overturn. The receiver reads the act from that label, not from the page.

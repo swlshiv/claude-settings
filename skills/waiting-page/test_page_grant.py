@@ -1059,6 +1059,10 @@ class MailMode(SW.MailSide):
         self.captured("ans-1", saved())
         self.assertMailCounted(self.check(url=None))  # the command the Relayed Grant entry quotes names none
         self.assertRefused(self.check(url="https://claude.ai/artifact/AnotherPageOfNobody123"), "page url")
+        fetched = subprocess.run([sys.executable, CMD, "--root", self.clone, "--item", MAIL_ITEM, "--fetched", self.base],
+                                 capture_output=True, text=True, timeout=60)
+        self.assertEqual((fetched.returncode, fetched.stdout), (2, ""), "only --mail may leave out --page-url")
+        self.assertIn("the check needs --page-url", fetched.stderr)
 
     def test_mail_answer_counts_only_while_the_page_mark_holds_hosted(self):
         self.captured("ans-1", saved())
