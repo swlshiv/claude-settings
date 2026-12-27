@@ -1,0 +1,12 @@
+{
+ "id": "branch-delete-uncovered-forms",
+ "title": "Branch deletes by mirror or prune push, rename, a fork, or one xargs form still close a PR with no reason",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T22:37:14-06:00",
+ "why": "The guard from #5983 does not cover these forms.",
+ "source": "pr-close-branch-delete lane, 22:36 CST Dec 26.",
+ "note": "Not built."
+}
