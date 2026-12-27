@@ -1090,6 +1090,30 @@ def target_names(t):
     return []
 
 
+# A Python file with none of these holds no sleep, clock, `.elapsed` or time limit, so it is only parsed.
+_PY_NEEDLE = re.compile(r"sleep|time|now|elapsed|alarm|itimer|perf_counter|monotonic", re.I)
+
+
+def index_tree(tree):
+    """(every node of tree in `ast.walk` order, {id(node): its children}). Each node's children are read once here,
+    and every later step of a scan reads them from this index."""
+    order, children, fields, node_type = [tree], {}, {}, ast.AST
+    for node in order:  # the list grows while it is read
+        names = fields.get(node.__class__)
+        if names is None:  # a context or an operator is a leaf that no step visits: it is read off its parent
+            names = fields[node.__class__] = tuple(f for f in node._fields if f not in ("ctx", "op", "ops"))
+        kids = []
+        for name in names:
+            value = getattr(node, name, None)
+            if value.__class__ is list:
+                kids += [v for v in value if isinstance(v, node_type)]
+            elif isinstance(value, node_type):
+                kids.append(value)
+        children[id(node)] = kids
+        order += kids
+    return order, children
+
+
 def walk_scope(root):
     """Every node of root's own scope, not entering a nested function, so a name stays in its own scope."""
     todo = [root]
@@ -1143,11 +1167,10 @@ def virtual_loop_classes(tree):
     return found
 
 
-def uses_virtual_loop(tree, imports, names_of, folder):
+def uses_virtual_loop(tree, calls, imports, names_of, folder):
     """True when the file makes a virtual event loop: it calls a virtual loop class, or passes one as `loop_factory`.
     A class of an imported module is read from the module file in `folder`. A file that also calls `asyncio.run` runs
     some sleeps on the real loop, so it counts as none."""
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     if any("asyncio.run" in names_of(c) for c in calls):
         return False
     local, modules = virtual_loop_classes(tree), {}
@@ -1181,8 +1204,11 @@ def scan_python(text, folder=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # an odd escape in a string is a warning, not a reason to skip the file
         tree = ast.parse(text)
+    if not _PY_NEEDLE.search(text):
+        return set(), set()
+    order, children = index_tree(tree)
     imports = {}
-    for node in ast.walk(tree):
+    for node in order:
         if isinstance(node, ast.Import):
             for a in node.names:
                 imports[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
@@ -1190,19 +1216,37 @@ def scan_python(text, folder=None):
             for a in node.names:
                 imports[a.asname or a.name] = node.module + "." + a.name
 
+    def walk(node):
+        """`node` and every node under it."""
+        todo = [node]
+        while todo:
+            node = todo.pop()
+            yield node
+            todo.extend(children[id(node)])
+
+    called = {}
+
     def names_of(call):
-        d = dotted(call.func)
-        if d is None:
-            return set()
-        first, _, rest = d.partition(".")
-        resolved = imports[first] + ("." + rest if rest else "") if first in imports else d
-        return {d, resolved}
+        names = called.get(id(call))
+        if names is None:
+            d = dotted(call.func)
+            if d is None:
+                names = frozenset()
+            else:
+                first, _, rest = d.partition(".")
+                names = frozenset((d, imports[first] + ("." + rest if rest else "") if first in imports else d))
+            called[id(call)] = names
+        return names
 
     def is_clock(node):
         return isinstance(node, ast.Call) and bool(names_of(node) & PY_CLOCKS)
 
     def is_elapsed(node):
         return isinstance(node, ast.Attribute) and node.attr == "elapsed" and isinstance(node.ctx, ast.Load)
+
+    # With no clock call and no `.elapsed` in the file, no value reads a clock, so no name is tainted and no
+    # duration exists. Each reader below says no at once.
+    clocked = any(is_clock(n) or is_elapsed(n) for n in order)
 
     duration_names = set()  # names that hold a difference of two clock readings: the scope being read
     later_names = set()  # of those, the ones that hold time since an earlier reading, so a floor on one is safe
@@ -1226,7 +1270,7 @@ def scan_python(text, folder=None):
         to a deadline) for the duration that node reads. `elapsed` False leaves `.elapsed` out: an exact check of it
         bounds no clock. `inputs` False leaves out the arguments of a call that is no pass-through: a result that is
         only handed a duration, such as a record built from one, holds none under a name."""
-        if isinstance(node, ast.Lambda):
+        if not clocked or isinstance(node, ast.Lambda):
             return None
         if isinstance(node, ast.Name):
             if isinstance(node.ctx, ast.Load) and node.id in duration_names:
@@ -1244,12 +1288,12 @@ def scan_python(text, folder=None):
                 return part_kind(fn, node.slice)
         if (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and not offset(node.right, tainted)
                 and (holds_clock(node.left, tainted, True) or holds_clock(node.right, tainted, True))):
-            now = [any(is_clock(n) for n in ast.walk(side)) for side in (node.left, node.right)]
+            now = [any(is_clock(n) for n in walk(side)) for side in (node.left, node.right)]
             return "other" if now[1] and not now[0] else "later"
-        children = ast.iter_child_nodes(node)
+        parts = children[id(node)]
         if isinstance(node, ast.Call) and not inputs and not names_of(node) & PY_PASS_THROUGH:
-            children = [node.func]
-        kinds = [duration(c, tainted, elapsed, inputs) for c in children]
+            parts = [node.func]
+        kinds = [duration(c, tainted, elapsed, inputs) for c in parts]
         return next((k for k in kinds if k == "other"), next((k for k in kinds if k), None))
 
     def part_kind(fn, index):
@@ -1274,7 +1318,7 @@ def scan_python(text, folder=None):
             return False
         return not holds_clock(node.comparators[0], tainted, True) and all(
             holds_clock(end, tainted) and not any(
-                isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub)) for n in ast.walk(end))
+                isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub)) for n in walk(end))
             for end in (node.left, node.comparators[1]))
 
     def exact_read(node, tainted):
@@ -1282,7 +1326,7 @@ def scan_python(text, folder=None):
         if duration(node, tainted, False):
             return True
         return any(isinstance(n, ast.Compare) and any(isinstance(o, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for o in n.ops)
-                   and holds_clock(n, tainted, True) for n in ast.walk(node))
+                   and holds_clock(n, tainted, True) for n in walk(node))
 
     def holds_clock(node, tainted, durations=False, elapsed=True, bound=False, negated=False):
         """True when node reads a clock call or a tainted name. The arguments of a call count only when that
@@ -1290,6 +1334,8 @@ def scan_python(text, folder=None):
         clock in it. A lambda reads what it returns. An `.elapsed` attribute is a measured duration, except
         under an exact `==` (`elapsed` False): that checks one value and bounds no clock. Under an ordering
         compare (`bound`), an `.elapsed` inside a helper call's arguments is a bound on a duration too."""
+        if not clocked:
+            return False
         if isinstance(node, ast.Lambda):
             return holds_clock(node.body, tainted, durations, elapsed, bound, negated)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
@@ -1325,7 +1371,7 @@ def scan_python(text, folder=None):
             return isinstance(node.ctx, ast.Load) and node.id in tainted
         if elapsed and is_elapsed(node):
             return True  # a result's measured duration, such as `run_child().elapsed`
-        return any(holds_clock(c, tainted, durations, elapsed, bound, negated) for c in ast.iter_child_nodes(node))
+        return any(holds_clock(c, tainted, durations, elapsed, bound, negated) for c in children[id(node)])
 
     def holds_difference(node, tainted, elapsed=True, bound=False):
         """True when node, an input to a call, holds `a - b` with a clock or a tainted name in a or b, or,
@@ -1338,9 +1384,28 @@ def scan_python(text, folder=None):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and (
                 holds_clock(node.left, tainted, True, elapsed) or holds_clock(node.right, tainted, True, elapsed)):
             return True
-        return any(holds_difference(c, tainted, elapsed, bound) for c in ast.iter_child_nodes(node))
+        return any(holds_difference(c, tainted, elapsed, bound) for c in children[id(node)])
 
-    infos = {}
+    infos, scopes, returned = {}, {}, {}
+
+    def scope_nodes(root):
+        """The nodes of root's own scope, not entering a nested function, in walk_scope's order."""
+        nodes = scopes.get(id(root))
+        if nodes is None:
+            nodes, todo = [], [root]
+            while todo:
+                node = todo.pop()
+                nodes.append(node)
+                todo.extend(c for c in children[id(node)] if not isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)))
+            scopes[id(root)] = nodes
+        return nodes
+
+    def returns_of(fn):
+        values = returned.get(id(fn))
+        if values is None:
+            values = returned[id(fn)] = [r.value for r in scope_nodes(fn)
+                                         if isinstance(r, ast.Return) and r.value is not None]
+        return values
 
     def bound_names(root, nodes):
         """The names root's own scope binds: its parameters, stores, defs, classes, imports and `except as`."""
@@ -1357,7 +1422,7 @@ def scan_python(text, folder=None):
                 names.update((x.asname or x.name.split(".")[0]) for x in n.names)
             elif isinstance(n, ast.ExceptHandler) and n.name:
                 names.add(n.name)
-            for child in ast.iter_child_nodes(n):
+            for child in children[id(n)]:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     names.add(child.name)
         return names
@@ -1370,8 +1435,8 @@ def scan_python(text, folder=None):
         key = (id(root), outer)
         if key in infos:
             return infos[key]
-        nodes = list(walk_scope(root))
-        helpers = set(outer - bound_names(root, nodes))
+        nodes = scope_nodes(root)
+        helpers = set(outer - bound_names(root, nodes)) if outer else set()
         tainted = set(helpers)
         assigns = []
         kids = []
@@ -1382,18 +1447,17 @@ def scan_python(text, folder=None):
                 assigns.append((target_names(n.target), n.value))
             elif isinstance(n, (ast.AugAssign, ast.NamedExpr)):
                 assigns.append((target_names(n.target), n.value))
-            for child in ast.iter_child_nodes(n):
+            for child in children[id(n)]:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     kids.append((child, isinstance(n, ast.ClassDef)))
-        pending = list(kids)
+        pending = list(kids) if clocked else []
         changed = True
         while changed:  # a def may call a sibling def that a later pass shows to return a clock
             changed = False
             for entry in list(pending):
                 kid, method = entry
                 inner = scope_info(kid, frozenset(helpers))[0]
-                if any(isinstance(r, ast.Return) and r.value is not None and holds_clock(r.value, inner)
-                       for r in walk_scope(kid)):
+                if any(holds_clock(value, inner) for value in returns_of(kid)):
                     tainted.add(kid.name)
                     if not method:
                         helpers.add(kid.name)
@@ -1422,8 +1486,8 @@ def scan_python(text, folder=None):
     module_tainted = scope_info(tree, frozenset())[0]
 
     parents = {}
-    for n in ast.walk(tree):
-        for child in ast.iter_child_nodes(n):
+    for n in order:
+        for child in children[id(n)]:
             parents[id(child)] = n
 
     def terms_of(test):
@@ -1438,7 +1502,7 @@ def scan_python(text, folder=None):
         while todo:
             node = todo.pop()
             yield node
-            for child in ast.iter_child_nodes(node):
+            for child in children[id(node)]:
                 if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
                     todo.append(child)
 
@@ -1554,17 +1618,18 @@ def scan_python(text, folder=None):
                    and marked_asyncio(getattr(n.value, "elts", [n.value])) for n in tree.body)
 
     isolated, isolated_names = set(), {"IsolatedAsyncioTestCase"}
-    for node in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+    for node in (n for n in order if isinstance(n, ast.ClassDef)):
         if any((dotted(b) or "").split(".")[-1] in isolated_names for b in node.bases):
             isolated.add(node)
             isolated_names.add(node.name)
 
     found = set()
     virtual = None  # read once, and only for a file that sleeps on the event loop
-    decorator_calls = {id(d) for n in ast.walk(tree)
+    calls = [n for n in order if isinstance(n, ast.Call)]
+    decorator_calls = {id(d) for n in order
                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                        for d in n.decorator_list if isinstance(d, ast.Call)}
-    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+    for call in calls:
         names = names_of(call)
         first = call.args[0] if call.args else None
         # `["sleep", X]` handed to any call but Popen, which starts a stand-in process and waits for nothing, or an
@@ -1584,7 +1649,7 @@ def scan_python(text, folder=None):
                     and isinstance(first.value, (int, float)) and first.value == 0):
                 # sleep(0) is a yield, not a wait. A poll interval of a capped wait loop is a hang guard.
                 if "asyncio.sleep" in names and virtual is None:
-                    virtual = uses_virtual_loop(tree, imports, names_of, folder)
+                    virtual = uses_virtual_loop(tree, calls, imports, names_of, folder)
                 if is_hang_guard_poll(call):
                     found.add((call.lineno, "wait-cap"))
                 elif not ("asyncio.sleep" in names and virtual and not own_loop(call)):
@@ -1604,7 +1669,7 @@ def scan_python(text, folder=None):
         later_names.clear()
         pair_names.clear()
         assigns = []
-        for n in walk_scope(root):
+        for n in scope_nodes(root):
             if isinstance(n, ast.Assign):
                 assigns += [(t, n.value) for t in n.targets]
             elif isinstance(n, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and n.value is not None:
@@ -1634,13 +1699,26 @@ def scan_python(text, folder=None):
                         later_names.update([name] if kind == "later" else [])
                         changed = True
 
+    measures = {}  # {id(scope): (it subtracts or reads `.elapsed`, the names it calls)}
+
+    def may_measure(root):
+        """False when root's scope can hold no duration: it subtracts nothing, reads no `.elapsed` and calls no
+        def that returns one."""
+        if id(root) not in measures:
+            nodes = scope_nodes(root)
+            measures[id(root)] = (
+                any(is_elapsed(n) or (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub)) for n in nodes),
+                {dotted(n.func) for n in nodes if isinstance(n, ast.Call)})
+        own, names = measures[id(root)]
+        return own or not names.isdisjoint(duration_defs) or not names.isdisjoint(duration_parts)
+
     def note_duration_defs():
         """The defs that return a duration, repeated once per def so a def that calls another is read."""
-        defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        defs = [n for n in order if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for _ in range(2):
             for fn in defs:
-                returns = [r.value for r in walk_scope(fn) if isinstance(r, ast.Return) and r.value is not None]
-                if not returns:
+                returns = returns_of(fn)
+                if not returns or not may_measure(fn):
                     continue
                 tainted = scope_info(fn, outers.get(id(fn), frozenset()))[0]
                 note_durations(fn, tainted)
@@ -1655,7 +1733,7 @@ def scan_python(text, folder=None):
 
     def visit(root, outer):
         tainted, helpers, kids = scope_info(root, outer)
-        nodes = list(walk_scope(root))
+        nodes = scope_nodes(root)
         if any(isinstance(n, ast.Assert) or (isinstance(n, ast.Call) and getattr(
                 n.func, "attr", getattr(n.func, "id", "")).startswith("assert")) for n in nodes):
             note_durations(root, tainted)
@@ -1680,9 +1758,10 @@ def scan_python(text, folder=None):
         for kid in kids:
             visit(kid, frozenset(helpers))
 
-    note_duration_defs()
-    visit(tree, frozenset())
-    return found, python_kept(text)
+    if clocked:
+        note_duration_defs()
+        visit(tree, frozenset())
+    return found, python_kept(text) if found else set()
 
 
 def python_kept(text):
@@ -2885,7 +2964,8 @@ _TEST_RUNNER = re.compile(r"playwright|nextest|vitest|jest|mocha|pytest")  # `--
 _RETRY = re.compile(r"""(?<![\w-])--retry(?:\s+|=)["']?(\d+|\$)""")  # vitest's spelling; curl has it too
 # Flags and a workspace may stand before the script name. `workspace` is never a flag's value: that would let the two
 # alternatives read one text in exponentially many ways.
-_SCRIPT_FLAGS = r"(?:(?:-\S+(?:\s+(?!workspace(?![\w.:-]))[^-\s]\S*)?|workspace\s+[^-\s]\S*)\s+)*"
+# The count is bounded, or a long line of package-manager words reads quadratically.
+_SCRIPT_FLAGS = r"(?:(?:-\S+(?:\s+(?!workspace(?![\w.:-]))[^-\s]\S*)?|workspace\s+[^-\s]\S*)\s+){0,32}"
 _SCRIPT_RUN = re.compile(r"(?<![\w.-])(?:npm|pnpm|yarn|bun)\s+" + _SCRIPT_FLAGS
                          + r"(?:run(?:-script)?\s+" + _SCRIPT_FLAGS + r")?"
                          r"(?:t|[\w:.-]*(?:test|e2e|spec|playwright|vitest|jest)[\w:.-]*)(?![\w:.-])")
@@ -2991,6 +3071,28 @@ def vitest_retries(rel, text):
         return set()
     m = mask_js(text)
     hits = Hits(m)
+    closes, commas, open_at = {}, {}, []  # one pass pairs every bracket, so nested calls are not read once per level
+    for tok in _ARG_TOKEN.finditer(m):
+        if tok.group() in "([{":
+            open_at.append(tok.start())
+        elif open_at:
+            if tok.group() == ",":
+                commas.setdefault(open_at[-1], []).append(tok.start())
+            else:
+                closes[open_at.pop()] = tok.start()
+
+    def args(i):
+        """(start, end) of each top-level argument or property inside the bracket at m[i], outer space left out."""
+        edges = [i] + commas.get(i, []) + [closes[i]]
+        for a, b in zip(edges, edges[1:]):
+            a += 1
+            while a < b and m[a].isspace():
+                a += 1
+            while b > a and m[b - 1].isspace():
+                b -= 1
+            if a < b:
+                yield a, b
+
     for call in _TEST_CALL.finditer(m):
         pos, name = call.end(), ""
         while True:  # `.only`, `.each(rows)`, `.each`table``
@@ -3002,25 +3104,18 @@ def vitest_retries(rel, text):
                 pos += 1
             if name not in _TABLE_CALLS or pos >= len(m) or m[pos] not in "(`":
                 break
-            end = find_close(m, pos) if m[pos] == "(" else m.find("`", pos + 1)
+            end = closes.get(pos, -1) if m[pos] == "(" else m.find("`", pos + 1)
             if end < 0:
                 break
             pos, name = end + 1, ""
-        close = find_close(m, pos) if m[pos:pos + 1] == "(" else -1
-        if close < 0:
+        if m[pos:pos + 1] != "(" or pos not in closes:
             continue
-        for a, b in split_args(m, pos + 1, close):
-            arg = m[a:b].strip()
-            if not (arg.startswith("{") and arg.endswith("}")):
+        for a, b in args(pos):
+            if not (m[a] == "{" and m[b - 1] == "}" and a in closes):
                 continue
-            first = m.index("{", a)
-            for start, end in split_args(m, first + 1, find_close(m, first)):
-                while start < end and text[start].isspace():
-                    start += 1
-                key = _JS_RETRY_KEY.search(text, start, end)
-                while key and m[key.start()] != text[key.start()]:
-                    key = _JS_RETRY_KEY.search(text, key.end(), end)  # a comment before the property
-                if key and not m[start:key.start()].strip() and retries_on(m, key):
+            for start, end in args(a):
+                key = _JS_RETRY_KEY.match(text, start, end)  # a comment is blank in m, so start is past it
+                if key and retries_on(m, key):
                     hits.add(key.start(), "retry")
     return hits.found
 
@@ -3074,6 +3169,8 @@ def js_script_retries(text):
 
 def python_retries(text):
     """A `flaky` mark that reruns: `pytest.mark.flaky`, or `flaky` from the flaky package. A string is never one."""
+    if "flaky" not in text:  # either spelling holds the word
+        return set()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         tree = ast.parse(text)
