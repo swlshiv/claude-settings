@@ -353,3 +353,15 @@ pcnb_bash("a delete on a local-path remote is allowed", VCS + " push " + slash(P
 pcnb_bash("gh api graphql deleteRef is refused",
           "gh api graphql -f query='mutation { deleteRef(input: {refId: \"REF_kw1\"}) { clientMutationId } }'", "deny")
 pcnb_bash("a delete quoted as text is allowed", 'echo "' + VCS + ' push origin --delete lane/open"', "allow")
+
+# Only a GitHub remote holds pull requests; a delete whose branches the call does not spell is unread.
+for _what, _url in (("a gitlab URL", "https://gitlab.com/o/n.git"), ("an scp path on another host", "git@myserver:/srv/git/app.git")):
+    pcnb_bash("a delete on %s is allowed" % _what, VCS + " push " + _url + " --delete lane/open", "allow", fake=PCNB_NOLIST)
+for _what, _url in (("an scp github.com URL", "git@github.com:y/x.git"),
+                    ("the cloud proxy URL", "http://local_proxy@127.0.0.1:4100/git/y/x")):
+    pcnb_bash("a delete on %s is judged" % _what, VCS + " push " + _url + " --delete lane/open", "deny")
+for _what, _command in (
+        ("a delete of an xargs placeholder", "echo lane/open | xargs -I{} " + VCS + " push origin --delete {}"),
+        ("a shortened delete flag", VCS + " push origin --del lane/open"),
+        ("an empty source and a heads/ ref", VCS + " push origin :heads/lane/open")):
+    pcnb_bash("%s is refused" % _what, _command, "deny")

@@ -23,7 +23,7 @@ from urllib.parse import unquote
 from guard_core import segment_tokens, split_segments
 import guard_core  # attribute call keeps `refuse` readable by rule_audit
 from guard_merge import READY_PAGE_MCP_TOOL as PR_TOOL, _gh_mark, _gh_root_repo_flag, _push_calls, gh_api_parts, gh_call_of, gh_root_repo_value, merge_module, read_cause
-from guard_push_delete import _colon_delete, _is_local_path, _push_config, _push_parse, _push_url_is_network, push_target
+from guard_push_delete import _colon_delete, _is_local_path, _push_config, _push_parse, _push_url_is_network, push_target, push_verdict
 from guard_run_cancel import _repo_name
 
 # Why it refuses, where it passes and what it does not cover: decision pr-close-needs-reason.
@@ -36,7 +36,8 @@ CLOSE_HINTS = ("close", "CLOSED", "--input", "graphql", "git/refs")
 REST_ROUTE = re.compile(r"^(?:https?://api\.github\.com)?/?(?:repos/([^\s?#]+?)/)?(pulls|issues)/([^/\s?#]+)/?(?:[?#].*)?$")
 REF_ROUTE = re.compile(r"^(?:https?://api\.github\.com)?/?repos/([^\s?#]+?)/git/refs/heads/([^\s?#]+?)/?(?:[?#].*)?$")
 # A cheap test for a push that can delete: `--delete` or a prefix of it, a short flag with `d`, or a `:branch` word.
-PUSH_DELETE_HINT = re.compile(r"""(?:\s|^)["']?(?::[^\s=]|--de|-[A-Za-z0-9]*d)""")
+PUSH_DELETE_HINT = re.compile(r"""(?:\s|^)["']?(?::[^\s=]|--de|-[A-Za-z0-9]*d|\+:)""")
+URL_HOST = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@]*@)?([^/:]+)(?::\d*)?(/.*)?|(?:[^/@:]*@)?([^/:]+):(.*))$")
 URL_SELECTOR = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/(?:pull|issues)/(\d+)")
 GRAPHQL_CLOSE = re.compile(r"\bclosePullRequest\b")
 GRAPHQL_UPDATE = re.compile(r"\bupdatePullRequest\b")
@@ -123,8 +124,19 @@ def _deleted_branches(args):
         name = name.removeprefix(":")
         if name.startswith("refs/") and not name.startswith("refs/heads/"):
             continue
-        names.append(name.removeprefix("refs/heads/"))
+        name = name.removeprefix("refs/heads/").removeprefix("heads/")
+        names.append("$" if "{}" in name else name)  # an xargs placeholder is unread, as a variable is
     return remote, [name for name in names if name]
+
+
+def _holds_pull_requests(url: str) -> bool:
+    """True for a github.com remote, or the cloud's git proxy (`http://...@127.0.0.1:<port>/git/<owner>/<name>`)."""
+    found = URL_HOST.match(url)
+    if not found:
+        return False
+    host, path = (found.group(1) or found.group(3) or "").lower(), found.group(2) or found.group(4) or ""
+    return host in ("github.com", "www.github.com", "ssh.github.com") or (
+        host in ("127.0.0.1", "localhost") and path.startswith("/git/"))
 
 
 def _judge_push(tool: str, args, where: str, overrides):
@@ -132,7 +144,8 @@ def _judge_push(tool: str, args, where: str, overrides):
     from guard_write import read_verb  # a later family, read at call time
     from git_reads import origin_slug
     remote, branches = _deleted_branches(args)
-    if not branches or read_verb("push", args):
+    # A forced push that may reach the default branch is rule force-push's refusal, which this one must not speak over.
+    if not branches or read_verb("push", args) or push_verdict(args, where, overrides) == "ask":
         return
     url = remote
     if not (_is_local_path(remote) or ":" in remote or any(mark in remote for mark in UNREAD)):
@@ -143,7 +156,7 @@ def _judge_push(tool: str, args, where: str, overrides):
             return  # no such remote: git refuses the push itself
     slug = None
     if url is not None and not any(mark in url for mark in UNREAD):
-        if not _push_url_is_network(url):
+        if not (_push_url_is_network(url) and _holds_pull_requests(url)):
             return
         slug = origin_slug(url)
     # no slug is an unread remote: judge_delete refuses it, as it gets no repo and no folder
