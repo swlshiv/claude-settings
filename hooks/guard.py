@@ -792,7 +792,7 @@ while True:
         _loading = "guard_env"
         from guard_env import (
             ENV_ADVICE, ENV_TOOL_REASON, SUBSTITUTION_PLACE_RE, _substitutions, env_heredoc_refusal, env_refusal,
-            is_env, substitution_commands,
+            is_env, substitution_commands, written_scripts_as_lines,
         )
         _loading = "guard_kill"
         from guard_kill import (
@@ -1972,7 +1972,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                 # kind == "stray" (rule push-stray-branch) is allowed: a stray branch is harmless and reversible.
 
     # 5. The environment file. This layer reads the command BEFORE normalization.
-    refusal, logged = env_refusal(strip_heredoc_bodies(raw, per_body=True))   # a data body drops, a script body stays
+    # A data body drops, a script body stays. A body written to a script file that runs is read as that script first.
+    refusal, logged = env_refusal(strip_heredoc_bodies(written_scripts_as_lines(raw), per_body=True))
     if not refusal:
         refusal, logged = env_heredoc_refusal(raw)
     if refusal:
