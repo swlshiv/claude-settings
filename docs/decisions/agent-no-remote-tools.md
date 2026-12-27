@@ -84,7 +84,7 @@ The PermissionRequest entry stays.
 
 ## Cost
 
-- The mod starts a `python3` for each agent MCP call, reads included (`python` when that run fails), and none for the session's own call (`mods/session-board/session-board.test.mjs` pins the latter). An allowed call writes no file, and a refusal appends a guard log line (`amk_cost_case`, tests/guard/s44300-agent-mcp-kind.py).
+- The mod starts a `python3` for each agent MCP call, reads included (`python` when that run fails), and none for the session's own call (`mods/session-board/session-board.test.mjs` pins the latter). An allowed call writes no file, and a refusal appends a guard log line (`amk_cost_case`, tests/guard/s44350-agent-mcp-kind.py).
 - A terminal command costs at most one guard process start, in every session. An agent's writes what a shell call writes, and the session's writes nothing; class `McpToolMatcher` in `lint/test_settings_matcher.py` pins its matcher entry.
 - One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; classes `McpGuardStarts` and `ActingToolMatcher` in `lint/test_settings_matcher.py` pin the one guard entry and its names.
 - The session's own call to a newly matched tool writes no file and starts no further process (`amk_cost_case`).

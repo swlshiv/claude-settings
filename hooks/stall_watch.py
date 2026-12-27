@@ -99,6 +99,8 @@ Stop: stall_watch.py --stop
   the last 64 KB of a quiet agent's transcript, widened to hold a whole last record. Cost: one stat per
   running agent, one tail read per quiet agent. Any error prints nothing and exits 0. No posix check. With stop_hook_active
   true only the green, unqueued check speaks.
+  Every Stop, a blocked one's too, first drops the main loop's one-driver holds (guard_holder.release_main,
+  decision one-driver). Cost: one stat with no hold file, else the hold lock and one read. It prints nothing.
   Green, unqueued check (rule green-unqueued): a PR this session marked ready, whose watcher line reads green and names
   `merge N --confirm` (Unqueued), blocks the Stop until the session makes that call, at most twice for a PR in one
   turn, counted afresh after a new verdict. It asks only where the merge grant and the repo's merge.standingGrant allow a merge (merge_granted), and not under the owner's `override green-unqueued 2h`.
@@ -3275,6 +3277,11 @@ def stop():
         active = call.get("stop_hook_active") is True
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         return 0
+    try:  # decision one-driver: the main loop's turn ended, so its own holds end, after a blocked Stop too
+        import guard_holder
+        guard_holder.release_main(call)
+    except Exception:  # a fault here never changes what this hook prints
+        pass
     global SESSION_CWD
     SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
     queue = Unqueued()

@@ -10,14 +10,20 @@ Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in 
 - A `computer_batch` or `app_batch` whose every item is in `SCREEN_READ_ACTIONS` is a read. A batch with one input item, or with no items, is input.
 - `release_full_control` and `app_release` (`SCREEN_RELEASE_TOOLS`) take no hold and are never refused by this rule. Each drops the caller's own screen hold, and leaves another holder's in place.
 - An agent's simulator input with no `device` or `udid`, or with one that is no UDID (a device name, `booted`), is refused: it names the UDID. The session's own call passes.
-- A hold ends at the agent's SubagentStop, or 600 s after its last input. A stop that the guard refuses keeps the hold. Nothing handles `TaskStop`.
+- A hold ends on an event, never on time (decision `time-limits-end-hangs-only`: a number the repo picks for itself is not a fixed limit). A hold records the session, the `agent_id`, the wall-clock time it was taken and the payload's `transcript_path`. A holder's further input writes nothing.
+- A hold ends at its agent's SubagentStop. A stop that the guard refuses keeps the hold.
+- The main loop's Stop drops that session's main-loop holds, a blocked Stop's next run too. Its agents' holds stay. It runs inside `hooks/stall_watch.py --stop`, and a fault there changes no output.
+- At a conflict only, a hold is dead, and the caller takes the target, when one of these is sure. Anything that cannot be read keeps the hold.
+  - An agent's hold: the last record of its transcript is the harness's interrupt note (`override.INTERRUPT_NOTE`), as after `TaskStop` or Esc. Both the Agent and the Workflow transcript places are read.
+  - A holder of another session: no session record has its id, or each record with it reads confirmed not live. A sessions folder that cannot be listed, or a record file that cannot be read or parsed, keeps the hold.
+  - Any holder: every live record of its session started after the hold was taken, so the hold belongs to an earlier process (app restart or resume).
+  - A main-loop holder of another session whose live records say `idle`. Never an agent's hold.
 - The judgment is `hooks/guard_holder.py`. The guard runs it after every other rule, so a call another rule refuses records no hold. The session's own Chrome and computer-use calls meet this rule alone.
 - While rule `agent-no-mcp-tools` stands (decision `agent-no-remote-tools`), it refuses an agent's simulator, Chrome and computer-use calls first, since no allow entry covers them. So until the opening change, the holds are the sessions' own.
-- The owner's typed override lifts it (`owner-override`).
+- The refusal promises no time. The owner's typed override lifts it (`owner-override`) and moves the hold to the caller, so the old holder is refused next.
 
 Lane picks the owner may reverse:
 
-- The 600 s. The owner has not ruled the number.
 - Counted as input: `mouse_move`, `switch_display`, `write_clipboard`, `teach_batch`, `teach_step`, `app_focus`, `app_bring_to_current_space` and the Chrome `resize_window`.
 - Counted as reads: the Chrome `computer` actions `screenshot`, `zoom` and `wait`, and the same three and `cursor_position` in a screen batch.
 
@@ -27,13 +33,20 @@ Two sessions or agents tap, type or click the same device, tab or screen, and ea
 
 ## Cost
 
-- State: one file under `<config>/state/` and its lock file beside it, not pinned by name. Each input call takes the lock and reads the file. A holder's own hold is rewritten only when it is old enough, and a read and a refused call write no hold. The case `one-driver: a read writes no hold, and a hold is rewritten at most about once a minute` (tests/guard/s44400-one-driver.py) pins the writes.
-- An agent's SubagentStop takes the lock and reads the file only when the file exists, and writes only when it drops a hold.
+- State: one file under `<config>/state/` and its lock file beside it, not pinned by name. Each input call takes the lock and reads the file. It writes only when the holder changes. A read and a refused call write no hold. The case `one-driver: a read writes no hold, and a holder's further input writes nothing` (tests/guard/s44400-one-driver.py) pins the writes.
+- An agent's SubagentStop and the main loop's Stop take the lock and read the file only when the file exists, and write only when they drop a hold. The case `one-driver: the main loop's Stop writes nothing with no hold, and a broken state changes no output` pins the Stop.
+- At a conflict: one tail read of an agent holder's transcript, then the session records and a process start-time read for each record of the holder's session. The time is unmeasured. The Stop adds no hook entry and no process; its added time is unmeasured.
 - Processes: at most one guard start per call to a Chrome or computer-use tool that the matcher names, in every session, a Chrome `computer` screenshot included. The simulator tool was matched already. The time of a start is unmeasured. In `lint/test_settings_matcher.py`, class `ActingToolMatcher` pins the driving names, and class `McpGuardStarts` pins that an unlisted MCP tool starts none.
 
 ## Gaps
 
-- A hold may expire as much as 60 s early, since its time is the last write.
+- A holder that ends its turn to wait for pending work loses its main-loop hold.
+- After an Esc of the main loop while background work keeps the session `busy`, the hold stays until the next turn end.
+- Whether a session's status turns `idle` after Esc is unmeasured.
+- Whether a stopped workflow's agents end on the interrupt note is unmeasured.
+- A separate config folder has its own hold file, so its holds and another folder's do not see each other.
+- A session that writes no session record reads as gone to another session. Which kinds of session write none is unmeasured.
+- A hold that outlives its process (no turn end before a restart) is not rewritten by the next input, so another session may still take it.
 - A state file that cannot be read or parsed holds nothing, and the next input rewrites it. A lock that cannot be taken lets the call through.
 - The session's own call that names a simulator by device name or `booted` counts as a target apart from its UDID.
 - A Chrome call with no `tabId` takes no hold. `select_browser` is not judged.
@@ -42,5 +55,6 @@ Two sessions or agents tap, type or click the same device, tab or screen, and ea
 
 Kind: process
 Home: hooks/guard_holder.py
+Home: hooks/stall_watch.py
 Home: hooks/shared_names.py
 Home: settings.json
