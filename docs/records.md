@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a6b81a9f438cf0eeaae156f49bd7d0bbe695ac67
+Built from commit 5a7865b93d64cba12f14fb43b9a164972bfca73d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -1037,6 +1037,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `coordinator-duty-sheet` | Coordinator duty sheet: plan (owner chat, 11:03 CST Dec 10, 2026, unbacked; to be filed) | [`docs/plans/coordinator-duty-sheet.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/coordinator-duty-sheet.md) |
 | `coordinator-role` | Coordinator role: plan (approved 19:36 CST Dec 7, ruling own-1066-a-approve-coordinator-plan) | [`docs/plans/coordinator-role.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/coordinator-role.md) |
 | `debate-model-tiers` | Plan: which refuters run Opus | [`docs/plans/debate-model-tiers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/debate-model-tiers.md) |
+| `degen-page-switch` | Plan: switch degen's waiting page to the hosted page | [`docs/plans/degen-page-switch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/degen-page-switch.md) |
 | `grant-reaches-lanes` | Plan: an owner grant typed in one session reaches the session it names | [`docs/plans/grant-reaches-lanes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/grant-reaches-lanes.md) |
 | `hook-cap-test-1202` | Hook text over 10,000 characters: one local run on CLI 2.1.334, this sign-in only | [`docs/plans/hook-cap-test-1202.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/hook-cap-test-1202.md) |
 | `local-session-reach` | Plan: reach between local and cloud sessions | [`docs/plans/local-session-reach.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/local-session-reach.md) |
