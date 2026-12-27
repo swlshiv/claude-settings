@@ -1,11 +1,16 @@
 """Runs the test files a pull request edits, in the caller's merge checkout (the working folder).
-`python3 touched_tests.py --profile NAME`. Exit 0 green, 1 red.
+`python3 touched_tests.py --profile NAME [--shard=<i>/<n>] [--seconds=<file>]`. Exit 0 green, 1 red.
 
 The change is HEAD^1..HEAD. NAME is a profile of `REPLAY_PROFILES` (hooks/mutate_guard.py), which says which files
-are tests, what installs their packages and what runs one. Only the edited ones run: a green run proves no other test."""
+are tests, what installs their packages and what runs one. Only the edited ones run: a green run proves no other test.
+
+With a shard, the run takes part i of n of the edited test files; the n parts together hold each file once. `--seconds`
+names a JSON object {path: seconds} in the checkout that balances them."""
 import argparse
 import contextlib
+import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -14,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "hooks"))
 import mutate_guard  # noqa: E402  the profiles
 import mutate_shared  # noqa: E402  the pick, the install, the links and the hang stop
+from shard_balance import balanced  # noqa: E402  the one split by seconds
 from tree_export import unlink_dir  # noqa: E402
 from utf8_streams import force_utf8_streams  # noqa: E402
 
@@ -32,6 +38,35 @@ def batch_prefix() -> str:
     sys.path.insert(0, os.path.join(HERE, "..", "..", "merge"))
     import merge
     return merge.BATCH_PREFIX
+
+
+def read_shard(value: str):
+    """(i, n) of a `<i>/<n>` value with 1 <= i <= n, else None."""
+    match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
+    if not match or int(match.group(1)) > int(match.group(2)):
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def read_seconds(path: str) -> dict:
+    """{path: seconds} of the JSON file `path`. OSError or ValueError when it cannot be read as positive numbers by path."""
+    with open(path, encoding="utf-8-sig") as handle:
+        table = json.load(handle)
+    if not isinstance(table, dict):
+        raise ValueError("not a JSON object")
+    for name, value in table.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < float("inf"):
+            raise ValueError("%s has the seconds %r" % (name, value))
+    return table
+
+
+def shard_of(picked: list, shard: tuple, seconds: dict) -> list:
+    """The entries of `picked` (picked_suites) that shard (i, n) runs, in their order. A file with no seconds counts as the mean of
+    those listed. With none listed, the shards differ by one file at most."""
+    unlisted = sum(seconds.values()) / len(seconds) if seconds else 1
+    shards = balanced({(suite, index): seconds.get(suite, unlisted) for index, suite in picked}, shard[1])
+    mine = set(shards[shard[0] - 1]) if shard[0] <= len(shards) else set()
+    return [(index, suite) for index, suite in picked if (suite, index) in mine]
 
 
 def real_folders():
@@ -98,6 +133,9 @@ def execute(root: str, part: dict, suite: str, folder):
     """Run one test file under the hang stop: (exit code, its output, True when it was stopped). OSError when it cannot start."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    # action.yml passes its own inputs in these; a caller's test must not read them.
+    env.pop("SHARD", None)
+    env.pop("TIMING", None)
     return mutate_shared.run_in_group(mutate_shared.suite_command(part, suite, folder),
                                       os.path.join(root, part.get("cwd", "")), env=env)
 
@@ -120,13 +158,25 @@ def run(root: str, part: dict, suite: str, folder) -> bool:
 def main(argv=None, profiles=None) -> int:
     parser = argparse.ArgumentParser(description="Run the test files a pull request edits.")
     parser.add_argument("--profile", required=True)
-    name = parser.parse_args(argv).profile
+    parser.add_argument("--shard", default="")
+    parser.add_argument("--seconds", default="")
+    args = parser.parse_args(argv)
+    name = args.profile
     profiles = mutate_guard.REPLAY_PROFILES if profiles is None else profiles
     force_utf8_streams("replace")
     if name not in profiles:
         say("unknown profile %r; known: %s" % (name, ", ".join(sorted(profiles))))
         return 1
+    shard = read_shard(args.shard) if args.shard else None
+    if args.shard and not shard:
+        say("shard %r: want <i>/<n> with 1 <= i <= n. Nothing ran." % args.shard)
+        return 1
     root = os.getcwd()
+    try:
+        seconds = read_seconds(args.seconds) if args.seconds else {}
+    except (OSError, ValueError) as error:
+        say("cannot read the seconds file %s, so no test ran: %s" % (args.seconds, error))
+        return 1
     try:
         # A depth-1 clone holds no parent commit, though HEAD still names them.
         for parent in ("HEAD^1", "HEAD^2"):
@@ -148,11 +198,17 @@ def main(argv=None, profiles=None) -> int:
         return 0
 
     parts, picked = picked_suites(root, profiles[name], files)
+    edited = len(picked)
+    if shard:
+        picked = shard_of(picked, shard, seconds)
     unrun = sorted(set(files) - {suite for _index, suite in picked})
     if unrun:
         say("not run here: %s" % ", ".join(unrun))
     if not picked:
-        say("no edited test file among %d changed files; this run proves no test" % len(files), summary=True)
+        if shard:
+            say("shard %s holds none of the %d edited test files; this run proves no test" % (args.shard, edited), summary=True)
+        else:
+            say("no edited test file among %d changed files; this run proves no test" % len(files), summary=True)
         return 0
 
     with installed(root, parts) as (folders, why):

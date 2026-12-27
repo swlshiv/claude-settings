@@ -8,6 +8,14 @@ inputs:
   profile:
     description: "A REPLAY_PROFILES name in hooks/mutate_guard.py: how to read the caller's repository."
     required: true
+  shard:
+    description: "<i>/<n>: run part i of n of the edited test files. Empty: all of them."
+    required: false
+    default: ""
+  seconds:
+    description: "A JSON file in the checkout, {path: seconds}, that balances the shards. Empty: by file count."
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -17,7 +25,9 @@ runs:
       env:
         TOOL: ${{ github.action_path }}/touched_tests.py
         PROFILE: ${{ inputs.profile }}
-      run: python3 "$TOOL" --profile "$PROFILE"
+        SHARD: ${{ inputs.shard }}
+        TIMING: ${{ inputs.seconds }}
+      run: python3 "$TOOL" --profile "$PROFILE" --shard="$SHARD" --seconds="$TIMING"
     # A Windows runner starts the hang shell and the script with `python`, not the `python3` of the Microsoft Store alias.
     - name: Run the edited test files (Windows)
       if: runner.os == 'Windows'
@@ -25,4 +35,6 @@ runs:
       env:
         TOOL: ${{ github.action_path }}/touched_tests.py
         PROFILE: ${{ inputs.profile }}
-      run: python "$TOOL" --profile "$PROFILE"
+        SHARD: ${{ inputs.shard }}
+        TIMING: ${{ inputs.seconds }}
+      run: python "$TOOL" --profile "$PROFILE" --shard="$SHARD" --seconds="$TIMING"

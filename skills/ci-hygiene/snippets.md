@@ -362,7 +362,7 @@ jobs:
 
 ### Child's edited-tests job
 
-The child runs the test files that a pull request edits in one job, `touched`. The action is `actions/touched-tests`. Its one input is `profile`, a `REPLAY_PROFILES` name.
+The child runs the test files that a pull request edits in one job, `touched`. The action is `actions/touched-tests`. Its required input is `profile`, a `REPLAY_PROFILES` name.
 
 ```yaml
 on:
@@ -418,6 +418,53 @@ jobs:
 
 - The action starts `python` on Windows, so `setup-python` puts it on PATH.
 - The draft state is in the concurrency group, as in `lane-touched-tests.yml`. A run on a ready PR then cancels no draft run.
+
+When the edited files take too long in one job, split them over runners. The input `shard` is `<i>/<n>`: part `i` of `n`. The
+`n` parts together hold each edited test file once, whatever `n` is, so the count changes only the speed. Any other value is red.
+The `count` job starts one shard per edited file under the test folder, three at most. A folder that holds only test files then
+starts no empty shard. Replace `touched` with these two jobs:
+
+```yaml
+jobs:
+  count:
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.count.outputs.shards }}
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {fetch-depth: 2, persist-credentials: false}
+      - id: count
+        run: |
+          files=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- '<test folder>')
+          n=$(printf '%s\n' "$files" | grep -c . || true)
+          if [ "$n" -lt 1 ]; then n=1; elif [ "$n" -gt 3 ]; then n=3; fi
+          echo "shards=$(seq 1 "$n" | jq -cs .)" >> "$GITHUB_OUTPUT"
+  touched:
+    needs: count
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.count.outputs.shards) }}  # the only axis
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {fetch-depth: 2, persist-credentials: false}
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable
+        with:
+          profile: <REPLAY_PROFILES name>
+          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+          # seconds: <JSON file in the repo, {"path/of/test": seconds}>
+```
+
+- A shard with no file stays green and installs nothing. Its log and job summary say `shard i/n holds none of the ... edited test
+  files; this run proves no test`.
+- `not run here:` in a shard's log names the other shards' files too. One green shard is not the whole list.
+- With no `seconds` file the shards differ by one file at most. With one, the longest file goes first, to the lightest shard. A
+  file that it does not list counts as the mean of those it lists, and still runs.
+- A split by file cannot cut one long file. banchi's `harness/tests/t7/send_markdown.py` took about 22 minutes alone, so its
+  shard takes that long at least.
 
 ## 5b. Prove the head after `gh pr ready`
 
