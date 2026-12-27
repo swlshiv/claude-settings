@@ -68,23 +68,25 @@ hole are masked.
 Test retries, read apart from the files above, also from YAML:
 - A runner config (a playwright, vitest, jest, wdio or cypress `*.config.*` or `*.conf.*` file, a `*config.*` JS file
   that imports from one, or nextest.toml): `retries` or `retry` set to anything but 0 or false.
-- JS that is read and runner configs: `retryTimes(` above 0. Python tests: a `pytest.mark.flaky` or `flaky.flaky` mark.
+- JS that is read and runner configs: `retryTimes(` above 0, and `retries` in a `describe.configure(` call.
+  Python tests: a `pytest.mark.flaky` or `flaky.flaky` mark.
+- An .xctestplan: `testRepetitionMode` set to `retryOnFailure`.
+- A Python or JS file that is no test, starts a process and names a runner in a list item or an argument: the
+  switches below, read from the string items of one list or one call.
 - Workflows and actions under .github/, Makefiles, `*.mk`, pytest ini files, package.json and shell scripts, comments
   cut: `-retry-tests-on-failure`, `-test-iterations` above 1 without `-run-tests-until-failure` (that is a stress run),
   `--reruns` above 0, and `--retries` above 0 on a command that names playwright, nextest, vitest, jest or mocha. A
   shell test's quoted strings and here-documents are fixtures.
-A network retry, a rerun of a CI job and a retry in product code are none. Blind spots: a switch in a Python or JS
-script, `retries` set in a spec file (`describe.configure`), and an .xctestplan's repetition mode.
+A network retry, a rerun of a CI job and a retry in product code are none. Blind spots: a switch inside one longer
+Python or JS string that is no list item and no argument, and a runner started through a helper in another file.
 
 Keep marker: a comment on the finding's own line, `# time-pinned-ok: <reason>` (Python, shell) or
 `// time-pinned-ok: <reason>` (JS, TS, Swift), keeps that finding out of the listing. It keeps every
-category except an elapsed-assert, which stays listed: a timed test uses a synthetic clock, and the marker
-never keeps a hang guard's elapsed read. The reason must not be blank. A marker on another line, or marker text inside a string,
-keeps nothing. It is read from real comments only: Python from tokenizer comment tokens, JS and Swift from
+category except an elapsed-assert and a retry, which stay listed: a timed test uses a synthetic clock, a flaky
+test is mended or deleted, and the marker stands in for neither. The reason must not be blank. A marker on
+another line, or marker text inside a string, keeps nothing. It is read from real comments only: Python from tokenizer comment tokens, JS and Swift from
 the `//` comment spans the masker blanks (a block comment is not a marker). A kept finding is counted,
 never listed.
-
-The keep marker keeps a retry as it keeps a sleep.
 
 Paths are relative to <root>. Output is one `<path>:<line>: <category>: <source line>` per finding
 (one per line and category), then `UNREAD <path>: <reason>` per file that could not be read, then a
@@ -122,8 +124,8 @@ does. YAML, JSON and shell constants are out of step one. Limit: a number reache
 (`n = 30; timeout = n`) is not read.
 The summary and the `--json` counts name `retry` only when one is listed.
 Cost: one `git ls-files` (or one folder walk outside a git tree), one read of each scanned file, one first-line
-read of each file with no extension, and one more read of each file read for a retry,
-which is parsed only when its text holds a retry word. `--base` reads a touched Python check tool once more
+read of each file with no extension, and one more read of each file read for a retry, every Python and JS file
+among them. It is parsed only when its text holds a retry word, and a script only when it holds a retry switch. `--base` reads a touched Python check tool once more
 for fixed numbers. No process starts per file and none stays running.
 """
 import argparse
@@ -151,7 +153,7 @@ TEXT_MAX = 120
 REMEDY = {
     "sleep": "remedy: wait on the event, or inject a fake clock; a real wait needs `time-pinned-ok: <reason>` in a comment on that line",
     "elapsed-assert": "remedy: inject a synthetic clock and assert on it; time-pinned-ok does not keep an elapsed-assert",
-    "retry": "remedy: find the cause of the flake, or delete the test with its reason (decision test-practices, P6)",
+    "retry": "remedy: find the cause of the flake, or delete the test with its reason (decision test-practices, P6); time-pinned-ok does not keep a retry",
     FIXED: "remedy: a time limit on a subprocess goes, and the run stops on a hang with _nowindow.run_until_hang; read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
 }
 
@@ -2052,12 +2054,22 @@ _QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
 _JS_RETRY_KEY = re.compile(r"""(?<![\w$.])(?:retries|retry)\s*(?::|=(?![=>]))|(["'])(?:retries|retry)\1\s*:""")
 
 
+_DESCRIBE_CONFIGURE = re.compile(r"(?<![\w$])describe\s*\.\s*configure\s*\(")
+_PLAN_RETRY = re.compile(r'"testRepetitionMode"\s*:\s*"retryOnFailure"')
+# A script's switch is read only where the script also starts a process and names a runner.
+_SWITCH_MARKS = ("-retry-tests-on-failure", "--reruns", "--retries", "-test-iterations")
+_SWITCH_NEEDLE = re.compile("|".join(_SWITCH_MARKS))
+_RUNNER_WORD = re.compile(r"(?:\S*/)?(?:xcodebuild|playwright|cargo-nextest|nextest|vitest|jest|mocha|pytest)")
+_PY_STARTS = re.compile(r"(?:subprocess|_nowindow)\.\w+|os\.(?:system|popen|exec\w+|spawn\w+)|asyncio\.create_subprocess_\w+")
+_JS_STARTS = re.compile(r"""child_process|(?<![\w$])execa(?![\w$])|Bun\.spawn|["']zx["']""")
+
 # Every spelling of a retry holds one of these, so a file without one is not parsed again.
 _RETRY_NEEDLE = re.compile(r"retr|rerun|flaky|test-iterations", re.I)
 
 
 def retry_reader(root, rel):
-    """How `rel` is read for a test retry: "js", "python", "toml", "switches" or "shell"; None when it is not read."""
+    """How `rel` is read for a test retry: "js", "python", "jsscript", "pyscript", "toml", "xctestplan",
+    "switches" or "shell"; None when it is not read."""
     import check_retired_names  # the one home of the vendored paths (SKIP)
     parts = rel.split("/")
     base, folders = parts[-1], parts[:-1]
@@ -2066,14 +2078,16 @@ def retry_reader(root, rel):
         return None
     if base == "nextest.toml":
         return "toml"
+    if ext == ".xctestplan":
+        return "xctestplan"
     if base in SWITCH_FILES or ext == ".mk" or (ext in (".yml", ".yaml") and ".github" in folders):
         return "switches"
     if ext in JS_EXTS:
-        return "js" if _ANY_CONFIG.fullmatch(base) or finder_kind(root, rel) == "js" else None
+        return "js" if _ANY_CONFIG.fullmatch(base) or finder_kind(root, rel) == "js" else "jsscript"
     if ext in SHELL_EXTS:
         return "shell"
     if ext == ".py":
-        return "python" if kind_of(rel) == "python" else None
+        return "python" if kind_of(rel) == "python" else "pyscript"
     path = os.path.join(root, rel)
     if ext or not os.path.isfile(path):
         return None
@@ -2083,17 +2097,23 @@ def retry_reader(root, rel):
     except OSError:
         return "shell"
     words = first[2:].decode("ascii", "replace").split() if first.startswith(b"#!") else []
-    return "shell" if any(SHEBANGS.get(w.rsplit("/", 1)[-1]) == "shell" for w in words) else None
+    kind = next((kind for w in words for name, kind in SHEBANGS.items()
+                 if re.fullmatch(name + r"[\d.]*", w.rsplit("/", 1)[-1])), None)
+    return {"shell": "shell", "python": "pyscript", "js": "jsscript"}.get(kind)
 
 
 def js_retries(rel, text):
-    """A retry count in a runner config, and a `retryTimes(` call in any JS that is read."""
+    """A retry count in a runner config or a `describe.configure(` call, and a `retryTimes(` call, in any JS that
+    is read."""
     base = rel.rsplit("/", 1)[-1]
-    comments = []
-    m = mask_js(text, comments)
+    m = mask_js(text)
     hits = Hits(m)
     if _RUNNER_NAME.fullmatch(base) or (_ANY_CONFIG.fullmatch(base) and _RUNNER_IMPORT.search(text)):
-        for mm in _JS_RETRY_KEY.finditer(text):
+        spans = [(0, len(text))]
+    else:
+        spans = [(mm.end() - 1, find_close(m, mm.end() - 1)) for mm in _DESCRIBE_CONFIGURE.finditer(m)]
+    for a, b in spans:
+        for mm in _JS_RETRY_KEY.finditer(text, a, b if b >= 0 else len(text)):
             if m[mm.start()] != text[mm.start()]:
                 continue  # inside a comment or a string
             value = m[mm.end():scan_expr(m, mm.end())].strip()
@@ -2101,7 +2121,30 @@ def js_retries(rel, text):
                 hits.add(mm.start(), "retry")
     for mm in re.finditer(r"(?<![\w$])retryTimes\s*\((?!\s*0\s*[,)])", m):
         hits.add(mm.start(), "retry")
-    return hits.found, kept_lines(text, comments, KEEP_MARKER["js"])
+    return hits.found
+
+
+def js_script_retries(text):
+    """A retry switch in the string items of an array or a call, in a script that starts a test runner."""
+    if not (_SWITCH_NEEDLE.search(text) and _JS_STARTS.search(text)):
+        return set()
+    m = mask_js(text)
+    lines = Hits(m).starts
+    groups = []
+    for mm in re.finditer(r"[\[(]", m):
+        close = find_close(m, mm.start())
+        if close < 0:
+            continue
+        items = []
+        for a, b in split_args(m, mm.start() + 1, close):
+            while a < b and m[a].isspace():
+                a += 1
+            piece = text[a:b].rstrip()
+            quoted = len(piece) > 1 and piece[0] in "'\"`" and m[a + len(piece) - 1] == piece[0]
+            value = re.sub(r"\$\{[^}]*\}", "$", piece[1:-1]) if quoted else "$"
+            items.append((value, bisect_right(lines, a)))
+        groups.append(items)
+    return script_switches(groups)
 
 
 def python_retries(text):
@@ -2116,7 +2159,46 @@ def python_retries(text):
         name = dotted(node) if isinstance(node, (ast.Name, ast.Attribute)) else None
         if name and imports.get(name, name) in ("pytest.mark.flaky", "flaky.flaky"):
             found.add((node.lineno, "retry"))
-    return found, python_kept(text)
+    return found
+
+
+def python_script_retries(text):
+    """A retry switch in the string items of a list, tuple or call, in a script that starts a test runner."""
+    if not _SWITCH_NEEDLE.search(text):
+        return set()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tree = ast.parse(text)
+    imports = {a.asname or a.name: node.module + "." + a.name for node in ast.walk(tree)
+               if isinstance(node, ast.ImportFrom) and node.module for a in node.names}
+
+    def value(node):
+        if isinstance(node, ast.JoinedStr):
+            return "".join(value(v) for v in node.values)
+        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else "$"
+
+    starts, groups = False, []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = dotted(node.func) or ""
+            starts = starts or bool(_PY_STARTS.fullmatch(imports.get(name, name)))
+            groups.append([(value(a), a.lineno) for a in node.args])
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            groups.append([(value(e), e.lineno) for e in node.elts])
+    return script_switches(groups) if starts else set()
+
+
+def script_switches(groups):
+    """The retries among `groups`, each the (text, line) items of one list or call. The runner may be named in
+    another group than the switch, so every runner name of the file is put before each group."""
+    runners = {w for g in groups for v, _ in g for w in v.split() if _RUNNER_WORD.fullmatch(w)}
+    if not runners:
+        return set()
+    found = set()
+    for g in groups:
+        if switches_retry(" ".join([*sorted(runners), *(v for v, _ in g)])):
+            found.update((line, "retry") for v, line in g if any(w in v for w in _SWITCH_MARKS))
+    return found
 
 
 def switches_retry(command):
@@ -2148,13 +2230,10 @@ def line_retries(rel, text, reader):
             for k in range(start, min(end + 1, len(lines))):
                 bodies[k] = ""
     ini = parts[-1] in ("setup.cfg", "tox.ini", "pytest.ini")
-    code, kept = [], set()
-    for n, line in enumerate(bodies, 1):
+    code = []
+    for line in bodies:
         line = line.rstrip("\r")
         cut = "" if ini and line.lstrip().startswith(";") else (workflow_steps.uncommented(line) or [""])[0]
-        marker = KEEP_MARKER["python"].search(line[len(cut):])
-        if marker and marker.group(1).strip():
-            kept.add(n)
         code.append(_QUOTED.sub("''", cut) if fixtures else cut)
     found = set()
     if reader == "toml":
@@ -2162,24 +2241,23 @@ def line_retries(rel, text, reader):
             got = re.match(r"\s*retries\s*=\s*(.*?)\s*$", line)
             if got and got.group(1) != "0" and not re.search(r"\bcount\s*=\s*0\b", got.group(1)):
                 found.add((n, "retry"))
-        return found, kept
+        return found
     start = 0
     while start < len(code):
         end = start
         while code[end].endswith("\\") and end + 1 < len(code):
             end += 1
         if switches_retry(" ".join(c.rstrip("\\") for c in code[start:end + 1])):
-            marks = ("-retry-tests-on-failure", "--reruns", "--retries", "-test-iterations")
-            found.update((n + 1, "retry") for n in range(start, end + 1) if any(w in code[n] for w in marks))
+            found.update((n + 1, "retry") for n in range(start, end + 1) if any(w in code[n] for w in _SWITCH_MARKS))
         start = end + 1
-    return found, kept
+    return found
 
 
 def add_retries(root, rel, findings, unread):
-    """Append the retries of `rel` to findings, or `rel` to unread. Returns the count the keep marker holds back."""
+    """Append the retries of `rel` to findings, or `rel` to unread. The keep marker never holds a retry back."""
     reader = retry_reader(root, rel)
     if reader is None or any(u["path"] == rel for u in unread):
-        return 0
+        return
     try:
         with open(os.path.join(root, rel), "rb") as f:
             data = f.read(MAX_BYTES + 1)
@@ -2187,22 +2265,28 @@ def add_retries(root, rel, findings, unread):
             raise ValueError(f"over {MAX_BYTES} bytes")
         text = data.decode("utf-8-sig")
         if not _RETRY_NEEDLE.search(text):
-            return 0
+            return
         if reader == "js":
-            found, kept = js_retries(rel, text)
+            found = js_retries(rel, text)
+            if kind_of(rel) is None:  # a check tool is a script too
+                found |= js_script_retries(text)
+        elif reader == "jsscript":
+            found = js_script_retries(text)
         elif reader == "python":
-            found, kept = python_retries(text)
+            found = python_retries(text)
+        elif reader == "pyscript":
+            found = python_script_retries(text)
+        elif reader == "xctestplan":
+            found = {(text.count("\n", 0, mm.start()) + 1, "retry") for mm in _PLAN_RETRY.finditer(text)}
         else:
-            found, kept = line_retries(rel, text, reader)
+            found = line_retries(rel, text, reader)
     except (OSError, SyntaxError, ValueError, RecursionError, MemoryError) as e:
         unread.append({"path": rel, "reason": f"cannot be read for a retry: {type(e).__name__}: {e}"})
-        return 0
+        return
     rows = re.split(r"\r\n|\r|\n", text)
     for line, category in sorted(found):
-        if line not in kept:
-            findings.append({"path": rel, "line": line, "category": category, "lang": reader,
-                             "text": rows[line - 1].strip()[:TEXT_MAX]})
-    return sum(1 for line, _ in found if line in kept)
+        findings.append({"path": rel, "line": line, "category": category, "lang": reader,
+                         "text": rows[line - 1].strip()[:TEXT_MAX]})
 
 
 # ---- driver ------------------------------------------------------------------------------------------
@@ -2328,7 +2412,7 @@ def main(argv=None):
             findings.append({"path": rel, "line": line, "category": category, "lang": kind,
                              "text": src[:TEXT_MAX]})
     for rel in files:
-        kept_total += add_retries(root, rel, findings, unread)
+        add_retries(root, rel, findings, unread)
     findings.sort(key=lambda f: (f["path"], f["line"]))
     counts = {c: sum(1 for f in findings if f["category"] == c) for c in CATEGORIES}
     if any(f["category"] == "retry" for f in findings):
