@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "id": "mac-gets-merges-by-itself",
+ "title": "A merged change reaches the owner's Mac by itself",
+ "status": "todo",
+ "blockedBy": [],
+ "updatedAt": "2026-12-27T16:02:44-06:00",
+ "why": "A cloud merge waits until a session starts on the Mac.",
+ "source": "Session session_017No8sesbDSALRtrXK83jCo, mail 16:02 CST Dec 27, after the owner asked it for refuters at 15:55.",
+ "note": "Waits on page item 1430."
+}
