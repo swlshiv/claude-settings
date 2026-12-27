@@ -1084,7 +1084,7 @@
     "mac-fetches-merges-job": {
       "added": "2026-12-27T22:03:00Z",
       "alone": true,
-      "context": "Goal: a merged change reaches your Mac by itself: Claude's rules and hooks, and the folders Chrome loads\nProblem (rule): May a second scheduled job run on your Mac to fetch merged changes, when only you can allow one?\nBased on (notes): the asking session reports that two refuters read the current design and both said revise, after your ask at 15:55 CST Dec 27\nDeparts from: main brings a merge to the Mac when a session starts there, with only the daily clean-up scheduled \u2014 a second job fetches on a schedule\nWaiting on: nothing built yet; that session acts next\nThe same question is in that session's chat, and an answer there closes this: https://claude.ai/code/session_017No8sesbDSALRtrXK83jCo",
+      "context": "Goal: a merged change reaches your Mac by itself, for Claude's rules and for Chrome's folders\nProblem (rule): Should a small job on your Mac fetch merged changes every 15 minutes, since your Nov 17 ruling rules out a timer that asks GitHub?\nBased on (read): no lookup runs on any prompt and no fallback timer asks on a clock (docs/decisions/stale-install-cost.md:5)\nBased on (ruling): decisions/stale-install-cost (2026-11-17 09:34), may be stale: it was made for Claude's rules, before Chrome's folders needed updates.\nBased on (notes): the asking session reports that two refuters checked the design and both said revise\nDeparts from: main has no fallback timer asking GitHub on a clock \u2014 a job on the Mac asks every 15 minutes\nWaiting on: nothing built yet; that session acts next\nThe same question is in that session's chat, and an answer there closes this: https://claude.ai/code/session_017No8sesbDSALRtrXK83jCo",
       "home": "step mac-gets-merges-by-itself",
       "kind": "decision",
       "n": 1430,
@@ -1463,6 +1463,10 @@
           },
           "replied": "2026-12-27T21:51:42Z",
           "reply": "No. The list script isn't built, and I found no plan or pull request for it; a planning session was due Dec 26 and I can't tell if it ran. One speed change did ship Dec 25: most reading carries on while the check runs."
+        },
+        {
+          "replied": "2026-12-27T21:59:20Z",
+          "reply": "Started: a session plans the speed work, refutes the plan and runs one trial check, then brings it to you before building."
         }
       ],
       "home": "typed-message-lifts-handoff-stop",
@@ -1498,8 +1502,8 @@
       "rankWhy": "A session reported that your own request had to wait.",
       "recommended": "b",
       "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-      "replied": "2026-12-27T21:59:20Z",
-      "reply": "Started: a session plans the speed work, refutes the plan and runs one trial check, then brings it to you before building.",
+      "replied": "2026-12-27T22:07:00Z",
+      "reply": "Planned and refuted, not yet tried: the trial needs a past transcript that only your computer holds, and the saving looks small (unmeasured). Paste this into a local session:\n\nRun the trial for claude-settings step handoff-audit-prepared-list. Change nothing and build nothing. 1. Time 5 or more recent audit agents (their subagent transcripts): where the time goes. 2. Take a past compaction with 3 or more opened pull requests (one made by gh api), a running job and a relayed ruling; copy its transcript cut after the summary, the extract, state file, feedback log and the handoff before the rewrite to a scratch folder, and remove the ruling, that pull request and the job from the handoff copy. 3. Build the prepared list from the real job and pull request scans plus open feedback items, headed 'Not complete, still read the whole window'. 4. Start three audit runs together: two with today's brief, one with today's brief plus the list. 5. Report time, turns, tokens and what each found, counting only the planted items and items both plain runs found. Then ask me before any build.",
       "repo": "swlshiv/claude-settings",
       "short": "Typed message and stop",
       "shown": [

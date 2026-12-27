@@ -32,6 +32,10 @@
       },
       "replied": "2026-12-27T21:51:42Z",
       "reply": "No. The list script isn't built, and I found no plan or pull request for it; a planning session was due Dec 26 and I can't tell if it ran. One speed change did ship Dec 25: most reading carries on while the check runs."
+    },
+    {
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Started: a session plans the speed work, refutes the plan and runs one trial check, then brings it to you before building."
     }
   ],
   "home": "typed-message-lifts-handoff-stop",
@@ -67,8 +71,8 @@
   "rankWhy": "A session reported that your own request had to wait.",
   "recommended": "b",
   "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-  "replied": "2026-12-27T21:59:20Z",
-  "reply": "Started: a session plans the speed work, refutes the plan and runs one trial check, then brings it to you before building.",
+  "replied": "2026-12-27T22:07:00Z",
+  "reply": "Planned and refuted, not yet tried: the trial needs a past transcript that only your computer holds, and the saving looks small (unmeasured). Paste this into a local session:\n\nRun the trial for claude-settings step handoff-audit-prepared-list. Change nothing and build nothing. 1. Time 5 or more recent audit agents (their subagent transcripts): where the time goes. 2. Take a past compaction with 3 or more opened pull requests (one made by gh api), a running job and a relayed ruling; copy its transcript cut after the summary, the extract, state file, feedback log and the handoff before the rewrite to a scratch folder, and remove the ruling, that pull request and the job from the handoff copy. 3. Build the prepared list from the real job and pull request scans plus open feedback items, headed 'Not complete, still read the whole window'. 4. Start three audit runs together: two with today's brief, one with today's brief plus the list. 5. Report time, turns, tokens and what each found, counting only the planted items and items both plain runs found. Then ask me before any build.",
   "repo": "swlshiv/claude-settings",
   "short": "Typed message and stop",
   "shown": [
