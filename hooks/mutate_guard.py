@@ -4463,7 +4463,7 @@ if not passed:
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
-MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+MAILAUDIT_SELECT = ["python3", SHARED_PICKER, "--profile", "mailaudit", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
@@ -4569,6 +4569,12 @@ REPLAY_PROFILES = {
             "argv": ["node", "{suite}"], "classify": "fail_line",
             "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
             "sparse_skip": [], "select": MAILAUDIT_SELECT,
+            # repo-config reads every file under both folders for a dialog call. extension-ui reads options.html by a
+            # name that two files bear.
+            "picks": {"src/": ["test/repo-config.test.mjs"], "extension/": ["test/repo-config.test.mjs"],
+                      "extension/options.html": ["test/extension-ui.test.mjs"]},
+            # It drives the whole app and runs past the suite timeout.
+            "last_resort": ["test/app.test.mjs"],
         },
         "swift": {
             "code": r"\.swift$", "tests": r"^native/(ManifestKit/Tests|ManifestUITests)/([^/]+/)*[^/]*Tests\.swift$",
