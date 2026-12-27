@@ -741,6 +741,10 @@ class HelperNamesCase(Answers):
                 ("__getattr__", USE_ONE, "def __getattr__(name):\n    return two\n", ""),
                 ("a star import in the helper", USE_ONE, "", "from os.path import *\n"),
                 ("a decorator the helper defines", USE_ONE, "@mark\ndef three():\n    pass\n", mark),
+                ("a decorator the helper binds by another call", USE_ONE, "@needs\ndef three():\n    pass\n",
+                 mark + "needs = mark(print)\n"),
+                ("a skip name that is bound again", USE_ONE, "@needs\ndef three():\n    pass\n",
+                 mark + "import unittest\nneeds = unittest.skip('x')\nneeds = mark\n"),
                 ("a decorator another helper defines", USE_ONE, "@mark\ndef three():\n    pass\n",
                  "from tests.marks import mark\n"),
                 ("globals()", "from tests.rig import find\n", "def find():\n    return globals()['two']\n", ""),
@@ -780,6 +784,26 @@ class HelperNamesCase(Answers):
                  "class T:\n    pass\n")):
             with self.subTest(label):
                 self.picks(rig_files(more, cond, a=text), {TOP: ["a"], TWO: []}, label)
+
+    def test_a_helper_that_applies_a_skip_condition_still_reads_by_name(self):
+        # A skip condition registers nothing, so it hides no name of the helper that applies it.
+        use = "@needs\nclass Three:\n    pass\n"
+        for label, call in (("skip", "skip('x')"), ("skipIf", "skipIf(False, 'x')"),
+                            ("skipUnless", "skipUnless(True, 'x')")):
+            bound = "import unittest\nneeds = unittest.%s\n" % call
+            for home, head in (("its own", bound), ("another helper's", "from tests.marks import needs\n")):
+                with self.subTest(label, home=home):
+                    files = rig_files(use, head, a=USE_ONE)
+                    files["tools/tests/marks.py"] = bound
+                    self.picks(files, {ONE: ["a"], TWO: []}, "%s, %s" % (label, home))
+
+    def test_the_module_fixtures_of_a_helper_count_though_no_name_reads_them(self):
+        # unittest runs them for a test class that a suite borrows. A function of any other name is the control.
+        for name, want in (("setUpModule", ["a"]), ("tearDownModule", ["a"]), ("unused", [])):
+            with self.subTest(name):
+                files = rig_files("def %s():\n    mod.start()\n" % name, "import mod\n", a=USE_ONE)
+                files["tools/mod.py"] = "leaf = 1\n"
+                self.picks(files, {"tools/mod.py": want}, name)
 
     def test_a_suite_that_a_suite_imports_is_given_only_the_names_used(self):
         for label, text in (("from import", "from test_a import one\n"),
