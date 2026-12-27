@@ -9792,6 +9792,10 @@ def flow(script):
     return "on:\n  push:\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n" + body
 
 
+# A port check lists pids, so each later kill in the script must be of its own jobs.
+PORT_CHECK = "if lsof -t -i:3000 >/dev/null; then exit 1; fi\n"
+
+
 class ScriptsRows(ChildFileSteps, unittest.TestCase):
     group = "scripts"
     BREACHES = {
@@ -9831,7 +9835,28 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
             ".github/workflows/stop.yml": flow('echo "killall node"  # pkill').replace(
                 "      - run: |", "      - name: pkill node\n        run: |"),
             "docs/stop.md": "Run `pkill node`.\n",
+            "tools/split.mjs": "const b = await chromium /* the one */ .launch({ args: [%s] });\n" % SWITCHES,
         }))
+
+    def launched(self, rel, text):
+        """The one file `rel` is graded a gap for a browser launch with no switches."""
+        out = self.graded(self.repo({rel: text}), "out", 1)
+        self.assertRegex(self.gaps(out), r"(?m)^\s+%s: gap - a browser launch" % re.escape(rel))
+
+    def test_a_launch_split_by_a_comment_is_named(self):
+        for rel, text in (
+                ("tools/block.mjs", "const b = await chromium /* the one */ .launch();\n"),
+                ("tools/lines.mjs", "const b = await chromium\n  // the one\n  .launch();\n"),
+                ("tools/note.py", "with sync_playwright() as p:\n    b = (p.chromium  # the one\n         .launch())\n")):
+            with self.subTest(file=rel):
+                self.launched(rel, text)
+
+    def test_a_spawn_of_a_chrome_with_no_switches_is_named(self):
+        # a spawn of a Chrome holds no launch call
+        for rel, text in (("tools/spawn.mjs", 'spawn("google-chrome", ["--headless", url]);\n'),
+                          ("tools/spawn.py", 'subprocess.run(["chromium", "--headless", url])\n')):
+            with self.subTest(file=rel):
+                self.launched(rel, text)
 
     def killed(self, rel, text):
         """The one file `rel` is graded a gap for a machine-wide kill."""
@@ -9863,7 +9888,13 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
         self.killed("ctl.sh", 'case "$1" in\n  stop) pkill node ;;\nesac\n')
 
     def test_a_kill_in_a_case_on_one_line_is_named(self):
-        self.killed("ctl.sh", "case $1 in stop) pkill node ;; esac\n")
+        for text in ("case $1 in stop) pkill node ;; esac\n",
+                     "for x in a b; do case $x in stop) pkill node ;; esac; done\n",
+                     'if [ -n "$1" ]; then case $1 in stop) pkill node ;; esac; fi\n',
+                     "ctl() { case $1 in stop) pkill node ;; esac; }\n",
+                     "case $(uname -s) in Linux) pkill node ;; esac\n"):
+            with self.subTest(script=text):
+                self.killed("ctl.sh", text)
 
     def test_a_kill_in_a_case_arm_of_two_patterns_is_named(self):
         self.killed("ctl.sh", 'case "$1" in\n  stop|halt) pkill node ;;\nesac\n')
@@ -9881,8 +9912,12 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
         self.passes(self.repo({"has.sh": "command -V pkill\n"}))
 
     def test_a_port_check_beside_a_kill_of_the_last_job_passes(self):
-        self.passes(self.repo({"serve.sh": 'if lsof -t -i:3000 >/dev/null; then exit 1; fi\nserver &\nP=$!\n'
-                                           'sleep 1\nkill "$P"\n'}))
+        for text in ('server &\nP=$!\nsleep 1\nkill "$P"\n',
+                     "trap 'kill $(jobs -p)' EXIT\nserver &\nwait\n",
+                     'server &\nP=$!\n(sleep 5; kill "$P") &\n',
+                     'PIDS=""\nserver &\nPIDS="$PIDS $!"\nworker &\nPIDS="$PIDS $!"\nkill $PIDS\n'):
+            with self.subTest(script=text):
+                self.passes(self.repo({"serve.sh": PORT_CHECK + text}))
 
     def test_pkill_of_the_children_of_the_last_job_passes(self):
         self.passes(self.repo({"serve.sh": 'server &\nSERVER_PID=$!\npkill -P "$SERVER_PID"\n'}))
@@ -9890,7 +9925,14 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
     def test_kills_near_the_allowed_forms_are_still_named(self):
         for text in ("kill $(lsof -t -i:3000)\n", 'P=$(lsof -t -i:3000); kill "$P"\n',
                      'server &\nP=$!\nQ=$(lsof -t -i:3000)\nkill "$P" "$Q"\n', 'pkill -P "$SERVER_PID"\n',
-                     "command pkill node\n"):
+                     "command pkill node\n", "kill $(pgrep node)\n",
+                     "trap 'kill $(jobs -p) $(lsof -t -i:3000)' EXIT\n",
+                     PORT_CHECK + '(sleep 5; kill $(lsof -t -i:3000)) &\n',
+                     PORT_CHECK + 'server &\nPIDS="$OTHER $!"\nkill $PIDS\n',
+                     PORT_CHECK + 'server &\nPIDS=$!\nPIDS="$PIDS 1234"\nkill $PIDS\n',
+                     # a second assignment of another form: the variable is no longer the job's pid alone
+                     'server &\nP=$!\nP+=0\npkill -P "$P"\n',
+                     "server &\nP=$!\nprintf -v P '%s' 1234\npkill -P \"$P\"\n"):
             with self.subTest(script=text):
                 self.killed("stop.sh", text)
 
