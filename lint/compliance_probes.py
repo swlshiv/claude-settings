@@ -165,7 +165,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   of a child's own script too, is guessed, and an `if:` whose answer changes with those values is unread. One more is
   known, on merge_group: the output that an earlier step's script writes once, with `echo "n=${VAR}" >>
   "$GITHUB_OUTPUT"` after plain commands only, from an `env:` value that is a test, which is judged there. Each later
-  line writes a fixed text under another name, or only tests and prints. Five items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
+  line writes a fixed text under another name, or only tests and prints. Six items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
   ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. Off a Mac, a step
@@ -211,6 +211,10 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   What cannot be read is unknown. A child whose CI waits for compliance (ci_off) is judged on `needs:`, inputs and
   `continue-on-error` alone. One whole call passes; else the faults of the call with the fewest gaps are printed.
   claude-settings is n/a.
+  rollup, on the raw text: each all_jobs_passed_rules.child_problems line is a gap, or unknown when child_unread holds it
+  or `on:` cannot be read. The shared action's step with no `workflow:` is a gap: the child's own CI would not check its
+  needs:. claude-settings is n/a. Not seen: a left-out job that runs only on merge_group, and a job written as
+  `name: {...}`. A literal `if: false` or a label-only job outside needs: reads unknown.
   edited-tests, over every tracked workflow: a job with a TOUCHED_TESTS_ACTION step (claude-settings: or its local
   action or draft selector) runs on a `synchronize` pull_request while a draft. The action's `profile:` is the child's
   replay profile: another or none is a gap, an expression unknown. One passing job passes. With none, an
@@ -4948,6 +4952,38 @@ def ci_shared_checks(root, files, workflows, parent):
     return [("pass", each + ("; no pull request starts it yet (item pull-request)" if off else ""), everywhere)]
 
 
+def ci_rollup(rel, text, parent):
+    """[(grade, why)] of the `rollup` item of one workflow that holds all-jobs-passed, from its raw text."""
+    if parent:
+        return [("n/a", "lint/check_all_jobs_passed.py checks claude-settings' own rollup (%s)" % rel)]
+    from all_jobs_passed_rules import (ALL_JOBS_PASSED_JOB, UNREAD_WITH, child_action_steps, child_problems, child_unread,
+                                       job_block)
+    text = text.replace("\r\n", "\n")
+    unread, blind = child_unread(text), ci_triggers("\n".join(uncommented(text))) is None
+    found = []
+    for problem in child_problems(text):
+        if problem == UNREAD_WITH:
+            found.append(("unknown", "%s; write each key and value of with: in a plain form" % problem))
+        elif problem in unread:
+            found.append(("unknown", "%s; add the job to needs:, or write its if: in a form that the rules read" % problem))
+        elif blind:
+            found.append(("unknown", "%s; the on: of this file cannot be read" % problem))
+        else:
+            found.append(("gap", "%s; the form is in actions/all-jobs-passed/action.yml of claude-settings" % problem))
+    steps = child_action_steps(job_block(text, ALL_JOBS_PASSED_JOB))
+    inputs = step_inputs(steps[0][1]) if len(steps) == 1 else None
+    workflow = None if inputs is None else inputs.get("workflow", "")
+    if workflow in ("", "~", "null"):
+        found.append(("gap", "the all-jobs-passed step sets no workflow:, so this repo's CI does not check its needs: on a "
+                             "change; add workflow: %s under with:, and before it an actions/checkout step with "
+                             "persist-credentials: false" % rel))
+    elif inputs is not None and workflow is None:
+        found.append(("unknown", "%s; write each key and value of with: in a plain form" % UNREAD_WITH))
+    if not found:
+        found = [("pass", "each job that runs on a ready pull request is in needs:, and this repo's CI checks that on each run")]
+    return [(grade, "%s (%s)" % (why, rel)) for grade, why in found]
+
+
 def probe_ci(root):
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup
     files = set(tracked(root))
@@ -4969,6 +5005,10 @@ def probe_ci(root):
             rolled = True
             lines += found
             grades |= seen
+            for grade, why in ci_rollup(rel, text, parent):
+                lines.append("  rollup: %s - %s" % (grade, why))
+                if grade != "n/a":
+                    grades.add(grade)
     if not rolled:
         lines.append("  rollup: unknown - no tracked workflow has an %s job" % rollup)
         grades.add("unknown")
