@@ -463,9 +463,11 @@ The opt-in templates of that decision:
   deleted workflow, are not judged. A failed `gh` read prints `unknown` with a warning, never a red
   job. The caller is a scheduled workflow with `permissions: {actions: read, contents: read, issues: write}`. It
   needs no checkout. Without `contents: read`, a private repo's alarm can read unknown and open no issue.
-  `reader:` names who reads the issue. `dropped-start: 'true'` also flags a ready PR whose run never started, since
-  GitHub can drop a `pull_request` event. It needs `pull-requests: read` and `checks: read` too. The cure for such a
-  PR is a return to draft, then ready again, never an empty commit.
+  `reader:` names who reads the issue. `dropped-start: 'true'` also flags a ready PR with no real `all-jobs-passed` run and no
+  `checks.yml` run still going, since GitHub can drop a `pull_request` event. A run that is queued or ended with
+  `action_required` counts as going. The check must sit in `checks.yml`; without that file the step prints `unknown` and
+  flags nothing. It needs `pull-requests: read` and `checks: read` too. The cure for such a PR is a return to draft,
+  then ready again, never an empty commit.
 - `readme-links`: checks the external https links in a markdown file (default `README.md`). Run it
   from a weekly schedule, never per PR. `open-issue: true` opens or updates one issue, and
   needs `issues: write`. The caller needs a checkout.
