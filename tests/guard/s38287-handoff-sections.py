@@ -948,3 +948,26 @@ hbw_allow("handoff-sections: a Bash rm of the session handoff, then a cp of a co
 #
 # Every case that allows a write holds a control: the same write with no evidence, which the rule must refuse. The control
 # comes first, so a guard without the rule fails on the control's missing deny, and the allowed call proves nothing alone.
+
+
+# A `for` loop over literal words is judged by each of its passes: a looped copy OUT of the handoffs folder writes
+# no handoff, and a looped copy INTO it is judged as the single copy is.
+HBW_SAVED = os.path.join(HBW_DIR, "saved")
+HBW_LOOP_IDS = "%s %s" % (HS_SID, HS_OTHER)
+hbw_allow("handoff-sections: a loop that copies handoffs and inboxes out to a variable folder passes, silently",
+          'V=%s; mkdir -p $V/handoffs; H=%s; for i in %s; do cp "$H/$i.md" "$V/handoffs/$i.md"; '
+          'cp "$H/$i.inbox.md" "$V/handoffs/$i.inbox.md"; done; ls $V $V/handoffs | head -30'
+          % (HBW_SAVED, HS_FOLDER, HBW_LOOP_IDS))
+hbw_refuse("handoff-sections: a loop over the handoffs folder that copies a file dropping the tail into it is refused",
+           "for d in %s; do cp %s $d/%s.md; done" % (HS_FOLDER, HBW_NOSEC, HS_SID))
+hbw_refuse("handoff-shell-write: a looped pipe into tee onto a handoff is refused",
+           "for i in %s; do date | tee %s/$i.md; done" % (HS_SID, HS_FOLDER),
+           rule=HSW_RULE, carries=(HSW_REMEDY,), lacks=HSW_LACKS)
+sh("handoff-shell-write: a heredoc in a loop onto a handoff is refused",
+   "for i in %s; do cat > %s/$i.md <<'EOF'\n%sEOF\ndone" % (HS_SID, HS_FOLDER, HBW_NOSEC_TEXT), "deny",
+   "handoff-sections", cwd=NOGIT, session=HS_SID, config=HS_CFG)
+# A heredoc body is the handoff's text: a loop it quotes is not unrolled. Unrolled, its 30 passes of one long line
+# would be over the size limit.
+HBW_QUOTED_LOOP = "for i in %s; do\n%s\ndone\n" % (" ".join("w%d" % n for n in range(30)), "echo " + "x " * 800)
+hbw_allow("handoff-sections: a complete handoff heredoc that quotes a long loop is judged as written, and passes",
+          "cat > %s <<'EOF'\n%s%sEOF\n" % (HS_HANDOFF, HBW_GOOD_TEXT, HBW_QUOTED_LOOP))
