@@ -613,11 +613,13 @@ ro_refuse("readonly-shell-write: a relative write by bash -c with no red-run is 
 # another session's checkout. git diff options write --output from each command below (tried on git 2.43).
 RO_OUT = "ro-git-out.txt"
 for _verb in ("show", "diff", "log -p", "diff-tree -p HEAD", "diff-index -p HEAD", "diff-files -p", "stash show",
-              "whatchanged", "range-diff main...topic", "reflog", "shortlog HEAD", "rev-list HEAD", "blame f.txt"):
+              "whatchanged", "range-diff main...topic", "reflog", "shortlog HEAD", "rev-list HEAD", "blame f.txt",
+              "annotate f.txt"):
     ro_refuse("readonly-shell-write: git %s --output=<file> writes a file, so it is refused" % _verb,
               "git %s --output=%s" % (_verb, RO_OUT))
 for _name, _command in (
         ("--output and its file as two words", "git show --output %s HEAD" % RO_OUT),
+        ("--output after blame -e, show email, which takes no word", "git blame -e --output=%s f.txt" % RO_OUT),
         ("--output after git -C and --no-pager", "git --no-pager -C . show --output=" + RO_OUT),
         ("--output of a git named by its path", "/usr/bin/git show --output=" + RO_OUT),
         ("--output inside bash -c", "bash -c 'git show --output=%s'" % RO_OUT),
