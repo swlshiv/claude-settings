@@ -164,21 +164,24 @@ class StatusFile(LiveFileFixture):
         self.assertEqual([k for k in ("head", "createdAt") if k in pulls[0]], [], "a private key is published")
 
     def test_a_pull_carries_its_sessions_title_into_the_status_file(self):
-        ids = {n: "session_01TitleRow%016d" % n for n in range(3, 11)}
+        ids = {n: "session_01TitleRow%016d" % n for n in range(3, 13)}
+        lane = build.title_status.cloud_title("owner/claude-settings", "status-titles")  # bin/lane-start's label
+        self.assertTrue(lane.endswith("]: Status Titles"), "scope: not the lane label: " + lane)
         rows = [tb.session_row(ids[3], "running"), tb.session_row(ids[4], build.ARCHIVED_SESSION),
                 tb.session_row(ids[5], "running"), tb.session_row(ids[6], "running"),
-                tb.session_row(ids[7], "running"), tb.session_row(ids[9], "running"), tb.session_row(ids[10], "running")]
-        for row, title in zip(rows, ("Wake Fixes", "Old Work", _NO_TITLE, "   ", 7, "No Pull Names This", None)):
+                tb.session_row(ids[7], "running"), tb.session_row(ids[9], "running"), tb.session_row(ids[10], "running"),
+                tb.session_row(ids[11], "running"), tb.session_row(ids[12], "running")]
+        for row, title in zip(rows, ("Wake Fixes", "Old Work", _NO_TITLE, "   ", 7, "No Pull Names This", None, lane, "?? " + lane)):
             if title is not _NO_TITLE:
                 row["title"] = title
         pulls = [dict(self.live_pull(n, "feat-%d" % n), session=ids[n], url=URL % n) for n in ids]
-        pulls[-2]["session"] = None  # #9 names no session
+        pulls[list(ids).index(9)]["session"] = None  # #9 names no session
         self.publish(pulls=pulls, sessions=rows)
         live = build.live_work(str(self.live), {}, "owner/fixture")
         self.assertEqual((live["skipped"], live["staleWhy"]), ([], None), "a title made the read unknown")
         out = json.loads(self.status_from_main("--live", str(self.live))[0])["build"]["live"]
         self.assertEqual({p["number"]: p["sessionTitle"] for p in out["pulls"] if "sessionTitle" in p},
-                         {3: "Wake Fixes", 4: "Old Work"}, "the pulls do not carry their sessions' titles")
+                         {3: "Wake Fixes", 4: "Old Work", 11: "Status Titles", 12: "Status Titles"}, "the pulls do not carry their sessions' titles")
         self.publish(pulls=pulls)
         out = json.loads(self.status_from_main("--live", str(self.live))[0])["build"]["live"]
         self.assertEqual([p["number"] for p in out["pulls"] if "sessionTitle" in p], [],

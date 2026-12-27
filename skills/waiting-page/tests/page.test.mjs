@@ -14187,6 +14187,17 @@ test("each owning session has one heading with its name, count, next acts and se
   // With no red pull, the one that waits on him names the group, though a newer pull follows it.
   const waits = [[41, WREN, "batch", "lane", 1, false], [42, WREN, "merge it", "owner", 1, false], [43, WREN, "batch", "lane", 1, false]];
   // The newest pull is the highest number, wherever the feed puts it.
+  const twins = [[81, WREN, "batch", "lane", 1, false], [82, HERON, "batch", "lane", 1, false]];
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const drawn = await openList(t, twins, { titles: { [WREN]: "Same Title", [HERON]: "Same Title" } }); if (!drawn) return;
+    assert.equal(await drawn.locator(sel).getByRole("heading", { name: "Same Title", exact: true }).count(), 2, `scope: ${where} draws no two groups of one title`);
+    for (const [id, tail] of [[WREN, "en01"], [HERON, "Hr9x"]]) {
+      const g = drawn.locator(sel).filter({ has: drawn.locator(`a[href="https://claude.ai/code/${id}"]`) });
+      assert.ok((await headingText(g)).includes(tail), `scope: ${where}: the heading does not show ${tail}`);
+      assert.equal(await g.getByRole("link", { name: new RegExp(`^Open .*Same Title.*${tail}`) }).count(), 1,
+        `${where}: the link of the session ending ${tail} has a name without that tail, so two groups of one title read alike`);
+    }
+  }
   const newestFirst = [[53, WREN, "batch", "lane", 1, false], [51, WREN, "batch", "lane", 1, false], [52, WREN, "batch", "lane", 1, false]];
   // A naming pull with no branch leaves the quiet part alone: another pull's branch does not stand in.
   for (const { where, sel, open: openList } of LIST_PAGES) {
@@ -14205,7 +14216,12 @@ test("each owning session has one heading with its name, count, next acts and se
   }
 });
 
-// The status codes have one home, hooks/title_status.py.
+// The status codes and the lane label bin/lane-start gives have one home, hooks/title_status.py.
+function laneTitle(slug) {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import title_status; print(title_status.cloud_title('owner/claude-settings', sys.argv[2]), end='')", path.join(HERE, "..", "..", "..", "hooks"), slug], { encoding: "utf8" });
+  assert.equal(r.status, 0, "scope: the lane label was not read: " + r.stderr);
+  return r.stdout;
+}
 function titleCodes() {
   const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import title_status; print(json.dumps(title_status.CODES))", path.join(HERE, "..", "..", "..", "hooks")], { encoding: "utf8" });
   assert.equal(r.status, 0, "scope: the title codes were not read: " + r.stderr);
@@ -14215,9 +14231,13 @@ test("a group heading shows its session's title without the status code and repo
   const codes = titleCodes();
   assert.ok(codes.includes("??") && codes.length > 1, "scope: no title codes: " + codes);
   const evil = "<img src=x onerror=window.__pwned=3>";
+  const lane = laneTitle("status-titles");
+  assert.ok(lane.endsWith("]: Status Titles"), "scope: not the lane label: " + lane);
   const cases = [  // the session's title, then the heading it gives
     ...codes.map((c, i) => [`${c} [cs-c] Feat: Title ${i}`, `Feat: Title ${i}`]),
     ["[dg] Fix: Wake Fixes", "Fix: Wake Fixes"],
+    [lane, "Status Titles"],
+    [`?? ${lane}`, "Status Titles"],
     [`?? [cs-c] Docs: ${evil}`, `Docs: ${evil}`],
     ["Plan the release week", "Plan the release week"],
     ["?? about the release", "?? about the release"],
