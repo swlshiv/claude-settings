@@ -6,6 +6,8 @@ Owner ask ask-mw3lqb8bwx, 2026-11-05 07:49 CST, verbatim: "i need sessions to be
 
 Owner ruling, 2026-11-10 11:06 CST, verbatim: "widen". Roadmap step page-save-reaches-auto-mode builds it, from incident item 149 b (Incidents below). Chosen option: widen the "Relayed Grant" entry so one settings change is covered, only when the picked option's label on the page names the exact settings file and entry it changes.
 
+Owner ruling, 2026-12-27 15:38 CST, typed in lane off-artifacts' chat: "approved". It answers the option that asked him for this text, shown there in full: "in settings.json, reword the Relayed Grant entry so an answer of mine that came as page mail also counts, checked with `python3 ~/.claude/skills/waiting-page/page_grant.py --root <repo> --item <id> --pick <key> --as-lane <slug> --mail` printing its counted line; all else in the entry stays." It is ruling `own-1102-a`'s typed reword (decision `page-moves-off-claude-artifacts`, Q3).
+
 ## What counts
 
 A relayed act has the owner's grant only when all hold:
@@ -14,6 +16,7 @@ A relayed act has the owner's grant only when all hold:
 - `skills/waiting-page/page_grant.py` printed `counted` for that item, run with `--pick` equal to the page's choice. The line ends with `label=<label>`: the picked option's label as one JSON string, a JSON list for a multi item, `null` for an overturn. The receiver reads the act from that label, not from the page.
 - The item is open. Two closed items count. An arbiter ruling counts as an overturn. A routed close counts under rule 4 of `page_grant.py`: `status` is `closed`, `lane` and `home` are non-blank strings, `arbiter` is not true, and `lastAnswer.at` equals the answer's `at`. Rule 4 also needs `--as-lane` equal to `lane`: the receiver passes its own lane, and the owning session on another lane is refused. The grant is still the fetched `answers/<id>`. `lastAnswer` only says this answer is the routed one.
 - In a repo that switched to the hosted page, `--fetched` asks git's record branch too: an answer whose item, n, `at`, choice or note git holds differently, or that git held and removed (taken back or filed), is not counted, a follow-up or message that only git holds prints a second line to read it first, an answer that git never held still counts, and a branch or history it cannot read is unknown (`page_grant.py` `switched_item`).
+- An answer that came as page mail counts by `page_grant.py --mail`, in place of the fetch. It counts only while the repo's page mark holds `hosted`, true or false. The rules are in that file's docstring, `--mail`. The checkout names the page, so the check needs no `--page-url`; one that is given is still judged.
 - The act is the one the picked option's label on the page names. Nothing wider.
 - One settings change counts as that act only when the label names `settings.json` and the entry by its exact title or key. One entry per grant.
 
@@ -74,7 +77,7 @@ Auto mode trusts only words typed in the session's own chat. A relay is text ano
 
 ## Auto-mode entry
 
-`settings.json` `autoMode.allow` holds the "Relayed Grant:" entry, the owner's own PR #1293 (item 267). It keeps `$defaults`. No row goes into the "Current entries" table of decision auto-mode-owner-acts. `hooks/test_auto_mode_allow.py` pins it. It checks one entry. The entry quotes `page_grant.COMMAND` and `page_grant.COUNTED_LINE` in full, read from the checker. Its Never covers names each act in `RELAYED_REFUSED`. They include "a settings change whose label does not name the file and entry", "a change to hooks", "a change to env", "an autoMode.allow entry the label does not name" and "a change to the Relayed Grant entry itself". Its Covers text names "one settings change" and requires the label to name `settings.json` and the entry by its exact title or key, one entry per grant. The entry says Never covers wins over Covers. Whether the classifier reads the `counted` line is unmeasured (Gaps above).
+`settings.json` `autoMode.allow` holds the "Relayed Grant:" entry, the owner's own PR #1293 (item 267). It keeps `$defaults`. No row goes into the "Current entries" table of decision auto-mode-owner-acts. `hooks/test_auto_mode_allow.py` pins it. It checks one entry. The entry quotes `page_grant.COMMAND`, `page_grant.COUNTED_LINE` and `page_grant.MAIL_COMMAND` in full, read from the checker. Its Never covers names each act in `RELAYED_REFUSED`. They include "a settings change whose label does not name the file and entry", "a change to hooks", "a change to env", "an autoMode.allow entry the label does not name" and "a change to the Relayed Grant entry itself". Its Covers text names "one settings change" and requires the label to name `settings.json` and the entry by its exact title or key, one entry per grant. The entry says Never covers wins over Covers. Whether the classifier reads the `counted` line is unmeasured (Gaps above).
 
 ## Check and cost
 

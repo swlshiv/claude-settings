@@ -109,7 +109,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 - Red first: the entry does not quote the `--mail` command.
 - Red first: `--mail` counts only while the mark holds the key `hosted`, true or false. A repo with no key never counts by mail.
 - Proposed reword, for him to type: the answer is one "this session fetched itself with ArtifactData into an empty folder and checked with `--fetched`, **or one `page_grant.py --mail` read from the mailbox and the record branch**", with the `--mail` command quoted. All else in the entry stays.
-- Done state: not built.
+- Done state: built from his words of 15:38 CST Dec 27, 2026 (decision `relayed-grant-read-from-page`).
 
 ## (b) The switch
 
@@ -129,7 +129,7 @@ Gate: A1 to A5 are on stable, and so is the page-check command: `stale_pages.py 
 
 ### Triage, one sitting, in this order
 
-7. Route every unread answer. Start the doorbell with `--also repo/swlshiv-claude-settings`. Then clear the old backlog, so that a new line after the switch shows at once. Before step 8 the record branch takes no write: `store_write.py` refuses it until its mark holds `hosted` (`live-branch`). So the clear runs on the live page, with today's ArtifactData steps, each write pinned to the version it read. Read the lines with `stale_pages.py --store <scratch>/waiting` on a fresh archive of `origin/roadmap`, and clear each line it lists. A `kept-answer` line prints its remedy. `answer-unread`, `answer-needs-reply` and `park-answer-old` print none, so follow the section that names the act: "Read the answers" and "Route and close", the park branch. Read each answer before any delete: no answer of his is deleted unread. Counts on 2026-12-25: 81 kept-answer, 49 answer-unread, 10 answer-needs-reply and 6 park-answer-old lines (146 in all), from a `--store` run on `origin/roadmap` that day. Count again on the day of the switch, since the lines change.
+7. Start the doorbell with `--also repo/swlshiv-claude-settings`. Read each answer that the check lists, and give each a home. Before step 8 the record branch takes no write: `store_write.py` refuses it until its mark holds `hosted` (`live-branch`). So the leftover answer ids stay until right after step 11, when one `store_write.py` batch deletes them. Read the lines with `stale_pages.py --store <scratch>/waiting` on a fresh archive of `origin/roadmap`. No answer of his is deleted unread. Counts on 2026-12-27, from triage: 83 kept-answer, 42 answer-unread, 8 answer-needs-reply and 5 park-answer-old lines. Count again on the day of the switch, since the lines change.
 8. `ArtifactData update meta/page {hosted: true}` on the old page. Old Send off. From here, neither page sends until step 10.
 9. Wait 10 seconds. Add a throwaway worktree at the record branch's tip. List all six collections, read the page file, and run `export_page.py --from-session` there. It commits in that worktree and does not push. Triage's own worktree never holds this commit before the push.
 10. Check the local commit both ways:
