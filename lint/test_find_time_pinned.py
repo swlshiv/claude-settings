@@ -3461,7 +3461,7 @@ class RetryTest(FinderCase):
     def test_the_docstring_names_each_blind_spot(self):
         with open(MODULE, encoding="utf-8") as f:
             doc = ast.get_docstring(ast.parse(f.read()))
-        spots = doc.partition("Blind spots")[2].split("\n\n")[0]
+        spots = doc.partition("Test retries, read apart")[2].partition("Blind spots")[2].split("\n\n")[0]
         forms = (r"shell loop", r"--rerun-fails", r"NEXTEST_RETRIES", r"number_of_retries", r"\bvite\b",
                  r"mark\.flaky")
         self.assertEqual([p for p in forms if not re.search(p, spots)], [],
