@@ -4411,7 +4411,7 @@ if not passed:
 # banchi's per-file selector (scripts/tests-for.py), named by the ts and py parts. A commit that lacks the script has no
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
-HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
+HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
 MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
@@ -4542,8 +4542,11 @@ REPLAY_PROFILES = {
             "sparse_skip": [], "select": HOME_SELECT,
         },
         "swift": {
-            "code": r"\.swift$", "tests": r"^ios/HomeAppTests/([^/]+/)*[^/]*Tests\.swift$",
+            "code": r"\.swift$", "tests": r"^ios/(HomeAppTests|HomeAppKit/Tests)/([^/]+/)*[^/]*Tests\.swift$",
             "select": HOME_SELECT, "pick_only": True,
+            # `swift test` runs the kit package as one, so its manifest and sources pick all its tests.
+            "picks": {"ios/HomeAppKit/Package.swift": ["ios/HomeAppKit/Tests/"],
+                      "ios/HomeAppKit/Sources/": ["ios/HomeAppKit/Tests/"]},
         },
         "sh": {
             "code": r"^tools/[^/]+\.sh$", "tests": r"^tools/test_[^/]*\.sh$",
