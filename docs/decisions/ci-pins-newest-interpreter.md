@@ -10,8 +10,6 @@ Owner, 2026-11-25 10:19 CST, typed in the consultant's chat:
 
 "i didnt say that at all? i said this concept of pins aligning between whats tested and whats worked on needs to be done for all repos, not that all repos need python 3.15 pinned forcefully... and remember i'm just trying to voice the conceptual here"
 
-Owner, 2026-11-25 10:19 CST, on question QAF (git versions on the Mac and Windows machines), replied to option a: "this". The grant covers that act. Option a, as the consultant wrote it (not the owner's words): install the pinned git on your Mac with Homebrew and upgrade Git for Windows.
-
 ## What it means
 
 The consultant reads the rulings this way; the owner's words are quoted above.
