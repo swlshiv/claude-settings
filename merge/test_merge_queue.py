@@ -129,9 +129,16 @@ class QueueClash(tm.RecordsEnv):
 
     def test_a_head_that_holds_an_entry_ahead_refuses_and_enqueues_nothing(self):
         # GitHub's queue dropped pull requests whose head held the head commit of an entry ahead, where that commit is the one merge base with the line.
+        # The run also claims a number first, and the refusal reverts that claim: the head changes, so the text cannot promise the old head.
+        drop = sh(self.other, "git", "log", "-1", "--format=%H", "origin/feat", "--", "docs/decisions/second.md")
+        sh(self.other, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        sh(self.other, "git", "revert", "--no-edit", drop)
+        sh(self.other, "git", "push", "-q", "origin", "feat")
         head, _ = self.stacked_head()
         rc, out = self.run_merge("7", "--confirm", "--head", head)
         self.assert_carry_refused(rc, out, self.host.enqueued)
+        self.assertIn("the claim is reverted", out, "fixture: the run claimed nothing, so no revert changed the head:\n" + out)
+        self.assertNotIn("same head can be queued", out, "the refusal promises the same head after its claim revert changed it:\n" + out)
 
     def test_a_cloud_enqueue_refuses_a_head_that_holds_an_entry_ahead(self):
         head, _ = self.stacked_head()
@@ -141,13 +148,30 @@ class QueueClash(tm.RecordsEnv):
     def test_an_unreadable_carried_entry_read_refuses_and_enqueues_nothing(self):
         # Every git merge-base that names both the head and entry #9's head exits 128, so whether the head carries #9 is unknown: the enqueue is refused with git's cause.
         head, entry = self.stacked_head()
-        starts = self.script_git(lambda words: words[0] == "merge-base" and entry in words and head in words, [(128, "fatal: boom")] * 20)
+        replies = [(128, "fatal: boom")] * 20
+        starts = self.script_git(lambda words: words[0] == "merge-base" and entry in words and head in words, replies)
         rc, out = self.run_merge("7", "--confirm", "--head", head)
         self.assertNotEqual(rc, 0, "a head whose carried-entry read gave no answer was not refused:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the head was enqueued although the carried-entry read failed:\n" + out)
         self.assertTrue(starts, "fixture: no merge-base read of the entry ran, so no read failed:\n" + out)
         self.assertIn("#9", out, "the refusal does not name the entry it could not compare:\n" + out)
         self.assertIn("boom", out, "the refusal does not carry the cause git gave:\n" + out)
+        # The second carried-entry read, whether entry #9's head is on main, gives no answer: unknown too.
+        del replies[:]  # merge-base runs for real again
+        real, starts = merge.ancestry, []
+
+        def unread(cwd, tip, base):
+            if tip != entry:
+                return real(cwd, tip, base)
+            starts.append(base)
+            return None, "git exited 128: fatal: no ancestry"
+        with unittest.mock.patch.object(merge, "ancestry", unread):
+            rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head whose landed read gave no answer was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the head was enqueued although the landed read failed:\n" + out)
+        self.assertTrue(starts, "fixture: no ancestry read of the entry ran, so no read failed:\n" + out)
+        self.assertIn("is unknown", out, "the refusal does not say that the carried-entry read is unknown:\n" + out)
+        self.assertIn("no ancestry", out, "the refusal does not carry the cause of the landed read:\n" + out)
 
     def test_a_head_that_holds_an_entry_ahead_and_newer_main_enqueues(self):
         # The head merged entry #9, then merged a newer main: two merge bases with the line. The queue took this shape (banchi 1360), so it enqueues.
@@ -160,6 +184,17 @@ class QueueClash(tm.RecordsEnv):
         self.assertEqual(len(bases), 2, "fixture: the head does not have two merge bases with the line: %s" % bases)
         self.assertIn(entry, bases, "fixture: entry #9's head is not one of the bases")
         self.assert_clean(head, entry)
+        # First in a shallow clone, which can show one base too many: these two bases are not to be trusted there.
+        import git_reads
+        real = git_reads.is_shallow
+
+        def cut(where, **read):  # shallow for the carried-entry probe alone: other reads of the run would refuse first
+            return True if sys._getframe(1).f_code.co_name == "carried_entries" else real(where, **read)
+        with unittest.mock.patch.object(git_reads, "is_shallow", cut):
+            rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head read in a shallow clone was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the head was enqueued from a shallow clone:\n" + out)
+        self.assertIn("git fetch --unshallow", out, "the refusal does not name the shallow clone's remedy:\n" + out)
         self.assert_enqueued(head, "a head with entry #9's head and a newer main as bases")
 
     def test_a_head_that_holds_part_of_an_entry_ahead_enqueues(self):
