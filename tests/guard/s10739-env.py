@@ -1982,3 +1982,19 @@ env_run_case("a Node find that names the file, then a read, is refused",
 env_run_case("a shell script run by sh is refused", "cat @F@", "deny", run="sh x.sh", script="x.sh")
 env_run_case("a .py file that sh also runs is refused", "x = 1\ncat @F@", "deny", run="python3 x.py && sh x.py")
 env_run_case("an unquoted body with a $( ) read is refused", "x = '$(cat @F@)'", "deny", delimiter="EOF")
+# A script that writes a shell script and runs it passes its text on: the text stays read as shell.
+ENV_SOURCED = 's = """# load the \'local\' values first\nset -a; . ./@F@; set +a\n"""'
+env_run_case("a triple-quoted shell script that sources the file, written out and run, is refused",
+             ENV_SOURCED + "\nopen('y.sh', 'w').write(s)\nimport subprocess\nsubprocess.run(['sh', 'y.sh'])", "deny")
+for _form, _text in (("$( )", "echo $(cat @F@)"), ("backtick", "echo `cat @F@`")):
+    env_run_case("a written shell line with a %s read, then run, is refused" % _form,
+                 "import os\nopen('y.sh', 'w').write(\"%s\\n\")\nos.system('sh y.sh')" % _text, "deny")
+    env_run_case("a Node written shell line with a %s read, then run, is refused" % _form,
+                 "const fs = require('fs');\nfs.writeFileSync('y.sh', \"%s\\n\");\n"
+                 "require('child_process').execSync('sh y.sh');" % _text, "deny", run="node x.js", script="x.js")
+env_run_case("a Node multi-line template that sources the file, written out and run, is refused",
+             "const fs = require('fs');\nconst s = `# load the 'local' values first\nset -a; . ./@F@; set +a\n`;\n"
+             "fs.writeFileSync('y.sh', s);\nrequire('child_process').execSync('sh y.sh');", "deny",
+             run="node x.js", script="x.js")
+env_run_case("a dot glob held in a variable, then read, is refused",
+             "import glob\npat = \".*\"\nfor f in glob.glob(pat): print(open(f).read())", "deny")

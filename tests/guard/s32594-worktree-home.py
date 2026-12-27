@@ -318,7 +318,7 @@ for _order, _words in (("first", "%s %s" % (XCL_B, XCL_OUT)), ("last", "%s %s" %
 # The remedy follows the destination: the clone text for a clone, the checkout text for a checkout.
 sh("other-checkout: a cp from a separate clone into another checkout takes the checkout remedy",
    "cp %s/src/app.py %s/new.py" % (XCL_A, XCL_B), "deny", "other-checkout", cwd=XCL_LANE,
-   carries="checkout this session stands in")
+   carries="another checkout of this clone")
 sh("other-checkout: a cp from another checkout into a separate clone takes the clone remedy",
    "cp %s/src/app.py %s/new.py" % (XCL_B, XCL_A), "deny", "other-checkout", cwd=XCL_LANE,
    carries="separate clone")
