@@ -14240,22 +14240,38 @@ test("a group heading shows its session's title without the status code and repo
   }
 });
 
-// Many acts in one folded group, so its line wraps at a phone width.
+// Many acts in one folded group, so its line wraps at a phone width. One act is wider than that line, so it has to wrap inside.
+const LONG_ACT = "waits on debt:red-run-amend-push-unconditional-after-rebase";
 const MANY_ACTS = [["lane round 1", 2], ["lane round 2", 3], ["fix verifier", 4], ["merge it", 5], ["rebase on main", 2], ["answer review", 3]];
 test("an act and its count stay on one line in a folded group's line from 320 to 390 px", async (t) => {
-  const feed = MANY_ACTS.flatMap(([act, n]) => Array(n).fill(act)).map((act, i) => [401 + i, WREN, act, "lane", 1, false]);
+  const feed = [...MANY_ACTS, [LONG_ACT, 2]].flatMap(([act, n]) => Array(n).fill(act)).map((act, i) => [401 + i, WREN, act, "lane", 1, false]);
   for (const { where, sel, open: openList } of LIST_PAGES) {
     const page = await openList(t, feed, {}, { width: 390, height: 844 }); if (!page) return;
     const line = page.locator(sel).locator(":scope > details > summary .gs");
     assert.equal(await line.count(), 1, `scope: ${where} draws no folded line`);
-    const split = [];
+    const split = [], past = [], sideways = [], commas = [], parted = [];
     for (let width = 320; width <= 390; width += 2) {
       await page.setViewportSize({ width, height: 844 });
-      const got = await line.evaluate((el, units) => {
+      const got = await line.evaluate((el, [units, long]) => {
         const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), at = [];
         let text = "";
         for (let n = walk.nextNode(); n; n = walk.nextNode()) for (let i = 0; i < n.length; i++) { at.push([n, i]); text += n.data[i] === "\u00a0" ? " " : n.data[i]; }
-        return units.map((u) => {
+        const top = (k) => {
+          const r = document.createRange();
+          r.setStart(at[k][0], at[k][1]);
+          r.setEnd(at[k][0], at[k][1] + 1);
+          return r.getBoundingClientRect();
+        };
+        const all = [...text].map((ch, k) => (ch === " " ? null : { ch, ...top(k).toJSON() }));
+        const ink = all.filter(Boolean);
+        const end = text.indexOf(long) + long.length;  // the space before the long act's count
+        return {
+          past: Math.max(...ink.map((c) => c.right)) - el.closest("summary").getBoundingClientRect().right,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          commas: ink.filter((c, i) => c.ch === "," && i > 0 && c.top - ink[i - 1].top > 8).length,
+          longRead: text.includes(long + " 2"),
+          parted: text.includes(long + " 2") && Math.abs(all[end + 1].top - all[end - 1].top) > 8,
+          units: units.map((u) => {
           const from = text.indexOf(u);
           if (from < 0) return [u, null];
           const tops = [];
@@ -14267,13 +14283,23 @@ test("an act and its count stay on one line in a folded group's line from 320 to
             tops.push(r.getBoundingClientRect().top);
           }
           return [u, Math.max(...tops) - Math.min(...tops)];
-        });
-      }, MANY_ACTS.map(([act, n]) => `${act} ${n}`));
-      for (const [unit, spread] of got) {
+          }),
+        };
+      }, [MANY_ACTS.map(([act, n]) => `${act} ${n}`), LONG_ACT]);
+      assert.ok(got.longRead, `scope: ${where}: the folded line does not read "${LONG_ACT} 2" at ${width} px`);
+      if (got.past > 1) past.push(`${Math.round(got.past)} px at ${width}`);
+      if (got.sideways > 0) sideways.push(`${got.sideways} px at ${width}`);
+      if (got.commas) commas.push(width);
+      if (got.parted) parted.push(width);
+      for (const [unit, spread] of got.units) {
         assert.notEqual(spread, null, `scope: ${where}: the folded line does not read "${unit}" at ${width} px`);
         if (spread > 8) split.push(`"${unit}" at ${width}`);
       }
     }
+    assert.deepEqual(past, [], `${where}: a long act runs past the heading's right edge`);
+    assert.deepEqual(sideways, [], `${where}: the page scrolls sideways`);
+    assert.deepEqual(commas, [], `${where}: a line of the folded group starts with a comma`);
+    assert.deepEqual(parted, [], `${where}: a long act's count left the line where the act ends`);
     assert.deepEqual(split, [], `${where}: an act and its count split across lines`);
   }
 });
