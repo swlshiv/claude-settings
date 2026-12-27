@@ -64,7 +64,7 @@
 # log, and a family job is left out of the sibling pass. A family pass skips a picked suite another pass ran. A run of a job outside the list lints that job alone. A lintJobs name the workflow lacks is one FAIL line;
 # one on a runner that is not ubuntu-* is one unknown line; a value that is no list of names is one unknown line and the default. No file, no key, changes nothing.
 # Cost: per family job, one pass: one scope-script run, one unshallow check and one shell per step it runs (no new selector, no new log).
-# An install CI step is a run: whose every line is one install command (INSTALL_CMD: a lockfile install, or type
+# An install CI step is a run: whose every line is one install command (lint/workflow_steps.py INSTALL_CMD: a lockfile install, or type
 # generation such as `npx astro sync`), since a lint step that reads generated files fails on a bare checkout. --lint
 # runs it, in order, only when a later lint step will run, or a later local action passes local_ready (its uses: step and
 # the read of its action.yml before any step runs, below); its if: and env read as any step's. An install that fails
@@ -209,7 +209,7 @@ from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash l
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
 import pin_files  # noqa: E402  the one home of the read of bin/ste-changed's LINT_HAND (hooks/pin_files.py)
-from workflow_steps import INSTALL_CMD, is_install, is_wait_step, job_block, job_ids, job_workflow, run_body, run_lines, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import is_install, is_wait_step, job_block, job_ids, job_workflow, run_body, run_lines, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
