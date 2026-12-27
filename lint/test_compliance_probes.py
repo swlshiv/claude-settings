@@ -8456,6 +8456,17 @@ class ClaudeMdCitesAction(unittest.TestCase):
                 self.assertEqual(len(runs), 1, "the %s step has %d run lines, not one" % (group, len(runs)))
                 self.assertRegex(runs[0].strip(), one_line_run(group, "--report-only"))
 
+    def test_an_added_files_step_runs_on_a_pull_request_from_its_base(self):
+        with open(ACTION_YML, encoding="utf-8") as handle:
+            found = [block for block in re.split(r"(?m)^    - name:", handle.read())[1:] if "added_files.py" in block]
+        self.assertEqual(len(found), 1, "the action holds %d steps that run lint/added_files.py, not one" % len(found))
+        runs = re.findall(r"(?m)^      run:(.*)$", found[0])
+        self.assertEqual([run.strip() for run in runs],
+                         ['python3 "${{ github.action_path }}/../../lint/added_files.py" "$GITHUB_WORKSPACE"'])
+        self.assertIn("\n      if: github.event_name == 'pull_request'\n", found[0], "the step runs off a pull request")
+        self.assertIn("\n        BASE_SHA: origin/${{ github.base_ref }}\n", found[0], "the step has no base")
+        self.assertNotIn("continue-on-error", found[0], "a refusing check could not fail the job")
+
     def test_step_two_has_no_export(self):
         self.assertNotIn("export", self.step(), "step two still exports a variable")
 
