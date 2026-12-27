@@ -135,7 +135,9 @@ def _loop_passes(text: str, left: list) -> str:
         do = _LOOP_DO.match(segments[number + 1])
         words = _RM_VALUE.findall(found.group(3))
         if (not do or not words or len(words) > _LOOP_WORDS_MAX or _RM_VALUE.sub("", found.group(3)).strip()
-                or any(word.startswith("#") or _rm_literal(word) is None for word in words)):
+                # A shell expands `~` only where it opens a word, so an inner one (a Windows 8.3 name) is literal.
+                or any(word.startswith("#") or word.lstrip("'\"").startswith("~")
+                       or _rm_literal(word.replace("~", "_")) is None for word in words)):
             raise _LoopKept
         body = text[spans[number + 1][0] + do.end():stop]
         if "<<" in text[start:stop] or "\x03" in text[start:stop]:
