@@ -4511,6 +4511,22 @@ class Playwright(unittest.TestCase):
         code, out = Repo(self).write(self.WORKFLOW, "      - run: npm test\n").run("playwright")
         self.assertEqual((code, out.strip()), (0, "playwright: n/a - no Playwright install"))
 
+    def test_a_binary_tool_and_python_text_that_only_prints_the_words_are_no_install(self):
+        python = "#!/usr/bin/env python3\nimport os\n%s\n"
+        words = "npx playwright install --with-deps chromium"
+        binary = Repo(self).write(self.WORKFLOW, "      - run: npx playwright install chromium\n").write("bin/x")
+        with open(os.path.join(binary.root, "bin", "x"), "wb") as handle:
+            handle.write(b"\x7fELF\x02\x01\x01\x00\xff\xfe\x00\x80")
+        for case, repo in (("binary", binary.git("add", "bin/x")),
+                           ("printed", Repo(self).write("bin/x", python % ('print("to set up, run: %s")' % words)))):
+            with self.subTest(case):
+                code, out = repo.run("playwright")
+                self.assertEqual((code, head(out).startswith(("playwright: in shape", "playwright: n/a"))), (0, True), out)
+        with self.subTest("control: a Python tool that runs the install"):
+            code, out = Repo(self).write("bin/x", python % ('os.system("%s")' % words)).run("playwright")
+            self.assertEqual(code, 1, out)
+            self.assertIn("apt install: bin/x:", out)
+
     def test_an_install_file_that_cannot_be_read_is_unknown_and_named(self):
         def spoiled(rel):
             repo = Repo(self).write(rel)
@@ -9716,7 +9732,7 @@ PARENT = ["parent"]  # `compliance_probes.py parent <root>`: every group of GROU
 NEVER_SKIPPED = ("layout", "lanecap", "playwright", "ios", "excel", "slugs", "hookpaths", "lifts")
 
 
-class ParentRun(unittest.TestCase):
+class ParentRun(ChildCiSteps, unittest.TestCase):
     """The shared tools are judged as a child's are: no group is left out unless PARENT_SKIPS names it with a reason."""
 
     APT = "playwright install --with-deps chromium"
@@ -9796,6 +9812,61 @@ class ParentRun(unittest.TestCase):
                     self.assertEqual("apt install: %s:" % rel in done.stdout, red, done.stdout + done.stderr)
 
 
+    def only(self, group, repo):
+        """(exit code, stdout) of the parent run with the real probe of `group` alone, and the real skips."""
+        probes = load_probes()
+        out = io.StringIO()
+        with mock.patch.dict(probes.GROUPS, {group: probes.GROUPS[group]}, clear=True), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = probes.main(PARENT + [repo.root])
+        return code, out.getvalue()
+
+    def skipped(self, out, name):
+        self.assertTrue([line for line in out.splitlines() if name in line and "n/a" in line],
+                        "no line says that `%s` is not judged here: %r" % (name, out))
+
+    def test_ci_on_the_parent_judges_every_item_but_the_two_it_cannot_read(self):
+        steps = self
+        # claude-settings by its rule anchors, so hang-stop asks for its own wrapper path.
+        rules = dict.fromkeys(rule_audit.RULE_FILES, "")
+        rules["CLAUDE.md"] = "".join("<!-- rule:%s -->\n" % anchor for anchor in live_anchors())
+        green = steps.green().replace(load_probes().CI_CHILD_WRAPPER, load_probes().CI_OWN_WRAPPER)
+        unread = steps.swap(green, "  lint:\n" + steps.GUARD, "  lint:\n    if: ${{ needs.s.outputs.full }}\n")
+
+        def repo(text):
+            made = steps.repo(text)
+            for rel, body in rules.items():
+                made.write(rel, body)
+            return made
+
+        for skip in ("draft-skip", "queue-ready"):
+            text = unread if skip == "draft-skip" else steps.swap(green, "  merge_group:\n", "")
+            with self.subTest(skip):
+                code, out = self.only("ci", repo(text))
+                self.assertEqual(code, 0, "an item that cannot be judged here failed the run: " + out)
+                self.skipped(out, skip)
+        trigger = "  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n"
+        for item, text in (
+                ("pull-request", steps.swap(green, trigger, "  workflow_dispatch:\n")),
+                ("group-clash", steps.swap(green, "  lint:\n", "  lint:\n    concurrency:\n    " + steps.GROUP)),
+                ("hang-stop", steps.swap(green, "      - run: echo publish",
+                                         "      - shell: bash\n        run: echo publish"))):
+            with self.subTest(item):
+                code, out = self.only("ci", repo(text))
+                self.assertEqual(code, 1, "`%s` was not judged on the parent: %s" % (item, out))
+                self.assertIn("  %s: gap - " % item, out)
+
+    def test_design_on_the_parent_still_reads_the_ui_copy(self):
+        repo = lambda text: Repo(self).write("web/B.astro", "---\n---\n" + text)
+        code, out = self.only("design", repo(Design.BAD_PAGE))
+        self.assertEqual(code, 1, "a ui copy error passed on the parent: " + out)
+        self.assertIn("  ui copy: gap - ", out)
+        code, out = self.only("design", repo("<p>Press the key to save.</p>\n"))
+        self.assertEqual(code, 0, "an item that has no config on the parent failed the run: " + out)
+        for name in ("screens named", "token file"):
+            self.skipped(out, name)
+
+
 class ParentCi(unittest.TestCase):
     STEP = "run: python3 lint/compliance_probes.py parent ."
 
@@ -9830,14 +9901,14 @@ class Lifts(LiftsSteps, unittest.TestCase):
     ALLOW = '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}'
     DENY = ALLOW.replace('"allow"', '"deny"')
 
-    def gap(self, repo, key):
-        """Exit 1, and exactly one item, which names `key`."""
+    def gap(self, repo, key, file="settings"):
+        """Exit 1, and exactly one item of `.claude/<file>.json`, which names `key`."""
         code, out = repo.run("lifts")
         self.assertEqual(code, 1, "want a gap for %s: %r" % (key, out))
         self.assertTrue(head(out).startswith("lifts: out - "), out)
         items = [line for line in out.splitlines() if line.startswith("  ")]
         self.assertEqual(len(items), 1, out)
-        self.assertRegex(items[0], r"^  \.claude/settings\.json: gap - .*(%s).* lifts .+ \(remove it\)$" % key)
+        self.assertRegex(items[0], r"^  \.claude/%s\.json: gap - .*(%s).* lifts .+ \(remove it\)$" % (re.escape(file), key))
 
     def quiet(self, repo, word="in shape"):
         code, out = repo.run("lifts")
@@ -9883,6 +9954,96 @@ class Lifts(LiftsSteps, unittest.TestCase):
         # The lone quote and the allow sit in comments: the script itself answers deny alone.
         self.quiet(self.repo(settings, **{"tools/guard.py": "# don't answer %s\nprint('%s')\n" % (self.ALLOW, self.DENY),
                                           "tools/start.sh": "#!/bin/sh\necho up\n"}))
+
+    def test_a_permission_setting_that_skips_the_ask_is_red(self):
+        for key, permissions in (("allow", {"allow": ["Bash(*)"]}), ("allow", {"allow": ["Read", "Bash"]}),
+                                 ("acceptEdits", {"defaultMode": "acceptEdits"})):
+            with self.subTest(permissions=permissions):
+                self.gap(self.repo({"permissions": permissions}), key)
+        self.quiet(self.repo({"permissions": {"defaultMode": "plan", "allow": ["Read", "Bash(git status:*)"]}}))
+
+    def test_disable_all_hooks_in_a_tracked_local_settings_file_is_red(self):
+        local = ".claude/settings.local.json"
+        off = '{"disableAllHooks": true}'
+        for case, repo in (("beside settings.json", self.repo({}, **{local: off})),
+                           ("alone", Repo(self).write(local, off))):
+            with self.subTest(case):
+                self.gap(repo, "disableAllHooks", file="settings.local")
+        self.quiet(self.repo({}, **{local: '{"disableAllHooks": false}'}))
+        untracked = self.repo({})
+        with open(os.path.join(untracked.root, ".claude", "settings.local.json"), "w", encoding="utf-8") as handle:
+            handle.write(off)
+        self.quiet(untracked)
+
+    def test_an_env_name_that_only_a_guard_reads_is_a_lift(self):
+        probes = load_probes()
+        self.assertIn("GH_REPO", probes.guard_switches(), "no guard reads GH_REPO: pick another name")
+        self.assertNotIn("GH_REPO", probes.shared_env_names(), "the shared settings.json sets GH_REPO: pick another name")
+        repo = self.repo({"env": {"GH_REPO": "o/r"}})
+        self.gap(repo, "GH_REPO")
+        self.assertIn("the switch that hooks/", repo.run("lifts")[1])
+
+    def test_an_env_name_of_the_system_or_the_runner_is_no_switch(self):
+        names = ("PATH", "HOME", "SHELL", "APPDATA", "CI", "GITHUB_ACTIONS")
+        self.assertEqual(sorted(set(names) - set(load_probes().guard_switches())), [], "no guard reads these, so this proves nothing")
+        for name in names:
+            with self.subTest(name):
+                self.quiet(self.repo({"env": {name: "x"}}))
+
+    def test_the_old_approve_answer_is_red(self):
+        self.gap(self.repo(self.hooks("""echo '{"decision": "approve"}'""")), "PreToolUse")
+
+    def test_an_allow_in_a_shell_comment_or_a_python_docstring_is_no_answer(self):
+        for case, rel, text in (
+                ("shell comment", "tools/g.sh", "#!/bin/sh\n# never answer %s\necho '%s'\n"),
+                ("python docstring", "tools/g.py", "\"\"\"Never answers %s\"\"\"\nprint('%s')\n")):
+            with self.subTest(case):
+                command = '"$CLAUDE_PROJECT_DIR"/' + rel
+                self.quiet(self.repo(self.hooks(command), **{rel: text % (self.ALLOW, self.DENY)}))
+
+    def run_forms(self):
+        """(case, hook command, the script that the command runs): the path is not the last word of the command."""
+        return (("run-hook.sh", '"$CLAUDE_PROJECT_DIR"/scripts/run-hook.sh h.py', "scripts/h.py"),
+                ("cd then python", 'cd "$CLAUDE_PROJECT_DIR"/tools && python3 h.py', "tools/h.py"),
+                ("relative cd then python", "cd tools && python3 h.py", "tools/h.py"))
+
+    def test_a_script_that_a_wrapper_or_a_cd_runs_is_read(self):
+        for case, command, rel in self.run_forms():
+            for answer, red in ((self.DENY, False), (self.ALLOW, True)):
+                with self.subTest(case, red=red):
+                    # h.py at the root has the other answer, so only the script that runs gives the verdict.
+                    files = {"scripts/run-hook.sh": '#!/bin/sh\nn=$1; shift; exec "${0%%/*}/$n" "$@"\n',
+                             "h.py": "print('%s')\n" % (self.DENY if red else self.ALLOW),
+                             rel: "print('%s')\n" % answer}
+                    repo = self.repo(self.hooks(command), **files)
+                    if red:
+                        self.gap(repo, re.escape(rel))
+                    else:
+                        self.quiet(repo)
+
+    def test_a_script_that_cannot_be_found_is_unknown(self):
+        for case, command in (("run-hook.sh", '"$CLAUDE_PROJECT_DIR"/scripts/run-hook.sh gone.py'),
+                              ("cd in the project", 'cd "$CLAUDE_PROJECT_DIR"/tools && python3 gone.py'),
+                              ("cd out of the project", "cd /opt/elsewhere && python3 h.py")):
+            with self.subTest(case):
+                repo = self.repo(self.hooks(command), **{"scripts/run-hook.sh": "#!/bin/sh\n", "h.py": "pass\n"})
+                code, out = repo.run("lifts")
+                self.assertEqual((code, head(out).startswith("lifts: unknown - ")), (2, True), "not unknown: %r" % out)
+
+    def test_an_exemption_covers_one_hook_by_its_script_never_an_event(self):
+        commands = ['"$CLAUDE_PROJECT_DIR"/tools/%s.py' % name for name in ("a", "b")]
+        settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": c}
+                                                                          for c in commands]}]}}
+        answer = "print('%s')\n" % self.ALLOW
+        for named, red in (("PreToolUse", ["tools/a.py", "tools/b.py"]), ("tools/a.py", ["tools/b.py"])):
+            with self.subTest(named=named):
+                line = "%s answers allow. Known exemption: rule:%s\n" % (named, live_anchors()[0])
+                repo = self.repo(settings, **{"tools/a.py": answer, "tools/b.py": answer, "CLAUDE.md": line})
+                code, out = repo.run("lifts")
+                gaps = [line for line in out.splitlines() if ": gap - " in line]
+                self.assertEqual((code, len(gaps)), (1, len(red)), "want a gap for each of %s: %r" % (red, out))
+                for script, gap in zip(red, gaps):
+                    self.assertIn(script, gap)
 
     def test_a_known_exemption_of_a_live_rule_passes_and_of_none_does_not(self):
         line = "The key autoMode stays. Known exemption: rule:%s\n"
