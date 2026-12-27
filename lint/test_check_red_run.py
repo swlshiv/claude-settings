@@ -1156,11 +1156,29 @@ if wait(lambda: len(os.listdir(live)) > 1, 3):
     wait(lambda: False, 1)
 os.remove(own)
 """
-# A suite that appends the two product facts it read to `facts`: one line per run.
+# A suite that reads the product facts. RECORDS_FACTS records them.
 READS_FACTS = """import os
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "value.txt")) as handle:
     value = handle.read().strip()
+"""
+# Each run writes its record to a file of its own, in the folder filled in, so runs side by side cannot mix their records.
+# A run whose import fails records the value alone.
+RECORDS_FACTS = """import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+fact = "value=%%s" %% value
+try:
+    import widgets
+
+    fact += " widget=%%d" %% widgets.widget()
+finally:
+    handle, _ = tempfile.mkstemp(dir=%r)
+    os.write(handle, fact.encode())
+    os.close(handle)
+
+
 """
 # The second fact's test, which the second test commit adds to the suite.
 VALUE_CASE = """class ValueCase(unittest.TestCase):
@@ -1267,9 +1285,8 @@ class PendingRedRunsCase(Fixture):
     def pend_two_facts(self, first="", second=""):
         """Two ci-pending lines on one file, each followed by the product commit that makes its new test green.
         The second test commit adds a case on a second product fact. Returns the two shas."""
-        facts = READS_FACTS + "with open(%r, \"a\") as handle:\n    handle.write(\"value=%%s\" %% value)\n" % self.named("facts")
-        facts += "import sys\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), \"..\", \"src\"))\n"
-        facts += "import widgets\n\nwith open(%r, \"a\") as handle:\n    handle.write(\" widget=%%d\\n\" %% widgets.widget())\n\n\n" % self.named("facts")
+        os.mkdir(self.named("facts"))
+        facts = READS_FACTS + RECORDS_FACTS % self.named("facts")
         suite = facts + MARKED_SUITE % self.mark(ALPHA)
         self.start()
         one = self.pend(ALPHA, first, text=suite)
@@ -1280,7 +1297,8 @@ class PendingRedRunsCase(Fixture):
 
     def runs_with_both_facts(self):
         """How many runs read both fixed facts: only a run at HEAD can."""
-        runs = self.read(self.named("facts")).splitlines()
+        folder = self.named("facts")
+        runs = [self.read(os.path.join(folder, name)) for name in os.listdir(folder)]
         self.assertIn("value=1 widget=1", runs, "scope: no run at the first test commit: %r" % runs)
         return runs.count("value=2 widget=2")
 
