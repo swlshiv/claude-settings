@@ -19,6 +19,7 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
+    python3 lint/compliance_probes.py suites <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py strict <child root>
 
@@ -5439,10 +5440,107 @@ def probe_lag(root):
     return finish("lag", purposed, "in shape", 0)
 
 
+def probe_suites(root):
+    """Decision zero-cases-fail in a child: a Python test file that runs no case, and a runner flag that lets
+    a run of zero cases pass. lint/check_suites_have_main.py reads the files and how each is started."""
+    import check_suites_have_main as suites  # the one reader of a suite, its runner and its starts
+    files = tracked(root)
+    commands, flag_rows, unread = [], [], {}
+    for rel in files:
+        name, folder = posixpath.basename(rel), posixpath.dirname(rel)
+        yaml = bool(WORKFLOW.match(rel)) or name in ("action.yml", "action.yaml")
+        make = name in ("Makefile", "makefile", "GNUmakefile") or name.endswith(".mk")
+        shell = name.endswith(".sh") or ("." not in name and rel.split("/")[0] in ("scripts", "tools", "bin"))
+        config = bool(suites.ZERO_CONFIG.search(rel))
+        if not (yaml or make or shell or config or name == "package.json"):
+            continue
+        if shell:
+            try:
+                with open(os.path.join(root, *rel.split("/")), "rb") as handle:
+                    if b"\0" in handle.read():
+                        continue  # a binary is no script
+            except OSError:
+                pass  # `read` names it
+        fixtures = shell and TEST_PATH.search(rel)  # a test script's flags are its fixtures; its starts count
+        text = read(root, rel)
+        if text is None:
+            unread[rel] = suites.UNREAD % "not UTF-8 text" + ". Fix the file"
+            continue
+        if config or name == "package.json":
+            flag_rows += [(rel, kind, why) for kind, why in suites.config_flags(rel, text)]
+        rows = []  # (line, one line of shell, folder, the shell it shares)
+        if yaml:
+            joined = "\n".join(uncommented(suites.logical_lines(text)))
+            rows = [(line, script, at, "%s:%d" % (rel, step)) for line, script, at, step in suites.run_scripts(joined)]
+        elif make:
+            expanded = uncommented(suites.logical_lines(expand_make_vars(text)))
+            for number, line in enumerate(expanded, 1):
+                rule = re.match(r"^[\w. $(){}%/-]+?:(?!=)[^;=]*;(.*)$", line)
+                if line.startswith("\t") or rule:  # each recipe line is its own shell
+                    rows.append((number, rule.group(1) if rule else line.strip(), "", "%s:%d" % (rel, number)))
+        elif shell:
+            rows = [(n, line, "", rel) for n, line in enumerate(uncommented(suites.logical_lines(text)), 1)]
+        elif name == "package.json":
+            try:
+                scripts = json.loads(text).get("scripts") or {}
+            except (ValueError, AttributeError):
+                continue  # config_flags names the file
+            for key, value in scripts.items():
+                if isinstance(value, str):
+                    at = text.find(json.dumps(key) + ":")
+                    rows.append((text.count("\n", 0, max(at, 0)) + 1, value, folder, "%s:%s" % (rel, key)))
+        for line, script, at, chain in rows:
+            for held in command_words(suites.hold_quoted(script), make):
+                words = suites.release(held)
+                commands.append((words, rel, line, at, chain))
+                flag_rows += [(rel, *grade) for flag, value in ([] if fixtures else suites.command_flags(words))
+                              if (grade := suites.flag_grade(value, line, flag))]
+    starts = suites.started(root, commands, files)
+    direct = {rel for rel, (mode, _) in starts.items() if mode == "direct"}
+    items, silent, loader_only = {"gap": [], "unknown": []}, [], 0
+    for rel, kind, text in suites.findings(root, files, also=direct):
+        mode, where = starts.get(rel, (None, None))
+        if kind == "unread":
+            items["unknown"].append((rel, text + ". Fix the file"))
+        elif kind == "dropped":
+            continue  # run_cases is a claude-settings helper
+        elif mode == "loader":
+            loader_only += 1
+        elif kind == "dropped-pytest":
+            items["gap" if mode == "direct" else "unknown"].append((rel, text))
+        elif kind == "unsure":
+            items["unknown"].append((rel, text))
+        elif mode == "direct":
+            items["gap"].append((rel, "%s runs this file with python, and it never calls unittest.main, so no case runs "
+                                      'and it exits 0. Add: if __name__ == "__main__": unittest.main()' % where))
+        elif kind == "no-main":
+            silent.append(rel)
+    for rel, kind, why in flag_rows:
+        items[kind].append((rel, why))
+    items["unknown"] += [(rel, why) for rel, why in unread.items()]
+    lines = ["  %s: gap - %s" % item for item in dict.fromkeys(items["gap"])]
+    unknown = list(dict.fromkeys(items["unknown"]))
+    lines += ["  %s: unknown - %s" % item for item in unknown]
+    if silent:
+        lines.append("  no known start: unknown - %s - these define a TestCase with no unittest.main, and no tracked "
+                     "command read here starts them. Add unittest.main() under a __main__ block, or name the file in the "
+                     "command that runs it" % cut_list.joined(silent, 3))
+    gaps, not_told = len(dict.fromkeys(items["gap"])), len(unknown) + len(silent)
+    if gaps:
+        return finish("suites", lines, "out - %d gap(s), %d unknown" % (gaps, not_told), 1)
+    if not_told:
+        return finish("suites", lines, "unknown - %d not told" % not_told, 2)
+    named = sum(1 for rel in files if suites.is_test_file(rel))
+    if not named:
+        return finish("suites", [], "n/a - no Python test file, and no flag that lets zero cases pass", 0)
+    return finish("suites", [], "in shape - %d Python test files read, %d run only by a loader" % (named, loader_only), 0)
+
+
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard,
+          "suites": probe_suites}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
 
