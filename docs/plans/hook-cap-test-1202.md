@@ -2,7 +2,8 @@
 
 Refuter: refuter opus, 2026-12-02, HOLDS WITH CHANGES
 
-Run: 2026-12-02 15:30 CST. CLI Claude Code 2.1.334 (`~/.local/bin/claude`; the transcript records version 2.1.334; it updated itself from 2.1.319 at the owner's sign-in), `claude -p --settings <throwaway> --setting-sources project --model haiku --max-turns 6`. One model request, 3 turns, cost $0.0126.Files: ~/.cache/hook-cap-test-1202 (hook.py, settings.json, result.json). Transcript: ~/.claude/projects/<encoded path of ~/.cache/hook-cap-test-1202>/9021be8f-ab34-406a-b2f5-6ff59c245f85.jsonl.
+Run: 2026-12-02 15:30 CST. CLI Claude Code 2.1.334 (`~/.local/bin/claude`; the transcript records version 2.1.334; it updated itself from 2.1.319 at the owner's sign-in), `claude -p --settings <throwaway> --setting-sources project --model haiku --max-turns 6`. One model request, 3 turns, cost $0.0126.
+Files: ~/.cache/hook-cap-test-1202 (hook.py, settings.json, result.json). Transcript: ~/.claude/projects/<encoded path of ~/.cache/hook-cap-test-1202>/9021be8f-ab34-406a-b2f5-6ff59c245f85.jsonl.
 Each hook printed one JSON object whose text field is 11,924 characters: `HEAD-<tag>`, 11,900 filler characters, ` TAILMARK-<tag>`.
 
 | Field | Took effect? | What the model got | Gold |

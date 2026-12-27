@@ -2,7 +2,7 @@
 
 Written 2026-12-11 19:37 CST. Revised 2026-12-20 12:42 CST. Lane: coordinator-duty-sheet. Read from origin/main: `docs/plans/coordinator-role.md`, `docs/decisions/session-tiers.md` (Coordinator, Delegation duties, Archive), the Coordinator bullet in `skills/project-ops/templates/operating-model.md`, and `skills/project-ops/templates/brief-coordinator.md`.
 
-Approval: the owner approved this sheet as a second PR at 11:03 CST Dec 10, 2026, in owner chat.
+Approval, unbacked: the owner approved this sheet as a second PR at 11:03 CST Dec 10, 2026, in owner chat. A search of origin/main and origin/roadmap found no record of it. It is to be filed.
 
 Input: the Coordinator session's eight gripes, numbered 1 to 8. Its counts are its own and unaudited. Two gaps from the owner, sent at 19:49 CST Dec 11 and relayed by the Coordinator, are numbered 9 and 10. An Explore audit at origin/main e0973199f0 read them. Its counts are the audit's, and some lines were read by head, not grep.
 
