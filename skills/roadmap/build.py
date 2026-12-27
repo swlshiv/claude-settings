@@ -852,11 +852,15 @@ def session_row_ok(row):
 
 
 def bare_title(title):
-    """`title` less its leading status code and repo mark when title_status reads it as a title form, else whole."""
+    """`title` less its leading status code and repo mark when title_status reads it as a title form or a cloud lane's
+    label, else whole."""
     title = title.strip()
     if title_status is None:
         return title
     body = title_status.code_of(title)[1]
+    lead = title_status.CLOUD_LEAD.match(body)
+    if lead:
+        return body[lead.end():]
     found = title_status._TITLE.match(body)
     return body.partition("] ")[2] if found and not found.group("code") else title
 
@@ -913,7 +917,7 @@ def live_work(path, steps, slug=None, leases=(None, None), items_from=None):  # 
 
     Shape: {"readAt": ISO, "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "url"?, "checks"?}], "branches"?: [{"name", "updatedAt"?}],
-    "sessions"?: [{"id", "session_status", "tags"?}]} (triage copies the list_sessions rows, every page;
+    "sessions"?: [{"id", "session_status", "tags"?, "title"?}]} (triage copies the list_sessions rows, every page;
     list_sessions omits the tags key on a tagless session, so a missing or null tags reads as no tags).
     A file with no pulls list reads unknown, so a dropped key never shows as "none". A file with no threads list stays
     valid: `threads` is None and `threadsWhy` says why, so only the thread count reads unknown (never zero) and `strays`

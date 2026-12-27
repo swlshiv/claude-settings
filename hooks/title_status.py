@@ -103,6 +103,9 @@ def short_name(repo):
     return short + "2" if short in SHORT_NAMES.values() else short
 
 
+CLOUD_LEAD = re.compile(r"\[[a-z0-9]+-c\]: ")  # the lead cloud_title writes; a reader strips it to get the words
+
+
 def cloud_title(repo: str, slug: str) -> str:
     """The label bin/lane-start gives a cloud lane in `owner/name`, with no kind: the words of its slug, cut at a word to
     fit the cap, less any number or `Lane ` lead the rename check refuses. A slug of nothing else reads `New Work`. No rule reads or

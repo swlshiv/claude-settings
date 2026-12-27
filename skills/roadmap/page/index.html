@@ -1136,7 +1136,7 @@ function prActs(w, pulls, day, span) {
     const gist = known && sessionsRead ? ` <span class="gs">${folded(g.rows)}</span>` : "";
     const gap = !sessionsRead ? "sessions not read" : known ? "" : "acts unknown";
     const unread = gap ? `<span class="gu" role="img" aria-label="${gap}" title="${gap}">${ring}</span>` : "";
-    const to = cloud ? `Open ${title || branch || kind + " " + tail}` : "";
+    const to = cloud ? `Open ${title || branch || kind} ${tail}` : "";
     return `<li class="grp" data-g="${esc(g.id)}">`
       + `<details${g.hot || !sessionsRead ? " open" : ""}><summary><span class="gh">${name}${tags}${gist}</span>${unread} <span class="gc num" role="img" aria-label="${n} pull request${n === 1 ? "" : "s"}">${n}</span></summary>`
       + `<ul>${g.rows.map((p, i) => row(p, link, i >= shown)).join("")}</ul>`
