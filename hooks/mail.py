@@ -17,6 +17,9 @@ moved. A moved ref adds one fetch and one grep. A wake adds one show (the subjec
 seen file is written at the start and at a wake. A poll with no new message writes nothing else but the hang stop's temp
 files. Each `--also` address adds one grep path to the moved-ref grep, and no process or file.
 
+`mail status <id>` is at most four git starts (ls-remote, fetch, ls-tree, and one show for a taken message) and writes
+only inside the cache.
+
 Mail to a role sits at repo/<owner>-<repo>/<hat> (decision session-messages, "Mail to a role"). A turn start, `mail wait`
 and `mail read` or `take` with no --addr add the three role folders of the checkout to the same grep: no extra process. Only
 while such mail is open: one local git start per hat, and for the session whose tracking ref names it, one lease read of
@@ -25,7 +28,7 @@ origin (at most four git starts, hooks/lease.py read).
 `mail peek` (the session-board mod's check for a local session) costs one ls-remote; a moved tip adds one fetch, one ls-tree
 and one grep, and a wake what a `mail wait` wake costs. `mail mark` writes the seen file and starts no git.
 
-send, read, take and wait name no bound, so each of their git starts runs under the hang stop (decision hang-stop), which
+send, read, take, status and wait name no bound, so each of their git starts runs under the hang stop (decision hang-stop), which
 makes 3 temp files. A turn start names every bound and makes none, except the lease read of a role's holder, which runs under the hang stop.
 """
 import hashlib
@@ -104,15 +107,16 @@ def git(args, env, cache=None, timeout=None, input_text=None):
     """One git process. Returns (returncode, stdout, stderr). Raises MailError on a timeout, a hang or a missing git.
     `timeout` None is no total time bound: only the hang stop ends the run (decision hang-stop).
     No prompt can open: a hook has no terminal to answer it. A ssh command or GIT_SSH program the caller set is kept;
-    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. A named timeout kills
-    git but not its ssh child, so the connect bound stops a connecting ssh from outliving the step."""
+    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. A named timeout ends
+    git's whole process tree on Windows (_nowindow.run tree=True). Elsewhere it kills git but not its ssh child, so the
+    connect bound stops a connecting ssh from outliving the step."""
     run_env, prefix = _git_start(env, cache)
     # Bytes in and out: text mode on Windows may rewrite "\n" to "\r\n" on the child's stdin, which would change
     # blob bytes and put a CR in an index path.
     data = None if input_text is None else utf8(input_text)
     stop = {"hang": _nowindow.hang_seconds_default()} if timeout is None else {"timeout": timeout}
     try:
-        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, **stop)
+        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, tree=True, **stop)
     except _nowindow.ChildHung as hung:
         raise MailError("%s in %s" % (hung, args[0]))
     except subprocess.TimeoutExpired:
@@ -204,6 +208,28 @@ def sync(env, remote_bound):
     if tip:
         fetch(env)
     return tip
+
+
+TAKEN_BY = re.compile(r"^Taken-by: (\S+) (\S+) (\S+)$")
+
+
+def message_status(env, mid):
+    """('open', None), ('taken', (addr, time) or None) or ('unknown', None) for one id under any folder: the receipt of a
+    send (decision session-messages, "Receipt"). `addr` is the folder's address, as `take` writes it. The id is matched
+    by exact basename, so a folder of any depth is found. No write to the store."""
+    tip = sync(env, None)
+    if not tip:
+        return "unknown", None
+    cache = cache_path(env)
+    name = "/%s.md" % mid
+    paths = must(["ls-tree", "-r", "-z", "--name-only", "--full-tree", tip], env, cache).split("\0")
+    hits = {kind: [p for p in paths if p.startswith(kind + "/") and p.endswith(name) and len(p) > len(kind) + len(name) + 1]
+            for kind in ("done", "mail")}
+    if hits["done"]:
+        text = must(["show", "%s:%s" % (tip, hits["done"][0])], env, cache)
+        stamped = [m for m in map(TAKEN_BY.match, text.splitlines()) if m]
+        return "taken", ((stamped[-1].group(1), stamped[-1].group(2)) if stamped else None)
+    return ("open", None) if hits["mail"] else ("unknown", None)
 
 
 def commit_tree(env, tip, adds, removes, message):
@@ -515,35 +541,8 @@ def turn_start_lines(payload, env):
 
 
 def _pid_alive(pid):
-    """False only when this pid is read as dead."""
-    return _pid_alive_windows(pid) if WINDOWS else _pid_alive_posix(pid)
-
-
-def _pid_alive_windows(pid):
-    """A process this user may not open answers access denied (5), so it exists."""
-    try:  # os.kill would end the process there, so ask for its exit code
-        import ctypes
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return ctypes.get_last_error() == 5
-        code = ctypes.c_ulong()
-        ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-        kernel.CloseHandle(handle)
-        return bool(ok) and code.value == 259  # STILL_ACTIVE
-    except Exception:
-        return True  # unknown reads as alive: the lock deadline still ends a stale waiter
-
-
-def _pid_alive_posix(pid):
-    """Signal 0 to another user's process raises EPERM, so it exists."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-    return True
+    """False only when this pid is read as dead. Unknown reads as alive: the lock deadline still ends a stale waiter."""
+    return _nowindow.pid_running(pid) is not False
 
 
 def _start_time(pid):

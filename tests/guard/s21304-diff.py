@@ -544,7 +544,7 @@ LOG_FAMILY[BASE_COPY_COST_LABEL] = "branch-worktree"
 # LOG_CHECKS_EXTRA is defined here.
 for _label, _check in (
     ("ready-mcp-mark: an MCP title edit is allowed and starts no gh call", rpr_title_only_case),
-    ("ready-mcp-mark: an MCP close is allowed and starts no gh call", rpr_closed_case),
+    ("ready-mcp-mark: an MCP close is allowed and reads only its close reason", rpr_closed_case),
 ):
     LOG_CHECKS_EXTRA.append((_label, _check))
     LOG_FAMILY[_label] = RPR_RULE
