@@ -325,6 +325,8 @@ class Design(unittest.TestCase):
     def test_no_screens_is_na(self):
         code, out = Repo(self).write("a.py").run("design")
         self.assertEqual((code, out.strip()), (0, "design: n/a - no screen files"))
+        code, out = Repo(self).write("server.js", 'console.log("In order to start, wait.");\n').run("design")
+        self.assertEqual((code, out.strip()), (0, "design: n/a - no screen files"), "a script turns no screen rows on")
 
     def test_ready_repo_is_in_shape(self):
         repo = Repo(self).write("src/App.tsx").write(".claude/shoot.json", SHOOT).write("src/tokens.css")
@@ -552,11 +554,15 @@ class ChildScreenCopy(ChildScreenSteps, unittest.TestCase):
                 self.assertEqual((code, head(out).startswith("design: out")), (1, True), out)
 
     def test_a_ste_setting_that_hides_a_screen_file_is_a_gap(self):
-        for name, settings, entry in (
-                ("exclude", {"exclude": ["web/**"]}, r"(\.ste\.json|web/\*\*)"),
-                ("disable", {"disable": ["STE011"]}, r"(\.ste\.json|STE011)")):
+        for name, config, settings, entry in (
+                ("exclude", ".ste.json", json.dumps({"exclude": ["web/**"]}), r"(\.ste\.json|web/\*\*)"),
+                ("disable", ".ste.json", json.dumps({"disable": ["STE011"]}), r"(\.ste\.json|STE011)"),
+                ("a toml exclude", ".ste.toml", '[ste]\nexclude = ["web/**"]\n', r"web/\*\* \(\.ste\.toml\)"),
+                ("a toml disable", ".ste.toml", 'disable = ["STE011"]\n', r"STE011 \(\.ste\.toml\)")):
             with self.subTest(name):
-                repo = self.child((".ste.json", json.dumps(settings)), ("web/A.html", Design.BAD_PAGE))
+                if config.endswith(".toml") and sys.version_info < (3, 11):
+                    self.skipTest("ste_lint reads .ste.toml from Python 3.11")
+                repo = self.child((config, settings), ("web/A.html", Design.BAD_PAGE))
                 out = repo.run("design")[1]
                 self.assertRegex(out, r"(?m)^  ui copy: gap - .*%s.* hides screen file web/A\.html$" % entry)
 
@@ -609,6 +615,15 @@ class ChildScreenCopy(ChildScreenSteps, unittest.TestCase):
         code, out = self.script("web/a.js", "el.textContent = `\n  %s\n`;\n" % SINK_BAD)
         self.assertRegex(Design.copy_line(out), r"ui copy: gap - .*web/a\.js:[12]\b")
         self.assertEqual(code, 1, out)
+
+    def test_a_script_is_read_when_no_screen_file_is_the_apps_own(self):
+        for name, text, row, want in (
+                ("a sink with an error", 'el.title = "%s";\n' % SINK_BAD, r"ui copy: gap - .*web/a\.js:1\b", 1),
+                ("a log line", 'console.log("%s");\n' % SINK_BAD, r"ui copy: n/a - no app screen file", 0)):
+            with self.subTest(name):
+                code, out = self.child(("docs/mock.html", "<p>Save.</p>\n"), ("web/a.js", text), app=False).run("design")
+                self.assertRegex(Design.copy_line(out), row, name)
+                self.assertEqual(code, want, out)
 
     def test_a_script_string_that_no_sink_takes_passes(self):
         for name, rel, text in (
@@ -701,6 +716,14 @@ class ChildOwnTool(ChildScreenSteps, unittest.TestCase):
         out = self.child(("tools/screen-check.sh", "#!/bin/sh\n"), ("scripts/duo-fold.sh", "#!/bin/sh\n")).run("design")[1]
         self.assertEqual(sorted(self.rows(out, "own shared tool")),
                          ["  own shared tool: gap - scripts/duo-fold.sh", "  own shared tool: gap - tools/screen-check.sh"], out)
+
+    def test_a_renamed_copy_passes_the_stated_limit(self):
+        with open(os.path.join(self.BIN, "screen-check"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertTrue(text.startswith("#!"), "scope: bin/screen-check is no script")
+        code, out = self.child(("tools/check-pages.sh", text)).run("design")
+        self.assertIn("  own shared tool: pass - ", out, "the names are what mark a copy, and this one is renamed")
+        self.assertEqual(code, 0, out)
 
     def test_a_test_a_config_a_document_or_another_name_is_no_copy(self):
         for rel in ("tests/screen-check.sh", "test/fixtures/duo-fold.py", "tools/ios-ship.json", "docs/screen-check.md",
@@ -9313,7 +9336,8 @@ class ChildNamesSteps(StrictSteps):
 
 
 class ChildOldNames(ChildNamesSteps, unittest.TestCase):
-    """`words` reads the parent's retired names over a child's whole code and rule files (step child-screen-rows)."""
+    """`words` reads the parent's retired names over a child's whole code and rule files (step child-screen-rows).
+    A planted file takes a name other than src/a.py, which `child` writes over."""
 
     def names(self, *files):
         return self.strict(self.pushed(*files), real=("words",))
@@ -9333,7 +9357,7 @@ class ChildOldNames(ChildNamesSteps, unittest.TestCase):
                 ("after a lone quote in JSX text", "web/A.tsx",
                  "export const A = () => <p>Don't stop</p>;\n// the %s step\n" % OLD_PROOF, OLD_PROOF, 2),
                 ("in a multi-line template literal", "web/a.js", "const s = `\n  the %s step\n`;\n" % OLD_PROOF, OLD_PROOF, 2),
-                ("outside the owner's quotes", "src/a.py",
+                ("outside the owner's quotes", "src/z.py",
                  '# owner, 2026-01-02: "yes", so keep the %s\n' % OLD_PROOF, OLD_PROOF, 1),
                 ("a child with its own glossary", "src/b.py", "# a %s\n" % OLD_PROOF, OLD_PROOF, 1)):
             with self.subTest(label):
@@ -9350,23 +9374,33 @@ class ChildOldNames(ChildNamesSteps, unittest.TestCase):
 
     def test_each_retired_name_is_its_own_miss(self):
         self.scope()
-        self.counted_names(self.names(("src/a.py", "# a %s\n\n# the %s\n" % (OLD_PROOF, OLD_WORD))),
-                           (OLD_PROOF, "src/a.py:1"), (OLD_WORD, "src/a.py:3"))
+        self.counted_names(self.names(("src/z.py", "# a %s\n\n# the %s\n" % (OLD_PROOF, OLD_WORD))),
+                           (OLD_PROOF, "src/z.py:1"), (OLD_WORD, "src/z.py:3"))
+
+    def test_a_file_the_name_scan_cannot_read_is_unknown(self):
+        repo = Repo(self, origin=True)
+        os.makedirs(os.path.join(repo.root, "src"))
+        # A link to itself: no account can open it, so the case holds as root too.
+        os.symlink("loop.py", os.path.join(repo.root, "src", "loop.py"))
+        repo.git("add", "src/loop.py")
+        result = self.strict(self.child(repo=repo), real=("words",))
+        self.assertRegex("\n".join(result[1]), r"(?m)^words: .*src/loop\.py cannot be read", "an unread file passed as clean")
+        self.unread(result, "words", "src/loop.py")
 
     def test_what_is_no_retired_name_of_the_child_passes(self):
         self.scope()
         everyday = "".join("# the %s\n" % word for word in EVERYDAY)
         for label, rel, text in (
-                ("the owner's quoted words", "src/a.py", '# owner, 2026-01-02 10:00 CST: "show the %s first"\n' % OLD_PROOF),
+                ("the owner's quoted words", "src/z.py", '# owner, 2026-01-02 10:00 CST: "show the %s first"\n' % OLD_PROOF),
                 ("quoted words in a rule file", "CLAUDE.md", '- Cases run (owner, 2026-01-02: "no %s, no merge").\n' % OLD_PROOF),
                 ("a marked fixture line", "tests/test_names.py",
                  'GONE = "%s"  # glossary-ok: the case checks that the name is gone\n' % OLD_PROOF),
-                ("inside another word", "src/a.py", "# a %s\n" % ("shared " + "proof")),
-                ("Claude Code's own key", "src/a.py", "kind = data['%s_type']\n" % OLD_HELPER),
+                ("inside another word", "src/z.py", "# a %s\n" % ("shared " + "proof")),
+                ("Claude Code's own key", "src/z.py", "kind = data['%s_type']\n" % OLD_HELPER),
                 ("docs", "docs/a.md", "A %s.\n" % OLD_PROOF),
                 ("records", "records/a.md", "A %s.\n" % OLD_PROOF),
                 ("a README", "README.md", "A %s.\n" % OLD_PROOF),
-                ("everyday words on old lines", "src/a.py", everyday),
+                ("everyday words on old lines", "src/z.py", everyday),
                 ("everyday words in a rule file", "CLAUDE.md", everyday.replace("# ", "- "))):
             with self.subTest(label):
                 code, lines = self.names((rel, text))[:2]
@@ -9374,15 +9408,15 @@ class ChildOldNames(ChildNamesSteps, unittest.TestCase):
 
     def test_a_change_run_is_not_red_on_an_old_line(self):
         self.scope()
-        repo = self.pushed(("src/a.py", "# a %s\n" % OLD_PROOF), ("CLAUDE.md", "Show a %s.\n" % OLD_PROOF))
+        repo = self.pushed(("src/z.py", "# a %s\n" % OLD_PROOF), ("CLAUDE.md", "Show a %s.\n" % OLD_PROOF))
         repo.branch("lane").write("src/b.py", "NEW = 2\n").commit("change")
         code, out = repo.run("words")
         self.assertEqual((code, head(out), hits(out)), (0, "words: in shape", []), out)
 
     def test_a_words_run_with_no_base_reads_the_retired_names_over_the_tree(self):
         self.scope()
-        code, out = Repo(self).write("src/a.py", "# a %s\n" % OLD_PROOF).run("words")
-        self.assertEqual([(name.lower(), rel, line) for name, rel, line in hits(out)], [(OLD_PROOF, "src/a.py", "1")], out)
+        code, out = Repo(self).write("src/z.py", "# a %s\n" % OLD_PROOF).run("words")
+        self.assertEqual([(name.lower(), rel, line) for name, rel, line in hits(out)], [(OLD_PROOF, "src/z.py", "1")], out)
         self.assertEqual((code, head(out)), (1, "words: out"), out)
 
 
