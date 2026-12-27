@@ -1763,11 +1763,19 @@ class PreReadyBaseRun(tl.CiJobStub, unittest.TestCase):
                 self.assertEqual(state, "fail", out)
 
     def test_a_check_that_needs_an_install_and_fails_on_the_base_says_also_fails(self):  # the control: green on the old code
-        self.install_repo([self.INSTALL_STEP, self.CHECK_STEP], head_files=("note.txt",), base_files=("base.txt", "BROKEN"))
-        rows, state, out = self.pre_ready(["Check deps"])
-        rest = self.phrase(out, "fail", "Check deps")
-        self.assertIsNotNone(rest, "no `fail Check deps (` line: %s" % out)
-        self.assertRegex(rest, "^" + ALSO_FAILS_ON_BASE, "a check that truly fails on the base does not say so: %s" % out)
+        """An install that CI skips, by an if: that reads false on a pull request, blocks nothing: the row still says the check also fails there.
+        The real bin/ci-job prints the skipped step's line, so this holds merge's copy of its wording equal to it."""
+        skipped = self.INSTALL_STEP + "        if: github.event_name == 'merge_group'\n"
+        for install, ran in ((self.INSTALL_STEP, ["npm ci"]), (skipped, [])):
+            with self.subTest(install_skipped=not ran):
+                self.t = tempfile.mkdtemp(dir=tl.RUN_FOLDER)
+                self.init_stub()
+                self.install_repo([install, self.CHECK_STEP], head_files=("note.txt",), base_files=("base.txt", "BROKEN"))
+                rows, state, out = self.pre_ready(["Check deps"])
+                rest = self.phrase(out, "fail", "Check deps")
+                self.assertIsNotNone(rest, "no `fail Check deps (` line: %s" % out)
+                self.assertRegex(rest, "^" + ALSO_FAILS_ON_BASE, "a check that truly fails on the base does not say so: %s" % out)
+                self.assertEqual(self.base_installs(), ran, "the base copy did not run exactly the installs CI would run: %s" % out)
 
     def test_the_failing_checks_of_one_job_install_once_on_the_base(self):
         second = "      - name: Check deps again\n        run: python3 lint/check_deps.py installed\n"

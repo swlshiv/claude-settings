@@ -1660,7 +1660,7 @@ class Skips(unittest.TestCase):
     def test_a_skip_count_a_summary_line_holds_is_counted_beside_a_node_summary(self):
         """Control: beside a node summary that says 0, each of these lines is still a real skip count of 2."""
         zero = "\u2139 tests 3\n\u2139 pass 3\n\u2139 fail 0\n\u2139 skipped 0\n"
-        for line in ("2 skipped", "  Tests  2 skipped (2)", "10 passed, 2 skipped", "== 2 skipped in 0.10s ==", "5 cases, 2 skipped", "2 skipped, 9 total"):
+        for line in ("2 skipped", "  Tests  2 skipped (2)", "10 passed, 2 skipped", "== 2 skipped in 0.10s ==", "5 cases, 2 skipped", "2 skipped, 9 total", "  Tests  2 skipped | 1 todo (3)"):
             with self.subTest(line=line):
                 self.assert_skip(self.check(printing(line + "\n" + zero), UTF8), 2)
 
