@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
+Built from commit 00ca22ba7ca6c598967dca8dfa39adaf629069d8
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -161,6 +161,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `agents-wait-with-monitor` | Owner, 2026-10-11 and 2026-10-12: the `Monitor` tool, Claude Code's own wait-once tool, is allowed. | [`docs/decisions/agents-wait-with-monitor.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/agents-wait-with-monitor.md) |
 | `all-jobs-passed-pins-stable` | Typed in the Sim Manager's chat, Dec 3 2026: | [`docs/decisions/all-jobs-passed-pins-stable.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/all-jobs-passed-pins-stable.md) |
 | `all-repos-switch-together` | Owner, 2026-12-16 21:01 CST, typed in chat: "the cutover shouldn't be at thing get rid of it all repos should be good ... | [`docs/decisions/all-repos-switch-together.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/all-repos-switch-together.md) |
+| `amend-pushed-head` | The guard refuses `git commit --amend` when HEAD is a merge commit or a remote-tracking ref holds it (rule `amend-pushed`, `hooks/guard_amend.py`). | [`docs/decisions/amend-pushed-head.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/amend-pushed-head.md) |
 | `answered-claims-match-page` | The answered-claim check refuses a sent message or brief that says a waiting-page item is answered, when the page's data in git holds no owner answer for that item. | [`docs/decisions/answered-claims-match-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/answered-claims-match-page.md) |
 | `answered-needs-source` | The answered-source check, in the Stop hook `lint/report_guard.py` (rule `answered-needs-source`), refuses a reply when a line of it says "answered" and cites no source on that line. | [`docs/decisions/answered-needs-source.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/answered-needs-source.md) |
 | `answered-returns-waiting` | A question that still waits on the owner does not stay in the Answered section. | [`docs/decisions/answered-returns-waiting.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/answered-returns-waiting.md) |
@@ -509,7 +510,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `agents-wait-on-whole-cheap-lints` | On Dec 15-16 a test-author or record-writer waited on a whole `cheap-lints` run before its push four times, though its brief said not to wait. | [`docs/debts/agents-wait-on-whole-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-wait-on-whole-cheap-lints.md) |
 | `aligned-needs-pr-base` | The `aligned` probe needs `BASE_SHA`, the base commit of a pull request. | [`docs/debts/aligned-needs-pr-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/aligned-needs-pr-base.md) |
 | `aligned-skips-agents-skills` | `agents/reviewer.md` copies text of `hold-unsafe-after-round-3` in the paragraphs that open "Rounds." and "Fix verifier.", and cites it there. | [`docs/debts/aligned-skips-agents-skills.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/aligned-skips-agents-skills.md) |
-| `amend-rewrites-pushed-commit` | No guard refuses `git commit --amend` when HEAD is already on its upstream. | [`docs/debts/amend-rewrites-pushed-commit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/amend-rewrites-pushed-commit.md) |
 | `answered-brief-paths` | The answered-claim check judges only the text fields of SendMessage, the remote send, and create_session. | [`docs/debts/answered-brief-paths.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-brief-paths.md) |
 | `answered-mixed-sentence` | The answered-claim check judges every item number in a sentence against any claim word in that sentence. | [`docs/debts/answered-mixed-sentence.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-mixed-sentence.md) |
 | `arbiter-merge-tag-unknown` | Owner pick c (waiting-page item 867, 2026-11-15 11:37 CST) lets the arbiter merge under the standing merge role. | [`docs/debts/arbiter-merge-tag-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/arbiter-merge-tag-unknown.md) |

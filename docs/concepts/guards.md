@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
+Built from commit 00ca22ba7ca6c598967dca8dfa39adaf629069d8
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -34,6 +34,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: playwright-install-once
 - record: pointer-edit
 - record: pr-close-needs-reason
+- record: amend-pushed-head
 - record: predicate-is-the-act
 - record: process-args-guard
 - record: protected-path
@@ -151,7 +152,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 6dae68b81046c454567779569a493b6f5ea4bb8d
 
-Built from records commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
+Built from records commit 00ca22ba7ca6c598967dca8dfa39adaf629069d8
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -350,4 +351,5 @@ Built from records commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 - record, 2026-11-13: A hand-made change to the waiting store is refused, ruling text: `` Owner, 2026-11-13 13:20 CST, typed "565 a": a guard refuses a session write to `waiting/answers/**`. `` — waiting-raw-commit, no step
 - record, no date: A bare `$NAME:` that zsh reads as a modifier is refused, ruling text: `No.` — zsh-var-modifier, no step
 - unknown: record guard-reads-turn-guard-on has no ruling section
+- unknown: record amend-pushed-head has no ruling section
 <!-- concept-rulings:end -->
