@@ -48,6 +48,7 @@ def load_selector():
 
 
 OUTPUT = threading.Lock()
+WORKER = "pending-run"  # the name prefix of each worker thread
 
 
 def emit(text):
@@ -158,7 +159,7 @@ def stop_runs():
 
 def prove(lines, runs):
     """Run `runs` side by side and print each line's verdict in line order. True when a line is not proven."""
-    pool = ThreadPoolExecutor(mutate_shared.job_count())
+    pool = ThreadPoolExecutor(mutate_shared.job_count(), thread_name_prefix=WORKER)
     failed = False
     try:
         futures = {key: pool.submit(red_run, key[0], key[1], path, "; ".join(labels)) for key, (path, labels) in runs.items()}
@@ -169,7 +170,11 @@ def prove(lines, runs):
     except BaseException:
         # Cancel first: a worker that the TERM frees would else take a queued run, which gets no TERM.
         pool.shutdown(wait=False, cancel_futures=True)
-        stop_runs()
+        # A pass misses a run whose process has not started yet, so pass again until every worker has ended. The threads are read by
+        # name: a TERM inside `submit` leaves a started worker that the pool has not recorded, so its shutdown would not wait for it.
+        while any(thread.name.startswith(WORKER) for thread in threading.enumerate()):
+            stop_runs()
+            time.sleep(0.2)
         raise
     finally:
         pool.shutdown()
