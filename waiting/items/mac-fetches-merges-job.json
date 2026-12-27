@@ -1,0 +1,65 @@
+{
+  "added": "2026-12-27T22:03:00Z",
+  "alone": true,
+  "context": "Goal: a merged change reaches your Mac by itself: Claude's rules and hooks, and the folders Chrome loads\nProblem (rule): May a second scheduled job run on your Mac to fetch merged changes, when only you can allow one?\nBased on (notes): the asking session reports that two refuters read the current design and both said revise, after your ask at 15:55 CST Dec 27\nDeparts from: main brings a merge to the Mac when a session starts there, with only the daily clean-up scheduled \u2014 a second job fetches on a schedule\nWaiting on: nothing built yet; that session acts next\nThe same question is in that session's chat, and an answer there closes this: https://claude.ai/code/session_017No8sesbDSALRtrXK83jCo",
+  "home": "step mac-gets-merges-by-itself",
+  "kind": "decision",
+  "n": 1430,
+  "options": [
+    {
+      "gain": "A merge lands with no Claude session open.",
+      "how": "A job runs every 15 minutes and stops at once when nothing is new.",
+      "id": "job",
+      "key": "a",
+      "label": "A job every 15 minutes",
+      "lose": "A second scheduled job runs on your Mac; its cost is unmeasured.",
+      "source": "unmeasured: checked no Mac is attached to that session; its cost could not be run"
+    },
+    {
+      "gain": "No scheduled job.",
+      "how": "A prompt starts a fetch in the background and never waits for it.",
+      "id": "prompt",
+      "key": "b",
+      "label": "Fetch when you type",
+      "lose": "Nothing lands until you type in a session on the Mac.",
+      "source": "docs/decisions/stale-install-cost.md"
+    },
+    {
+      "gain": "Nothing new to approve.",
+      "how": "Nothing changes.",
+      "id": "keep",
+      "key": "c",
+      "label": "Keep it as it is",
+      "lose": "A cloud merge waits until a session starts on your Mac.",
+      "source": "docs/decisions/follow-main-checkouts.md"
+    }
+  ],
+  "port": false,
+  "rank": 45,
+  "rankAt": "2026-12-27T22:03:00Z",
+  "rankWhy": "A session waits on it before it builds.",
+  "recommended": "a",
+  "ref": "step:mac-gets-merges-by-itself, a merged change reaches your Mac by itself",
+  "repo": "swlshiv/claude-settings",
+  "short": "Mac fetches merges",
+  "shown": [
+    {
+      "id": "job",
+      "key": "a",
+      "label": "A job every 15 minutes"
+    },
+    {
+      "id": "prompt",
+      "key": "b",
+      "label": "Fetch when you type"
+    },
+    {
+      "id": "keep",
+      "key": "c",
+      "label": "Keep it as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Should a small scheduled job on your Mac fetch merged changes by itself?",
+  "why": "Only the job lands a merge while no session is open."
+}
