@@ -16,7 +16,7 @@ import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (
 import check_debt_retire as D  # noqa: E402  the module under test
 import layout  # noqa: E402  the one layout: where the debts folder is (lint/layout.py)
 from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one step parser
-from test_windows_split import CHECKS_DEBT_JOB, eval_with  # noqa: E402  the one home of the job that holds the Debt retire check, and of the `if:` evaluator (lint/test_windows_split.py)
+from test_windows_split import CHECKS_DEBT_JOB, GUARD_PATH, all_proven_paths, eval_with  # noqa: E402  the one home of the job that holds the Debt retire check, of the reader of its proof, and of the `if:` evaluator (lint/test_windows_split.py)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
@@ -1051,7 +1051,7 @@ class CiWorkflow(unittest.TestCase):
                          "a Retire step runs on a draft pull request, where the guard shards skip and the check would run the guard suite itself")
 
     def test_c8_the_debt_step_sets_the_var_the_check_reads(self):
-        """The workflow and the classifier name one env var. A rename in one place fails here, against ShardProof.VAR."""
+        """The workflow and the classifier name one env var and one set of suites. A rename in one place fails here."""
         with open(CHECKS, encoding="utf-8") as f:
             text = gating_text(f.read())
         block = job_block(text, CHECKS_DEBT_JOB) or ""
@@ -1059,6 +1059,11 @@ class CiWorkflow(unittest.TestCase):
         self.assertTrue(steps, "scope: %s has no step that runs the Debt retire check" % CHECKS_DEBT_JOB)
         self.assertIn(ShardProof.VAR, step_env(steps[0]),
                       "checks.yml: the Debt retire step sets no %s, so the check never sees the guard shards' proof" % ShardProof.VAR)
+        known = getattr(D, "SHARD_PROVEN_SUITES", ())
+        with open(CHECKS, encoding="utf-8") as f:
+            named = all_proven_paths(f.read(), step_env(steps[0])[ShardProof.VAR])
+        self.assertEqual(sorted(known), named, "check_debt_retire.SHARD_PROVEN_SUITES is not the set of suites checks.yml can name as proven")
+        self.assertEqual(known[0], GUARD_PATH, "the guard suite is not first in SHARD_PROVEN_SUITES")
 
 
 class CiStepRunsMainCopy(Case):
