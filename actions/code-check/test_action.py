@@ -132,7 +132,7 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
     extra is more argv for the runner, such as a flag. unset names are dropped from the run env; env adds or
     replaces variables there. repo=False makes the root no repo at all (no init, no head commit),
     so git ls-files fails there. Pass no base_files or main_files with it: their git add raises there.
-    blobless=True runs on a `filter: blob:none` clone of the repo, checked out at the head. The clone first fetches main's copy of
+    blobless=True runs on a `filter: blob:none` clone of the repo, checked out at the head. The clone first fetches main's copy (the base's, with no main_files) of
     each path of `fetched`; reachable=False then cuts its origin, so no other old file can be read. Returns (exit, output)."""
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
         if repo:
@@ -154,7 +154,7 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
             root = d + "-clone"
             _test_blobless.blobless_clone(d, root)
             for path in fetched:
-                git(root, "cat-file", "blob", "%s:%s" % (main, path))
+                git(root, "cat-file", "blob", "%s:%s" % (main or base, path))
             if not reachable:
                 _test_blobless.cut_origin(root)
         args = [sys.executable, RUNNER, "--root", root] + (["--base", base] if base and send_base else []) + (["--main", main] if main else []) + list(extra)
@@ -287,6 +287,15 @@ class CodeCheck(unittest.TestCase):
         # A base that lacks the file is a first adoption, not a failed read, even with no origin.
         rc, out = check({".code-check.json": config(["a.py"])}, base_files={"a.py": GOOD_PY}, blobless=True, reachable=False)
         self.assertEqual(rc, 0, "a base with no list file is a first adoption:\n" + out)
+        # Both lists read, but rename detection cannot fetch the old module: no answer is not "no renames".
+        only_base = GOOD_PY + "y: int = 2\n"  # its own blob: the head's checkout holds none of it
+        base = {**base, "b.py": only_base}
+        renamed = {".code-check.json": config(["a.py"]), "b.py": None, "c.py": only_base + "x: int = 1\n"}
+        rc, out = check(renamed, base_files=base, blobless=True, fetched=(".code-check.json",))
+        self.assertIn("renamed to c.py", out, "the control, a blobless clone whose origin answers, did not see the rename:\n" + out)
+        rc, out = check(renamed, base_files=base, blobless=True, reachable=False, fetched=(".code-check.json",))
+        self.assertNotEqual(rc, 0, "renames could not be read, and the check passed as if there were none:\n" + out)
+        self.assertIn("renames since", out)
 
     def test_grown_list_is_green(self):
         base = {".code-check.json": config(["a.py"]), "a.py": GOOD_PY}
