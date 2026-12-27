@@ -7,7 +7,7 @@ Each case plants a small git repo and drives the command line on it. Most use th
 names are ones that profile's parts match: chrome/test/*.test.mjs, tests/*.test.mjs, tests/test_strict_sync.mjs and the
 listed tests/test_<name>.sh. The scanner, declared-read and empty-answer cases are those of ios-adblock's
 tests/test_tests_for.sh. The Python cases use the profile `home`: tools/test_*.py, web/*.test.js and the add-ons'
-tests/test_*.py.
+tests/test_*.py. The `last_resort` cases use `mailaudit`, whose row has that key.
 """
 import os
 import posixpath
@@ -19,6 +19,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _test_temp  # noqa: E402
+import shared_picker  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "shared_picker.py")
@@ -158,6 +159,14 @@ TABLE = {
     "data_file_named_by_a_shell_root_path": (
         {"data/rules.txt": "x\n", "tests/test_publish_lists.sh": SH_HEAD + 'cat "$root/data/rules.txt"\n'},
         "data/rules.txt", ["tests/test_publish_lists.sh"], []),
+    # a file name with no extension, and a path that ends a template
+    "a_makefile_is_a_name": (
+        {"Makefile": "x\n", suite("mk"): "const f = 'Makefile';\n"}, "Makefile", [suite("mk")], []),
+    "a_template_of_a_root_and_a_path_names_the_path": (
+        {"worker/index.mjs": LEAF, suite("tp"): "const at = `${root}worker/index.mjs`;\n"},
+        "worker/index.mjs", [suite("tp")], []),
+    "a_template_of_a_root_and_a_file_with_no_folder_names_nothing": (
+        {"index.mjs": LEAF, suite("tp"): "const at = `${root}index.mjs`;\n"}, "index.mjs", [], []),
     # empty answers
     "unknown_path_prints_nothing": (
         {src("a"): LEAF, suite("a"): imports("a")}, "chrome/no-such-folder/file.js", [], []),
@@ -302,7 +311,9 @@ PY_TABLE = {
 }
 
 
-class PickCase(unittest.TestCase):
+class Answers(unittest.TestCase):
+    """The two steps every class of cases shares."""
+
     def answer(self, run):
         self.assertEqual(run.returncode, 0, "the picker did not exit 0:\n" + run.stderr[-2000:])
         return run.stdout.splitlines()
@@ -315,6 +326,7 @@ class PickCase(unittest.TestCase):
         self.assertEqual(sorted(got), sorted(direct + indirect), "wrong suites for " + path)
         self.assertEqual(sorted(got[:len(direct)]), sorted(direct), "a suite that does not name the file came first")
 
+class PickCase(Answers):
     def test_reads_entry_that_matches_nothing(self):
         root = plant({DECLARED: "// reads: data/gone.txt\n", "data/d1.txt": "x\n"})
         run = pick(root, "data/d1.txt")
@@ -483,6 +495,154 @@ class PickCase(unittest.TestCase):
                 self.assertEqual(len(got), 1, "want one all: line alone, got %r" % got)
                 self.assertTrue(got[0].startswith("all: ") and locked in got[0],
                                 "want all: with the file's name, got %r" % got[0])
+
+
+SETUP = "# setup only: data/list.json; words: drain\n"
+
+
+def setup_files(suite_text="import helper\n", line=SETUP, **extra):
+    """A helper with a `setup only:` line that opens DATA, and one suite of `suite_text`."""
+    files = {DATA: "x\n", "tools/helper.py": line + BY_PATH, py("a"): suite_text}
+    files.update(extra)
+    return files
+
+
+class SetupLineCase(Answers):
+    def pick_home(self, files, path):
+        return self.answer(pick(plant(files), path, profile="home"))
+
+    def test_a_setup_only_file_needs_one_of_its_words(self):
+        for label, text, want in (("no word", "import helper\n", []),
+                                  ("the word", "import helper\nMODE = 'drain'\n", [py("a")])):
+            with self.subTest(label):
+                self.assertEqual(self.pick_home(setup_files(text), DATA), want, "wrong suites with " + label)
+
+    def test_a_suite_own_naming_of_a_setup_only_file_counts(self):
+        files = setup_files("import helper\n" + BY_PATH)
+        self.assertEqual(self.pick_home(files, DATA), [py("a")], "the suite's own naming of the file did not count")
+
+    def test_another_way_to_a_setup_only_file_counts(self):
+        files = setup_files("import helper\nimport other\n", **{"tools/other.py": BY_PATH})
+        self.assertEqual(self.pick_home(files, DATA), [py("a")], "a way past the helper did not count")
+
+    def test_a_reads_line_beats_a_setup_only_line(self):
+        files = setup_files("# reads: data/list.json\nimport helper\n")
+        self.assertEqual(self.pick_home(files, DATA), [py("a")], "the suite's reads: line did not count")
+
+    def test_a_setup_only_line_changes_only_the_files_it_names(self):
+        files = setup_files(**{"tools/helper.py": SETUP + BY_PATH + "open('data/other.json')\n",
+                               "data/other.json": "x\n"})
+        self.assertEqual(self.pick_home(files, "data/other.json"), [py("a")], "a file the line does not name was left out")
+
+    def test_a_setup_only_line_changes_no_pick_of_a_suite_path(self):
+        files = setup_files(line="# setup only: tools/test_b.py; words: drain\n",
+                            **{py("b"): "X = 1\n"})
+        files["tools/helper.py"] += "B = 'test_b.py'\n"
+        self.assertEqual(self.pick_home(files, py("b")), [py("a")], "the line changed the pick of a suite")
+
+    def test_a_setup_only_line_changes_no_pick_of_a_file_with_such_a_line(self):
+        files = setup_files(line="# setup only: tools/drain.py; words: drain\n",
+                            **{"tools/drain.py": SETUP})
+        files["tools/helper.py"] += "import drain\n"
+        self.assertEqual(self.pick_home(files, "tools/drain.py"), [py("a")],
+                         "the line changed the pick of a file that holds such a line")
+
+    def test_two_lines_of_one_helper_that_name_a_file_both_give_their_words(self):
+        lines = SETUP + "# setup only: data/*.json; words: flush\n"
+        files = setup_files("import helper\nMODE = 'drain'\n", line=lines, **{py("b"): "import helper\nMODE = 'flush'\n"})
+        self.assertEqual(self.pick_home(files, DATA), [py("a"), py("b")], "the words of one line were dropped")
+
+    def test_a_setup_only_line_reads_each_path_and_each_word(self):
+        files = setup_files("import helper\nMODE = 'flush'\n",
+                            **{"tools/helper.py": "# setup only: data/list.json data/other.json; words: drain, flush\n"
+                                                  + BY_PATH + "open('data/other.json')\n",
+                               "data/other.json": "x\n", py("b"): "import helper\n"})
+        got = self.pick_home(files, "data/other.json")
+        self.assertNotIn(py("b"), got, "the line's second path was not read")
+        self.assertIn(py("a"), got, "the line's words were not split on commas")
+
+    def test_the_setup_only_line_of_a_suite_leaves_no_suite_out(self):
+        files = {DATA: "x\n", py("b"): SETUP + BY_PATH, py("a"): "import test_b\n"}
+        self.check(files, DATA, [py("b")], [py("a")], profile="home")
+
+    def test_the_words_of_a_helper_a_suite_does_not_reach_do_not_count(self):
+        files = setup_files("import helper\nMODE = 'flush'\n",
+                            **{"tools/far.py": "# setup only: data/list.json; words: flush\n" + BY_PATH,
+                               py("b"): "import far\n"})
+        self.assertNotIn(py("a"), self.pick_home(files, DATA), "a word of an unreached helper counted")
+
+    def test_a_bad_setup_only_line_exits_1_and_names_the_entry(self):
+        for label, line, entry in (("stale entry", "# setup only: data/gone.txt; words: drain\n", "data/gone.txt"),
+                                   ("no words", "# setup only: data/list.json\n", DATA)):
+            with self.subTest(label):
+                run = pick(plant(setup_files(line=line)), DATA, profile="home")
+                self.assertEqual(run.returncode, 1, "%s did not exit 1:\n%s%s" % (label, run.stdout, run.stderr[-2000:]))
+                self.assertIn("setup only: " + entry, run.stderr, "the entry is not named")
+
+
+class GonePathCase(Answers):
+    def test_a_deleted_file_picks_the_suites_that_still_name_it(self):
+        files = {suite("a"): imports("gone"), suite("d"): "const f = '../../data/gone.json';\n",
+                 src("o"): LEAF, suite("o"): imports("o")}
+        for path, want in ((src("gone"), suite("a")), ("data/gone.json", suite("d"))):
+            with self.subTest(path):
+                self.assertEqual(self.answer(pick(plant(files), path)), [want], "wrong suites for a deleted file")
+
+    def test_a_deleted_python_module_picks_the_suite_that_imports_it(self):
+        files = {py("a"): "import gone\n", py("ok"): "X = 1\n"}
+        self.assertEqual(self.answer(pick(plant(files), "tools/gone.py", profile="home")), [py("a")],
+                         "wrong suites for a deleted module")
+
+    def test_a_deleted_path_changes_no_other_answer_of_the_call(self):
+        live, gone = f"{ADDON}/config.yaml", "addon/adlist-publish/config.yaml"
+        files = {live: "x\n", py("a"): "NAME = 'config.yaml'\n", py("b"): "P = %r\n" % gone}
+        got = self.answer(pick(plant(files), live, gone, py("old"), profile="home"))
+        self.assertEqual(got, ["== " + live, py("a"), "== " + gone, py("b"), "== " + py("old")],
+                         "a call with deleted and live paths answers wrong")
+
+
+APP, NEAR = "test/app.test.mjs", "test/near.test.mjs"
+WORKER = "worker/w.mjs"
+NAMES_WORKER = "import '../worker/w.mjs';\n"
+
+
+def mailaudit_files(**suites):
+    """WORKER and the two suites that the row's `picks` name. `suites` are {app or near: text}."""
+    files = {WORKER: LEAF, "test/repo-config.test.mjs": "1;\n", "test/extension-ui.test.mjs": "1;\n"}
+    files.update({{"app": APP, "near": NEAR}[name]: text for name, text in suites.items()})
+    return files
+
+
+class LastResortCase(Answers):
+    def pick_with(self, files, **keys):
+        """The suites for WORKER under a row of its own: no row has two last-resort suites or a `picks` of one."""
+        profile = dict(keys, tests=r"^test/[^/]+\.test\.mjs$")
+        return sorted(shared_picker.answer(plant(files), profile, [WORKER])[0])
+
+    def test_a_last_resort_suite_is_left_out_when_another_names_the_file(self):
+        self.check(mailaudit_files(app=NAMES_WORKER, near=NAMES_WORKER), WORKER, [NEAR], [], profile="mailaudit")
+
+    def test_a_last_resort_suite_that_alone_names_the_file_is_picked(self):
+        self.check(mailaudit_files(app=NAMES_WORKER), WORKER, [APP], [], profile="mailaudit")
+        got = self.pick_with(mailaudit_files(app=NAMES_WORKER, near=NAMES_WORKER), last_resort=[APP, NEAR])
+        self.assertEqual(got, [APP, NEAR], "two last-resort suites dropped each other")
+
+    def test_a_last_resort_suite_stays_when_the_others_only_reach_the_file(self):
+        files = dict(mailaudit_files(app=NAMES_WORKER, near="import '../worker/mid.mjs';\n"),
+                     **{"worker/mid.mjs": "import './w.mjs';\n"})
+        self.check(files, WORKER, [APP], [NEAR], profile="mailaudit")
+
+    def test_a_last_resort_suite_that_declares_the_file_stays(self):
+        files = mailaudit_files(app="// reads: worker/w.mjs\n" + NAMES_WORKER, near=NAMES_WORKER)
+        self.check(files, WORKER, [APP, NEAR], [], profile="mailaudit")
+        got = self.pick_with(mailaudit_files(app=NAMES_WORKER, near=NAMES_WORKER), last_resort=[APP],
+                             picks={"worker/": [APP]})
+        self.assertEqual(got, [APP, NEAR], "the last-resort drop removed a suite that `picks` gives")
+
+    def test_a_last_resort_name_that_is_no_suite_exits_1(self):
+        run = pick(plant(mailaudit_files(near=NAMES_WORKER)), WORKER, profile="mailaudit")
+        self.assertEqual(run.returncode, 1, "a stale last_resort name did not exit 1:\n" + run.stdout + run.stderr[-2000:])
+        self.assertIn(APP, run.stderr, "the stale name is not named")
 
 
 def table_case(row, profile):

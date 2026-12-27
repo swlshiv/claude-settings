@@ -342,6 +342,87 @@ def _split_reading(cmd: str, ends, contractions_are_text: bool):
     return segments, ("" if quote == BLIND else quote), shaped
 
 
+# `case WORD in` at command position. A pattern may follow on the same line. No two alternatives of the word can
+# take the same text, so a failed match never backtracks exponentially.
+CASE_OPEN = re.compile(
+    r"""^\s*(?:(?:then|do|else|\{|\(|!)\s+)*case\s+"""
+    r"""(?:\$\{\{(?:[^}]|\}[^}])*\}\}|\$\([^()]*\)|\$\{[^{\s"']|\$[^\s"'$({]|"[^"]*"|'[^']*'|[^\s"'$])+"""
+    r"""\s+in(?=\s|$)""")
+CASE_CLOSE = re.compile(r"^\s*esac(?![\w-])")
+
+
+def case_pattern_end(segment: str) -> int:
+    """The index just past the unquoted `)` that closes a `case` pattern in `segment`, else 0. An opening
+    bracket before the pattern, and brackets inside it (`@(a)`), are no close."""
+    index = len(segment) - len(segment.lstrip())
+    index += segment[index:index + 1] == "("
+    quote, depth = "", 0
+    while index < len(segment):
+        char = segment[index]
+        if quote or char in "'\"\\":
+            width, quote = quote_advance(segment, index, quote)
+            index += width
+            continue
+        if char == ")" and not depth:
+            return index + 1
+        depth += (char == "(") - (char == ")")
+        index += 1
+    return 0
+
+
+def cut_case_patterns(segments, ends, stack):
+    """One text per segment, with each `case` header and pattern cut out, since neither runs a command; what
+    follows a pattern's `)` stays. `stack` holds one entry per open `case` (True while a pattern is due, False
+    in an arm's body), and a caller that reads line by line passes the same list again. None when a pattern
+    cannot be followed."""
+    kept, before = [], ""
+    for segment, end in zip(segments, ends):
+        text = segment
+        while True:
+            if stack and stack[-1] and not CASE_CLOSE.match(text):
+                if text.strip() in ("", "&", "\\"):  # `&` is the rest of `;;&`
+                    break
+                close = case_pattern_end(text)
+                if not close and end != "|" and not text.rstrip().endswith("\\"):
+                    return None
+                if not close:
+                    text = ""
+                    break
+                text, stack[-1] = text[close:], False
+                continue
+            opened = CASE_OPEN.match(text)
+            if not opened:
+                break
+            text = text[opened.end():]
+            stack.append(True)
+        if stack and CASE_CLOSE.match(text):
+            stack.pop()
+        elif stack and not stack[-1] and before == ";":
+            # `;;` leaves an empty segment between two `;`; `;&` and `;;&` leave one that starts with `&`.
+            stack[-1] = (not segment.strip() and end == ";") or re.match(r"\s*&(?![&>])", segment) is not None
+        kept.append(text)
+        before = end
+    return kept
+
+
+def command_segments(text: str, ends=None):
+    """`split_segments` with each `case` header and pattern blanked, so an arm's command is the command word of
+    its segment. Same count and same `ends`. The plain split for PowerShell text, for a pattern that cannot be
+    followed, and for a text that holds a heredoc body no shell reads (`shell_script_text`): a line of such a
+    body is data, and a cut would read it as a command."""
+    found = []
+    segments = split_segments(text, found)
+    if ends is not None:
+        ends.extend(found)
+    if ("case" not in text or is_powershell(text) or len(found) != len(segments)
+            or shell_script_text(text) != text):
+        return segments
+    cut = cut_case_patterns(segments, found, [])
+    if cut is None:
+        return segments
+    return [type(segment)(kept) for segment, kept in zip(segments, cut)]
+
+
 # A leading `VAR=value` assignment, which is not a segment's command. Shared with the
 # environment layer below, so the two never drift into judging an assignment two different ways.
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -1261,6 +1342,28 @@ def strip_heredoc_bodies(cmd: str, shells_only: bool = False, per_body: bool = F
     if len(keep) == len(bodies):
         return cmd
     return "\n".join([_drop_heredoc_bodies(cmd, keep, walks)] + runs)
+
+
+def shell_script_text(cmd: str) -> str:
+    """`cmd` without each closed heredoc body that no shell reads: the command that owns the header is no shell,
+    pipes into none, and no shell runs a file it writes. A message body (`git commit -F - <<E`) drops also when
+    a shell runs elsewhere on the header line. A body with no closer stays, and so does one whose owner cannot
+    be told."""
+    if "<<" not in cmd:
+        return cmd
+    kept_at, spans, owners = [], [], []
+    _walk_heredocs(cmd, kept_at=kept_at, spans=spans, own_heads=owners)
+    lines = cmd.split("\n")
+    text = _without_message_values("\n".join(lines[at] for at in kept_at))
+    if _FED_SHELL(text):
+        return cmd
+    data = set()
+    for span, owner in zip(spans, owners):
+        owner = _without_message_values(owner)
+        if (owner and span[1] < len(lines) and not _SHELL_FIRST(owner) and not _PIPED_SHELL(owner)
+                and not _runs_written_file(text, [owner], _SHELL_RUNNER)):
+            data.update(range(*span))
+    return "\n".join(line for at, line in enumerate(lines) if at not in data) if data else cmd
 
 
 # The language a header names, by the header's own word.
@@ -2910,6 +3013,29 @@ def nested_script(tokens) -> str:
     return _pwsh_script(tokens) if word in PLAYWRIGHT_PS_SHELLS else ""
 
 
+def trap_script(tokens) -> str:
+    """The command string `trap [--] 'CMD' SIGNAL...` leaves for the shell to run later, else ''. A reset, a
+    listing and an empty string run nothing. Not part of `nested_script`: its callers read no heredoc owner
+    (`handed_trap`)."""
+    at = resolve_command(tokens)
+    if at is None or basename(tokens[at]) != "trap":
+        return ""
+    rest = tokens[at + 1:]
+    rest = rest[1:] if rest[:1] == ["--"] else rest
+    if len(rest) < 2 or not rest[0] or rest[0].startswith("-"):
+        return ""
+    return PosixScript(rest[0])
+
+
+def handed_trap(segment: str, tokens, command: str) -> str:
+    """`trap_script` of one segment of `command`, else ''. A segment of a heredoc body that no shell reads is
+    data (`shell_script_text`)."""
+    script = "" if is_powershell(segment) else trap_script(tokens)
+    if script and "<<" in command and segment not in split_segments(shell_script_text(command)):
+        return ""
+    return script
+
+
 # The ssh options that take a value: `-p 22`, `-i key`, `-o X=y`. The value is never the host.
 SSH_VALUE_LETTERS = "BbcDEeFIiJLlmOopQRSWw"
 
@@ -3133,7 +3259,7 @@ def inner_commands(tokens, local: bool = False):
 
 def nested_shell_texts(command: str) -> list:
     """The script text each segment of `command` hands to a shell or `eval` (`nested_script`: `bash -c`, `pwsh -Command`,
-    `eval`, `env -S`, `cmd /c`, `iex`), each read once. `judge_shell` judges every such text as a command of its own, so a
+    `eval`, `env -S`, `cmd /c`, `iex`) or keeps for later (`trap`: `handed_trap`), each read once. `judge_shell` judges every such text as a command of its own, so a
     rule that reads the typed command needs no reader of these wrappers (`inner_commands` stays for a rule that reads one itself).
     The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: `inner_commands` reads those.
     A text keeps what the shell holds when it runs: the `VAR=value` words before the shell and each earlier `cd`, `pushd`,
@@ -3150,6 +3276,8 @@ def nested_shell_texts(command: str) -> list:
         at = resolve_command(tokens)
         if at is not None and basename(tokens[at]) in CMD_EXE_NAMES:
             text = ""   # cmd's `&` joins two commands, and no rule reads cmd's own grammar: a bash or PowerShell reading would call it a background job
+        else:
+            text = text or handed_trap(segment, tokens, command)
         if text and text.strip():
             # Each word is re-quoted: a value such as `hi; rm -rf /` or `R&D` stays one word, as the user typed it.
             lead = [shlex.quote(word) for word in tokens[:at] if ASSIGNMENT.match(word)] if at is not None else []
