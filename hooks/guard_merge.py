@@ -4418,9 +4418,9 @@ ARCHIVE_DESKTOP_READ_REASON = (
 ARCHIVE_DESKTOP_NOWHERE_REASON = (
     "the lane has no pull request on its desktop record, and the branch it names is not in the clone, with or without "
     "worktree- or claude/ in front, and no worktree of the record's folder names another, so nothing shows that its "
-    "work is held. Find the lane's last commit in its report or transcript and push it: git push origin "
-    "<commit>:refs/heads/archive/<branch>, where <branch> is the branch name on the record (add -<n> when that is "
-    "taken). If the lane made no commit, push origin/main there the same way. Then retry. " + ARCHIVE_CITE
+    "work is held. Find the lane's last commit in its report or transcript and push it in the lane's clone: git push "
+    "origin <commit>:refs/heads/archive/<branch>, where <branch> is the branch name on the record (add -<n> when that "
+    "is taken). If the lane made no commit, push origin/main there the same way. Then retry. " + ARCHIVE_CITE
 )
 _DESKTOP_WORKTREES = "/.claude/worktrees/"
 
@@ -4435,6 +4435,22 @@ def _desktop_branch_landed(record) -> bool:
     if not isinstance(branch, str) or where is None:
         return False
     return git_reads.branch_is_ancestor(where, "refs/remotes/origin/main", "refs/heads/" + branch) is True
+
+
+def _listed_head(where, held):
+    """The commit `git worktree list`, run in `where`, gives for the checkout whose normcased realpath is `held`, else
+    None."""
+    import git_reads
+    answer = git_reads._git(where, "worktree", "list", "--porcelain", "-z")
+    if answer is None or answer.returncode != 0:
+        return None
+    found = False
+    for field in answer.stdout.split("\0"):
+        if field.startswith("worktree "):
+            found = os.path.normcase(os.path.realpath(field[len("worktree "):])) == held
+        elif found and field.startswith("HEAD "):
+            return field[len("HEAD "):]
+    return None
 
 
 def _desktop_tree(record):
@@ -4464,10 +4480,8 @@ def _desktop_tree(record):
             continue
         if ref:
             return where, ("branch", ref.removeprefix("refs/heads/")), False
-        head = git_reads._git(folder, "rev-parse", "--verify", "HEAD") if os.path.isdir(folder) else None
-        if head is None or head.returncode != 0:
-            return where, None, True
-        return where, ("head", head.stdout.strip()), False
+        head = _listed_head(where, held)  # read in the clone, so a deleted unpruned folder still answers
+        return where, ("head", head) if head else None, not head
     return where, None, False
 
 
@@ -4477,7 +4491,8 @@ def _desktop_unheld(record):
     worktree prefix in front; a local branch wins over origin's tracking ref. Each tip must be in the local origin/main,
     or be held by an archive copy on origin that equals or contains it. With no tip found, only such a copy clears.
     Cost: one git process when the lane's own branch is the label and has landed, else a for-each-ref and one ancestry
-    read per tip, and one ls-remote only when a tip is left over. No fetch, no gh, no file."""
+    read per tip (and per left-over tip and copy), and one ls-remote only when a tip is left over or none is found.
+    A detached folder adds one `worktree list`. No fetch, no gh, no file."""
     import git_reads
     unread = ("archive of a desktop lane with an unreadable branch", ARCHIVE_DESKTOP_READ_REASON)
     label = record.get("branch")
