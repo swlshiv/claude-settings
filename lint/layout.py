@@ -162,10 +162,11 @@ def legacy(name):
 
 
 # An origin repo_name may read: github.com in https, ssh and scp form, a port after the host allowed, or the
-# /git/<owner>/<name> path of a cloud session's git proxy. The path is exactly owner/name, `.git` and trailing
+# /git/<owner>/<name> path of a cloud session's git proxy on a loopback host (no other host, no folder path).
+# The path is exactly owner/name, `.git` and trailing
 # slashes optional; git_reads.origin_slug reads the owner/name.
 GITHUB = re.compile(
-    r"(?:^|[/@])github\.com(?::\d+)?[:/]+[^/\s]+/[^/\s]+?(?:\.git)?/*$|/git/[^/\s]+/[^/\s]+?(?:\.git)?/*$")
+    r"(?:^|[/@])github\.com(?::\d+)?[:/]+[^/\s]+/[^/\s]+?(?:\.git)?/*$|://(?:[^/@\s]*@)?(?:127\.0\.0\.1|localhost)(?::\d+)?/git/[^/\s]+/[^/\s]+?(?:\.git)?/*$")
 
 
 def _hooks_module(name):
