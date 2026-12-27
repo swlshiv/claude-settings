@@ -1,0 +1,12 @@
+{
+  "id": "archive-refuses-finished-lane",
+  "title": "The archive guard refuses finished sessions",
+  "status": "doing",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-26T23:56:00-06:00",
+  "why": "Rule lane-closes-after-records refused to archive finished cloud lanes, so the owner has to archive them by hand.",
+  "source": "Owner, 23:54 CST Dec 26: \"That's a bug, can you spawn a session to address the bug?\"",
+  "note": "A lane was started 23:55 CST Dec 26. Untested lead: session-mailbox sits in a lane's sources and never holds the lane's branch, so the guard reads the branch as never pushed. Also open: a session with no pull request has nothing that triggers its archive."
+}
