@@ -156,14 +156,14 @@ class PythonCategoriesTest(FinderCase):
             "    t0 = time.monotonic()",
             "    elapsed = time.monotonic() - t0",
             "    assert elapsed < 1",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_budget.py", text)
         code, out = self.report()
         self.assertEqual(code, 1)
         self.assertEqual(self.rows(out), pinned(
             "tests/test_budget.py", text,
-            ("assert elapsed < 1", "elapsed-assert"), ("assert time.time() > 0", "elapsed-assert"),
+            ("assert elapsed < 1", "elapsed-assert"), ("assert time.time() < 0", "elapsed-assert"),
         ))
 
     def test_elapsed_taint_repeats_until_no_change(self):
@@ -174,12 +174,12 @@ class PythonCategoriesTest(FinderCase):
             "    a = time.time()",
             "    b = a + 1",
             "    c = b * 2",
-            "    assert c > 0",
+            "    assert c < 0",
         )
         self.put("tests/test_chain.py", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
-            "tests/test_chain.py", text, ("assert c > 0", "elapsed-assert")))
+            "tests/test_chain.py", text, ("assert c < 0", "elapsed-assert")))
 
     def test_elapsed_assert_call_whose_name_starts_with_assert(self):
         text = src(
@@ -200,13 +200,13 @@ class PythonCategoriesTest(FinderCase):
     def test_elapsed_assert_reads_each_clock(self):
         lines = ["import datetime", "import time", ""]
         for i, clock in enumerate(PY_CLOCKS):
-            lines += [f"def test_{i}():", f"    t = {clock}()", f"    assert {clock}() > t", ""]
+            lines += [f"def test_{i}():", f"    t = {clock}()", f"    assert {clock}() < t", ""]
         text = src(*lines)
         self.put("tests/test_clocks.py", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "tests/test_clocks.py", text,
-            *[(f"assert {c}() > t", "elapsed-assert") for c in PY_CLOCKS]))
+            *[(f"assert {c}() < t", "elapsed-assert") for c in PY_CLOCKS]))
 
     def test_elapsed_assert_on_a_bare_imported_clock(self):
         text = src(
@@ -231,7 +231,7 @@ class PythonCategoriesTest(FinderCase):
             "",
             "def test_value():",
             "    t = 5",
-            "    assert t > 0",
+            "    assert t < 0",
         )
         self.put("tests/test_scope.py", text)
         code, out = self.report()
@@ -393,9 +393,9 @@ class JsCategoriesTest(FinderCase):
             "const t0 = Date.now();",
             "const dt = performance.now() - t0;",
             "expect(dt).toBeLessThan(100);",
-            "assert(new Date() > t0);",
-            "assert.ok(process.hrtime.bigint() > 0n);",
-            "expect(Date.now()).toBeGreaterThan(0);",
+            "assert(new Date() < t0);",
+            "assert.ok(process.hrtime.bigint() < 0n);",
+            "expect(Date.now()).toBeLessThan(0);",
             "const hr = process.hrtime();",
             "assert.strictEqual(hr.length, 2);",
         )
@@ -405,7 +405,7 @@ class JsCategoriesTest(FinderCase):
             "tests/timing.test.js", text,
             ("expect(dt)", "elapsed-assert"), ("assert(new Date()", "elapsed-assert"),
             ("assert.ok(process.hrtime.bigint()", "elapsed-assert"),
-            ("expect(Date.now()).toBeGreaterThan", "elapsed-assert"),
+            ("expect(Date.now()).toBeLessThan", "elapsed-assert"),
             ("assert.strictEqual(hr.length", "elapsed-assert"),
         ))
 
@@ -414,7 +414,7 @@ class JsCategoriesTest(FinderCase):
             "const a = Date.now();",
             "let b = a + 1;",
             "var c = b * 2;",
-            "expect(c).toBeGreaterThan(0);",
+            "expect(c).toBeLessThan(0);",
         )
         self.put("tests/chain.test.js", text)
         code, out = self.report()
@@ -1610,7 +1610,7 @@ class DurationThroughCallTest(FinderCase):
             "    func testLaunch() {",
             "        let start = Date()",
             "        let end = Date()",
-            '        XCTAssertGreaterThanOrEqual(LaunchTrace.ms(end - start), 140, "x")',
+            '        XCTAssertLessThanOrEqual(LaunchTrace.ms(end - start), 140, "x")',
             "    }",
             "}",
         )
@@ -1618,7 +1618,7 @@ class DurationThroughCallTest(FinderCase):
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "Tests/TraceTests.swift", text,
-            ('XCTAssertGreaterThanOrEqual(LaunchTrace.ms(end - start)', "elapsed-assert")))
+            ('XCTAssertLessThanOrEqual(LaunchTrace.ms(end - start)', "elapsed-assert")))
 
     def test_swift_interval_and_duration_inside_a_call_are_flagged(self):
         text = src(
@@ -1667,13 +1667,13 @@ class DurationThroughCallTest(FinderCase):
     def test_js_function_whose_return_reads_a_clock_taints_its_call(self):
         text = src(
             "const time = async (q) => { const from = performance.now(); await run(q); return performance.now() - from; };",
-            "assert.ok(await time(sql) >= 250);",
+            "assert.ok(await time(sql) <= 250);",
         )
         self.put("tests/time.test.js", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "tests/time.test.js", text,
-            ("assert.ok(await time(sql) >= 250);", "elapsed-assert")))
+            ("assert.ok(await time(sql) <= 250);", "elapsed-assert")))
 
     def test_js_clock_alias_is_flagged(self):
         text = src(
@@ -2597,11 +2597,11 @@ class HelperFollowTest(FinderCase):
             "",
             "",
             "def test_fast():",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_uncalled.py", text)
         code, out = self.report()
-        sibling = ("tests/test_uncalled.py", lineno(text, "assert time.time() > 0"), "elapsed-assert")
+        sibling = ("tests/test_uncalled.py", lineno(text, "assert time.time() < 0"), "elapsed-assert")
         self.assertIn(sibling, self.rows(out), "scope: the sibling assert is not listed, so the file was not read")
         self.assertEqual(self.rows(out), {sibling},
                          "a helper that no test calls is followed: its clock return is listed")
@@ -2621,11 +2621,11 @@ class HelperFollowTest(FinderCase):
             "        return 0.0",
             "    t0 = time.monotonic()",
             "    assert _age(t0) < 1",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_shadowed.py", text)
         code, out = self.report()
-        sibling = ("tests/test_shadowed.py", lineno(text, "assert time.time() > 0"), "elapsed-assert")
+        sibling = ("tests/test_shadowed.py", lineno(text, "assert time.time() < 0"), "elapsed-assert")
         self.assertIn(sibling, self.rows(out), "scope: the sibling assert is not listed, so the file was not read")
         self.assertEqual(self.rows(out), {sibling},
                          "a call to a local that shadows a helper's name is followed to the module helper")
@@ -2646,6 +2646,8 @@ CHECK_WORDS = ("check checks test tests smoke shoot shot shots screen screens sc
 class TableCase(FinderCase):
     """A table maps a row name to (source, wanted categories). Each row is its own file, so one run of the
     finder answers the whole table and a wrong row is named in the diff."""
+
+    maxDiff = None
 
     def assert_table(self, path, table):
         for name, (text, _) in table.items():
@@ -3318,6 +3320,411 @@ class HangRemedyAndBinTest(BaseModeCase):
         self.assertEqual(code, 1, out)
         self.assertEqual(self.rows(out), {("bin/tool", lineno(self.SCRIPT, "timeout=30"), "fixed-number")}, out)
         self.assertIn("0 unread", out, "a bin/ file with no shebang line was read as Python: " + out)
+
+
+# ---- hits that are no fixed wait (decision test-practices P5) --------------------------------------
+# Each pair is a table of shapes that are no fixed wait and a table of near-by true waits that stay listed.
+
+GONE, KEPT_SLEEP, KEPT_CAP, KEPT_ELAPSED = [], ["sleep"], ["wait-cap"], ["elapsed-assert"]
+
+
+def rows_of(head, wanted, shapes):
+    """A table (see TableCase) from {name: body text}: every row has the same head and wants the same."""
+    return {name: (head + body, wanted) for name, body in shapes.items()}
+
+
+JS_CLOCK_HEAD = 'import { installClock, uninstallClock, sleep } from "./harness.mjs";\n'
+JS_TIMER = "await new Promise((r) => setTimeout(r, 500));"
+
+
+class VirtualClockJsTest(TableCase):
+    PATH = "test/%s.test.mjs"
+
+    def test_a_wait_on_the_installed_virtual_clock_is_not_listed(self):
+        self.assert_table(self.PATH, {
+            **rows_of(JS_CLOCK_HEAD, GONE, {
+                "top_level_sleep": src("installClock();", "await sleep(500);", "uninstallClock();"),
+                "timer_promise": src("installClock();", JS_TIMER, "uninstallClock();"),
+                "inside_a_test": src("installClock();", 'test("a", async () => {', "  await sleep(600);", "});",
+                                     "uninstallClock();"),
+                "two_spans": src("installClock();", "await sleep(1);", "uninstallClock();",
+                                 "installClock();", "await sleep(2);", "uninstallClock();"),
+                "helper_for_each_case": src(
+                    "beforeEach(() => installClock());", "afterEach(() => uninstallClock());",
+                    'test("a", async () => {', "  await sleep(300);", "});"),
+                "lone_quote_in_jsx_before_the_clock": src(
+                    "const a = <p>Don't</p>;", "installClock();", "await sleep(500);", "uninstallClock();"),
+                "slashes_in_a_string_before_the_clock": src(
+                    'const u = "http://x/*"; installClock();', "await sleep(500);", "uninstallClock();"),
+            }),
+            "a_wait_cap_stays_a_wait_cap": (
+                JS_CLOCK_HEAD + src("installClock();", "await run({ timeout: 5000 });", "uninstallClock();"), KEPT_CAP),
+        })
+
+    def test_a_real_wait_beside_a_virtual_clock_stays_listed(self):
+        self.assert_table(self.PATH, rows_of(JS_CLOCK_HEAD, KEPT_SLEEP, {
+            "before_the_install": src("await sleep(500);", "installClock();", "uninstallClock();"),
+            "after_the_uninstall": src("installClock();", "uninstallClock();", "await sleep(500);"),
+            "between_two_spans": src("installClock();", "uninstallClock();", JS_TIMER,
+                                     "installClock();", "uninstallClock();"),
+            "a_child_sleep_inside_the_span": src("installClock();", 'execSync("sleep 5");', "uninstallClock();"),
+        }))
+
+    def test_install_clock_in_a_comment_or_a_string_exempts_nothing(self):
+        self.assert_table(self.PATH, rows_of(JS_CLOCK_HEAD, KEPT_SLEEP, {
+            "line_comment": src("// installClock();", "await sleep(500);", "// uninstallClock();"),
+            "block_comment": src("/* installClock(); */", "await sleep(500);"),
+            "string": src('const s = "installClock();";', "await sleep(500);"),
+            "multi_line_template": src("const s = `", "installClock();", "`;", "await sleep(500);"),
+        }))
+
+
+VIRTUAL_LOOP = src(
+    "import asyncio",
+    "import time",
+    "",
+    "",
+    "class VirtualLoop(asyncio.SelectorEventLoop):",
+    "    def __init__(self):",
+    "        super().__init__()",
+    "        self.now = 0.0",
+    "",
+    "    def time(self):",
+    "        return self.now",
+    "",
+)
+RUN_VIRTUAL = src("", "def test_it():", "    loop = VirtualLoop()", "    loop.run_until_complete(scenario())")
+
+
+class VirtualClockPythonTest(TableCase):
+    PATH = "tests/test_%s.py"
+
+    def test_asyncio_sleep_under_the_files_virtual_loop_is_not_listed(self):
+        self.put("tests/virtual_loop.py", VIRTUAL_LOOP)
+        self.assert_table(self.PATH, rows_of(VIRTUAL_LOOP, GONE, {
+            "in_the_scenario": src("async def scenario():", "    await asyncio.sleep(2)") + RUN_VIRTUAL,
+            "in_a_stand_in": src("class Sessions:", "    async def __call__(self, up):",
+                                 "        await asyncio.sleep(up)", "",
+                                 "async def scenario():", "    await Sessions()(60)") + RUN_VIRTUAL,
+        }))
+        self.assert_table(self.PATH, rows_of("import asyncio\nfrom virtual_loop import VirtualLoop\n", GONE, {
+            "a_loop_class_of_another_file": src("", "async def scenario():", "    await asyncio.sleep(2)")
+            + RUN_VIRTUAL,
+        }))
+
+    def test_a_real_sleep_in_or_near_a_virtual_loop_file_stays_listed(self):
+        real_loop = src("import asyncio", "", "class Loop(asyncio.SelectorEventLoop):", "    def turns(self):",
+                        "        return 0", "", "async def scenario():", "    await asyncio.sleep(2)", "",
+                        "def test_it():", "    Loop().run_until_complete(scenario())")
+        in_text = src("import asyncio", "", '"""class VirtualLoop(asyncio.SelectorEventLoop):', "    def time(self):",
+                      '        return 0"""', "# loop = VirtualLoop()", "", "async def scenario():",
+                      "    await asyncio.sleep(2)")
+        virtual = "import unittest\nimport pytest\n" + VIRTUAL_LOOP + src(
+            "async def scenario():", "    await asyncio.sleep(2)") + RUN_VIRTUAL
+        self.assert_table(self.PATH, {
+            "blocking_sleep_beside_the_virtual_loop": (
+                VIRTUAL_LOOP + src("def test_it():", "    time.sleep(1)"), KEPT_SLEEP),
+            "a_loop_that_keeps_real_time": (real_loop, KEPT_SLEEP),
+            "a_virtual_loop_only_in_text": (in_text, KEPT_SLEEP),
+            # One sleep runs on the virtual loop. Each row lists only the other one, or the one asyncio.run also runs.
+            "an_isolated_asyncio_case_beside": (virtual + src(
+                "", "class Case(unittest.IsolatedAsyncioTestCase):", "    async def test_real(self):",
+                "        await asyncio.sleep(1)"), KEPT_SLEEP),
+            "a_pytest_asyncio_test_beside": (virtual + src(
+                "", "@pytest.mark.asyncio", "async def test_real():", "    await asyncio.sleep(1)"), KEPT_SLEEP),
+            "asyncio_run_beside": (virtual + src("", "def test_real():", "    asyncio.run(scenario())"), KEPT_SLEEP),
+        })
+
+
+SWIFT_NAP = "try await Task.sleep(nanoseconds: 50_000_000)"
+JS_NAP = "await sleep(50);"
+
+
+def swift_func(*lines):
+    return src("func waits() async throws {", *lines, "}")
+
+
+def js_func(*lines):
+    return src("async function waits() {", *lines, "}")
+
+
+class CappedPollSwiftJsTest(TableCase):
+    def test_a_swift_loop_with_a_condition_and_a_cap_is_a_wait_cap(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", KEPT_CAP, {
+            "while_condition_and_deadline": swift_func("while !ready && Date() < limit {", SWIFT_NAP, "}"),
+            "for_range_with_a_break": swift_func("for _ in 0..<50 {", "if ready { break }", SWIFT_NAP, "}"),
+            "for_range_with_a_return": swift_func("for _ in 0..<50 {", "if await ok() { return }", SWIFT_NAP, "}"),
+        }))
+
+    def test_a_js_loop_with_a_condition_and_a_cap_is_a_wait_cap(self):
+        self.assert_table("tests/%s.test.js", rows_of("", KEPT_CAP, {
+            "deadline_with_a_return": js_func("while (Date.now() < end) {", "if (await ok()) return;", JS_NAP, "}"),
+            "condition_and_deadline": js_func("while (!ready && Date.now() < end) {", JS_TIMER, "}"),
+            "counted_for_with_a_break": js_func("for (let i = 0; i < 50; i++) {", "if (ready) break;", JS_NAP, "}"),
+        }))
+
+    def test_a_swift_loop_with_only_one_of_the_two_stays_a_sleep(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", KEPT_SLEEP, {
+            "condition_and_no_cap": swift_func("while !ready {", SWIFT_NAP, "}"),
+            "cap_and_no_condition": swift_func("for _ in 0..<50 {", SWIFT_NAP, "}"),
+            "deadline_and_no_condition": swift_func("while Date() < limit {", SWIFT_NAP, "}"),
+            "sleep_after_the_loop": swift_func("for _ in 0..<50 {", "if ready { break }", "}", SWIFT_NAP),
+            "nested_the_outer_has_the_cap": swift_func("for _ in 0..<50 {", "while !ready {", SWIFT_NAP, "}", "}"),
+            "a_break_that_leaves_a_switch": swift_func(
+                "for _ in 0..<50 {", "switch state {", "case .done: break", "default: poke()", "}", SWIFT_NAP, "}"),
+            "the_exit_only_in_a_comment": swift_func(
+                "for _ in 0..<50 {", "// if ready { break }", SWIFT_NAP, "}"),
+        }))
+
+    def test_a_js_loop_with_only_one_of_the_two_stays_a_sleep(self):
+        self.assert_table("tests/%s.test.js", rows_of("", KEPT_SLEEP, {
+            "condition_and_no_cap": js_func("while (!ready) {", JS_NAP, "}"),
+            "cap_and_no_condition": js_func("for (let i = 0; i < 50; i++) {", JS_NAP, "}"),
+            "deadline_and_no_condition": js_func("while (Date.now() < end) {", JS_NAP, "}"),
+            "sleep_after_the_loop": js_func("for (let i = 0; i < 50; i++) {", "if (ready) break;", "}", JS_NAP),
+            "nested_the_outer_has_the_cap": js_func(
+                "for (let i = 0; i < 50; i++) {", "while (!ready) {", JS_NAP, "}", "}"),
+            "a_break_that_leaves_a_switch": js_func(
+                "for (let i = 0; i < 50; i++) {", 'switch (state) { case "done": break; default: poke(); }',
+                JS_NAP, "}"),
+            "the_exit_only_in_text": js_func(
+                "for (let i = 0; i < 50; i++) {", "// if (ready) break;", 'log("if (ready) return; //");',
+                "log(`", "if (ready) break;", "`);", JS_NAP, "}"),
+        }))
+
+
+class RacedCapTest(TableCase):
+    PATH = "test/%s.test.mjs"
+
+    def test_a_timer_raced_against_the_work_is_a_wait_cap(self):
+        self.assert_table(self.PATH, rows_of("", KEPT_CAP, {
+            "resolving_timer": src("await Promise.race([work, new Promise((r) => setTimeout(r, 5000))]);"),
+            "rejecting_timer_on_its_own_line": src(
+                "await Promise.race([", "  work(),",
+                '  new Promise((_, no) => setTimeout(() => no(new Error("hung")), 5000)),', "]);"),
+        }))
+
+    def test_a_timer_that_races_no_work_stays_a_sleep(self):
+        self.assert_table(self.PATH, rows_of("", KEPT_SLEEP, {
+            "after_the_race": src("await Promise.race([work, other]);", JS_TIMER),
+            "promise_all": src("await Promise.all([work, new Promise((r) => setTimeout(r, 500))]);"),
+            "no_work_arm": src("await Promise.race([new Promise((r) => setTimeout(r, 500))]);"),
+            "a_sleep_inside_the_work_arm": src(
+                "await Promise.race([(async () => {", "  await sleep(500);", "  await go();", "})(), done]);"),
+            "race_named_only_in_text": src('log("await Promise.race([work, //");', JS_TIMER, 'log("]);");'),
+        }))
+
+    def test_a_swift_task_group_cap_stays_a_sleep(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", KEPT_SLEEP, {
+            "task_group": swift_func(
+                "try await withThrowingTaskGroup(of: Void.self) { group in", "group.addTask { try await work() }",
+                "group.addTask { try await Task.sleep(nanoseconds: 5_000_000_000) }", "try await group.next()", "}"),
+        }))
+
+
+AGES = src(
+    "import os",
+    "import time",
+    "from datetime import datetime, timedelta",
+    "",
+    "def days_ago(n):",
+    "    return (datetime.now().date() - timedelta(days=n)).isoformat()",
+    "",
+    "def age(path):",
+    "    when = int(time.time()) - 7200",
+    "    os.utime(path, (when, when))",
+    "    return when",
+    "",
+    "def run_it():",
+    "    started = time.time()",
+    '    return 0, "ok", time.time() - started',
+    "",
+)
+
+
+def py_test(*lines):
+    return src("def test_it(self):", *["    " + line for line in lines])
+
+
+class ExactEqualityTest(TableCase):
+    PATH = "tests/test_%s.py"
+
+    def test_an_exact_equality_on_a_date_an_mtime_or_a_fixed_tuple_is_a_value_check(self):
+        self.assert_table(self.PATH, rows_of(AGES, GONE, {
+            "date": py_test("self.assertEqual(first_seen(row), days_ago(3))"),
+            "date_in_a_tuple": py_test("self.assertEqual((counts(row), first_seen(row)), ((1, 0, 0), days_ago(2)))"),
+            "date_in_a_list": py_test("self.assertEqual([first_seen(row)], [days_ago(5)])"),
+            "mtime": py_test("when = age(path)", 'self.assertEqual(int(os.stat(path).st_mtime), when, "not aged")'),
+            "mtime_plain_assert": py_test("when = age(path)", "assert os.path.getmtime(path) == when"),
+            "fixed_tuple": py_test("rc, text, secs = run_it()", 'self.assertEqual((rc, text), (0, "ok"), "runs")'),
+            "fixed_tuple_plain_assert": py_test("rc, text, secs = run_it()", 'assert (rc, text) == (0, "ok")'),
+            "an_upper_case_constant_off_a_clock": py_test(
+                "AGE = 7200", "when = age(path)", "self.assertEqual(int(time.time() - AGE), when)"),
+        }))
+
+    def test_an_exact_equality_on_elapsed_time_stays_listed(self):
+        self.assert_table(self.PATH, rows_of(AGES, KEPT_ELAPSED, {
+            "difference_in_place": py_test("t0 = time.monotonic()", "self.assertEqual(int(time.monotonic() - t0), 2)"),
+            "difference_plain_assert": py_test("t0 = time.monotonic()", "assert round(time.monotonic() - t0) == 1"),
+            "difference_through_a_name": py_test(
+                "t0 = time.monotonic()", "took = time.monotonic() - t0", "self.assertEqual(int(took), 1)"),
+            "difference_of_two_names": py_test(
+                "start = time.time()", "end = time.time()", "assert end - start == 0"),
+            "a_bound_on_an_mtime": py_test("self.assertLess(time.time() - os.stat(path).st_mtime, 60)"),
+            "difference_from_an_upper_case_start": py_test(
+                "T0 = time.time()", "assert int(time.time() - T0) == 0"),
+            "subscript_of_a_returned_tuple": py_test("r = run_it()", "self.assertEqual(int(r[2]), 0)"),
+        }))
+
+
+def swift_test(*lines):
+    return src("func testIt() {", *lines, "}")
+
+
+class FixedDatesSwiftTest(TableCase):
+    PATH = "tests/%sTests.swift"
+    FIXED = src("let stamp = Date(timeIntervalSince1970: 1_791_666_041)",
+                "let base = Date(timeIntervalSince1970: 1_760_000_000)")
+
+    def test_the_interval_between_two_fixed_dates_is_not_elapsed_time(self):
+        self.assert_table(self.PATH, rows_of(self.FIXED, GONE, {
+            "under_a_tolerance": swift_test("#expect(abs(at.timeIntervalSince(stamp) - 0.617) < 0.001)"),
+            "range_bounds": swift_test("#expect(r.upperBound.timeIntervalSince(r.lowerBound) == 240)"),
+            "xctest": swift_test("XCTAssertEqual(stamp.timeIntervalSince(base), 31_666_041)"),
+        }))
+
+    def test_an_interval_with_a_clock_on_one_side_stays_listed(self):
+        self.assert_table(self.PATH, rows_of(self.FIXED, KEPT_ELAPSED, {
+            "clock_receiver": swift_test("#expect(Date().timeIntervalSince(stamp) < 5)"),
+            "clock_argument": swift_test("XCTAssertLessThan(stamp.timeIntervalSince(Date()), 5)"),
+            "dot_now": swift_test("#expect(deadline.timeIntervalSince(.now) < 5)"),
+            "name_that_holds_date": swift_test("let begun = Date()", "#expect(done.timeIntervalSince(begun) < 5)"),
+            "name_that_holds_date_now": swift_test("let end = Date.now", "#expect(end.timeIntervalSince(stamp) < 5)"),
+        }))
+
+
+PY_TOOK = src("import time", "")
+SWIFT_SINCE = "Date().timeIntervalSince(start)"
+JS_SINCE = "Date.now() - t0"
+
+
+def py_took(*asserts):
+    return py_test("t0 = time.monotonic()", "took = time.monotonic() - t0", *asserts)
+
+
+def js_took(*asserts):
+    return src("const t0 = Date.now();", *asserts)
+
+
+def swift_took(*asserts):
+    return swift_test("let start = Date()", *asserts)
+
+
+class FloorTest(TableCase):
+    def test_a_python_floor_on_elapsed_time_is_not_listed(self):
+        self.assert_table("tests/test_%s.py", {
+            **rows_of(PY_TOOK, GONE, {
+                "at_least": py_took("assert took >= 0.9"),
+                "over": py_took("assert time.monotonic() - t0 > 0.9"),
+                "operands_turned_round": py_took("assert 0.9 <= took"),
+                "assert_greater_equal": py_took('self.assertGreaterEqual(took, 0.9, "gave up early")'),
+                "assert_greater": py_took("self.assertGreater(took, 0.9)"),
+                "assert_less_equal_turned_round": py_took("self.assertLessEqual(0.9, took)"),
+                "elapsed_attribute": py_test("self.assertGreaterEqual(r.elapsed, 0.9)"),
+            }),
+            "a_floor_beside_a_ceiling_lists_once": (PY_TOOK + py_took(
+                "self.assertGreaterEqual(took, 0.9)", "self.assertLess(took, 10)"), KEPT_ELAPSED),
+        })
+
+    def test_a_js_floor_on_elapsed_time_is_not_listed(self):
+        self.assert_table("tests/%s.test.js", rows_of("", GONE, {
+            "matcher_at_least": js_took("expect(%s).toBeGreaterThanOrEqual(90);" % JS_SINCE),
+            "matcher_over": js_took("expect(%s).toBeGreaterThan(90);" % JS_SINCE),
+            "compare": js_took("assert(%s >= 90);" % JS_SINCE),
+            "operands_turned_round": js_took("assert.ok(90 <= %s);" % JS_SINCE),
+        }))
+
+    def test_a_swift_floor_on_elapsed_time_is_not_listed(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", GONE, {
+            "xct_at_least": swift_took("XCTAssertGreaterThanOrEqual(%s, 0.9)" % SWIFT_SINCE),
+            "xct_over": swift_took("XCTAssertGreaterThan(%s, 0.9)" % SWIFT_SINCE),
+            "expect": swift_took("#expect(%s >= 0.9)" % SWIFT_SINCE),
+            "operands_turned_round": swift_took("#expect(0.9 <= %s)" % SWIFT_SINCE),
+        }))
+
+    def test_a_python_ceiling_on_elapsed_time_stays_listed(self):
+        self.assert_table("tests/test_%s.py", rows_of(PY_TOOK, KEPT_ELAPSED, {
+            "at_least_turned_round": py_took("assert 5 >= took"),
+            "assert_greater_turned_round": py_took("self.assertGreater(5, took)"),
+            "chain_with_both": py_took("assert 0.9 <= took < 10"),
+            "and_with_both": py_took("assert took >= 0.9 and took < 10"),
+            "message_holds_a_floor": py_took('assert took < 10, "want >= 0.9"'),
+            "unittest_message_holds_a_floor": py_took('self.assertLess(took, 10, "not >= 10")'),
+            "negated_floor": py_took("assert not took >= 5"),
+            "assert_false_of_a_floor": py_took("self.assertFalse(took > 5)"),
+        }))
+
+    def test_a_js_ceiling_on_elapsed_time_stays_listed(self):
+        self.assert_table("tests/%s.test.js", rows_of("", KEPT_ELAPSED, {
+            "at_least_turned_round": js_took("assert(5000 >= %s);" % JS_SINCE),
+            "message_holds_a_floor": js_took('assert(%s < 5000, "want >= 90");' % JS_SINCE),
+            "negated_floor_matcher": js_took("expect(%s).not.toBeGreaterThan(5000);" % JS_SINCE),
+            "both": js_took("assert(%s >= 90 && %s < 5000);" % (JS_SINCE, JS_SINCE)),
+            "a_ceiling_over_a_start": js_took("assert.ok(t0 <= Date.now() && Date.now() <= t0 + 5000);"),
+            "an_ordering_compare_equal_to_true": js_took("assert.equal(Date.now() < deadline, true);"),
+            "an_ordering_compare_strictly_equal_to_true": js_took("assert.strictEqual(Date.now() < deadline, true);"),
+            "to_be_on_a_difference": js_took("expect(%s).toBe(0);" % JS_SINCE),
+            "assert_equal_on_a_difference": js_took("assert.equal(%s, 0);" % JS_SINCE),
+            "a_difference_from_an_upper_case_start": src(
+                "const T0 = Date.now();", "assert.equal(Math.floor(Date.now() - T0), 0);"),
+        }))
+
+    def test_a_swift_ceiling_on_elapsed_time_stays_listed(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", KEPT_ELAPSED, {
+            "xct_greater_turned_round": swift_took("XCTAssertGreaterThan(5, %s)" % SWIFT_SINCE),
+            "message_holds_a_floor": swift_took('#expect(%s < 5, "want >= 0.9")' % SWIFT_SINCE),
+            "both": swift_took("#expect(%s >= 0.9 && %s < 5)" % (SWIFT_SINCE, SWIFT_SINCE)),
+            "a_ceiling_over_a_start": swift_took("#expect(start <= Date() && Date() <= start + 5)"),
+            "an_ordering_compare_equal_to_true": swift_took("XCTAssertEqual(Date() < deadline, true)"),
+            "a_difference_of_force_unwraps": swift_test(
+                "let a: Double? = CFAbsoluteTimeGetCurrent()", "let b: Double? = CFAbsoluteTimeGetCurrent()",
+                "XCTAssertEqual(b! - a!, 0)"),
+        }))
+
+
+def py_bracket(assert_line):
+    return py_test("before = int(time.time())", "stamp = make()", "after = int(time.time()) + 1", assert_line)
+
+
+class BracketTest(TableCase):
+    def test_a_value_between_two_clock_readings_is_not_listed(self):
+        self.assert_table("tests/test_%s.py", rows_of(PY_TOOK, GONE, {
+            "plain_assert": py_bracket("assert before <= stamp <= after"),
+            "assert_true_with_a_message": py_bracket("self.assertTrue(before <= stamp[0][2] <= after, stamp)"),
+        }))
+    def test_a_js_value_between_two_clock_readings_is_not_listed(self):
+        self.assert_table("tests/%s.test.js", rows_of("", GONE, {
+            "both_bounds": src("const before = Date.now();", "const s = make();", "const after = Date.now();",
+                               "assert.ok(before <= s && s <= after);"),
+        }))
+    def test_a_swift_value_between_two_clock_readings_is_not_listed(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", GONE, {
+            "both_bounds": swift_test("let before = Date()", "let s = make()", "let after = Date()",
+                                      "#expect(before <= s && s <= after)"),
+        }))
+
+    def test_a_chain_that_is_no_bracket_stays_listed(self):
+        self.assert_table("tests/test_%s.py", rows_of(PY_TOOK, KEPT_ELAPSED, {
+            "upper_bound_only": py_bracket("assert stamp <= after"),
+            "a_difference_in_the_middle": py_bracket("assert 0 <= after - before <= 1"),
+            "one_bound_is_a_number": py_bracket("assert before <= stamp <= 2000000000"),
+            "fixed_bounds_around_a_duration": py_took("assert 0 <= took <= 5"),
+            "a_ceiling_over_a_start": py_test("t0 = time.monotonic()", "assert t0 <= time.monotonic() <= t0 + 5"),
+            "a_bound_under_an_end": py_test(
+                "end = time.monotonic()", "stamp = make()", "assert end - 5 <= stamp <= end"),
+            "the_value_reads_a_clock": py_test(
+                "t0 = time.monotonic()", "t1 = time.monotonic()", "assert t0 <= time.monotonic() <= t1"),
+        }))
 
 
 if __name__ == "__main__":

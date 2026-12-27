@@ -318,7 +318,7 @@ def spawn_plain_listener(cwd):
         port = sock.getsockname()[1]
         os.write(write_fd, str(port).encode())
         os.close(write_fd)
-        time.sleep(120)  # the listener must outlive the case; cleanup() kills it, so 120 s is only a ceiling
+        time.sleep(120)  # time-pinned-ok: cleanup() kills it; it must outlive the case, so 120 s is only a ceiling
         os._exit(0)
     os.close(write_fd)
     port = int(os.read(read_fd, 32).decode())
@@ -363,7 +363,7 @@ def spawn_orphaned_listener(cwd):
             port = sock.getsockname()[1]
             os.write(write_fd, ("%d,%d" % (os.getpid(), port)).encode())
             os.close(write_fd)
-            time.sleep(120)  # the orphan must outlive the case; the sweep or cleanup kills it, so 120 s is a ceiling
+            time.sleep(120)  # time-pinned-ok: the sweep or cleanup() kills it; it must outlive the case, so 120 s is a ceiling
             os._exit(0)
         os.close(write_fd)
         os._exit(0)  # the immediate child exits now; pid 1 adopts the grandchild

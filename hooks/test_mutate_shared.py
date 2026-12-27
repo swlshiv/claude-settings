@@ -123,7 +123,7 @@ class ShardTests(unittest.TestCase):
 
         def run_one(entry):
             if finish_in_reverse:  # the later the entry, the sooner it finishes
-                time.sleep(0.05 * (len(entries) - entries.index(entry)))
+                time.sleep(0.05 * (len(entries) - entries.index(entry)))  # time-pinned-ok: it ends by itself; a late wake only weakens the reversed order, and no assert reads the order
             ran.append(entry)
             return entry, 1, RED_RIGHT, REQUIRED, None
         env = dict(os.environ)
