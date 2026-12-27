@@ -13,7 +13,8 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
   `range(<literal>)` in a `for`. A bare sleep, `while True` with no exit, a condition with no cap, a cap
   with no condition and a sleep after the loop stay sleep.
 - elapsed-assert: an assert that reads a wall-clock reading or a difference of two. See "No fixed wait" below. Also
-  a fixed upper bound on a value named for milliseconds (`ms`, `*_ms`, `*Ms`) in Python and Swift, and in Python a
+  a fixed upper bound on a value named for milliseconds (`ms`, `*_ms`, `*Ms`) in Python and Swift (in Python
+  unless the value is a written number or a field of an imported or literal settings object), and in Python a
   clock put in place of `time.time`, `time.monotonic` or `time.perf_counter` that adds to the real one.
 - test-cap: a per-test or per-suite time limit.
 - wait-cap: a fixed time bound on a wait for a condition or a child process, or the poll interval of such
@@ -57,10 +58,13 @@ No fixed wait. These shapes are not listed as sleep or elapsed-assert. A wait-ca
   capped by an `if` that throws or fails at a clock; in Swift, a `for` over any range is capped, and so is `tries < 20`
   beside another term of the while test when the body adds to `tries`; a function of the same Swift file that returns
   one number that is a duration reads a clock.
+- A timer is a cap only when failing is all it does, else its wait is a sleep. A raced arm (below) is the exception.
 - A Swift alarm task beside a loop (`let t = Task { ... }`, cancelled by a `defer`, never awaited): its sleep is a
-  wait-cap.
-- A JS `setTimeout` in a `new Promise` that only caps an event: a listener clears it, or a listener and the timer each
-  settle the promise. It is a wait-cap.
+  wait-cap when each statement after it fails the case (`XCTFail`, `Issue.record`, `throw`, `resume(throwing:)`) or
+  sets the flag or deadline that ends the loop. An `if`, `guard` or `do` holds to the same rule.
+- A JS `setTimeout` is a wait-cap when each statement of its callback rejects the promise, throws, calls `fail` or
+  `assert.fail`, or ends the process with an error; clearing a timer or a listener beside that is allowed. In a
+  `new Promise`, a listener must also resolve it.
 - A cap raced against the work, JS and TS: a `new Promise` timer arm of `Promise.race([...])` beside an arm that is work
   is a wait-cap.
 - Exact equality on data (`assertEqual`, `==`, `toBe`, `assert.equal`, `XCTAssertEqual` with no `accuracy:`): a value
@@ -2694,10 +2698,9 @@ def only_fails(m, a, b, reject):
     return failed
 
 
-def capped_timers(m, raced):
+def capped_timers(m):
     """The positions of each `setTimeout` that only caps a wait: its callback only fails, and what is awaited can still
-    end the wait the good way. In a `new Promise` executor that takes a listener of the same executor that resolves,
-    or a `Promise.race` beside the work (`raced`, the timer arms)."""
+    end the wait the good way: in a `new Promise` executor, a listener of the same executor resolves it."""
     promises = []  # (start of the executor, its close, the name of reject, True when a listener resolves)
     for promise in re.finditer(r"(?<![\w$.])new\s+Promise(?![\w$])\s*", m):
         i = skip_generics(m, promise.end(), len(m))
@@ -2727,7 +2730,7 @@ def capped_timers(m, raced):
         if close < 0:
             continue
         around = max((p for p in promises if p[0] < timer.start() < p[1]), default=None)
-        heard = around is None or around[3] or any(a <= timer.start() < b for a, b in raced)
+        heard = around is None or around[3]
         if heard and only_fails(m, *split_args(m, timer.end(), close)[0], around[2] if around else ""):
             found.add(timer.start())
     return found
@@ -2742,7 +2745,8 @@ def scan_js(text):
     lang = Lang(m, JS_DECL, JS_CLOCK, JS_PASS_THROUGH, js_function_returns)
     polls = Polls(lang, js_loops, js_opens_function, "js")
     virtual = virtual_spans(m)
-    capped = capped_timers(m, raced_timer_arms(m))
+    capped = capped_timers(m)
+    raced = raced_timer_arms(m)
 
     def wait(pos, on_virtual_clock=False):
         """List a wait at pos. `on_virtual_clock` says that it is one the installed virtual clock drives."""
@@ -2767,7 +2771,7 @@ def scan_js(text):
             awaited = re.search(r"(?<![\w$])await\s+(?:[\w$]+\s*\.\s*)*$", before) is not None
             if (awaited and is_num(m[spans[0][0]:spans[0][1]], True)) or (
                     len(spans) >= 2 and is_num(m[spans[-1][0]:spans[-1][1]], True)):
-                if mm.start() in capped:
+                if mm.start() in capped or any(a <= mm.start() < b for a, b in raced):
                     hits.add(mm.start(), "wait-cap")
                 else:
                     wait(mm.start(), True)
