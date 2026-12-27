@@ -38,6 +38,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "tests"))
 import _test_install  # noqa: E402  the installed copy and its pointer clone
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
+import check_copied_lists  # noqa: E402  the program names a list-of-facts case reads
 import check_glossary  # noqa: E402  the glossary the words group reads; a case patches it in this process
 import layout  # noqa: E402
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # appended, so hooks/ never shadows a lint module
@@ -10504,8 +10505,7 @@ class ChildCopiedLists(ChildRows, unittest.TestCase):
         run = "import subprocess\n\n\ndef go():\n    subprocess.run([\"ffmpeg\", %s])\n" % self.ARGS
         for name, words in (("a word starts with a dash", ["row-one", "row-two", "-row-three", "row-four", "row-five", "row-six"]),
                             ("file names", ["a.py", "b.py", "c.json", "-d.md", "e.txt", "f.yml"]),
-                            # copy-of: lint/check_copied_lists.py: the case needs names the check knows as programs, and its own run fails if they drift
-                            ("program names with no option word", ["git", "ffmpeg", "node", "npm", "cargo", "python3"])):
+                            ("program names with no option word", sorted(check_copied_lists.PROGRAMS)[:6])):
             with self.subTest(name):
                 text = "ROWS = [%s]\n" % ", ".join('"%s"' % word for word in words)
                 repo = self.repo({"server/a.py": text, "server/run_a.py": run}, {"server/b.py": text, "server/run_b.py": run})
