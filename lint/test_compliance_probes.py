@@ -5277,7 +5277,12 @@ class RecordRows(unittest.TestCase):
 
     def test_one_file_that_holds_many_records_is_a_gap(self):
         folder, debts = self.records()
+        # A `<!--` in mid-line is text, so it hides no heading, whatever `-->` follows.
+        mid = "# One\n\ntext <!--\n# Hidden\n-->\n"
         shapes = {
+            "comment-mid-line": mid, "comment-mid-line-crlf": self.crlf(mid),
+            "comment-mid-line-and-a-later-arrow": "# One\n\nWrite <!-- first.\n\n# Two\n\n```mermaid\nA --> B\n```\n",
+            "tick-in-a-comment": "# One\n\n<!-- a ` --> b `\n\n# Two\n",
             "setext": "One\n===\n\nTwo\n===\n",
             "setext-crlf": self.crlf("One\n===\n\nTwo\n===\n"),
             "crlf": self.crlf(self.TWO),
@@ -5305,14 +5310,12 @@ class RecordRows(unittest.TestCase):
         fenced = ("# One\n\n## Part\n\n```sh\n# a comment\n```\n\n~~~\n# another\n~~~\n\n"
                   "````md\n```\n# inside the longer fence\n```\n````\n\n#hashtag\n")
         comment = "# One\n\n<!--\n# Hidden\n-->\n"
-        mid = "# One\n\ntext <!--\n# Hidden\n-->\n"
         pre = '# One\n\n<pre lang="sh">\n# Hidden\n</pre>\n'
         front = "---\n# a YAML comment\n---\n# One\n"
         shapes = {
             "fenced": fenced, "fenced-crlf": self.crlf(fenced),
             "unclosed-fence": "# One\n\n```\n# Two\n",
             "comment": comment, "comment-crlf": self.crlf(comment),
-            "comment-mid-line": mid, "comment-mid-line-crlf": self.crlf(mid),
             "comment-reopened": "# One\n\n<!-- a --> b <!--\n# Hidden\n-->\n",
             "pre": pre, "pre-crlf": self.crlf(pre),
             "front-matter": front, "front-matter-crlf": self.crlf(front),
