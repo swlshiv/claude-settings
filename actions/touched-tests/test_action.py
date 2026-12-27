@@ -2,7 +2,8 @@
 The action runs only the test files a pull request edits, over HEAD^1..HEAD of a merge checkout.
 
 The names touched_tests.py provides, which these cases use:
-- `main(argv=None, profiles=None) -> int`: argv is `--profile NAME`, `profiles` defaults to
+- `main(argv=None, profiles=None) -> int`: argv is `--profile NAME`, `--shard=<i>/<n>` (empty: every picked file) and
+  `--seconds=<file>` (empty: none; a JSON object {path: seconds} in the checkout), `profiles` defaults to
   mutate_guard.REPLAY_PROFILES, the checkout is the working folder, and the return is the exit code (0 green, 1 red).
 - Environment it reads: GITHUB_HEAD_REF and GITHUB_STEP_SUMMARY.
 - Lines it prints, each from column 0: `PASS <path>` or `FAIL <path>` for each picked file, and
@@ -23,7 +24,7 @@ RUN_FOLDER = _test_temp.run_folder()
 SCRIPT = os.path.join(HERE, "touched_tests.py")
 ACTION = os.path.join(HERE, "action.yml")
 DRIVER = ("import json, sys; sys.path.insert(0, sys.argv[1]); import touched_tests; "
-          "sys.exit(touched_tests.main(['--profile', sys.argv[3]], profiles={'fake': json.loads(sys.argv[2])}))")
+          "sys.exit(touched_tests.main(['--profile', sys.argv[3], *sys.argv[4:]], profiles={'fake': json.loads(sys.argv[2])}))")
 
 PASSES = "print('ran')\n"
 FAILS = "import sys\nprint('FAIL: the band is wrong')\nsys.exit(1)\n"
@@ -110,11 +111,12 @@ def shallow(repo, depth):
 
 
 class ActionCase(unittest.TestCase):
-    def run_action(self, repo, fake=None, env=None, name="fake"):
+    def run_action(self, repo, fake=None, env=None, name="fake", flags=()):
         """(exit code, output, job summary) of one run of the action in checkout `repo`."""
         self.assertTrue(os.path.isfile(SCRIPT), "actions/touched-tests/touched_tests.py is missing")
         summary = os.path.join(fresh(), "summary.md")
-        done = subprocess.run([sys.executable, "-c", DRIVER, HERE, json.dumps(fake or profile()), name], cwd=repo,
+        done = subprocess.run([sys.executable, "-c", DRIVER, HERE, json.dumps(fake or profile()), name,
+                               *flags], cwd=repo,
                               env=environment(dict({"GITHUB_STEP_SUMMARY": summary}, **(env or {}))),
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                               timeout=300)
@@ -135,6 +137,9 @@ class PickCases(ActionCase):
         code, output, _ = self.run_action(repo)
         self.assertEqual(code, 0, output)
         self.assertEqual(self.ran(output), {"tests/test_a.py": "PASS"}, output)
+        # The action passes each optional input, so an unset one reaches the script as an empty value.
+        code, output, _ = self.run_action(repo, flags=("--shard=", "--seconds="))
+        self.assertEqual((code, self.ran(output)), (0, {"tests/test_a.py": "PASS"}), "empty inputs\n" + output)
 
     def test_a_deleted_test_is_not_picked(self):
         repo = merge_checkout({"tests/test_gone.py": PASSES}, {"tests/test_gone.py": None, "tests/test_a.py": PASSES})
@@ -214,6 +219,95 @@ class PickCases(ActionCase):
         self.assertRegex(output, r"nosuch.*known: fake")
 
 
+def not_run(output):
+    """The paths of the one `not run here:` line, or [] with no line."""
+    lines = [line for line in output.splitlines() if line.startswith("not run here:")]
+    assert len(lines) <= 1, "want one 'not run here:' list\n" + output
+    return sorted(lines[0][len("not run here:"):].strip().split(", ")) if lines else []
+
+
+class ShardCases(ActionCase):
+    def shards(self, repo, count, fake=None, extra=()):
+        """[the files each shard i/count ran], each shard green."""
+        ran = []
+        for i in range(1, count + 1):
+            code, output, _ = self.run_action(repo, fake, flags=("--shard=%d/%d" % (i, count),) + tuple(extra))
+            self.assertEqual(code, 0, output)
+            ran.append(sorted(self.ran(output)))
+        return ran
+
+    def test_the_shards_cut_the_whole_list_once_and_name_the_others_as_not_run(self):
+        parts = {"mac": {"tests": r"^ios/tests/test_[^/]*\.py$", "pick_only": True},
+                 "a": profile(tests=r"^a/tests/test_[^/]*\.py$"), "b": profile(tests=r"^b/tests/test_[^/]*\.py$")}
+        fake = {"parts": parts}
+        # One file in part b and one in part a per shard: a split made part by part would leave a shard with nothing.
+        tests = ["a/tests/test_a.py", "b/tests/test_b.py"]
+        others = ["ios/tests/test_mac.py", "src/app.py"]
+        repo = merge_checkout({}, {path: PASSES for path in tests + others})
+        ran = []
+        for i in (1, 2):
+            code, output, _ = self.run_action(repo, fake, env={"PYTHONHASHSEED": str(i)}, flags=("--shard=%d/2" % i,))
+            self.assertEqual(code, 0, output)
+            mine = sorted(self.ran(output))
+            self.assertEqual(len(mine), 1, "shard %d/2 of two files\n%s" % (i, output))
+            self.assertEqual(not_run(output), sorted(set(tests + others) - set(mine)),
+                             "the other shard's file does not read as not run\n" + output)
+            ran += mine
+        self.assertEqual(sorted(ran), tests, "the shards together are not the whole list, each file once")
+        five = ["tests/test_%s.py" % c for c in "abcde"]
+        repo = merge_checkout({}, {path: PASSES for path in five})
+        first = self.shards(repo, 3)
+        self.assertEqual(sorted(sum(first, [])), five, first)
+        self.assertEqual(sorted(map(len, first)), [1, 2, 2], "with no seconds the shards differ by one file at most")
+        self.assertEqual(self.shards(repo, 3), first, "one list of files split two ways")
+
+    def test_known_seconds_balance_the_shards_and_an_unlisted_file_still_runs(self):
+        files = {"tests/test_%s.py" % c: PASSES for c in "abcd"}
+        # By name order a two-way cut puts both slow files, a and c, in shard 1.
+        table = {"tests/test_a.py": 1000, "tests/test_b.py": 1, "tests/test_c.py": 1000, "tests/test_d.py": 1}
+        repo = merge_checkout({"ci times/seconds.json": json.dumps(table)}, files)
+        ran = self.shards(repo, 2, extra=("--seconds=ci times/seconds.json",))
+        self.assertEqual(sorted(sum(ran, [])), sorted(files), ran)
+        for mine in ran:
+            self.assertEqual(len({"tests/test_a.py", "tests/test_c.py"} & set(mine)), 1,
+                             "the two slow files share a shard: %s" % ran)
+        repo = merge_checkout({"seconds.json": json.dumps({"tests/test_a.py": 5, "tests/test_gone.py": 9})}, files)
+        ran = self.shards(repo, 2, extra=("--seconds=seconds.json",))
+        self.assertEqual(sorted(sum(ran, [])), sorted(files), "a file with no seconds was dropped: %s" % ran)
+
+    def test_a_shard_with_no_file_is_green_installs_nothing_and_says_so(self):
+        repo = merge_checkout({"package-lock.json": "{}\n"}, {"tests/test_a.py": PASSES})
+        code, output, summary = self.run_action(repo, profile(install=installs("pkg", code=3)), flags=("--shard=2/2",))
+        self.assertEqual(code, 0, "an empty shard is green and installs nothing\n" + output)
+        self.assertEqual(self.ran(output), {}, output)
+        self.assertEqual(not_run(output), ["tests/test_a.py"], output)
+        for text in (output, summary):
+            self.assertIn("shard 2/2", text, output)
+            self.assertIn("this run proves no test", text, output)
+
+    def test_a_malformed_shard_is_red_and_runs_nothing(self):
+        repo = merge_checkout({}, {"tests/test_a.py": PASSES})
+        for value in ("0/2", "3/2", "1/0", "2", "a/b", "1/2/3", "1/2x", " "):
+            with self.subTest(value):
+                code, output, _ = self.run_action(repo, flags=("--shard=" + value,))
+                self.assertEqual((code, self.ran(output)), (1, {}), output)
+                self.assertIn(repr(value), output, "the red does not show the bad shard value")
+
+    def test_a_seconds_file_that_cannot_be_read_is_red_and_runs_nothing(self):
+        bad = {"missing": None, "empty": "", "no JSON": "{", "a list": "[1]",
+               "a quoted number": '{"tests/test_a.py": "5"}', "a negative number": '{"tests/test_a.py": -1}',
+               "not UTF-8": b"\xff\xfe{"}
+        for name, text in bad.items():
+            with self.subTest(name):
+                repo = merge_checkout({}, {"tests/test_a.py": PASSES})
+                if text is not None:
+                    with open(os.path.join(repo, "seconds.json"), "wb") as handle:
+                        handle.write(text if isinstance(text, bytes) else text.encode())
+                code, output, _ = self.run_action(repo, flags=("--shard=1/1", "--seconds=seconds.json"))
+                self.assertEqual((code, self.ran(output)), (1, {}), output)
+                self.assertIn("seconds.json", output, "the red does not name the seconds file")
+
+
 class RunCases(ActionCase):
     def test_a_failing_file_is_red_and_every_other_file_still_runs(self):
         repo = merge_checkout({}, {"tests/test_a.py": FAILS, "tests/test_b.py": PASSES})
@@ -238,11 +332,19 @@ class RunCases(ActionCase):
         self.assertEqual(code, 0, output)
         self.assertIn(SKIP_LINE, output.splitlines(), "the skip is hidden, so it reads as a run")
 
-    def test_the_tests_get_no_github_variables(self):
+    def test_the_tests_get_no_github_variables_and_keep_the_caller_s_own(self):
         leak = ("import os, sys\nfound = sorted(k for k in os.environ if k.startswith('GITHUB_'))\n"
                 "if found:\n    print('FAIL: the test can read %s' % found)\n    sys.exit(1)\n")
         repo = merge_checkout({}, {"tests/test_a.py": leak})
         code, output, _ = self.run_action(repo, env={"GITHUB_TOKEN": "not-a-token", "GITHUB_WORKSPACE": repo})
+        self.assertEqual((code, self.ran(output)), (0, {"tests/test_a.py": "PASS"}), output)
+        # action.yml hands its inputs over in the TOUCHED_ names alone; SHARD and TIMING are the caller's own.
+        want = {"SHARD": "caller-shard", "TIMING": "caller-timing", "TOUCHED_SHARD": None, "TOUCHED_SECONDS": None}
+        reads = ("import os, sys\nwant = %r\ngot = {k: os.environ.get(k) for k in want}\n"
+                 "if got != want:\n    print('FAIL: the test reads %%s' %% got)\n    sys.exit(1)\n" % want)
+        repo = merge_checkout({}, {"tests/test_a.py": reads})
+        code, output, _ = self.run_action(repo, env={"SHARD": "caller-shard", "TIMING": "caller-timing",
+                                                     "TOUCHED_SHARD": "", "TOUCHED_SECONDS": ""})
         self.assertEqual((code, self.ran(output)), (0, {"tests/test_a.py": "PASS"}), output)
 
 
@@ -277,15 +379,28 @@ class InstallCases(ActionCase):
 
 
 class ActionFileCases(unittest.TestCase):
-    def test_the_action_takes_the_profile_and_runs_the_script(self):
+    def test_the_action_takes_its_inputs_and_hands_each_to_the_script(self):
         self.assertTrue(os.path.isfile(ACTION), "actions/touched-tests/action.yml is missing")
         with open(ACTION, encoding="utf-8") as handle:
             text = handle.read()
         block = re.search(r"^inputs:\n((?:[ #].*\n|\n)+)", text, re.M)
         self.assertTrue(block, "action.yml declares no inputs")
-        self.assertEqual(re.findall(r"^  ([\w-]+):", block.group(1), re.M), ["profile"])
+        self.assertEqual(re.findall(r"^  ([\w-]+):", block.group(1), re.M), ["profile", "shard", "seconds"])
+        for name in ("shard", "seconds"):
+            entry = re.search(r"^  %s:\n((?:    .*\n)+)" % name, block.group(1), re.M).group(1)
+            self.assertIn('default: ""', entry, "with no %s the action behaves as before" % name)
+            self.assertNotIn("required: true", entry, name)
         self.assertIn("touched_tests.py", text)
-        self.assertIn("--profile", text)
+        runs = [step for step in action_steps(text) if run_text(step)]
+        self.assertEqual(len(runs), 2, "one step per system")
+        for step in runs:
+            for env, name, flag in (("TOUCHED_SHARD", "shard", "--shard"),
+                                    ("TOUCHED_SECONDS", "seconds", "--seconds")):
+                self.assertIn("%s: ${{ inputs.%s }}" % (env, name), step)
+                # The `=` form: an empty value written as its own word is dropped by some shells.
+                self.assertIn('%s="$%s"' % (flag, env), run_text(step))
+            # A step's env wins over the job's, so a plain name would hide the caller's own variable.
+            self.assertNotRegex(step, r"(?m)^        (SHARD|TIMING):")
 
     def test_a_windows_runner_starts_python_and_never_python3(self):
         """A Windows runner may answer `python3` with the Microsoft Store alias."""

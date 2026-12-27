@@ -12,7 +12,7 @@ Incident: on 2026-11-01, from 19:19 to 21:34 CST, the owner rewrote the merge gr
 
 ## The check
 
-Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs six steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3), `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job), then `slugs` and `hookpaths` (steps 5 and 6, report-only). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
+Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs seven steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3), `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job), then `slugs` and `hookpaths` (steps 5 and 6, report-only), then `lint/added_files.py` (step 7, on `pull_request` runs; see "An added file with no test"). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
 
 - It reads every rule file the child keeps: `CLAUDE.md` files, `.claude/**/*.md`, `docs/rules/**/*.md`, each shared rule file (`rule_audit.RULE_FILES`), the ci-hygiene skill files (`CI_SKILL_FILES`) and the layout's rules folder, in the same paragraph and list-item units as probe group `supersede`. It never reads a fenced code block. A rule file it cannot read, or a layout it cannot read, makes the group unknown (exit 2), never clear.
 - It reads the record text from the decisions folder of the claude-settings checkout it runs from, found through `lint/layout.py`. It keeps no copy (`building-allow-list-is-the-constant`).
@@ -44,6 +44,19 @@ Probe group `aligned`: `python3 lint/compliance_probes.py aligned <root>`. It is
 - The `-U0` hunk parser is local to `compliance_probes.py`, not the one in `lint/stale_cites.py`. That one (`added_markdown_lines`) keeps added `.md` lines only, reads its own `git diff -M --raw -z` start, and imports the hooks modules. `aligned` also needs removed lines (a deleted record's old `Home:` line, and the base side of a rule file), from its one read. Like the stale_cites parser, it reads each hunk by its counts.
 
 Cost: one git diff read per PR, pinned by `AlignedCost` in `lint/test_compliance_probes.py`, which asserts one git call and no file written. It starts at least two python processes per run (unmeasured): the `shell:` wrapper and the `run:` line. Its bin/hang-shell writes one temp log, removed unless a hang keeps it. It starts no timer and no long-lived process. The `restates` step costs at least two python starts per child CI run, and one per run of skill `compliance-check` (unmeasured). It reads files, and its bin/hang-shell writes one temp log, removed unless a hang keeps it. It starts no timer and no long-lived process.
+
+### An added file with no test
+
+Mistake: ios-adblock commit 07abebb (pull request 221, 2026-12-25) added a design page that no rule of its test picker named a test for, and merged. Harm: a repo that passed a strict run fell out of it by a merge, and nobody was told. Owner, 2026-12-26 14:57 CST, relayed by the Mac session: "mechanically resolving it so things dont ever fall out of compliance".
+
+Step 7, `python3 lint/added_files.py <root>`, is a check on the files a pull request adds, from the merge base of `BASE_SHA` to `HEAD`. A rename is no add.
+
+- The judge is the report of `pick_check.py`: an added file is named only on its `no-rule` or `missing-test` line, so what the `test-pick` row excuses is not named. It runs on a throwaway clone whose origin/HEAD is one commit that adds exactly those files, so a checkout with no origin/HEAD, or behind it, is judged too, and no ref of the checkout moves.
+- One PR body line per file lets it pass: `No test of its own: <path> -- <reason>`. The reviewer reads the reason.
+- No added file starts no picker. A repo with no picker profile passes with one line. A picker that cannot run is one warning, "not judged", and passes.
+- `REFUSES` in that file says whether a gap fails the step. It becomes true only in its own pull request, after a real lane in mailaudit and one in ios-adblock showed no false alarm.
+- Cost: with no added file, it reads git and starts no picker. When a file is added, it makes a temporary clone that shares the checkout's objects, asks the `test-pick` row's report about the added files alone, which also replays the child's stored red runs, and removes the clone. It starts no timer and no long-lived process.
+- Measured time for one added file, on a loaded machine of 4 cores: 2 to 3 s on ios-adblock, 2 to 6 s on mailaudit, 2 to 10 s on home and 20 to 46 s on degen. Each time, `pick_check.py` also replays the child's stored red runs and planted defects.
 
 ### Report-only steps
 
