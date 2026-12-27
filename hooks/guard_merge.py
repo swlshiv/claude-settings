@@ -5105,7 +5105,7 @@ PRIOR_WORK_RUN_REASON = (
 PRIOR_WORK_NONE_REASON = (
     "this spawn's brief says `none found` for its prior work, but this session shows no run that backs it. Run "
     "`bin/item-search --prior-work <words>` in this session with the words of the line and of the brief: the run must share two roots with each term of the none (every root of a term that holds fewer) and with the brief. It reads the every-state pull-request "
-    "listing (`gh pr list --state all --search \"<words>\"`), the branches (`git branch -a`, as `git for-each-ref`), the "
+    "search (`gh api -X GET search/issues` with `is:pr` and no state term; `gh pr list --state all --search` also counts, but a cloud session is refused it), the branches (`git branch -a`, as `git for-each-ref`), the "
     "commit messages (`git log --all --grep \"<words>\"`) and the stores in one run. Read its `sources searched: N/N` "
     "line (N/N is a full read). The run must show every hit: a run that printed `showing K of N` backs no none, so add words until it does. If the "
     "run printed a hit line, name the FIRST printed hit inside the parenthesis and say why it is unrelated: `Prior work: none found for <words> (hit: <first hit>, unrelated because <why>)`. "

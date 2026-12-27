@@ -32,8 +32,8 @@ no proof.
 ## Tests
 
 - **A green `xcodebuild` does not say that a test ran.** It exits 0 when `-only-testing` matches nothing. Read the
-  `.xcresult`. Fail on zero tests, and when a class you asked for is missing. List the skipped and the retried tests in the
-  job summary. A pass on a retry is not a clean pass.
+  `.xcresult`. Fail on zero tests, and when a class you asked for is missing. Give no test a retry (decision
+  `test-practices`, P6). List the skipped tests in the job summary.
 - Set `CODE_SIGNING_ALLOWED=NO`. A Keychain test then fails, or must skip, so record that only a signed run covers it.
 - Pass `-collect-test-diagnostics never`.
 - Compile the other schemes with `-destination 'generic/platform=iOS Simulator'`. That needs no simulator.
