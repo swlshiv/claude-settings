@@ -163,7 +163,7 @@ Each lands alone.
 
 ## Risks
 
-- `aligned`, `slugs` and `words` read only what a change adds. At main's tip they prove little.
+- `aligned` and `words` read only what a change adds. At main's tip they prove little.
 - Hand-read verdicts are the session's word. Strict requires a source, and counts them `read by hand`.
 - "Full alignment" is wider than today's probes (decision `compliance-scope`). Strict proves only what it lists.
 
