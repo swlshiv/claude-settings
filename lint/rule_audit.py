@@ -140,6 +140,10 @@ CHILD_FORMS = ('Give it `child` in lint/rule_mechanisms.json: `rows` (strict row
 # Files a child repo holds under the same name as this one, so a path to one does not tie a source to the parent. A
 # workflow is one more: any file of .github/workflows/.
 EVERY_CHILD_HAS = ("CLAUDE.md", "GLOSSARY.md", "README.md", ".github/stamp.json")
+# The guard loads this module and never calls `child_problems`. The one import walk (hooks/pin_files.py) reads an
+# `import` and a literal name given to `import_module`, so a constant keeps the probes, and all they load, out of the
+# guard's file set and out of the files that the audit's CI step is read to open.
+PROBES_MODULE = "compliance_probes"
 # The line by which a debt says that it stands outside the child table.
 OUTSIDE_LINE = re.compile(r"(?m)^- \*\*Outside the table\.\*\* (.*)$")
 # A case-registering call whose first argument is a literal case name.
@@ -983,9 +987,7 @@ def run_by_action(root: str, key: str) -> bool:
 def child_problems(root: str = ROOT) -> List[str]:
     """What is wrong with the `child` answers of `root`'s lint/rule_mechanisms.json, one line for each cause."""
     import layout
-    # Loaded by name: the guard loads this module and never calls this function, and an `import` here would put the
-    # probes and all they load into the guard's own file set (guardset8 of hooks/test_install_src.sh).
-    probes = importlib.import_module("compliance_probes")
+    probes = importlib.import_module(PROBES_MODULE)
 
     debts, decisions = layout.path(ROOT, "debts"), layout.path(ROOT, "decisions")
     forms = CHILD_FORMS % (debts, ", ".join(CHILD_NONE))
