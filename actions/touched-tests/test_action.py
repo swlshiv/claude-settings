@@ -332,11 +332,19 @@ class RunCases(ActionCase):
         self.assertEqual(code, 0, output)
         self.assertIn(SKIP_LINE, output.splitlines(), "the skip is hidden, so it reads as a run")
 
-    def test_the_tests_get_no_github_variables(self):
+    def test_the_tests_get_no_github_variables_and_keep_the_caller_s_own(self):
         leak = ("import os, sys\nfound = sorted(k for k in os.environ if k.startswith('GITHUB_'))\n"
                 "if found:\n    print('FAIL: the test can read %s' % found)\n    sys.exit(1)\n")
         repo = merge_checkout({}, {"tests/test_a.py": leak})
         code, output, _ = self.run_action(repo, env={"GITHUB_TOKEN": "not-a-token", "GITHUB_WORKSPACE": repo})
+        self.assertEqual((code, self.ran(output)), (0, {"tests/test_a.py": "PASS"}), output)
+        # action.yml hands its inputs over in the TOUCHED_ names alone; SHARD and TIMING are the caller's own.
+        want = {"SHARD": "caller-shard", "TIMING": "caller-timing", "TOUCHED_SHARD": None, "TOUCHED_SECONDS": None}
+        reads = ("import os, sys\nwant = %r\ngot = {k: os.environ.get(k) for k in want}\n"
+                 "if got != want:\n    print('FAIL: the test reads %%s' %% got)\n    sys.exit(1)\n" % want)
+        repo = merge_checkout({}, {"tests/test_a.py": reads})
+        code, output, _ = self.run_action(repo, env={"SHARD": "caller-shard", "TIMING": "caller-timing",
+                                                     "TOUCHED_SHARD": "", "TOUCHED_SECONDS": ""})
         self.assertEqual((code, self.ran(output)), (0, {"tests/test_a.py": "PASS"}), output)
 
 
@@ -386,10 +394,13 @@ class ActionFileCases(unittest.TestCase):
         runs = [step for step in action_steps(text) if run_text(step)]
         self.assertEqual(len(runs), 2, "one step per system")
         for step in runs:
-            for env, name, flag in (("SHARD", "shard", "--shard"), ("TIMING", "seconds", "--seconds")):
+            for env, name, flag in (("TOUCHED_SHARD", "shard", "--shard"),
+                                    ("TOUCHED_SECONDS", "seconds", "--seconds")):
                 self.assertIn("%s: ${{ inputs.%s }}" % (env, name), step)
                 # The `=` form: an empty value written as its own word is dropped by some shells.
                 self.assertIn('%s="$%s"' % (flag, env), run_text(step))
+            # A step's env wins over the job's, so a plain name would hide the caller's own variable.
+            self.assertNotRegex(step, r"(?m)^        (SHARD|TIMING):")
 
     def test_a_windows_runner_starts_python_and_never_python3(self):
         """A Windows runner may answer `python3` with the Microsoft Store alias."""
