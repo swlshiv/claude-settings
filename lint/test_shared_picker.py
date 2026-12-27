@@ -773,6 +773,8 @@ class HelperNamesCase(Answers):
 
     def test_what_runs_when_a_helper_is_imported_always_counts(self):
         read = "open('data/top.json')"
+        # A bare call or a block can run or register what no used name shows, so it takes the helper whole and `two`
+        # counts too. The other shapes are plain, and the helper is still read by name.
         for label, more in (("a call", read + "\n"),
                             ("an assigned call", "X = %s\n" % read),
                             ("a block", "if True:\n    X = %s\n" % read),
@@ -783,7 +785,8 @@ class HelperNamesCase(Answers):
                              "import os\nimport unittest\nFLAG = 'data/top.json'\n\n\n"
                              "@unittest.skipUnless(os.path.exists(FLAG), 'x')\nclass Three:\n    pass\n")):
             with self.subTest(label):
-                self.picks(rig_files(more, a=USE_ONE), {TOP: ["a"], TWO: []}, label)
+                two = ["a"] if label in ("a call", "a block", "a try block") else []
+                self.picks(rig_files(more, a=USE_ONE), {TOP: ["a"], TWO: two}, label)
 
     def test_a_helper_that_a_helper_imports_runs_its_top_level(self):
         files = rig_files(head="from tests import far\n", a=USE_ONE)
