@@ -5089,6 +5089,7 @@ def job_as_of(job, elapsed):
     """One job as the REST jobs list prints it `elapsed` seconds into the watch."""
     steps = []
     for number, step in enumerate(job["steps"], 1):
+        # copy-of: tests/guard/s43884-run-cancel.py: two fakes of the jobs read, in two test files; no product module holds its keys
         row = {"name": step["name"], "number": number, "status": "pending", "conclusion": None,
                "started_at": NEVER_STARTED, "completed_at": None}
         if step["start"] is not None and step["start"] <= elapsed:
@@ -5097,6 +5098,7 @@ def job_as_of(job, elapsed):
                 row.update(status="completed", conclusion=step["conclusion"], completed_at=fake_time_text(step["end"]))
         steps.append(row)
     done = job["end"] is not None and job["end"] <= elapsed
+    # copy-of: tests/guard/s43884-run-cancel.py: two fakes of the jobs read, in two test files; no product module holds its keys
     return {"id": job["id"], "name": job["name"], "head_branch": "gh-readonly-queue/main/pr-4399-" + SHA,
             "status": "completed" if done else "queued" if job["queued"] else "in_progress",
             "conclusion": job["conclusion"] if done else None,
@@ -5225,7 +5227,7 @@ def case_green_pr_behind_a_stuck_run_names_its_session():
     """The watched PR's own run is green and the run of the entry directly ahead is held by a dead job. The watch names
     that PR, its session and the run, and says not to cancel. The session is read from the `Session:` line or from a plain
     session link. No session, or a refused read of that PR, is said as such. The same session owning both PRs, or a PR two
-    places behind, gets no stuck wake."""
+    places behind, gets no stuck wake. A text that names another session and only links this one still wakes."""
     def watch(body, middle=False, held=None, cloud=None):
         runs = [queue_entry(HELD_ID, 4397, head=AHEAD_SHA, created=-700), queue_entry(1800, 3000, "success")]
         jobs = {HELD_ID: held or [done_job(101), dead_job()], 1800: reference(741), 2003: [done_job(10)]}
@@ -5268,6 +5270,9 @@ def case_green_pr_behind_a_stuck_run_names_its_session():
     line, _, calls = watch("Session: " + link, cloud="abc123")
     check("behind a dead run this session owns: the PR ahead is read, and this watch stays quiet",
           ahead_reads(calls) >= 1 and "looks dead" not in (line or ""), "reads=%d line=%r" % (ahead_reads(calls), line))
+    line, _, _ = watch("Session: %s\n\nAsked for by https://claude.ai/code/session_def456.\n" % link, cloud="def456")
+    check("behind a dead run, the text names another session and links this one: the wake names that session",
+          line == "\n".join([first, job_line(), mail, last]), "line=%r" % (line,))
     line, _, _ = watch("Session: " + link, middle=True)
     check("two places behind a dead run: no stuck wake",
           "still queued at the deadline" in (line or "") and "looks dead" not in line, "line=%r" % (line,))
@@ -5324,7 +5329,8 @@ def case_queue_run_whose_step_is_within_its_green_time_wakes_nobody():
 
 def case_queue_run_with_no_reference_says_unknown_at_the_deadline():
     """No green run holds the standing step (a failed step of a green job is none): no wake, and the deadline line says
-    why. With more green runs than the watch can read by the deadline, the line gives how many it read of how many."""
+    why. With more green runs than the watch can read by the deadline, the line gives how many it read of how many. A
+    standing step with no reference that then ends does not hold the search: a later step that hangs still wakes."""
     runs, jobs = stuck_world(green=[reference(741, step="Another step"), reference(741, conclusion="failure"),
                                     reference(741, job="another job")])
     line, spent, _ = stuck_watch(runs, jobs)
@@ -5337,11 +5343,17 @@ def case_queue_run_with_no_reference_says_unknown_at_the_deadline():
     check("search unfinished at the deadline: the line gives the count read, and claims no read it did not make",
           0 < read < 60 and (line or "").startswith(UNKNOWN_AT_DEADLINE) and "%d of 60" % read in line
           and "no green queue run in the list ran" not in line, "line=%r read=%d" % (line, read))
+    held = queue_job(160826038100, DEAD_JOB, [ci_step("New step", -700, 200), ci_step(DEAD_STEP, 200)])
+    runs, jobs = stuck_world(held=[done_job(101), held], green=[reference(10)] + [[done_job(8, end=-5500)]] * 60)
+    line, spent, _ = stuck_watch(runs, jobs)
+    check("the step with no reference ends and a later step hangs: the watch reads the held run again and wakes",
+          line == own_wake(job_line(start=200, took=10)), "line=%r spent=%r" % (line, spent))
 
 
 def case_unread_jobs_say_unknown_at_the_deadline():
     """A jobs read that is refused, is no JSON or has the wrong shape, and a refused read of a green run: no wake, the read
-    is tried again, and the deadline line says unknown with the reason."""
+    is tried again, and the deadline line says unknown with the reason. A green run that is refused at every read does not
+    hold the search: the reference in an older green run is still read."""
     for label, run_id, bad, why_holds in (
             ("held run refused", HELD_ID, (1, "", "HTTP 502: Bad Gateway"), "502"),
             ("held run not JSON", HELD_ID, (0, "<html>no</html>\n", ""), "JSON"),
@@ -5355,6 +5367,11 @@ def case_unread_jobs_say_unknown_at_the_deadline():
               and spent >= WATCH_BUDGET, "line=%r spent=%r" % (line, spent))
         check("jobs read, %s: it is tried again" % label, len(reads_of(calls, run_id)) > 1,
               "reads=%r" % (reads_of(calls, run_id),))
+    runs, jobs = stuck_world(green=[reference(741), reference(741)])
+    jobs[1900] = (1, "", "HTTP 502: Bad Gateway")
+    line, _, calls = stuck_watch(runs, jobs)
+    check("newest green run refused at every read: the older one gives the reference and the watch wakes",
+          line == own_wake(), "line=%r reads=%d" % (line, len(reads_of(calls, 1900))))
 
 
 def case_queue_run_jobs_reads_cost():
