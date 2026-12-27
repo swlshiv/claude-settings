@@ -311,14 +311,14 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
 tool-versions: the versions a child states, against what its CI sets (debt child-tool-versions, decision tool-pins). Homes
-  are the root `.tool-versions`, `.python-version` and `.nvmrc`; a root package.json `engines.node` is a floor that must
-  allow the node home. It reads `<tool>-version` and `<tool>-version-file` on each step's `with:` and each job's workflow
-  call, in workflows and action files: a literal, a list, `matrix.K`, `env.K`; a dispatch or call input passes. Gaps: two
-  homes that disagree, a value that differs from the home, a value with no home, and a python older than the one this
-  checkout's `.tool-versions` pins. A comment `pinned: <reason>` at the pin clears a difference and an old version, never a
-  missing home. n/a with no home and no setup step. Not read: a setup step with no version, the runner's own python3, an
-  input's `default:`, a Dockerfile, a Makefile, `requires-python`; an unquoted 3.10, which YAML reads as 3.1, reads here
-  as 3.10.
+  are the root `.tool-versions`, `.python-version`, `.nvmrc` and `.node-version`; a root package.json `engines.node` is a
+  floor that must allow the node home. It reads `<tool>-version` and `<tool>-version-file` on each step's `with:` and each
+  job's workflow call, in workflows and action files: a literal, a list, `matrix.K`, `env.K`, an input's `default:`; an
+  input with no default passes, and a `null` or block default is unknown. Gaps: two homes that disagree, a value that
+  differs from the home, a value with no home, an unquoted 3.10 (YAML reads it as 3.1), and a python older than the one
+  this checkout's `.tool-versions` pins. A comment `pinned: <reason>` at the pin, or at the key of its matrix list, clears
+  a difference and an old version, never a missing home. n/a with no home and no setup step. Not read: a setup step with
+  no version, the runner's own python3, a version file in a subfolder, a Dockerfile, a Makefile, `requires-python`.
 
 lifts: the child's tracked .claude/settings.json and settings.local.json lift no guard. A gap: `disableAllHooks` true,
   a `permissions.defaultMode` of bypassPermissions or acceptEdits, a `permissions.allow` of every Bash command, an
