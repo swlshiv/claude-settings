@@ -29,7 +29,7 @@ It looks for a statement that calls one of the fine things private, or holds wor
 
 | Where | What happens | Cost |
 |---|---|---|
-| A reply (`hooks/reply_judge.py`) | A note at the session's next prompt. It asks for a visible correction line, and for the held work to go on. It never refuses (decision `reply-judge-samples-never-refuses`). | No new model call, process or file. A reply with a privacy word carries a longer prompt. |
+| A reply (`hooks/reply_judge.py`) | A note at the session's next prompt. It asks for a visible correction line, and for the held work to go on. It never refuses (decision `reply-judge-never-refuses`). | No new model call, process or file. A reply with a privacy word carries a longer prompt. |
 | A question box or a waiting-page item (`hooks/call_judge.py`) | A refusal. | No new model call. The same longer prompt. |
 | An agent brief or a Workflow script (`hooks/call_judge.py`) | A refusal before the agent starts. | One model call, only when a sentence with a privacy word makes a flat claim, or it or a neighbour holds a hold word such as "not" or "replace". This check makes none for any other brief. Each Workflow call starts the hook once. How often a brief matches is unmeasured. |
 

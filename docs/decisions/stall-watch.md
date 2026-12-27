@@ -283,7 +283,7 @@ The harness refuses every wrapped background Bash call from an isolated worktree
 
 - For a background call whose payload has an `agent_id` and whose `cwd` is `.claude/worktrees/agent-<agent_id>` or a folder below it (`in_agent_worktree`), the hook emits `export CLAUDE_AGENT_ID=<id>; <original command>`. The id passes the same 17-hex check as the full wrapper (`agent_export`); an id that fails gets no rewrite. No wrapper, log file, beat file or watcher.
 - The check is a path read of the payload. It reads and writes no file, because the hook runs on every Bash call. An `agent-<id>0` folder is not a match, and a `cwd` with no `agent_id` is not a match.
-- Lost for those calls: the 300 s stall report. The marker holds, so `agent_end_reap` (decision `agent-end-reap-stops-what-a-finished-agent-left`) and the sweep can clean up the leftovers of such a call.
+- Lost for those calls: the 300 s stall report. The marker holds, so `agent_end_reap` (decision `agent-end-reap-stops-leftovers`) and the sweep can clean up the leftovers of such a call.
 - Debt: `worktree-bg-unwatched` (the lost stall report).
 
 Kind: process

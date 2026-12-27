@@ -1,0 +1,1 @@
+- amend-guard-variable-folder: amend-pushed-head 18:17 CST: review of PR 5952 (reviewer): `git -C "$WT" commit --amend`, a folder named by a variable, passes `amend-pushed` with no `subject-unread` note (`hooks/guard_amend.py` `head_held`). `hooks/test_guard_amend.py` has no case for the scratchpad pass or that note. Seen: 2026-12-26 x1

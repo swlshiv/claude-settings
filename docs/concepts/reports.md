@@ -7,7 +7,7 @@ Reports covers the report shape, the labels, and the pace numbers. It holds each
 - record: guard-remedy-not-to-owner
 - record: pace-numbers-reader
 - record: local-time-central
-- record: reply-judge-samples-never-refuses
+- record: reply-judge-never-refuses
 - record: rewrite-cite-predates-ruling
 - record: mistake-means-missing-guard
 - record: precompact-handoff

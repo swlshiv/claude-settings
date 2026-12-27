@@ -435,7 +435,7 @@ def bare_gh_starts(src, name="<source>"):
 
 class GhStartsResolve(unittest.TestCase):
     """A subprocess start of `gh` in non-test Python goes through resolve_program, which finds the program by its full path on Windows
-    (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub). The scan parses each file with ast, so a string or a comment is never a call."""
+    (decision windows-bash-may-be-wsl-stub). The scan parses each file with ast, so a string or a comment is never a call."""
 
     def test_no_non_test_python_starts_gh_by_its_bare_name(self):
         scanned, unread = {}, []
