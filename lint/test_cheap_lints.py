@@ -359,8 +359,10 @@ class CheapLints(unittest.TestCase):
 
     def test_records_step_without_a_pr_body_prints_each_owed_rules_checked_line(self):
         """With no PR body, the records step is not run and the owed lines print under its not-run line. The plain run reads the open
-        pull request of the branch once, through gh; --diff reads no GitHub at all, even when gh would answer a body."""
+        pull request of the branch once, through gh; --diff reads no GitHub at all, even when gh would answer a body.
+        A rule file that no commit holds takes no owed line away."""
         for label, args, gh, reason in (("plain, no PR open for the branch", [], ("none", None), "no open pull request for branch"),
+                                        ("plain, an uncommitted rule file", [], ("none", None), "no open pull request for branch"),
                                         ("plain, the PR read fails", [], ("fail", None), "(unknown: the open pull request could not be read"),
                                         ("--diff, gh would answer a body", ["--diff", "main"], ("pr", PR_BODY_TEXT), "--diff reads no GitHub")):
             with self.subTest(run=label):
@@ -370,6 +372,8 @@ class CheapLints(unittest.TestCase):
                 _, premise = owed_lines_run(repo, case)
                 self.assertEqual(sorted(ascii_text(premise)), sorted(ascii_text(OWED_LINES)),
                                  "premise: the lines mode does not owe both lines for this fixture: %a" % premise)
+                if "uncommitted" in label:
+                    write_files(repo, [("docs/rules/dirty.md", "- A rule that no commit holds.\n")])
                 rc, lines = run_repo(repo, case, CHEAP, args=args, gh=gh)
                 not_run = [i for i, line in enumerate(lines) if RECORDS_STEP in line and "not run" in line]
                 self.assertTrue(not_run, "no not-run line for the records step with no PR body: %a" % lines)
