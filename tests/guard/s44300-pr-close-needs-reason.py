@@ -292,3 +292,64 @@ for _label, _check in (("a close of a named repo's pull request reads that repo'
     _label = "pr-close-needs-reason: " + _label
     LOG_FAMILY[_label] = FAMILY
     LOG_CHECKS = LOG_CHECKS + ((_label, _check),)
+
+
+# A BRANCH DELETE closes each open pull request whose head or base is that branch (step pr-close-branch-delete).
+PCNB_REPO = os.path.join(PCNR_DIR, "branch-delete-repo")  # origin is github.com/y/x
+PCNB_GH = os.path.join(PCNR_DIR, "gh-branches")
+PCNB_NOLIST = os.path.join(PCNR_DIR, "gh-branches-no-list")  # the open pull request list is a server error
+PCNB_ROWS = (
+    {"number": 40, "head": "a" * 40, "ref": "lane/open"},
+    {"number": 41, "head": "b" * 40, "ref": "lane/reason"},
+    {"number": 42, "head": "c" * 40, "ref": "lane/top", "base": "lane/stack"},
+    {"number": 43, "head": "d" * 40, "ref": "lane/forked", "head_repo": "z/x"},
+    {"number": 44, "head": "e" * 40, "ref": "lane/shut", "state": "closed"},
+)
+PCNB_COMMENTS = {"12": [], "40": [], "41": ["Dead end: the design was rejected."], "42": [], "43": [], "44": []}
+
+
+def _build_pcnb():
+    make_fake_gh(PCNB_GH, "main", others=PCNB_ROWS, comments=PCNB_COMMENTS, repo_name="y/x", count_file=PCNR_COUNT)
+    make_fake_gh(PCNB_NOLIST, "main", broken=True)
+    make_repo(PCNB_REPO, {"README.md": "x\n"})
+    run_vcs(PCNB_REPO, "remote", "add", "origin", "https://github.com/y/x.git")
+
+
+lazy_fixture([PCNB_REPO, PCNB_GH, PCNB_NOLIST], _build_pcnb)
+
+# (what the form is, the command that deletes the branch {b} of github.com/y/x)
+PCNB_FORMS = (
+    ("git push --delete", VCS + " push origin --delete {b}"),
+    ("git push -d", VCS + " push -d origin {b}"),
+    ("git push of an empty source", VCS + " push origin :{b}"),
+    ("git push of an empty source and a full ref", VCS + " push origin :refs/heads/{b}"),
+    ("git push by URL", VCS + " push https://github.com/y/x.git --delete {b}"),
+    ("git push after a cd", "cd " + slash(PCNB_REPO) + " && " + VCS + " push origin --delete {b}"),
+    ("gh api DELETE of the ref", "gh api -X DELETE repos/y/x/git/refs/heads/{b}"),
+)
+
+
+def pcnb_bash(name, command, expected, fake=PCNB_GH, says=()):
+    pcnr_bash(name, command, expected, fake=fake, cwd=PCNB_REPO, says=says)
+
+
+for _what, _command in PCNB_FORMS:
+    pcnb_bash("%s of the head of a pull request with no reason is refused" % _what, _command.format(b="lane/open"), "deny")
+    pcnb_bash("%s of the head of a pull request with a reason is allowed" % _what, _command.format(b="lane/reason"), "allow")
+    pcnb_bash("%s when the reads fail is refused" % _what, _command.format(b="lane/reason"), "deny", fake=PCNB_NOLIST)
+for _branch, _what, _expected in (
+        ("lane/stack", "the base of an open pull request with no reason", "deny"),
+        ("lane/none", "a branch with no pull request", "allow"),
+        ("lane/shut", "the head of a closed pull request", "allow"),
+        ("lane/forked", "a branch that only a fork's pull request is named after", "allow")):
+    pcnb_bash("a delete of %s gives %s" % (_what, _expected), VCS + " push origin --delete " + _branch, _expected)
+pcnb_bash("a delete of two branches is refused for the second", VCS + " push origin --delete lane/reason lane/open", "deny")
+pcnb_bash("a delete of a branch that is a variable is refused", VCS + " push origin --delete $b", "deny",
+          says=("write the branch",))
+pcnb_bash("a delete of a tag ref is allowed", VCS + " push origin :refs/tags/v1", "allow")
+pcnb_bash("a dry-run delete is allowed", VCS + " push --dry-run origin --delete lane/open", "allow")
+pcnb_bash("a push that deletes nothing is allowed", VCS + " push origin lane/open", "allow")
+pcnb_bash("a delete on a local-path remote is allowed", VCS + " push " + slash(PCNR_DIR) + " --delete lane/open", "allow")
+pcnb_bash("gh api graphql deleteRef is refused",
+          "gh api graphql -f query='mutation { deleteRef(input: {refId: \"REF_kw1\"}) { clientMutationId } }'", "deny")
+pcnb_bash("a delete quoted as text is allowed", 'echo "' + VCS + ' push origin --delete lane/open"', "allow")
