@@ -8211,7 +8211,7 @@ def gu_judge(rows):
         for job, text in outputs.items():
             gu_out(base, job, text)
         check = gu_demand if owes else gu_no_demand
-        problems += ["%s: %s" % (label, p) for p in check(items, base=base)]
+        problems += ["%s: %s" % (label, p) for p in check(items, outputs_base=base)]
     return problems
 
 
@@ -8238,13 +8238,13 @@ def gu_gh(per=None, fail=(), heads=None, **pr):
                      "if [ -n \"$expr\" ]; then printf '%s' \"$body\" | jq -r \"$expr\"; else printf '%s' \"$body\"; fi")
 
 
-def gu_run(items, stop_hook_active=False, remote=True, base=None, **pr):
+def gu_run(items, stop_hook_active=False, remote=True, outputs_base=None, **pr):
     """Run the Stop on items with a gh that answers for the PRs (gu_gh(**pr)). Return (problems, the block's reason or
-    "", the gh calls made). Each PR's head is the sha of its last green line in items, unless pr or per names a head. base, when given, is the folder
+    "", the gh calls made). Each PR's head is the sha of its last green line in items, unless pr or per names a head. outputs_base, when given, is the folder
     that holds the job output files (STALL_WATCH_OUTPUT_BASE)."""
     greens = re.findall(r"CI green on ([0-9a-f]+): no failing jobs; run merge ([0-9]+) --confirm", json.dumps(items))
     bindir, log = gu_gh(heads={number: sha + "0" * (40 - len(sha)) for sha, number in greens}, **pr)
-    problems, out = ci_run(items, stop_hook_active=stop_hook_active, base=base, path_first=bindir, remote=remote)
+    problems, out = ci_run(items, stop_hook_active=stop_hook_active, base=outputs_base, path_first=bindir, remote=remote)
     reason = ""
     if out.strip():
         try:
@@ -8547,7 +8547,7 @@ def GU13_at_most_one_gh_read_and_none_when_nothing_is_owed():
     base = new_dir()
     path = gu_out(base, "bgu13", gu_queued_text())
     done = gu_job(repo, "bgu13", then="; echo done", path=path) + [notice("bgu13")]
-    run_problems, _, calls = gu_run(gu_owed(repo) + done + [prompt("go on")], base=base)
+    run_problems, _, calls = gu_run(gu_owed(repo) + done + [prompt("go on")], outputs_base=base)
     problems += run_problems + expect(calls == [], f"the output file proves the queue and gh ran {calls!r}")
     for label, items, opened in (("nothing owed", done + [prompt("go on")], False),
                                  ("control, a PR owed", gu_owed(repo) + done + [prompt("go on")], True)):
@@ -8562,16 +8562,22 @@ def GU13_at_most_one_gh_read_and_none_when_nothing_is_owed():
 def GU14_only_a_green_line_of_a_pr_this_session_marked_ready_owes():
     """GU14. green-unqueued: a green line with no next step (a draft watch), a line for a PR the session never marked ready,
     a line printed inside a tool result, a line or a wake that a sentence quotes mid-text, and a line after a ready call a
-    hook refused owe nothing"""
+    hook refused owe nothing, one whose line also quotes a confirm included"""
     repo = gu_repo()
     rec = gu_owed(repo)[0]
     line = gu_green()["message"]["content"]
     said = "CI green on %s: no failing jobs; run merge %s --confirm" % (CI_SHA, CI_PR)
     refused = [rec, tool_result(rec["message"]["content"][0]["id"], GU_HOOK_REFUSAL, is_error=True), gu_green()]
+    quoting = ready(command='gh pr ready %s && echo "next: merge %s --confirm"' % (CI_PR, CI_PR))
+    quoting["cwd"] = repo
+    refused_quoting = [quoting, tool_result(quoting["message"]["content"][0]["id"], GU_HOOK_REFUSAL, is_error=True),
+                       gu_green()]
     problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
+    problems += ["control, the quoting ready call ran: " + p for p in gu_demand([quoting, gu_green()])]
     for label, items in (("no next step", [rec, prompt(GREEN)]), ("never marked ready", [gu_green()]),
                          ("inside a tool result", [rec, prompt(GREEN)] + answered(call(cid(), "cat ci.log"), line)),
                          ("refused ready call", refused),
+                         ("refused ready call that quotes a confirm", refused_quoting),
                          ("quoted line", [rec, prompt("the watcher printed %s" % said)]),
                          ("quoted wake", [rec, prompt('he pasted: Stop hook blocking error from command "PostToolUse:Bash": '
                                                       + said)])):

@@ -1,6 +1,7 @@
 # Mutant rows for the green-unqueued rule (hooks/stall_watch.py; decision lanes-run-no-full-ci-job). Each row names the
 # case of hooks/test_stall_watch_stop.py that kills it. The ci-wait rows are the claim line of a confirm, in the same scan.
 # The queue-proof and audit-hold rows anchor on lines that hooks/stall_watch.py must hold as written here.
+# The mail waiter ask's hold clause has no row: its case is in hooks/test_mail_wait.py, which has no mutate_guard target.
 # Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
 
 ROWS = [
