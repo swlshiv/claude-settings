@@ -228,8 +228,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   claude-settings is n/a.
   action-pins, checkout-creds, pipe-exit, fetch-depth: audit items 8, 9, 14 and 16 of skill ci-hygiene, over every
   tracked workflow and action.yml. pipe-exit also reads each shell script that a `run:` step calls by a path, one level
-  down. fetch-depth asks only that a comment in reach speaks of the history; a person judges whether it is right. Not
-  seen: scripts called by scripts, make recipes, npm scripts, paths in other variables.
+  down, and a sourced one with the step's pipefail. fetch-depth asks only that a comment in reach speaks of the history; a person judges whether it is right. Not
+  seen: scripts called by scripts, make recipes, npm scripts, paths in other variables, the text of `bash -c '...'`.
   rollup, on the raw text: each all_jobs_passed_rules.child_problems line is a gap, or unknown when child_unread holds it
   or `on:` cannot be read. The shared action's step with no `workflow:` is a gap: the child's own CI would not check its
   needs:. claude-settings is n/a. Not seen: a left-out job that runs only on merge_group, and a job written as
@@ -5262,6 +5262,9 @@ CI_PINNED = re.compile(r"\$/.*|[\w.-]+/[\w.-]+(/[^@\s]+)?@[0-9a-fA-F]{40}|docker
 CI_ZIZMOR_SELF = re.compile(r"#\s*zizmor:\s*ignore\[[^]]*\bself-repository\b")
 CI_CUT_PIPE = re.compile(r"\|&?(?:\s|\\\n)*(?:[\w/.-]*/)?(?:tail|head)\b")
 CI_SHELL_SCRIPT = re.compile(r"#!.*\b(?:ba|da|z)?sh\b")
+CI_SOURCE = re.compile(r"(?:^|[\s({;])(?:source|\.)[ \t]")  # a text that may read a script into this shell
+CI_BLOCK_VALUE = re.compile(r"\s*[|>][0-9+-]*(?:\s+#.*)?")
+CI_WRAPPER_VALUES = frozenset(("--spec", "--from", "--package", "-p", "-u"))  # options of a wrapper that take a value
 CI_SYNTAX_RUN = re.compile(r"\b(?:ba)?sh +-n\b[^;&|\n]*")  # `bash -n x.sh` reads the script and runs none of it
 CI_JOB_LINE = re.compile(r"""^  ["']?[\w-]+["']?:""")
 # The words that a comment on a full-history checkout may hold. Near the step it may also name a commit or a base.
@@ -5452,10 +5455,11 @@ def ci_called_scripts(runs, files, folder, action):
     return list(dict.fromkeys(relative_scripts("cd %s\n%s" % (shlex.quote(folder or "."), text), files)))
 
 
-def ci_cut_pipes(script, pipefail, called):
+def ci_cut_pipes(script, pipefail, called, sourced=None):
     """(command, `tail` or `head`) of each check in the shell `script` whose exit code that pipe loses, and (None, None)
     for a text that does not parse. `pipefail`: it is on when the script starts. `called(part)`: the command runs a
-    script of the repo."""
+    script of the repo. `sourced(part, on)` hears each `source` or `.` command and the pipefail state it runs under.
+    The commands of a `{ }` group or a loop that feeds a pipe are judged as its first stage."""
     texts, too_deep = _substitutions(strip_heredoc_bodies(script), arithmetic=False, numbered=0)
     found = [(None, None)] if too_deep else []
 
@@ -5469,6 +5473,8 @@ def ci_cut_pipes(script, pipefail, called):
         ends = []
         segments = split_segments(texts[number][0], ends)
         stages = []  # the commands of the pipeline so far
+        groups = {}  # stage number -> the commands of the group or loop that the stage closes
+        history, opens = [], []
         for at, (segment, end) in enumerate(zip(segments, ends)):
             part = segment.lstrip("& \t") if stages else segment
             if not on and CI_CUT_PIPE.search(part) and words_of(part) is None:
@@ -5482,7 +5488,21 @@ def ci_cut_pipes(script, pipefail, called):
             if "\x02" in segment:
                 for child in SUBSTITUTION_PLACE_RE.findall(segment):
                     walk(int(child), on, True)
+            if sourced and CI_SOURCE.search(part):
+                words = words_of(part)
+                if words and words[0] in ("source", "."):
+                    sourced(part, on)
             if part.strip():
+                tokens = part.split()
+                lead = list(itertools.takewhile(
+                    lambda token: token in ("if", "elif", "then", "else", "do", "!", "{", "for", "while", "until"), tokens))
+                head = tokens[len(lead)] if len(lead) < len(tokens) else ""
+                if head.rstrip(");") in ("}", "done") and opens:
+                    groups[len(stages)] = history[opens.pop():]
+                opens += [len(history)] * sum(token in ("{", "for", "while", "until") for token in lead)
+                if tokens[-1] == "{" and len(lead) < len(tokens):  # `name() {`
+                    opens.append(len(history))
+                history.append(part)
                 stages.append(part)
             if end == "|" or end == "\n" and not part.strip():
                 continue
@@ -5493,12 +5513,13 @@ def ci_cut_pipes(script, pipefail, called):
                 after = itertools.islice((segments[n] for n in range(at + 1, len(segments)) if segments[n].strip()), 2)
                 if cut is not None and not any("PIPESTATUS" in later for later in after):
                     kept = captured or any(CI_PASSES_ON.search(stage) for stage in stages)
-                    for stage, words in zip(stages[:cut], commands):
-                        if words and ci_pipe_check(stage, words, called, kept):
-                            shown = SUBSTITUTION_PLACE_RE.sub("$(...)", stage).strip().split("\n")[0][:60]
+                    for member in (member for n in range(cut) for member in groups.get(n, [stages[n]])):
+                        words = words_of(member)
+                        if words and ci_pipe_check(member, words, called, kept):
+                            shown = SUBSTITUTION_PLACE_RE.sub("$(...)", member).strip().split("\n")[0][:60]
                             found.append((shown, basename(commands[cut][0])))
                             break
-            stages = []
+            stages, groups = [], {}
 
     if texts:
         walk(len(texts) - 1, pipefail, False)
@@ -5512,36 +5533,57 @@ def ci_pipe_check(part, words, called, kept):
         return False
     if called(part):
         return not kept
-    if words[:2] == ["pipx", "run"]:
-        words = words[2:]
+    wrapped = False
+    while words and (words[:2] == ["pipx", "run"] or basename(words[0]) in ("npx", "uvx", "sudo")):
+        words = words[2 if basename(words[0]) == "pipx" else 1:]
+        while words and words[0].startswith("-"):
+            words = words[2 if words[0] in CI_WRAPPER_VALUES else 1:]
+        wrapped = True
     if not words or ci_install(words):
         return False
+    if wrapped:  # `zizmor==1.2.3` and `eslint@9` name the command before the version
+        words = [re.sub(r"(?<=.)(?:==|@)[^/]*$", "", words[0]), *words[1:]]
+        part = shlex.join(words)
     command = basename(words[0])
-    return command in CI_LIGHT_LINTERS | {"zizmor", "make"} or words[:2] == ["npm", "run"] or ci_hit_heavy(part)
+    if "-showdestinations" in words or command == "make" and {"-v", "-n"} & set(words):
+        return False
+    return (command in CI_LIGHT_LINTERS | {"zizmor", "make"} or words[:2] in (["npm", "run"], ["pnpm", "run"])
+            or ci_hit_heavy(part))
 
 
 def ci_pipe_exit(where, step, shell, folder, action, files, reader):
     """[(grade, why)] of one `run:` step and of the shell scripts it calls, one level down."""
     from workflow_steps import step_value
+    script = ci_script(step)
+    if shell is not None and CI_BLOCK_VALUE.fullmatch(shell) and CI_CUT_PIPE.search(script):
+        return [("unknown", "%s: its shell: is a block scalar, which is not read; write it on one line" % where)]
     posix, pipefail = ci_pipe_shell(shell)
     if not posix:
         return []
-    script = ci_script(step)
     if step_value(step, "working-directory") is not None:
         folder = ci_folder(".", ci_scalar(step_value(step, "working-directory")))
     found = []
+    inherited = collections.defaultdict(list)  # script -> the pipefail state of each `source` of it in the step
 
-    def judge_text(text, on, start, lead):
-        if not CI_CUT_PIPE.search(text):
+    def judge_text(text, on, start, lead, note=None):
+        cuts = CI_CUT_PIPE.search(text)
+        if not cuts and not (note is not None and CI_SOURCE.search(text)):
             return
 
-        def called(part):
+        def paths_of(part):
             try:
-                return bool(ci_called_scripts(part, files, start, action))
+                return ci_called_scripts(part, files, start, action)
             except CannotRun:
-                return False
+                return []
 
-        for command, into in ci_cut_pipes(text, on, called):
+        def sourced(part, state):
+            for path in paths_of(part):
+                note[path].append(state)
+
+        hear = None if note is None else sourced
+        for command, into in ci_cut_pipes(text, on, lambda part: bool(paths_of(part)), hear):
+            if not cuts:
+                break
             if command is None:
                 found.append(("unknown", "%s: a command piped into tail or head does not parse as shell; put "
                               "set -o pipefail above it" % lead))
@@ -5549,7 +5591,7 @@ def ci_pipe_exit(where, step, shell, folder, action, files, reader):
                 found.append(("gap", "%s%s is piped into %s, so its failure is lost; put set -o pipefail above it"
                               % (lead + (", where " if " runs " in lead else ": "), command, into)))
 
-    judge_text(script, pipefail, folder, where)
+    judge_text(script, pipefail, folder, where, inherited)
     try:
         paths = ci_called_scripts(script, files, folder, action)
     except CannotRun:
@@ -5563,7 +5605,10 @@ def ci_pipe_exit(where, step, shell, folder, action, files, reader):
         if text is None:
             found.append(("unknown", "%s cannot be read as UTF-8" % path))
         else:
-            judge_text(text, False, folder, "%s runs %s" % (where, path))
+            # A sourced script keeps the step's pipefail. Any other mention of its name may be a call that does not.
+            states = inherited.get(path, [])
+            named = "\n".join(uncommented(script)).count(posixpath.basename(path))
+            judge_text(text, bool(states) and all(states) and len(states) == named, folder, "%s runs %s" % (where, path))
     return found
 
 
