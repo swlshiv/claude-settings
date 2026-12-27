@@ -60,6 +60,5 @@ It proves the freeze, the export, a private read, a mockup, a real send, the cap
 
 ## Weakest premises
 
-1. The session gets write access to degen from the cloud.
-2. The live old page still matches git's copy.
-3. No old tab and no page on another account takes a Send after the freeze.
+1. The live old page still matches git's copy.
+2. No old tab and no page on another account takes a Send after the freeze.
