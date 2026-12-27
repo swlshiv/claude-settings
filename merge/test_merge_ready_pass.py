@@ -747,8 +747,8 @@ class ReadyRecordCites(tm.Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
     merge.readyChecks, run by ci-job on the head's tree with the PR's base and body. A PR that changes a record a rule sentence cites, leaves
     that sentence as it was, and has no `Rules checked:` body line is refused here, so no full CI rerun (about 42 minutes) is spent on it.
-    The fixture runs the real action.yml, read from this repo, and the real probe through a
-    launcher that runs lint/compliance_probes.py in place: nothing from this repo is committed into the fixture. The shared aligned fixture
+    The fixture runs the real action.yml, read from this repo, and each script it starts through a
+    launcher that runs the real one in place: nothing from this repo is committed into the fixture. The shared aligned fixture
     text is lint/test_compliance_probes.py's. A refusal names the probe's own line for the record and the fix. Each case reads the
     ready mark on the FakeHost (`readies`) and the run's output."""
 
@@ -757,22 +757,25 @@ class ReadyRecordCites(tm.Env):
     RECORD = aligned.ALIGNED_RECORD
     SLUG = aligned.ALIGNED_ROUND
     REAL_ACTION = os.path.join(os.path.dirname(HERE), "actions", "claude-md-cites", "action.yml")
-    REAL_PROBES = os.path.join(os.path.dirname(HERE), "lint", "compliance_probes.py")
     REAL_MERGE_CONFIG = os.path.join(os.path.dirname(HERE), ".github", "stamp.json")
     REAL_CHECKS = os.path.join(os.path.dirname(HERE), ".github", "workflows", "checks.yml")
     WORKFLOW = ("name: checks\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
                 "      - name: %s\n        if: ${{ github.event_name == 'pull_request' }}\n        uses: $/actions/claude-md-cites\n"
                 "      - name: %s\n        run: python3 -c 'pass'\n") % (CITES_STEP, OTHER_STEP)
-    LAUNCHER = ("import os, runpy, sys\nREAL = %r\nsys.path.insert(0, os.path.dirname(REAL))\nrunpy.run_path(REAL, run_name='__main__')\n"
-                % REAL_PROBES)  # the probe's own folder first, so its sibling modules import; the probe file itself is not copied
+    # The script's own folder goes first, so its sibling modules import; the script file itself is not copied.
+    LAUNCHER = "import os, runpy, sys\nREAL = %r\nsys.path.insert(0, os.path.dirname(REAL))\nrunpy.run_path(REAL, run_name='__main__')\n"
 
     def setUp(self):
         super().setUp()
         with open(self.REAL_ACTION, encoding="utf-8") as f:
             action = f.read()  # the action as this repo ships it, so the fixture runs the real steps
         unit, _line = aligned.unit_file(aligned.ALIGNED_CITE)
-        self.main_moves({".github/stamp.json": complete_config(readyChecks=[self.CITES_STEP]), ".github/workflows/checks.yml": self.WORKFLOW,
-                         "actions/claude-md-cites/action.yml": action, "lint/compliance_probes.py": self.LAUNCHER, "CLAUDE.md": unit,
+        # Read from the action, so a step added to it needs no edit here: a script the tree lacks reads the ready check unknown.
+        scripts = set(re.findall(r"\$\{\{ github\.action_path \}\}/\.\./\.\./([\w./-]+\.py)", action))
+        self.assertTrue(scripts, "no script path was read from the action")
+        launchers = {path: self.LAUNCHER % os.path.join(os.path.dirname(HERE), *path.split("/")) for path in scripts}
+        self.main_moves({**launchers, ".github/stamp.json": complete_config(readyChecks=[self.CITES_STEP]), ".github/workflows/checks.yml": self.WORKFLOW,
+                         "actions/claude-md-cites/action.yml": action, "CLAUDE.md": unit,
                          self.RECORD: aligned.aligned_record(aligned.ALIGNED_LINE38)})
 
     def main_moves(self, files):

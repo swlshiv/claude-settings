@@ -39,6 +39,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_blobless  # noqa: E402  the one home of the blobless clone and of the skip rule for an old file
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; rm_tree removes the run folder
@@ -2477,13 +2478,39 @@ class MergeClassUnits(SelectorBase):
         self.assertNotIn(UNIT + "Unrelated", units,
                          f"the deleted class Unrelated still has a Linux unit, though no class of that name remains: {units}")
 
-    def git_blob(self, sha):
-        """merge/test_merge.py as it is at `sha`, read from this checkout. A missing commit skips the case by name."""
-        r = subprocess.run(["git", "-C", REPO_ROOT, "show", f"{sha}:{MERGE}"], capture_output=True)
+    def git_blob(self, sha, root=REPO_ROOT):
+        """merge/test_merge.py as it is at `sha`, read from the checkout `root`. A missing commit skips the case by name, and a
+        commit that is there with a file git cannot read fails it."""
+        r = subprocess.run(["git", "-C", root, "show", f"{sha}:{MERGE}"], capture_output=True)
         if r.returncode:
-            self.skipTest(f"{sha} is not in this checkout, so {MERGE} at that commit cannot be read: "
-                          f"{r.stderr.decode('utf-8', 'replace').strip()}")
+            _test_blobless.skip_or_fail(self, root, sha, MERGE, r.stderr.decode("utf-8", "replace").strip())
         return r.stdout.decode("utf-8", "replace")
+
+    def test_an_old_file_skips_only_when_its_commit_is_missing(self):
+        temp = _test_temp.run_folder()
+        self.addCleanup(_test_temp.rmtree_quiet, temp)
+        origin, clone = os.path.join(temp, "origin"), os.path.join(temp, "clone")
+        os.makedirs(os.path.join(origin, os.path.dirname(MERGE)))
+        identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", "init", "-q", origin], check=True, capture_output=True)
+        for text in ("old = 1\n", "new = 2\n"):
+            with open(os.path.join(origin, MERGE), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            for args in (["add", "-A"], ["commit", "-qm", "c"]):
+                subprocess.run(["git", "-C", origin, *identity, *args], check=True, capture_output=True)
+        old = subprocess.run(["git", "-C", origin, "rev-parse", "HEAD~1"], check=True, capture_output=True, text=True).stdout.strip()
+        _test_blobless.blobless_clone(origin, clone)
+        _test_blobless.cut_origin(clone)
+        with self.assertRaises(unittest.SkipTest):
+            self.git_blob("1" * 40, root=clone)
+        try:
+            self.git_blob(old, root=clone)
+        except unittest.SkipTest as skipped:
+            self.fail("the commit is in the clone and only its file cannot be fetched, yet the case skipped: %s" % skipped)
+        except AssertionError as failed:
+            self.assertIn("though the commit is here", str(failed))
+        else:
+            self.fail("the old file read with no origin, so the clone held it and this case proved nothing")
 
     def test_pr_4285_on_its_real_history_lists_recordsrebuild_on_linux(self):
         base = with_checks({MERGE: self.git_blob(PR_4285_BASE)}, MERGE_CHECKS)

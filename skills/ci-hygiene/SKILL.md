@@ -306,7 +306,7 @@ lint is owed.
     A scope skip sits on the CI step that runs the suite or lint. A job that runs only on a daily or
     dispatch run carries its event guard in a job-level `if:`, because a step-level skip
     still starts a runner and bills its setup minutes (step 13), macOS most. A job that a PR can start on a Mac, or
-    as a large matrix, needs one of the three forms in `platforms.md`, Mac runners. The repo's CI rule names
+    as a large matrix, needs one of the two forms in `platforms.md`, Mac runners. The repo's CI rule names
     those jobs. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
     skipped job it needs, and it does not need those jobs.
@@ -336,7 +336,8 @@ lint is owed.
     when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
     a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
     job keeps the default depth, which fetches one commit. Full history costs time per job, and a repo with many branches pays more. Decision `ci-checkout-cut` (checkout depth follows the reader) holds the measure.
-    When a job does not read a large folder, leave it out with a sparse checkout: `sparse-checkout: |` with the lines `/*` and `!/<folder>/`, and `sparse-checkout-cone-mode: false`. Measured in banchi, Dec 25, 2026, 12 browser shards in one run each: median 15 s with the full download (banchi run 51779840107), 6 s without its 290 MB demo folder (banchi run 51780141984). Add a check that fails when a step needs a left-out folder. The files then come in a second fetch, which has no retry of its own. Not in a job that reads history: git then fetches old files one by one when a step reads them (unmeasured).
+    Add `filter: blob:none` to such a checkout: git then fetches an old file only when a step reads it (claude-settings: 9 to 10 s, against 54 s). `git archive`, `git diff` and `git worktree add` fetch all they miss in one request, so they need no extra step. A command that walks history and reads file contents (a loop of `git show` or `git cat-file`, `git blame`, `git log -p`) fetches many times: a job with many such reads keeps the full fetch, as does a job that clones its own checkout. With no filter, the comment says `no blob filter: <reason>`. A failed fetch must turn a step red or unknown, never pass. In a private repo `persist-credentials: false` leaves no token for that fetch, so use the filter only where each step reads commits and file names (`merge-base`, `git diff --name-only --no-renames`), and not on a job that runs the shared `code-check` action with a base until `stable` holds the version that reports a failed base read.
+    When a job does not read a large folder, leave it out with a sparse checkout: `sparse-checkout: |` with the lines `/*` and `!/<folder>/`, and `sparse-checkout-cone-mode: false`. Measured in banchi, Dec 25, 2026, 12 browser shards in one run each: median 15 s with the full download (banchi run 51779840107), 6 s without its 290 MB demo folder (banchi run 51780141984). Add a check that fails when a step needs a left-out folder. The files then come in a second fetch, which has no retry of its own. In a job that reads history, old files then come on demand, as with the filter above.
 22. **Run the test-pick check.** The check is how this skill ensures that a repo's tests are split
     and mapped. Every run of this skill on a repo runs
     `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
@@ -527,7 +528,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    edited-tests job, which has a workflow file of its own and runs on drafts only. A workflow of its own that starts no
    test is no finding either: the `cancel-on-close` one (step 4) and the `claude-md-cites` one. Nor is a test job that
    only a label starts (step 4), when no rollup needs it.
-   A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
+   A job whose job-level `if:` ends in the `pr_full` clause stays in `needs:`, and `scope-skips` names it with `["pr_full"]`. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
    `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.

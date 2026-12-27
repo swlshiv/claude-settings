@@ -2753,6 +2753,51 @@ if over(1) or not over(9):
 """
 
 
+# Prints the lines the fixture's table holds for the file asked about, and nothing for any other file.
+TABLE_PICKER = "import sys; print(%r.get(sys.argv[1], ''))"
+OVER = "def over(value):\n    return value > 5\n"  # its mutants are all on line 2
+
+
+def unscored_report(picks, extra=()):
+    """`--changed` on a change that adds each file of `picks` ({product path: the picker's lines}) under a profile of
+    parts shaped like banchi's: `py` scores app/ and scripts/ with the harness/ suites, `scripts` is pick_only and
+    holds scripts/check_*.py, and two more scored parts hold no product file: `selftest` holds those same files, and
+    `other` holds other/check_*.py, of which only one that defines CHECKS is a suite (other/check_help.py defines
+    none). harness/check_green.py asserts nothing and harness/check_red.py is red. Returns
+    (exit code, output, log)."""
+    repo = new_repo("unscored")
+    files = {suite: "" for suite in ("scripts/check_one.py", "scripts/check_two.py", "other/check_bg.py",
+                                     "harness/check_green.py", "other/check_help.py")}
+    files["other/check_bg.py"] = "CHECKS = ()\n"
+    files["harness/check_red.py"] = "import sys\nprint('FAIL red on the clean source')\nsys.exit(1)\n"
+    put(repo, files)
+    commit(repo, "suites")
+    put(repo, {path: OVER for path in picks})
+    sha = commit(repo, "change")
+    select = [sys.executable, "-c", TABLE_PICKER % picks, "{path}"]
+    runs = dict(argv=[sys.executable, "{suite}"], classify="fail_line", install=None, sparse_skip=[], select=select)
+    parts = {"py": dict(runs, code=r"^(app|scripts)/(?!check_)\w+\.py$", tests=r"^harness/check_\w+\.py$"),
+             "scripts": dict(code="(?!)", tests=r"^scripts/check_\w+\.py$", select=select, sparse_skip=[],
+                             pick_only=True),
+             "selftest": dict(runs, code="(?!)", tests=r"^scripts/check_\w+\.py$"),
+             "other": dict(runs, code="(?!)", tests=r"^other/check_\w+\.py$",
+                           suite_filter={"paths": r"^other/", "keep": "defines_checks"})}
+    folder = fresh()
+    profile, log = os.path.join(folder, "profile.json"), os.path.join(folder, "log.json")
+    with open(profile, "w", encoding="utf-8") as handle:
+        json.dump({"parts": parts}, handle)
+    done = subprocess.run([sys.executable, os.path.join(HERE, "mutate_guard.py"), "--changed", repo,
+                           "--profile-file", profile, "--base", sha + "^", "--head", sha, "--limit", "100",
+                           "--log", log] + list(extra), capture_output=True, text=True, timeout=300)
+    with open(log, encoding="utf-8") as handle:
+        return done.returncode, done.stdout + done.stderr, json.load(handle)
+
+
+def report_lines(said, start):
+    """The lines of a `--changed` output that start with `start`."""
+    return [line for line in said.splitlines() if line.startswith(start)]
+
+
 class PickOnlyPartTests(unittest.TestCase):
     """A part marked `pick_only` serves the pick check alone: the mutation report skips it by name."""
 
@@ -2796,6 +2841,76 @@ class PickOnlyPartTests(unittest.TestCase):
                                "--repo", repo, "--profile-file", profile], capture_output=True, text=True, timeout=300)
         said = done.stdout + done.stderr
         self.assertEqual((done.returncode, "CAUGHT kb" in said), (0, True), "--known-defects did not run:\n" + said)
+
+
+    def test_a_file_that_only_a_pick_only_suite_reaches_reads_not_scored(self):
+        # check_two.py is listed as a `file::family` line, and the scored part `selftest` holds both suites too: a
+        # name any pick_only part matches reads pick_only.
+        code, said, log = unscored_report({"scripts/one.py": "scripts/check_one.py",
+                                           "scripts/two.py": "scripts/check_two.py::fam"})
+        made = log["made"]
+        self.assertGreater(made, 1, "the fixture makes no mutant:\n" + said)
+        wheres = ["scripts/one.py:2 (its suites are pick_only)", "scripts/two.py:2 (its suites are pick_only)"]
+        self.assertEqual(report_lines(said, "not scored: "), ["not scored: " + where for where in wheres], said)
+        for path in ("scripts/one.py", "scripts/two.py"):
+            self.assertIn("%s: its suites are pick_only, not scored" % path, said)
+        self.assertIn("no mutant ran (%d not run): its suites are pick_only, not scored" % made, said)
+        self.assertEqual(report_lines(said, "untested: "), [], said)
+        self.assertEqual(report_lines(said, "no mutant ran: "),
+                         ["no mutant ran: %d of %d mutants not run (the suites that reach the changed files are not "
+                          "scored)" % (made, made)], said)
+        self.assertEqual((code, report_lines(said, "catch share: ")), (1, ["catch share: 0/0"]), said)
+        self.assertEqual((log["not_run"], log["not_scored"], log["untested"]), (made, wheres, []), said)
+
+    def test_a_suite_of_another_scored_part_reads_as_its_own_why(self):
+        # app/mix.py lists a pick_only suite and another scored part's: not every one is pick_only.
+        code, said, log = unscored_report({"app/bg.py": "other/check_bg.py", "scripts/one.py": "scripts/check_one.py",
+                                           "app/mix.py": "scripts/check_one.py\nother/check_bg.py"})
+        why = "its suites are in parts that do not score it"
+        self.assertIn("app/bg.py: %s, not scored" % why, said)
+        self.assertEqual(report_lines(said, "not scored: "),
+                         ["not scored: app/bg.py:2 (%s)" % why, "not scored: app/mix.py:2 (%s)" % why,
+                          "not scored: scripts/one.py:2 (its suites are pick_only)"], said)
+        self.assertIn("no mutant ran (%d not run): the suites that reach them are not scored" % log["made"], said)
+        self.assertEqual((code, report_lines(said, "untested: ")), (1, []), said)
+
+    def test_a_file_with_no_suite_stays_untested_beside_one_that_is_not_scored(self):
+        picks = {"scripts/one.py": "scripts/check_one.py", "scripts/none.py": ""}
+        rest = {(): "no selected suite reaches the changed files",
+                ("--budget", "600"): "the budget ran out, or no selected suite reaches the changed files"}
+        for extra, tail in rest.items():
+            with self.subTest(extra=extra):
+                code, said, log = unscored_report(picks, extra)
+                made = log["made"]
+                self.assertEqual(report_lines(said, "untested: "), ["untested: scripts/none.py:2"], said)
+                self.assertIn("scripts/none.py: no suite reaches it", said)
+                self.assertIn("no mutant ran (%d not run)  change" % made, said)  # two kinds: the row names no why
+                self.assertEqual(made % 2, 0, "the two files hold the same text, so half the mutants are each file's")
+                self.assertEqual(report_lines(said, "no mutant ran: "),
+                                 ["no mutant ran: %d of %d mutants not run (the suites that reach %d of them are not "
+                                  "scored; for the rest, %s)" % (made, made, made // 2, tail)], said)
+                self.assertEqual(code, 1, said)
+
+    def test_a_name_that_no_part_or_no_checkout_holds_reads_as_no_suite(self):
+        picks = {"app/silent.py": "", "app/stray.py": "docs/check_stray.py", "app/gone.py": "scripts/check_gone.py",
+                 "app/helper.py": "other/check_help.py"}  # its part's suite_filter reads the helper as no suite
+        code, said, log = unscored_report(picks)
+        for path in picks:
+            self.assertIn("%s: no suite reaches it" % path, said)
+        self.assertEqual(report_lines(said, "untested: "), ["untested: %s:2" % path for path in sorted(picks)], said)
+        self.assertNotIn("not scored", said)
+        self.assertEqual(code, 1, said)
+
+    def test_an_own_suite_or_an_all_line_beside_a_pick_only_suite_is_read_as_before(self):
+        picks = {"app/red.py": "harness/check_red.py\nscripts/check_one.py",
+                 "app/green.py": "harness/check_green.py\nscripts/check_one.py",
+                 "app/all.py": "all: cannot tell\nscripts/check_one.py"}
+        code, said, log = unscored_report(picks)
+        self.assertIn("app/red.py: the suites that reach it are unusable", said)
+        self.assertIn("app/all.py: select said `all: cannot tell`, every test runs", said)
+        self.assertEqual(report_lines(said, "untested: "), ["untested: %s:2" % path for path in sorted(picks)], said)
+        self.assertNotIn("not scored", said)
+        self.assertEqual((code, log["survived"] > 0, log["not_run"] > 0), (0, True, True), said)
 
 
 class FixtureSanityTests(unittest.TestCase):

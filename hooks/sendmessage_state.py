@@ -27,7 +27,7 @@ something that changes its work). Spec: docs/decisions/agent-model-cap.md, the S
 - The wording judge reads every other send, by wording only (WORDING_PROMPT), and only leaves a note (owner, 23:58 CST
   Dec 12, 2026: of 50 refusals in 7.3 days, 4 were real and 5 were false alarms on `Act:` lane instructions). A finding
   writes one guard.log line (decision noted) and prints one note the session reads, as the reply judge does (decision
-  reply-judge-samples-never-refuses); the send goes through. There is no busy judge and no session-board read: a
+  reply-judge-never-refuses); the send goes through. There is no busy judge and no session-board read: a
   receiver's state no longer decides a send.
 The model call goes through decision_watch.invoke_model, the one model caller.
 

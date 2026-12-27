@@ -5,8 +5,8 @@ Windows covers Windows support, its shells, and its console windows. A ruling be
 ## Members
 
 - record: spawns-use-no-window
-- record: bare-bash-on-windows-can-resolve-to-the-wsl-stub
-- record: list-form-subprocess-ignores-a-path-shim-on-windows
+- record: windows-bash-may-be-wsl-stub
+- record: windows-list-argv-skips-shim
 - record: install-sh-stays-off-windows
 - record: shell-scripts-check-out-lf
 - record: agent-powershell-tool

@@ -465,7 +465,7 @@ REPO_CITE = "(decision merge-confirm-repo, -C names the checkout a merge acts in
 
 def resolve_program(name, env=None):
     """Find the real program by full path, for sh(), block() and after_merge(). The lookup (PATHEXT on Windows, and Git Bash for `bash`,
-    decision bare-bash-on-windows-can-resolve-to-the-wsl-stub) has one home, hooks/_nowindow.py `resolve_program`, which lint/report_guard.py calls too."""
+    decision windows-bash-may-be-wsl-stub) has one home, hooks/_nowindow.py `resolve_program`, which lint/report_guard.py calls too."""
     home = getattr(_nowindow, "resolve_program", None)  # absent only when the helper failed to import at the top of this file
     if home:
         return home(name, env)

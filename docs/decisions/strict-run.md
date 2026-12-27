@@ -13,7 +13,7 @@ Three rulings are held here. One is in reported words (card 1371, `own-skills-en
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
 
-Owner, 14:57 CST Dec 26, 2026, on a list of holes through which a child repo reads in shape while a check is off: "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone.
+Owner, 14:57 CST Dec 26, 2026, on a list of holes through which a child repo reads in shape while a check is off: "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone. So the item `ci: rollup` runs `child_problems` on the workflow that holds `all-jobs-passed`, and asks for the action's `workflow:` input, so the child's own CI checks its wiring on each change. A rollup written by hand is a gap.
 
 ## Status
 
@@ -79,6 +79,10 @@ The tool cannot check:
 - that an `n/a` reason is true.
 
 The reviewer of the child's pull request reads these.
+
+## This repo, judged as a child
+
+claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
 
 ## The exception list (lane 2)
 
@@ -163,7 +167,7 @@ Each lands alone.
 
 ## Risks
 
-- `aligned`, `slugs` and `words` read only what a change adds. At main's tip they prove little.
+- `aligned` and `words` read only what a change adds. At main's tip they prove little.
 - Hand-read verdicts are the session's word. Strict requires a source, and counts them `read by hand`.
 - "Full alignment" is wider than today's probes (decision `compliance-scope`). Strict proves only what it lists.
 

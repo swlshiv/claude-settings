@@ -13,7 +13,7 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 - record: background-check-through-verdict
 - record: hang-stop
 - record: detached-launch-refused
-- record: agent-end-reap-stops-what-a-finished-agent-left
+- record: agent-end-reap-stops-leftovers
 - record: session-messages
 - ruling: stall-log-kept-405a
 - ruling: own-stall-beat-and-cpu-b

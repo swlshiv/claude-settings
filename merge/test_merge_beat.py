@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from unittest import mock
 
@@ -28,13 +27,14 @@ WATCH = os.path.join(ROOT, "hooks", "stall_watch.py")
 PY = sys.executable
 
 
-def silent_phase(secs, seen=None):
+def silent_phase(until=None, seen=None):
     """A stand-in for a batch build's silent phase inside main: no output, no CPU. build_parser is the first call main makes, so the
-    silent phase sits inside the run. SystemExit ends the run as a usage error does."""
+    silent phase sits inside the run. It lasts until the event `until` is set. SystemExit ends the run as a usage error does."""
     def run(*_a, **_k):
         if seen is not None:
             seen.append(threading.active_count())
-        time.sleep(secs)
+        if until is not None:
+            until.wait(timeout=60)  # a hang guard: the case's own assert fails when the event never comes
         raise SystemExit(0)
     return run
 
@@ -56,18 +56,31 @@ class PhaseBeat(unittest.TestCase):
         with open(self.beat) as f:
             return f.read().splitlines()
 
+    def open_counter(self, beats):
+        """(patch of open, the mode of each open of the beat file, the event set at open number `beats`)."""
+        opens, reached, real = [], threading.Event(), open
+
+        def counting_open(path, *a, **k):
+            if path == self.beat:
+                opens.append(a[0] if a else "r")
+                if len(opens) >= beats:
+                    reached.set()
+            return real(path, *a, **k)
+        return mock.patch("builtins.open", counting_open), opens, reached
+
     def test_silent_phase_appends_beats(self):
         env = {"STALL_WATCH_BEAT": self.beat, "MERGE_HEARTBEAT": "0.2"}
-        with mock.patch.dict(os.environ, env), mock.patch.object(merge, "build_parser", silent_phase(1.1)):
+        counting, _, two_beats = self.open_counter(2)
+        with mock.patch.dict(os.environ, env), counting, mock.patch.object(merge, "build_parser", silent_phase(two_beats)):
             run_main()
-        self.assertGreaterEqual(len(self.lines()), 2)  # a loaded runner may miss a beat
+        self.assertGreaterEqual(len(self.lines()), 2)
         self.assertTrue(all(l.startswith("merge: still working") for l in self.lines()))
 
     def test_no_beat_file_set_starts_no_thread(self):
         before = threading.active_count()
         env = {k: v for k, v in os.environ.items() if k != "STALL_WATCH_BEAT"}
         seen = []
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(merge, "build_parser", silent_phase(0, seen)):
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(merge, "build_parser", silent_phase(seen=seen)):
             run_main()
         self.assertEqual(seen, [before])
 
@@ -75,21 +88,14 @@ class PhaseBeat(unittest.TestCase):
         """Cost: one thread a run, joined at return; one append per beat, nothing else written."""
         env = {"STALL_WATCH_BEAT": self.beat, "MERGE_HEARTBEAT": "0.3"}
         before = threading.active_count()
-        seen, opens, real = [], [], open
-
-        def counting_open(path, *a, **k):
-            if path == self.beat:
-                opens.append(a[0] if a else "r")
-            return real(path, *a, **k)
-        with mock.patch.dict(os.environ, env), mock.patch("builtins.open", counting_open), mock.patch.object(
-                merge, "build_parser", silent_phase(1.0, seen)):
+        seen = []
+        counting, opens, two_beats = self.open_counter(2)
+        with mock.patch.dict(os.environ, env), counting, mock.patch.object(
+                merge, "build_parser", silent_phase(two_beats, seen)):
             run_main()
         self.assertEqual(seen, [before + 1])
-        self.assertEqual(threading.active_count(), before)
-        n = len(self.lines())
-        self.assertEqual(opens, ["a"] * n)
-        time.sleep(0.8)
-        self.assertEqual(len(self.lines()), n, "no beat after the run returns")
+        self.assertEqual(threading.active_count(), before, "the beat thread is joined, so no beat follows the run")
+        self.assertEqual(opens, ["a"] * len(self.lines()))
 
     def test_the_beat_interval_defaults_to_120_seconds(self):
         """Cost: one append every 120 s at most. The wait between appends is 120 s when MERGE_HEARTBEAT is unset, empty, not a number or not positive."""
@@ -108,7 +114,7 @@ class PhaseBeat(unittest.TestCase):
                 env["MERGE_HEARTBEAT"] = value
             with self.subTest(value=value), mock.patch.dict(os.environ, env, clear=True), \
                     mock.patch.object(threading.Event, "wait", recording_wait), \
-                    mock.patch.object(merge, "build_parser", silent_phase(0)):
+                    mock.patch.object(merge, "build_parser", silent_phase()):
                 run_main()
             self.assertEqual(waits, [120], "MERGE_HEARTBEAT=%r waited %r" % (value, waits))
 

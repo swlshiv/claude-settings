@@ -1052,7 +1052,7 @@ class Flow(Env):
     def test_afterMerge_runs_in_git_bash_not_the_wsl_stub(self):
         """after_merge() runs its commands in resolve_program("bash"). On Windows, CreateProcess
         searches C:\\Windows\\System32 before PATH, and that folder holds the WSL launcher stub,
-        not Git Bash (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub; the lookup's one
+        not Git Bash (decision windows-bash-may-be-wsl-stub; the lookup's one
         home is hooks/git_bash.py). A command that
         prints $OSTYPE tells the two apart: Git Bash (MSYS/MINGW) says "msys" or "msys-...", the
         WSL stub says "linux-gnu". The redirect target is a bare relative name so this case does
@@ -1135,7 +1135,7 @@ class Flow(Env):
     def test_after_merge_with_no_git_bash_reads_as_a_failed_command(self):
         """resolve_program names a path that holds no file when no Git Bash is found. The merge has landed, so a bash that cannot
         start is a failed command: after_merge returns False and prints the line, and never raises (decision
-        bare-bash-on-windows-can-resolve-to-the-wsl-stub)."""
+        windows-bash-may-be-wsl-stub)."""
         missing = os.path.join(self.t, "no-git-bash", "bash.exe")
         buf = io.StringIO()
         with unittest.mock.patch.object(merge, "resolve_program", lambda name, env=None: missing), contextlib.redirect_stdout(buf):
@@ -3392,7 +3392,8 @@ def hold(kind):  # the first such call starts a helper that keeps this process's
     if h and h["on"] == kind and not os.path.exists(os.path.join(d, "held")):
         open(os.path.join(d, "held"), "w").close()
         import subprocess
-        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(%d)" % h["seconds"]])
+        # holds until the case writes "release"; the 300 s cap ends it when a case dies first
+        subprocess.Popen([sys.executable, "-c", "import os, sys, time; end = time.time() + 300; [time.sleep(0.05) for _ in iter(lambda: os.path.exists(sys.argv[1]) or time.time() > end, True)]", os.path.join(d, "release")])
 def ratelimit_lines():
     """The budget headers of a reply. A case sets S["ratelimit"] = {remaining, limit, reset}: a value of None leaves its header out, and any other value is printed as it is
     (a text value gives a header that is not a number). Unset, the reply carries the one header every older case reads: remaining 4999."""
@@ -7432,11 +7433,11 @@ class SilentWait(Env):
         self.ticks, self.paused, self.at_pause = 0, [], []
         self.set(checks_seq=[[("checks", "pass", "")]])
 
-    def hold_run(self, on, seconds, host):
+    def hold_run(self, on, host):
         """Run the merge in a thread, hold the first `on` call, and read stdout while it is held.
         -> (text printed while held, rc or the thread's error, text printed in all)."""
         out, err, result = io.StringIO(), io.StringIO(), {}
-        self.set(hold={"on": on, "seconds": seconds})
+        self.set(hold={"on": on})
 
         def go():
             try:
@@ -7447,6 +7448,7 @@ class SilentWait(Env):
             except BaseException as e:  # a crash in the thread must fail the test, not vanish
                 result["error"] = repr(e)
 
+        release = os.path.join(self.state, "release")
         cwd = os.getcwd()
         os.chdir(self.co)
         try:
@@ -7457,11 +7459,12 @@ class SilentWait(Env):
             while not os.path.exists(marker) and time.time() < stop:
                 time.sleep(0.05)
             self.assertTrue(os.path.exists(marker), "the held call never started")
-            time.sleep(4)  # a human watching the terminal gets this long before anything is said
-            seen = out.getvalue()
-            t.join(seconds + 60)
+            seen = out.getvalue()  # the call is held until "release", so no line printed after it can be here
+            open(release, "w").close()
+            t.join(120)
             self.assertFalse(t.is_alive(), "the merge did not end")
         finally:
+            open(release, "w").close()
             os.chdir(cwd)
         return seen, result.get("rc", result.get("error")), out.getvalue() + err.getvalue()
 
@@ -7472,11 +7475,11 @@ class SilentWait(Env):
         self.assertRegex(last, r"(?i)waiting|checking|merging", f"while `{step}` was held the last line was {last!r}; printed so far: {seen!r}")
 
     def test_a_held_check_read_names_its_step_before_it_blocks(self):
-        seen, _, _ = self.hold_run("check-runs", 12, self.gh_host())
+        seen, _, _ = self.hold_run("check-runs", self.gh_host())
         self.assert_names_the_held_step(seen, "the check runs read")
 
     def test_a_held_merge_call_names_its_step_before_it_blocks(self):
-        seen, rc, out = self.hold_run("merge", 12, self.gh_host())
+        seen, rc, out = self.hold_run("merge", self.gh_host())
         self.assertEqual(rc, 0, out)
         self.assert_names_the_held_step(seen, "the merge call")
 
@@ -13100,7 +13103,7 @@ if __name__ == "__main__":
         class Sleep(FakeHost):
             def merge(self, n, method, sha):
                 print("READY", flush=True)
-                time.sleep(60)
+                time.sleep(60)  # time-pinned-ok: the case that started this run signals it once it prints READY
                 return None, "slept"
         install_model_guard()
         cpu_wait.start_quiet()  # a child: a patch in the test process does not reach it, and a confirm may reach the ready checks

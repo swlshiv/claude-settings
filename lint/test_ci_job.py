@@ -3806,7 +3806,9 @@ class CodeCheckFromCopiedInstall(Job):
         self.git("checkout", "-qb", "lane")
 
     def test_a_remote_claude_md_cites_runs_its_steps_from_the_copy(self):
-        self.lane({"a.py": 'print("fine")\n'})
+        # The record gives `slugs` a file to read: with none it prints n/a. This repo is not rolled out, so its
+        # record folder is at the old path.
+        self.lane({"a.py": 'print("fine")\n', "decisions/fixture-record.md": self.COPY_RECORD})
         ci_job, cfg = self.empty_pointer_install()
         self.copied_action(cfg, "claude-md-cites")
         rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
@@ -3816,6 +3818,7 @@ class CodeCheckFromCopiedInstall(Job):
         # copy-of: lint/compliance_probes.py: the action runs a subset of GROUPS, and each name must print its own line, so a renamed group fails here
         for probe in ("restates", "aligned", "facts", "supersede", "slugs", "hookpaths"):  # each of the six steps reached its probe
             self.assertRegex(log, r"(?m)^%s: in shape" % probe, out + log)
+        self.assertRegex(log, r"(?m)^(::warning::)?added-files: ", out + log)  # the added-file step ran too
 
     def test_a_claude_md_cites_fact_that_is_false_fails_the_row(self):
         self.lane({"a.py": 'print("fine")\n'})
@@ -4726,7 +4729,7 @@ class QuietStepKeepsTheStallWatchFed(Job):
 
 class WindowsShell(unittest.TestCase):
     """On Windows a step's bash is Git Bash by full path, never the System32 WSL launcher that PATH finds
-    first (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub). Built as a fake Windows tree on any host."""
+    first (decision windows-bash-may-be-wsl-stub). Built as a fake Windows tree on any host."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="winsh_", dir=RUN_FOLDER)
