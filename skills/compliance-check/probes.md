@@ -155,6 +155,7 @@ The hand row `ios-by-hand` reads the lowest iOS, the tokens, the test style and 
 `$PY $P/lint/compliance_probes.py test-pick .` runs `$P/skills/ci-hygiene/pick_check.py`, the one home of the
 check, and grades its report. Unlike the other probes, it runs the child's own `select` command. The full lines
 come from `$PY $P/skills/ci-hygiene/pick_check.py --root .`, and step 22 of `ci-hygiene` says how to fix each.
+A strict run adds `--every-code-file`, which judges each code file and not only the files of recent changes.
 
 | Score | When |
 | --- | --- |

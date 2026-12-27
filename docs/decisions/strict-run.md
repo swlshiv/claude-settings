@@ -9,7 +9,7 @@ slug: strict-run
 
 Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hosted CI", holds them: the 2026-12-22 23:34 CST ruling on "brought to compliance" and the 2026-12-23 00:43 CST ruling on a strict run.
 
-Three rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
+Three rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part. Under strict it reads every code file, not only recent changes.
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
 
@@ -84,6 +84,23 @@ The reviewer of the child's pull request reads these.
 
 claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
 
+## Every code file (test-pick)
+
+Session picks, 2026-12-26, after a refuter read the plan. Not owner rulings. Each may change on his ruling.
+
+- A strict run adds `pick_check.py --every-code-file`. It asks code files, not every path that is not Markdown: whole trees give mostly false `no-rule` lines on icons, images and data files.
+- Code is a language of `lint/code_check_standard.json`, `sql` and `jinja` aside, or what a replay profile's `code` matches. The design folder and the profile's tests are left out.
+- No time cap (decision `hang-stop`). Measured 2026-12-26 on a 4-core machine at load 15 to 20, wall time. degen and q_max are estimates. A picker that takes many paths would cut them to seconds; that is not built.
+
+| Child | Files asked | Time |
+| --- | --- | --- |
+| ios-adblock | 77 | 4 s |
+| home | 110 | 8 s |
+| mailaudit | 139 | 97 s |
+| banchi | 445 | 482 s |
+| degen | 570 | estimate 14 to 20 min |
+| q_max | 777 | estimate 21 min |
+
 ## The exception list (lane 2)
 
 Owner, 2026-12-24 19:32 CST, typed to the Mac compliance session 7268413f, relayed by mail bce6f10dcfad and dea1edf22dd8: "as long as we've been able to split the test as much as we can / particleize it as much as we can and map tests as best as we can ie after two refuters have looked at how the server's setup and th etests that run and at the frequency they run and those all are of consensus that this needs to occur then ok ill allow a named execption".
@@ -112,7 +129,7 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 - An excused line prints as `excepted: <line> (grant <date>)` and is no miss. It also names a listed path that the `shared` line does not print.
 - A `shared` line that names another file, or that was cut to `showing 3 of N`, stays a miss. So does a `test-pick` that skips for no change.
 - Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a grant with no date, time or quoted words; a missing `paths`, or `paths` on any other row; a `test-pick: shared` row not graded `partial`; a file that is not valid JSON; and a stale row of this child, with the remedy "delete the row". A row is stale when its item passes; the next bullet judges a `test-pick: shared` row instead. An item the run could not read is neither excused nor stale, and no row of a group not read whole is stale.
-- A `test-pick: shared` row is judged by its own files, since a `shared` line names only files that a recent change holds. `strict` passes them to `pick_check.py --also`. The row is in use when one is wide. A narrow or gone file is a miss: take it out of the row. A file that no rule names a test for is a miss of the picker's map. The row is stale when no file is wide, has no rule or had a failed select. A wide file that the `shared` line does not print shows as `exceptions: in use`, unless that line was cut.
+- A `test-pick: shared` row is judged by its own files, since a `shared` line is cut at three files and names no data file that no recent change holds. `strict` passes them to `pick_check.py --also`. The row is in use when one is wide. A narrow or gone file is a miss: take it out of the row. A file that no rule names a test for is a miss of the picker's map. The row is stale when no file is wide, has no rule or had a failed select. A wide file that the `shared` line does not print shows as `exceptions: in use`, unless that line was cut.
 - A row name is known when its group is a probe group, or `hand` with a marked id. A wrong item name in a probe group shows only in its own repo, as a stale row.
 - A child's own exemption, `known exemption` text or `tools/ios-ci-exemption.json`, stays a miss.
 
