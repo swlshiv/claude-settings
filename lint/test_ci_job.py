@@ -4728,7 +4728,7 @@ class QuietStepKeepsTheStallWatchFed(Job):
 
 class WindowsShell(unittest.TestCase):
     """On Windows a step's bash is Git Bash by full path, never the System32 WSL launcher that PATH finds
-    first (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub). Built as a fake Windows tree on any host."""
+    first (decision windows-bash-may-be-wsl-stub). Built as a fake Windows tree on any host."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="winsh_", dir=RUN_FOLDER)
