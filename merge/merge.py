@@ -2823,6 +2823,7 @@ no_github_env = _ll.no_github_env
 refuse_unstacked_head = _ll.refuse_unstacked_head
 refuse_cloud_lint = _ll.refuse_cloud_lint
 carried_count = _ll.carried_count
+run_lint_ready_checks = _ll.run_lint_ready_checks
 HEAD_COPY_JOB = _ll.HEAD_COPY_JOB
 CI_JOB_REL = _ll.CI_JOB_REL
 LANE_MERGE_TOOL_FILES = _ll.LANE_MERGE_TOOL_FILES
@@ -3224,6 +3225,8 @@ READY_BUSY_WAITING_FMT = _rp.READY_BUSY_WAITING_FMT
 READY_BUSY_UNFINISHED_FMT = _rp.READY_BUSY_UNFINISHED_FMT
 ready_checks_while_waiting = _rp.ready_checks_while_waiting
 draft_step = _rp.draft_step
+lint_ran_ready_checks = _rp.lint_ran_ready_checks
+add_ready_line = _rp.add_ready_line
 
 _rl = load_family("merge_review_log.py")  # the review log family: the parser of the review log comment and the lines of its form; each name stays readable as merge.<name>
 REVIEW_CI_LINE = _rl.REVIEW_CI_LINE
@@ -3249,6 +3252,10 @@ top_round = _rl.top_round
 
 _rr = load_family("merge_review_read.py")  # the review log readers' family: the lane-lint verdict, the review state at the live head and the carry; each name stays readable as merge.<name>
 lint_body = _rr.lint_body
+post_lint = _rr.post_lint
+LINT_READY_LINE = _rr.LINT_READY_LINE
+ready_line_owed = _rr.ready_line_owed
+counted_lints = _rr.counted_lints
 lint_state = _rr.lint_state
 lint_heads = _rr.lint_heads
 lint_passed = _rr.lint_passed
