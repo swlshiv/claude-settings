@@ -48,9 +48,11 @@ Owner, 13:16 CST Dec 26, 2026, on what comes next: "first just adapter capabilit
 
 Owner, 09:12 CST Nov 13, 2026 (ruling `portable-own-features`): "i want all the features etc that i've built to be translatable across systems yanno? hence why i built my own messaging system, triage page/status, hooks etc". Owner, 11:12 CST Dec 10, 2026: "I plan on becoming code platform agnostic ie using codex/antigravity/opencode".
 
+This section, its events and the two "Rejected" lines on a move off Claude are a session's picks (20:14 CST Dec 26, 2026), made after a plan and a refuter. The quotes above are his.
+
 - An agent platform is one more kind of platform: the act stays on top, and that platform's part sits beside it.
-- No part is built for a platform until he names one and has it installed. Until then no test can run on it (a session's pick, 20:15 CST Dec 26, 2026, after a plan and a refuter).
-- What ties the repo to Claude, each with its home: the input and output of a hook (`refuse` in `hooks/guard_core.py`), the session record (decision `hooks-share-the-transcript-reader`), a judge's model call (`invoke_model` in `hooks/decision_watch.py`), the page (decision `page-moves-off-claude-artifacts`), the wake and the session id of the git mailbox (`hooks/mail.py`), and session starts and sends (the families above).
+- No part is built for a platform until he names one and has it installed. Until then no test can run on it.
+- The largest ties to Claude, each with its home: a hook's input (`hooks/guard.py` reads it for the guard; the other hook scripts read their own) and a refusal's output (`refuse` in `hooks/guard_core.py`), the session record (decision `hooks-share-the-transcript-reader`), a judge's model call (`invoke_model` in `hooks/decision_watch.py`), the page (decision `page-moves-off-claude-artifacts`), the wake and the session id of the git mailbox (`hooks/mail.py`), session starts and sends (the families above), the hook wiring in `settings.json`, and the format of `agents/` and `output-styles/`.
 - The merge tool, the leases, the lints, the git hooks and CI are plain Python, shell and git. A few read a Claude variable or folder name.
 
 What breaks first on each, read in its docs on Dec 26, 2026 and run on none:
