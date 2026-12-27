@@ -2,6 +2,12 @@
   "added": "2026-12-27T20:37:00Z",
   "alone": true,
   "context": "Goal: a finished one-time permission leaves the records with nobody having to remember it, and no live rule is lost\nProblem (rule): your rules let sessions file a one-time yes in the lasting records and nothing removes it, so may I change where they go, as it narrows your rule on where grants land?\nBased on (ruling): owner, 2026-12-27 14:29 CST: \"yes these shoudl be mechanically swept out as they go stale fast\"\nDeparts from: main lets a one-time yes land in a lasting record \u2014 it goes to the short-term rulings list instead, and only standing grants stay in the records\nWaiting on: the automatic sweep; the grants review session acts next\nA better home alone has existed since Nov 7 and did not stop the pile-up.",
+  "earlier": [
+    {
+      "replied": "2026-12-27T21:48:52Z",
+      "reply": "Noted: it goes to the grants review session to build that way, one area for one-time yeses and a check that clears them. Say so if I read you wrong."
+    }
+  ],
   "home": "step used-up-grants-sweep",
   "kind": "decision",
   "lastAnswer": {
@@ -37,8 +43,8 @@
   "rankWhy": "The sweep you asked for waits on this.",
   "recommended": "b",
   "ref": "step:used-up-grants-sweep, a used-up one-time grant leaves the records",
-  "replied": "2026-12-27T21:48:52Z",
-  "reply": "Noted: it goes to the grants review session to build that way, one area for one-time yeses and a check that clears them. Say so if I read you wrong.",
+  "replied": "2026-12-27T21:55:30Z",
+  "reply": "The grants review session is building it: one-time yeses go to one list that already clears an entry when its job is done, and a check then refuses a new one in a lasting record.",
   "repo": "swlshiv/claude-settings",
   "short": "Where one-time yes goes",
   "shown": [

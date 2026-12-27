@@ -1,9 +1,16 @@
 {
   "added": "2026-12-27T21:54:30Z",
   "alone": true,
+  "closed": "2026-12-27T21:56:20Z",
   "context": "Goal: closing a card does not interrupt a working session\nProblem (money): Should that press stop waking the session, when the page was built to send it like any answer?\nBased on (read): the page's code says the press goes through Send, so it gets the same Undo and the same wake (skills/waiting-page/page.html:3151)\nBased on (measured): your one press at 15:50 CST Dec 27 started a turn whose only work was filing the card (measured 2026-12-27, this session)\nDeparts from: main sends a comment to the session on that press \u2014 the press only saves, and the session files the card at its next wake\nWaiting on: nothing is stopped; a session builds it after your answer",
   "home": "step page-that-answers-it-quiet",
   "kind": "decision",
+  "lane": "child-page-first",
+  "lastAnswer": {
+    "at": "2026-12-27T21:55:19.284Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1429,
   "options": [
     {
@@ -45,7 +52,7 @@
       "label": "No, keep it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should \"That answers it\" stop sending a turn to the session?",
   "why": "The turn has nothing in it for you."
 }
