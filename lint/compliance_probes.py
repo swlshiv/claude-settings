@@ -267,8 +267,8 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
 stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
   one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
   new place the checker names (STALE003 <cite> moved to <path>) and is that file: git renamed the one into the other, or
-  both sit in a folder of one name. Not counted: a path with `...`, a new place named notes.md or README.md, and a dead
-  path with no new place. n/a: no tracked .md. A git or file read that fails is unknown.
+  both sit in a folder of one name. Not counted: a path with `...`, a new place named notes.md or README.md, a dead path
+  with no new place, and one whose only match is a file of its name, shown as `no such file` with no new place. n/a: no tracked .md. A git or file read that fails is unknown.
 artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cite in a decision or a debt, by
   lint/check_artifact_cites.py `check`, one item per find. A find in a roadmap step is shown and not counted. With no
   record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
@@ -5512,7 +5512,7 @@ def probe_stale_cites(root):
         found = stale_cites.scan_tree("HEAD", root=root)[0]
     except (stale_cites.Unknown, OSError) as err:
         raise CannotRun(one_line(err))
-    items = []
+    items, notes = [], []
     renamed = functools.lru_cache(maxsize=1)(lambda: renames(root))  # one git log, and none without a dead path to judge
     for (rel, number, code), messages in sorted(found.items()):
         for message in messages:
@@ -5520,12 +5520,15 @@ def probe_stale_cites(root):
                 # Only a move counts. A record may speak of a file that is gone, `...` elides a path, and a file name
                 # as common as these two says nothing about where this one went.
                 moved = message.moved_to
-                if not moved or "..." in message.cite or posixpath.basename(moved) in ("notes.md", "README.md") \
-                        or not is_move(message.cite, moved, renamed):
+                if not moved or "..." in message.cite or posixpath.basename(moved) in ("notes.md", "README.md"):
+                    continue
+                if not is_move(message.cite, moved, renamed):
+                    # Not indented: strict adds a group's indented lines to its first miss.
+                    notes.append("not counted: %s line %d: no such file - %s" % (rel, number, message.cite))
                     continue
                 message = "%s moved to %s" % (message.cite, moved)
             items.append("  %s line %d: gap - %s %s" % (rel, number, code, message))
-    return graded("stale-cites", items, [])
+    return graded("stale-cites", items, notes)
 
 
 def probe_artifacts(root):
