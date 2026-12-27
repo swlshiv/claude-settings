@@ -1,6 +1,6 @@
 {
   "added": "2026-12-11T13:50:41-06:00",
-  "context": "Goal: a lane that has lived for days is told plainly that its checkout is far behind main, without moving its work.\nProblem (goal): after a merge, main's checkout and the pinned live copy move, but a lane's own branch never does, and a lane days behind is told only at start, resume, compact, clear and fork; you asked on the page whether there is a balance, and a plan needs your sign-off before any build.\nBased on (notes): the session start lane's plan at 13:50 CST Dec 11, read-only on main at 516c04b1bc, nothing run; its cost figures are unmeasured, and I did not read the code.\nBased on (ruling): own-session-start-clean-only (date unread), may be stale: it bars new output at session start, and this plan prints at a prompt, not at start.\nDeparts from: main \u2014 a lane days behind main gets its behind-main line only at start, resume, compact, clear and fork; this adds the same line, once per new main head, at a prompt when the checkout is at least 30 commits behind.\nWaiting on: nothing stopped; the session start lane builds only after your yes and measures how far behind today's worktrees are first.",
+  "context": "Goal: a lane that lived for days is told its checkout is far behind, without moving its work\nProblem (goal): the number of days before the line prints needs your word, since you have not named one.\nBased on (notes): the planning session reports that 2 refuters checked its plan and both kept the idea after fixes\nBased on (notes): on Dec 11, 3 of 33 checkouts on the Mac were over 1 day behind, the longest 46.5 hours\nBased on (ruling): you ruled out a count of 30 commits and building nothing\nDeparts from: main tells a lane only at start, resume, compact, clear and fork \u2014 it also tells a lane with its own work at a prompt, by age\nWaiting on: your number; the planning session builds after it\nThe line says how many days behind it is and tells the session to read other code from main. It never moves the checkout.\nIt tells once, until main is merged in. A cloud lane that never fetches can stay silent.",
   "earlier": [
     "Two things, both asked of the session start lane. First: does the stable branch move after any green run, not only after the nightly all-checks run. I have not read that, so I will not say yes or no; I only know from the record that the stable mover reads a main run's result. Second: you do not want a commit count as the measure, and you say the answer is not B. I asked the lane to propose a measure that is not a number of commits, such as whether the checkout is behind the stable branch, and to answer the first question with facts. The item stays open.",
     {
@@ -59,6 +59,10 @@
       },
       "replied": "2026-12-27T21:51:42Z",
       "reply": "Partly: your own lane is told how far behind it is at compaction; a helper agent is not. Between compactions and restarts, a lane with its own commits hears nothing. Should the line at a prompt start when a lane is 1 day behind, or later?"
+    },
+    {
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Started: a session writes the plan, runs 2 to 3 refuters on it and brings it back to you before anything is built."
     }
   ],
   "home": "step lane-brings-main-in-when-behind",
@@ -72,30 +76,52 @@
   "n": 1108,
   "options": [
     {
-      "gain": "A lane that has lived for days learns it is far behind, at no network cost and without its work being rewritten.",
-      "how": "After a merge nothing changes for a lane's branch. At a prompt, when the checkout is at least 30 commits behind main, it prints the existing line once per new main head: read code outside your diff from main, never pull. The lane first measures today's worktrees to confirm the 30. It costs one local count per new main head, with a test that a worktree 60 behind gets the line once and one 3 behind gets none.",
+      "gain": "A lane far behind is told between compactions.",
+      "how": "At a prompt, a checkout 30 or more commits behind prints the line once for each new main head.",
       "id": "print-behind-line-at-prompt",
       "key": "a",
       "label": "Approve the plan: print the behind-main line once per new main head when a checkout is 30 or more commits behind",
-      "lose": "A new line appears at a prompt, and 30 is a first guess until measured."
+      "lose": "It counts commits, which you ruled out.",
+      "note": "Ruled out by you.",
+      "source": "(measured 2026-12-27, your earlier ruling on this card)"
     },
     {
-      "gain": "No new output anywhere.",
-      "how": "Nothing is built. A lane days behind is still told only at start, resume, compact, clear and fork.",
+      "gain": "No new line at a prompt.",
+      "how": "Nothing is built.",
       "id": "leave-as-is",
       "key": "b",
       "label": "Build nothing; keep telling a long-lived lane only at start and resume",
-      "lose": "A lane that stays alive for days keeps reading an old checkout and is never reminded."
+      "lose": "A lane days behind is told only at start and resume.",
+      "note": "Ruled out by you.",
+      "source": "(measured 2026-12-27, your earlier ruling on this card)"
+    },
+    {
+      "gain": "A lane a day stale is told between compactions.",
+      "how": "At a prompt, a lane with its own work is told once when the oldest main change it lacks is over 1 day old.",
+      "id": "one-day",
+      "key": "c",
+      "label": "Tell it after 1 day",
+      "lose": "A long lane gets one extra line.",
+      "source": "(measured 2026-12-11, 3 of 33 checkouts over 1 day behind)"
+    },
+    {
+      "gain": "Fewer lines.",
+      "how": "The same line, after 2 days.",
+      "id": "two-days",
+      "key": "d",
+      "label": "Tell it after 2 days",
+      "lose": "None of the 33 lanes measured would have been told.",
+      "source": "(measured 2026-12-11, longest 46.5 hours)"
     }
   ],
   "owner": "local_a16e2771-34be-4604-ac31-3537f137df02",
   "port": false,
   "rank": 44,
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
-  "recommended": "a",
+  "recommended": "c",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-27T21:59:20Z",
-  "reply": "Started: a session writes the plan, runs 2 to 3 refuters on it and brings it back to you before anything is built.",
+  "replied": "2026-12-27T22:04:00Z",
+  "reply": "The plan is ready after 2 refuters: a line at a prompt, by age, that moves nothing. Pick C (1 day) or D (2 days).",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [
@@ -108,9 +134,19 @@
       "id": "leave-as-is",
       "key": "b",
       "label": "Build nothing; keep telling a long-lived lane only at start and resume"
+    },
+    {
+      "id": "one-day",
+      "key": "c",
+      "label": "Tell it after 1 day"
+    },
+    {
+      "id": "two-days",
+      "key": "d",
+      "label": "Tell it after 2 days"
     }
   ],
   "status": "open",
   "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
-  "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
+  "why": "One day catches the stale lanes that were measured, and 2 days catches none."
 }
