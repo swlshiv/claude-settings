@@ -136,6 +136,37 @@ def folder_job_names(folder):
     return found
 
 
+# One install command: a lockfile install, or a framework's type generation (bin/ci-job runs an install CI step under --lint).
+INSTALL_CMD = re.compile(r"(?:npm ci|(?:pnpm|yarn) install --(?:frozen-lockfile|immutable)|(?:python3 -m )?pip install(?: -[-\w]+)* -r [^\s|&;`<>$()]+"
+                         r"|npx(?: --no-install)? [\w@./-]+ (?:sync|generate))(?: [^|&;`<>$()]*)?")
+PIP_INSTALL = re.compile(r"(?:python3 -m )?pip ")  # writes to the active Python, not into the tree
+
+
+def run_lines(step):
+    """The step's run: lines, with no blank line and no comment."""
+    return [ln.strip() for ln in (run_body(step) or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+
+
+def is_install(step):
+    """True when the step's whole run: is install commands: a lockfile install or a framework's type generation."""
+    lines = run_lines(step)
+    return bool(lines) and all(INSTALL_CMD.fullmatch(ln) for ln in lines)
+
+
+def installs_before(block, step_name):
+    """The names of the install steps above the step `step_name` of the job `block` that write inside the tree, in workflow order: a pip-only step is left
+    out. Each name is the one bin/ci-job gives the step: its `name:` as written, else `step N`, counted with the wait steps removed. [] for no block and no such step."""
+    steps = [st for st in step_blocks(block) if not is_wait_step(st)]
+    above = []
+    for n, st in enumerate(steps, 1):
+        name = step_key(st, "name") or "step %d" % n
+        if name == step_name:
+            return above
+        if is_install(st) and not all(PIP_INSTALL.match(ln) for ln in run_lines(st)):
+            above.append(name)
+    return []
+
+
 READY_JOB_PREFIX = re.compile(r"^([a-z][a-z0-9_-]*):(.+)$")  # a `<job>:<step>` ready check; a step name that does not open this way is a step of job `checks`
 
 
