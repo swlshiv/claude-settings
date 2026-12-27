@@ -4,6 +4,12 @@
   "context": "Goal: helpers get every tool, with guardrails\nProblem (rule): this changes what your own sessions may run in the terminal panel, so it needs your word\nBased on (measured): in a replay, 119 of 562 past terminal commands of main sessions would newly be refused, 118 of them for skipping the queue that runs one code build at a time (builder replay, Dec 26)\nDeparts from: main, where no check judges a terminal panel command \u2014 your main sessions' terminal commands get the same checks as shell commands\nWaiting on: nothing stopped; the guard session acts next",
   "home": "terminal-checks-main-sessions",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:46:01.029Z",
+    "choice": "a",
+    "followup": true,
+    "note": "I had no idea terminal is so unregulated?! "
+  },
   "n": 1422,
   "options": [
     {
@@ -31,6 +37,8 @@
   "rankWhy": "A guard change waits on this answer.",
   "recommended": "a",
   "ref": "step:terminal-checks-main-sessions, commands typed into the terminal panel tool",
+  "replied": "2026-12-27T21:48:09Z",
+  "reply": "Yes: the terminal panel is a separate tool, and no check reads it on main today. Your yes is filed; the change is queued, and I see no session on it now.",
   "repo": "swlshiv/claude-settings",
   "short": "Terminal checks",
   "shown": [

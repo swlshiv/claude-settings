@@ -4,6 +4,12 @@
   "context": "Goal: you name a job, not a session id, and whoever holds the job gets the mail\nProblem (rule): your Dec 16 ruling holds git mailbox work, so building more of it needs your word\nBased on (read): docs/decisions/mailbox-core-waits.md:8\nBased on (notes): mail to a role already reaches whoever holds that role, as of today, but you still type the full address\nDeparts from: the mailbox hold on main \u2014 this one part is built now\nWaiting on: nothing stopped; the mail session acts next",
   "home": "mail-short-names",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:46:01.029Z",
+    "choice": "b",
+    "followup": true,
+    "note": "Yes have this built as part of the session that's taking on the other question I just answered about git messaging include this"
+  },
   "n": 1415,
   "options": [
     {
@@ -40,6 +46,8 @@
   "rankWhy": "It follows the role mail that merged today.",
   "recommended": "a",
   "ref": "step:mail-short-names, send mail to \"triage\" instead of a full address",
+  "replied": "2026-12-27T21:48:00Z",
+  "reply": "Noted. It goes to the page-move session, which is building the other two mail parts.",
   "repo": "swlshiv/claude-settings",
   "short": "Short mail names",
   "shown": [

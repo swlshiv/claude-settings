@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-27T21:48:30Z",
+  "alone": true,
+  "context": "Goal: the test move of degen's page can run\nProblem (risk): May the page-move session remove the lock an older session holds on degen's waiting page, when what you approved did not name that act?\nBased on (read): only the holder giving it back or your lift ends such a lock (docs/decisions/lease.md:14)\nBased on (read): the switch plan says one older session has held degen's lock since Dec 11 (docs/plans/degen-page-switch.md:17 on the page-move branch)\nBased on (notes): the page-move session asked this in its own chat at 15:44 CST Dec 27\nDeparts from: main leaves the lock with the session that holds it \u2014 you lift it and the switching session takes it\nWaiting on: the test move; the page-move session acts next\nAnswer in the page-move chat: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1428,
+  "options": [
+    {
+      "gain": "The test can go ahead.",
+      "how": "The page-move session removes the old lock and takes it for the switch.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes, lift it",
+      "lose": "If the older session is still in use, it loses its hold on degen's page.",
+      "source": "docs/decisions/lease.md:14"
+    },
+    {
+      "gain": "The older session keeps its hold on degen's page.",
+      "how": "The lock stays where it is.",
+      "id": "no",
+      "key": "b",
+      "label": "Not now",
+      "lose": "The test move waits.",
+      "source": "docs/plans/degen-page-switch.md:17"
+    }
+  ],
+  "port": false,
+  "rank": 47,
+  "rankAt": "2026-12-27T21:48:30Z",
+  "rankWhy": "The test move waits on this.",
+  "recommended": "a",
+  "ref": "step:page-moves-off-artifacts, the waiting page moves off claude.ai",
+  "repo": "swlshiv/claude-settings",
+  "short": "Lift degen page lock",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes, lift it"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "Not now"
+    }
+  ],
+  "status": "open",
+  "title": "Lift the old lock on degen's waiting page so the test can run?",
+  "why": "The plan cannot run without the lock, and you can end only that one."
+}

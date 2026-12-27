@@ -1,9 +1,15 @@
 {
   "added": "2026-12-27T20:32:00Z",
   "alone": true,
+  "closed": "2026-12-27T21:48:00Z",
   "context": "Goal: a question a session mails counts as asked, and cloud sessions can message each other through git\nProblem (rule): May a session lift your Dec 16 hold for these two parts only and rebuild them on today's main, since the hold moves only on your word?\nBased on (read): your Dec 16 ruling makes the git mailbox part wait until all else lands (docs/decisions/mailbox-core-waits.md:8)\nBased on (read): main already has `mail status`, and counting a mailed question as sent still waits (docs/decisions/mailbox-core-waits.md:12)\nDeparts from: main has neither part \u2014 both are rebuilt on today's main, and pull request #5082 is archived and closed\nWaiting on: nothing but these two parts; a session acts after your answer",
   "home": "step mailbox-core-rebuild-on-main",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:46:01.029Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1426,
   "options": [
     {
@@ -45,7 +51,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May a session lift the Dec 16 hold for the two missing mailbox parts only?",
   "why": "The parts are small and the old pull request no longer merges as it is."
 }
