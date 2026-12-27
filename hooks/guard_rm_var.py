@@ -10,8 +10,8 @@ import re
 import sys
 
 from guard_core import (
-    PLAYWRIGHT_PS_SHELLS, _pwsh_script, basename, inline_script, resolve_command, segment_tokens,
-    split_segments,
+    PLAYWRIGHT_PS_SHELLS, _pwsh_script, _walk_heredocs, basename, inline_script, is_powershell, resolve_command,
+    segment_tokens, split_segments,
 )
 
 
@@ -84,6 +84,96 @@ def _rm_literal(word: str):
     if not word or word[0] == "." or re.search(r"""\.\.|[~$`*?\[{}\\'"\s]""", word):
         return None
     return word
+
+
+# A LOOP OVER LITERAL WORDS, read as its passes, so a reader of variables settles each `$i`. A loop that is not
+# plain leaves the whole text as it is, and each rule then answers as it does for an unknown value.
+_LOOP_WORDS_MAX, _LOOP_PASSES_MAX = 32, 256
+_LOOP_LEAD = r"\s*(?:(?:do|then|else|time|!|\{|\()\s+)*"
+_LOOP_OPEN = re.compile(_LOOP_LEAD + r"(?:for|while|until|select)(?![\w-])")
+_LOOP_FOR = re.compile(_LOOP_LEAD + r"(for\s+(\w+)\s+in\s+(.*?))\s*\Z", re.S)
+_LOOP_DONE = re.compile(r"\s*(done)(?![\w-])(.*)\Z", re.S)
+_LOOP_DO = re.compile(r"\s*do(?![\w-])")
+_LOOP_BODY_MARK = "\x03%d"
+
+
+class _LoopKept(Exception):
+    """A loop that is not read as its passes."""
+
+
+def _loop_passes(text: str, left: list) -> str:
+    """`text` with each `for` loop over literal words written as `NAME=word`, BODY for each word. `left` holds the
+    passes still allowed, in all."""
+    ends, spans, stack, loops = [], [], [], []
+    cursor = 0
+    segments = split_segments(text, ends)
+    for segment in segments:
+        at = text.find(segment, cursor)
+        if at < 0:
+            raise _LoopKept
+        cursor = at + len(segment)
+        spans.append((at, cursor))
+    for number, segment in enumerate(segments):
+        done = _LOOP_DONE.match(segment)
+        if done:
+            if not stack:
+                raise _LoopKept
+            opener = stack.pop()
+            if opener is None or stack:
+                continue   # a `while` loop stays; an inner loop is read with the body of the outer one
+            if done.group(2).strip() or ends[number] == "|":
+                raise _LoopKept
+            loops.append((opener, number))
+        elif _LOOP_OPEN.match(segment):
+            found = _LOOP_FOR.match(segment)
+            stack.append((number, found) if found else None)
+    if stack:
+        raise _LoopKept
+    out, copied = [], 0
+    for (number, found), last in loops:
+        start, stop = spans[number][0] + found.start(1), spans[last][0]
+        do = _LOOP_DO.match(segments[number + 1])
+        words = _RM_VALUE.findall(found.group(3))
+        if (not do or not words or len(words) > _LOOP_WORDS_MAX or _RM_VALUE.sub("", found.group(3)).strip()
+                or any(word.startswith("#") or _rm_literal(word) is None for word in words)):
+            raise _LoopKept
+        body = text[spans[number + 1][0] + do.end():stop]
+        if "<<" in text[start:stop] or "\x03" in text[start:stop]:
+            raise _LoopKept
+        passes = []
+        for word in words:
+            left[0] -= 1
+            if left[0] < 0:
+                raise _LoopKept
+            passes.append("%s=%s\n%s\n" % (found.group(2), word, _loop_passes(body, left)))
+        out += [text[copied:start]] + passes
+        copied = spans[last][0] + _LOOP_DONE.match(segments[last]).end(1)
+    return "".join(out + [text[copied:]])
+
+
+def unrolled_loops(cmd: str) -> str:
+    """The command with each `for` loop over literal words read as its passes (`i=a; BODY; i=b; BODY`), nested
+    loops too. A heredoc body stays as written. The command comes back as it is when a word is not literal, a loop
+    is over the caps, holds a heredoc, or pipes or redirects its `done`, when `do` and `done` do not match, in
+    PowerShell text, and on a crash of this read."""
+    if "for" not in cmd or is_powershell(cmd):
+        return cmd
+    try:
+        spans = []
+        _walk_heredocs(cmd, spans=spans)
+        lines, bodies = cmd.split("\n"), []
+        for start, end in reversed(spans):
+            if end > start:
+                lines[start:end] = [_LOOP_BODY_MARK % len(bodies)]
+                bodies.append((start, end))
+        original = cmd.split("\n")
+        text = _loop_passes("\n".join(lines), [_LOOP_PASSES_MAX])
+        for number, (start, end) in enumerate(bodies):
+            text = re.sub(re.escape(_LOOP_BODY_MARK % number) + r"(?!\d)",
+                          lambda _: "\n".join(original[start:end]), text)
+        return type(cmd)(text)
+    except Exception:
+        return cmd
 
 
 _RM_END = ("", ";", "&", "|", "\n", ")", "#", " ", "\t")

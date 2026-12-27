@@ -69,6 +69,7 @@ from guard_core import (
 )
 from guard_frozen import MUTATING_COMMAND, _shell_write_hit, frozen_write_hit, interpreter_may_write, interpreter_write_hit, left_to_frozen
 from guard_merge import CREATE_SESSION_TOOL, dir_the_call_names
+from guard_rm_var import unrolled_loops
 from guard_shared_tree import (
     SESSION_ID_RE, STASH_READ_ACTIONS, clean_deletes_files, in_any_session_scratchpad, stash_action,
     under_session_scratchpad,
@@ -787,8 +788,32 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
     for move in moves:
         if elsewhere(move, where) and not _own_red_run(payload, roots[0], move):
             return (OTHER_CLONE_CD_DETAIL if clone_hit.get(move) else OTHER_CHECKOUT_CD_DETAIL) + move
+    # The write scan reads a `for` loop over literal words as its passes; the `cd`, git and script reads take `raw`.
+    looped = ""
+    if targets is None and writes:
+        passes = unrolled_loops(raw)
+        looped = command if passes == raw else strip_heredoc_bodies(passes)
+
+    def destination(hit, judge):
+        """`hit`, or the destination of the `cp` or `mv` that reads it, where that destination is judged too."""
+        from guard_frozen import _resolve_vars
+        from guard_handoff import scratchpad_copies   # imported late: guard_handoff's imports reach this file
+        try:
+            copies = scratchpad_copies(_resolve_vars(looped), where)
+            sources = {os.path.normcase(source) for _verb, source, _dest, _into in copies}
+            if os.path.normcase(shell_abs(hit, where) or "") not in sources:
+                return hit
+
+            def no_source(target, at, *verb):
+                full = shell_abs(target, at)
+                return bool(full) and os.path.normcase(full) not in sources and judge(target, at, *verb)
+            return _shell_write_hit(looped, where, no_source, follow_cd=True, predicate_command=True) or hit
+        except Exception:
+            return hit
+
     def scan(judge):
-        hit = _shell_write_hit(command, where, judge, follow_cd=True, predicate_command=True) if writes else ""
+        hit = _shell_write_hit(looped, where, judge, follow_cd=True, predicate_command=True) if writes else ""
+        hit = destination(hit, judge) if hit else hit
         if not hit and interpreter_may_write(raw):
             hit = interpreter_write_hit(raw, where, judge)
         return hit

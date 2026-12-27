@@ -11,8 +11,9 @@ import warnings
 from guard_core import (
     ASSIGNMENT, DURATION, ENV_PATTERN_COMMANDS, FIND_EXEC_ACTIONS, INTERPRETER_HEREDOC, NODE_WORDS,
     POWERSHELL_CALL, PYTHON_WORDS, REDIRECT, SHELL_HEREDOC, TIMEOUT_FLAGS_BARE, TIMEOUT_FLAGS_WITH_VALUE,
-    _interpreter_command, _split_heredocs, _walk_heredocs, _without_message_values, is_powershell, norm,
-    script_language, segment_tokens, split_segments,
+    _SCRIPT_RUNNER, _SHELL_RUNNER, _drop_heredoc_bodies, _feeds_data, _interpreter_command, _runs_written_file, _split_heredocs,
+    _walk_heredocs, _without_message_values, interpreter_bodies, is_powershell, norm, script_language, segment_tokens,
+    split_segments,
 )
 
 
@@ -1025,6 +1026,58 @@ def _script_bodies_as_text(cmd: str) -> str:
         if quote and body and lang and not SHELL_HEREDOC(header):
             cmd = cmd.replace(body, "\n".join([_elide_substitutions(body)] + script_spots(body, lang)), 1)
     return cmd
+
+
+# A `.` that opens a glob in a script's text, as in a regex, and a line whose call globs on purpose.
+_DOT_GLOB = re.compile(r"\.(?=[*?\[])")
+_GLOB_CALL = re.compile(r"(?<![\w$])(?:i?glob|rglob|globSync|fnmatch(?:case)?|fnmatch\.filter)\s*\(")
+
+
+def _script_as_lines(body: str, lang: str) -> str:
+    """A quoted python or node script body without what only the script's own language reads: its comments and
+    prose strings, a backtick or `$( )` inside a quoted string, an escaped quote or backtick, and the `.` of a
+    regex's wildcard. The texts that stay shell follow it: each shell call (`script_spots`), and each line the
+    script runs that holds a substitution. A body that python cannot parse comes back as written."""
+    from guard_frozen import _js_shell_lines, py_spots   # the home of both readings; it imports this module
+    python = lang == "py"
+    if python:
+        import ast
+        try:
+            ast.parse(body)
+        except (SyntaxError, ValueError):
+            return body
+    text = _ESCAPED_QUOTE.sub(lambda m: m.group(0) if m.group(0) == "\\\\" else "_", body).replace("\\`", "_")
+    text = _blank_code_prose(text, python)
+    text = re.sub(_STRING, lambda m: m.group(0) if m.group(0)[0] == "`" else _elide_substitutions(m.group(0)), text)
+    text = "\n".join(line if _GLOB_CALL.search(line) else _DOT_GLOB.sub("_", line) for line in text.split("\n"))
+    ran = py_spots(body, lines=True) if python else _js_shell_lines(body)
+    spots = script_spots(body, lang, files=False)
+    return "\n".join([text] + spots + [line for line in ran if "$(" in line or "`" in line])
+
+
+def written_scripts_as_lines(raw: str) -> str:
+    """The command with each quoted heredoc body that is written to a file, and that python or node then runs in the
+    same call, read as that script (`_script_as_lines`). A body a shell also runs, an unquoted body, and a body this
+    cannot read stay as written."""
+    if "<<" not in raw:
+        return raw
+    try:
+        scripts = {body: lang for lang, body, quote in interpreter_bodies(raw) if quote and lang in ("py", "js")}
+        if not scripts:
+            return raw
+        spans = []
+        bodies = _walk_heredocs(raw, spans=spans)[1]
+        text = _without_message_values(_drop_heredoc_bodies(raw))
+        lines = raw.split("\n")
+        for (quote, body, header), (start, end) in reversed(list(zip(bodies, spans))):
+            header = _without_message_values(header)
+            if (quote and body in scripts and _feeds_data(header, False) and not SHELL_HEREDOC(header)
+                    and _runs_written_file(text, [header], _SCRIPT_RUNNER)
+                    and not _runs_written_file(text, [header], _SHELL_RUNNER)):
+                lines[start:end] = [_script_as_lines(body, scripts[body])]
+        return "\n".join(lines)
+    except Exception:
+        return raw
 
 
 def env_refusal(cmd: str, subs_only: bool = False, heredoc: bool = False):
