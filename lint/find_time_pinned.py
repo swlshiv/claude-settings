@@ -17,6 +17,7 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
 - wait-cap: a fixed time bound on a wait for a condition or a child process, or the poll interval of such
   a capped wait loop (a hang guard).
   Kept apart because it may be fine. The plan decides case by case.
+- retry: a rerun of a failed test (decision test-practices, P6). See "Test retries" below.
 - fixed-number: a number written in code, outside the tests, that is neither an outsider's limit nor the owner's
   (decision outsider-fixed-numbers). Only `--check --base REF` reads it. See "Fixed numbers" below.
 
@@ -64,6 +65,17 @@ it still counts when it is an operand of `-` or the receiver or argument of `.ti
 `.duration(to:`: that is a measured duration. An assert's message argument is not read. Clock reads inside a Swift interpolation
 hole are masked.
 
+Test retries, read apart from the files above, also from YAML:
+- A runner config (a playwright, vitest, jest, wdio or cypress `*.config.*` or `*.conf.*` file, a `*config.*` JS file
+  that imports from one, or nextest.toml): `retries` or `retry` set to anything but 0 or false.
+- JS that is read and runner configs: `retryTimes(` above 0. Python tests: a `pytest.mark.flaky` or `flaky.flaky` mark.
+- Workflows and actions under .github/, Makefiles, `*.mk`, pytest ini files, package.json and shell scripts, comments
+  cut: `-retry-tests-on-failure`, `-test-iterations` above 1 without `-run-tests-until-failure` (that is a stress run),
+  `--reruns` above 0, and `--retries` above 0 on a command that names playwright, nextest, vitest, jest or mocha. A
+  shell test's quoted strings and here-documents are fixtures.
+A network retry, a rerun of a CI job and a retry in product code are none. Blind spots: a switch in a Python or JS
+script, `retries` set in a spec file (`describe.configure`), and an .xctestplan's repetition mode.
+
 Keep marker: a comment on the finding's own line, `# time-pinned-ok: <reason>` (Python, shell) or
 `// time-pinned-ok: <reason>` (JS, TS, Swift), keeps that finding out of the listing. It keeps every
 category except an elapsed-assert, which stays listed: a timed test uses a synthetic clock, and the marker
@@ -72,6 +84,8 @@ keeps nothing. It is read from real comments only: Python from tokenizer comment
 the `//` comment spans the masker blanks (a block comment is not a marker). A kept finding is counted,
 never listed.
 
+The keep marker keeps a retry as it keeps a sleep.
+
 Paths are relative to <root>. Output is one `<path>:<line>: <category>: <source line>` per finding
 (one per line and category), then `UNREAD <path>: <reason>` per file that could not be read, then a
 summary. The summary ends `; kept N` when N > 0 findings were kept by the marker. `--json` holds listed
@@ -79,7 +93,7 @@ findings only, and its counts leave kept findings out. A file that cannot be rea
 never clean.
 Exit 0: nothing listed, nothing unread (kept findings alone leave it 0). Exit 1: findings listed. Exit 2:
 the root cannot be read, or nothing listed but some file unread, so the result is unknown.
-With `--check` the listing is the same, but the exit is 1 only when a sleep or an elapsed-assert is listed,
+With `--check` the listing is the same, but the exit is 1 only when a sleep, an elapsed-assert or a retry is listed,
 2 when only an unread file remains, and 0 when nothing else is listed: a wait-cap or a test-cap is a hang
 guard the owner keeps (item 345), so it never fails the check. Its summary counts hang guards apart and leaves
 them out of the time-pinned total and the file count.
@@ -106,8 +120,10 @@ number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. The number
 category. The listing and `--check` without `--base` read no source file, so an old number never fails; a changed line
 does. YAML, JSON and shell constants are out of step one. Limit: a number reached through another name or a helper
 (`n = 30; timeout = n`) is not read.
-Cost: one `git ls-files` (or one folder walk outside a git tree), one read of each scanned file, and one first-line
-read of each file with no extension that is named as a check tool. `--base` reads a touched Python check tool once more
+The summary and the `--json` counts name `retry` only when one is listed.
+Cost: one `git ls-files` (or one folder walk outside a git tree), one read of each scanned file, one first-line
+read of each file with no extension, and one more read of each file read for a retry,
+which is parsed only when its text holds a retry word. `--base` reads a touched Python check tool once more
 for fixed numbers. No process starts per file and none stays running.
 """
 import argparse
@@ -126,7 +142,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 
 MAX_BYTES = 8 * 1024 * 1024
 CATEGORIES = ("sleep", "elapsed-assert", "test-cap", "wait-cap")  # the listing's categories; fixed-number (FIXED) is read only under --base
-CHECK_FAILS = ("sleep", "elapsed-assert")  # the categories --check fails on, besides an unread file
+CHECK_FAILS = ("sleep", "elapsed-assert", "retry")  # the categories --check fails on, besides an unread file
 FIXED = "fixed-number"  # fails only under --check --base, on an added line of a non-test .py file
 NEW_FAILS = CHECK_FAILS + (FIXED,)  # the categories --check --base fails on
 WALK_SKIP = {".git", "node_modules", ".build", "DerivedData", "venv", ".venv"}
@@ -135,6 +151,7 @@ TEXT_MAX = 120
 REMEDY = {
     "sleep": "remedy: wait on the event, or inject a fake clock; a real wait needs `time-pinned-ok: <reason>` in a comment on that line",
     "elapsed-assert": "remedy: inject a synthetic clock and assert on it; time-pinned-ok does not keep an elapsed-assert",
+    "retry": "remedy: find the cause of the flake, or delete the test with its reason (decision test-practices, P6)",
     FIXED: "remedy: a time limit on a subprocess goes, and the run stops on a hang with _nowindow.run_until_hang; read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
 }
 
@@ -2019,6 +2036,175 @@ def finder_kind(root, rel):
     return next((kind for w in words for name, kind in SHEBANGS.items() if re.fullmatch(name + r"[\d.]*", w)), None)
 
 
+# ---- test retries: runner configs, workflows, Makefiles, scripts ------------------------------------
+
+_RUNNER_NAME = re.compile(r"(?:playwright|vitest|jest|wdio|cypress)[\w.-]*\.(?:config|conf)\.[cm]?[jt]sx?")
+_ANY_CONFIG = re.compile(r"[\w.-]*(?:config|conf)\.[cm]?[jt]sx?")
+_RUNNER_IMPORT = re.compile(r"""["'](?:@playwright/test|vitest/config|@jest/types|@wdio/types)["']""")
+SWITCH_FILES = {"Makefile", "makefile", "GNUmakefile", "pytest.ini", "setup.cfg", "tox.ini", "pyproject.toml",
+                "package.json"}
+_ITERATIONS = re.compile(r"""(?<![\w-])-test-iterations(?:\s+|=)["']?(\d+|\$)""")
+_RETRY_SWITCH = re.compile(r"(?<![\w-])-retry-tests-on-failure(?![\w-])")
+_RERUNS = re.compile(r"""(?<![\w-])--reruns(?:\s+|=)["']?(\d+|\$)""")
+_RETRIES = re.compile(r"""(?<![\w-])--retries(?:\s+|=)["']?(\d+|\$)""")
+_TEST_RUNNER = re.compile(r"playwright|nextest|vitest|jest|mocha")  # `--retries` of another tool retries a download
+_QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
+_JS_RETRY_KEY = re.compile(r"""(?<![\w$.])(?:retries|retry)\s*(?::|=(?![=>]))|(["'])(?:retries|retry)\1\s*:""")
+
+
+# Every spelling of a retry holds one of these, so a file without one is not parsed again.
+_RETRY_NEEDLE = re.compile(r"retr|rerun|flaky|test-iterations", re.I)
+
+
+def retry_reader(root, rel):
+    """How `rel` is read for a test retry: "js", "python", "toml", "switches" or "shell"; None when it is not read."""
+    import check_retired_names  # the one home of the vendored paths (SKIP)
+    parts = rel.split("/")
+    base, folders = parts[-1], parts[:-1]
+    ext = os.path.splitext(base)[1]
+    if rel.startswith("docs/") or CHECK_SKIP_DIRS & set(folders) or check_retired_names.skipped(rel):
+        return None
+    if base == "nextest.toml":
+        return "toml"
+    if base in SWITCH_FILES or ext == ".mk" or (ext in (".yml", ".yaml") and ".github" in folders):
+        return "switches"
+    if ext in JS_EXTS:
+        return "js" if _ANY_CONFIG.fullmatch(base) or finder_kind(root, rel) == "js" else None
+    if ext in SHELL_EXTS:
+        return "shell"
+    if ext == ".py":
+        return "python" if kind_of(rel) == "python" else None
+    path = os.path.join(root, rel)
+    if ext or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "rb") as f:
+            first = f.readline(200)
+    except OSError:
+        return "shell"
+    words = first[2:].decode("ascii", "replace").split() if first.startswith(b"#!") else []
+    return "shell" if any(SHEBANGS.get(w.rsplit("/", 1)[-1]) == "shell" for w in words) else None
+
+
+def js_retries(rel, text):
+    """A retry count in a runner config, and a `retryTimes(` call in any JS that is read."""
+    base = rel.rsplit("/", 1)[-1]
+    comments = []
+    m = mask_js(text, comments)
+    hits = Hits(m)
+    if _RUNNER_NAME.fullmatch(base) or (_ANY_CONFIG.fullmatch(base) and _RUNNER_IMPORT.search(text)):
+        for mm in _JS_RETRY_KEY.finditer(text):
+            if m[mm.start()] != text[mm.start()]:
+                continue  # inside a comment or a string
+            value = m[mm.end():scan_expr(m, mm.end())].strip()
+            if value not in ("0", "false"):
+                hits.add(mm.start(), "retry")
+    for mm in re.finditer(r"(?<![\w$])retryTimes\s*\((?!\s*0\s*[,)])", m):
+        hits.add(mm.start(), "retry")
+    return hits.found, kept_lines(text, comments, KEEP_MARKER["js"])
+
+
+def python_retries(text):
+    """A `flaky` mark that reruns: `pytest.mark.flaky`, or `flaky` from the flaky package. A string is never one."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tree = ast.parse(text)
+    imports = {a.asname or a.name: node.module + "." + a.name for node in ast.walk(tree)
+               if isinstance(node, ast.ImportFrom) and node.module for a in node.names}
+    found = set()
+    for node in ast.walk(tree):
+        name = dotted(node) if isinstance(node, (ast.Name, ast.Attribute)) else None
+        if name and imports.get(name, name) in ("pytest.mark.flaky", "flaky.flaky"):
+            found.add((node.lineno, "retry"))
+    return found, python_kept(text)
+
+
+def switches_retry(command):
+    """True for a command line that reruns a failed test. `-run-tests-until-failure` makes iterations a stress run."""
+    def above(pattern, least):
+        return any(v == "$" or int(v) > least for v in pattern.findall(command))
+
+    return bool(_RETRY_SWITCH.search(command) or above(_RERUNS, 0)
+                or (_TEST_RUNNER.search(command) and above(_RETRIES, 0))
+                or ("-run-tests-until-failure" not in command and above(_ITERATIONS, 1)))
+
+
+def line_retries(rel, text, reader):
+    """A retry in a file read line by line, comments cut by workflow_steps.uncommented. Backslash-continued lines
+    are one command, listed at the line that holds the switch. A shell test's quoted strings and here-documents
+    are its fixtures, so only its bare words count."""
+    import workflow_steps  # the one home of the comment cut for workflows, Makefiles and shell
+    lines = text.split("\n")
+    parts = rel.split("/")
+    stem = os.path.splitext(parts[-1])[0]
+    fixtures = reader == "shell" and bool({"tests", "test"} & set(parts[:-1]) or stem.startswith("test_")
+                                          or stem.endswith(("_test", "-selftest")))
+    bodies = list(lines)
+    if fixtures:
+        import guard_core  # the one home of the here-document walk
+        spans = []
+        guard_core._walk_heredocs(text, spans=spans)
+        for start, end in spans:
+            for k in range(start, min(end + 1, len(lines))):
+                bodies[k] = ""
+    ini = parts[-1] in ("setup.cfg", "tox.ini", "pytest.ini")
+    code, kept = [], set()
+    for n, line in enumerate(bodies, 1):
+        line = line.rstrip("\r")
+        cut = "" if ini and line.lstrip().startswith(";") else (workflow_steps.uncommented(line) or [""])[0]
+        marker = KEEP_MARKER["python"].search(line[len(cut):])
+        if marker and marker.group(1).strip():
+            kept.add(n)
+        code.append(_QUOTED.sub("''", cut) if fixtures else cut)
+    found = set()
+    if reader == "toml":
+        for n, line in enumerate(code, 1):
+            got = re.match(r"\s*retries\s*=\s*(.*?)\s*$", line)
+            if got and got.group(1) != "0" and not re.search(r"\bcount\s*=\s*0\b", got.group(1)):
+                found.add((n, "retry"))
+        return found, kept
+    start = 0
+    while start < len(code):
+        end = start
+        while code[end].endswith("\\") and end + 1 < len(code):
+            end += 1
+        if switches_retry(" ".join(c.rstrip("\\") for c in code[start:end + 1])):
+            marks = ("-retry-tests-on-failure", "--reruns", "--retries", "-test-iterations")
+            found.update((n + 1, "retry") for n in range(start, end + 1) if any(w in code[n] for w in marks))
+        start = end + 1
+    return found, kept
+
+
+def add_retries(root, rel, findings, unread):
+    """Append the retries of `rel` to findings, or `rel` to unread. Returns the count the keep marker holds back."""
+    reader = retry_reader(root, rel)
+    if reader is None or any(u["path"] == rel for u in unread):
+        return 0
+    try:
+        with open(os.path.join(root, rel), "rb") as f:
+            data = f.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError(f"over {MAX_BYTES} bytes")
+        text = data.decode("utf-8-sig")
+        if not _RETRY_NEEDLE.search(text):
+            return 0
+        if reader == "js":
+            found, kept = js_retries(rel, text)
+        elif reader == "python":
+            found, kept = python_retries(text)
+        else:
+            found, kept = line_retries(rel, text, reader)
+    except (OSError, SyntaxError, ValueError, RecursionError, MemoryError) as e:
+        unread.append({"path": rel, "reason": f"cannot be read for a retry: {type(e).__name__}: {e}"})
+        return 0
+    rows = re.split(r"\r\n|\r|\n", text)
+    for line, category in sorted(found):
+        if line not in kept:
+            findings.append({"path": rel, "line": line, "category": category, "lang": reader,
+                             "text": rows[line - 1].strip()[:TEXT_MAX]})
+    return sum(1 for line, _ in found if line in kept)
+
+
 # ---- driver ------------------------------------------------------------------------------------------
 
 def scan_file(root, rel, kind):
@@ -2054,10 +2240,17 @@ def read_added(root, base):
     import check_comment_narration as narration
     try:
         return narration.added_lines(base, None, cwd=root, classify=lambda rel: (
-            kind_of(rel) or source_kind(rel) or ("tool" if check_tool_name(rel) else None))), None
+            kind_of(rel) or source_kind(rel) or ("tool" if check_tool_name(rel) else None)
+            or retry_reader(root, rel))), None
     except narration.Unread as e:
         print(f"unknown: base {base} cannot be read ({' '.join(str(e).split())})")
         return None, 2
+
+
+def retry_count(findings):
+    """The summary's `retry` part, only when there is one."""
+    n = sum(f["category"] == "retry" for f in findings)
+    return f", retry {n}" if n else ""
 
 
 def report_new_only(root, added, findings, unread, counts, kept_total):
@@ -2087,7 +2280,7 @@ def report_new_only(root, added, findings, unread, counts, kept_total):
     print(f"{len(new)} new time-pinned in {len({f['path'] for f in new})} files "
           f"(sleep {sum(f['category'] == 'sleep' for f in new)}, "
           f"elapsed-assert {sum(f['category'] == 'elapsed-assert' for f in new)}, "
-          f"fixed-number {sum(f['category'] == FIXED for f in new)}); {old} old (allowed until a change touches the line); "
+          f"fixed-number {sum(f['category'] == FIXED for f in new)}{retry_count(new)}); {old} old (allowed until a change touches the line); "
           f"hang guards {hang} (allowed); {len(unread)} unread{kept}")
     if new:
         return 1
@@ -2134,7 +2327,12 @@ def main(argv=None):
             src = detail[line - 1].strip() if 0 < line <= len(detail) else ""
             findings.append({"path": rel, "line": line, "category": category, "lang": kind,
                              "text": src[:TEXT_MAX]})
+    for rel in files:
+        kept_total += add_retries(root, rel, findings, unread)
+    findings.sort(key=lambda f: (f["path"], f["line"]))
     counts = {c: sum(1 for f in findings if f["category"] == c) for c in CATEGORIES}
+    if any(f["category"] == "retry" for f in findings):
+        counts["retry"] = sum(f["category"] == "retry" for f in findings)
     if args.base is not None:
         return report_new_only(root, added, findings, unread, counts, kept_total)
     if args.json:
@@ -2150,14 +2348,14 @@ def main(argv=None):
             pinned = [f for f in findings if f["category"] in CHECK_FAILS]
             nfiles = len({f["path"] for f in pinned})
             print(f"{len(pinned)} time-pinned in {nfiles} files (sleep {counts['sleep']}, "
-                  f"elapsed-assert {counts['elapsed-assert']}); hang guards "
+                  f"elapsed-assert {counts['elapsed-assert']}{retry_count(pinned)}); hang guards "
                   f"{counts['test-cap'] + counts['wait-cap']} (allowed; check each cap sits well above the run); "
                   f"{len(unread)} unread{kept}")
         else:
             nfiles = len({f["path"] for f in findings})
             print(f"{len(findings)} time-pinned in {nfiles} files (sleep {counts['sleep']}, "
                   f"elapsed-assert {counts['elapsed-assert']}, test-cap {counts['test-cap']}, "
-                  f"wait-cap {counts['wait-cap']}); {len(unread)} unread{kept}")
+                  f"wait-cap {counts['wait-cap']}{retry_count(findings)}); {len(unread)} unread{kept}")
     if args.check:
         # A wait-cap or a test-cap is a hang guard the owner keeps (item 345), so it never fails the check.
         if any(f["category"] in CHECK_FAILS for f in findings):
