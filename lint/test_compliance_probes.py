@@ -10003,7 +10003,7 @@ class Lifts(LiftsSteps, unittest.TestCase):
                 ("python docstring", "tools/g.py", "\"\"\"Never answers %s\"\"\"\nprint('%s')\n")):
             with self.subTest(case):
                 command = '"$CLAUDE_PROJECT_DIR"/' + rel
-                self.quiet(self.repo(self.hooks(command), **{rel: text % (self.ALLOW, self.DENY)}))
+                self.quiet(self.repo(self.hooks(command), **{rel: text % (self.ALLOW, self.REFUSE)}))
 
     def run_forms(self):
         """(case, hook command, the script that the command runs): the path is not the last word of the command."""
@@ -10013,11 +10013,11 @@ class Lifts(LiftsSteps, unittest.TestCase):
 
     def test_a_script_that_a_wrapper_or_a_cd_runs_is_read(self):
         for case, command, rel in self.run_forms():
-            for answer, red in ((self.DENY, False), (self.ALLOW, True)):
+            for answer, red in ((self.REFUSE, False), (self.ALLOW, True)):
                 with self.subTest(case, red=red):
                     # h.py at the root has the other answer, so only the script that runs gives the verdict.
                     files = {"scripts/run-hook.sh": '#!/bin/sh\nn=$1; shift; exec "${0%%/*}/$n" "$@"\n',
-                             "h.py": "print('%s')\n" % (self.DENY if red else self.ALLOW),
+                             "h.py": "print('%s')\n" % (self.REFUSE if red else self.ALLOW),
                              rel: "print('%s')\n" % answer}
                     repo = self.repo(self.hooks(command), **files)
                     if red:
