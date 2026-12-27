@@ -172,7 +172,7 @@ One line each, with the reason the text stays.
 - janitor: "Each new rule gets a row in rule_mechanisms.json". Unmeasured.
 - GUIDE: "runs against every repository" omits roots detail. The GUIDE covers roots later.
 - session-end record: "owner ask, undated" constant. An undated owner ask. Cannot be dated.
-- session-end record title: already says armed. The file name keeps "disarmed" by design. No change.
+- session-end record title: already says armed. No change.
 - `session_end_sweep.py` comment on the Windows job. Checked true (`checks-windows-sweep` runs the sweep and mutation suites).
 - `install_schtasks.py` docstring named a missing `install_launchd` function. Fixed in this change.
 - daily installers: "the job is loaded on any machine". Unmeasured.
