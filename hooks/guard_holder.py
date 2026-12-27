@@ -117,7 +117,8 @@ def _locked(judge):
 
 
 def _interrupted(transcript, agent: str) -> bool:
-    """True when the last record of the agent's transcript is the harness's interrupt note: TaskStop or Esc ended it."""
+    """True when the harness's last record in the agent's transcript says it stopped: the interrupt note (TaskStop or Esc)
+    or an API error record."""
     if not isinstance(transcript, str) or not transcript:
         return False
     import override
@@ -128,8 +129,11 @@ def _interrupted(transcript, agent: str) -> bool:
         path = next((found for found in own_session.workflow_agent_transcripts(transcript)
                      if os.path.basename(found) == name), "")
     last = next(override._records_backward(path), None)
-    return (isinstance(last, dict) and last.get("type") == "user"
-            and override._assistant_text(last).startswith(override.INTERRUPT_NOTE))  # the text blocks of any record
+    if not isinstance(last, dict):
+        return False
+    return last.get("isApiErrorMessage") is True or (
+        last.get("type") == "user"
+        and override._assistant_text(last).startswith(override.INTERRUPT_NOTE))  # the text blocks of any record
 
 
 def _gone(hold: list, caller: str) -> bool:
