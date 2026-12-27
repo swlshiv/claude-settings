@@ -17,7 +17,8 @@ no other line. A failed select gives `select-failed` and no `also` line.
 `--every-code-file` also asks each code file that HEAD holds, whether or not a change holds it, and judges it as a
 changed path is judged. Code is what `lint/code_check_standard.json` names by suffix or first line, the NOT_ASKED rows
 aside, or what a part's `code` matches. Not asked: a test of the profile, a file under the layout's design folder, and
-every other path (data, SQL, templates, Dockerfile, Makefile). A test that over half the tests import is not seen. It
+every other path (data, SQL, templates, Dockerfile, Makefile, a language that the standard does not list and no part's
+`code` matches). A test that over half the tests import is not seen. It
 prints one `every-code-file` line that counts them. `skip-any` still reads the changes alone. Cost: one `select` process
 per code file, with no time cap (a picker that takes many paths is asked in runs of many).
 It also replays the stored red runs of that profile, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`:
