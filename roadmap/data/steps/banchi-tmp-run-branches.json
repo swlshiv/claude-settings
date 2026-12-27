@@ -1,12 +1,12 @@
 {
  "id": "banchi-tmp-run-branches",
- "title": "Delete banchi's piled-up tmp-run branches and find what pushes them",
+ "title": "Banchi's sessions leave tmp-run branches behind",
  "status": "todo",
  "repo": "swlshiv/banchi",
  "phase": "next",
  "blockedBy": [],
- "updatedAt": "2026-12-26T21:28:13-06:00",
+ "updatedAt": "2026-12-26T21:30:46-06:00",
  "why": "banchi's origin held 708 tmp-run-* branches on Dec 26, up from 237 two days before.",
  "source": "CI speed lane, 21:27 CST Dec 26.",
- "note": "For a session on the owner's computer: delete those whose last commit is on main or an archive branch (standing grant), and find the job or test that makes them. The cloud cannot delete remote branches."
+ "note": "Mac session 21:32 CST Dec 26: 167 tmp-run-* left (not 708); banchi sessions push them per try.yml's header and skip its archive-then-delete step. Proposed fix: try.yml removes its own branch in a last job. Owner of the work: banchi's lead."
 }
