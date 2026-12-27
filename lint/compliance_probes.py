@@ -294,7 +294,8 @@ lifts: the child's tracked .claude/settings.json and settings.local.json lift no
   (but for the names the system or the runner owns, SYSTEM_ENV), or a PreToolUse or PermissionRequest hook whose
   command or script answers allow once comments and Python docstrings are left out. The script of a `run-hook.sh` is
   the one in the wrapper's folder, never a root file of that name, and a path after a `cd` is read from that folder. A script that is no tracked file
-  is unknown. A paragraph of the child's rule files that names the key, or the hook's script, says "known exemption"
+  is unknown, but for a program of a bin folder outside the project, a node_modules program and a `-m` module that
+  no tracked file is: each reads as its bare name does. A paragraph of the child's rule files that names the key, or the hook's script, says "known exemption"
   and names a live `rule:<id>` passes it, as for `supersede`. No tracked settings file is n/a; an unreadable one is
   unknown. Limits: the env names are the reads written with `os.environ`, `getenv` or `env`, of a literal or a named
   string; a hook is not run, so an answer built from parts, or made by a file that its script calls, is not seen. A
@@ -2147,8 +2148,8 @@ ANCHORED = ("/", "~", "$", "`")  # a path that starts so does not hang on the cu
 
 
 def script_runs(command, moves=()):
-    """(the `cd` targets before it, the script word, the words after it, True for the command word itself) of each
-    script that shell text `command` runs. A `cd` with no target is the target ""."""
+    """(the `cd` targets before it, the script word, the words after it, True for the command word itself, or None for
+    the file of a `-m` module) of each script that shell text `command` runs. A `cd` with no target is the target ""."""
     moves = list(moves)
     for segment in shell_segments(command, False):
         tokens = segment_tokens(strip_redirections(segment))
@@ -2178,7 +2179,9 @@ def script_runs(command, moves=()):
             inline = INLINE_FLAGS if word in INLINE_SCRIPT_SHELLS else INLINE_FLAGS_BUT_SHELLS
             if operand and "-" not in before and not inline.intersection(before):
                 after = rest[rest.index(operand) + 1:] if operand in rest else []
-                yield tuple(moves), operand.rstrip(")"), after, False
+                # `_script_operand` spells a module as its file, a word that the command does not hold.
+                module = operand not in rest and operand.endswith(".py") and not {"$", "`"}.intersection(operand)
+                yield tuple(moves), operand.rstrip(")"), after, None if module else False
 
 
 def relative_scripts(command, files):
@@ -5623,6 +5626,8 @@ def hook_code(rel, text):
 HOOK_WRAPPER = "run-hook.sh"
 # The wrapper and the script word after it, as text: the word names a file of the wrapper's folder, never of the root.
 WRAPPED = re.compile(r"""(?<![\w.-])(%s["']?[ \t]+)["']?([^\s;&|()<>"'`]+)""" % re.escape(HOOK_WRAPPER))
+# A program of the system or of the user, outside the project: it reads as its bare name does.
+SYSTEM_PROGRAM = re.compile(r"^(?:/|~/|\$HOME/|\$\{HOME\}/)(?:[^$`]*/)?s?bin/[^/$`]+$")
 PROJECT_DIR = re.compile(r"\$\{CLAUDE_PROJECT_DIR(?::-[^}]*)?\}|\$CLAUDE_PROJECT_DIR(?!\w)")
 PROJECT_ROOT = "\0"  # stands for the project folder in an expanded word
 SHELL_VAR = re.compile(r"\$\{(\w+)\}|\$(\w+)")
@@ -5665,7 +5670,15 @@ def hook_scripts(command, files):
             folder = path_of(target, folder)
         rel = path_of(script, folder)
         if rel not in files:
-            unfound.append(script)
+            if program is None:
+                stem = script[:-len(".py")]
+                main = stem + "/__main__.py"
+                if rel and rel[:-len(".py")] + "/__main__.py" in files:
+                    found.append(rel[:-len(".py")] + "/__main__.py")
+                elif any(("/" + f).endswith(("/" + script, "/" + main)) for f in files):
+                    unfound.append(script)  # a tracked module that the search path finds: which file cannot be told
+            elif not (name != HOOK_WRAPPER and ("node_modules/" in script or program and SYSTEM_PROGRAM.match(script))):
+                unfound.append(script)
             continue
         found.append(rel)
         if name == HOOK_WRAPPER and after:
@@ -5684,7 +5697,7 @@ def allow_hooks(root, files, hooks):
         scripts, missing, wrapped = hook_scripts(command, files)
         # A wrapper that the walk did not read, as after `xargs`: which file it runs cannot be told.
         missing += [word for _, word in WRAPPED.findall(hook_code("", command))
-                    if posixpath.splitext(word)[1] and word not in wrapped]
+                    if word not in wrapped and word not in ("]", "]]")]  # `[ -x run-hook.sh ]` runs nothing
         unfound += [(event, word) for word in missing]
         # A tracked file that the command names some other way, as through `xargs`. After a `cd` a bare name may
         # mean another file, so only the walk reads it.
@@ -5840,7 +5853,11 @@ def main_parent(argv):
             print("%s: unknown - the probe crashed: %s" % (group, one_line(repr(err))))
             codes.add(2)
         sys.stdout.flush()
-    return 1 if 1 in codes else 2 if codes - {0} else 0
+    code = 1 if 1 in codes else 2 if codes - {0} else 0
+    if code:
+        print("parent: this is our own tree judged as a child is. A group or item that does not fit it gets its reason in "
+              "PARENT_SKIPS or PARENT_ITEM_SKIPS.")
+    return code
 
 
 def report_only(group, root):
