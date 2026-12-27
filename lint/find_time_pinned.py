@@ -1338,11 +1338,11 @@ def fixed_bound(node):
 
 def ms_budgets(order):
     """The lines of the asserts that put a fixed upper bound on a value named for milliseconds that may come from a
-    clock. A field of an object that no call of the file gave, or a name that only ever holds a number or such a field,
-    reads no clock."""
-    given, assigned = set(), {}  # the names a call or a loop gave; {name: every value assigned to it}
+    clock. It reads no clock only when it is a written number, or a field of an imported settings object or of one
+    written with numbers."""
+    given, assigned, imported = set(), {}, set()  # given: names a call, a loop or a parameter gave
     for node in order:
-        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.AugAssign)) and node.value is not None:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for t in targets:
                 assigned.setdefault(dotted(t), []).append(node.value)
@@ -1352,26 +1352,41 @@ def ms_budgets(order):
             given.update(dotted(x) for x in ast.walk(node.target))
         elif isinstance(node, (ast.With, ast.AsyncWith)):
             given.update(dotted(i.optional_vars) for i in node.items if i.optional_vars)
+        elif isinstance(node, ast.arg):
+            given.add(node.arg)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            imported.update(a.asname or a.name.split(".")[0] for a in node.names)
     given.discard(None)
 
-    def stored(value):
-        return py_number(value) or isinstance(value, ast.Attribute)
+    def literal(value):
+        return isinstance(value, ast.Dict) and all(map(py_number, value.values))
+
+    def settled(value, seen=()):
+        """True when `value` is a written number, or a field of an imported or literal settings object."""
+        if py_number(value):
+            return True
+        if isinstance(value, ast.BinOp):
+            return settled(value.left, seen) and settled(value.right, seen)
+        if isinstance(value, ast.Name):
+            values = assigned.get(value.id)
+            return (value.id not in given and value.id not in seen and bool(values)
+                    and all(settled(v, seen + (value.id,)) for v in values))
+        if not isinstance(value, (ast.Attribute, ast.Subscript)):
+            return False
+        root = value
+        while isinstance(root, (ast.Attribute, ast.Subscript)):
+            root = root.value
+        if not isinstance(root, ast.Name) or root.id in given:
+            return False
+        values = assigned.get(root.id)
+        return all(map(literal, values)) if values else root.id in imported
 
     def measured(node):
         if isinstance(node, ast.Call):
             return any(measured(a) for a in node.args if ms_named(a))
-        if isinstance(node, ast.Attribute):
-            base = node.value
-            while isinstance(base, (ast.Attribute, ast.Subscript, ast.Call)):
-                if isinstance(base, ast.Call) or dotted(base) in given:
-                    return True
-                base = base.func if isinstance(base, ast.Call) else base.value
-            return dotted(base) in given
-        if isinstance(node, ast.Subscript):  # a key of a dict that the file wrote with numbers only
-            values = assigned.get(dotted(node.value))
-            return not (values and all(isinstance(v, ast.Dict) and all(map(py_number, v.values)) for v in values))
-        values = assigned.get(dotted(node)) if isinstance(node, ast.Name) else None
-        return not (values and all(stored(v) for v in values))
+        if isinstance(node, ast.Name) and node.id not in assigned:
+            return True
+        return not settled(node)
 
     def budget(value, bound):
         return ms_named(value) and fixed_bound(bound) and measured(value)
@@ -2621,16 +2636,69 @@ def raced_timer_arms(m):
 
 
 _JS_LISTEN = re.compile(r"\.\s*(?:on|once|addListener|addEventListener)\s*\(")
-_JS_FAILS = re.compile(r"(?<![\w$.])throw(?![\w$])|new\s+\w*Error(?![\w$])|(?<![\w$])fail\s*\(")
-_JS_KILL = re.compile(r"""\.\s*kill\s*\(\s*(?:["']SIGKILL["']|9\s*\))""")
+_JS_CALLBACK = re.compile(r"(?:async\s+)?(?:(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=;{}]*)?=>|function\s*[\w$]*\s*\([^()]*\)(?=\s*\{))\s*")
+_JS_CLEARS = re.compile(r"(?:clearTimeout|clearInterval|[\w$.?]+\.\s*(?:off|removeListener|removeEventListener|removeAllListeners))\s*\(")
 
 
-def listener_capped_timers(m, text):
-    """The positions of each `setTimeout` in a `new Promise` executor that only caps an event: a listener of the
-    same executor resolves the promise, and the timer is the other way out. It rejects, fails, kills the child, or
-    resolves with another value. A timer that a listener only re-arms, or that resolves as the listener does, is a
-    wait of its own."""
-    found = set()
+def statements(m, a, b):
+    """Trimmed spans of the statements of m[a:b]: each ends at a `;`, or at a line end that nothing continues, outside
+    every bracket."""
+    found, depth, start = [], 0, a
+    for tok in re.compile(r"[()\[\]{};\n]").finditer(m, a, b):
+        ch = tok.group()
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif depth == 0:
+            if ch == "\n":
+                before = m[start:tok.start()].rstrip()
+                after = re.compile(r"\s*").match(m, tok.end()).end()
+                if not before or before[-1] in "+-*/%&|=<?:.," or re.compile(
+                        r"[.?:&|+*/=]|else(?![\w$])|catch(?![\w$])").match(m, after, b):
+                    continue
+            found.append(trimmed(m, start, tok.start()))
+            start = tok.end()
+    found.append(trimmed(m, start, b))
+    return [(x, y) for x, y in found if x < y]
+
+
+def whole_call(m, head, a, b):
+    """The match of `head`, a pattern that ends at a `(`, when m[a:b] is that one call and nothing else."""
+    hit = head.match(m, a, b)
+    return hit if hit and find_close(m, hit.end() - 1) == b - 1 else None
+
+
+def only_fails(m, a, b, reject):
+    """True when failing is all the timer callback m[a:b] does: each statement rejects the promise, throws, calls
+    `fail` or `assert.fail`, or ends the process with an error. Clearing a timer or a listener beside that is allowed."""
+    a, b = trimmed(m, a, b)
+    fails = (r"%s|" % re.escape(reject) if reject else "") + r"assert\s*\.\s*fail|fail"
+    if re.fullmatch(fails, m[a:b]):
+        return True
+    head = _JS_CALLBACK.match(m, a, b)
+    if not head:
+        return False
+    a = head.end()
+    if m.startswith("{", a) and find_close(m, a) == b - 1:
+        a, b = a + 1, b - 1
+    call = re.compile(r"(?:(?:return|void)\s+)?(?:(?<![\w$.])(?:%s)|process\s*\.\s*(exit))\s*(?:\?\.)?\s*\(" % fails)
+    failed = False
+    for x, y in statements(m, a, b):
+        hit = whole_call(m, call, x, y)
+        code = m[hit.end():y - 1].strip() if hit else ""
+        if re.compile(r"throw(?![\w$])").match(m, x, y) or (hit and (not hit.group(1) or (is_num(code) and code != "0"))):
+            failed = True
+        elif not whole_call(m, _JS_CLEARS, x, y):
+            return False
+    return failed
+
+
+def capped_timers(m, raced):
+    """The positions of each `setTimeout` that only caps a wait: its callback only fails, and what is awaited can still
+    end the wait the good way. In a `new Promise` executor that takes a listener of the same executor that resolves,
+    or a `Promise.race` beside the work (`raced`, the timer arms)."""
+    promises = []  # (start of the executor, its close, the name of reject, True when a listener resolves)
     for promise in re.finditer(r"(?<![\w$.])new\s+Promise(?![\w$])\s*", m):
         i = skip_generics(m, promise.end(), len(m))
         close = find_close(m, i) if m.startswith("(", i) else -1
@@ -2640,39 +2708,28 @@ def listener_capped_timers(m, text):
         if not head:
             continue
         names = [p.split(":")[0].strip() for p in (head.group(1) or head.group(2) or "").split(",") if p.strip()]
-        if not names:
-            continue
-        resolve, reject = [r"(?<![\w$.])%s(?![\w$])" % re.escape(n) for n in (names + ["reject"])[:2]]
-        timers = []  # (start, end of its arguments, close)
-        for timer in re.compile(r"(?<![\w$.])setTimeout\s*\(").finditer(m, head.end(), close):
-            end = find_close(m, timer.end() - 1)
-            if end >= 0:
-                timers.append((timer.start(), timer.end(), end))
+        heard = False
+        if names:
+            resolve = re.compile(r"(?<![\w$.])%s(?![\w$])" % re.escape(names[0]))
+            timers = [(t.start(), find_close(m, t.end() - 1))
+                      for t in re.compile(r"(?<![\w$.])setTimeout\s*\(").finditer(m, head.end(), close)]
+            for hit in _JS_LISTEN.finditer(m, head.end(), close):
+                end = find_close(m, hit.end() - 1)
+                if end >= 0 and any(not any(s <= use.start() < e for s, e in timers)
+                                    for use in resolve.finditer(m, hit.end(), end)):
+                    heard = True
+                    break
+        promises.append((i, close, names[1] if len(names) > 1 else "", heard))
 
-        def resolved(a, b, skip=()):
-            """What each use of the resolver in m[a:b] passes on: "" for none, and for the bare name."""
-            values = set()
-            for use in re.compile(resolve).finditer(m, a, b):
-                if any(s <= use.start() < e for s, _, e in skip):
-                    continue
-                at = re.compile(r"\s*").match(m, use.end()).end()
-                end = find_close(m, at) if m.startswith("(", at) else -1
-                values.add(m[at + 1:end].strip() if end >= 0 else "")
-            return values
-
-        heard = set()
-        for hit in _JS_LISTEN.finditer(m, head.end(), close):
-            end = find_close(m, hit.end() - 1)
-            if end >= 0:
-                heard |= resolved(hit.end(), end, timers)
-        if not heard:
+    found = set()
+    for timer in re.finditer(r"(?<![\w$.])setTimeout\s*\(", m):
+        close = find_close(m, timer.end() - 1)
+        if close < 0:
             continue
-        for start, args, end in timers:
-            a, b = split_args(m, args, end)[0]
-            other = resolved(a, b) - {""}
-            if (re.compile(reject).search(m, a, b) or _JS_FAILS.search(m, a, b) or _JS_KILL.search(text, a, b)
-                    or (other and not other & heard)):
-                found.add(start)
+        around = max((p for p in promises if p[0] < timer.start() < p[1]), default=None)
+        heard = around is None or around[3] or any(a <= timer.start() < b for a, b in raced)
+        if heard and only_fails(m, *split_args(m, timer.end(), close)[0], around[2] if around else ""):
+            found.add(timer.start())
     return found
 
 
@@ -2685,8 +2742,7 @@ def scan_js(text):
     lang = Lang(m, JS_DECL, JS_CLOCK, JS_PASS_THROUGH, js_function_returns)
     polls = Polls(lang, js_loops, js_opens_function, "js")
     virtual = virtual_spans(m)
-    raced = raced_timer_arms(m)
-    listened = listener_capped_timers(m, text)
+    capped = capped_timers(m, raced_timer_arms(m))
 
     def wait(pos, on_virtual_clock=False):
         """List a wait at pos. `on_virtual_clock` says that it is one the installed virtual clock drives."""
@@ -2711,7 +2767,7 @@ def scan_js(text):
             awaited = re.search(r"(?<![\w$])await\s+(?:[\w$]+\s*\.\s*)*$", before) is not None
             if (awaited and is_num(m[spans[0][0]:spans[0][1]], True)) or (
                     len(spans) >= 2 and is_num(m[spans[-1][0]:spans[-1][1]], True)):
-                if mm.start() in listened or any(a <= mm.start() < b for a, b in raced):
+                if mm.start() in capped:
                     hits.add(mm.start(), "wait-cap")
                 else:
                     wait(mm.start(), True)
@@ -2981,23 +3037,70 @@ def swift_lang(m):
 _SWIFT_ALARM = re.compile(r"(?<![\w$.])let\s+([A-Za-z_]\w*)\s*=\s*Task(?:\s*\.\s*detached)?\s*(?:\([^()]*\))?\s*(?=\{)")
 
 
-_SWIFT_FAILS = re.compile(r"(?<![\w$.])(?:XCTFail|fatalError|preconditionFailure|assertionFailure)\s*\(|Issue\s*\.\s*record")
+_SWIFT_FAILS = re.compile(r"(?:XCTFail|fatalError|preconditionFailure|assertionFailure|Issue\s*\.\s*record)\s*\(")
 
 
-def sets_an_exit(m, task, close, start, brace):
-    """True when the task sets a flag of its own that the loop's test holds as one way out, beside what it awaits."""
-    terms = split_top(m, start, brace, ("&&", ","))
-    if len(terms) < 2:
-        return False
-    flags = {hit.group(1) for hit in re.compile(r"(?<![\w$.])([A-Za-z_]\w*)\s*=\s*true(?![\w$])").finditer(m, task, close)}
-    return any(m[a:b].strip() == "!" + flag for a, b in terms for flag in flags)
+_SWIFT_NAP = re.compile(r"(?<![\w$.])(?:(?:Task|Thread)\s*\.\s*)?u?sleep\s*\(")
+_SWIFT_NAP_LINE = re.compile(r"(?:_\s*=\s*)?(?:try\s*[?!]?\s*)?(?:await\s+)?(?:(?:Task|Thread)\s*\.\s*)?u?sleep\s*\(")
+_SWIFT_CLOSURE_HEAD = re.compile(r"\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(?:@\w+\s+)*in(?![\w$])")
+
+
+def exit_setters(m, start, brace):
+    """A pattern for each assignment that ends the loop whose test is m[start:brace]: a flag that is one way out,
+    beside what the loop awaits, or a deadline that the test compares the clock with."""
+    terms = [m[a:b].strip() for a, b in split_top(m, start, brace, ("&&", ","))]
+    name = r"(?<![\w$.])(?:self\s*\.\s*)?%s\s*=(?!=)\s*"
+    found = []
+    if len(terms) > 1:
+        for term in terms:
+            flag = re.fullmatch(r"(!?)\s*(?:self\s*\.\s*)?([A-Za-z_]\w*)", term)
+            if flag:
+                found.append(name % flag.group(2) + ("true" if flag.group(1) else "false"))
+    for term in terms:
+        for one, other in re.findall(r"<=?\s*([A-Za-z_]\w*)$|^([A-Za-z_]\w*)\s*>", term):
+            found.append(name % (one or other) + r"[\w.]*(?:\(\s*\))?")
+    return found
+
+
+def alarm_only_fails(m, a, b, setters, slept=False):
+    """(True when each statement of the alarm task m[a:b] after its sleep fails the case or ends the loop, and does
+    nothing else; True when one of them does; True when the sleep is passed). An `if`, `guard` or `do` holds to the same
+    rule, so a failure inside one with more work after it is no cap."""
+    did = False
+    for x, y in statements(m, a, b):
+        word = re.compile(r"(if|guard|do)(?![\w$])").match(m, x, y)
+        if word:
+            blocks, i = [], word.end()
+            while i < y:
+                brace = header_brace(m, i)
+                close = find_close(m, brace) if brace >= 0 else -1
+                if close < 0 or close >= y:
+                    return False, did, slept
+                slept = slept or _SWIFT_NAP.search(m, i, brace) is not None
+                blocks.append((brace + 1, close))
+                i = close + 1
+            after = slept
+            for block in blocks:
+                ok, more, got = alarm_only_fails(m, *block, setters, slept)
+                if not ok:
+                    return False, did, slept
+                did, after = did or more, after or got
+            slept = after
+        elif not slept:
+            slept = whole_call(m, _SWIFT_NAP_LINE, x, y) is not None
+        elif (whole_call(m, _SWIFT_FAILS, x, y) or re.compile(r"throw(?![\w$])").match(m, x, y)
+              or re.compile(r"[\w.?!]+\.\s*resume\s*\(\s*throwing\s*:").match(m, x, y)
+              or any(re.compile(p).fullmatch(m, x, y) for p in setters)):
+            did = True
+        elif m[x:y] != "return":
+            return False, did, slept
+    return True, did, slept
 
 
 def alarm_spans(m):
     """The bodies of each alarm task beside a loop: `let t = Task { ... }`, cancelled by a `defer`, never awaited, with
-    a `while` after it in the same block. Its sleep only caps that loop when the task fails the case or ends the loop:
-    the loop tests the deadline that the task sleeps until, or a flag that the task sets. A task that makes the awaited
-    thing happen is a delay, not a cap."""
+    a `while` after it in the same block. Its sleep only caps that loop when failing the case or ending the loop is all
+    the task does after it. A task that makes the awaited thing happen is a delay, not a cap."""
     spans = []
     for task in _SWIFT_ALARM.finditer(m):
         close = find_close(m, task.end())
@@ -3009,13 +3112,14 @@ def alarm_spans(m):
             continue
         if re.compile(r"(?<![\w$.])%s\s*\.\s*(?:value|result)\b" % name).search(m, close, end):
             continue
-        until = re.compile(r"\.\s*sleep\s*\(\s*until\s*:\s*([A-Za-z_]\w*)").search(m, task.end(), close)
+        head = _SWIFT_CLOSURE_HEAD.match(m, task.end() + 1, close)
+        body = head.end() if head else task.end() + 1
         for loop in re.compile(r"(?<![\w$.])while(?![\w$])").finditer(m, close, end):
             brace = header_brace(m, loop.end())
-            ends_it = until and brace >= 0 and re.compile(
-                r"<\s*%s(?![\w$])|(?<![\w$.])%s\s*>" % ((re.escape(until.group(1)),) * 2)).search(m, loop.end(), brace)
-            if brace >= 0 and (ends_it or sets_an_exit(m, task.end(), close, loop.end(), brace)
-                               or _SWIFT_FAILS.search(m, task.end(), close)):
+            if brace < 0:
+                continue
+            ok, did, _ = alarm_only_fails(m, body, close, exit_setters(m, loop.end(), brace))
+            if ok and did:
                 spans.append((task.end(), close))
                 break
     return spans
