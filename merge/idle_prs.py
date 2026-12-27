@@ -9,7 +9,7 @@ This module reads and writes only through the host it is given (merge.Host or a 
 The age is judged on GitHub's clock (host.server_now(): the Date header of a GitHub reply the host already made), never the local one. A clock not read leaves the PR ready as unknown.
 It imports nothing from merge.py, which loads it. The caller passes `errors` (merge.Stop and the like) and `routes` (merge.DRAFT_ROUTES).
 
-Both callers leave alone a pull request that neither of the owner's logins (OWNER_LOGINS) opened (owner, 2026-12-27 15:57 CST). The sweep also skips a repository the owner's login cannot push to: a public one can hold thousands of open ones.
+Both callers leave alone a pull request that neither of the owner's logins (OWNER_LOGINS) opened (decision idle-red-pr-returns-to-draft). The sweep also skips a repository the owner's login cannot push to: a public one can hold thousands of open ones.
 A failed read or an unnamed author is unknown: that PR is left alone and the line says unknown. A failed push-permission or list read drafts nothing.
 Cost (merge.Host, one page of each list, merge.requiredChecks neither "none" nor "first-proof"): one repository read with the owner's login (can_push) and one open-pulls read per sweep, and nothing after the first where the login cannot push. Per non-draft PR of the owner's in the sweep (another's costs none): 1 `actions/runs` read (the host memoizes it, so head_state's run_state and the red branch read it again for nothing)
 and the 2 page reads of head_state's checks() (check-runs and statuses, one more call per extra page), 3 calls in all. head_state also reads the base's required names (the ruleset, and the classic protection when no ruleset names any),
