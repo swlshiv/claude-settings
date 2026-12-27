@@ -332,8 +332,8 @@ function prList(w, o) {
     const n = g.rows.length, nred = g.rows.filter(red).length, ny = g.rows.filter(yours).length, cloud = g.id.startsWith("session_");
     const kind = cloud ? "Cloud session" : "Local session", tail = g.id.slice(-4);
     const lead = g.hot ? g.rows[0] : g.rows.reduce((a, p) => (p.number > a.number ? p : a)), branch = g.id ? String(lead.branch || "").replace(/^lane\//, "") : "";
-    const plain = !g.id ? "No session named" : branch || `${kind} ${tail}`;
-    const name = !g.id ? '<h5 class="gn anon">No session named</h5>' : (branch ? `<h5 class="gn">${esc(branch)}</h5> ` : "") + `<span class="gk">${kind} <span class="id">${esc(tail)}</span></span>`;
+    const title = g.id ? lead.sessionTitle || "" : "", plain = !g.id ? "No session named" : title || branch || `${kind} ${tail}`;
+    const name = !g.id ? '<h5 class="gn anon">No session named</h5>' : (title || branch ? `<h5 class="gn">${esc(title || branch)}</h5> ` : "") + `<span class="gk">${kind} <span class="id">${esc(tail)}</span></span>`;
     const tags = (nred ? `<span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span></span>` : "") + (ny ? `<span class="tag you">${ny} ${ny === 1 ? "waits" : "wait"} on you</span>` : "");
     const shown = g.hot || n;                     // a marked group opens to its marked rows; the rest are one press away
     const ring = known ? "" : `<span role="img" aria-label="acts unknown" title="acts unknown">${RING}</span>`;
