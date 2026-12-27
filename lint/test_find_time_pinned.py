@@ -3436,13 +3436,21 @@ class RetryTest(FinderCase):
             ".github/workflows/setup.yml": (src(
                 "jobs:", "  e2e:", "    steps:",
                 "      - run: pip install playwright && playwright test --retries=2"), "--retries=2"),
+            ".github/workflows/grep.yml": (src(
+                "jobs:", "  e2e:", "    steps:",
+                '      - run: playwright test --grep "a;b" --retries=2',
+                '      - run: playwright test --grep "@a && @b" --retries=2',
+                "      - run: playwright test --shard=$(cat s | head -1) --retries=2"),
+                '"a;b"', "@a && @b", "--shard="),
+            "plugin.mk": (src("unit:", "\tpytest --retries 2"), "pytest --retries"),
         })
 
     def test_retries_on_a_package_script_run(self):
         self.assert_listed(".github/workflows/npm.yml", src(
             "jobs:", "  e2e:", "    steps:",
             "      - run: npm run e2e -- --retries=2",
-        ), "--retries=2")
+            "      - run: npm test -- --retry=3",
+        ), "--retries=2", "--retry=3")
 
     def test_a_test_command_run_again_when_it_fails(self):
         self.assert_listed("Makefile", src("test:", "\tnpm test || npm test"), "||")
@@ -3462,7 +3470,8 @@ class RetryTest(FinderCase):
         with open(MODULE, encoding="utf-8") as f:
             doc = ast.get_docstring(ast.parse(f.read()))
         spots = doc.partition("Test retries, read apart")[2].partition("Blind spots")[2].split("\n\n")[0]
-        forms = (r"shell loop", r"--rerun-fails", r"NEXTEST_RETRIES", r"number_of_retries", r"\bvite\b",
+        spots = " ".join(spots.split())
+        forms = (r"if ! npm test", r"npm test \|\| \{", r"shell loop", r"--rerun-fails", r"NEXTEST_RETRIES", r"number_of_retries", r"\bvite\b",
                  r"mark\.flaky")
         self.assertEqual([p for p in forms if not re.search(p, spots)], [],
                          "the docstring's Blind spots does not name these forms that are left out")
@@ -3543,6 +3552,7 @@ class RetryTest(FinderCase):
                 "      - name: Don't stop",
                 '        run: echo "# ui" && xcodebuild test -retry-tests-on-failure',
             ), "run: echo"),
+            "Makefile": (src("e2e:", '\tplaywright test --grep "a|b" --retries=2'), '"a|b"'),
         }
         for rel, (text, _) in files.items():
             self.put(rel, text)
@@ -3572,6 +3582,11 @@ class RetryTest(FinderCase):
             "jest.config.ts": src("export default { retries: 0 as const };"),
             "cypress.config.js": src("module.exports = { retries: { runMode: 0, openMode: 0 } };"),
             "jest.setup.js": src("jest.retryTimes(0);"),
+            ".github/workflows/once.yml": src("jobs:", "  e2e:", "    steps:",
+                                              "      - uses: nick-fields/retry@v3",
+                                              "        with:",
+                                              "          max_attempts: 1",
+                                              "          command: npm test"),
             "pyproject.toml": src("[tool.pytest.ini_options]", 'addopts = ["--reruns", "0"]'),
             "package.json": src("{", '  "scripts": { "test": "vitest run --retry=0" }', "}"),
             "api/pyproject.toml": src("[tool.pytest.ini_options]", "addopts = [", '    "--reruns",', '    "0",', "]"),
@@ -3646,6 +3661,22 @@ class RetryTest(FinderCase):
             "scripts/deps.py": src("import subprocess", "",
                                    'subprocess.run(["pip", "install", "--retries", "10", "playwright"])',
                                    'subprocess.run(["npx", "playwright", "test"])'),
+            "tools.mk": src("tools:", "\tpython -m pip --timeout 60 install --retries 10 playwright",
+                            "\tpip download --retries 10 playwright",
+                            "\tnpm --prefix web install --retries 5 vitest",
+                            "\tyarn global add --retries 5 playwright",
+                            "\tpip install --retries 10 pytest-retry"),
+            "scripts/deps.mjs": src('import { spawnSync } from "node:child_process";',
+                                    'spawnSync("npm", ["install", "--retries", "5", "vitest"]);'),
+            "scripts/push.py": src("import subprocess", "",
+                                   'subprocess.run(["pip", "install", "playwright"])',
+                                   'subprocess.run(["uploader", "--retries=3"])'),
+            ".github/workflows/named.yml": src("jobs:", "  deps:", "    steps:",
+                                               "      - name: Fetch before npm test",
+                                               "        uses: nick-fields/retry@v3",
+                                               "        with:",
+                                               "          max_attempts: 3",
+                                               "          command: npm ci"),
         }, "a network retry of a download")
 
     def test_an_unclosed_brace_of_zero_modes_is_read_without_a_hang(self):
