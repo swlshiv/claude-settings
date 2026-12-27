@@ -10,4 +10,5 @@ The guard refuses `git commit --amend` when HEAD is a merge commit or a remote-t
 
 Owner: lane brief amend-pushed-head, 16:54 CST Dec 24, 2026 ("rnt u inultracode do it all").
 
-Kind: build
+Kind: process
+Home: rule:shared-trees-no-destructive-git
