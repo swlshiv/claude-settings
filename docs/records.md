@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 330bfd31c0d091150dd78ac34709508bf00d22e0
+Built from commit 75cd85999924606e60bcd7ba392202b3a1c3fa1f
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -814,6 +814,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `opus-ask-scheduled-text` | A plain ask (model or override) in text a session or the harness wrote may reach the judge when no gate names that text. | [`docs/debts/opus-ask-scheduled-text.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/opus-ask-scheduled-text.md) |
 | `other-checkout-cwd-outside` | `other_checkout_hit` returns `""` when the call's `cwd` is in no checkout of the clone. | [`docs/debts/other-checkout-cwd-outside.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/other-checkout-cwd-outside.md) |
 | `other-clone-unread-writers` | Into a separate clone, as into another checkout, these forms pass the write scan: `touch`, `mkdir`, `rsync -a src/ <dir>/`, `curl -o`, `tar -C`, `make -C`, `env -C`, `bash -c 'cd X && touch f'`, and `cd $HOME/...`. | [`docs/debts/other-clone-unread-writers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/other-clone-unread-writers.md) |
+| `own-pages-have-no-shots` | `python3 lint/compliance_probes.py design .` gives 4 gaps and 1 partial on claude-settings: no `.claude/shoot.json` (screens, sizes and themes named), no shared `shoot` command (partial: a command of our own), and no token file. | [`docs/debts/own-pages-have-no-shots.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/own-pages-have-no-shots.md) |
 | `owner-answer-word-in-slug` | Two steps on `origin/roadmap` hold the owner's answer only in a slug, `owner-decisions`: `owner-gh-admin-grant` and `b7-1-count-source-answered-12-22`. | [`docs/debts/owner-answer-word-in-slug.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/owner-answer-word-in-slug.md) |
 | `owner-ask-has-no-tracked-home` | An owner ask is something the owner asks for in chat that is neither an answer to a question nor a grant. | [`docs/debts/owner-ask-has-no-tracked-home.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/owner-ask-has-no-tracked-home.md) |
 | `owner-quote-reused-off-topic` | On 2026-12-23, from about 05:53 to 07:18 CST, a session took a line the owner typed on 2026-12-21 at 17:17 CST, about the compliance recall test on a copy of banchi, as his yes to a CI change in banchi. | [`docs/debts/owner-quote-reused-off-topic.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/owner-quote-reused-off-topic.md) |
