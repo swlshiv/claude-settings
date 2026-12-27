@@ -2647,6 +2647,8 @@ class TableCase(FinderCase):
     """A table maps a row name to (source, wanted categories). Each row is its own file, so one run of the
     finder answers the whole table and a wrong row is named in the diff."""
 
+    maxDiff = None
+
     def assert_table(self, path, table):
         for name, (text, _) in table.items():
             self.put(path % name, text)
@@ -3398,11 +3400,16 @@ class VirtualClockPythonTest(TableCase):
     PATH = "tests/test_%s.py"
 
     def test_asyncio_sleep_under_the_files_virtual_loop_is_not_listed(self):
+        self.put("tests/virtual_loop.py", VIRTUAL_LOOP)
         self.assert_table(self.PATH, rows_of(VIRTUAL_LOOP, GONE, {
             "in_the_scenario": src("async def scenario():", "    await asyncio.sleep(2)") + RUN_VIRTUAL,
             "in_a_stand_in": src("class Sessions:", "    async def __call__(self, up):",
                                  "        await asyncio.sleep(up)", "",
                                  "async def scenario():", "    await Sessions()(60)") + RUN_VIRTUAL,
+        }))
+        self.assert_table(self.PATH, rows_of("import asyncio\nfrom virtual_loop import VirtualLoop\n", GONE, {
+            "a_loop_class_of_another_file": src("", "async def scenario():", "    await asyncio.sleep(2)")
+            + RUN_VIRTUAL,
         }))
 
     def test_a_real_sleep_in_or_near_a_virtual_loop_file_stays_listed(self):
@@ -3412,11 +3419,20 @@ class VirtualClockPythonTest(TableCase):
         in_text = src("import asyncio", "", '"""class VirtualLoop(asyncio.SelectorEventLoop):', "    def time(self):",
                       '        return 0"""', "# loop = VirtualLoop()", "", "async def scenario():",
                       "    await asyncio.sleep(2)")
+        virtual = "import unittest\nimport pytest\n" + VIRTUAL_LOOP + src(
+            "async def scenario():", "    await asyncio.sleep(2)") + RUN_VIRTUAL
         self.assert_table(self.PATH, {
             "blocking_sleep_beside_the_virtual_loop": (
                 VIRTUAL_LOOP + src("def test_it():", "    time.sleep(1)"), KEPT_SLEEP),
             "a_loop_that_keeps_real_time": (real_loop, KEPT_SLEEP),
             "a_virtual_loop_only_in_text": (in_text, KEPT_SLEEP),
+            # One sleep runs on the virtual loop. Each row lists only the other one, or the one asyncio.run also runs.
+            "an_isolated_asyncio_case_beside": (virtual + src(
+                "", "class Case(unittest.IsolatedAsyncioTestCase):", "    async def test_real(self):",
+                "        await asyncio.sleep(1)"), KEPT_SLEEP),
+            "a_pytest_asyncio_test_beside": (virtual + src(
+                "", "@pytest.mark.asyncio", "async def test_real():", "    await asyncio.sleep(1)"), KEPT_SLEEP),
+            "asyncio_run_beside": (virtual + src("", "def test_real():", "    asyncio.run(scenario())"), KEPT_SLEEP),
         })
 
 
@@ -3542,6 +3558,8 @@ class ExactEqualityTest(TableCase):
             "mtime_plain_assert": py_test("when = age(path)", "assert os.path.getmtime(path) == when"),
             "fixed_tuple": py_test("rc, text, secs = run_it()", 'self.assertEqual((rc, text), (0, "ok"), "runs")'),
             "fixed_tuple_plain_assert": py_test("rc, text, secs = run_it()", 'assert (rc, text) == (0, "ok")'),
+            "an_upper_case_constant_off_a_clock": py_test(
+                "AGE = 7200", "when = age(path)", "self.assertEqual(int(time.time() - AGE), when)"),
         }))
 
     def test_an_exact_equality_on_elapsed_time_stays_listed(self):
@@ -3553,6 +3571,9 @@ class ExactEqualityTest(TableCase):
             "difference_of_two_names": py_test(
                 "start = time.time()", "end = time.time()", "assert end - start == 0"),
             "a_bound_on_an_mtime": py_test("self.assertLess(time.time() - os.stat(path).st_mtime, 60)"),
+            "difference_from_an_upper_case_start": py_test(
+                "T0 = time.time()", "assert int(time.time() - T0) == 0"),
+            "subscript_of_a_returned_tuple": py_test("r = run_it()", "self.assertEqual(int(r[2]), 0)"),
         }))
 
 
@@ -3649,6 +3670,13 @@ class FloorTest(TableCase):
             "message_holds_a_floor": js_took('assert(%s < 5000, "want >= 90");' % JS_SINCE),
             "negated_floor_matcher": js_took("expect(%s).not.toBeGreaterThan(5000);" % JS_SINCE),
             "both": js_took("assert(%s >= 90 && %s < 5000);" % (JS_SINCE, JS_SINCE)),
+            "a_ceiling_over_a_start": js_took("assert.ok(t0 <= Date.now() && Date.now() <= t0 + 5000);"),
+            "an_ordering_compare_equal_to_true": js_took("assert.equal(Date.now() < deadline, true);"),
+            "an_ordering_compare_strictly_equal_to_true": js_took("assert.strictEqual(Date.now() < deadline, true);"),
+            "to_be_on_a_difference": js_took("expect(%s).toBe(0);" % JS_SINCE),
+            "assert_equal_on_a_difference": js_took("assert.equal(%s, 0);" % JS_SINCE),
+            "a_difference_from_an_upper_case_start": src(
+                "const T0 = Date.now();", "assert.equal(Math.floor(Date.now() - T0), 0);"),
         }))
 
     def test_a_swift_ceiling_on_elapsed_time_stays_listed(self):
@@ -3656,6 +3684,11 @@ class FloorTest(TableCase):
             "xct_greater_turned_round": swift_took("XCTAssertGreaterThan(5, %s)" % SWIFT_SINCE),
             "message_holds_a_floor": swift_took('#expect(%s < 5, "want >= 0.9")' % SWIFT_SINCE),
             "both": swift_took("#expect(%s >= 0.9 && %s < 5)" % (SWIFT_SINCE, SWIFT_SINCE)),
+            "a_ceiling_over_a_start": swift_took("#expect(start <= Date() && Date() <= start + 5)"),
+            "an_ordering_compare_equal_to_true": swift_took("XCTAssertEqual(Date() < deadline, true)"),
+            "a_difference_of_force_unwraps": swift_test(
+                "let a: Double? = CFAbsoluteTimeGetCurrent()", "let b: Double? = CFAbsoluteTimeGetCurrent()",
+                "XCTAssertEqual(b! - a!, 0)"),
         }))
 
 
@@ -3686,6 +3719,11 @@ class BracketTest(TableCase):
             "a_difference_in_the_middle": py_bracket("assert 0 <= after - before <= 1"),
             "one_bound_is_a_number": py_bracket("assert before <= stamp <= 2000000000"),
             "fixed_bounds_around_a_duration": py_took("assert 0 <= took <= 5"),
+            "a_ceiling_over_a_start": py_test("t0 = time.monotonic()", "assert t0 <= time.monotonic() <= t0 + 5"),
+            "a_bound_under_an_end": py_test(
+                "end = time.monotonic()", "stamp = make()", "assert end - 5 <= stamp <= end"),
+            "the_value_reads_a_clock": py_test(
+                "t0 = time.monotonic()", "t1 = time.monotonic()", "assert t0 <= time.monotonic() <= t1"),
         }))
 
 
