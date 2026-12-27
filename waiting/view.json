@@ -1037,7 +1037,7 @@
     "lanes-clash-planned-files": {
       "added": "2026-12-26T21:07:00Z",
       "alone": true,
-      "context": "Goal: a new session sees who is already in its files\nProblem (goal): a check of pushed work alone would not have seen today's two sessions, and seeing more goes past your note that this is only a remold\nBased on (notes): the planning session reports that a session's lock on a step records a topic line and no file list\nBased on (notes): today two sessions changed the mail code at once, and one had to wait for the other\nDeparts from: main records only a topic for a step's lock \u2014 it also records the folders the session plans to change\nWaiting on: the planning session finishes its plan after your answer; it acts next\nAn answer in the planning session's chat closes this too.",
+      "context": "Goal: a new session is not started into files a live session is changing\nProblem (goal): when the planned files overlap, only you can say whether a start is told or held.\nBased on (notes): the planning session reports that 3 planners and 3 refuters ran and all said revise\nBased on (measured): on 2026-12-27, open pull requests that shared a file conflicted 6% to 20% of the time, across three replays\nDeparts from: main takes no file list and checks no overlap \u2014 a step lock lists files and a start reads them\nWaiting on: your pick; the planning session builds after it\nStep locks do fall short: one holder per step, few sessions take one, and they record no files.\nThe plan also makes a step lock required for a new session branch, so it cannot be skipped.\nIt is not shown to catch the two that clashed today, so the build first counts how often a brief names its files.",
       "earlier": [
         {
           "replied": "2026-12-27T20:01:04Z",
@@ -1052,6 +1052,10 @@
           },
           "replied": "2026-12-27T21:51:42Z",
           "reply": "It does fall short: a step lock only stops two sessions taking the same step, records no files, and is asked for rather than forced. In today's mail clash one session never took one. A fix inside it: require the lock and write the folders on it. Is that what you want?"
+        },
+        {
+          "replied": "2026-12-27T21:59:20Z",
+          "reply": "Started: a session is running planners and refuters on it, and brings you the result before anything is built."
         }
       ],
       "home": "lanes-clash-same-files",
@@ -1065,32 +1069,50 @@
       "n": 1414,
       "options": [
         {
-          "gain": "The next session sees work that is not pushed yet.",
+          "gain": "A new session sees planned work.",
           "how": "Each session writes down the folders it expects to change when it takes a step.",
           "id": "record-folders",
           "key": "a",
           "label": "Record planned folders",
-          "lose": "One more line to keep right, and a session with no step stays unseen.",
-          "source": "docs/debts/lane-lease-never-given-back.md"
+          "lose": "Folders are too coarse to tell a real clash.",
+          "source": "(measured 2026-12-27, 4838 of 6342 pairs open together shared a folder)"
         },
         {
-          "gain": "A smaller change that uses only what exists today.",
+          "gain": "Nothing new to build for planned work.",
           "how": "The check reads only what is already pushed.",
           "id": "pushed-only",
           "key": "b",
           "label": "Pushed work only",
-          "lose": "Two sessions started together do not see each other until later.",
-          "source": "unmeasured: checked today's mail-code pair only; no count of how often two sessions start together"
+          "lose": "It misses work not yet pushed, and you ruled it out.",
+          "source": "(measured 2026-12-27, your comment on this card)"
+        },
+        {
+          "gain": "No start is stopped for nothing.",
+          "how": "A step lock lists the files a session plans to change, and a new start is told who shares them.",
+          "id": "tell-and-go",
+          "key": "c",
+          "label": "Tell and go on",
+          "lose": "A session can ignore the line.",
+          "source": "merge/merge_ready_pass.py"
+        },
+        {
+          "gain": "A bigger overlap forces an answer.",
+          "how": "A start that shares 3 or more files waits until the starter says how the two fit.",
+          "id": "hold-three",
+          "key": "d",
+          "label": "Hold at 3 shared files",
+          "lose": "Most held starts would be false, and it goes past your ruling to stop only real clashes.",
+          "source": "(measured 2026-12-27, 189 of 254 pairs did not conflict)"
         }
       ],
       "port": false,
       "rank": 43,
       "rankAt": "2026-12-27T20:01:04Z",
       "rankWhy": "A plan stops until you answer.",
-      "recommended": "a",
+      "recommended": "c",
       "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
-      "replied": "2026-12-27T21:59:20Z",
-      "reply": "Started: a session is running planners and refuters on it, and brings you the result before anything is built.",
+      "replied": "2026-12-27T22:13:00Z",
+      "reply": "Yes, step locks fall short: they were built for one holder per step and hold no files. The plan is ready after 3 refuters. Pick C (tell and go on) or D (hold the start).",
       "repo": "swlshiv/claude-settings",
       "short": "Planned folders",
       "shown": [
@@ -1103,11 +1125,21 @@
           "id": "pushed-only",
           "key": "b",
           "label": "Pushed work only"
+        },
+        {
+          "id": "tell-and-go",
+          "key": "c",
+          "label": "Tell and go on"
+        },
+        {
+          "id": "hold-three",
+          "key": "d",
+          "label": "Hold at 3 shared files"
         }
       ],
       "status": "open",
       "title": "Should a new session also see work another session has planned but not pushed?",
-      "why": "Only this option would have caught today's case."
+      "why": "Most pairs that share a file do not conflict, so a stop would mostly be false."
     },
     "mac-fetches-merges-job": {
       "added": "2026-12-27T22:03:00Z",
