@@ -47,6 +47,8 @@ file's folders, a Python dynamic import with no literal, a `sys.path` folder tha
 `.py` file that a shell suite names. A Python name bound in another function of the file counts too: bindings are read
 by line, not by scope.
 A `picks` entry that ends in `/` is every suite under that folder.
+A suite of the row's `last_resort` list, such as one that drives the whole app, is left out of a pick when another suite
+names the file itself (depth 1), unless a `reads:` or `picks` entry of its own gives it.
 Cost: one `git ls-files`, one read of each suite and code file, one node process. A call that asks a tracked and an
 untracked path reads the files twice, with two node processes.
 """
@@ -219,7 +221,13 @@ class Repo:
                       for entry, pattern in zip(entries, self.declared[suite])
                       if not any(pattern.match(name) for name in self.files)]
         self.picks = []
+        self.last_resort = []
         for part in parts:
+            for suite in part.get("last_resort", ()):
+                if suite in self.suites:
+                    self.last_resort.append(suite)
+                else:
+                    stale.append("last_resort names %s, which is no suite" % suite)
             for folder, entries in part.get("picks", {}).items():
                 for entry in entries:
                     if entry.endswith("/"):  # every suite of that folder; a repository may hold none
@@ -428,6 +436,11 @@ class Repo:
                 hits[suite] = 1
             elif path != suite and path in self.reach.get(suite, ()) and not self.only_sets_up(suite, path):
                 hits[suite] = self.reach[suite][path]
+        named = {suite for suite in hits if self.reach.get(suite, {}).get(path) == 1}
+        for suite in self.last_resort:
+            own = any(pattern.match(path) for pattern in self.declared.get(suite, ()))
+            if not own and named - {suite}:
+                hits.pop(suite, None)
         hits.update((suite, 1) for folder, suite in self.picks if path.startswith(folder))
         for suite in self.broken:
             hits.setdefault(suite, float("inf"))
