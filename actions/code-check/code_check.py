@@ -38,8 +38,7 @@ FILE_EDIT = ("mend the named file so that it parses and is UTF-8; if the file is
 COPY_EDIT = "use the whole action: swlshiv/claude-settings/actions/code-check@stable"
 # The events whose run always has a base commit, so an empty one is the caller's fault.
 BASE_EVENTS = ("pull_request", "merge_group")
-# A copy of lint/compliance_probes.py CI_BASE_VALUE, which is too much to import into every run of the action. A case in
-# test_action.py holds the two equal.
+# copy-of: lint/compliance_probes.py: CI_BASE_VALUE is too much to import into every run of the action; a case in test_action.py holds the two equal
 BASE_VALUE = ("${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || "
               "github.event.before }}")
 NO_BASE = "%s: skipped, no base commit, so there is no added line to judge"

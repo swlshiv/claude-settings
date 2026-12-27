@@ -1,1 +1,1 @@
-- code-check-binary-unseen: the Code check's comment check and scope-before-subject check never call `unseen_files`, so each prints pass over a changed file that git reads as binary.
+- code-check-binary-unseen: the Code check's comment check and scope-before-subject check never call `unseen_files`, so each prints pass over a changed file that git reads as binary. Seen: 2026-12-26 x1
