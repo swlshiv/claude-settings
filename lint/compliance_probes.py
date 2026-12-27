@@ -2772,7 +2772,8 @@ def probe_lines(root, base):
 
     An empty answer with exit 0 means that the commits owe no line and no rule file or decision record is uncommitted.
     A staged, unstaged or new (not ignored) rule file, or such a record or a deleted record, is named on one stderr line
-    with exit 2: its lines are missing until it is committed. A deleted rule file owes no line, so it is not named."""
+    with exit 2: its lines are missing until it is committed. A deleted rule file owes no line, so it is not named, and
+    neither is a tracked file equal to the base's copy, such as one a merge of the base brings in before its commit."""
     hits, _, _ = aligned_gaps(root, base, "HEAD")
     for slug in sorted({slug for slug, _ in hits}):
         print(RULES_CHECKED_LINE % slug)
@@ -2791,7 +2792,14 @@ def probe_lines(root, base):
             # A rename or copy carries its old path in the next field.
             old = next(fields, "") if "R" in state or "C" in state else ""
             if record(path) or record(old) or (path in found and in_scope(path)):
-                dirty.append(path)
+                dirty.append((state, path))
+    if dirty:
+        done = git_ok(root, "--no-optional-locks", "diff", "--name-only", "-z", "--no-renames", base, "--")
+        if done is None or done.returncode != 0:
+            raise CannotRun("git diff against the base cannot be read")
+        differs = set(done.stdout.decode("utf-8", "replace").split("\0"))
+        # git diff does not list an untracked file, so one is never taken as equal to the base's copy.
+        dirty = [path for state, path in dirty if state == "??" or path in differs]
     if dirty:
         print("lines: not committed, so the lines for these changed files are missing: %s" % ", ".join(sorted(dirty)), file=sys.stderr)
         return 2
