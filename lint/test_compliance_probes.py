@@ -2588,10 +2588,11 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 text = self.job(self.green(), "style", "", run=command)
                 lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="pass")
                 self.assertIn("style", lines["draft-skip"])
+                for way in ("merge.lintJobs", "ci-heavy-on-draft"):
+                    self.assertIn(way, lines["draft-skip"], "the unknown line names no edit that clears it")
         with self.subTest(case="an install before a shared lint action"):
             text = self.job(self.green(), "style", "", run="npm ci", more=self.uses(self.LINT_ACTIONS[1]))
-            lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="pass")
-            self.assertIn("`run:` step", lines["draft-skip"], "the lint action, not the install, was read as unknown")
+            self.judge(self.repo(text), 0, "in shape", draft_skip="pass", queue_ready="pass")
         matrix = "    strategy:\n      matrix:\n        os: [macos-latest]\n"
         for runner, body in (("macOS-latest", ""), ("[self-hosted, macOS, ARM64]", ""), ("\n      - macos-latest", ""),
                              ("\n      labels: macos-latest", ""), ("${{ matrix.os }}", matrix), ("${{ vars.RUNNER }}", ""),
@@ -2626,6 +2627,171 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("an npm script of another folder", "npm --prefix app run lint", {"app/package.json": package})):
             with self.subTest(case=case):
                 self.judge(self.linted(command, files), 0, "in shape", draft_skip="pass")
+        banchi = ("|\n          python -m pip install --upgrade pip\n          pip install -r requirements.txt\n"
+                  "          npm ci --prefix app")
+        for command in ("npm ci", "npm ci --prefix app", "npm install", "pip install -r requirements.txt",
+                        "python3 -m pip install -r requirements.txt", "sudo apt-get install -y ripgrep", banchi):
+            with self.subTest(case="a package install", run=command):
+                self.judge(self.linted(command, {}), 0, "in shape", draft_skip="pass")
+
+    def test_an_install_hides_nothing_else_in_its_step(self):
+        for command, grade in (("npm ci && npm test", "gap"), ("pip install -r requirements.txt && pytest", "gap"),
+                               ("npm ci && python3 scripts/records.py", "unknown"),
+                               ("pip install $(python3 scripts/pick.py)", "unknown"),
+                               ("npm run install", "unknown")):
+            with self.subTest(run=command):
+                self.judge(self.linted(command, {}), 1 if grade == "gap" else 2,
+                           "out" if grade == "gap" else "unknown", draft_skip=grade)
+        with self.subTest(case="npm's install-and-test command"):
+            out = self.linted("npm install-ci-test", {}).run("ci")[1]
+            self.assertIn("  draft-skip: ", out)
+            self.assertNotIn("draft-skip: pass", out)
+        with self.subTest(case="an install on macOS"):
+            text = self.job(self.green(), "style", "", run="npm ci", runner="macos-latest")
+            self.judge(self.repo(text), 1, "out", draft_skip="gap")
+
+    STATIC = "make ci-check-static"  # a lint step the probe cannot weigh: no Makefile is tracked
+
+    # Runners that hide a Mac: (runs-on, the job's text before its steps).
+    HIDDEN_MAC = (("${{ matrix.os }}", "    strategy:\n      matrix:\n        os: [macos-latest]\n"),
+                  ("${{ vars.RUNNER }}", ""), ("\n      labels: [self-hosted, mac-mini]", ""))
+
+    def lint_job(self, stamp, more="", runner="ubuntu-latest", body=""):
+        """A needed job `style` that runs STATIC on a draft, and the text of .github/stamp.json."""
+        text = self.job(self.green(), "style", body, run=self.STATIC, more=more, runner=runner)
+        return self.repo(text, stamp=stamp)
+
+    @staticmethod
+    def lint_jobs(value):
+        return json.dumps({"merge": {"lintJobs": value}})
+
+    def test_a_job_that_merge_lintJobs_lists_is_light_on_a_draft(self):
+        listed = self.lint_jobs(["checks", "style"])
+        with self.subTest(case="listed"):
+            self.judge(self.lint_job(listed), 0, "in shape", draft_skip="pass", queue_ready="pass")
+        with self.subTest(case="listed, with a script that is not read"):
+            repo = self.lint_job(listed, more="      - run: python3 scripts/revert.py\n")
+            self.judge(repo, 0, "in shape", draft_skip="pass")
+        with self.subTest(case="listed, with a test step"):
+            lines = self.judge(self.lint_job(listed, more="      - run: npm test\n"), 1, "out", draft_skip="gap")
+            self.assertIn("lintJobs", lines["draft-skip"], "the gap does not say why the list excuses nothing")
+        with self.subTest(case="listed, on macOS"):
+            self.judge(self.lint_job(listed, runner="macos-latest"), 1, "out", draft_skip="gap")
+        for runner, body in self.HIDDEN_MAC:
+            with self.subTest(case="listed, on a runner not shown to be off macOS", runner=runner):
+                self.judge(self.lint_job(listed, runner=runner, body=body), 2, "unknown", draft_skip="unknown")
+        with self.subTest(case="a list without `checks`, which the merge tool refuses"):
+            lines = self.judge(self.lint_job(self.lint_jobs(["style"])), 2, "unknown", draft_skip="unknown")
+            self.assertIn("lintJobs", lines["draft-skip"])
+        with self.subTest(case="the unknown line's edit keeps `checks` in the list"):
+            lines = self.judge(self.lint_job("{}"), 2, "unknown", draft_skip="unknown")
+            self.assertRegex(lines["draft-skip"], r"(?<![\w./-])checks(?![\w./-])",
+                             "a list of only the named job is one the merge tool refuses")
+        with self.subTest(case="the list does not excuse the queue run"):
+            repo = self.lint_job(listed, more="      - run: make queue-only\n        if: github.event_name == 'pull_request'\n")
+            self.judge(repo, 2, "unknown", draft_skip="pass", queue_ready="unknown")
+        for value in (["checks", "other"], ["checks", "style-static"]):
+            with self.subTest(case="not listed", value=value):
+                self.judge(self.lint_job(self.lint_jobs(value)), 2, "unknown", draft_skip="unknown")
+        for value in ("style", ["style", 1], {"style": True}, 7):
+            with self.subTest(case="no list of names", value=value):
+                lines = self.judge(self.lint_job(self.lint_jobs(value)), 2, "unknown", draft_skip="unknown")
+                self.assertIn("lintJobs", lines["draft-skip"])
+        with self.subTest(case="a stamp that is not JSON"):
+            self.judge(self.lint_job("{not json"), 2, "unknown", draft_skip="unknown")
+
+    SCRIPT = "python3 scripts/revert.py"  # a second step the probe cannot weigh
+
+    def read_job(self, reading, second=False, runner="ubuntu-latest", more="", comment="", run=STATIC):
+        """A committed child whose job `style` runs `run`, with `reading` as its committed `ci-heavy-on-draft` reading
+        (None: no reading). `second`: one more job `guard` that runs SCRIPT, or the script that `second` holds."""
+        text = self.job(self.green(), "style", comment, run=run, more=more, runner=runner)
+        if second:
+            text = self.job(text, "guard", "", run=self.SCRIPT if second is True else second)
+        repo = self.repo(text).commit("base")
+        return read_by_hand(repo, change={"ci-heavy-on-draft": reading})
+
+    def by_ran(self, *quotes):
+        """A `pass` reading in the `ran` form that holds each quote, joined by `" and "`."""
+        return 'pass - "%s" (ran git grep -n run: %s)' % ('" and "'.join(quotes), self.WORKFLOW)
+
+    def test_a_committed_hand_reading_of_a_jobs_own_line_clears_its_unknown_line(self):
+        quote = "run: " + self.STATIC
+        ran = 'pass - "%s" (ran git grep -n "%s" %s)' % (quote, self.STATIC, self.WORKFLOW)
+        with self.subTest(case="the ran form"):
+            self.judge(self.read_job(ran), 0, "in shape", draft_skip="pass", queue_ready="pass")
+        with self.subTest(case="the path:line form"):
+            with open(os.path.join(self.read_job(None).root, *self.WORKFLOW.split("/")), encoding="utf-8") as handle:
+                number = next(n for n, line in enumerate(handle, 1) if quote in line)
+            reading = 'pass - "%s" (%s:%d)' % (quote, self.WORKFLOW, number)
+            self.judge(self.read_job(reading), 0, "in shape", draft_skip="pass")
+        with self.subTest(case="only the job whose line is quoted"):
+            lines = self.judge(self.read_job(ran, second=True), 2, "unknown", draft_skip="unknown")
+            self.assertIn("job guard ", lines["draft-skip"])
+            self.assertNotIn("job style ", lines["draft-skip"])
+        for case, how in (
+                ("no reading", {"reading": None}),
+                ("a reading that quotes no line of the job", {"reading": READING}),
+                ("a reading that is a gap", {"reading": ran.replace("pass - ", "gap - ", 1)}),
+                ("a quote that only a comment of the job holds",
+                 {"reading": ran.replace(quote, "a light check only"), "comment": "    # a light check only\n"})):
+            with self.subTest(case=case):
+                self.judge(self.read_job(**how), 2, "unknown", draft_skip="unknown")
+        with self.subTest(case="a stale reading: the child changed after it"):
+            repo = self.read_job(ran).write("src/later.py").commit()
+            self.judge(repo, 2, "unknown", draft_skip="unknown")
+        with self.subTest(case="a test step stays a gap, quoted or not"):
+            reading = self.by_ran(quote, "run: npm test")
+            self.judge(self.read_job(reading, more="      - run: npm test\n"), 1, "out", draft_skip="gap")
+        other = "      - run: %s\n" % self.SCRIPT
+        with self.subTest(case="one reading with two quotes clears two jobs"):
+            self.judge(self.read_job(self.by_ran(quote, self.SCRIPT), second=True), 0, "in shape", draft_skip="pass")
+        with self.subTest(case="two unweighed steps in one job, both quoted"):
+            self.judge(self.read_job(self.by_ran(quote, self.SCRIPT), more=other), 0, "in shape", draft_skip="pass")
+        for held, left in ((self.STATIC, self.SCRIPT), (self.SCRIPT, self.STATIC)):
+            with self.subTest(case="two unweighed steps in one job, one quoted", quoted=held):
+                lines = self.judge(self.read_job(self.by_ran(held), more=other), 2, "unknown", draft_skip="unknown")
+                self.assertIn(left, lines["draft-skip"], "the line does not print the command still to quote")
+        with self.subTest(case="the line of a named step prints its command"):
+            named = "      - name: Static\n        run: %s\n" % self.STATIC
+            lines = self.judge(self.read_job(None, run=None, more=named + HANG_DOWNLOAD), 2, "unknown",
+                               draft_skip="unknown")
+            self.assertIn(self.STATIC, lines["draft-skip"], "the line does not print the command to quote")
+        for whole in (self.STATIC, "- run: " + self.STATIC):
+            with self.subTest(case="a whole line of the script", quote=whole):
+                self.judge(self.read_job(self.by_ran(whole)), 0, "in shape", draft_skip="pass")
+        for part in ("run:", "- run:", "runs-on: ubuntu-latest", "make", "ci-check-static", "run: make ci-check"):
+            with self.subTest(case="a quote that is not a whole line of the script", quote=part):
+                self.judge(self.read_job(self.by_ran(part)), 2, "unknown", draft_skip="unknown")
+        block = "|\n          # a light check only\n          " + self.STATIC
+        with self.subTest(case="a line of a block script"):
+            self.judge(self.read_job(self.by_ran(self.STATIC), run=block), 0, "in shape", draft_skip="pass")
+        with self.subTest(case="a comment line of the script"):
+            reading = self.by_ran("# a light check only")
+            self.judge(self.read_job(reading, run=block), 2, "unknown", draft_skip="unknown")
+        with self.subTest(case="a macOS job stays a gap"):
+            self.judge(self.read_job(ran, runner="macos-latest"), 1, "out", draft_skip="gap")
+        for runner, body in self.HIDDEN_MAC:
+            with self.subTest(case="quoted, on a runner not shown to be off macOS", runner=runner):
+                self.judge(self.read_job(ran, runner=runner, comment=body), 2, "unknown", draft_skip="unknown")
+        setup, browser = "set -euo pipefail", "python3 scripts/browser.py"
+        first, other = ("|\n          %s\n          %s" % (setup, work) for work in (self.STATIC, browser))
+        with self.subTest(case="two jobs that share their first line: the line names the work to quote"):
+            lines = self.judge(self.read_job(None, run=first, second=other), 2, "unknown", draft_skip="unknown")
+            self.assertIn(browser, lines["draft-skip"], "the line does not print the command that does the work")
+        with self.subTest(case="two jobs that share their first line, only that line quoted"):
+            lines = self.judge(self.read_job(self.by_ran(setup), run=first, second=other), 2, "unknown",
+                               draft_skip="unknown")
+            for job in ("style", "guard"):
+                self.assertIn("job %s " % job, lines["draft-skip"], "a shared setup line cleared a job")
+        with self.subTest(case="two jobs that share their first line, every line quoted"):
+            reading = self.by_ran(setup, self.STATIC, browser)
+            self.judge(self.read_job(reading, run=first, second=other), 0, "in shape", draft_skip="pass")
+        with self.subTest(case="an unread action beside an unweighed step: the line keeps both reasons"):
+            unknown = "      - uses: some/unread-action@v1\n"
+            lines = self.judge(self.read_job(None, more=unknown), 2, "unknown", draft_skip="unknown")
+            self.assertIn("unknown weight", lines["draft-skip"], "the quote alone does not clear this job")
+            self.assertIn("ci-heavy-on-draft", lines["draft-skip"])
 
     def test_a_run_step_that_resolves_to_a_test_is_a_gap_on_a_draft(self):
         def package(**scripts):

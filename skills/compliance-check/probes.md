@@ -349,8 +349,11 @@ each command in it is `git`, `echo`, `printf`, `test`, `[`, `grep`, `sed`, `awk`
 whose action is not in the bookkeeping list is not excused. Off a Mac, a shared lint or a setup action is light
 too (`CI_DRAFT_LIGHT_USES`), and so is a `run:` step when each command it resolves to, through the tracked
 `Makefile` and `package.json`, is a linter or a shell word (`CI_LIGHT_LINTERS`, `CI_LIGHT_SHELL`). A command
-resolved to a test or a build is a gap. Any other action or `run:` step on a draft is unknown: read it for the hand row
-`ci-heavy-on-draft`. Also unknown is an `if:` whose answer depends on the value of an output that is not known. An output is known
+resolved to a test or a build is a gap. A package install (`npm ci`, `npm install`, `pip install`, `apt-get install`) is
+light there too. Off a Mac, a step that is not shown to be a test or a build is light in a job that `merge.lintJobs` of
+`.github/stamp.json` lists. A list without `checks` is unknown. Any other action or `run:` step on a draft is unknown: read it for the hand row
+`ci-heavy-on-draft`. Off a Mac, a committed `pass` of that row that quotes each line of a step's script, blank and
+comment lines aside, joined by `" and "`, clears the `run:` step (decision `strict-run`). Also unknown is an `if:` whose answer depends on the value of an output that is not known. An output is known
 in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
 action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown, but
 for one on `merge_group`: an earlier step with an `id` and an `env:` value that is a test, whose script writes
