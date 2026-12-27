@@ -145,8 +145,6 @@ Orchestrator's call, not an owner grant: the required unit, the role list, and t
 
 Owner, 2026-12-24 16:40 CST, typed in chat, above the list of seven `Edit(~/.claude/...)` deny entries: "I want some way of being able to say "override" and it lifts the denies on these". This changes his 2026-10-18 15:34 CDT ruling, which shut every frozen path to every override.
 
-Owner, 2026-12-24 17:14 CST, on the draft pull request of this change: "yes ull be granted for any pr here". The session reads "here" as this session.
-
 Owner, 2026-12-24 19:29 CST, on landing a version that opened four of the seven on his computer to shell writes only: "do the whole fix first".
 
 - Opened: `settings.json`, `CLAUDE.md`, `hooks/`, `lint/`, `agents/`, `janitor/` and `state/` in the config folder (`OVERRIDE_OPENS_FILES`, `OVERRIDE_OPENS_DIRS` in `hooks/guard_frozen.py`). Every other frozen path stays shut.
