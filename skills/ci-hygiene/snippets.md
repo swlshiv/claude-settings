@@ -60,9 +60,9 @@ jobs:
       - name: Download hang-shell
         if: false
         uses: swlshiv/claude-settings/actions/push-skip@stable
-      # depth 0: the diff below reads the queue group's base commit
+      # depth 0: the diff below reads the queue group's base commit. filter: it reads file names only
       - uses: actions/checkout@<full-sha>  # v5.0.0
-        with: {fetch-depth: 0, persist-credentials: false}
+        with: {fetch-depth: 0, filter: blob:none, persist-credentials: false}
       - id: d
         env:
           EVENT: ${{ github.event_name }}
@@ -362,7 +362,7 @@ jobs:
 
 ### Child's edited-tests job
 
-The child runs the test files that a pull request edits in one job, `touched`. The action is `actions/touched-tests`. Its one input is `profile`, a `REPLAY_PROFILES` name.
+The child runs the test files that a pull request edits in one job, `touched`. The action is `actions/touched-tests`. Its required input is `profile`, a `REPLAY_PROFILES` name.
 
 ```yaml
 on:
@@ -418,6 +418,61 @@ jobs:
 
 - The action starts `python` on Windows, so `setup-python` puts it on PATH.
 - The draft state is in the concurrency group, as in `lane-touched-tests.yml`. A run on a ready PR then cancels no draft run.
+
+When the edited files take too long in one job, split them over runners. The input `shard` is `<i>/<n>`: part `i` of `n`. The
+`n` parts together hold each edited test file once, whatever `n` is, so the count changes only the speed. Any other value is red.
+The `count` job starts one shard per edited file under the test folder, three at most. In a folder that holds only test files,
+no shard is then empty. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
+shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. The `count` job has a
+`run:` step, so the file takes the hang stop's `defaults:` too ("Hang stop in a child repo"). Replace `touched` with these two jobs:
+
+```yaml
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+jobs:
+  count:
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.count.outputs.shards }}
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {fetch-depth: 2, persist-credentials: false}
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+      - id: count
+        run: |
+          files=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- '<test folder>')
+          n=$(printf '%s\n' "$files" | grep -c . || true)
+          if [ "$n" -lt 1 ]; then n=1; elif [ "$n" -gt 3 ]; then n=3; fi
+          echo "shards=$(seq 1 "$n" | jq -cs .)" >> "$GITHUB_OUTPUT"
+  touched:
+    needs: count
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.count.outputs.shards) }}  # the only axis
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {fetch-depth: 2, persist-credentials: false}
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable
+        with:
+          profile: <REPLAY_PROFILES name>
+          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+          # seconds: <JSON file in the repo, {"path/of/test": seconds}>
+```
+
+- A shard with no file stays green and installs nothing. Its log and job summary say `shard i/n holds none of the ... edited test
+  files; this run proves no test`.
+- `not run here:` in a shard's log names the other shards' files too. One green shard is not the whole list.
+- With no `seconds` file the shards differ by one file at most. With one, the longest file goes first, to the lightest shard. A
+  file that it does not list counts as the mean of those it lists, and still runs.
+- A split by file cannot cut one long file. banchi's `harness/tests/t7/send_markdown.py` took about 22 minutes alone, so its
+  shard takes that long at least.
 
 ## 5b. Prove the head after `gh pr ready`
 
