@@ -811,8 +811,8 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
         except Exception:
             return hit
 
-    def scan(judge):
-        hit = _shell_write_hit(looped, where, judge, follow_cd=True, predicate_command=True) if writes else ""
+    def scan(judge, command=looped):   # the write scan's own text: the loops read as their passes
+        hit = _shell_write_hit(command, where, judge, follow_cd=True, predicate_command=True) if writes else ""
         hit = destination(hit, judge) if hit else hit
         if not hit and interpreter_may_write(raw):
             hit = interpreter_write_hit(raw, where, judge)
