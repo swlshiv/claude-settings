@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit bb9bcfd1346a8233a8830e69677adec34a8dd914
+Built from commit 128d3c8abaa1ce23fdfaa0afc0e562ff55b608bd
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -590,7 +590,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-prose-ste` | The rule: A child's Markdown has no STE error. | [`docs/debts/child-prose-ste.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-prose-ste.md) |
 | `child-repos-unrolled` | Some child repos do not yet follow the shared processes. | [`docs/debts/child-repos-unrolled.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-repos-unrolled.md) |
 | `child-rm-after-cd` | The rule: A delete in a script names an absolute or quoted-variable path and never follows a cd, and a git write keeps its output. | [`docs/debts/child-rm-after-cd.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rm-after-cd.md) |
-| `child-rollup-wiring` | Fixed by the `rollup` item of the strict `ci` group: it runs the child rules on each workflow that holds `all-jobs-passed`, and asks the shared action for `workflow:`. | [`docs/debts/child-rollup-wiring.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rollup-wiring.md) |
 | `child-rules-no-check` | The rule: Each rule has a hook or check, or says why not. | [`docs/debts/child-rules-no-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rules-no-check.md) |
 | `child-same-check-kinds` | The rule: Every owner repo runs the same kinds of checks, judged by the same outcomes (owner, 2026-10-30). | [`docs/debts/child-same-check-kinds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-same-check-kinds.md) |
 | `child-scope-assert` | The rule: A test asserts that its scope is present before it asserts on the subject (test-practices P7). | [`docs/debts/child-scope-assert.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-scope-assert.md) |
@@ -603,7 +602,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-test-retries` | The rule: An unfixable flaky test is deleted, never given a retry (test-practices P6, every test and CI run). | [`docs/debts/child-test-retries.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-retries.md) |
 | `child-tests-read-clock` | The rule: An assert never reads the real date or time zone. | [`docs/debts/child-tests-read-clock.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-tests-read-clock.md) |
 | `child-tool-versions` | The rule: A repo states each tool version once in its root .tool-versions, and CI and machines match it. | [`docs/debts/child-tool-versions.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-tool-versions.md) |
-| `child-unread-is-clear` | The rule: A read that could not run is reported as unknown, never as clear or broken. | [`docs/debts/child-unread-is-clear.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-unread-is-clear.md) |
 | `child-xcode-diagnostics` | The rule: Each xcodebuild test run sets -collect-test-diagnostics never. | [`docs/debts/child-xcode-diagnostics.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-xcode-diagnostics.md) |
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) exports the push-skip action's `base` as a job output, but no snippet passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
 | `ci-job-pass-cache-ignores-index` | The pass cache key in the CI job runner `bin/ci-job` is `tree_key`, a `git add -A` on a temp copy of the index. | [`docs/debts/ci-job-pass-cache-ignores-index.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-pass-cache-ignores-index.md) |
@@ -907,7 +905,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `route-flag-stop-untested` | No test feeds a refusal row that carries `route_flag` through the Stop read, so that path has no test. | [`docs/debts/route-flag-stop-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/route-flag-stop-untested.md) |
 | `routed-no-done-report-silent` | A page answer routed to another session closes its item at once and keeps `lane` and `lastAnswer`. | [`docs/debts/routed-no-done-report-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/routed-no-done-report-silent.md) |
 | `rule-list-drops-six-ids` | `rule_audit.emitted_rule_ids` is the one list of rule ids the guard can write to `guard.log`. | [`docs/debts/rule-list-drops-six-ids.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/rule-list-drops-six-ids.md) |
-| `rules-lines-miss-uncommitted` | `python3 lint/compliance_probes.py lines . --base origin/main` prints the `Rules checked:` lines that a pull request text needs. | [`docs/debts/rules-lines-miss-uncommitted.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/rules-lines-miss-uncommitted.md) |
 | `ruling-pr-kind-unchecked` | The merge tool takes the lane's Kind claim. | [`docs/debts/ruling-pr-kind-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ruling-pr-kind-unchecked.md) |
 | `ruling-words-in-identifiers` | `RULING_WORDS` (`ruling\|owner\|shiv`) has no word edge, so an underscore identifier counts as a ruling word. | [`docs/debts/ruling-words-in-identifiers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ruling-words-in-identifiers.md) |
 | `sb-command-turn-unknown` | Unknown whether a prompt the mod sends to its own session starts a turn in the app. | [`docs/debts/sb-command-turn-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sb-command-turn-unknown.md) |
