@@ -3506,6 +3506,8 @@ class RetryTest(FinderCase):
             "pytest.ini": (src("[pytest]", "addopts = --reruns=3"), "--reruns"),
             "pyproject.toml": (src("[tool.pytest.ini_options]", 'addopts = ["--reruns", "2"]'), "--reruns"),
             "tox.ini": (src("[pytest]", 'addopts = ["--reruns", "2"]'), "--reruns"),
+            "api/pyproject.toml": (src("[tool.pytest.ini_options]", "addopts = [", '    "-q",',
+                                       '    "--reruns",', '    "2",', "]"), "--reruns"),
         })
 
     def test_flaky_mark_with_reruns(self):
@@ -3572,6 +3574,8 @@ class RetryTest(FinderCase):
             "jest.setup.js": src("jest.retryTimes(0);"),
             "pyproject.toml": src("[tool.pytest.ini_options]", 'addopts = ["--reruns", "0"]'),
             "package.json": src("{", '  "scripts": { "test": "vitest run --retry=0" }', "}"),
+            "api/pyproject.toml": src("[tool.pytest.ini_options]", "addopts = [", '    "--reruns",', '    "0",', "]"),
+            "web/pyproject.toml": src("[tool.pytest.ini_options]", "addopts = [", '    "-n",', '    "2",', "]"),
             "e2e/load.spec.ts": src("test.describe.configure({ retries: 0 });"),
             ".github/workflows/e2e.yml": src("jobs:", "  e2e:", "    steps:",
                                              "      - run: npx playwright test --retries=0"),
@@ -3643,6 +3647,15 @@ class RetryTest(FinderCase):
                                    'subprocess.run(["pip", "install", "--retries", "10", "playwright"])',
                                    'subprocess.run(["npx", "playwright", "test"])'),
         }, "a network retry of a download")
+
+    def test_an_unclosed_brace_of_zero_modes_is_read_without_a_hang(self):
+        # A matcher that backtracks over these repeats never ends, so run()'s hang stop is what ends it.
+        self.put("cypress.config.js", "export default { retries: {" + " runMode:0" * 5000 + "\n")
+        try:
+            proc = run(self.root, "--json")
+        except subprocess.TimeoutExpired:
+            self.fail("the finder hangs on an unclosed brace of repeated `runMode:0`")
+        self.assertIn(proc.returncode, (0, 1), proc.stdout[-2000:] + proc.stderr[-2000:])
 
     def test_a_latin_1_script_with_no_retry_word_is_read_as_clean(self):
         files = {"web/legacy.js": b"const name = 'Jos\xe9';\n",
