@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 5f556a58e60535516fc1abed3766b31b322da2ab
+Built from commit a8724b5eb3af05a843ee38aa1223b8ce33b57b30
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -685,7 +685,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `guard-stream-draft-covers-text` | `hooks/guard_stream.py` says the draft run covers a file for a change that reaches it. | [`docs/debts/guard-stream-draft-covers-text.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-stream-draft-covers-text.md) |
 | `guard-stream-draft-shards-text` | A string in `hooks/guard_stream.py` about draft guard shards is now false. | [`docs/debts/guard-stream-draft-shards-text.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-stream-draft-shards-text.md) |
 | `hand-merge-stops-a-case` | On Dec 24, 2026 a session resolved a conflict in `hooks/test_stall_watch_stop.py` by a script that joined both sides (merge commit e5cdadc445, PR 5787). | [`docs/debts/hand-merge-stops-a-case.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hand-merge-stops-a-case.md) |
-| `hand-reading-goes-stale` | A hand reading in a child repo's compliance scorecard turns stale when the text of its row in claude-settings changes, though the thing it judged did not change. | [`docs/debts/hand-reading-goes-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hand-reading-goes-stale.md) |
 | `hand-rows-until-stable-moves` | The Standing sessions hand rows on the roadmap ref stay until `stable` moves. | [`docs/debts/hand-rows-until-stable-moves.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hand-rows-until-stable-moves.md) |
 | `handoff-choice-exempts-line` | "your call" exempts the whole "Why yours" line, so a false "can't" on that line passes with no cite. | [`docs/debts/handoff-choice-exempts-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-choice-exempts-line.md) |
 | `handoff-guard-bash-edits` | The `handoff-sections` rule judges only Write, Edit and MultiEdit. | [`docs/debts/handoff-guard-bash-edits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-guard-bash-edits.md) |
