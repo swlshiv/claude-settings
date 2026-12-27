@@ -223,7 +223,18 @@
       "source": "owner, 20:10 CST Dec 21 2026, \"approved\", to the option \"60 seconds. Gain: a slow machine almost never cuts a good read. Lose: a truly hung read stalls a tool call for a minute.\" (decision hang-stop, a read inside a hook)",
       "date": "2026-12-21",
       "source_kind": "owner-ruling",
-      "note": "Seconds of no output and no CPU that stop a git read inside a hook (hooks/git_reads.py _default_bound)."
+      "note": "Seconds of no output and no CPU that stop a git read inside a hook (hooks/git_reads.py _default_bound). A Windows file replace that stays refused this long stops too (hooks/file_lock.py replace_file)."
+    },
+    {
+      "id": "cpu-full-hold-seconds",
+      "value": 420,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 14:42 CST Dec 26 2026, \"Yes, build it\", to the plan that holds a call for up to 7 minutes at a full CPU (ruling own-test-pausing-work-on-full-mac; decision machine-load-brake, Pause in place)",
+      "date": "2026-12-26",
+      "source_kind": "owner-ruling",
+      "note": "How long one shell or file write waits inside the guard hook at CPU Full before it is refused with the word to send it again (hooks/guard_load_brake.py cpu_hold_seconds). At 0 the call is refused at once. It stays well under command-hook-timeout, since the later rules of the same hook still run."
     },
     {
       "id": "hook-permission-decision-reason-table-chars",
@@ -334,7 +345,7 @@
       "source": "owner, 23:48 CST Dec 9 2026: \"1. 4 and 8 approved\" (8 is the Full limit, 4 the Busy limit); it replaces 10 and 5 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The rows are keyed by platform: darwin, and cloud (load-per-cpu-cloud, no Full row); per-machine settings (23:48 CST Dec 9) are not built",
       "date": "2026-12-09",
       "source_kind": "owner-ruling",
-      "note": "The 5-minute load average per CPU at which a running agent's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit). At or above the limit. Windows, local Linux and cloud have no Full row, so they stop none of these."
+      "note": "The 5-minute load average per CPU at which the shell and file-write calls of a running agent (hooks/guard_load_brake.py running_agent_hit) and of a session that another session started (started_session_hit) stop. At or above the limit. Windows, local Linux and cloud have no Full row, so they stop none of these."
     },
     {
       "id": "load-per-cpu-light-factor-darwin",

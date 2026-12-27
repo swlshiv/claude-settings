@@ -266,6 +266,8 @@ try:
             if m is g or hasattr(m, name):
                 setattr(m, name, fn)
 
+    if "mac" in spec:   # this host stands in for the Mac, or for a machine that is none
+        put("STARTED_STOP_PLATFORM", sys.platform if spec["mac"] else "another platform")
     before = listing()
     if spec.get("spy"):
         # The spy counts each open of the transcript path, through builtins.open and io.open, the two names a guard
@@ -311,12 +313,45 @@ try:
         if "fake" in spec and holders:
             spec["reading"] = under_fake(holders[0].read_load, spec["fake"])
         if "reading" in spec:
+            later = list(spec.get("later") or [])   # the readings after the first, in order; the last one stays
+
             def read_load():
                 out["reads"] += 1
-                if spec["reading"] == "raise":
+                now = spec["reading"]
+                if out["reads"] > 1 and later:
+                    now = later[min(out["reads"] - 2, len(later) - 1)]
+                if now == "raise":
                     raise OSError("fake read failure")
-                return dict(spec["reading"])
+                return dict(now)
             put("read_load", read_load)
+        # A hold runs on a clock of its own, which only its sleeps move. A case that names no `later` holds nothing: it reads
+        # today's stop, as the limits row at 0 gives it.
+        if spec.get("later") is None:
+            put("cpu_hold_seconds", lambda: 0)
+        else:
+            def grant():   # the file that the owner's typed `override load-brake` leaves for this session, written once
+                import override
+                path = override._path(os.environ["CLAUDE_CODE_SESSION_ID"])
+                if not os.path.exists(path):
+                    override._write(path, {"kind": override.ONCE_RULE, "rule": "load-brake", "until": "2999-01-01T00:00:00+00:00"})
+
+            class HoldClock:
+                now = 1000.0
+                monotonic = staticmethod(lambda: HoldClock.now)
+
+                @staticmethod
+                def sleep(seconds):
+                    HoldClock.now += seconds
+                    out["held"] = HoldClock.now - 1000.0
+                    if spec.get("lift") == "during":
+                        grant()
+
+                def __getattr__(self, name):
+                    return getattr(time, name)
+            sys.modules["guard_load_brake"].time = HoldClock()
+            out["held"] = 0.0
+            if spec.get("lift") == "before":
+                grant()
         # floor_call reads floor_hit from guard_rule9, so put() patches that module's name as well as guard's own.
         if spec.get("patch_floor") == "deny":
             put("floor_hit", lambda tool, tool_input: "haiku")
@@ -414,9 +449,32 @@ def lb_spawn_input(tool, value):
 
 
 
+LB_HOST_ID = "local_0a1b2c3d-0000-4000-8000-00000000abcd"   # the desktop app's id for the session under test
+
+
+def lb_hat_checkout(where, hat, holder, line="holder"):
+    """Make `where` a checkout whose fetched lease ref of `hat` names `holder` on its `line`. An empty holder makes a checkout with
+    no lease."""
+    def git(*args, text=""):
+        done = subprocess.run(["git", "-C", where, "-c", "user.name=t", "-c", "user.email=t@example.com"] + list(args), input=text,
+                              capture_output=True, text=True, timeout=60)
+        if done.returncode:
+            raise RuntimeError("git %s: %s" % (args[0], done.stderr[-160:]))
+        return done.stdout.strip()
+    git("init", "-q")
+    if holder:
+        tree = git("hash-object", "-w", "-t", "tree", "--stdin")
+        lease_commit = git("commit-tree", tree, text="lease %s\n\n%sholder: %s\n" % (
+            hat, "local: %s\n" % holder if line == "local" else "", "another" if line == "local" else holder))
+        git("update-ref", "refs/remotes/origin/lease/" + hat, lease_commit)
+
+
 def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own_env=None, transcript=None,
-           spy=False, limits_rows=None, mode=None, clock=None):
-    """One guard run in the probe. Returns (decision, reason, side): the decision the run printed,
+           spy=False, limits_rows=None, mode=None, clock=None, desktop=None, hat=None, mac=True):
+    """One guard run in the probe. `desktop` is the desktop app's record of this session (a dict, or a str written as it is), put in
+    a home folder of the run with the env id that names it; None leaves both out, and `mac` says whether that app runs on a Mac. `hat` is (hat, holder), with
+    an optional place and lease line: the cwd becomes a checkout, and the fetched lease ref of that hat names the holder there, or in
+    the "project" checkout (CLAUDE_PROJECT_DIR) or the "clone" that the files of the config folder's hooks link into. Returns (decision, reason, side): the decision the run printed,
     and what the probe saw (reads, children, files, had_reader, reading, opened...). `agent` is the payload's
     agent_id, so the call is an agent's own; None leaves it out (the orchestrator's call). `remote` is the
     value of CLAUDE_CODE_REMOTE; None leaves it unset. The runner's own value never reaches a case, so
@@ -443,7 +501,8 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
         else:
             given = LB_LANE_INPUT[tool] if tool_input is None else tool_input
             body = {"tool_name": tool, "tool_input": {
-                k: v.replace("{cwd}", dirs["cwd"]) if isinstance(v, str) else v
+                k: v.replace("{cwd}", dirs["cwd"]).replace("{handoffs}", os.path.join(dirs["cfg"], "handoffs"))
+                .replace("{session}", "lb-" + os.path.basename(run)) if isinstance(v, str) else v
                 for k, v in given.items()}}
         body["cwd"] = dirs["cwd"]
         body["session_id"] = "lb-" + os.path.basename(run)
@@ -474,9 +533,38 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
             env["LOCAL_TIME_NOW"] = clock
         env.pop("CLAUDE_CODE_SESSION_ID", None)
         env.pop("CLAUDE_CODE_REMOTE", None)
+        env.pop("CLAUDE_CODE_HOST_SESSION_ID", None)   # the desktop app sets one: only a case with `desktop` has one
+        env.pop("CLAUDE_PROJECT_DIR", None)
+        if desktop is not None:
+            spec = dict(spec, mac=mac)
+            home = os.path.join(run, "home")
+            folder = os.path.join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "a", "b")
+            os.makedirs(folder)
+            with open(os.path.join(folder, LB_HOST_ID + ".json"), "w", encoding="utf-8") as handle:
+                handle.write(desktop if isinstance(desktop, str) else json.dumps(desktop))
+            env["HOME"] = env["USERPROFILE"] = home
+            env.pop("APPDATA", None)
+            env["CLAUDE_CODE_HOST_SESSION_ID"] = LB_HOST_ID
+        if hat is not None:
+            name, holder, place, line = tuple(hat) + ("cwd", "holder")[len(hat) - 2:]
+            lb_hat_checkout(dirs["cwd"], name, holder if place == "cwd" else "", line)
+            if place != "cwd":
+                other = os.path.join(run, place)
+                os.makedirs(other)
+                lb_hat_checkout(other, name, holder, line)
+                if place == "project":
+                    env["CLAUDE_PROJECT_DIR"] = other
+                else:   # as installed on the Mac: a plain hooks folder whose files link into the clone
+                    os.makedirs(os.path.join(other, "hooks"))
+                    os.makedirs(os.path.join(dirs["cfg"], "hooks"))
+                    with open(os.path.join(other, "hooks", "guard.py"), "w", encoding="utf-8") as handle:
+                        handle.write("")
+                    os.symlink(os.path.join(other, "hooks", "guard.py"), os.path.join(dirs["cfg"], "hooks", "guard.py"))
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)   # this container sets one: only a case that names it has one
         env.pop("CI", None)               # CI and GITHUB_ACTIONS turn the compile queue off: a case sets them through own_env
         env.pop("GITHUB_ACTIONS", None)   # or judges a local machine, whatever runs the suite
+        if spec.get("lift"):
+            env["CLAUDE_CODE_SESSION_ID"] = body["session_id"]   # the session that the owner's grant is written for
         if own_env:
             env.update(own_env)
         if remote is not None:
@@ -508,7 +596,8 @@ def lb_names(word, *numbers, percent=True):
 
 def lb_decision_check(tool, reading, want, names=(), background=None, tool_input=None, reads=1, lacks=(),
                       fake=None, agent=None, remote=None, own_env=None, transcript=None, spy=False,
-                      disk_paths=None, disk_reads=None, loaded=None, limits_rows=None, mode=None, clock=None):
+                      disk_paths=None, disk_reads=None, loaded=None, limits_rows=None, mode=None, clock=None,
+                      desktop=None, hat=None, mac=True):
     """A start call under a forced reading, or under THE FAKE HOST when `fake` is given (then `reading`
     is unused and the real read_load runs). `background` is the call's run_in_background: True, False, or
     None to leave it out. `tool_input` replaces the whole input. `remote` is CLAUDE_CODE_REMOTE (see lb_run),
@@ -520,7 +609,8 @@ def lb_decision_check(tool, reading, want, names=(), background=None, tool_input
         if loaded:
             spec["loaded"] = loaded
         got, reason, side = lb_run(tool, spec, given, agent=agent, remote=remote, own_env=own_env,
-                                   transcript=transcript, spy=spy, limits_rows=limits_rows, mode=mode, clock=clock)
+                                   transcript=transcript, spy=spy, limits_rows=limits_rows, mode=mode, clock=clock,
+                                   desktop=desktop, hat=hat, mac=mac)
         if got == "error":
             return False, reason
         called = side.get("reads")
@@ -1479,13 +1569,33 @@ LB_COMMIT_OFFER = re.compile(r"git add.*git commit")
 LB_LAST_COMMITS = ("git add notes.txt && git commit -m 'Keep the last pass'",
                    "git commit -am 'Keep; the \"last\" pass & more'",
                    "git -C . add notes.txt; git -C . commit -m \"Keep the last pass\"",
-                   "git commit -m 'Keep `x` and $(y)\n\nBody > text'")
+                   "git commit -m 'Keep `x` and $(y)\n\nBody > text'",
+                   # a message in a heredoc, as Claude often writes one
+                   "git add notes.txt && git commit -F - <<'EOF'\nKeep the last pass\n\nIt's `x` & $(y) # z\nEOF",
+                   "git commit -F - <<EOF\nKeep the last pass\nEOF\n",
+                   "git commit -m \"$(cat <<'EOF'\nKeep the last pass\n\nBody's > text\nEOF\n)\"",
+                   "git commit -m \"$(cat <<'EOF'\nKeep the last pass (one of two)\nEOF\n)\"",
+                   "git commit -m 'Fix #12' -F - << 'EOF'\nKeep the last pass\nEOF")
 LB_NOT_LAST_COMMITS = ("git add notes.txt && echo hi", "echo hi; git commit -m x", "git commit -m x\necho hi",
                        "git commit -m x | tee log", "git commit -m x & echo hi", "git commit -m \"$(echo hi)\"",
                        "git commit -m \"`echo hi`\"", "git commit -m x > log", "git commit -F <(echo hi)",
                        "git -c alias.commit=!sh commit -m x", "PAGER=sh git commit -m x", "git status", "git push",
                        "git commit -m \"don't $(echo hi)\"", "git commit -m 'x", "",
-                       "git commit -m $'\\'' & echo hi -m \\'", "git commit -m $'\\'' -m \"$(echo hi)\" -m \\'")
+                       "git commit -m $'\\'' & echo hi -m \\'", "git commit -m $'\\'' -m \"$(echo hi)\" -m \\'",
+                       # a heredoc that hides a command, or whose text bash runs or never closes
+                       "git commit -F - <<EOF\n$(echo hi)\nEOF", "git commit -F - <<EOF\n`echo hi`\nEOF",
+                       "git commit -F - <<'EOF'\nx\nEOF\necho hi", "git commit -F - <<'EOF' | tee log\nx\nEOF",
+                       "git commit -F - <<'EOF'\nx", "git commit -F - <<<'EOF'\necho hi\nEOF", "bash <<'EOF'\necho hi\nEOF",
+                       "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && echo hi",
+                       "git commit -m \"$(cat <<'EOF'\nx\nEOF\necho hi\n)\"",
+                       "git add x # \"$(cat <<'EOF'\necho hi\nEOF\n)\"", "git add x # <<'EOF'\necho hi\nEOF",
+                       "git commit -m 'a \"$(cat <<'EOF'\necho hi\nEOF\n)\"",
+                       # macOS bash 3.2 ends `$(` at a `)` in the message, and runs what follows it
+                       "git commit -m \"$(cat <<'EOF'\n1) run `echo hi` first\nEOF\n)\"",
+                       "git commit -m \"$(cat <<'EOF'\n1) run $(echo hi) first\nEOF\n)\"",
+                       "git commit -m \"$(cat <<'EOF'\n1) x\"; echo hi; \"\nEOF\n)\"",
+                       "git commit -m \\\"$(cat <<'EOF'\nx\nEOF\n)\" $(echo hi) \" #'",
+                       "git add x # don't\ngit commit -m \"$(echo hi)\" # it's done")
 for _command in LB_LAST_COMMITS:
     lb_add("an agent's last commit %r, memory 97.2%%: allowed, one read" % _command,
            lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": _command}, agent=LB_AGENT))
@@ -1509,6 +1619,164 @@ def lb_last_commit_reader_check():
 
 
 lb_add("the last-commit reader takes only git add and git commit", lb_last_commit_reader_check)
+
+# A SESSION THAT ANOTHER SESSION STARTED (owner, 17:47 CST Dec 24 2026, card 1361, "A: Yes"; decision machine-load-brake, "Started
+# sessions"). At Full its own shell and file writes are refused, as a running agent's are. The desktop app's record names the
+# session that started it. A session that holds a standing hat, and one the owner opened, go on.
+LB_STARTED = {"sessionId": LB_HOST_ID, "cliSessionId": "x", "spawnedFrom": {"sessionId": "local_parent", "title": "a parent"}}
+LB_USER_FORK = dict(LB_STARTED, forkedFromSessionId="local_parent", spawnedFrom=dict(LB_STARTED["spawnedFrom"], userFork=True))
+LB_AGENT_FORK = dict(LB_USER_FORK, spawnedFrom=dict(LB_STARTED["spawnedFrom"], userFork=False))
+LB_OPENED = {"sessionId": LB_HOST_ID, "cliSessionId": "x"}
+LB_STARTED_STOP = re.compile(r"another session started this one")
+LB_NO_HAT, LB_HOLDER = ("triage", ""), {"CLAUDE_CODE_SESSION_ID": "lb-holder"}
+for _tool, _given in LB_WRITES:
+    lb_add("a started session's %s, memory 97.2%%: full, refused, names the reading and offers the last commit" % _tool,
+           lb_decision_check(_tool, lb_reading(memory_pct=97.2), "deny", LB_MEM_FULL + (LB_STARTED_STOP, LB_COMMIT_OFFER),
+                             tool_input=_given, desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("a started session's Bash, 3.1 GB free of 926 GB: full, refused, names the disk",
+       lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "deny", (lb_gb(3.1, 926), LB_STARTED_STOP),
+                         tool_input={"command": "echo hi"}, desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("a started session's Bash, memory 85.5%: busy, not full, allowed",
+       lb_decision_check("Bash", lb_reading(memory_pct=85.5), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED,
+                         hat=LB_NO_HAT))
+lb_add("a started session's last commit, memory 97.2%: allowed",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": LB_LAST_COMMITS[0]},
+                         desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("a session the owner opened, memory 97.2%: allowed",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_OPENED,
+                         hat=LB_NO_HAT))
+for _hat in ("coordinator", "triage", "consultant", "resource-manager"):
+    lb_add("a started session that holds the %s hat, memory 97.2%%: allowed" % _hat,
+           lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED,
+                             hat=(_hat, "lb-holder"), own_env=LB_HOLDER))
+for _what, _record, _want in (
+        ("a session the owner forked himself", LB_USER_FORK, "allow"),
+        ("a fork whose record does not say who made it", dict(LB_STARTED, forkedFromSessionId="local_parent"), "allow"),
+        ("a started session that another session forked", LB_AGENT_FORK, "deny")):
+    lb_add("%s, memory 97.2%%: %s" % (_what, "refused" if _want == "deny" else "allowed"),
+           lb_decision_check("Bash", lb_reading(memory_pct=97.2), _want, (LB_STARTED_STOP,) if _want == "deny" else (),
+                             tool_input={"command": "echo hi"}, desktop=_record, hat=LB_NO_HAT))
+for _what, _hat in (("whose hat names an earlier chat", ("triage", "old-chat")),
+                    ("whose hat names its desktop id", ("triage", LB_HOST_ID, "cwd", "local")),
+                    ("at work in another repo, its hat in the project's checkout", ("triage", "x", "project")),
+                    ("at work in another repo, its hat in the clone", ("triage", "x", "clone"))):
+    if "clone" in _hat and sys.platform == "win32":
+        continue   # a link needs a privilege there, and the case needs the Mac's installed shape
+    lb_add("a started session %s, memory 97.2%%: allowed" % _what,
+           lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"},
+                             desktop=dict(LB_STARTED, priorCliSessionIds=["old-chat"]), hat=_hat))
+# Its own handoff and feedback log: a stop that loses them loses the session's work (owner, 13:47 CST Dec 26 2026, "i've seena. lot
+# blocked from writing handoffs"). Another session's handoff is no part of saving its own work.
+with open(os.path.join(HERE, "precompact_handoff_prompt.md"), encoding="utf-8") as _handle:
+    LB_HANDOFF = "".join("## %s\n\ntext\n\n" % _name.strip()   # the marker line is the one list of the sections
+                         for _name in re.search(r"<!-- handoff-sections: (.*?) -->", _handle.read()).group(1).split("|"))
+for _what, _path, _want in (("own handoff", "{handoffs}/{session}.md", "allow"),
+                            ("own feedback log", "{handoffs}/{session}.inbox.md", "allow"),
+                            ("Write of another session's feedback log", "{handoffs}/other.inbox.md", "deny")):
+    lb_add("a started session's %s, memory 97.2%%: %s" % (_what, "refused" if _want == "deny" else "allowed"),
+           lb_decision_check("Write", lb_reading(memory_pct=97.2), _want, (LB_STARTED_STOP,) if _want == "deny" else (),
+                             tool_input={"file_path": _path, "content": LB_HANDOFF}, desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("a started session's disk cleanup, 3.1 GB free of 926 GB: allowed",
+       lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "allow",
+                         tool_input={"command": "rm -rf /tmp/lb-old-build"}, desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("a started session beside another session's triage hat, memory 97.2%: refused",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "deny", (LB_STARTED_STOP,), tool_input={"command": "echo hi"},
+                         desktop=LB_STARTED, hat=("triage", "someone-else"), own_env=LB_HOLDER))
+lb_add("a session whose desktop record does not parse, memory 97.2%: unread, allowed",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop="{", hat=LB_NO_HAT))
+lb_add("a started session in no checkout, memory 97.2%: its hats are unread, allowed",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED))
+# THE PAUSE AT CPU FULL (owner, 14:42 CST Dec 26 2026, "Yes, build it"; ruling own-test-pausing-work-on-full-mac; decision
+# machine-load-brake, "Pause in place"). The call waits in the hook while the CPU alone is Full, then runs. After the row's time it
+# is refused with the word to send it again. Memory and disk never hold.
+LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
+LB_HOT = dict(load_per_cpu=12.0, cpu_limit=4.0, cpu_full_limit=8.0, brake_mode="normal")
+LB_COOL = dict(LB_HOT, load_per_cpu=5.0)
+LB_SEND_AGAIN = re.compile(r"[Ss]end the same call again")
+LB_STARTED_ACTS = tuple(re.compile(_words) for _words in (r"own handoff", r"one one-time check-in", r"tell the session that started you"))
+
+
+def lb_hold_check(later, want, held, names=(), lacks=(), first=None, given=None, agent=LB_AGENT, lift=None, **kwargs):
+    """A call at CPU Full whose next readings are `later`. `held` is (least, most) seconds that the pause may last. `lift` is when the
+    owner's one-act `override load-brake` lands: "before" the call or "during" its wait."""
+    def check():
+        spec = {"mode": "judge", "reading": lb_reading(**(LB_HOT if first is None else first)),
+                "later": [one if isinstance(one, str) else lb_reading(**one) for one in later], "lift": lift}
+        got, reason, side = lb_run("Bash", spec, given or {"command": "echo hi"}, agent=agent, **kwargs)
+        if lift and got == "unparsable" and "override lifted: load-brake" in reason and "permissionDecision" not in reason:
+            got = "allow"   # a lifted call prints the lift notice and no decision
+        if got != want:
+            return False, "%s, want %s: %s" % (got, want, reason[:200])
+        if not held[0] <= side.get("held", -1) <= held[1]:
+            return False, "held %s s, want %s to %s" % (side.get("held"), held[0], held[1])
+        for pattern in names:
+            if not pattern.search(reason):
+                return False, "the reason lacks %r: %s" % (pattern.pattern[:40], reason[:200])
+        for pattern in lacks:
+            if pattern.search(reason):
+                return False, "the reason holds %r: %s" % (pattern.pattern[:40], reason[:200])
+        return True, "%s after %s s" % (got, side.get("held"))
+    return check
+
+
+lb_add("the pause: an agent's shell at CPU Full waits, then runs when the CPU is under Full",
+       lb_hold_check([LB_HOT, LB_HOT, LB_COOL], "allow", (20, 60)))
+lb_add("the pause: a CPU that stays Full is refused after 420 s, with the word to send the call again",
+       lb_hold_check([LB_HOT], "deny", (419, 440), names=(LB_SEND_AGAIN, LB_COMMIT_OFFER), lacks=(LB_STOP_AGENT,)))
+lb_add("the pause: memory that fills during the wait stops the agent as today",
+       lb_hold_check([LB_HOT, dict(LB_COOL, memory_pct=97.2)], "deny", (5, 25), names=(LB_STOP_AGENT,), lacks=(LB_SEND_AGAIN,)))
+lb_add("the pause: CPU and memory both Full stop the agent at once",
+       lb_hold_check([LB_HOT], "deny", (0, 0), names=(LB_STOP_AGENT,), first=dict(LB_HOT, memory_pct=97.2)))
+lb_add("the pause: CPU and disk both Full stop the agent at once",
+       lb_hold_check([LB_HOT], "deny", (0, 0), names=(LB_STOP_AGENT,), first=dict(LB_HOT, disk_free_gb=3.1, disk_total_gb=926.0)))
+lb_add("the pause: critical memory pressure holds no call once the CPU is under Full",
+       lb_hold_check([dict(LB_HOT, memory_critical=True), dict(LB_COOL, memory_critical=True)], "allow", (5, 25), first=dict(LB_HOT, memory_critical=True)))
+lb_add("the pause: an agent's last commit never waits",
+       lb_hold_check([LB_HOT], "allow", (0, 0), given={"command": LB_LAST_COMMITS[0]}))
+lb_add("the pause: a load that cannot be read lets the call go on",
+       lb_hold_check([LB_HOT, "raise"], "allow", (5, 25)))
+lb_add("the pause: the owner's override ends the wait and the call runs",
+       lb_hold_check([LB_HOT], "allow", (5, 25), lift="during"))
+lb_add("the pause: the owner's override lifts the whole brake, memory that filled during the wait too",
+       lb_hold_check([dict(LB_HOT, memory_pct=97.2)], "allow", (5, 25), lift="during"))
+for _what, _command in (("a heavy command", "npm install"), ("a test run outside the compile queue", "python3 -m pytest tests/x.py")):
+    lb_add("the pause: %s never waits, because a later brake rule refuses it" % _what,
+           lb_hold_check([LB_HOT, LB_HOT, LB_HOT, LB_COOL], "deny", (0, 0), names=(LB_COMPILE_QUEUE,), lacks=(LB_STOP_AGENT,), given={"command": _command}))
+    lb_add("the pause: %s runs at once under the owner's override" % _what,
+           lb_hold_check([LB_HOT, LB_HOT, LB_HOT, LB_COOL], "allow", (0, 0), lift="before", given={"command": _command}))
+lb_add("the pause: a started session's shell waits too, then runs",
+       lb_hold_check([LB_HOT, LB_COOL], "allow", (10, 45), agent=None, desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("the pause: a started session at a CPU that stays Full is told to send the call again",
+       lb_hold_check([LB_HOT], "deny", (419, 440), names=(LB_SEND_AGAIN, LB_COMMIT_OFFER) + LB_STARTED_ACTS, agent=None, desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("the pause: a started session with the triage hat never waits",
+       lb_hold_check([LB_HOT], "allow", (0, 0), agent=None, desktop=LB_STARTED, hat=("triage", LB_HOST_ID, "cwd", "local")))
+lb_add("the pause: a session the owner opened never waits",
+       lb_hold_check([LB_HOT], "allow", (0, 0), agent=None, desktop=LB_OPENED, hat=LB_NO_HAT))
+
+
+def lb_hold_row_check():
+    """The pause must end well before the app cuts the hook: a cut guard lets the call through unjudged. The later rules' reads of a
+    hung git can take one silence window and its slack."""
+    import limits
+    if not any(row.get("id") == "cpu-full-hold-seconds" for row in lb_limit_rows()):
+        return False, "hooks/limits.json has no row cpu-full-hold-seconds"
+    held, app = limits.limit("cpu-full-hold-seconds"), limits.limit("command-hook-timeout")
+    room = app - held - _lb_brake.CPU_HOLD_POLL_S[1]
+    need = 2 * limits.limit("hook-read-silence-seconds")
+    return room >= need, "hold %s s, app %s s, room %s s, want %s s" % (held, app, room, need)
+
+
+lb_add("the pause: its limits row leaves the later rules room before the app cuts the hook", lb_hold_row_check)
+
+lb_add("a started session on a PC, memory 97.2%: allowed, no read",   # his ruling names a full Mac
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED,
+                         hat=LB_NO_HAT, mac=False, reads=0))
+lb_add("a started session's agent, memory 97.2%: the agent's own refusal",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "deny", (LB_STOP_AGENT,), tool_input={"command": "echo hi"},
+                         agent=LB_AGENT, desktop=LB_STARTED, hat=LB_NO_HAT, lacks=(LB_STARTED_STOP,)))
+lb_add("a started session's Bash at CLAUDE_CODE_REMOTE=true, memory 97.2%: allowed, no read",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED,
+                         hat=LB_NO_HAT, remote="true", reads=0))
 lb_add("the orchestrator's own Bash, full machine: never braked, no read",
        lb_no_read_check("Bash", {"command": "df -h"}))
 lb_add("an agent's Bash, normal reading: allowed, one read, no file",
@@ -1534,7 +1802,6 @@ lb_add("a Bash call whose agent_id is malformed reads no load under the worst re
 # The remedy names `compile-queue run`, which waits for the CPU and then runs the command. The one exception is a `ci-job <job>`
 # run: its remedy is the CI push (the web runs the job) or the wait, and it names no compile-queue run (LB_CI_PUSH).
 LB_SHELL_CPU_OVER = LB_CPU_OVER
-LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
 LB_CI_PUSH = re.compile(r"\b[Pp]ush\b.*\bCI\b.*\bweb\b")
 LB_WAIT_LOAD = re.compile(r"[Ww]ait for the load to drop")
 LB_SHELL_RULE = re.compile(r"^load-brake: ")

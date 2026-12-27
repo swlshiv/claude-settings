@@ -40,6 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 from workflow_steps import drop_comment, job_block, step_blocks, step_key, step_with  # noqa: E402  the one home of the step parser
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 
 WORKFLOW = os.path.join(REPO, ".github", "workflows", "cancel-on-close.yml")
 SCRIPT = os.path.join(REPO, ".github", "scripts", "cancel_closed_pr_runs.py")
@@ -984,8 +985,12 @@ class ScriptMain(ScriptCase):
     reports the runs it skips for naming only another PR."""
 
     def run_main(self, runs, states=("closed",), github_run_id=None, open_prs=(), pr=None, pr_read_fails=False,
-                 open_read_fails=False, runs_read_fails=False, events=(), events_read_fails=False):
-        # The env is set per case, so a GITHUB_RUN_ID from the CI runner never reaches a case that does not name one.
+                 open_read_fails=False, runs_read_fails=False, events=(), events_read_fails=False, event_action=None,
+                 event_bytes=None):
+        # The env is set per case, so a GITHUB_RUN_ID or GITHUB_EVENT_PATH from the CI runner never reaches a case that does not
+        # name one. event_action writes the event file GITHUB_EVENT_PATH names; event_bytes writes that file as given.
+        if event_action is not None:
+            event_bytes = json.dumps({"action": event_action}).encode("utf-8")
         mod = self.module()
         fake = FakeGh(runs, states, pr=pr, open_prs=open_prs, pr_read_fails=pr_read_fails, open_read_fails=open_read_fails,
                       runs_read_fails=runs_read_fails, events=events, events_read_fails=events_read_fails)
@@ -993,6 +998,13 @@ class ScriptMain(ScriptCase):
         with mock.patch.dict(os.environ), mock.patch.object(mod.subprocess, "run", fake), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             os.environ.pop("GITHUB_RUN_ID", None)
+            os.environ.pop("GITHUB_EVENT_PATH", None)
+            if event_bytes is not None:
+                folder = os.path.join(_test_temp.run_folder(), "event folder")
+                os.makedirs(folder, exist_ok=True)
+                os.environ["GITHUB_EVENT_PATH"] = os.path.join(folder, "event.json")
+                with open(os.environ["GITHUB_EVENT_PATH"], "wb") as f:
+                    f.write(event_bytes)
             if github_run_id is not None:
                 os.environ["GITHUB_RUN_ID"] = github_run_id
             try:
@@ -1171,11 +1183,14 @@ class ScriptMain(ScriptCase):
                          "main did not cut off at the newest converted_to_draft time")
 
     def test_the_events_api_name_convert_to_draft_is_the_cut_off(self):
-        err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
-                                     states=("open",), pr=pr_with_draft(True),
-                                     events=[event_of("convert_to_draft", DRAFT_AT)])
-        self.assertEqual(cancelled_ids(fake.calls), [101],
-                         "main did not read the issue events API's name for a return to draft")
+        # The row "closed": a close run that finds the PR back in draft, with a return to draft, still cancels by that time.
+        for action in (None, "closed"):
+            with self.subTest(event_action=action):
+                err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                             states=("open",), pr=pr_with_draft(True),
+                                             events=[event_of("convert_to_draft", DRAFT_AT)], event_action=action)
+                self.assertEqual(cancelled_ids(fake.calls), [101],
+                                 "main did not read the issue events API's name for a return to draft")
 
     def test_a_checks_run_created_at_or_after_the_draft_time_is_kept(self):
         runs = [run_of(id=102, created_at=DRAFT_AT, pull_requests=[{"number": PR}]),
@@ -1186,18 +1201,42 @@ class ScriptMain(ScriptCase):
         self.assertNotIn(103, cancelled_ids(fake.calls), "a checks run created after the draft time was cancelled")
 
     def test_a_draft_pr_whose_events_read_fails_cancels_nothing_and_reports_unknown(self):
-        err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
-                                     states=("open",), pr=pr_with_draft(True), events_read_fails=True)
-        self.assertEqual(cancelled_ids(fake.calls), [], "main cancelled a run although the events could not be read")
-        self.assertIn("unknown", err + self.out, "main printed no 'unknown' for events it could not read")
+        for action in (None, "closed"):
+            with self.subTest(event_action=action):
+                err, fake, rc = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                              states=("open",), pr=pr_with_draft(True), events_read_fails=True,
+                                              event_action=action)
+                self.assertEqual(rc, 1, f"main returned {rc} for events it could not read, want 1")
+                self.assertEqual(cancelled_ids(fake.calls), [], "main cancelled a run although the events could not be read")
+                self.assertIn("unknown", err + self.out, "main printed no 'unknown' for events it could not read")
 
     def test_a_draft_pr_with_no_converted_to_draft_event_cancels_nothing_and_reports_unknown(self):
-        err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
-                                     states=("open",), pr=pr_with_draft(True),
-                                     events=[event_of("ready_for_review", READY_AT)])
-        self.assertEqual(cancelled_ids(fake.calls), [],
-                         "main cancelled a run although the PR has no converted_to_draft event")
-        self.assertIn("unknown", err + self.out, "main printed no 'unknown' for a PR with no converted_to_draft event")
+        # A reopened draft takes an event file that says "closed" and a "reopened" event. The row "closed, no reopened event"
+        # is a stale PR read right after a real close.
+        for name, event in (("no event file", {}), ("converted to draft", {"event_action": "converted_to_draft"}),
+                            ("empty file", {"event_bytes": b""}), ("not UTF-8", {"event_bytes": b'{"action": "closed\xff"}'}),
+                            ("a JSON list", {"event_bytes": b'["closed"]'}),
+                            ("closed, no reopened event", {"event_action": "closed"})):
+            with self.subTest(name):
+                err, fake, rc = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                              states=("open",), pr=pr_with_draft(True),
+                                              events=[event_of("ready_for_review", READY_AT)], **event)
+                self.assertEqual(rc, 1, f"main returned {rc} for a PR with no converted_to_draft event, want 1")
+                self.assertEqual(cancelled_ids(fake.calls), [],
+                                 "main cancelled a run although the PR has no converted_to_draft event")
+                self.assertIn("unknown", err + self.out, "main printed no 'unknown' for a PR with no converted_to_draft event")
+
+    def test_a_closed_draft_that_was_opened_again_cancels_nothing_and_exits_zero(self):
+        err, fake, rc = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                      states=("open",), pr=pr_with_draft(True),
+                                      events=[event_of("closed", FIRST_DRAFT_AT), event_of("reopened", READY_AT)],
+                                      event_action="closed")
+        self.assertEqual(len(events_calls(fake.calls)), 1, "scope: main did not read the PR's events once")
+        self.assertEqual(rc, 0, f"main returned {rc} for a draft that was closed and opened again, want 0:\n{err}")
+        self.assertEqual(cancelled_ids(fake.calls), [], "main cancelled a run of a draft that was opened again")
+        self.assertIn(f"PR {PR} is an open draft that was closed and opened again, with no return to draft: nothing cancelled",
+                      self.out, "main did not say why it cancelled nothing")
+        self.assertNotIn("unknown", err + self.out, "main reported a reopened draft as an unknown read")
 
     def test_the_draft_path_reads_the_events_once(self):
         err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],

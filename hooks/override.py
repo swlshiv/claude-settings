@@ -325,7 +325,8 @@ def _write(path, data):
     scratch = "%s.%s.tmp" % (path, uuid.uuid4().hex)
     with open(scratch, "w", encoding="utf-8") as handle:
         json.dump(data, handle)
-    os.replace(scratch, path)
+    import file_lock  # lazy: only a write reaches here
+    file_lock.replace_file(scratch, path)
 
 
 def _length_end(at, number, unit):
@@ -1306,12 +1307,10 @@ def _desktop_roots():
     return roots
 
 
-def desktop_chats(local_id):
-    """(chat ids, None) of the desktop session `local_id` (the uuid after `local_` in its frame), current chat first and then its
-    priorCliSessionIds (a compaction or resume starts a new chat file), or (None, why) when unknown: an id that is no plain
-    name, no record or more than one, an unreadable or odd record. A record with no priorCliSessionIds key has no prior chats
-    (the app writes the key only after a compaction or resume); a key of the wrong type is unknown. Measured on macOS: the app
-    keeps `<root>/Claude*/claude-code-sessions/<a>/<b>/local_<uuid>.json` with cliSessionId and priorCliSessionIds."""
+def desktop_record(local_id):
+    """(record, None): the desktop app's own record of the session `local_id` (the uuid after `local_`), a dict, or (None, why) when
+    unknown: an id that is no plain name, no record or more than one, an unreadable or odd record. Measured on macOS: the app keeps
+    `<root>/Claude*/claude-code-sessions/<a>/<b>/local_<uuid>.json`."""
     if not isinstance(local_id, str) or not RELAY_ID.fullmatch(local_id):
         return None, "the sender's id is not a desktop session id"
     found = {os.path.realpath(hit) for root in _desktop_roots() for hit in glob.glob(
@@ -1327,6 +1326,16 @@ def desktop_chats(local_id):
         return None, "the sender's desktop record cannot be read"
     if not isinstance(data, dict):
         return None, "the sender's desktop record is not an object"
+    return data, None
+
+
+def desktop_chats(local_id):
+    """(chat ids, None) of the desktop session `local_id` (desktop_record), current chat first and then its priorCliSessionIds (a
+    compaction or resume starts a new chat file), or (None, why) when unknown. A record with no priorCliSessionIds key has no prior
+    chats (the app writes the key only after a compaction or resume); a key of the wrong type is unknown."""
+    data, why = desktop_record(local_id)
+    if data is None:
+        return None, why
     current, prior = data.get("cliSessionId"), data.get("priorCliSessionIds", [])
     if not isinstance(current, str):
         return None, "the sender's desktop record names no current chat"

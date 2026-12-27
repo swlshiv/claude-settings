@@ -220,6 +220,7 @@ lint is owed.
     concurrent-job limit queue, so count both first. macOS has the lowest limit (`platforms.md`, Mac runners).
     A browser suite has cheaper cuts to try first (`platforms.md`, Browsers).
     Before you add shards, look for one setup that many processes repeat, and build it once.
+    A mutation test reruns each case it names once for each planted fault, so one slow case costs its time times the faults: split a case that does several independent things into one test per thing before you add a shard (claude-settings: a 144 s case under six planted faults; PR 5922's one test per arm took the Windows half from 25.1 min, run 52010859236, to 11.4 min, run 52013928023).
     Then read one log of the job. Compare its fixed start with its case time. Two halves
     each pay the whole start, so a cut pays only where the cases are most of the time. Then count the
     cases that a shard would select. A suite that is one case gives an empty second shard. Example, claude-settings run
@@ -304,6 +305,7 @@ lint is owed.
     those jobs. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
     skipped job it needs, and it does not need those jobs.
+    Where the repo has a merge queue, a gate on a step is true there: `github.event_name == 'merge_group' || (...)`.
     Audit item 12 lists every form that a job-level `if:` may take. Any other scope flag there skips a needed job.
     The draft guard of a heavy job is `needs.scope.outputs.pr_full != 'false'`. The records-only condition is
     `needs.scope.outputs.records_only_skip != 'true'`. A records-only run skips those

@@ -675,7 +675,8 @@ def scratchpad_record_writer(where: str, session_id: str, agent_id: str) -> None
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as out:
                 out.write(agent_id)
-            os.replace(temp, record)   # one step: a reader never sees half an id
+            import file_lock   # lazy: only a write reaches here
+            file_lock.replace_file(temp, record)   # one step: a reader never sees half an id
         except BaseException:
             try:
                 os.remove(temp)

@@ -133,6 +133,7 @@ def git(cwd, *args):
                           capture_output=True, text=True, timeout=30, check=True)
 
 
+MAIL_MSG = "0a1b2c3d4e5f"  # an id of the form `mail send` prints
 class Stale(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
@@ -992,7 +993,7 @@ class Stale(unittest.TestCase):
                 write_text(os.path.join(self.fetched, "behind.html"), set_body(with_block(ALTERED, NULL_BODY), STALE_BODY)))
 
     def items_run(self, page, items, env, answers=None):
-        extra = [] if answers is None else ["--answers", answers]
+        extra = [] if answers is None else ["--answers", answers, "--asks", self.list_file([], "asks")]  # no ask: no ask line
         return self.page_run(page, "--main", TEMPLATE, "--items", items, *extra, env=env)
 
     def page_line(self, r):
@@ -1636,6 +1637,36 @@ class Stale(unittest.TestCase):
         r = self.items_run(current, self.items_file([INCIDENT]), {})
         self.assert_page_word(r, "current", 0)
         self.assertEqual(r.stdout.splitlines(), [self.page_line(r)], "a run without --answers printed lines past the verdict:\n" + r.stdout)
+
+    def test_asks_given_with_items_print_after_the_other_lines_and_keep_the_page_exit_code(self):
+        current, behind = self.current_and_behind()
+        rows = [{"id": k, "data": v} for k, v in ASKS.items()]
+        for label, asks in (("list file", self.list_file(rows, "asks")), ("folder of <id>.json files", self.docs_folder(ASKS, "asks"))):
+            for page, word, code in ((current, "current", 0), (behind, "behind", 1)):
+                with self.subTest(label, page=word):
+                    r = self.page_run(page, "--main", TEMPLATE, "--items", self.items_file([INCIDENT]),
+                                      "--answers", self.list_file([INCIDENT_ANSWER], "answers"), "--asks", asks)
+                    self.assert_page_word(r, word, code)
+                    lines = r.stdout.splitlines()
+                    self.assertEqual(lines[2:], ASK_LINES, "the ask lines are not the last lines:\n" + r.stdout + r.stderr)
+                    self.assert_kept_line(r, INCIDENT_N, INCIDENT_ID)
+
+    def test_an_ask_list_that_was_not_read_is_ask_unknown(self):
+        current, _ = self.current_and_behind()
+        items = self.items_file([INCIDENT])
+        bad = write_text(os.path.join(tempfile.mkdtemp(dir=self.tmp.name, prefix="asks-"), "asks.json"), "[{")
+        answers = ["--answers", self.list_file([], "answers")]
+        cases = (("malformed list file", ["--items", items, "--asks", bad], "ask: unknown ("),
+                 ("folder with no .complete marker", ["--items", items, "--asks", self.docs_folder(ASKS, "asks", complete=False)], "ask: unknown ("),
+                 ("--answers with no --asks", ["--items", items, *answers], "ask: unknown (--asks not given, so no ask was checked)"),
+                 ("--asks with no --items", ["--asks", self.list_file([], "asks")], "ask: unknown"))
+        for label, args, want in cases:
+            with self.subTest(label):
+                r = self.page_run(current, "--main", TEMPLATE, *args)
+                self.assertEqual(len([line for line in r.stdout.splitlines() if line.startswith(want)]), 1,
+                                 "want one line starting %r:\n%s" % (want, r.stdout + r.stderr))
+                self.assertEqual([line for line in r.stdout.splitlines() if line.startswith("ask-")], [], "an unread list named an ask: " + r.stdout)
+                self.assert_page_word(r, "current", 0)
 
     def test_full_size_kept_answers_name_only_the_closed_items_in_order(self):
         current, _ = self.current_and_behind()
@@ -2351,6 +2382,26 @@ INCIDENT = decision_item(INCIDENT_N, INCIDENT_ID)
 INCIDENT_ANSWER = answer_for(INCIDENT_ID, INCIDENT_N)
 
 
+def ask_doc(n, at, **extra):
+    """An ask as the page holds it; the session's fields come as `extra`. The text must never reach the output."""
+    return dict({"id": "ask-%s" % n, "text": "ASK-TEXT-NEVER-PRINTED", "at": at}, **extra)
+
+
+# Asks by doc id, out of `at` order, and with ids whose order is not the `at` order. ASK_LINES names what is left, oldest first.
+ASKS = {
+    "ask-a": ask_doc("a", "2026-11-05T05:00:00Z", owner="triage", home="step x", filed="2026-11-05T06:00:00Z", dismissed=True,
+                     re="1", about="2", answered="2026-11-05T06:00:00Z"),
+    "ask-b": ask_doc("b", "2026-11-05T04:00:00Z", read="2026-11-05T04:30:00Z", reply="  "),
+    "ask-c": ask_doc("c", "2026-11-05T01:00:00Z", reply="Done."),
+    "ask-d": ask_doc("d", "2026-11-05T03:00:00Z", reply=True),
+    "ask-e": ask_doc("e", "2026-11-05T02:00:00Z", read="2026-11-05T02:30:00Z", dismissed=True),
+}
+ASK_LINES = ["ask-unanswered ask-e (read 2026-11-05T02:30:00Z, asked 2026-11-05T02:00:00Z)",
+             "ask-unread ask-d (asked 2026-11-05T03:00:00Z)",
+             "ask-unanswered ask-b (read 2026-11-05T04:30:00Z, asked 2026-11-05T04:00:00Z)",
+             "ask-unread ask-a (asked 2026-11-05T05:00:00Z)"]
+
+
 def load_stale_pages():
     """stale_pages.py as a module, loaded from CMD, so the unit checks run the function the script runs."""
     if HERE not in sys.path:
@@ -2765,8 +2816,8 @@ UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-m
 
 
 def good_files(meta=None):
-    """The four files of a store with nothing to list and the wake WOKE. A shape case changes one of them."""
-    return {"meta": {"writer": "triage", "woke": WOKE} if meta is None else meta, "items": [], "answers": [], "receipts": []}
+    """The five files of a store with nothing to list and the wake WOKE. A shape case changes one of them."""
+    return {"meta": {"writer": "triage", "woke": WOKE} if meta is None else meta, "items": [], "answers": [], "receipts": [], "asks": []}
 
 
 def unread_line(item_id, n, owner, at, woke=WOKE):
@@ -2856,11 +2907,11 @@ def closed_routed_item(item_id, n, home):
 
 
 class UnreadStale(FolderCase):
-    """The --unread mode. Each case writes its own four files, then runs the script on them."""
+    """The --unread mode. Each case writes its own five files, then runs the script on them."""
     FOLDER = "unread"
 
     def store(self, meta=None, items=(), answers=(), receipts=()):
-        """Writes the four files the mode reads. The meta carries the wake WOKE unless `meta` is given."""
+        """Writes the five files the mode reads. The meta carries the wake WOKE unless `meta` is given."""
         files = good_files(meta)
         files.update(items=list(items), answers=list(answers), receipts=list(receipts))
         self.write_store(files)
@@ -2985,6 +3036,24 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread()
         self.assertEqual((rc, output_lines(out)), (1, [unread_line("colour-pick", "?", "?", EARLY)]), "a missing n or owner did not print ?: " + out)
 
+    def test_each_ask_with_no_reply_is_listed_oldest_first_and_a_replied_one_is_not(self):
+        files = good_files()
+        files["asks"] = [{"id": "ask-c", "data": ASKS["ask-c"]}]
+        self.write_store(files)
+        r = Stale.run_script(self, "--unread", self.folder)
+        self.assertEqual((r.returncode, output_lines(r.stdout)), (0, ["unread: clean"]), "a replied ask was listed: " + r.stdout + r.stderr)
+        files["asks"] = [{"id": k, "data": v} for k, v in ASKS.items()]
+        self.write_store(files)
+        r = Stale.run_script(self, "--unread", self.folder)
+        self.assertEqual((r.returncode, output_lines(r.stdout)), (1, ASK_LINES), "the asks with no reply are not listed: " + r.stdout + r.stderr)
+
+    def test_an_ask_that_is_not_an_object_is_unknown_and_names_it(self):
+        files = good_files()
+        files["asks"] = [{"id": "ask-garbled", "data": "text"}]
+        self.write_store(files)
+        r = Stale.run_script(self, "--unread", self.folder)
+        self.assert_unknown(r.returncode, r.stdout, "ask-garbled")
+
     def test_listed_answers_print_in_answers_order(self):
         self.store(items=[item_entry("bee", "open", n=2, owner="ops"), item_entry("ay", "open", n=1, owner="ops")],
                    answers=[pick_answer_entry("bee", EARLY), pick_answer_entry("ay", EARLY)])
@@ -3049,7 +3118,7 @@ class UnreadStale(FolderCase):
         self.assert_no_listed_line(out, "an answer was listed against an unreadable woke")
 
     def test_a_missing_file_is_unknown_and_exits_2(self):
-        for name in ("meta", "items", "answers", "receipts"):
+        for name in ("meta", "items", "answers", "receipts", "asks"):
             with self.subTest(missing=name):
                 self.clear_store()
                 files = good_files()
@@ -3059,7 +3128,7 @@ class UnreadStale(FolderCase):
                 self.assert_unknown(rc, out, name + ".json")
 
     def test_a_file_that_is_not_json_is_unknown_and_exits_2(self):
-        for name in ("meta", "items", "answers", "receipts"):
+        for name in ("meta", "items", "answers", "receipts", "asks"):
             with self.subTest(unreadable=name):
                 self.clear_store()
                 self.write_store(good_files())
@@ -3068,7 +3137,7 @@ class UnreadStale(FolderCase):
                 self.assert_unknown(rc, out, name + ".json")
 
     def test_a_file_of_the_wrong_shape_is_unknown_and_exits_2(self):
-        wrong = {"meta": ["woke", WOKE], "items": {}, "answers": {}, "receipts": {}}
+        wrong = {"meta": ["woke", WOKE], "items": {}, "answers": {}, "receipts": {}, "asks": {}}
         for name, value in wrong.items():
             with self.subTest(shape=name):
                 self.clear_store()
@@ -4324,6 +4393,34 @@ class CloseBatch(FolderCase):
             self.assert_refused(self.close("--receipt", bad), "delivered")
         with self.subTest(case="a receipt whose delivered is not a list, with a send"):
             self.assert_refused(self.close("--receipt", bad, "--delivered-to", LANE_B, "--msg", "m-1"), "delivered")
+
+    def mailbox(self, folder):
+        """A bare mail store whose one message, MAIL_MSG, sits in `folder` (mail: open, done: taken). Returns the run env."""
+        store = os.path.join(self.folder, "store-%s.git" % folder)
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def git(*args, text=""):
+            return subprocess.run(["git", "--git-dir", store, *args], input=text, capture_output=True, text=True, check=True,
+                                  env=env).stdout.strip()
+
+        subprocess.run(["git", "init", "--bare", "-q", store], check=True)
+        body = "Msg x\n\nb\nTaken-by: cloud/session_b 2026-12-26T19:00:00Z 0a0b0c0d\n"
+        tree = "100644 blob %s\t%s.md\n" % (git("hash-object", "-w", "--stdin", text=body), MAIL_MSG)
+        for name in ("session_b", "cloud", folder):
+            tree = "040000 tree %s\t%s\n" % (git("mktree", text=tree), name)
+        commit = git("commit-tree", git("mktree", text=tree), "-m", "m")
+        git("update-ref", "refs/heads/mail", commit)
+        return {"MAILBOX_REPO": store, "MAILBOX_CACHE": os.path.join(self.folder, "cache-%s.git" % folder)}
+
+    def test_a_mail_send_is_recorded_as_delivered_only_once_it_is_taken(self):
+        """A `sent` line proves a push only, so a mail id as --msg is recorded only when the mailbox shows the take."""
+        self.store()
+        close = ("--close-batch", "--item", os.path.join(self.folder, "item.json"), "--answer",
+                 os.path.join(self.folder, "answer.json"), "--now", CLOSE_NOW, "--delivered-to", LANE_B, "--msg", MAIL_MSG)
+        for folder, code in (("mail", 2), ("done", 0)):
+            with self.subTest(folder=folder):
+                r = Stale.run_script(self, *close, extra_env=self.mailbox(folder))
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
 
     # The reply mode, --reply-batch (SKILL.md, "Route and close", step 4): a written reply that leaves the item open. It is shaped like
     # the close batch: a receipt set, the item update and the answer delete, each pinned to the version read. The item stays open, so the
@@ -5775,7 +5872,7 @@ class LintlessInstall(FolderCase):
         self.write_store({"meta": {"writer": "triage", "parked": [PARKED_GONE]}, "items": [], "answers": []})
         unread = os.path.join(self.tmp.name, "unread")
         os.mkdir(unread)
-        for name, value in (("meta", {"writer": "triage"}), ("items", []), ("answers", []), ("receipts", [])):
+        for name, value in (("meta", {"writer": "triage"}), ("items", []), ("answers", []), ("receipts", []), ("asks", [])):
             write_text(os.path.join(unread, name + ".json"), json.dumps(value))
         runs = (("--parked", self.folder, "--now", NOW), ("--unread", unread))
         for argv in runs:
@@ -5835,7 +5932,8 @@ def store_data():
         {"id": "gone-line", "ref": "A line whose step is done", "note": "n", "at": EARLY, "step": "done-step"},
         {"id": "old-line", "ref": "A line with no date", "note": "n"},
     ]}
-    return {"items": items, "answers": answers, "receipts": {}}, meta
+    asks = {"ask-d": ASKS["ask-d"], "ask-e": ASKS["ask-e"]}  # one unread, one unanswered
+    return {"items": items, "answers": answers, "receipts": {}, "asks": asks}, meta
 
 
 class StoreRun(FolderCase):
@@ -5845,6 +5943,7 @@ class StoreRun(FolderCase):
     gh_env = Stale.gh_env
     executable = Stale.executable
     gh_calls = Stale.gh_calls
+    list_file = Stale.list_file
 
     def put(self, collection, doc_id, text):
         write_text(os.path.join(self.folder, collection, doc_id + ".json"), text)
@@ -5881,13 +5980,14 @@ class StoreRun(FolderCase):
         items = self.docs_folder(docs["items"], "items")
         answers = self.docs_folder(docs["answers"], "answers")
         old = []
-        for skip, args in ((1, ("--page", page, "--main", TEMPLATE, "--items", items, "--answers", answers)),
+        for skip, args in ((1, ("--page", page, "--main", TEMPLATE, "--items", items, "--answers", answers,
+                                "--asks", self.list_file([], "asks"))),  # --unread below prints the ask lines
                            (0, ("--unread", lists)), (0, ("--parked", lists))):
             r = self.run_script(*args, home=self.tmp.name, extra_env=env)
             old += self.findings(r.stdout)[skip:]
         for prefix in ("wait:", "kept-answer:", "found-false:", "home-not-step", "answer-unread", "answer-needs-reply",
                        "lane-missing", "notify-step-lane", "answer-undelivered", "parked-open", "parked-swallowed",
-                       "parked-undated", "park-answer-old"):
+                       "parked-undated", "park-answer-old", "ask-unread", "ask-unanswered"):
             self.assertTrue(any(line.startswith(prefix) for line in old), "scope: the list forms print no %s line: %s" % (prefix, old))
         os.remove(os.path.join(gh, "calls.txt"))
         r = self.store_run(env)
@@ -5924,7 +6024,7 @@ class StoreRun(FolderCase):
 
     def test_a_store_that_cannot_be_read_is_unknown_and_exits_2(self):
         good = {"items": {"q": {"n": 3, "kind": "decision", "status": "closed"}}}
-        for collection in ("items", "answers", "receipts", "meta", "a file for a folder", "no store folder"):
+        for collection in ("items", "answers", "receipts", "meta", "asks", "a file for a folder", "no store folder"):
             with self.subTest(bad=collection):
                 self.clear_store()
                 folder = self.folder
