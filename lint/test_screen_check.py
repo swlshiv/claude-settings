@@ -555,8 +555,8 @@ class ScreenCheck(unittest.TestCase):
         # ios-adblock's set: after two late pictures, a third one that is drawn late has its retakes while the hold,
         # read on the synthetic clock, has the time.
         case = Case("late-third", screens=["s%d" % n for n in range(7)] + ["once%d" % n for n in range(9)])
-        late = ["blank"] * constant("RETAKES", 10) + ["app"]
-        looks = {"-screen %s|folded|light" % n: late for n in ("s1", "s2")}
+        late = ["blank"] * constant("RETAKES", 10)
+        looks = {"-screen %s|folded|light" % n: late + ["app-" + n] for n in ("s1", "s2")}  # two screens, two pictures
         looks["-screen s3|folded|light"] = ["blank"] * still + ["drawn"]
         code, out = case.run(FAKE_CLOCK="1", FAKE_TAKES=json.dumps(looks))
         with self.subTest("third-late"):
