@@ -25,9 +25,10 @@ file the line does not name. The line changes no pick of a suite or of a file th
 files that a suite reaches. An entry that matches no tracked file, or a line with no words, exits 1 and names it.
 What a suite names:
   JavaScript, TypeScript  each string literal that resolves to a tracked file: tried against the suite's folder, each
-                          parent, then the root. A file name alone needs an extension, so a bare word other than `Makefile` is no name, and
-                          outside those folders it names the one tracked file that bears it. A name with no extension
-                          that holds `-` or `_` names a file of those folders only. Comments and template text name
+                          parent, then the root. A file name alone needs an extension, so a bare word other than `Makefile`
+                          is no name. Outside those folders a name with an extension names the one tracked file that
+                          bears it. `Makefile`, and a name with no extension that holds `-` or `_`, name a file of
+                          those folders only. Comments and template text name
                           nothing, but a template of one `${ }` and then a path with a folder names that path, and in JSX every quote pair on a line counts (lint/shared_picker_js.mjs). `./n.js`
                           with no tracked n.js names n.ts or n.tsx.
   Python                  (lint/shared_picker_py.py) a string by the rule above; a path joined from literals; each
@@ -47,8 +48,8 @@ file's folders, a Python dynamic import with no literal, a `sys.path` folder tha
 `.py` file that a shell suite names. A Python name bound in another function of the file counts too: bindings are read
 by line, not by scope.
 A `picks` entry that ends in `/` is every suite under that folder.
-A suite of the row's `last_resort` list, such as one that drives the whole app, is left out of a pick when another suite
-names the file itself (depth 1), unless a `reads:` or `picks` entry of its own gives it.
+A suite of the row's `last_resort` list, such as one that drives the whole app, is left out of a pick when a suite
+outside that list names the file itself (depth 1), unless a `reads:` or `picks` entry of its own gives it.
 Cost: one `git ls-files`, one read of each suite and code file, one node process. A call that asks a tracked and an
 untracked path reads the files twice, with two node processes.
 """
@@ -282,8 +283,11 @@ class Repo:
         """True when `suite` reaches `path` only through files that use it to set up, and holds none of their words."""
         if path in self.suites or path in self.setup:
             return False
-        helpers = {name: words for name, lines in self.setup.items() if name in self.reach[suite]
-                   for pattern, words in lines if pattern.match(path)}
+        helpers = {}
+        for name, lines in self.setup.items():
+            for pattern, words in lines:
+                if name in self.reach[suite] and pattern.match(path):
+                    helpers.setdefault(name, []).extend(words)
         if not helpers or path in self.follow(*self.roots[suite], blocked=helpers):
             return False
         if suite not in self.sources:
@@ -312,8 +316,9 @@ class Repo:
 
     def string(self, folder, spec):
         """The tracked file a string of a JavaScript or Python file names. A file name alone needs an extension, so a
-        bare word is no name, but for NAMES_WITH_NO_EXTENSION. Outside the file's folder and its parents, it names the one tracked file that bears it.
-        A name with no extension that joins words, such as a script's, names only a file of those folders."""
+        bare word is no name, but for NAMES_WITH_NO_EXTENSION. Outside the file's folder and its parents, a name with
+        an extension names the one tracked file that bears it. A name of NAMES_WITH_NO_EXTENSION, and one with no
+        extension that joins words, such as a script's, name only a file of those folders."""
         if "/" in spec:
             return self.resolve(folder, spec)
         if not EXTENSION.search(spec):
@@ -439,7 +444,7 @@ class Repo:
         named = {suite for suite in hits if self.reach.get(suite, {}).get(path) == 1}
         for suite in self.last_resort:
             own = any(pattern.match(path) for pattern in self.declared.get(suite, ()))
-            if not own and named - {suite}:
+            if not own and named - set(self.last_resort):
                 hits.pop(suite, None)
         hits.update((suite, 1) for folder, suite in self.picks if path.startswith(folder))
         for suite in self.broken:
