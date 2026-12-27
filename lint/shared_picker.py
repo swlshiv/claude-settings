@@ -222,6 +222,7 @@ class Repo:
         self.edge_cache = {}
         self.py_cache = {}
         self.target_cache = {}
+        self.bound_cache, self.loader_cache = {}, {}  # each name read asks them again
 
         declared = {suite: entries for suite, (_, entries, _) in shell.items()}
         declared.update((suite, self.js.get(suite, {}).get("reads", [])) for suite in js_suites + swift)
@@ -388,6 +389,11 @@ class Repo:
         return None, found
 
     def bound(self, name, bind):
+        if (name, bind) not in self.bound_cache:
+            self.bound_cache[name, bind] = self.resolve_bind(name, bind)
+        return self.bound_cache[name, bind]
+
+    def resolve_bind(self, name, bind):
         """What one import binding of file `name` means: (alias, dots before an attribute, file or None, the name
         taken from it or None for the module itself, the other files loaded)."""
         level, dotted, item, alias = bind
@@ -403,7 +409,12 @@ class Repo:
         main, above = self.main_module(name, level, dotted)
         return alias, 1, main, item, above
 
-    def loader_at(self, name, called, seen=()):
+    def loader_at(self, name, called):
+        if (name, called) not in self.loader_cache:
+            self.loader_cache[name, called] = self.find_loader(name, called, ())
+        return self.loader_cache[name, called]
+
+    def find_loader(self, name, called, seen):
         """The position of the parameter that `called`, as file `name` writes it, imports, else None."""
         read_of = self.python(name)
         if called in read_of["loaders"]:
@@ -419,7 +430,7 @@ class Repo:
                 target = pieces[-1]
             else:
                 continue
-            found = self.loader_at(main, target, seen + (name,))
+            found = self.find_loader(main, target, seen + (name,))
             if found is not None:
                 return found
         return None
