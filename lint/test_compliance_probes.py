@@ -9573,7 +9573,7 @@ SHIPPED_SAMPLES = {
     "records-page": (".gitignore", WORKFLOW_SAMPLE),
     "design-records": ("plans/added.txt",),
     "cited-id-names": ("notes/added.md",),
-    "child-prose-ste": ("added.ste.toml",),
+    "child-prose-ste": ("added.ste.toml", ".ste-lint-exclude", WORKFLOW_SAMPLE),
 }
 
 
@@ -9794,9 +9794,9 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
     """The named exceptions of `strict`: rows of the parent's lint/compliance_exceptions.json. Each case reads a fixture
     parent, so it states the list and the registered children."""
 
-    def parent(self, *rows, raw=None):
+    def parent(self, *rows, raw=None, texts=(FIXTURE_PROBES_MD, FIXTURE_CI_SKILL)):
         repo = Repo(self)
-        for rel, text in zip(SKILL_FILES, (FIXTURE_PROBES_MD, FIXTURE_CI_SKILL)):
+        for rel, text in zip(SKILL_FILES, texts):
             repo.write(rel, text)
         repo.write("docs/children.txt", "# name since\nswlshiv/degen 2026-10-10\nswlshiv/home 2026-10-28\n")
         repo.write(EXCEPTIONS, json.dumps(list(rows)))
@@ -9806,9 +9806,9 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             repo.git("add", EXCEPTIONS)
         return repo.commit("parent")
 
-    def degen(self, *rows, change=None, raw=None, files=()):
+    def degen(self, *rows, change=None, raw=None, files=(), **texts):
         """(child, parent): a child whose origin names swlshiv/degen, every hand row of the parent read."""
-        parent, repo = self.parent(*rows, raw=raw), Repo(self, origin=True)
+        parent, repo = self.parent(*rows, raw=raw, **texts), Repo(self, origin=True)
         repo.write("src/a.py")
         for rel, text in files:
             repo.write(rel, text)
@@ -10020,6 +10020,19 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             code, lines = self.judge(repo, parent, ci=("ci: unknown\n  queue-ready: pass - ok\n", 2))
             self.assertEqual(code, 2, lines)
             self.assertNotIn("delete the row", "\n".join(lines))
+        for case, parts, said in (
+                ("a listed hand row whose files changed", " reads: src", "files this row reads changed"),
+                ("a listed hand row whose list git cannot compare", " reads: :(nope)src", "git cannot compare child")):
+            with self.subTest(case=case):
+                repo, parent = self.degen(exception("hand: gh-row", "gap"),
+                                          texts=fresh_texts((("gh-row", "the code is in shape", parts), APP_ROW)))
+                if "nope" not in parts:  # control: a fresh `pass` reading does make the row stale
+                    self.still_missed(self.judge(repo, parent), "hand: gh-row", "delete the row")
+                repo.write("src/later.py").commit()
+                code, lines = self.judge(repo, parent)
+                self.assertTrue([line for line in lines if line.startswith("hand: gh-row: unknown - stale: " + said)], lines)
+                self.assertNotIn("delete the row", "\n".join(lines), "a stale reading proves no pass")
+                self.assertEqual(code, 2, lines)
         with self.subTest(case="control: a row of another repo is not stale here"):
             repo, parent = self.degen(exception("ci: queue-ready", "gap", repo="swlshiv/home"))
             code, lines = self.judge(repo, parent)
