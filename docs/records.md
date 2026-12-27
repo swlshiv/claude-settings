@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit f030be4103b3988ccd5d1d92e1a35278ac9a2c46
+Built from commit da5fca392138f71847266b9b1695c164d9de7a33
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -581,7 +581,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-old-comments` | The rule: A comment says what and why, never history or review rounds (building-comments-say-why). | [`docs/debts/child-old-comments.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-old-comments.md) |
 | `child-old-copied-tools` | The compliance list of 2026-12-21 19:57 CST shows 4 repos that carry copies of shared tools, and the copies are at old versions. | [`docs/debts/child-old-copied-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-old-copied-tools.md) |
 | `child-old-names` | The rule: Use the one glossary name in code; never a retired 'not' name (speak-one-name-per-thing). | [`docs/debts/child-old-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-old-names.md) |
-| `child-old-notes-file` | The rule: The old notes file takes deletes only, and each finding has its own file (rule roles-findings-are-debts-or-notes). | [`docs/debts/child-old-notes-file.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-old-notes-file.md) |
 | `child-old-text-kept` | The rule: Superseded text is rewritten in place (rule speak-rewrite-superseded-in-place). | [`docs/debts/child-old-text-kept.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-old-text-kept.md) |
 | `child-own-ports` | The rule: Each checkout has its own ports and data (rule shared-trees-own-ports-data). | [`docs/debts/child-own-ports.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-own-ports.md) |
 | `child-own-shoot-script` | The rule: The shared shoot command takes a repo's screenshots, with no own script. | [`docs/debts/child-own-shoot-script.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-own-shoot-script.md) |
@@ -589,7 +588,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-plan-refuter` | The rule: A record in the plans folder carries a Refuter line. | [`docs/debts/child-plan-refuter.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-plan-refuter.md) |
 | `child-playwright-apt` | The rule: No Playwright install runs apt. | [`docs/debts/child-playwright-apt.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-playwright-apt.md) |
 | `child-prose-ste` | The rule: A child's Markdown has no STE error. | [`docs/debts/child-prose-ste.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-prose-ste.md) |
-| `child-record-files` | The rule: Records are one file each, one folder per kind (rule git-record-own-file-per-kind). | [`docs/debts/child-record-files.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-record-files.md) |
 | `child-repos-unrolled` | Some child repos do not yet follow the shared processes. | [`docs/debts/child-repos-unrolled.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-repos-unrolled.md) |
 | `child-rm-after-cd` | The rule: A delete in a script names an absolute or quoted-variable path and never follows a cd, and a git write keeps its output. | [`docs/debts/child-rm-after-cd.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rm-after-cd.md) |
 | `child-rollup-wiring` | The rule: The all-jobs-passed job needs every job that runs on a pull request. | [`docs/debts/child-rollup-wiring.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rollup-wiring.md) |
@@ -600,7 +598,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-screen-copy` | The rule: App screen text has no STE error. | [`docs/debts/child-screen-copy.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-screen-copy.md) |
 | `child-screens-by-hand` | The rule: Each screen is checked at every size and theme it ships in (rule verification-screens-verdict). | [`docs/debts/child-screens-by-hand.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-screens-by-hand.md) |
 | `child-secrets` | The rule: Secrets (tokens, keys, passwords, certificates) stay out of every repo. | [`docs/debts/child-secrets.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-secrets.md) |
-| `child-shared-resources` | The rule: A repo's shared-resources declaration names an owner repo, a preflight and valid paths. | [`docs/debts/child-shared-resources.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-shared-resources.md) |
 | `child-stale-cites` | The rule: No tracked Markdown line names a file or Python name that is gone (stale-cites-at-merge). | [`docs/debts/child-stale-cites.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-stale-cites.md) |
 | `child-test-map-gaps` | The rule: Each repo's tests are split and mapped, so no file picks more than half of them and each path has a test. | [`docs/debts/child-test-map-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-map-gaps.md) |
 | `child-test-retries` | The rule: An unfixable flaky test is deleted, never given a retry (test-practices P6, every test and CI run). | [`docs/debts/child-test-retries.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-retries.md) |
