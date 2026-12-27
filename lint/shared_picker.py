@@ -12,6 +12,12 @@ list. All of these exit 0. A `reads:` entry, or a `picks` file, that matches no 
 
 The suites are the tracked files that a `tests` pattern of the row's parts matches. A tracked file that looks like a
 test and that no part matches is named on stderr. A suite that does not parse is always picked.
+A test helper (a .py file that is no suite, under a `test` or `tests` folder or named `_test_*`) that a suite or a
+helper imports names from counts only for what those names use: their definitions, the names of the helper those use,
+and the code that runs when it is imported. So does a suite that another one imports. The whole file counts when its use
+cannot be followed: a star import, the module itself used other than as `module.name`, a name it does not bind, a star
+import of its own, `__getattr__`, a decorator that a test file defines, or a reached definition that imports or looks up
+a module by no literal. A top-level import of product code counts only for a name that uses it.
 A suite may declare the files it reads in comments alone on their line: `// reads: a/b.sh src/**/*.astro` (`#` in
 shell and Python). `*` stays in one folder, `**/` is zero or more folders, a last `/**` is every file below, `[` and `]`
 are literal.
@@ -32,7 +38,8 @@ What a suite names:
                           with no tracked n.js names n.ts or n.tsx.
   Python                  (lint/shared_picker_py.py) a string by the rule above; a path joined from literals; each
                           import that is a tracked file, tried against what the file puts on `sys.path`, its folder,
-                          each parent, then the root. `-m a.b` in a list is an import. A name bound twice has, at
+                          each parent, then the root. A call with a literal of a function that hands that parameter
+                          to `import_module` or `__import__` imports it. `-m a.b` in a list is an import. A name bound twice has, at
                           each use, the value of the binding above it. Docstrings, comments and f-strings with a field
                           name nothing. A suite that reaches a file that does not parse is always picked.
   shell                   each `$root/<path>` that resolves to a tracked file, outside comments and heredoc bodies. A
@@ -77,6 +84,9 @@ JS = re.compile(r"\.(?:[mc]?[jt]s|[jt]sx)$")
 CODE = re.compile(r"\.(?:[mc]?[jt]s|[jt]sx|py)$")
 EXTENSION = re.compile(r"\.\w+$")
 NAMES_WITH_NO_EXTENSION = {"Makefile"}  # a file a suite reads by this name, which no extension marks as a file
+HELPER = re.compile(r"(?:^|/)tests?/(?:.*/)?(?!__init__\.py$)[^/]*\.py$|(?:^|/)_test_[^/]*\.py$")
+SUITE_ROOT = "*"  # every part of a suite, each helper it imports read by the names used
+BASE = ""  # what runs when a helper is imported
 ROOT_VAR = r"(?:\$\{(?:root|ROOT|repo|REPO|repo_root|REPO_ROOT)\}|\$(?:root|ROOT|repo|REPO|repo_root|REPO_ROOT)\b)"
 ROOT_PATH = re.compile(ROOT_VAR + r"/([^\s\"'`$*?;&|()<>{}\\]+)")
 ROOT_CD = re.compile(r"\bcd\s+[\"']?" + ROOT_VAR + r"(/[^\s\"'`;&|)]*)?")
@@ -210,6 +220,7 @@ class Repo:
         self.js = javascript(root, sorted(set(code) | set(swift)), js_suites)
         self.edge_cache = {}
         self.py_cache = {}
+        self.target_cache = {}
 
         declared = {suite: entries for suite, (_, entries, _) in shell.items()}
         declared.update((suite, self.js.get(suite, {}).get("reads", [])) for suite in js_suites + swift)
@@ -246,8 +257,7 @@ class Repo:
             print("shared_picker: %s does not parse, so it is always picked" % suite, file=sys.stderr)
         self.reach, self.roots = {}, {}
         for suite in js_suites + py_suites:
-            named = self.edges(suite)
-            self.roots[suite] = (named, sorted(named))
+            self.roots[suite] = self.from_suite(suite)
             self.reach[suite] = self.follow(*self.roots[suite])
             for name in sorted(self.reach[suite]):
                 if (name.endswith(".py") and name not in gone and self.python(name)["broken"]
@@ -255,7 +265,7 @@ class Repo:
                     self.broken.add(suite)
                     print("shared_picker: %s does not parse, so %s is always picked" % (name, suite), file=sys.stderr)
         for suite, (named, ran) in runs.items():
-            self.roots[suite] = (named, sorted(ran))
+            self.roots[suite] = ({(name, None) for name in named}, {(name, None) for name in ran})
             self.reach[suite] = self.follow(*self.roots[suite])
         self.setup = self.setup_lines()
         self.sources = {}
@@ -334,30 +344,231 @@ class Repo:
                 return set(found + [name for name in above if name in self.files])
         return set()
 
-    def python_names(self, name):
-        """The tracked files that one Python file names."""
-        read_of = self.python(name)
-        folder = posixpath.dirname(name)
-        chain = [folder]
+    def chain_of(self, name):
+        """The folder of `name`, then each parent."""
+        chain = [posixpath.dirname(name)]
         while chain[-1]:
             chain.append(posixpath.dirname(chain[-1]))
+        return chain
+
+    def bases_of(self, name, level):
+        """The folders an import of `level` in file `name` is tried against."""
+        chain = self.chain_of(name)
+        if level:
+            return [chain[min(level - 1, len(chain) - 1)]]
         added = []
-        for kind, value in read_of["folders"]:
+        for kind, value in self.python(name)["folders"]:
             tries = [value] if kind == "path" else [join(base, value) for base in chain]
             added += [found for found in tries if found in self.dirs][:1]
+        return added + chain
+
+    def imported(self, name, level, dotted, names):
+        """The files one import statement or dynamic import of file `name` loads."""
+        bases = self.bases_of(name, level)
+        found = self.module(bases, dotted)
+        for item in names:
+            found |= self.module(bases, "%s.%s" % (dotted, item) if dotted else item)
+        return found
+
+    def main_module(self, name, level, dotted):
+        """(the module or package file that `dotted` names, or None; the __init__.py files loaded on the way)."""
+        bases = self.bases_of(name, level)
+        found = self.module(bases, dotted)
+        tail = "/".join(dotted.split(".")) if dotted else ""
+        for base in bases:
+            path = join(base, tail)
+            for main in (path + ".py", join(path, "__init__.py")):
+                if main in found:
+                    return main, found - {main}
+        return None, found
+
+    def bound(self, name, bind):
+        """What one import binding of file `name` means: (alias, dots before an attribute, file or None, the name
+        taken from it or None for the module itself, the other files loaded)."""
+        level, dotted, item, alias = bind
+        if item == "*":
+            main, above = self.main_module(name, level, dotted)
+            return "*", 0, main, None, above
+        if item is None:
+            main, above = self.main_module(name, level, dotted)
+            return (alias or dotted.split(".")[0]), (1 if alias else len(dotted.split("."))), main, None, above
+        sub, above = self.main_module(name, level, "%s.%s" % (dotted, item) if dotted else item)
+        if sub:
+            return alias, 1, sub, None, above
+        main, above = self.main_module(name, level, dotted)
+        return alias, 1, main, item, above
+
+    def loader_at(self, name, called, seen=()):
+        """The position of the parameter that `called`, as file `name` writes it, imports, else None."""
+        read_of = self.python(name)
+        if called in read_of["loaders"]:
+            return read_of["loaders"][called]
+        for bind in (bind for part in read_of["parts"] for bind in part["binds"]):
+            alias, dots, main, item, _ = self.bound(name, bind)
+            if not main or not main.endswith(".py") or main in seen:
+                continue
+            pieces = called.split(".")
+            if item is not None and called == alias:
+                target = item
+            elif item is None and alias != "*" and pieces[0] == alias and len(pieces) == dots + 1:
+                target = pieces[-1]
+            else:
+                continue
+            found = self.loader_at(main, target, seen + (name,))
+            if found is not None:
+                return found
+        return None
+
+    def loads(self, name, part):
+        """(the modules that the loader calls of one part name, True when a loader is used past a literal)."""
+        found, hidden = [], any(self.loader_at(name, used) is not None for used in part["uses"])
+        for called, args in part["calls"]:
+            position = self.loader_at(name, called)
+            if position is None:
+                continue
+            if position < len(args) and args[position] is not None:
+                found.append(args[position])
+            else:
+                hidden = True
+        return found, hidden
+
+    def named_by(self, name, read_of):
+        """The tracked files that a file, or one part of it, names by a string, a path or an import."""
+        folder = posixpath.dirname(name)
         found = {self.string(folder, spec) for spec in read_of["strings"]}
         found.update(path for path in read_of["paths"] if path in self.files)
         for level, dotted, names in read_of["imports"]:
-            bases = added + chain
-            if level:
-                base = folder
-                for _ in range(level - 1):
-                    base = posixpath.dirname(base)
-                bases = [base]
-            found |= self.module(bases, dotted)
-            for item in names:
-                found |= self.module(bases, "%s.%s" % (dotted, item) if dotted else item)
-        return found
+            found |= self.imported(name, level, dotted, names)
+        return found - {None, name}
+
+    def loaded(self, name, part):
+        """(the files that the loader calls of one part load, True when a loader is used past a literal)."""
+        modules, hidden = self.loads(name, part)
+        return set().union(*(self.imported(name, 0, dotted, ()) for dotted in modules)) - {name}, hidden
+
+    def python_names(self, name):
+        """The tracked files that one Python file names, when the whole of it counts."""
+        read_of = self.python(name)
+        return self.named_by(name, read_of).union(*(self.loaded(name, part)[0] for part in read_of["parts"]))
+
+    def helper(self, name):
+        return name not in self.gone and (name in self.suites or bool(HELPER.search(name))) and name.endswith(".py")
+
+    def opaque(self, name, parts):
+        """True when a helper can give a name that no reading of its definitions finds."""
+        defined = {symbol for part in parts for symbol in part["defines"]}
+        binds = [bind for part in parts for bind in part["binds"]]
+        if "__getattr__" in defined or any(bind[2] == "*" for bind in binds):
+            return True
+        for bind in binds:
+            alias, _, main, _, _ = self.bound(name, bind)
+            if main and self.helper(main):
+                defined.add(alias)
+        return any(used.split(".")[0] in defined for part in parts for used in part["decorators"] if used)
+
+    def from_binding(self, name, bind, used):
+        """The (file, symbol) pairs that binding `bind` leads to, for the dotted names `used` of it. No use is the
+        whole module."""
+        alias, dots, main, item, above = self.bound(name, bind)
+        found = {(other, None) for other in above}
+        if not main:
+            return found
+        if not self.helper(main) or alias == "*":
+            return found | {(main, None)}
+        if item is not None:
+            return found | {(main, item)}
+        prefix = bind[1].split(".") if bind[3] is None and bind[2] is None else [alias]
+        symbols = set()
+        for pieces in (use.split(".") for use in used):
+            if pieces[:dots] == prefix[:dots] and len(pieces) > dots:
+                symbols.add(pieces[dots])
+            elif len(pieces) <= dots:
+                symbols.add(None)
+        return found | {(main, symbol) for symbol in symbols or {None}}
+
+    def narrowed(self, name, symbol):
+        """The (file, symbol) pairs one step from the names `symbol` of a helper, from what runs when it is imported
+        (BASE), or from all of a suite (SUITE_ROOT)."""
+        parts = self.python(name)["parts"]
+        whole = {(found, None) for found in self.edges(name)}
+        root = symbol == SUITE_ROOT
+        if not root and self.opaque(name, parts):
+            return whole
+        defined, binds = {}, {}
+        for part in parts:
+            for item in part["defines"]:
+                defined.setdefault(item, []).append(part)
+            for bind in part["binds"]:
+                alias = self.bound(name, bind)[0]
+                binds.setdefault(alias, []).append(bind)
+        found = set()
+        # Importing a helper also runs what it imports at the top.
+        for part in (part for part in parts if part["top_import"]):
+            for bind in part["binds"]:
+                _, _, main, _, above = self.bound(name, bind)
+                found |= {(other, None) for other in above}
+                if main and self.helper(main):
+                    found.add((main, BASE))
+        todo = list(parts) if root else [part for part in parts if part["base"]]
+        wanted = [] if root or symbol == BASE else [symbol]
+        seen = set()
+        used_by_root = [use for part in parts for use in part["uses"] + [c[0] for c in part["calls"]]]
+        if root:
+            for alias, several in binds.items():
+                for bind in several:
+                    mine = [use for use in used_by_root if use.split(".")[0] == alias]
+                    found |= self.from_binding(name, bind, mine)
+        while todo or wanted:
+            if wanted:
+                item = wanted.pop()
+                if item in seen:
+                    continue
+                seen.add(item)
+                if item in defined:
+                    todo += defined[item]
+                elif item in binds:
+                    for bind in binds[item]:
+                        found |= self.from_binding(name, bind, [])
+                else:
+                    return whole
+                continue
+            part = todo.pop()
+            loaded, hidden = self.loaded(name, part)
+            if not root and (part["opaque"] or hidden):
+                return whole
+            found |= {(other, None) for other in self.named_by(name, part) | loaded}
+            if root:
+                continue
+            used = part["uses"] + [called for called, _ in part["calls"]]
+            heads = {use.split(".")[0] for use in used}
+            wanted += [head for head in heads if head in defined]
+            for head in heads & set(binds):
+                for bind in binds[head]:
+                    found |= self.from_binding(name, bind, [use for use in used if use.split(".")[0] == head])
+            if not part["top_import"]:  # an import inside this part that binds no name it reads
+                for bind in part["binds"]:
+                    if self.bound(name, bind)[0] not in heads:
+                        found |= self.from_binding(name, bind, [])
+        return {(other, item) for other, item in found if other != name}
+
+    def targets(self, node):
+        """The (file, symbol) pairs one step from a (file, symbol) pair. A symbol None is the whole file."""
+        if node not in self.target_cache:
+            name, symbol = node
+            if symbol is None or not self.helper(name) or self.python(name)["broken"]:
+                found = {(other, None) for other in self.edges(name)}
+            else:
+                found = self.narrowed(name, symbol)
+            self.target_cache[node] = found
+        return self.target_cache[node]
+
+    def from_suite(self, suite):
+        """(the pairs a suite names, the same to go on from)."""
+        if suite.endswith(".py") and not self.python(suite)["broken"]:
+            named = self.targets((suite, SUITE_ROOT))
+        else:
+            named = {(name, None) for name in self.edges(suite)}
+        return named, named
 
     def edges(self, name):
         """The tracked files that one code file names. A data file and a gone one name none."""
@@ -376,14 +587,17 @@ class Repo:
 
     def follow(self, named, queue, blocked=()):
         """{file: depth}: 1 for a file the suite names, one more for each import of a file it runs. No way goes on
-        through a file of `blocked`."""
-        dist = dict.fromkeys(named, 1)
+        through a file of `blocked`. `named` and `queue` hold (file, symbol) pairs."""
+        dist = {name: 1 for name, _ in named}
+        seen, depth = set(queue), 1
         while queue:
             after = []
-            for name in (name for name in queue if name not in blocked):
-                for found in sorted(self.edges(name)):
-                    if found not in dist:
-                        dist[found] = dist[name] + 1
+            depth += 1
+            for node in (node for node in queue if node[0] not in blocked):
+                for found in self.targets(node):
+                    dist.setdefault(found[0], depth)
+                    if found not in seen:
+                        seen.add(found)
                         after.append(found)
             queue = after
         return dist

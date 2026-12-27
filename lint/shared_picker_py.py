@@ -12,6 +12,13 @@ path `path`:
   reads    the entries of the `# reads:` comments alone on their line.
   setup    (entry, words) of each entry of the `# setup only: <entry> ...; words: <word>, ...` comments alone on their
            line. What they mean: lint/shared_picker.py.
+  loaders  {name: position} of each top-level function that hands that parameter to `import_module` or `__import__`.
+  parts    the file cut by top-level statement, so that a test helper is read by the names used from it. Each is
+           {"defines": the names it binds but by an import, "base": runs when the file is imported, "top_import": is
+           an import statement, "strings", "paths", "imports" (dynamic ones), "binds": (level, module, name or None,
+           alias) of each import statement, "uses": dotted names read other than as a call, "calls": (dotted name,
+           [literal argument or None]), "decorators", "opaque": imports or looks up what no literal gives}. A
+           definition's decorators, defaults, bases and class-level statements are a part of their own that is `base`.
   broken   True when the file does not parse.
 """
 import ast
@@ -105,6 +112,86 @@ class Paths:
         return None
 
 
+DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+IMPORTERS = ("importlib.import_module", "import_module", "__import__")
+
+
+def loader(node):
+    """(position of the parameter, the calls that take it) when function `node` hands a parameter to an importer."""
+    params = [a.arg for a in node.args.posonlyargs + node.args.args]
+    calls = [n for n in ast.walk(node) if isinstance(n, ast.Call) and n.args and dotted(n.func) in IMPORTERS
+             and isinstance(n.args[0], ast.Name) and n.args[0].id in params]
+    return (params.index(calls[0].args[0].id), calls) if calls else (None, [])
+
+
+def stored(node):
+    """The names a top-level statement binds, without those local to a function or class in it."""
+    found, todo = set(), [node]
+    while todo:
+        current = todo.pop()
+        if isinstance(current, DEFS):
+            found.add(current.name)
+            continue
+        if isinstance(current, ast.Name) and isinstance(current.ctx, ast.Store):
+            found.add(current.id)
+        todo.extend(ast.iter_child_nodes(current))
+    return found
+
+
+def runs_on_import(node):
+    """True when a top-level statement does more than import, define, or assign plain names a value with no call."""
+    if isinstance(node, (ast.Import, ast.ImportFrom) + DEFS):
+        return False
+    if isinstance(node, (ast.Assign, ast.AnnAssign)):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        return (not all(isinstance(t, (ast.Name, ast.Tuple, ast.List)) for t in targets)
+                or any(isinstance(n, ast.Call) for n in ast.walk(node)))
+    return not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant))
+
+
+def header(node):
+    """What a definition runs when the file is imported."""
+    found = list(node.decorator_list)
+    if isinstance(node, ast.ClassDef):
+        found += node.bases + [k.value for k in node.keywords]
+        found += [n for n in node.body if not isinstance(n, DEFS) and runs_on_import(n)]
+    else:
+        found += node.args.defaults + [d for d in node.args.kw_defaults if d]
+    return found
+
+
+def part(defines=(), base=False, top_import=False):
+    return {"defines": set(defines), "base": base, "top_import": top_import, "strings": [], "paths": [], "imports": [],
+            "binds": [], "uses": [], "calls": [], "decorators": [], "opaque": False}
+
+
+def names_read(nodes, forwarding, into):
+    """Adds what `nodes` read to the part `into`. `forwarding` holds the ids of a loader's own import calls."""
+    todo = list(nodes)
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.Call):
+            name = dotted(node.func)
+            if name in IMPORTERS:
+                into["opaque"] |= id(node) not in forwarding and not (node.args and is_text(node.args[0]))
+            elif name in ("globals", "eval", "exec") or (name == "vars" and not node.args):
+                into["opaque"] = True
+            elif name == "sys.modules.get":
+                into["opaque"] |= not (node.args and is_text(node.args[0]))
+            if name:
+                into["calls"].append((name, [a.value if is_text(a) else None for a in node.args]))
+                todo += node.args + [k.value for k in node.keywords]
+                continue
+        elif isinstance(node, ast.Subscript) and dotted(node.value) == "sys.modules":
+            into["opaque"] |= isinstance(node.ctx, ast.Load) and not is_text(node.slice)
+        name = dotted(node) if isinstance(node, (ast.Name, ast.Attribute)) else ""
+        if name:
+            if not (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)):
+                into["uses"].append(name)
+            continue
+        todo.extend(ast.iter_child_nodes(node))
+
+
 def is_join(node):
     if isinstance(node, ast.BinOp):
         return isinstance(node.op, ast.Div)
@@ -127,7 +214,8 @@ def declared(src):
 
 
 def read(src, path):
-    found = {"strings": [], "paths": [], "imports": [], "folders": [], "reads": [], "setup": [], "broken": False}
+    found = {"strings": [], "paths": [], "imports": [], "folders": [], "reads": [], "setup": [], "loaders": {},
+             "parts": [], "broken": False}
     src = src.lstrip("\ufeff")
     try:
         with warnings.catch_warnings():
@@ -146,22 +234,57 @@ def read(src, path):
             if isinstance(target, ast.Name):
                 paths.names.setdefault(target.id, []).append(((node.end_lineno, node.end_col_offset), value))
 
+    forwarding = set()
+    for top in tree.body:
+        if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            position, calls = loader(top)
+            if calls:
+                found["loaders"][top.name] = position
+                forwarding.update(id(call) for call in calls)
+    owners = {}  # id of a node -> the parts that hold it
+
+    def cut(holder, nodes_of):
+        found["parts"].append(holder)
+        names_read(nodes_of, forwarding, holder)
+        for top in nodes_of:
+            for inner in ast.walk(top):
+                owners.setdefault(id(inner), []).append(holder)
+
+    for top in tree.body:
+        imported = isinstance(top, (ast.Import, ast.ImportFrom))
+        cut(part(() if imported else stored(top), runs_on_import(top), imported), [top])
+        if isinstance(top, DEFS):
+            cut(part(base=True), header(top))
+            found["parts"][-1]["decorators"] = [dotted(d.func if isinstance(d, ast.Call) else d)
+                                                for d in top.decorator_list]
+
     silent = set()  # nodes that name nothing on their own
     for node in nodes:
         if isinstance(node, ast.Expr) and is_text(node.value):
             silent.add(node.value)
         elif isinstance(node, ast.JoinedStr) and any(isinstance(v, ast.FormattedValue) for v in node.values):
             silent.update(v for v in node.values if is_text(v))
+    def add(node, key, items):
+        for holder in owners.get(id(node), ()):
+            holder[key] += items
+
+    def dynamic(node, items):
+        found["imports"] += items
+        add(node, "imports", items)
+
     for node in nodes:
         folders = []  # the expressions this node puts on sys.path
         if isinstance(node, ast.Import):
             found["imports"] += [(0, alias.name, []) for alias in node.names]
+            add(node, "binds", [(0, alias.name, None, alias.asname) for alias in node.names])
         elif isinstance(node, ast.ImportFrom):
             found["imports"].append((node.level, node.module or "", [alias.name for alias in node.names]))
+            add(node, "binds", [(node.level, node.module or "", alias.name, alias.asname or alias.name)
+                                for alias in node.names])
         elif isinstance(node, ast.Call) and node.args:
             name = dotted(node.func)
-            if name in ("importlib.import_module", "import_module", "__import__") and is_text(node.args[0]):
-                found["imports"].append((0, node.args[0].value, []))
+            if name in IMPORTERS and is_text(node.args[0]):
+                dynamic(node, [(0, node.args[0].value, [])])
             elif name in ("sys.path.insert", "sys.path.append"):
                 folders = node.args[-1:]
             elif name == "sys.path.extend":
@@ -169,15 +292,20 @@ def read(src, path):
         elif isinstance(node, ast.AugAssign) and dotted(node.target) == "sys.path":
             folders = getattr(node.value, "elts", [])
         elif isinstance(node, (ast.List, ast.Tuple)):
-            found["imports"] += [(0, module.value, ["__main__"]) for flag, module in zip(node.elts, node.elts[1:])
-                                 if is_text(flag) and flag.value == "-m" and is_text(module)]
+            dynamic(node, [(0, module.value, ["__main__"]) for flag, module in zip(node.elts, node.elts[1:])
+                           if is_text(flag) and flag.value == "-m" and is_text(module)])
         found["folders"] += [value for value in (paths.value(folder, set()) for folder in folders) if value]
         if is_join(node) and node not in silent:
             used = set()
             value = paths.value(node, used)
             if value:
-                found["paths" if value[0] == "path" else "strings"].append(value[1])
+                key = "paths" if value[0] == "path" else "strings"
+                found[key].append(value[1])
+                add(node, key, [value[1]])
                 silent.update(used)
                 silent.update(n for n in ast.walk(node) if is_join(n))  # an inner join is part of this one
-    found["strings"] += [node.value for node in nodes if is_text(node) and node not in silent]
+    for node in nodes:
+        if is_text(node) and node not in silent:
+            found["strings"].append(node.value)
+            add(node, "strings", [node.value])
     return found
