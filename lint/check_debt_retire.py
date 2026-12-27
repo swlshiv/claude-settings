@@ -15,6 +15,8 @@ check reads that debt's Retire paragraph from the base and runs what it names, o
             the run's output must hold unittest's `Ran N tests` line with N >= 1, else red ("ran no case"); a missing case is
             red; a run that only skipped is unknown. A file with no unittest.main( call is red at once ("cannot run one case").
             Name cases, so a Retire runs only what it needs.
+            In one call a span that two closed debts name runs one time, and its result counts for each of them.
+            A whole suite in SHARD_PROVEN_SUITES that env DEBT_RETIRE_SHARD_PROVEN names does not run: CI's shard jobs ran it on this tree.
   prose     a Retire that names no runnable check holds the close, unless the PR body cites a run:
             `Retire-run: <slug> -- <run URL>`, read as the Drops-lines line of check_silent_undo is. The run must be
             green and on the PR head or a commit above it. A cite also clears a check that could not run here (unknown);
@@ -54,8 +56,9 @@ SPAN = re.compile(r"`([^`\s]+)`")  # no space inside: a lone backtick in prose n
 CASE_NAME = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?$")  # a named span's Name: `Class` or `Class.test_method`, nothing else
 CASE_SEP = "::"
 CITE_LINE = re.compile(r"\s*(\S+)\s+--\s+(\S+)\s*$")
-PROVEN_ENV = "DEBT_RETIRE_SHARD_PROVEN"  # checks.yml sets it to a Retire span's path when the guard shards already ran that suite on this tree
+PROVEN_ENV = "DEBT_RETIRE_SHARD_PROVEN"  # checks.yml names in it, blank separated, each whole suite that its own shard jobs already ran on this tree
 GUARD_SUITE = "hooks/test_guard.py"  # the suite the four guard shards run; .github/scripts/ci-scope.sh starts them for a close that names it
+SHARD_PROVEN_SUITES = (GUARD_SUITE, "lint/test_compliance_probes.py")  # the whole suites a shard job can prove; any other path in PROVEN_ENV is nobody's proof
 FAILING_LINE = re.compile(r"^(?:FAIL|ERROR)\b.*", re.M)  # a suite's own failing lines
 CHILD_SECRETS = ("GH_TOKEN", "GITHUB_TOKEN")  # the CLI reads a cited run with them; a check child gets neither
 RUN_URL_ID = re.compile(r"/actions/runs/(\d+)")
@@ -399,19 +402,22 @@ def owed_cites(wt, base_ref, head, pr_body):
     return owed
 
 
-def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang):
-    """The one judgment of a closed debt: a Finding, None when its Retire holds, or SKIP when the rename is no close."""
+def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang, ran):
+    """The one judgment of a closed debt: a Finding, None when its Retire holds, or SKIP when the rename is no close.
+    ran: {span: run_span's result}, shared by the closes of one call, so a span two debts name runs one time."""
     slug = os.path.basename(old)[:-3]
     text = close_retire(wt, base_ref, head, mb, debt, old, new)
     if text is SKIP:
         return SKIP
     todo = spans(text, tracked)
     if todo:
-        proven = os.environ.get(PROVEN_ENV) or None  # None never equals a span; only a path the workflow named is skipped
+        proven = set(os.environ.get(PROVEN_ENV, "").split()) & set(SHARD_PROVEN_SUITES)  # only an exact whole-file span matches
         got = None
-        for span in (s for s in todo if s != proven):
-            with scratch(wt, head) if isolate else contextlib.nullcontext(wt) as tree:
-                one = run_span(tree, span, hang) if tree else ("unknown", "no scratch worktree for %s" % span)
+        for span in (s for s in todo if s not in proven):
+            if span not in ran:
+                with scratch(wt, head) if isolate else contextlib.nullcontext(wt) as tree:
+                    ran[span] = run_span(tree, span, hang) if tree else ("unknown", "no scratch worktree for %s" % span)
+            one = ran[span]
             if one and one[0] == "red":
                 got = one
                 break
@@ -445,9 +451,9 @@ def check(wt, base_ref, head="HEAD", hang=_nowindow.HANG_SECONDS_DEFAULT, pr_bod
         return []
     debt, closed, head, mb, tracked = got
     cited = cites(pr_body)
-    found = []
+    found, ran = [], {}
     for old, new in closed:
-        one = judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang)
+        one = judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang, ran)
         if isinstance(one, Finding):
             found.append(one)
     return found
@@ -463,10 +469,10 @@ def retired(wt, base_ref, head="HEAD", pr_body="", run_state=None, isolate=False
     if not got:
         return {}
     debt, closed, head, mb, tracked = got
-    res = {}
+    res, ran = {}, {}
     for old, new in closed:
         slug = os.path.basename(old)[:-3]
-        if new == old and slug in cited and (paths is None or old in paths) and judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang) is None:
+        if new == old and slug in cited and (paths is None or old in paths) and judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang, ran) is None:
             res[old] = "%s: %s -- %s, the debt-close check holds" % (CITE, slug, cited[slug])
     return res
 
