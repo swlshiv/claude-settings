@@ -18,10 +18,11 @@ its `setUpModule` and `tearDownModule`, and the code that runs when it is import
 imports. A top-level import of product code counts only for a name that uses it.
 The whole file counts unless it is plain, so that nothing in it runs or registers past the names used: an import; a
 constant or an assignment to names; an `if __name__ == "__main__":` block; a function or a class, whose class body
-holds only these, with no decorator at any depth but `staticmethod`, `classmethod`, `property`, `functools` wrappers,
-`contextlib.contextmanager`, `dataclass`, `unittest.skip*` and `unittest.mock.patch*`, no `metaclass=`, and no base of
-this file or a helper it imports that defines `__init_subclass__`; no annotation that calls; no name bound by both an
-import and something else; no function that rebinds a `global` or changes a module value.
+holds only these; a class with no keyword and no base but `object`, `unittest.TestCase` or a built-in exception; no
+decorator at any depth but `staticmethod`, `classmethod`, `property` (and its `.setter`, `.getter` and `.deleter` in
+its class), `functools` wrappers, `contextlib.contextmanager`, `dataclass`, `unittest.skip*` and
+`unittest.mock.patch*`; no `__subclasses__`; no annotation that calls; no name bound by both an import and something
+else; no function that rebinds a `global` or changes a module value.
 It counts whole too when its use cannot be followed: a star import, the module itself used other than as
 `module.name`, a name it does not bind, a star import of its own, `__getattr__`, or a reached definition that imports
 or looks up a module by no literal.
@@ -489,21 +490,11 @@ class Repo:
                 found[alias] = (main, item)
         return found
 
-    def registers(self, name, seen):
-        """True when helper `name` holds a class that registers, or subclasses a class of a helper that does."""
-        read_of = self.python(name)
-        if read_of["registers"]:
-            return True
-        lenders = self.helper_binds(name)
-        heads = {base.split(".")[0] for base in read_of["bases"]}
-        return any(lenders[head][0] not in seen and self.registers(lenders[head][0], seen | {name})
-                   for head in heads & set(lenders))
-
     def opaque(self, name, parts):
         """True when a helper can run or register something that no used name shows, so it is taken whole."""
         read_of = self.python(name)
         defined = {symbol for part in parts for symbol in part["defines"]}
-        if not read_of["plain"] or "__getattr__" in defined or self.registers(name, frozenset()):
+        if not read_of["plain"] or "__getattr__" in defined:
             return True
         if any(bind[2] == "*" for part in parts for bind in part["binds"]):
             return True
