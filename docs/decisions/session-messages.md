@@ -63,7 +63,7 @@ The mailbox stays the route for every message between sessions, as "One route" a
 
 ## The doorbell: mail wait
 
-Who watches. A session remembers nothing where it can (owner, 13:21 CST Dec 26, 2026: "make the mail watcher a little more mechanically robust so that it's not at the victim of other sessions having to remember to turn ti back on"; granted 13:38 CST; this one change is ahead of decision `mailbox-core-waits`).
+Who watches. A session remembers nothing where it can (owner, 13:21 CST Dec 26, 2026: "make the mail watcher a little more mechanically robust so that it's not at the victim of other sessions having to remember to turn ti back on"; this change is ahead of decision `mailbox-core-waits`).
 
 - A local session with the session-board mod starts no `mail wait`. The mod's beat is its watcher (paragraph "Local: the mod").
 - A cloud session, and a local session without the mod, run `mail wait` (the rest of this section). A cloud session keeps it because the mod's `$.process` and `$.prompt.submit` are unmeasured there.

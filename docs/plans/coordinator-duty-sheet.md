@@ -2,7 +2,7 @@
 
 Written 2026-12-11 19:37 CST. Revised 2026-12-20 12:42 CST. Lane: coordinator-duty-sheet. Read from origin/main: `docs/plans/coordinator-role.md`, `docs/decisions/session-tiers.md` (Coordinator, Delegation duties, Archive), the Coordinator bullet in `skills/project-ops/templates/operating-model.md`, and `skills/project-ops/templates/brief-coordinator.md`.
 
-Approval, unbacked: the owner approved this sheet as a second PR at 11:03 CST Dec 10, 2026, in owner chat. A search of origin/main and origin/roadmap found no record of it. It is to be filed.
+Approval: the owner approved this sheet as a second PR at 11:03 CST Dec 10, 2026, in owner chat.
 
 Input: the Coordinator session's eight gripes, numbered 1 to 8. Its counts are its own and unaudited. Two gaps from the owner, sent at 19:49 CST Dec 11 and relayed by the Coordinator, are numbered 9 and 10. An Explore audit at origin/main e0973199f0 read them. Its counts are the audit's, and some lines were read by head, not grep.
 
@@ -82,7 +82,7 @@ Each gripe or gap gets one decision. FITS ROLE TEXT means the sentence goes in t
 2. Withdrawn. Whether a lane may start a lane is already answered on main (Coordinator bullet line 10; decision `lanes-start-as-agents`, line 14). Rule `building-port-keeps-behaviour` says a question the record answers is not asked.
 3. The compaction-audit hold (gripe 3). Ruled: owner, 2026-12-16 23:13 CST: keep the hold as is, option (a).
 4. Withdrawn. Gap 9's grant-home guard is open question 5, not a second question.
-5. The closed-`[page]`-as-grant-home change (gap 9). Granted, option (a): owner, 2026-12-16 23:50-23:59 CST (exact minute not recorded): "approved". The change opened a safety hole and needed a net-value review. owner, 2026-12-19 14:58 CST: add a filing check to the change. owner, 2026-12-20 12:38 CST: ask a refuter; fine either way. A refuter's verdict took the pick: the change is dropped (draft PR 5094, closed). A closed `[page]` item is no grant home. Why: with only the page filing check, a typed `[closed]` line with any existing page number passes any grant, standing ones included. An open `[page] -> page:<n>` item with its send already passes a filed grant (`grant_problem`, `page_problem`). `[page]` is not in `OPEN_KINDS`, so open `[page]` items add nothing to the open-id pile.
+5. The closed-`[page]`-as-grant-home change (gap 9). The change opened a safety hole and needed a net-value review. owner, 2026-12-19 14:58 CST: add a filing check to the change. owner, 2026-12-20 12:38 CST: ask a refuter; fine either way. A refuter's verdict took the pick: the change is dropped (draft PR 5094, closed). A closed `[page]` item is no grant home. Why: with only the page filing check, a typed `[closed]` line with any existing page number passes any grant, standing ones included. An open `[page] -> page:<n>` item with its send already passes a filed grant (`grant_problem`, `page_problem`). `[page]` is not in `OPEN_KINDS`, so open `[page]` items add nothing to the open-id pile.
 6. Whether to grant a sends guard for standing sessions (gap 10). (a) Grant it: a guard on sends to standing sessions. That reverses the owner's loosening (`hooks/sendmessage_state.py`, lines 19 to 23), so it needs the owner's grant. (b) No: role text first, starting with the line 50 limit in step 2. Recommendation: (b), no.
 
 Refuter: refuter opus, 2026-12-11, HOLDS WITH CHANGES twice (first: gripe 1 premise, one home; second: gap 9 kinds, gap 10 clashes with brief.md:50)

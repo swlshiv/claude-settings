@@ -20,7 +20,6 @@ Each ruling is stated once, with its date. Each entry is a ruling, except the on
 - owner, 2026-12-16 21:49 CST: no emojis, because they are not Windows friendly. Words: "no emojis they're not windows friednly".
 - owner, 2026-12-21 21:28 CST: use `!!`, not `!YOU`. Words: "do !! rather than !YOU".
 - owner, 2026-12-21 23:41 CST: his message clears `!!` and `??`. He asks how the other codes get cleared. Words: "that makes sense for !! ?? to be cleared but how does rev mq fin or wait held always get cleared by me tpying like i feel liek theres osme nuance here".
-- owner, 2026-12-22 14:51 CST (grant): go ahead and build the set. Word: "go".
 - owner, 2026-12-23 19:28 CST: lanes do not retitle themselves live. Words: "lanes arent really live retitling themselves".
 - owner, 2026-12-23 20:18 CST: the whole titles of lanes, which were to show what sessions are doing, never get relabeled, so prefixes alone are not enough. Words: "not only that the whole titles of lanes as discussed which were to be relabeled to show what sessions are actually doing (so not just prefixes) never seem to be getting relabeled" (quoted whole but for his typed correction of "dont only").
 - owner, 2026-12-23 23:58 CST, typed in a cloud session: the titles should work in every kind of session. Words: "no fix it lol it should be able to work everywhere".
@@ -38,9 +37,8 @@ Each ruling is stated once, with its date. Each entry is a ruling, except the on
 - owner, 2026-12-25 03:46 CST: the first word is the kind of work, and the colon follows it. Words: "let's have the colon be after the first word so mq [cs-c] Plumb: <txt>".
 - owner, 2026-12-25 03:46 CST: a consultant, triage or coordinator title holds the role's name in full. Words: "I think things like consultant  triage and coordinator theirs should just be their name in full now that i'm thinking about it?".
 - owner, 2026-12-25 04:04 CST: that title is the name alone, with no words, as in `bz [cs-c] Coordinator` (waiting-page card 1399). Word: "agreed".
-- owner, 2026-12-25 04:06 CST (grant): build the new shape (card 1400). The card named six kinds of work, UX, Feat, Fix, Plumb, Rule and Docs, and said the words change only when he sends a message or a pull request opens or merges. Word: "granted".
+- owner, 2026-12-25 04:06 CST: the title's kind words are six kinds of work, UX, Feat, Fix, Plumb, Rule and Docs. The words change only when he sends a message or a pull request opens or merges (waiting-page card 1400).
 - owner, 2026-12-25 04:06 CST: the short name of `session-mailbox` is `mb`. Words: "have this one be mb by the way".
-- owner, 2026-12-25 04:06 CST (grant): list his repos in the short-name table and number the ones that match. Words: "gotcha approved".
 
 ## The design
 
