@@ -275,8 +275,11 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   score with ungraded lines shows them under its group line. They add nothing to the miss count.
   Each row the parent marks `hand:<id>` (HAND_FILES) is read from the `hand` group of the child's scorecard. A `gap`,
   `partial` or `out` reading is a miss. A `pass` whose source is not proven is unknown, and so is a missing, duplicate,
-  unknown or stale id. A reading is stale when the child changed a file but the scorecard since the named commit, or
-  the row's text changed since the named parent commit. A `ran` command is never run.
+  unknown or stale id. A marker is `<!-- hand:<id>[ n/a][ w<N>][ reads: <git pathspec> ...] -->`. A reading is stale
+  when a file that its row reads or that it cites changed since the named child commit, the scorecard aside; a row with
+  no `reads:` reads every file. It is also stale when the row's text changed since the named parent commit and some
+  change did not raise `w`. The group line may add `; child <sha>, parent <sha>: <id>, <id>` for rows read later.
+  A `ran` command is never run.
   One line per miss or unknown, then one per `n/a` and `ran` reading, then `strict: fail - ...` (exit 1, any miss),
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
@@ -284,6 +287,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
 import argparse
 import ast
 import bisect
+import collections
 import contextlib
 import datetime
 import difflib
@@ -5324,14 +5328,19 @@ def strict_child(root):
 # up to the next item or heading.
 HAND_FILES = (("skills/compliance-check/probes.md", "Probes per group", r"(?m)^\|.*"),
               ("skills/ci-hygiene/SKILL.md", "Audit a repo", r"(?ms)^\d+\. .*?(?=^\d+\. |^#{1,6} |\Z)"))
-HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)? -->")
-HAND_HEAD = re.compile(r"child ([0-9a-f]{40}), parent ([0-9a-f]{40})")  # the gap cell of the `hand` group line
+HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)?(?: w(\d+))?(?: reads:((?: [^\s>]+)+))? -->")
+HAND_ANY = re.compile(r"<!-- hand:.*?(?:-->|$)")  # a marker, one that HAND_MARK cannot parse included
+# One pair of the gap cell of the `hand` group line; a pair after the first names the rows that were read at it.
+HAND_HEAD = re.compile(r"child ([0-9a-f]{40}), parent ([0-9a-f]{40})(?:: ([\w.-]+(?:, [\w.-]+)*))?")
 HAND_MISS = ("gap", "known gap", "partial", "out", "not rolled out")
 QUOTE_MIN = 12  # characters of a quote from a cited line
+# may_na: the marker allows n/a. words: the row without its markers. raised: the marker's w number. reads: the git
+# pathspecs of the files the row reads, empty when any file can break its answer.
+HandRow = collections.namedtuple("HandRow", "may_na words raised reads")
 
 
 def hand_rows(text, heading, row):
-    """{id: (its marker allows n/a, the row's words)} of the hand markers under `## heading`."""
+    """{id: HandRow} of the hand markers under `## heading`."""
     lines, fence = [], None
     for line in text.split("\n"):
         lines.append(" " + line if fence else line)  # indented, a fenced line starts no heading and no item
@@ -5339,8 +5348,18 @@ def hand_rows(text, heading, row):
     text = "\n".join(lines)
     parts = re.split(r"(?m)^## %s[ \t\r]*$" % re.escape(heading), text, maxsplit=1)
     body = re.split(r"(?m)^## ", parts[1], maxsplit=1)[0] if len(parts) == 2 else ""
-    return {name: (bool(na), " ".join(block.split()))
-            for block in re.findall(row, body) for name, na in HAND_MARK.findall(block)}
+    rows = {}
+    for block in re.findall(row, body):
+        block = " ".join(block.split())
+        words = " ".join(HAND_ANY.sub("", block).split())
+        for mark in HAND_ANY.findall(block):
+            found = HAND_MARK.fullmatch(mark)
+            if found:
+                name, na, raised, reads = found.groups()
+                rows[name] = HandRow(bool(na), words, int(raised or 0), tuple((reads or "").split()))
+            else:  # kept under its raw text, so it has no reading and is never dropped
+                rows[mark] = HandRow(False, words, 0, ())
+    return rows
 
 
 def hand_table(text):
@@ -5476,6 +5495,76 @@ def sleep_hits(root, card):
     return hits
 
 
+def hand_heads(cell):
+    """[(child commit, parent commit, [row id])] of the group line's gap cell, the first pair with no ids, or None."""
+    found = [HAND_HEAD.fullmatch(part) for part in cell.split("; ")]
+    if not all(found) or found[0].group(3) or not all(pair.group(3) for pair in found[1:]):
+        return None
+    return [(pair.group(1), pair.group(2), pair.group(3).split(", ") if pair.group(3) else []) for pair in found]
+
+
+def diff_paths(root, *args):
+    """The set of paths that `git diff --name-only` with `args` names, or None when git cannot compare."""
+    done = git_ok(root, "diff", "--name-only", "--no-renames", "-z", *args)
+    if done is None or done.returncode != 0:
+        return None
+    return {p for p in done.stdout.decode("utf-8", "replace").split("\0") if p}
+
+
+def row_changes(root, child, reads, cited, changed):
+    """The paths of `changed` that the row's `reads` pathspecs hold or its reading cites, sorted, or None when git
+    cannot compare. A cited path matches by exact name, so that no exclusion in `reads` hides it."""
+    held = diff_paths(root, child, "HEAD", "--", *reads)
+    return None if held is None else sorted((held | cited) & changed)
+
+
+def hand_rows_at(parent, ref):
+    """{id: HandRow} of both HAND_FILES at the commit `ref`, or in the working tree when `ref` is None. A file that the
+    commit does not give returns that file's path, a str."""
+    rows = {}
+    for rel, heading, row in HAND_FILES:
+        if ref is None:
+            text = read(parent, rel) or ""
+        else:
+            done = git_ok(parent, "show", "%s:%s" % (ref, rel))
+            if done is None or done.returncode != 0:
+                return rel
+            text = done.stdout.decode("utf-8", "replace")
+        rows.update(hand_rows(text, heading, row))
+    return rows
+
+
+def words_only(parent, sha, rid, then):
+    """True when each change of the row `rid`'s words since the commit `sha` (its rows: `then`) raised its w number,
+    step by step along the first-parent line and then the working tree. None when git cannot list the steps."""
+    span = "%s..HEAD" % sha
+    line = git_ok(parent, "rev-list", "--first-parent", "--parents", span)
+    head = git_ok(parent, "rev-parse", "HEAD")
+    paths = [rel for rel, _, _ in HAND_FILES]
+    steps = git_ok(parent, "rev-list", "--first-parent", "--reverse", span, "--", *paths)
+    if any(done is None or done.returncode != 0 for done in (line, head, steps)):
+        return None
+    walked = line.stdout.decode("ascii", "replace").splitlines()
+    on_line = walked[-1].split()[1:2] == [sha] if walked else head.stdout.decode("ascii", "replace").strip() == sha
+    if not on_line:
+        return False
+    last = then.get(rid)
+    for ref in steps.stdout.decode("ascii", "replace").split() + [None]:
+        rows = hand_rows_at(parent, ref)
+        if isinstance(rows, str):
+            return None
+        now = rows.get(rid)
+        if not now or not last or (now.words != last.words and now.raised <= last.raised):
+            return False
+        last = now
+    return True
+
+
+def named_files(paths):
+    """Up to three `paths` whole, else the first three and their total."""
+    return ", ".join(paths) if len(paths) <= 3 else cut_list.joined(paths, 3)
+
+
 def strict_hand(root, repo, exceptions=None, only=None, passed=None):
     """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings. With
     `only`, a marker id, that row's reading is judged and no other. `passed` gets {id: finding} of each proven `pass`."""
@@ -5495,43 +5584,73 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
     if text is None:
         return [("unknown", "hand: unknown - no tracked, readable scorecard at %s" % card)], [], 0
     heads, readings = hand_table(text)
-    head = HAND_HEAD.fullmatch(heads[0][1]) if len(heads) == 1 else None
-    if not head:
-        return [("unknown", "hand: unknown - %s needs one group line `hand: in shape - child <40-hex>, parent <40-hex>`"
-                 % card)], [], 0
-    child_sha, parent_sha = head.groups()
+    pairs = hand_heads(heads[0][1]) if len(heads) == 1 else None
+    if not pairs:
+        return [("unknown", 'hand: unknown - %s needs one group line "hand: in shape - child <40-hex>, parent <40-hex>", '
+                 'then for rows read later "; child <40-hex>, parent <40-hex>: <id>, <id>"' % card)], [], 0
+    at, twice, named = {}, set(), set()  # at: {id: (child commit, parent commit)} of the rows read later
+    for child_sha, parent_sha, ids in pairs[1:]:
+        for rid in ids:
+            twice |= {rid} if rid in named else set()
+            named.add(rid)
+            at[rid] = (child_sha, parent_sha)
     rows, notes = [], []
     if heads[0][0] != "in shape":
         rows.append(("unknown", "hand: unknown - the group line scores `%s`, not `in shape`" % heads[0][0]))
-    done = git_ok(root, "diff", "--name-only", "--no-renames", "-z", child_sha, "HEAD")
-    if done is None or done.returncode != 0:
-        rows.append(("unknown", "hand: unknown - stale: git cannot compare child %s with HEAD" % child_sha))
-    else:
-        changed = [p for p in done.stdout.decode("utf-8", "replace").split("\0") if p and p != card]
-        if changed:
-            rows.append(("unknown", "hand: unknown - stale: changed since child %s: %s"
-                         % (child_sha[:7], cut_list.joined(changed, 3))))
-    then = {}  # the rows as the named parent commit held them
-    for rel, heading, row in HAND_FILES:
-        done = git_ok(parent, "show", "%s:%s" % (parent_sha, rel))
-        if done is None or done.returncode != 0:
-            rows.append(("unknown", "hand: unknown - stale: %s cannot be read at parent %s" % (rel, parent_sha)))
-            then = None
-            break
-        then.update(hand_rows(done.stdout.decode("utf-8", "replace"), heading, row))
-    for rid in () if only else sorted(set(readings) - set(marks)):
+    for rid in sorted(twice):
+        if not only or rid == only:
+            rows.append(("unknown", "hand: %s: unknown - the group line names it twice" % rid))
+    for rid in () if only else sorted((set(readings) | named) - set(marks)):
         rows.append(("unknown", "hand: %s: unknown - no marker has this id" % rid))
-    for rid, (may_na, words) in marks.items():
+    changes = {}  # {child commit: the files but the scorecard that changed since it, or None}
+    parents = {}  # {parent commit: its rows, or None}
+    unlisted, kept = {}, {}  # {child commit: [id]} of the rows with no list, and of the listed rows that stay fresh
+    for rid, mark in marks.items():
         if only and rid != only:
             continue
         got = readings.get(rid, [])
+        child_sha, parent_sha = at.get(rid, pairs[0][:2])
+        if child_sha not in changes:
+            found = diff_paths(root, child_sha, "HEAD")
+            changes[child_sha] = None if found is None else found - {card}
+            if found is None:
+                rows.append(("unknown", "hand: unknown - stale: git cannot compare child %s with HEAD" % child_sha))
+        if parent_sha not in parents:
+            found = hand_rows_at(parent, parent_sha)
+            parents[parent_sha] = None if isinstance(found, str) else found
+            if isinstance(found, str):
+                rows.append(("unknown", "hand: unknown - stale: %s cannot be read at parent %s" % (found, parent_sha)))
+        changed, then = changes[child_sha], parents[parent_sha]
         fault = None
         if len(got) != 1:
             fault = "%d readings, not one" % len(got) if got else "no reading"
-        elif then is not None and then.get(rid, (None, None))[1] != words:
-            fault = "stale: the row's text changed since parent %s" % parent_sha[:7]
         else:
             grade, finding, source = got[0]
+            was = then.get(rid) if then is not None else None
+            if then is not None and (not was or was.words != mark.words):
+                raised = was is not None and mark.raised > was.raised
+                fresh = words_only(parent, parent_sha, rid, then) if raised else False
+                if fresh is None:
+                    fault = ("stale: the row's text changed since parent %s, and git cannot list the changes since"
+                             % parent_sha[:7])
+                elif not fresh:
+                    fault = ("stale: the row's text changed since parent %s, and no raised w number marks each change as "
+                             "words only" % parent_sha[:7])
+        if not fault:
+            # A stale reading is still judged, so that a stale `gap` prints its miss.
+            moved = []
+            if changed and not mark.reads:
+                unlisted.setdefault(child_sha, []).append(rid)
+            elif changed:
+                cited = {found.group(1) for found in
+                         (re.fullmatch(r"(.+):([0-9]+)", part.strip()) for part in source.split(",")) if found}
+                moved = row_changes(root, child_sha, mark.reads, cited, changed)
+                if moved is None:
+                    rows.append(("unknown", one_line('hand: %s: unknown - stale: git cannot compare child %s with HEAD for '
+                                                     'its list "%s"' % (rid, child_sha[:7], " ".join(mark.reads)))))
+                elif moved:
+                    rows.append(("unknown", one_line("hand: %s: unknown - stale: files this row reads changed since child "
+                                                     "%s: %s" % (rid, child_sha[:7], named_files(moved)))))
             if grade in HAND_MISS:
                 row = ("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source)))
                 rows.append(exceptions.apply("hand: %s" % rid, grade, finding, row) if exceptions else row)
@@ -5540,7 +5659,7 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
             elif finding.startswith("n/a:"):
                 # A reason that ends in parentheses was split off as a source; put it back.
                 reason = finding if source == "none cited" else "%s (%s)" % (finding, source)
-                if not may_na:
+                if not mark.may_na:
                     fault = "n/a is not allowed for this row"
                 elif not reason[len("n/a:"):].strip():
                     fault = "n/a gives no reason"
@@ -5560,10 +5679,20 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
                     notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
                 if not fault and passed is not None:
                     passed[rid] = finding
+            if not fault and changed and mark.reads and moved == []:
+                kept.setdefault(child_sha, []).append(rid)
         if fault:
             rows.append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
             if exceptions:
                 exceptions.unread.add("hand: %s" % rid)
+    for child_sha, ids in unlisted.items():
+        rows.append(("unknown", one_line("hand: unknown - stale: %d row(s) list no files they read, and files changed since "
+                                         "child %s: %s; read again: %s"
+                                         % (len(ids), child_sha[:7], named_files(sorted(changes[child_sha])),
+                                            ", ".join(ids)))))
+    for child_sha, ids in kept.items():
+        notes.append("hand: %d row(s) kept, no file they read changed since child %s: %s"
+                     % (len(ids), child_sha[:7], ", ".join(ids)))
     return rows, notes, len(marks)
 
 
