@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-27T02:03:00Z",
+  "alone": true,
+  "context": "Goal: your other repos keep each act that differs per system in one place\nProblem (rule): you let that session push changes only to this repo, so may it also push one change in each of banchi, degen and q_max\nBased on (ruling): decisions/session-tiers (2026-10-28), may be stale: it lets a coordinator run such work in any child repo, and no coordinator is running and this session is not one\nBased on (notes): the session reports your Dec 24 words allowing it to push two changes to this repo only: the adapter code and a check on page file writes\nDeparts from: that session may push only to this repo \u2014 it adds one branch and one pull request in each of the three other repos\nWaiting on: the three small changes; the adapter session acts next",
+  "home": "adapters-reach-child-repos",
+  "kind": "decision",
+  "n": 1421,
+  "options": [
+    {
+      "gain": "The copied code is gone soon.",
+      "how": "One builder and one reviewer per repo, one pull request each, merged under that repo's checks.",
+      "id": "yes-push",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Three pull requests of checks and review for code that works today.",
+      "source": "unmeasured: checked the four copies only; no fault caused by a copy is on record"
+    },
+    {
+      "gain": "That session stays inside this repo.",
+      "how": "The changes wait for a coordinator.",
+      "id": "no-push",
+      "key": "b",
+      "label": "No",
+      "lose": "The copies stay until a coordinator runs.",
+      "source": "unmeasured: checked the coordinator lease only; it dates from Dec 7"
+    }
+  ],
+  "port": false,
+  "rank": 51,
+  "rankAt": "2026-12-27T02:03:00Z",
+  "rankWhy": "The adapter work stops here until you answer.",
+  "recommended": "a",
+  "ref": "step:adapters-reach-child-repos, four copied per-system acts in three of your other repos",
+  "repo": "swlshiv/claude-settings",
+  "short": "Child repo pushes",
+  "shown": [
+    {
+      "id": "yes-push",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no-push",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May the adapter session open one pull request each in banchi, degen and q_max?",
+  "why": "The work is ready and nobody else is there to do it."
+}
