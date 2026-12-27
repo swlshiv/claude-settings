@@ -127,13 +127,43 @@ def queue_section_clash(wt, base_ref, n, sha, entries):
     return (f"the head {sha[:9]} of #{n} adds a guard test section file whose number a merge-queue entry ahead of it adds too {_m.SECTION_CLASH_CITE}: " + "; ".join(lines)
             + f". The next free number is {free}. {_m.section_rename_remedy(folder, free)} Nothing was enqueued.")
 
+def carried_entries(wt, base_ref, n, sha, queued):
+    """-> (held, unread) for the head `sha` of #n against the merge-queue entries `queued` ([(number, head sha)]). `held` lists each entry whose head is the one merge base of `sha` with
+    the line (`base_ref` plus the entries' heads), where `base_ref` lacks that head: GitHub's queue has dropped such pull requests. A head with that commit and a second merge base
+    is not held, because the queue has taken one. `unread` holds one line when the read gave no answer (a git error, a missing commit, a shallow clone), never clear.
+    Both are empty when `queued` holds #n already. An entry whose head is `sha` is left out.
+    Cost: no git start with no other entry. Else one `git merge-base` and one shallow probe; when an entry's head is the one base, one ancestry read more (and its shallow probe when the head is not on `base_ref`); no fetch."""
+    import git_reads  # hooks/git_reads.py, the one shallow probe
+    others = [(m, head) for m, head in queued if head != sha]
+    if not others or any(m == n for m, _ in queued):
+        return [], []
+
+    def unknown(entries, why):
+        names = ", ".join(f"#{m}" for m, _ in entries)
+        return [], [f"{names}: whether the head holds {'its' if len(entries) == 1 else 'their'} commits is unknown ({why})"]
+    code, out = _m.sh(["git", "-C", wt, "merge-base", "--all", sha, base_ref, *(head for _, head in others)], stdout_only=True)
+    if code not in (0, 1):  # 1: no common commit
+        said = [line for line in out.splitlines() if line.startswith("fatal:")] or out.splitlines()
+        return unknown(others, f"git exited {code}" + (f": {said[0].strip()[:160]}" if said else ""))
+    shallow = git_reads.is_shallow(wt, hang=_m._nowindow.hang_seconds_default())
+    if shallow is not False:  # a shallow clone's cut history can hide a base, or show one too many
+        return unknown(others, "a shallow clone: run `git fetch --unshallow`" if shallow else "the shallow check did not answer")
+    bases = out.split()
+    held = [(m, head) for m, head in others if bases == [head]]
+    if not held:
+        return [], []
+    landed, why = _m.ancestry(wt, bases[0], base_ref)
+    if landed is None:
+        return unknown(held, why)
+    return ([], []) if landed else (held, [])
+
 def queue_clash(host, wt, n, sha, base_ref):
     """-> the refusal text when the head `sha` of #n conflicts, by `git merge-tree`, with the head of a merge-queue entry ahead of it (Host.queue_entries), or adds a guard test section number that
-    an entry ahead adds (queue_section_clash, read against `base_ref`), else "". The text names each entry
+    an entry ahead adds (queue_section_clash, read against `base_ref`), or holds the commits of an unmerged entry ahead (carried_entries), else "". The text names each entry
     and its files; a conflict only in pages the generator writes whole (GENERATED_PAGES) is said to be so, because either side will do. A concept page holds hand text, so it is never said of one. A read that could not run (the queue, a head the
-    checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named.
+    checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read, a carried-entry read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash or a carried entry found by another read is reported first, with the unreadable entries named.
     A cloud session reads the entries by their queue branches and the repo's newest events (Host.cloud_queue_entries), and one line says so when they fill the build window.
-    Cost: one GraphQL read (in a cloud session one branch list read, one event read and one pull request read per entry) and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
+    Cost: one GraphQL read (in a cloud session one branch list read, one event read and one pull request read per entry) and one merge-tree per entry; the carried-entry read (carried_entries, its own cost line); for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
     try:
         queued = getattr(host, "queue_entries", lambda: [])()
         entries = [(m, head) for m, head in queued if m != n]
@@ -142,30 +172,38 @@ def queue_clash(host, wt, n, sha, base_ref):
     if _m.is_cloud():  # the REST read sees the entries that have a branch and those the newest events name
         window = ((host.queue_rule() or {}).get("parameters") or {}).get("max_entries_to_build")
         if not isinstance(window, int) or len(queued) >= window:
-            _m.say(f"merge: the merge queue fills its build window ({len(queued)} entries read), and a cloud session cannot see a later entry that an old event added, so a clash with one is unread.")
+            _m.say(f"merge: the merge queue fills its build window ({len(queued)} entries read), and a cloud session cannot see a later entry that an old event added, so a clash with one, or its commits in this head, is unread.")
     if not entries:
         return ""
-    clashes, unread = [], []
+    clashes, unread, lost = [], [], set()
     for m, head in entries:
         state, files = _m.conflicting_files(wt, sha, head)
         if state == "conflict":
             clashes.append((m, head, files))
         elif state != "clean":
             unread.append(f"#{m}: {(files[:1] or ['no reason'])[0][:160]}")
+            lost.add((m, head))
+    held, blind = carried_entries(wt, base_ref, n, sha, [entry for entry in queued if entry not in lost])  # an entry already unread is named once
+    unread += blind
     unread_text = f" The clash read is unknown for {'; '.join(unread)}." if unread else ""
-    if unread and not clashes:
-        raise _m.Stop(f"cannot test-merge the head {sha[:9]} of #{n} with every merge-queue entry ahead, so a clash cannot be ruled out {_m.READ_CITE}.{unread_text} Nothing was enqueued. Run again.")
+    if unread and not clashes and not held:
+        raise _m.Stop(f"cannot compare the head {sha[:9]} of #{n} with every merge-queue entry ahead, so a clash or a carried entry cannot be ruled out {_m.READ_CITE}.{unread_text} Nothing was enqueued. Run again.")
+    texts = []
+    if held:
+        named = ", ".join(f"#{m} (head {head[:9]})" for m, head in held)
+        entries_word = "a merge-queue entry ahead of it that has" if len(held) == 1 else "merge-queue entries ahead of it that have"
+        texts.append(f"the head {sha[:9]} of #{n} holds the commits of {entries_word} not merged: {named}. GitHub's queue has dropped such pull requests with no clear reason.{unread_text} "
+                     f"Nothing was enqueued. Run again once {' and '.join(f'#{m}' for m, _ in held)} {'has' if len(held) == 1 else 'have'} merged; the same head can be queued then {_m.QUEUE_CITE}")
     lines = []
     for m, head, files in clashes:
         pages = bool(files) and all(f in _m.GENERATED_PAGES for f in files)
         shown = ", ".join(files[:5]) + (" and more" if len(files) > 5 else "") if files else "no path named"  # cut-ok: the cut is marked by "and more", and a clash refusal names enough files to start on; the pull request holds the whole list
         lines.append(f"#{m} (head {head[:9]}) in {shown}" + (": only generated pages, which hold no hand text, so either side will do" if pages else ""))
     section = queue_section_clash(wt, base_ref, n, sha, entries)
-    if not lines:
-        return section
-    text = (f"the head {sha[:9]} of #{n} conflicts with a merge-queue entry ahead of it, so the queue would drop it as UNMERGEABLE: " + "; ".join(lines)
+    if lines:
+        texts.append(f"the head {sha[:9]} of #{n} conflicts with a merge-queue entry ahead of it, so the queue would drop it as UNMERGEABLE: " + "; ".join(lines)
             + f".{unread_text} Nothing was enqueued. Run again once the entry has merged, and merge the base into the branch first if a conflict is in code {_m.QUEUE_CITE}")
-    return f"{text}\n{section}" if section else text
+    return "\n".join(texts + [section] if section else texts)
 
 def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
     """The merge call under a merge_queue rule: enqueue `sha`, post the lift reasons in one comment, print QUEUED_LINE. -> 0. It never waits for the group run. The caller has read
