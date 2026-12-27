@@ -5072,6 +5072,11 @@ RUN_KEY = re.compile(r"^([ \t]*)(- +)?run:[ \t]+(\S.*?)[ \t]*$")
 JS_IMPORT = re.compile(r"""\b(?:from|import|require)\b\s*\(?\s*(['"])(\.{1,2}/[^'"\n]+)\1""")
 JS_ENDS = sorted(guard_browser._JS_EXT)  # what a relative import may leave off
 MAP_SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "plain-english-map", "scripts")
+# The `pattern)` that opens a `case` arm, with the `case ... in` before it on a one-line case. Something must follow
+# it, so the end of a subshell or a substitution is left alone. An alternative arm is split at its bar before this.
+CASE_ARM = re.compile(r"""^\s*(?:case\s+(?:"[^"\n]*"|\S+)\s+in\s+)?\(?(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s()"'`$\\;&|<>])+"""
+                      r"""\s*\)(?=\s*[^\s)])""")
+SHELL_SET = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
 
 
 def tracked_bytes(root, rel):
@@ -5103,7 +5108,7 @@ def finish_files(group, items, unread, clean):
 def key_line(text):
     """The line number of the first private key with a body in `text`, or None."""
     parts = [(number, part.strip(" \t\r\"'`+,")) for number, line in enumerate(text.split("\n"), 1)
-             for part in ESCAPED_NEWLINE.split(line)]
+             for part in ESCAPED_NEWLINE.split(line.replace("\\/", "/"))]  # JSON may escape a slash
     for at, (number, part) in enumerate(parts):
         if not KEY_HEADER.search(part):
             continue
@@ -5117,7 +5122,7 @@ def probe_secrets(root):
     items, unread = [], []
     for rel in tracked(root):
         found = []
-        named = names_secret_file(rel.rsplit("/", 1)[-1])
+        named = names_secret_file(rel.rsplit("/", 1)[-1].lower())
         raw = tracked_bytes(root, rel)
         if named and not (raw == b"" and TEST_PATH.search(rel)):
             found.append("a secret file name")
@@ -5169,8 +5174,12 @@ def import_paths(rel, text, lang, files):
 def browser_hits(root, rel, text, lang, files, unread):
     """guard_browser's hits of the script `rel`. Its imports may hold the switches; a launch of an imported file is
     that file's own hit, so it is taken off here."""
-    # A launch holds `launch` and a spawn names a Chrome: a file with neither needs no scan, which is slow.
-    if not ("launch" in text or guard_browser._CHROME_NAME.search(text)) or not guard_browser.file_hits(rel, text):
+    # The scan is slow, and it can hit only a launch call, or a spawn call in a file that names a Chrome.
+    spawn = guard_browser._JS_SPAWN if lang == "js" else guard_browser._PY_SPAWN
+    if not (guard_browser._LAUNCH.search(text) or guard_browser._REQUIRE_LAUNCH.search(text)
+            or guard_browser._CHROME_NAME.search(text) and spawn.search(text)):
+        return []
+    if not guard_browser.file_hits(rel, text):
         return []
     whole, theirs = [text], collections.Counter()
     for path in import_paths(rel, text, lang, files):
@@ -5184,22 +5193,91 @@ def browser_hits(root, rel, text, lang, files, unread):
     return list(collections.Counter(guard_browser.file_hits(rel, "\n".join(whole))) - theirs)
 
 
+def job_pid_refs(calls):
+    """The words that expand to the pid of a job the script started: each variable that is set from `$!` and from
+    nothing else (an empty value aside), and that no `for` or `read` sets."""
+    values, other = collections.defaultdict(set), set()
+    for tokens in calls:
+        for word in tokens:
+            found = SHELL_SET.fullmatch(word)
+            if found:
+                values[found.group(1)].add(found.group(2))
+        other.update(tokens[at + 1] for at, word in enumerate(tokens[:-1]) if word == "for")
+        index = resolve_command(tokens)
+        if index is not None and tokens[index] == "read":
+            other.update(tokens[index + 1:])
+    mine = [name for name, set_to in values.items() if "$!" in set_to and set_to <= {"$!", ""} and name not in other]
+    return {form % name for name in mine for form in ("$%s", "${%s}")}
+
+
+def kills_own_jobs_only(tokens):
+    """True when a `kill` or `pkill -P` segment names targets, and each is `$!`."""
+    index = resolve_command(tokens)
+    if index is None or any(os.path.basename(word) == "xargs" for word in tokens[:index]):
+        return False
+    tool, rest = os.path.basename(tokens[index]), tokens[index + 1:]
+    if tool == "pkill":
+        targets = guard_kill.parent_filter_pids(rest) or []
+    elif tool == "kill":
+        targets, skip = [], False
+        for word in rest:
+            if skip:
+                skip = False
+            elif word in guard_kill.KILL_SIGNAL_ARG_FLAGS or word.endswith((">", "<")):
+                skip = True
+            elif not (word.startswith("-") or ">" in word or "<" in word):
+                targets.append(word)
+    else:
+        return False
+    return bool(targets) and all(word == "$!" for word in targets)
+
+
 def kill_reads(script):
-    """The machine-wide kills of one shell script, read as hooks/guard.py reads a command."""
+    """The machine-wide kills of one shell script, read as hooks/guard.py reads a command, and past it: the arm of a
+    `case` and the script of a `trap` are commands too, and a kill of the script's own jobs is none.
+
+    Known limit: a variable is judged by all its assignments in the script, not by the one in force at the kill."""
     stripped = strip_heredoc_bodies(script)
     texts = [stripped, *substitution_commands(script, stripped)]
     texts += guard_kill.nested_kill_texts(texts)
-    hits, every = [], []
-    for text in texts:
-        previous, piped, ends = None, [], []
+    read = []  # one list of (tokens, the separator that ends them) for each text
+    for text in texts:  # grows with the script of each trap
+        ends, calls = [], []
         for segment, end in zip(split_segments(text, ends), ends):
-            tokens = segment_tokens(segment) if segment.strip() else None
-            if tokens is None:
-                previous, piped = None, []
+            if not segment.strip():
+                calls.append((None, end))
                 continue
-            every.append(tokens)
+            tokens = segment_tokens(CASE_ARM.sub("", segment))
+            index = resolve_command(tokens) if tokens else None
+            if index is not None:
+                if any(word == "command" and re.fullmatch("-p?[vV]p?", flag)
+                       for word, flag in zip(tokens[:index], tokens[1:index])):
+                    tokens = None  # `command -v pkill` asks where it is and runs nothing
+                elif os.path.basename(tokens[index]) == "trap":
+                    body = next((word for word in tokens[index + 1:] if not word.startswith("-")), "")
+                    if body and body not in texts:
+                        inner = [body, *substitution_commands(body, body)]
+                        texts += inner + guard_kill.nested_kill_texts(inner)
+            calls.append((tokens, end))
+        read.append(calls)
+    jobs = job_pid_refs([tokens for calls in read for tokens, _ in calls if tokens])
+    hits, every = [], []
+    for calls in read:
+        previous, piped = None, []
+        for tokens, end in calls:
+            if tokens is None:
+                if not (piped and end != "|"):  # a line may end at a pipe, and the next line goes on with it
+                    previous, piped = None, []
+                continue
+            tokens = ["$!" if word in jobs else word for word in tokens]
+            if not kills_own_jobs_only(tokens):
+                every.append(tokens)
             hit = (guard_kill.kill_hit(tokens) or guard_kill.kill_fed_by_name(tokens)
                    or guard_kill.kill_fed_by_pipe(tokens, previous, piped))
+            index = resolve_command(tokens)
+            if not hit and index is not None and os.path.basename(tokens[index]) == "pkill" \
+                    and guard_kill.kills_group_pid(tokens):
+                hit = "pkill -P 1"  # the children of init are every orphan on the machine
             hits += [hit] if hit else []
             previous = tokens
             piped = piped + [tokens] if end == "|" else []
@@ -5278,6 +5356,7 @@ def probe_scripts(root):
         text = text_of(raw)
         if text is None:
             continue
+        text = text.lstrip("\ufeff").replace("\r\n", "\n")  # a CRLF file or a marked one is the same script
         lang = guard_browser._lang_of(rel, text)
         found, scripts = [], None
         if lang in ("js", "py"):
@@ -5290,7 +5369,8 @@ def probe_scripts(root):
             try:
                 scripts = shell_scripts(rel, text)
             except ValueError:
-                unread.append(rel)
+                if not TEST_PATH.search(rel):  # a broken package.json there is a test's input
+                    unread.append(rel)
         if scripts is not None:
             seen = True
             for script, deletes in scripts:
@@ -5312,10 +5392,23 @@ def probe_markers(root):
     done = guard_merge._diff_check(root, [tree.stdout.decode().strip(), "HEAD"])
     if done is None or done.returncode not in (0, 2):  # 2: `--check` found something
         raise CannotRun("git diff --check did not run over HEAD")
-    found = guard_merge._kinds_of(done, root, "HEAD")
+    # _kinds_of reads a failed git read as a file with no marker, so each read it makes is watched here.
+    git, failed = guard_merge._git, []
+
+    def watched(*args):
+        got = git(*args)
+        if got is None or got.returncode != 0:
+            failed.append(args[-1].partition(":")[2])
+        return got
+
+    guard_merge._git = watched
+    try:
+        found = guard_merge._kinds_of(done, root, "HEAD")
+    finally:
+        guard_merge._git = git
     items = [file_item(name, "a full triplet of conflict markers") for name, kinds in found.items()
              if guard_merge._triplet_file({name: kinds})]
-    return finish_files("markers", items, [], "in shape - no conflict markers")
+    return finish_files("markers", items, sorted(set(failed)), "in shape - no conflict markers")
 
 
 def node_run(node, args, root):
@@ -5347,7 +5440,9 @@ def probe_map(root):
     if code != 1:
         raise CannotRun("map-check exit %s" % code)
     failed = [line.split()[1] for line in out.splitlines() if line.startswith("[FAIL] ")]
-    detail = "map-check fails%s" % (": " + ", ".join(failed) if failed else "")
+    if not failed:
+        raise CannotRun("map-check exit 1 with no [FAIL] line")
+    detail = "map-check fails: %s" % ", ".join(failed)
     return finish("map", [file_item("map.config.json", detail)], "out - the map check fails", 1)
 
 
