@@ -32,7 +32,7 @@ Five merges are on main:
 
 ## Cloud path
 
-- owner, 2026-12-12 13:53 CST: never arm auto-merge by hand, including through `mcp__github__enable_pr_auto_merge`. Undo step 1 may still find pull requests armed before that ruling.
+- Never arm auto-merge by hand, including through `mcp__github__enable_pr_auto_merge` (`.claude/CLAUDE.md`; decision `merge-needs-current-base`; `hooks/guard_merge.py` lists the tool in `MERGE_TOOLS`). Undo step 1 finds any pull request still armed.
 - owner, 2026-12-21 17:15 CST: cloud sessions may merge (commit b5b88f55c19).
 - In the code: `merge N --confirm` in a cloud session arms the pull request itself, by REST, after every merge check (`Host.cloud_enqueue`). A green pull request joins the queue at once. No session arms by hand.
 
