@@ -4715,6 +4715,10 @@ class ChildCiScopeFlag(ChildCiSteps, unittest.TestCase):
     def fine(self, repo, *named):
         self.flagged(repo, "pass", *named)
 
+    def edit(self, test):
+        """The edit the line prints for the comparison `test`, kept as written."""
+        return "`(%s || github.event_name != 'pull_request')`" % test
+
     def test_a_flag_that_only_a_pull_request_sets_is_a_gap(self):
         by_if = ('      - id: d\n        if: github.event_name == \'pull_request\'\n'
                  '        run: echo "full=true" >> "$GITHUB_OUTPUT"\n')
@@ -4733,7 +4737,9 @@ class ChildCiScopeFlag(ChildCiSteps, unittest.TestCase):
                 ("a bare output", {"test": "needs.s.outputs.full"})):
             with self.subTest(case=case):
                 ref = "needs.s.outputs.%s" % kwargs.get("outputs", ("full",))[0]
-                self.flagged(self.scoped(**kwargs), "gap", "job reads", ref, self.ESCAPE, *self.ALL_EVENTS)
+                test = kwargs.get("test", self.FULL)
+                written = [self.edit(test)] if case in ("a skip flag, true by default", "tested against another word") else []
+                self.flagged(self.scoped(**kwargs), "gap", "job reads", ref, self.ESCAPE, *written, *self.ALL_EVENTS)
         with self.subTest(case="two flags, one tested for a word"):
             script = ('if [ "$EVENT" = pull_request ]; then printf \'code=true\\nsuites=all\\n\' >> "$GITHUB_OUTPUT"; fi',)
             test = ("needs.s.outputs.code == 'true' && (needs.s.outputs.suites == 'all' "
@@ -4766,6 +4772,10 @@ class ChildCiScopeFlag(ChildCiSteps, unittest.TestCase):
                 ("a form that is not read", {"test": "fromJSON(needs.s.outputs.full)"})):
             with self.subTest(case=case):
                 self.flagged(self.scoped(**kwargs), "unknown", "job reads", "needs.s.outputs.full", self.ESCAPE)
+        with self.subTest(case="two flags, the second comparison fails"):
+            repo = self.scoped(detect=picked, outputs=("skip", "suites"),
+                               test="needs.s.outputs.skip != 'true' && needs.s.outputs.suites == 'all'")
+            self.flagged(repo, "unknown", "job reads", self.edit("needs.s.outputs.suites == 'all'"))
 
     def test_a_flag_that_a_skipped_block_may_set_true_is_unknown(self):
         out = 'echo "full=$full" >> "$GITHUB_OUTPUT"'
