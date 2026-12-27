@@ -25,6 +25,7 @@ import re
 import runpy
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -1315,46 +1316,55 @@ class HookLoadsNoGuardModule(unittest.TestCase):
 # whose environment holds exactly `CLAUDE_CODE_SESSION_ID=<payload session_id>`, and whose cwd sits
 # in the payload's `scratchpad_dir`. Both paths are realpath'd: macOS shows /var as /private/var, so
 # the payload names the /var form while the holder's cwd reads back as /private/var. Each holder is
-# a python process whose shell exits first, so init adopts it. A holder writes a heartbeat file every
-# 0.1 s, so a case reads its liveness with no pid, ps or kill, and it ends when its stop file appears.
+# a python process whose shell exits first, so init adopts it. A holder keeps a loopback socket for life,
+# so a case sees its end with no pid, ps or kill, and it ends when its stop file appears.
 TAG = "CLAUDE_CODE_SESSION_ID"
 # No "/" in this text: MSYS sh on Windows can rewrite an argument that looks like a POSIX path.
 HOLDER = textwrap.dedent("""\
-    import os, sys, time
-    beat = sys.argv[1]
+    import os, socket, sys, time
+    stem = sys.argv[1]
+    link = socket.create_connection(("127.0.0.1", int(sys.argv[2])))
     end = time.time() + 300
-    while time.time() < end and not os.path.exists(beat + ".stop"):
-        with open(beat, "w", encoding="utf-8") as handle:
-            handle.write(repr(time.time()))
+    while time.time() < end and not os.path.exists(stem + ".stop"):
         time.sleep(0.1)
 """)
-HOLDERS = []  # (pid, heartbeat path) of each holder this suite started, in start order
+HOLDERS = []  # (pid, stem path) of each holder this suite started, in start order
+LINKS = {}  # stem path -> the accepted socket of that holder
 
 
-def read_beat(path):
-    """The heartbeat text at `path`, or None when nothing wrote it yet."""
+def listen():
+    """A loopback listener for one process's life socket."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    return server
+
+
+def accept_link(server):
+    """The connection to `server`, or None when none arrives in the 30 s start cap."""
+    server.settimeout(30)
     try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read()
-    except OSError:
+        return server.accept()[0]
+    except socket.timeout:
         return None
+    finally:
+        server.close()
 
 
-def assert_heartbeat_stops(case, path, what):
-    """Passes once the heartbeat at `path` holds still for 1 s, within 10 s. It reads no pid and runs no
-    ps or kill, so a stop that failed cannot read as a pass. A heartbeat that never started fails: then
-    the case proved nothing."""
-    last = read_beat(path)
-    case.assertIsNotNone(last, "%s never wrote a heartbeat, so this case proved nothing" % what)
-    deadline = time.time() + 10
-    while True:
-        time.sleep(1.0)  # the holder writes every 0.1 s, so a 1 s hold with no write is a stop; no pid decides it
-        now = read_beat(path)
-        if now == last:
-            return
-        if time.time() > deadline:
-            case.fail("%s still runs: its heartbeat still moves" % what)
-        last = now
+def assert_process_ends(case, link, what):
+    """Passes once the OS closes the socket the process keeps for life, at its exit or kill. It reads no
+    pid and runs no ps or kill, so a stop that failed cannot read as a pass. A process that never
+    connected fails: then the case proved nothing."""
+    case.assertIsNotNone(link, "%s never connected, so this case proved nothing" % what)
+    with link:
+        link.settimeout(10)
+        try:
+            data = link.recv(1)  # the process sends nothing, so only its end answers
+        except socket.timeout:
+            case.fail("%s still runs: its socket is still open" % what)
+        except ConnectionError:
+            return  # Windows resets a killed process's socket
+        case.assertEqual(data, b"", "%s sent data, so its end is not proved" % what)
 
 
 STOPPED = set()  # beat paths already stopped, so kill_holder stops each holder once
@@ -1382,20 +1392,21 @@ def spawn_orphan(cwd, env_entries=()):
     env.update(entry.split("=", 1) for entry in env_entries)
     os.makedirs(cwd, exist_ok=True)
     stem = os.path.join(ROOT, uuid.uuid4().hex)
-    pidfile, beat = stem + ".pid", stem + ".beat"
+    pidfile = stem + ".pid"
+    server = listen()
     try:
         # The shell's stdio is files and the holder's is /dev/null, so no pipe reaches the holder. Its
         # pid comes back in a file.
         run_capped(["sh", "-c", '"$@" </dev/null >/dev/null 2>&1 & echo $! > "$0"', pidfile,
-                    sys.executable, "-c", HOLDER, beat], cwd=cwd, env=env, timeout=20)
+                    sys.executable, "-c", HOLDER, stem, str(server.getsockname()[1])],
+                   cwd=cwd, env=env, timeout=20)
         with open(pidfile, encoding="utf-8") as handle:
             pid = int(handle.read().strip())
     except (OSError, ValueError):
+        server.close()
         return None
-    HOLDERS.append((pid, beat))  # before the ppid check, so the holder is stopped even when the case skips
-    start_by = time.time() + 30  # each read below judges a holder that runs, not one still starting
-    while read_beat(beat) is None and time.time() < start_by:
-        time.sleep(0.05)  # poll step: the first beat is a condition, and start_by above caps the wait
+    HOLDERS.append((pid, stem))  # before the ppid check, so the holder is stopped even when the case skips
+    LINKS[stem] = accept_link(server)  # each read below judges a holder that runs, not one still starting
     try:
         parent = run_capped(["ps", "-o", "ppid=", "-p", str(pid)], timeout=5).stdout.strip()
     except OSError:
@@ -1523,8 +1534,8 @@ class SkippedCaseLeavesNoHolder(unittest.TestCase):
             self.addCleanup(kill_holder, pid)
         self.assertEqual(len(started), 1, "spawn_orphan started no holder, so this case proved nothing")
         self.assertIsNone(result, "a case that skips must get None, not a pid")
-        pid, beat = started[0]
-        assert_heartbeat_stops(self, beat, "the holder of a skipped case (pid %d)" % pid)
+        pid, stem = started[0]
+        assert_process_ends(self, LINKS.get(stem), "the holder of a skipped case (pid %d)" % pid)
 
     def test_the_holder_is_stopped_when_the_ppid_check_fails(self):
         self.assert_skips_and_leaves_no_holder(
@@ -1652,34 +1663,34 @@ def kill_sweep(pid_path):
 class HookRunIsCapped(unittest.TestCase):
     """A hook run past its cap fails by name. Before, the call raised TimeoutExpired, which reads as a
     crash of the harness. On Windows the same call also waited on the pipes after the kill. The cap
-    starts at the sweep's first heartbeat, so a slow host cannot spend it before the hook reaches the
+    starts when the sweep is up, so a slow host cannot spend it before the hook reaches the
     sweep."""
 
     def test_a_hook_run_past_its_cap_is_a_named_fail(self):
         repo = os.path.join(ROOT, "capped_repo")
         make_repo(repo)
-        # The sweep writes its pid and a heartbeat, and does not watch its parent: on Windows the dead
+        # The sweep writes its pid, keeps a life socket, and does not watch its parent: on Windows the dead
         # hook's pid stays in getppid(), so a parent check would run the full 600 s.
         pid_path = os.path.join(ROOT, "capped_sweep.pid")
         patient = os.path.join(ROOT, "fake_sweep_outlives_its_hook.py")
         write(patient, textwrap.dedent("""\
             import os
+            import socket
             import time
             with open(os.environ["FAKE_SWEEP_PID"], "w", encoding="utf-8") as handle:
                 handle.write(str(os.getpid()))
-            end = time.time() + 600
-            while time.time() < end:
-                with open(os.environ["FAKE_SWEEP_PID"] + ".beat", "w", encoding="utf-8") as handle:
-                    handle.write(repr(time.time()))
-                time.sleep(0.1)
+            link = socket.create_connection(("127.0.0.1", int(os.environ["FAKE_SWEEP_PORT"])))
+            open(os.environ["FAKE_SWEEP_PID"] + ".up", "w").close()
+            time.sleep(600)
         """))
-        beat = pid_path + ".beat"
-        self.addCleanup(assert_heartbeat_stops, self, beat, "the sweep the hook started")  # runs last
+        server = listen()
+        port = str(server.getsockname()[1])
+        self.addCleanup(lambda: assert_process_ends(self, accept_link(server), "the sweep the hook started"))  # runs last
         self.addCleanup(kill_sweep, pid_path)  # runs first: the sweep this case started, by its own pid
         with self.assertRaises(AssertionError) as caught:
             run_hook({"hook_event_name": "SessionEnd", "cwd": repo},
-                     env_extra={"JANITOR_SWEEP_PATH": patient, "FAKE_SWEEP_PID": pid_path},
-                     timeout=2, start_after=beat)
+                     env_extra={"JANITOR_SWEEP_PATH": patient, "FAKE_SWEEP_PID": pid_path, "FAKE_SWEEP_PORT": port},
+                     timeout=2, start_after=pid_path + ".up")
         self.assertIn("hang guard", str(caught.exception))
 
 

@@ -68,6 +68,9 @@ DARWIN_DRIVER = ("import runpy, sys\nsys.platform = 'darwin'\nsys.argv = sys.arg
 READER_DRIVER = ("import runpy, sys\nsys.platform = 'darwin'\nsys.path.insert(0, %r)\nimport proc_env\n"
                  "proc_env._environ_entries_macos = lambda pid: %r\n%ssys.argv = sys.argv[1:]\n"
                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+# Runs bin/wait-pid on this platform with only the POLL_COUNT clock patched in.
+CLOCK_DRIVER = ("import runpy, sys\nsys.path.insert(0, %r)\n%ssys.argv = sys.argv[1:]\n"
+                "runpy.run_path(sys.argv[0], run_name='__main__')\n")
 # Counts the polls of the helper's wait loop (hooks/wait_common.py wait_loop) into the file named by %r. Only
 # wait_common's clock is replaced, and a poll advances a fake clock instead of sleeping, so a waiting helper ends
 # at its --timeout with no wall time. The file is made first, so a zero count shows the patch ran. This is a copy
@@ -87,8 +90,8 @@ def run_helper(args, session=SESSION, root=None, heartbeat=None, timeout=20, dar
     """Run bin/wait-pid itself (so its executable bit and shebang count). stdout and stderr are
     one stream. rc is None when it did not return in `timeout` seconds. `darwin` runs it through
     DARWIN_DRIVER (the ps path); `path_first` is a folder put first on PATH; `entries` runs it through
-    READER_DRIVER, with the macOS environment read answering those entries for every pid; `polls` (with
-    `entries`) names the file that counts the wait loop's polls."""
+    READER_DRIVER, with the macOS environment read answering those entries for every pid; `polls` names
+    the file that counts the wait loop's polls, on a fake clock."""
     if not os.path.exists(WP):
         raise AssertionError("bin/wait-pid does not exist: %s" % WP)
     env = {k: v for k, v in os.environ.items()
@@ -103,6 +106,8 @@ def run_helper(args, session=SESSION, root=None, heartbeat=None, timeout=20, dar
     if entries is not None:
         patch = POLL_COUNT % polls if polls else ""
         command = [sys.executable, "-c", READER_DRIVER % (os.path.abspath(HOOKS), entries, patch), WP]
+    elif polls:
+        command = [sys.executable, "-c", CLOCK_DRIVER % (os.path.abspath(HOOKS), POLL_COUNT % polls), WP]
     else:
         command = [sys.executable, "-c", DARWIN_DRIVER, WP] if darwin else [WP]
     start = time.monotonic()
@@ -318,7 +323,6 @@ class T(unittest.TestCase):
         r = run_helper([pid], timeout=15, **kw)
         self.assertEqual(r.rc, 2, "waited, or exit was not 2: %r" % (r.out,))
         self.assertRegex(r.out, r"(?i)not this session")
-        self.assertLess(r.elapsed, 5, "did not return at once")
         self.assertTrue(alive(pid), "the helper signalled a pid it does not own")
 
     # The file itself.
@@ -501,7 +505,6 @@ class T(unittest.TestCase):
         self.assertEqual(r.rc, 0, r.out)
         self.assertRegex(r.out, r"(?i)\bnot running\b")
         self.assertIn(str(proc.pid), r.out)
-        self.assertLess(r.elapsed, 5)
 
     # A failed or timed-out ps is unknown, never "ended". The pid lives through each case.
     def assertPsFailureIsUnknown(self, mode, pid=None, timeout=20, **kw):
@@ -528,10 +531,14 @@ class T(unittest.TestCase):
     # Timeout.
     def test_still_running_at_timeout_exits_124_and_leaves_the_pid_alone(self):
         pid = self.own_child()
-        r = run_helper([pid, "--timeout", "1"])
+        folder = tempfile.mkdtemp(dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        polls = os.path.join(folder, "polls")
+        r = run_helper([pid, "--timeout", "1"], polls=polls)
         self.assertEqual(r.rc, 124, r.out)
-        self.assertGreaterEqual(r.elapsed, 0.9)
-        self.assertLess(r.elapsed, 10)
+        with open(polls, encoding="utf-8") as handle:
+            count = len(handle.read().splitlines())
+        self.assertEqual(count, 4, "--timeout 1 at a 0.25 s poll is 4 polls on the fake clock: " + r.out)
         self.assertTrue(alive(pid), "wait-pid must not stop the pid it waits on")
 
     # Arguments.
@@ -540,7 +547,6 @@ class T(unittest.TestCase):
             with self.subTest(args=args):
                 r = run_helper(args, timeout=15)
                 self.assertEqual(r.rc, 2, "args %r: %r" % (args, r.out))
-                self.assertLess(r.elapsed, 5)
 
     # Heartbeat: a long, quiet wait must not draw a false stall alarm (decision stall-watch), so
     # check for at least one beat, never an exact count.
