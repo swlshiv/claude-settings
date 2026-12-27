@@ -11,6 +11,7 @@ import atexit, csv, inspect, json, os, re, shutil, subprocess, sys, tempfile, th
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import _test_blobless  # noqa: E402  the one home of a `filter: blob:none` clone
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 import check_debt_retire as D  # noqa: E402  the module under test
@@ -561,6 +562,31 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(self.ran(), [("test_fail.py", self.dir)], "the Retire of the base tip did not run")
         self.assertEqual(pairs(found), [("d-moved", "red")], "the Retire of the fork point was read, not the base tip's")
+        origin, base = self.dir, self.base
+
+        def clone(name):
+            """A `filter: blob:none` clone of the PR head that holds the fork point's debt file, not the base tip's."""
+            self.dir = os.path.join(self.folder, name)
+            _test_blobless.blobless_clone(origin, self.dir)
+            sh(self.dir, "git", "cat-file", "blob", "%s^:docs/debts/d-moved.md" % base)
+
+        clone("clone-reachable")
+        self.assertEqual(self.owed(), [], "the control, a blobless clone whose origin answers, did not read the base tip's Retire")
+        clone("clone-cut")
+        _test_blobless.cut_origin(self.dir)
+        with self.assertRaises(D.Unknown, msg="the base tip holds the debt and its file cannot be fetched, yet the fork point's older Retire judged the close"):
+            self.owed()
+        # A base tip that lacks the file is not a failed read: the fork point's Retire judges, even with no origin.
+        sh(origin, "git", "checkout", "-q", "main")
+        sh(origin, "git", "rm", "-q", "docs/debts/d-moved.md")
+        sh(origin, "git", "commit", "-q", "-m", "base: the debt file is gone")
+        self.base = sh(origin, "git", "rev-parse", "HEAD")
+        sh(origin, "git", "checkout", "-q", "pr")
+        self.dir = os.path.join(self.folder, "clone-gone")
+        _test_blobless.blobless_clone(origin, self.dir)
+        sh(self.dir, "git", "cat-file", "blob", "%s~2:docs/debts/d-moved.md" % self.base)
+        _test_blobless.cut_origin(self.dir)
+        self.owed_one("", "d-moved")
 
     def test_n1_a_named_case_runs_alone_and_no_other_case_of_its_file_runs(self):
         self.repo(debts={"d-one": retire_naming("tests/test_named.py::Good.test_one")})

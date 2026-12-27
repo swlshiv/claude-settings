@@ -60,9 +60,9 @@ jobs:
       - name: Download hang-shell
         if: false
         uses: swlshiv/claude-settings/actions/push-skip@stable
-      # depth 0: the diff below reads the queue group's base commit
+      # depth 0: the diff below reads the queue group's base commit. filter: it reads file names only
       - uses: actions/checkout@<full-sha>  # v5.0.0
-        with: {fetch-depth: 0, persist-credentials: false}
+        with: {fetch-depth: 0, filter: blob:none, persist-credentials: false}
       - id: d
         env:
           EVENT: ${{ github.event_name }}
