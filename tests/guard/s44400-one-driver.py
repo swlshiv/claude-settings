@@ -2,10 +2,14 @@
 FAMILY = "one-driver"
 # One driver per simulator, Chrome tab and screen (rule one-driver; owner, 13:48 CST Dec 26 2026). A holder is the
 # session and the agent_id, empty for the main loop. An input action takes a hold and is checked; a read never is. The
-# main loop's hold never blocks its own session's agents. A hold ends at SubagentStop, or 600 s after the last input.
+# main loop's hold never blocks its own session's agents. A hold ends on an event, never on time (decision
+# time-limits-end-hangs-only: a number the repo picks for itself is not a fixed limit): its agent's SubagentStop, the
+# main loop's Stop, or, at a conflict, a holder that is surely gone. Each story has a live record for both sessions.
 # Each story runs its own config folder, so its holds are its own, on the fixed clock LOCAL_TIME_NOW. The guard copy is
 # section 44350's, whose allow list covers every mcp__ tool, so a refusal is this rule's and an allow is a real one.
 # Uses from earlier sections: AMK_GUARD, AMK_SIM (44350); ov_case, ov_want, ov_type, ov_restamp (36421); decide (27664).
+import time
+
 OD_RULE = "one-driver"
 OD_CHROME = "mcp__claude-in-chrome__"
 OD_SCREEN = "mcp__computer-use__"
@@ -34,10 +38,56 @@ class OdStory:
         shutil.rmtree(self.config, ignore_errors=True)
         write(os.path.join(self.config, "settings.json"), "{}\n")
         self.fault = ""
+        # A live record per session, each on its own live process, which started before any hold here.
+        self.pids = {OD_S1: os.getpid(), OD_S2: os.getppid()}
+        for session in self.pids:
+            self.records(session, self.live(session))
+
+    def live(self, session, status="busy"):
+        pid = self.pids[session]
+        return {"sessionId": session, "pid": pid, "startedAt": _real_process_start_ms(pid), "status": status}
+
+    def records(self, session, *records):
+        """Replace the session's records with `records`. A str is written as it is: a record file no one can parse."""
+        folder = os.path.join(self.config, "sessions")
+        os.makedirs(folder, exist_ok=True)
+        for name in os.listdir(folder):
+            if name.startswith(session):
+                os.remove(os.path.join(folder, name))
+        for index, record in enumerate(records):
+            write(os.path.join(folder, "%s-%d.json" % (session, index)),
+                  record if isinstance(record, str) else json.dumps(record))
+
+    def transcript(self, session):
+        return os.path.join(self.config, "projects", "p", session + ".jsonl")
+
+    def agent_transcript(self, who, last, earlier=(), run=None):
+        """Write the agent's transcript, `earlier` records then `last`, where the Agent tool puts it, or with `run`
+        where a Workflow call puts it."""
+        session, agent = od_who(who)
+        folder = os.path.join(self.transcript(session)[:-len(".jsonl")], "subagents")
+        if run:
+            folder = os.path.join(folder, "workflows", run)
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "agent-%s.jsonl" % agent)
+        write(path, "".join(json.dumps(record) + "\n" for record in list(earlier) + [last]))
+        return path
+
+    def main_stop(self, session, active=False):
+        """The Stop hook of the session's main loop. Returns what it prints."""
+        body = {"hook_event_name": "Stop", "session_id": session, "cwd": NOGIT, "stop_hook_active": active,
+                "transcript_path": self.transcript(session)}
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=self.config, LOCAL_TIME_NOW=ov_clock(0))
+        env.pop("CLAUDE_CODE_SESSION_ID", None)
+        run = subprocess.run([sys.executable, os.path.join(os.path.dirname(AMK_GUARD), "stall_watch.py"), "--stop"],
+                             input=json.dumps(body), capture_output=True, text=True, env=env, timeout=60)
+        if (run.returncode != 0 or "Traceback" in run.stderr) and not self.fault:
+            self.fault = "the Stop hook ended %d: %s" % (run.returncode, run.stderr.strip()[-160:])
+        return run.stdout
 
     def run(self, seconds, session, raw=None, tool="", tool_input=None, agent_id=None):
         case = ov_case(tool, tool_input or {}, NOGIT, self.config, session, seconds, agent_id=agent_id,
-                       agent_type="general-purpose" if agent_id else None)
+                       agent_type="general-purpose" if agent_id else None, transcript=self.transcript(session))
         case.update(raw=raw, guard=AMK_GUARD)
         return decide(case)
 
@@ -69,9 +119,10 @@ class OdStory:
 
     def stop(self, who, seconds=0):
         session, agent = od_who(who)
+        # copy-of: hooks/test_precompact_handoff.py: the hook payload's keys come from Claude Code, outside this repo
         got, reason = self.run(seconds, session, raw=json.dumps({
             "hook_event_name": "SubagentStop", "session_id": session, "agent_id": agent,
-            "agent_type": "general-purpose", "cwd": NOGIT}))
+            "agent_type": "general-purpose", "cwd": NOGIT, "transcript_path": self.transcript(session)}))
         if got != "allow" and not self.fault:
             self.fault = "SubagentStop of %s answered %s: %s" % (who, got, reason[:120])
 
@@ -112,6 +163,14 @@ def od_sim(story):
     for action in ("screenshot", "inspect", "attach"):
         story.sim("allow", "a2", action)
     story.sim("allow", "a1")
+    session, agent = od_who("a2")
+    _got, reason = story.run(0, session, tool=OD_SIM, tool_input={"action": "tap", "device": OD_U}, agent_id=agent)
+    lacks = [part for part in ("agent ends", "turn ends", "reads", "override one-driver") if part not in reason]
+    if lacks:
+        return story.fault or "the refusal does not say %r: %s" % (lacks, reason[:300])
+    timed = re.search(r"\d+\s*(s|sec|seconds?|min|minutes?|hours?)\b", reason)
+    if timed:
+        return story.fault or "the refusal promises a time, %r" % timed.group(0)
 
 
 @od_case("actions", "each input action on a held simulator is refused")
@@ -163,16 +222,175 @@ def od_stop(story):
     story.sim("deny", "a1")
 
 
-@od_case("age", "a hold ends 600 s after its holder's last input")
+@od_case("age", "a hold does not end with time")
 def od_age(story):
-    story.sim("allow", "a1", seconds=0)
-    story.sim("deny", "a2", seconds=599)
-    story.sim("allow", "a2", seconds=601)
-    story.sim("deny", "a1", seconds=602)
-    story.sim("allow", "a1", device=OD_V, seconds=0)
-    story.sim("allow", "a1", device=OD_V, seconds=300)
-    story.sim("deny", "a2", device=OD_V, seconds=700)
-    story.sim("allow", "a2", device=OD_V, seconds=901)
+    story.sim("allow", "a1")
+    for seconds in (601, 86400 * 30):
+        story.sim("deny", "a2", seconds=seconds)
+        story.sim("deny", "other", seconds=seconds)
+    story.sim("allow", "a1", seconds=86400 * 30)
+
+
+@od_case("main-stop", "the main loop's Stop drops its own hold, not an agent's or another session's")
+def od_main_stop(story):
+    third = "0D000000-DDDD-4000-8000-000000000004"
+    for active, chrome_tab in ((False, 7), (True, 8)):
+        story.sim("allow", "main")
+        story.chrome("allow", "main", tab=chrome_tab)
+        story.sim("allow", "a1", device=OD_V)
+        story.sim("allow", "other", device=third)
+        story.sim("deny", "other")
+        story.main_stop(OD_S1, active)
+        story.sim("allow", "other")
+        story.chrome("allow", "other", tab=chrome_tab)
+        story.sim("deny", "other", device=OD_V)
+        story.sim("deny", "main", device=third)
+        # The next round starts from free targets.
+        story.main_stop(OD_S2)
+        story.stop("a1")
+        if story.fault:
+            return "stop_hook_active %s: %s" % (active, story.fault)
+
+
+@od_case("main-stop-quiet", "the main loop's Stop writes nothing with no hold, and a broken state changes no output")
+def od_main_stop_quiet(story):
+    clean = story.main_stop(OD_S1)
+    if story.state_files() or os.path.isfile(os.path.join(story.config, "state", "one-driver.json")):
+        return "a Stop with no hold wrote a hold file"
+    write(os.path.join(story.config, "state", "one-driver.json"), "{not json")
+    if story.main_stop(OD_S1) != clean:
+        return story.fault or "a corrupt state file changed what the Stop hook prints"
+    os.remove(os.path.join(story.config, "state", "one-driver.json"))
+    os.makedirs(os.path.join(story.config, "state", "one-driver.json"))
+    if story.main_stop(OD_S1) != clean:
+        return story.fault or "an unreadable state file changed what the Stop hook prints"
+
+
+# The harness's own last record of an agent that TaskStop or Esc ended (override.INTERRUPT_NOTE).
+def od_said(text, as_list=True):
+    content = [{"type": "text", "text": text}] if as_list else text
+    return {"type": "user", "isSidechain": True, "message": {"role": "user", "content": content}}
+
+
+OD_INTERRUPT = "[Request interrupted by user for tool use]"
+OD_DONE = {"type": "assistant", "isSidechain": True,
+           "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}}
+
+
+@od_case("interrupt", "a hold of an agent whose transcript ends on the interrupt note is dropped at a conflict")
+def od_interrupt(story):
+    for run, who, as_list in ((None, "main", True), ("wf_0000-1", "a2", False)):
+        story.sim("allow", "a1")
+        story.agent_transcript("a1", od_said(OD_INTERRUPT, as_list), earlier=(OD_DONE,), run=run)
+        story.sim("allow", who)
+        story.sim("deny", "other")
+        story.stop("a2")
+        story.main_stop(OD_S1)
+        shutil.rmtree(os.path.join(story.config, "projects"))
+        if story.fault:
+            return "workflow run %s: %s" % (run, story.fault)
+    story.sim("allow", "a1", device=OD_V)
+    story.agent_transcript("a1", od_said(OD_INTERRUPT))
+    story.sim("allow", "other", device=OD_V)
+
+
+@od_case("interrupt-not-last", "a hold stays when the agent's transcript does not end on the interrupt note")
+def od_interrupt_not_last(story):
+    story.sim("allow", "a1")
+    story.sim("deny", "a2")  # no transcript on disk
+    for last, earlier in ((OD_DONE, ()), (OD_DONE, (od_said(OD_INTERRUPT),)), (od_said("go on"), ())):
+        path = story.agent_transcript("a1", last, earlier=earlier)
+        story.sim("deny", "a2")
+        story.sim("deny", "main")
+    os.remove(path)
+    os.makedirs(path)
+    story.sim("deny", "a2")
+
+
+@od_case("session-gone", "another session's hold is dropped when no record of that session can be live")
+def od_session_gone(story):
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait(timeout=60)
+    gone = {"sessionId": OD_S2, "pid": dead.pid, "startedAt": 0, "status": "busy"}
+    for what, records in (("no record", ()), ("a dead record", (gone,))):
+        story.sim("allow", "other")
+        story.records(OD_S2, *records)
+        story.sim("allow", "main")
+        story.records(OD_S2, story.live(OD_S2))
+        story.sim("deny", "other")
+        story.main_stop(OD_S1)
+        if story.fault:
+            return "%s: %s" % (what, story.fault)
+
+
+@od_case("session-kept", "another session's hold stays while a record of that session may be live")
+def od_session_kept(story):
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait(timeout=60)
+    gone = {"sessionId": OD_S2, "pid": dead.pid, "startedAt": 0, "status": "busy"}
+    story.sim("allow", "other")
+    story.sim("deny", "main")
+    # A start time far from the live process's own reads "cannot tell", not dead.
+    unsure = dict(story.live(OD_S2), startedAt=story.live(OD_S2)["startedAt"] - 999999999)
+    for what, records in (("cannot tell", (unsure,)), ("one dead and one live", (gone, story.live(OD_S2))),
+                          ("an unparsable record file", ("{not json",))):
+        story.records(OD_S2, *records)
+        story.sim("deny", "main")
+        story.sim("deny", "a1")
+        if story.fault:
+            return "%s: %s" % (what, story.fault)
+    story.records(OD_S2)
+    folder = os.path.join(story.config, "sessions")
+    if os.name != "nt" and os.geteuid() != 0:
+        os.chmod(folder, 0)
+        try:
+            story.sim("deny", "main")
+        finally:
+            os.chmod(folder, 0o700)
+        if story.fault:
+            return "a sessions folder that cannot be listed: %s" % story.fault
+
+
+@od_case("restart", "a hold taken before its session's live process started is dropped")
+def od_restart(story):
+    story.sim("allow", "other")
+    story.sim("allow", "other-a1", device=OD_V)
+    story.sim("allow", "a1", device="0D000000-DDDD-4000-8000-000000000004")
+    children = []
+    try:
+        for session in (OD_S1, OD_S2):
+            child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+            children.append(child)
+            later = {"sessionId": session, "pid": child.pid, "startedAt": int(time.time() * 1000), "status": "busy"}
+            if session == OD_S2:
+                # One live record from before the hold keeps it: every live record must be later.
+                story.records(session, story.live(session), later)
+                story.sim("deny", "main")
+                story.sim("deny", "main", device=OD_V)
+            story.records(session, later)
+        story.sim("allow", "main")
+        story.sim("allow", "main", device=OD_V)
+        story.sim("allow", "other", device="0D000000-DDDD-4000-8000-000000000004")
+    finally:
+        for child in children:
+            child.stdin.close()
+            child.wait(timeout=60)
+
+
+@od_case("idle", "another session's main-loop hold is dropped when that session reads idle")
+def od_idle(story):
+    story.sim("allow", "other")
+    story.sim("deny", "a1")
+    story.records(OD_S2, story.live(OD_S2, "idle"))
+    story.sim("allow", "a1")
+
+
+@od_case("idle-agent", "an agent's hold stays when its session reads idle")
+def od_idle_agent(story):
+    story.sim("allow", "other-a1")
+    story.records(OD_S2, story.live(OD_S2, "idle"))
+    story.sim("deny", "main")
+    story.sim("deny", "a1")
 
 
 @od_case("chrome", "a Chrome tab an agent drives is refused to every other holder, and reads of it pass")
@@ -242,6 +460,13 @@ def od_release_drops(story):
         story.screen("allow", "main", short)
         story.screen("allow", "a2")
         story.screen("allow", "a2", short)
+    # A screen release drops the screen alone: the caller's simulator hold stays.
+    story.stop("a2")
+    story.sim("allow", "a1")
+    story.screen("allow", "a1")
+    story.screen("allow", "a1", "release_full_control")
+    story.screen("allow", "other")
+    story.sim("deny", "other")
 
 
 @od_case("refused-holds-nothing", "a call that another rule refuses records no hold")
@@ -257,7 +482,7 @@ def od_refused(story):
     story.chrome("deny", "a1")
 
 
-@od_case("override", "`override one-driver` lifts the refusal")
+@od_case("override", "`override one-driver` moves the hold to the caller")
 def od_override(story):
     story.sim("allow", "a1")
     story.sim("deny", "other")
@@ -267,6 +492,8 @@ def od_override(story):
     problem = ov_want(got, reason, "allow", OD_RULE)
     if problem:
         return story.fault or "the call after the override: %s %s" % (problem, note)
+    story.sim("allow", "other", seconds=2)
+    story.sim("deny", "a1", seconds=3)
 
 
 @od_case("corrupt", "a corrupt or unreadable state file allows")
@@ -284,7 +511,7 @@ def od_corrupt(story):
     story.sim("allow", "a2", seconds=1)
 
 
-@od_case("writes", "a read writes no hold, and a hold is rewritten at most about once a minute")
+@od_case("writes", "a read writes no hold, and a holder's further input writes nothing")
 def od_writes(story):
     story.sim("allow", "a1", "screenshot")
     if story.state_files():
@@ -296,12 +523,9 @@ def od_writes(story):
     old = 10 ** 18  # a fixed past time in ns, so any rewrite shows as another mtime
     os.utime(files[0], ns=(old, old))
     story.sim("allow", "a1", seconds=10)
-    story.sim("allow", "a1", seconds=30)
-    story.sim("deny", "a2", seconds=40)
-    story.sim("allow", "a2", "screenshot", seconds=45)
-    if os.stat(files[0]).st_mtime_ns != old:
-        return story.fault or "the hold was rewritten within a minute of its write, or by a refused call or a read"
     story.sim("allow", "a1", seconds=200)
-    files = story.state_files()
-    if not files or os.stat(files[0]).st_mtime_ns == old:
-        return story.fault or "an input 200 s after the write did not refresh the hold"
+    story.sim("allow", "a1", seconds=5000)
+    story.sim("deny", "a2", seconds=5001)
+    story.sim("allow", "a2", "screenshot", seconds=5002)
+    if os.stat(files[0]).st_mtime_ns != old:
+        return story.fault or "the hold was rewritten by its holder's further input, by a refused call or by a read"

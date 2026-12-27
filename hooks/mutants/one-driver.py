@@ -1,5 +1,5 @@
 # Mutant rows for the one-driver rule (hooks/guard_holder.py, decision one-driver): one holder per simulator, Chrome tab
-# and screen, a read takes no hold, and a hold ends.
+# and screen, a read takes no hold, and a hold ends on an event.
 # Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
 
 ROWS = [
@@ -7,6 +7,18 @@ ROWS = [
      'if held:   # refused with the lock given back',
      'if False:',
      'guard', "a simulator an agent drives is refused to every other holder"),
+    ('one-driver: a screen batch of reads takes a hold',
+     ' or (tool in SCREEN_BATCH_TOOLS and _reads_only(tool_input.get("actions")))',
+     '',
+     'guard', "a computer_batch or app_batch that holds only reads"),
+    ('one-driver: a screen release drops nothing',
+     'if tool in SCREEN_RELEASE_TOOLS:',
+     'if False:',
+     'guard', "drop the caller's own hold and take none"),
+    ('one-driver: a screen release drops every hold of the holder',
+     'if only:',
+     'if False:',
+     'guard', "drop the caller's own hold and take none"),
     ('one-driver: the session\'s hold blocks its own agent',
      ' and not (agent and hold[:2] == [session, ""])',
      '',
@@ -15,10 +27,6 @@ ROWS = [
      'kept = {key: hold for key, hold in holds.items() if hold[:2] != [session, agent]}',
      'kept = dict(holds)',
      'guard', "a hold ends at its own agent's"),
-    ('one-driver: a hold never ages out',
-     'if now - hold[2] < HOLD_SECONDS}',
-     '}',
-     'guard', "a hold ends 600 s after its holder's last input"),
     ('one-driver: an agent\'s unnamed simulator input passes',
      'if not names or not all(isinstance(v, str) and UDID_RE.fullmatch(v) for v in names):',
      'if False:',
@@ -31,8 +39,4 @@ ROWS = [
      'if name == "computer" and given.get("action") in CHROME_READ_ACTIONS:',
      'if False:',
      'guard', "a Chrome tab an agent drives is refused to every other holder"),
-    ('one-driver: every input call rewrites the state',
-     'or now - holds[key][2] >= REWRITE_SECONDS]',
-     'or True]',
-     'guard', "a read writes no hold, and a hold is rewritten at most about once a minute"),
 ]
