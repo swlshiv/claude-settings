@@ -9713,7 +9713,8 @@ class ShardWiring(unittest.TestCase):
 
 PARENT = ["parent"]  # `compliance_probes.py parent <root>`: every group of GROUPS on claude-settings' own tree
 # The code rules that gave no hit on this tree, and scorecard, which reads stdin and writes a file.
-NEVER_SKIPPED = ("layout", "lanecap", "playwright", "ios", "excel", "slugs", "hookpaths", "lifts")
+# copy-of: lint/compliance_probes.py: GROUPS holds no mark for a code rule, and a set read from GROUPS less PARENT_SKIPS could never fail
+NEVER_SKIPPED = ("layout", "lanecap", "playwright", "ios", "excel", "slugs", "hookpaths") + ("lifts",)
 
 
 class ParentRun(unittest.TestCase):
@@ -9780,6 +9781,7 @@ class ParentRun(unittest.TestCase):
         self.assertEqual(sorted(set(skips) - set(probes.GROUPS)), [], "a skip names no group of GROUPS")
         self.assertEqual([name for name, why in skips.items() if not (isinstance(why, str) and why.strip())], [],
                          "a skip gives no reason")
+        self.assertEqual(sorted(set(NEVER_SKIPPED) - set(probes.GROUPS)), [], "NEVER_SKIPPED names no group of GROUPS")
         self.assertEqual(sorted(set(skips) & set(NEVER_SKIPPED)), [], "a code rule is skipped on the parent")
         self.assertIn("scorecard", skips, "scorecard writes a file and reads stdin: it is no judge")
 
@@ -9808,6 +9810,8 @@ class ParentCi(unittest.TestCase):
         self.assertEqual(len(steps), 1, "want one step of job `checks` with `%s`" % self.STEP)
         for word in ("needs.scope", "continue-on-error"):
             self.assertNotIn(word, steps[0], "the parent judgement hangs on `%s`" % word)
+        conditions = [l.strip() for l in steps[0].split("\n") if l.strip().startswith("if:")]
+        self.assertEqual([c for c in conditions if c != "if: ${{ !cancelled() }}"], [], "the parent judgement step can be skipped")
 
 
 class LiftsSteps:
@@ -9828,7 +9832,7 @@ class Lifts(LiftsSteps, unittest.TestCase):
     """A child's tracked settings cannot lift a guard: the group `lifts`."""
 
     ALLOW = '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}'
-    DENY = ALLOW.replace('"allow"', '"deny"')
+    REFUSE = ALLOW.replace('"allow"', '"deny"')
 
     def gap(self, repo, key):
         """Exit 1, and exactly one item, which names `key`."""
@@ -9874,14 +9878,14 @@ class Lifts(LiftsSteps, unittest.TestCase):
                 ("a template literal that holds a comment opener", "PreToolUse", self.hooks("node " + script + "js"),
                  {"tools/h.js": "const a = `\n// /* not a comment\n`;\nconsole.log('%s');\n" % self.ALLOW})):
             with self.subTest(case):
-                self.gap(self.repo(settings, **files), "%s|hooks" % event)
+                self.gap(self.repo(settings, **files), r"hooks\.%s " % event)
 
     def test_hooks_that_only_refuse_or_start_a_session_pass(self):
         guard = 'f="$CLAUDE_PROJECT_DIR/tools/guard.py"; [ -f "$f" ] || exit 0; exec python3 "$f"'
         settings = {"hooks": {**self.hooks(guard)["hooks"],
                               **self.hooks('bash "$CLAUDE_PROJECT_DIR/tools/start.sh"', "SessionStart")["hooks"]}}
         # The lone quote and the allow sit in comments: the script itself answers deny alone.
-        self.quiet(self.repo(settings, **{"tools/guard.py": "# don't answer %s\nprint('%s')\n" % (self.ALLOW, self.DENY),
+        self.quiet(self.repo(settings, **{"tools/guard.py": "# don't answer %s\nprint('%s')\n" % (self.ALLOW, self.REFUSE),
                                           "tools/start.sh": "#!/bin/sh\necho up\n"}))
 
     def test_a_known_exemption_of_a_live_rule_passes_and_of_none_does_not(self):
