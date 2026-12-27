@@ -274,6 +274,27 @@ sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
 
+# Runs the script argv[2] with every process start logged to argv[1], one JSON line each. A start of the main
+# follower's runner is replaced by a child that does nothing, so a case counts it and never waits for it.
+RECORD_STARTS_SHIM = r'''import json, os, runpy, subprocess, sys
+log = sys.argv[1]
+class Popen(subprocess.Popen):
+    def __init__(self, args, *rest, **options):
+        argv = [os.fsdecode(a) for a in (args if isinstance(args, (list, tuple)) else [args])]
+        runner = any(os.path.basename(a) == "follow_main.py" for a in argv)
+        quiet = all(options.get(name) == subprocess.DEVNULL for name in ("stdin", "stdout", "stderr"))
+        with open(log, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"argv": argv, "runner": runner, "quiet": quiet,
+                                     "new_session": bool(options.get("start_new_session"))}) + "\n")
+        super().__init__([sys.executable, "-c", "pass"] if runner else args, *rest, **options)
+subprocess.Popen = Popen
+sys.path.insert(0, os.path.dirname(sys.argv[2]))
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+# The main follower's list of checkouts, one path per line, in the config folder.
+FOLLOW_LIST = "follow-main.txt"
+
 
 def settings_text(**changes):
     data = {"model": "sonnet-a", "effortLevel": "low", "permissions": {"allow": ["Bash(ls)"]}}
@@ -510,20 +531,26 @@ class Fixture:
         except (OSError, ValueError, AttributeError):
             return None
 
-    def run_hook(self, guard=HOOK_GUARD, no_posix=False, hook=HOOK, **options):
+    def run_hook(self, guard=HOOK_GUARD, no_posix=False, hook=HOOK, payload=PAYLOAD, args=(), record_starts=False,
+                 **options):
         """One hook run. The hook gets its own session and writes its output to files, so a stop at `guard`
         seconds ends the hook and everything it started, and the stop cannot hang on a pipe a child holds.
         `no_posix` runs it with os.killpg and signal.SIGKILL absent, as on Windows. `hook` is the path it is run
-        from: the repo's file by default, or a link to one."""
-        for path in (self.git_log, self.env_log):
+        from: the repo's file by default, or a link to one. `record_starts` logs each process the hook starts, read
+        with `starts`."""
+        self.starts_log = os.path.join(self.root, "process-starts.txt")
+        for path in (self.git_log, self.env_log, self.starts_log):
             open(path, "w", encoding="utf-8").close()  # each run's calls start empty
         out_path = os.path.join(self.root, "hook-out.txt")
         err_path = os.path.join(self.root, "hook-err.txt")
         argv = [sys.executable, "-c", NO_POSIX_SHIM, hook] if no_posix else [sys.executable, hook]
+        if record_starts:
+            argv = [sys.executable, "-c", RECORD_STARTS_SHIM, self.starts_log, hook]
+        argv += list(args)
         with open(out_path, "w", encoding="utf-8") as out, open(err_path, "w", encoding="utf-8") as err:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=out, stderr=err,
                                     cwd=self.home, env=self.hook_env(**options), start_new_session=True, text=True)
-            proc.stdin.write(PAYLOAD)
+            proc.stdin.write(payload)
             proc.stdin.close()
             try:
                 rc = proc.wait(timeout=guard)
@@ -555,6 +582,10 @@ class Fixture:
         except OSError:
             pass
         return seen
+
+    def starts(self):
+        """Each process the last hook run with `record_starts` started."""
+        return [json.loads(line) for line in read_text(self.starts_log).splitlines()]
 
     def git_calls(self):
         """Each git call the last hook run made, as its argv."""
@@ -1627,6 +1658,26 @@ class LocalSession(unittest.TestCase):
     origin, and a pin refreshes once per head. The fixtures are the pin's shapes: a detached checkout, and a linked
     worktree behind a symlink. A hook run through a symlink from outside the pin finds the pin as a direct run does,
     and a symlink whose target is in no pin finds none. None of them runs install.sh --cloud."""
+
+    def test_local_prompt_on_a_moved_listed_checkout_starts_one_runner_and_no_git(self):
+        fx = Fixture(self._testMethodName)
+        checkout = fx.clone()
+        fx.advance({})
+        fx.git("-C", checkout, "fetch", "-q", "origin")
+        write_file(os.path.join(fx.config, FOLLOW_LIST), checkout + "\n")
+        for shape in ("loose", "packed"):
+            with self.subTest(ref=shape):
+                if shape == "packed":
+                    fx.git("-C", checkout, "pack-refs", "--all")
+                    self.assertFalse(os.path.exists(os.path.join(checkout, ".git", "refs", "remotes", "origin",
+                                                                 "main")), "scope: the ref is still loose")
+                run = fx.run_hook(cloud=False, record_starts=True)
+                starts = fx.starts()
+                self.assertEqual([s["runner"] for s in starts], [True], "a prompt that saw a new origin/main commit "
+                                 "in a listed checkout did not start exactly the follower's runner: %r; stderr: %s"
+                                 % (starts, run.tail()))
+                self.assertEqual(fx.git_calls(), [], "a prompt started git for a listed checkout: %r"
+                                 % fx.git_calls())
 
     def test_local_trigger_refreshes_the_pin_once_and_prints_the_cloud_line(self):
         fx, old = detached(self._testMethodName, behind_by=1)
