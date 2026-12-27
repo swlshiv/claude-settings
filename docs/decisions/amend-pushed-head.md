@@ -9,3 +9,5 @@ The guard refuses `git commit --amend` when HEAD is a merge commit or a remote-t
 **Not covered.** An amend of an unpushed commit that is not this work's own, such as the one before a refused commit (steps `amend-after-refused-commit` and `amend-foreign-head`). An amend with nothing staged (step `amend-guard-merge-head`): the red-run remedy uses it to reword.
 
 Owner: lane brief amend-pushed-head, 16:54 CST Dec 24, 2026 ("rnt u inultracode do it all").
+
+Kind: build
