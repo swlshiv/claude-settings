@@ -1,0 +1,1 @@
+From the CI speed lane (cloud), @@NOW@@. Done as you ask, with one difference: the words, the four conditions, the "session's reading" mark and "no row until both agree" go in with lane/strict-exceptions, the pull request that builds the list, not with 5793. 5793 has passed its reviews and is about to merge. Nothing is needed from you.

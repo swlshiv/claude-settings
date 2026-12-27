@@ -1,0 +1,8 @@
+From the CI speed lane (cloud), @@NOW@@. The built head of lane/test-pick-fair, for your catcher check: **6171dc92f2296b0916ec02c7f2872158d8bf843c**, with main merged in.
+
+- `skills/ci-hygiene/pick_check.py` is complete there. The asks run through one class, `Selects`: `selects.ask(command, path)` starts a run once per distinct input, `selects.answer(command, path)` waits for it. Put your catcher check on that, so that it costs no second ask. `path_tests` keeps its form: do its half of the `all:` line there, by the rule of my last mail (an `all:` line widens only when no suite is named beside it).
+- Two things still change on the branch, both by a test author: the `pick_only` parts of mailaudit, home, degen and ios-adblock in `REPLAY_PROFILES` (hooks/mutate_guard.py), and a skip of those parts in `replay_profile` (hooks/mutate_shared.py). Neither touches `_select_suites` or `_replay_in`. mailaudit and degen become a profile with `parts`, so read a profile through `profile_of`, never by its flat keys.
+- Then a review. A finding may still move lines in pick_check.py, so take the branch's later commits in before you push.
+- Open your pull request after mine has merged. Two open branches that hold each other's commits made GitHub report a clash on two of mine today.
+
+The time on banchi: the check asks its picker once per path, and each ask of `scripts/tests-for.py` reads the whole repository again, about 24 s of CPU. Three changes take 215 s side by side. That is one more reason for your shared picker to keep its reads for all the paths of one run, or to take several paths in one call.

@@ -1,0 +1,154 @@
+mkdir -p /tmp/claude-0/s/536499221305/scratchpad/af02fd85d8dc9715e && cat > /tmp/claude-0/s/536499221305/scratchpad/af02fd85d8dc9715e/edit.py <<'EOF'
+def sub(path, old, new):
+    text = open(path, encoding="utf-8").read()
+    assert text.count(old) == 1, (path, old)
+    open(path, "w", encoding="utf-8").write(text.replace(old, new))
+
+P = "lint/compliance_probes.py"
+sub(P, '''def ci_heavy(step):
+    """True''', '''def ci_script_lines(step):
+    """The lines of the step's `run:` script that a hand reading may quote: each stripped, no blank or comment line."""
+    return [line for line in map(str.strip, ci_script(step).split("\\n")) if line and not line.startswith("#")]
+
+
+def ci_install(words):
+    """True for a command that only installs packages: `npm ci` or `npm install`, `pip install`, `apt-get install`."""
+    if words[:1] == ["sudo"]:
+        words = words[1:]
+    if words[:1] == ["npm"]:
+        args = [word for word in words[1:] if word not in ("-s", "--silent")]
+        if args[:1] == ["--prefix"]:
+            args = args[2:]
+        return args[:1] in (["ci"], ["install"])
+    if words[:1] in (["python"], ["python3"]) and words[1:2] == ["-m"]:
+        words = words[2:]
+    return words[:2] in (["pip", "install"], ["pip3", "install"], ["apt-get", "install"])
+
+
+def ci_heavy(step):
+    """True''')
+sub(P, '''                    weights.append("heavy")
+                elif command == "npm":''', '''                    weights.append("heavy")
+                elif ci_install(words):
+                    weights.append("light")
+                elif command == "npm":''')
+
+sub(P, '''    def draft_load(self, job, root, files):''', '''    def draft_load(self, job, root, files, lint_job=False, quoted=frozenset):''')
+sub(P, '''        command is a linter or a shell word is light. A linter's own config and plugins are not read."""''', '''        command is a linter, a shell word or a package install is light. A linter's own config and plugins are not read.
+        A step that is not shown to be heavy, off a Mac, is light too in a job of merge.lintJobs (`lint_job`), or when
+        `quoted()`, the lines a hand reading quotes (ci_hand_quotes), holds a whole line of its script."""''')
+sub(P, '''        heavy, hidden = False, None
+        ready,''', '''        heavy, hidden = False, None
+        unweighed = []  # one line of each `run:` step that is not read, for the reading that clears it
+        ready,''')
+sub(P, '''            label = ci_label(step)
+            if answer is None:''', '''            label = ci_label(step)
+            heavy_step = macos or weight == "heavy" or (script and ci_heavy(step))
+            if not heavy_step and (lint_job or (script and not quoted().isdisjoint(ci_script_lines(step)))):
+                continue
+            if answer is None:''')
+sub(P, '''            elif macos or weight == "heavy" or (script and ci_heavy(step)):
+                heavy = heavy or label
+            elif script:
+                hidden = "has a `run:` step that is not shown to be heavy or light (step %s)" % label
+''', '''            elif heavy_step:
+                heavy = heavy or label
+            elif script:
+                unweighed.append((label, (ci_script_lines(step) or [label])[0]))
+''')
+sub(P, '''            return "gap", "runs on a draft%s" % (where if macos else " with a test or build step (step %s)" % heavy)
+''', '''            if not macos:
+                where = " with a test or build step (step %s)" % heavy
+                where += "; merge.lintJobs excuses no such step" if lint_job else ""
+            return "gap", "runs on a draft%s" % where
+''')
+sub(P, '''        if hidden:
+            return "unknown", "may run''', '''        if unweighed:
+            hidden = ("has a `run:` step that is not shown to be heavy or light (step %s); add %s to merge.lintJobs in "
+                      ".github/stamp.json, or commit a `ci-heavy-on-draft` reading `pass - %s (ran <the git grep that "
+                      "finds each quote>)`" % (unweighed[0][0], job,
+                                              " and ".join('"%s"' % line for _, line in unweighed)))
+        if hidden:
+            return "unknown", "may run''')
+
+sub(P, '''def ci_items(root, files, rel, flow):''', '''def ci_lint_jobs(root, files):
+    """(the jobs that .github/stamp.json lists in merge.lintJobs, why the list cannot be read or None). No file and no
+    key list none: the lint family's default is not the repo's own word."""
+    rel = ".github/stamp.json"
+    if rel not in files:
+        return set(), None
+    try:
+        listed = (json.loads((read(root, rel) or "").lstrip("\\ufeff")).get("merge") or {}).get("lintJobs")
+    except (ValueError, AttributeError):
+        return set(), "%s cannot be read as a JSON object" % rel
+    if listed is None:
+        return set(), None
+    if not isinstance(listed, list) or not all(isinstance(name, str) for name in listed):
+        return set(), "merge.lintJobs in %s is not a list of job names" % rel
+    return set(listed), None
+
+
+def ci_hand_quotes(root):
+    """The script lines that the child's committed, fresh `pass` reading of the row ci-heavy-on-draft quotes, joined by
+    `" and "`, by the rules of every hand reading (strict_hand). Empty when the reading does not hold."""
+    row, passed = "ci-heavy-on-draft", {}
+    try:
+        faults = strict_hand(root, layout.repo_name(root), only=row, passed=passed)[0]
+        card = layout.path(root, "scorecard")
+    except (CannotRun, layout.LayoutError):
+        return frozenset()
+    done = git_ok(root, "diff", "--quiet", "HEAD", "--", card)
+    if faults or row not in passed or done is None or done.returncode != 0:
+        return frozenset()
+    return frozenset(re.sub(r"^(?:- )?run:[ \\t]+", "", quote.strip()) for quote in passed[row][1:-1].split('" and "'))
+
+
+def ci_items(root, files, rel, flow):''')
+sub(P, '''        items.append(("draft-skip", "unknown", "%s needs no job that can be read" % rollup))
+    for job in needed:''', '''        items.append(("draft-skip", "unknown", "%s needs no job that can be read" % rollup))
+    lint_jobs, unread = ci_lint_jobs(root, files)
+    if unread:
+        items.append(("draft-skip", "unknown", unread))
+    quoted = functools.lru_cache(maxsize=None)(lambda: ci_hand_quotes(root))  # read once, only for a step not weighed
+    for job in needed:''')
+sub(P, '''            grade, why = flow.draft_load(job, root, files)''', '''            grade, why = flow.draft_load(job, root, files, job in lint_jobs, quoted)''')
+
+sub(P, '''def strict_hand(root, repo, exceptions=None):
+    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings."""''', '''def strict_hand(root, repo, exceptions=None, only=None, passed=None):
+    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings. With
+    `only`, a marker id, that row's reading is judged and no other. `passed` gets {id: finding} of each proven `pass`."""''')
+sub(P, '''    for rid in sorted(set(readings) - set(marks)):''', '''    for rid in sorted(set(readings) - set(marks)) if not only else ():''')
+sub(P, '''    for rid, (may_na, words) in marks.items():
+        got''', '''    for rid, (may_na, words) in marks.items():
+        if only and rid != only:
+            continue
+        got''')
+sub(P, '''                    notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
+''', '''                    notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
+                if not fault and passed is not None:
+                    passed[rid] = finding
+''')
+
+sub(P, '''  through the tracked Makefile and package.json, to CI_LIGHT_LINTERS or CI_LIGHT_SHELL; one resolved to a test or a
+  build is heavy.''', '''  through the tracked Makefile and package.json, to CI_LIGHT_LINTERS or CI_LIGHT_SHELL, or each is a package install
+  (ci_install); one resolved to a test or a build is heavy. Off a Mac, a step not shown to be heavy is also light in a
+  job that .github/stamp.json lists in merge.lintJobs, and a `run:` step is when the committed, fresh `pass` hand reading
+  of ci-heavy-on-draft quotes a whole line of its script (ci_hand_quotes).''')
+import re
+text = open(P, encoding="utf-8").read()
+if not re.search(r"^import functools$", text, re.M):
+    sub(P, "import itertools\n", "import functools\nimport itertools\n")
+
+K = "skills/ci-hygiene/pick_check.py"
+sub(K, '''    """True for a path of NEEDS_NO_TEST, or a file of a `mockups` folder under the layout's design folder. A layout that
+    cannot be read excuses no mockup."""''', '''    """True for a path of NEEDS_NO_TEST, or a mockup: an .html file, or a file of a `mockups` folder, under the layout's
+    design folder. A layout that cannot be read excuses no mockup."""''')
+sub(K, '''    if "mockups/" not in path:''', '''    if "mockups/" not in path and not path.endswith(".html"):''')
+sub(K, '''    return any(re.fullmatch(re.escape(design) + r"/(?:.*/)?mockups/.*", path) for design in designs)''', '''    return any(re.fullmatch(re.escape(design) + r"/(?:(?:.*/)?mockups/.*|.*\\.html)", path) for design in designs)''')
+sub(K, '''            tests, why, lost = path_tests(args.root, parts, path, is_test, selects.answer)''', '''            tests, why, lost = path_tests(args.root, parts, path, is_test, selects.answer, said)''')
+sub(K, '''for it or the picker answers `all:`, or''', '''for it or the picker answers `all:` (a `note` gives that reason), or''')
+EOF
+python3 /tmp/claude-0/s/536499221305/scratchpad/af02fd85d8dc9715e/edit.py && grep -n "^import\|^from" lint/compliance_probes.py | head -30; ls ~/.claude/bin/verdict ~/.claude/bin/compile-queue
+
+--- refusal
+"PreToolUse:Bash hook error: env-file: this command would read, write or commit the contents of an environment file. (decision env-file-stays-unread, a session never reads an environment file). Remedy: ask the user for the value and never read the file. To RUN something that needs those variables, hand the file to the runner with the --env-file flag ahead of node, npm, npx or a container command. That loads it into one process's own environment and prints nothing. A runner given the file runs a script file: put the code in a script file, not inline. A listing and a test for existence are allowed. To allow this act, type `override env-file`: it lifts the next refusal of this rule, once."

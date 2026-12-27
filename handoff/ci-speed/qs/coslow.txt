@@ -1,0 +1,58 @@
+52032986387 last jobs: ['Linux: hook suites (3 of 7)', 'Linux: page tool, roadmap and skill suites', 'all-jobs-passed']
+52032051022 last jobs: ['Linux: janitor and mutation suites', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52032048920 last jobs: ['Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'Linux: debt retire check', 'all-jobs-passed']
+52032047926 last jobs: ['Windows: janitor sweep (3 of 3)', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52032045384 last jobs: ['Windows: janitor sweep (3 of 3)', 'Linux: janitor and mutation suites', 'all-jobs-passed']
+52032043822 last jobs: ['Linux: Stop-hook guard suite, second part', 'Linux: compliance probe suite', 'all-jobs-passed']
+52032041839 last jobs: ['Linux: hook suites (3 of 7)', 'Linux: page tool, roadmap and skill suites', 'all-jobs-passed']
+52029976074 last jobs: ['Windows: Stop-hook guard 1/3 and session start 1/2 suites', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52029970890 last jobs: ['Linux: debt retire check', 'Linux: compliance probe suite', 'all-jobs-passed']
+52029969653 last jobs: ['Linux: debt retire check', 'Linux: page tool, roadmap and skill suites', 'all-jobs-passed']
+52029967480 last jobs: ['Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'Linux: janitor and mutation suites', 'all-jobs-passed']
+52028080842 last jobs: ['Linux: Stop-hook guard suite', 'Linux: compliance probe suite', 'all-jobs-passed']
+52027705744 last jobs: ['Linux: hook suites (3 of 7)', 'Linux: debt retire check', 'all-jobs-passed']
+52027581119 last jobs: ['Linux: debt retire check', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52025642741 last jobs: ['Linux: debt retire check', 'Windows: Stop-hook guard 1/3 and session start 1/2 suites', 'all-jobs-passed']
+52025333268 last jobs: ['Linux: janitor and mutation suites', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52024973461 last jobs: ['Linux: Stop-hook guard suite', 'Linux: compliance probe suite', 'all-jobs-passed']
+52024783949 last jobs: ['Windows: guard fixture suite (11 of 20)', 'Windows: guard fixture suite (6 of 20)', 'all-jobs-passed']
+52024404884 last jobs: ['Windows: Stop-hook guard 1/3 and session start 1/2 suites', 'Linux: janitor and mutation suites', 'all-jobs-passed']
+52023304646 last jobs: ['Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'Linux: janitor and mutation suites', 'all-jobs-passed']
+52023192731 last jobs: ['Windows: janitor sweep (1 of 3)', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52022903265 last jobs: ['Linux: waiting page suite (1 of 2)', 'Linux: install.sh checkout detection (4 of 4)', 'all-jobs-passed']
+52022650056 last jobs: ['Linux: janitor and mutation suites', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52022648186 last jobs: ['Linux: hook suites (3 of 7)', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52022646266 last jobs: ['Linux: stale prose and verdict suites', 'Linux: hook suites (5 of 7)', 'all-jobs-passed']
+52020453662 last jobs: ['Windows: hook and judge suites', 'Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'all-jobs-passed']
+52020451389 last jobs: ['Linux: Stop-hook guard suite, second part', 'Linux: compliance probe suite', 'all-jobs-passed']
+52020449264 last jobs: ['Windows: Stop-hook guard 1/3 and session start 1/2 suites', 'Linux: janitor and mutation suites', 'all-jobs-passed']
+52017774104 last jobs: ['Windows: Stop-hook guard 3/3, wrappers, stall watch and session setup suites', 'Windows: guard fixture suite (1 of 20)', 'all-jobs-passed']
+52017772509 last jobs: ['Windows: Stop-hook guard 2/3 and session start 2/2 suites', 'Linux: janitor and mutation suites', 'all-jobs-passed']
+depth ? n 60 median 8 p90 11 max 11 >120s 0 >300s 0
+depth 0 n 390 median 54 p90 64 max 772 >120s 2 >300s 2
+depth 1 n 1596 median 4 p90 8 max 76 >120s 0 >300s 0
+(772, 52032048920, 'Linux: debt retire check', '0')
+(761, 52022646266, 'Linux: stale prose and verdict suites', '0')
+(82, 52027705744, 'Linux: scope and test-pick suites', '0')
+(79, 52020451389, 'Linux: CI and lint tool suites, second part', '0')
+(76, 52032051022, 'Windows: guard fixture suite (6 of 20)', '1')
+(74, 52024973461, 'Linux: stale prose and verdict suites', '0')
+(73, 52029967480, 'Linux: scope and test-pick suites, second part', '0')
+(73, 52025333268, 'Linux: lint checks, second part', '0')
+(72, 52032045384, 'Linux: scope and test-pick suites', '0')
+(72, 52032045384, 'Linux: Stop-hook and record tool suites, second part', '0')
+(72, 52029969653, 'Linux: scope and test-pick suites', '0')
+(72, 52027581119, 'Linux: Stop-hook and record tool suites, second part', '0')
+(72, 52023304646, 'Linux: job runner and compliance probe suites', '0')
+(72, 52022648186, 'Linux: mutation CI and sim-test suites', '1')
+(72, 52020453662, 'Linux: lint checks, second part', '0')
+(72, 52020453662, 'Linux: debt retire check', '0')
+(72, 52020453662, 'Linux: Stop-hook and record tool suites', '0')
+(71, 52032043822, 'Linux: lint checks, second part', '0')
+(71, 52032041839, 'Linux: job runner and compliance probe suites', '0')
+(71, 52029970890, 'Linux: lint checks', '0')
+(71, 52027581119, 'Linux: job runner and compliance probe suites', '0')
+(71, 52024783949, 'Linux: CI and lint tool suites', '0')
+(71, 52020449264, 'Linux: Stop-hook and record tool suites, second part', '0')
+(70, 52027705744, 'Linux: Stop-hook and record tool suites, second part', '0')
+(70, 52024783949, 'Linux: scope and test-pick suites', '0')

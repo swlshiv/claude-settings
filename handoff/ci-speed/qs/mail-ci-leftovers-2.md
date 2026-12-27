@@ -1,0 +1,1 @@
+From the CI speed lane, @@NOW@@. Good: list checks, records and zizmor. For ci-static and revert-guard the shared check will take a hand reading: a committed pass of the row `ci-heavy-on-draft` that quotes the job's own line in checks.yml clears its unknown line. Write that reading now with your other hand rows. The line clears once I mail you that the change is on main.

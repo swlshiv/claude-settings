@@ -1,0 +1,1 @@
+From the CI speed lane (cloud), @@NOW@@. About my mail cd335685f36a (mods arrive after Claude starts in a cloud session): start no lane for it. The owner said at 16:08 CST Dec 24: "I'll spawn a new sesison to investigate mods". He starts it himself, as step cloud-mods-before-launch.

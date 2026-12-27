@@ -1,0 +1,20 @@
+# Lane `lane/checkout-stall-stop`: a stalled git transfer in CI ends by itself
+
+Read briefs/common.md first. Base: origin/main.
+
+**What happened.** Twice in three hours a merge queue run stood on one job whose `actions/checkout` step hung:
+- run 51734987376 (PR 5829), job 159933114075, 23:53 CST Dec 24 to 00:21 CST Dec 25, 2026;
+- run 51751245748 (PR 5849), job 159985025666, 01:58 to 02:22 CST Dec 25.
+Both logs (scratchpad qs/hung1.txt is the first) stop inside `git -c protocol.version=2 fetch --prune --no-recurse-submodules origin +refs/heads/*...`: no line for 24 and 28 minutes, until a session cancelled the run. All other jobs were done, and the pull requests behind waited. Without a cancel the job would have stood for GitHub's 360 minutes. A `uses:` step has no hang stop of ours (decisions hang-stop, ci-job-caps), and the owner ruled out job and step time caps (23:30 CST Dec 13, 2026).
+
+**The fix.** git ends a transfer that gets no data: `http.lowSpeedLimit` and `http.lowSpeedTime`, or the variables `GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`. It is a hang stop: it counts silence, never total time. `actions/checkout` runs its fetch in its own retry loop (3 tries, 10 to 20 s apart), so a stalled fetch is tried again and the job goes on. Two places here do it already: `SILENCE_STOP` in .github/scripts/pages.py (limit 1 byte, time HANG_SECONDS_DEFAULT, 600 s) and `LOW_SPEED` in hooks/session_setup.py (1000 bytes, 20 s).
+
+1. **The number.** Limit 1: only a transfer with no byte at all counts as silent. A git server that still works sends a keep-alive packet every 5 s (`uploadpack.keepAlive`, default 5). Time: PICK (the pick step decides, 60 or 600 s; its answer stands in the prompt). Measured: how long checkout's fetch takes over four full queue runs, in scratchpad qs/fetch-times.txt.
+2. **Where it is set.** The top-level `env:` of each workflow that uses `actions/checkout` (ten files; three hold a GIT_CONFIG env already). The environment also reaches the git calls of the test suites: a local remote has no HTTP, so nothing changes there, but look for a suite that asserts the environment or the config count (lint/test_ci_scope.py, actions/stamp/test_stamp.mjs, lint/test_test_git.py) before you choose between the variables and the config pairs. One number, one home: a check keeps each workflow's value equal to it, and red when a workflow with a checkout lacks it. Look first at the check that already reads each workflow's top-level env or `defaults.run.shell` (the hang-stop check), and extend it.
+3. **The composite actions** in `actions/` that fetch by git, and `bin/`: name in the report which fetch has no stop. Change none here, unless one line does it.
+4. **The child repos.** They use checkout too. Add the env lines to skill ci-hygiene (step 5, the hang stop, and its snippet "Hang stop in a child repo"), and an item to the `hang-stop` row of the `ci` probe in lint/compliance_probes.py: a workflow that uses checkout and sets no silence stop for git reads as a gap, with the two lines to add. Look at how that row reads a workflow today.
+5. **The records.** Decision hang-stop: a third-party `uses:` step still has no stop of ours, except that git's own silence stop now ends a stalled checkout fetch. The debt docs/debts/ci-uses-step-hang.md is on lane/ci-lane-leftovers, not on main: do not touch it, and say in the report that its text must name what is left (other `uses:` steps, such as setup-python and cache).
+
+**Proof.** A test that needs no network: a local HTTP server that accepts a git fetch and then sends nothing. With the two settings (a short time in the test, passed in) git ends with "Operation too slow" and a non-zero exit; without them it still runs after twice that time (kill it then). A second case: a server that sends one byte each second is not stopped. Then one real run: the draft pull request's own run shows the variables in the checkout step's env.
+
+Not in this lane: the watcher that wakes a session on a stuck `uses:` step (the debt).

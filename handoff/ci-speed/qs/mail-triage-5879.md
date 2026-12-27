@@ -1,0 +1,1 @@
+From the CI speed lane (cloud), @@NOW@@. claude-settings #5879 (three refusals name an act that works, the owed text of the compaction audit among them) merged at 14:14 CST. It fits your #5878: reads pass while the audit runs. No reply needed.

@@ -1,0 +1,19 @@
+# Lane `lane/wake-names-head`: the CI wake prints a merge command that works, and a watcher outlives its folder
+
+Read common.md in this folder for the repo, the commit form and the report. Its child-repo part and its list of ids do not apply here.
+
+**Why.** Three gaps cost sessions real time.
+
+1. **The wake's command is refused.** Both wake texts say `run merge N --confirm`. The merge tool refuses that form for a lane (`CONFIRM_NEEDS_HEAD` in merge/merge.py wants `--head <40-hex>`). Print the full head in both:
+   - the green line: `NEXT_STEP_SUFFIX` in hooks/shared_names.py, filled in hooks/ci_wake.py (about line 1356). hooks/stall_watch.py builds `NEXT_STEP_LINE` from the same constant and reads the pull request number and the short sha back: it must read the new line, and must still read the old line, because running sessions hold old lines in their transcripts. Check each other reader: `git grep -n "NEXT_STEP\|run merge" origin/main -- hooks lint merge tests`.
+   - the line after a merge through the queue, `PR N merged as <sha>: run merge N --confirm` (hooks/ci_wake.py, about line 1492). The head to print is the pull request's own head (`headRefOid`), never the merge commit.
+   A head that was not read prints the old text, never a guess.
+2. **The refusal does not name the step on record.** Rule `merge-confirm-repo` (`REPO_REASON` in hooks/guard_merge.py, refused from hooks/guard.py) proves a cloud lane by the step recorded last (`lane_role_record`), and does not say which one that is. A banchi session blamed a deleted branch, and left four merged pull requests without their after-merge steps. When a lane step is on record and it is the cause (the checkout is not on that step's branch), the refusal names it: the recorded step, the branch the checkout is on, and the remedy, `~/.claude/bin/merge --role lane --step <step of this checkout's branch>` in its own call. When the checkout is on no `lane/<slug>` branch, or no step is on record, say what is true instead. The verdict itself never changes: the same calls are refused as before.
+   Read debt `merge-remedy-hits-role-refusal` first, and do not print a remedy that another rule refuses.
+3. **A watcher dies with its folder.** The watcher starts `gh` in the folder of the call it watches (`gh(args, cwd, ...)`, `_nowindow.run(..., cwd=cwd)`, and the one near line 1161). A helper's worktree is swept when the helper ends, and the wake then reads "CI unknown on b312559: gh run view failed: FileNotFoundError" (banchi, 08:49 CST Dec 25, 2026, twice). Once the head and the repo are known, a missing `cwd` must not end the watch: run `gh` from a folder that stays, with the repo named. A call that can only be answered by the folder (which repo, which branch) still reads unknown when the folder is gone. Never run a call against another repo by falling back to a folder of a different one: a call with no repo named does not fall back.
+
+**Records.** Decision ci-wait-reads-run-status where it quotes the wake text; decision merge-confirm-repo for the refusal. Delete docs/notes/wake-confirm-needs-head.md: this closes it. The debt after-merge-confirm-refused is on branch lane/slow-checkout-facts (pull request 5885), not on main yet: leave it, the parent session closes it once both are on main.
+
+**Tests.** hooks/test_ci_wake.py (both lines, a head not read, a folder that is removed while the watch waits, a call with no repo named in a removed folder), the tests of stall_watch that read the green line (old form and new form), and the guard case family of merge-confirm-repo (the text for a wrong recorded step, for no record, for a checkout on no lane branch; the verdicts stay). The planted-fault files under hooks/mutants/ for each new branch of guard code.
+
+**Failure classes.** A read that fails says unknown. A text that a second program parses has one home. No new process per call and no new timer.

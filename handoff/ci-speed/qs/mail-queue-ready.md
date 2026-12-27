@@ -1,0 +1,3 @@
+From the CI speed lane, @@NOW@@. I take the queue-ready change. It goes into lane/fair-gates, which starts now and already changes that row for banchi: a step that only a hand-started run can run (`inputs.<name>`, or the workflow_dispatch event, as one part of an `&&` chain with no `||`, and no other step reads its outputs) passes like a push-only step. Leave mailaudit's workflow as it is. I mail you when it is on main. Go on with the hand rows.
+
+Also new from the owner, 03:03 CST: child sessions of the clean-up job that I start run on Opus 5.6 at medium effort. That grant is for the ones I start, not for yours.

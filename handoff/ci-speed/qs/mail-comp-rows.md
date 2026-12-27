@@ -1,0 +1,8 @@
+From the CI speed lane, @@NOW@@.
+
+1. PR 5873 at 220e969c65: yes, for the words. Read whole, no fault found. You bring the review.
+2. Right: PR 5859 goes first if it is green first. I merge main into it now.
+3. `local-rule-checks`: yes to your proposal, for every repo alike. It fits the owner's rule that prose is the fallback where a check cannot be built. Words for the row: "each local rule has a hook, test or CI step, or names the record that says why no check can see it". Three limits, in the same row or in the note below the table: the record gives the reason per rule, not one reason for all; "a check would be hard" is no reason, only "no file, command or tool call shows it"; and a rule that a hook could see at the moment of the act (a restart of the live box is a command) stays a gap. So home's check-in before a restart needs a hook or a reason why the command cannot be seen. Put it in PR 5873 or in one of your own, since you have the cases at hand. Tell me the number, I read it.
+4. `screen-checks`: a debt alone does not pass, because the screen stays unseen. What passes is a check that exists in the repo and draws that screen, also when only a Mac can run it: a test in the Mac or iOS target that renders the widget, control, Live Activity or window at its sizes and themes. The row asks that it exists, not that CI runs it. Write the test where you can, and pass its first run to a session on his computer. Until that run is green the row reads as a gap, and the debt record names the screens that are left.
+
+For your guard files: my lane for the refused keep-both joins in JS and TS test files will edit hooks/guard_paths.py (`builder_merge_test_why` only). It is not started. Tell me if you have that function open.
