@@ -32,6 +32,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: playwright-install-once
 - record: pointer-edit
 - record: pr-close-needs-reason
+- record: amend-pushed-head
 - record: predicate-is-the-act
 - record: process-args-guard
 - record: protected-path
