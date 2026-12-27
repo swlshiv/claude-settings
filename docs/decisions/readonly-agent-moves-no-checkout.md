@@ -9,6 +9,20 @@ Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb
 - `git worktree add` is not a second arm here. `hand_made_worktree_hit` already refuses it, and it runs first.
 - An owner override lifts it, as it lifts the rest of the rule (`owner-override`).
 
+## Git options that write a file or run a program
+
+The same rule refuses these from the same agent types, in `_git_option_hit` of `hooks/guard_readonly.py`, also in `bash -c`, `$( )`, `ssh` and PowerShell:
+
+- `--output` on a git command that takes the diff options (`GIT_DIFF_OPTION_VERBS`).
+- `format-patch` without `--stdout`, or with `-o` or `--output-directory`.
+- `archive -o` and `--output`, and `bundle create` of a file.
+- `grep -O` and `--open-files-in-pager`, which run a pager program.
+- `--ext-diff`, and `-c diff.external=` on `diff` without `--no-ext-diff`, which run a program.
+
+A file in the agent's own scratchpad, `/dev/null` or a stream passes, as for a redirect. `git -C` and `cd` set where a relative file lands. `bundle create -` passes. Text after `--` and the value of `--grep`, `-S`, `-G`, `--author` or `--committer` is not read as an option. `git difftool` is not judged: its `-x` still runs a program.
+
+The mistake (2026-12-26): a reviewer ran `git show --output=merged_show.txt` in the lead's main checkout on the owner's Mac, and an empty file stood in the tree (mail `c847c6bda519`).
+
 ## The mistake and the harm
 
 About 10:44 CST on 2026-11-30, an Explore agent (Sonnet; its brief began `Audit:` and said read-only, no git write, do not switch branch) ran `git checkout -q --detach` in a checkout that another session owned. No hook refused it. HEAD sat detached on main's commit for about 5 minutes, the tree clean, until that session ran `git switch main`. Harm: a switch under another session's live test run changes the code that run reads, so a green or red result describes code the owner never ran.
@@ -27,7 +41,7 @@ Test (`guard-guards-mistakes-only`): could Claude do this by mistake in normal w
 - A `cd` into a new temp folder, then `;` or a newline, then a git write in one call, such as `mkdir -p T/new; cd T/new && git init -q; git commit --allow-empty -m x`. The write runs in the throwaway folder, so the refusal is false. Debt `readonly-cd-join-remedy` (the remedy is `&&`, not `;`).
 - A failed `READ_ONLY` load judges builders with no isolation too.
 
-Not hit: a read-only agent in its recorded home or red-run folder, a builder in its worktree, the main session, a throwaway repo under the temp folder or the agent's scratchpad, and every git read (`show`, `diff`, `log`, `status`, `blame`, `fetch`, `stash list`, `worktree list`, `-h`).
+Not hit: a read-only agent in its recorded home or red-run folder, a builder in its worktree, the main session, a throwaway repo under the temp folder or the agent's scratchpad, and every git read that only prints (`show`, `diff`, `log`, `status`, `blame`, `fetch`, `stash list`, `worktree list`, `-h`).
 
 ## The duplicate, and why
 

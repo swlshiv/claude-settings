@@ -1749,7 +1749,7 @@ class OtherJobEnv(unittest.TestCase):
         raw = step_env(steps[0]).get("DEBT_RETIRE_SHARD_PROVEN")
         self.assertIsNotNone(raw, "checks.yml: the Debt retire step sets no DEBT_RETIRE_SHARD_PROVEN, so there is no proof env to read as ''")
         got = self.ci.expand(raw.strip("'\""), self.values)
-        self.assertEqual(got, "", "the Debt retire step's proof reads %r in a local run, not ''" % got)
+        self.assertEqual(got.split(), [], "the Debt retire step's proof names %r in a local run, not nothing" % got)
 
     def test_e_a_negated_or_empty_test_of_a_needs_or_steps_result_never_reads_the_proof(self):
         for raw in (
@@ -2032,6 +2032,34 @@ class InstallSteps(Job):
         self.assertEqual(by_step(lines).get("Lint check"), "unknown", out)
         self.assertFalse(os.path.exists(os.path.join(self.root, "installed.marker")),
                          "the install ran though no lint step after it runs\n" + out)
+
+
+class StepInstallIsNeverSaved(Job):
+    """A --step run never serves an install from the rerun cache: a new tree of the same commit holds no packages."""
+
+    def test_a_step_run_of_an_install_runs_it_again_in_a_second_tree_of_one_commit(self):
+        outside = tempfile.mkdtemp(prefix="cijob_trees_", dir=RUN_FOLDER)  # the stubs, their record and the log stay out of both trees, so the tree key is one
+        self.addCleanup(shutil.rmtree, outside, True)
+        calls, stubs = os.path.join(outside, "npm-calls.txt"), os.path.join(outside, "stubs")
+        os.makedirs(stubs)
+        write_standin(stubs, "npm", "#!/bin/sh\necho \"$*\" >> '%s'\n" % calls.replace("\\", "/"))
+        env = {"PATH": os.pathsep.join([stubs, os.environ.get("PATH", "")]), "VERDICT_LOG": os.path.join(outside, "verdict.log")}
+        argv, run_env = self.job_call(step("Install deps", "npm ci"), step("Probe", "echo probe"),
+                                      args=("--step", "Install deps", "--step", "Probe"), env=env)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one commit")
+        second = os.path.join(outside, "second")
+        self.git("worktree", "add", "-q", "--detach", second)
+        outs = []
+        for tree in (self.root, second):
+            path = os.path.join(tree, "wf.yml")
+            done = subprocess.run([path if a == os.path.join(self.root, "wf.yml") else a for a in argv], cwd=tree, env=run_env,
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            outs.append(done.stdout)
+        self.assertIn("PASS (cached)", step_line(outs[1].splitlines(), "Probe"), "premise: the second tree hits no saved pass, so this proves nothing\n" + outs[1])
+        with open(calls, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "ci\nci\n", "npm did not run in each tree: the second tree was served a saved install\n" + outs[1])
 
 
 class NotRunLines(Job):

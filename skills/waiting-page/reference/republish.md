@@ -42,7 +42,7 @@ is main's `page.html` with the live `designData` and roadmap blocks kept, never 
 
 The guard enforces this (rule `page-stale`, decision `page-stale-publish`): an `Artifact` publish of this
 repo's waiting page from a file behind main is refused, and its reason repeats steps 1, 2 and 4. An allowed
-publish of main's page stamps main's page version, and the next session start says when the page is behind.
+publish of main's page stamps main's page version, and the next session start says when the page is behind. The same publish writes the record branch's page-built stamp (`hooks/page_built_write.py`): write it by hand only when that hook says it was not written.
 
 Cost: on demand, inside a wake already running. One `Artifact read`, one python process, at most
 one short read-only git process, with no fetch, and one gh call per open item with `waits`. With `--answers` and `--asks`, one more `ArtifactData list` read each. It writes `<out>` only, and no file without

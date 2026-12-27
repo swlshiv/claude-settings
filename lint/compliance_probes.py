@@ -19,6 +19,7 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
+    python3 lint/compliance_probes.py suites <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py strict <child root>
 
@@ -181,8 +182,11 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   that is not bash or sh, and a script not read in full (a folded `>` script, a value over several lines, an open
   quote) leave the step unexcused. A `uses:` step is excused only by the three lists above. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
   CI_NOT_HEAVY does not match. Off a Mac, a `run:` step is also light when ci_run_weight resolves each of its commands,
-  through the tracked Makefile and package.json, to CI_LIGHT_LINTERS or CI_LIGHT_SHELL; one resolved to a test or a
-  build is heavy. A linter's config and plugins are not read. A `startsWith(github.head_ref, ...)` in an `if:` is tried
+  through the tracked Makefile and package.json, to CI_LIGHT_LINTERS, CI_LIGHT_SHELL or a package install
+  (ci_install); one resolved to a test or a build is heavy. Off a Mac, a step not shown to be heavy is also light in a
+  job that .github/stamp.json lists in merge.lintJobs, and a `run:` step is when the committed, fresh `pass` hand reading
+  of ci-heavy-on-draft quotes each line of its script, blank and comment lines aside (ci_hand_quotes). A list without
+  the job `checks` is unknown, as the merge tool refuses it. A linter's config and plugins are not read. A `startsWith(github.head_ref, ...)` in an `if:` is tried
   as true and as false. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready (with no
@@ -3102,6 +3106,25 @@ def queue_scope_outputs(actions_dir, event, draft, queued):
     return outputs
 
 
+def ci_script_lines(step):
+    """The lines of the step's `run:` script that a hand reading may quote: each stripped, no blank or comment line."""
+    return [line for line in map(str.strip, ci_script(step).split("\n")) if line and not line.startswith("#")]
+
+
+def ci_install(words):
+    """True for a command that only installs packages: `npm ci` or `npm install`, `pip install`, `apt-get install`."""
+    if words[:1] == ["sudo"]:
+        words = words[1:]
+    if words[:1] == ["npm"]:
+        args = [word for word in words[1:] if word not in ("-s", "--silent")]
+        if args[:1] == ["--prefix"]:
+            args = args[2:]
+        return args[:1] in (["ci"], ["install"])
+    if words[:1] in (["python"], ["python3"]) and words[1:2] == ["-m"]:
+        words = words[2:]
+    return words[:2] in (["pip", "install"], ["pip3", "install"], ["apt-get", "install"])
+
+
 def ci_heavy(step):
     """True when the step's `run:` script is shown to test or build."""
     return any(not CI_NOT_HEAVY.fullmatch(hit) for hit in ci_heavy_hits(step))
@@ -3159,6 +3182,8 @@ def ci_run_weight(script, root, files, folder="", seen=()):
                     weights.append(ci_make_weight(words[1:], root, files, folder, seen))
                 elif ci_hit_heavy(part):
                     weights.append("heavy")
+                elif ci_install(words):
+                    weights.append("light")
                 elif command == "npm":
                     weights.append(ci_npm_weight(words[1:], root, files, folder, seen))
                 else:
@@ -3639,10 +3664,12 @@ class CiWorkflow:
         return (ci_inert("\n".join(line for line in lines if not write.fullmatch(line)))
                 and self.outputs_judged(job, step))
 
-    def draft_load(self, job, root, files):
+    def draft_load(self, job, root, files, lint_job=False, quoted=frozenset):
         """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script
         on macOS. What is neither that nor shown to be light is unknown. Off a Mac, a `run:` step whose every resolved
-        command is a linter or a shell word is light. A linter's own config and plugins are not read."""
+        command is a linter, a shell word or a package install is light. A linter's own config and plugins are not read.
+        A step that is not shown to be heavy, off a Mac, is light too in a job of merge.lintJobs (`lint_job`), or when
+        `quoted()`, the lines a hand reading quotes (ci_hand_quotes), holds each line of its script."""
         from all_jobs_passed_rules import job_key, step_key, yaml_scalar
         if job_key(self.block(job), "uses"):
             return "unknown", "calls a reusable workflow, which is not read"
@@ -3661,6 +3688,7 @@ class CiWorkflow:
             detects = set()
         off_mac = ci_runner_off_mac(self.block(job))
         heavy, hidden = False, None
+        unweighed = []  # (step, the lines of its script) of each `run:` step not read, for the reading that clears it
         ready, listed = ready_step_names(root, files, self.text, self.block(job), job), False
         for step, answer in running:
             script = step_key(step, "run") is not None
@@ -3676,17 +3704,35 @@ class CiWorkflow:
             if weight == "light" and off_mac:
                 continue
             label = ci_label(step)
+            heavy_step = macos or weight == "heavy" or (script and ci_heavy(step))
+            lines = ci_script_lines(step) if script else []
+            # Every line: one shared setup line says nothing of the work. A script with no line read is never cleared.
+            if not heavy_step and off_mac and (lint_job or (lines and quoted().issuperset(lines))):
+                continue
             if answer is None:
                 hidden = "has a step `if:` that cannot be read (step %s)" % label
-            elif macos or weight == "heavy" or (script and ci_heavy(step)):
+            elif heavy_step:
                 heavy = heavy or label
             elif script:
-                hidden = "has a `run:` step that is not shown to be heavy or light (step %s)" % label
+                unweighed.append((label, lines or [label]))
             else:
                 hidden = "runs an action of unknown weight (step %s)" % label
         if heavy:
             where = " on macOS" + ("; merge.readyChecks excuses no macOS job" if listed else "")
-            return "gap", "runs on a draft%s" % (where if macos else " with a test or build step (step %s)" % heavy)
+            if not macos:
+                where = " with a test or build step (step %s)" % heavy
+                where += "; merge.lintJobs excuses no such step" if lint_job else ""
+            return "gap", "runs on a draft%s" % where
+        if unweighed:
+            why = "has a `run:` step that is not shown to be heavy or light (step %s)" % unweighed[0][0]
+            if off_mac:
+                quotes = dict.fromkeys(line for _, lines in unweighed for line in lines)
+                why += ("; add %s to merge.lintJobs in .github/stamp.json, a list that keeps `checks`, or commit a "
+                        "`ci-heavy-on-draft` reading `pass - %s (ran <the git grep that finds each quote>)`, or add "
+                        "these quotes to the one it has" % (job, " and ".join('"%s"' % line for line in quotes)))
+            else:
+                why += "; its `runs-on:` is not shown to be off macOS: write it as a literal label"
+            hidden = "%s; and %s" % (hidden, why) if hidden else why
         if hidden:
             return "unknown", "may run on a draft and %s" % hidden
         return "pass", "only detect steps, lint commands and bookkeeping, lint or setup actions run on a draft"
@@ -3972,6 +4018,44 @@ def ci_group_clash(rel, text):
     return found
 
 
+def ci_lint_jobs(root, files):
+    """(the jobs that .github/stamp.json lists in merge.lintJobs, why the list cannot be read or None). No file and no
+    key list none: the lint family's default is not the repo's own word."""
+    rel = ".github/stamp.json"
+    if rel not in files:
+        return set(), None
+    try:
+        listed = (json.loads((read(root, rel) or "").lstrip("\ufeff")).get("merge") or {}).get("lintJobs")
+    except (ValueError, AttributeError):
+        return set(), "%s cannot be read as a JSON object" % rel
+    if listed is None:
+        return set(), None
+    if not isinstance(listed, list) or not all(isinstance(name, str) for name in listed):
+        return set(), "merge.lintJobs in %s is not a list of job names" % rel
+    folder = os.path.join(os.path.dirname(HERE), "merge")
+    if folder not in sys.path:
+        sys.path.append(folder)
+    import merge  # the one home of LINT_JOB; loaded only for a child with a list
+    if merge.LINT_JOB not in listed:
+        return set(), "merge.lintJobs in %s lacks `%s`, so the merge tool refuses the list" % (rel, merge.LINT_JOB)
+    return set(listed), None
+
+
+def ci_hand_quotes(root):
+    """The script lines that the child's committed, fresh `pass` reading of the row ci-heavy-on-draft quotes, joined by
+    `" and "`, by the rules of every hand reading (strict_hand). Empty when the reading does not hold."""
+    row, passed = "ci-heavy-on-draft", {}
+    try:
+        faults = strict_hand(root, layout.repo_name(root), only=row, passed=passed)[0]
+        card = layout.path(root, "scorecard")
+    except (CannotRun, layout.LayoutError):
+        return frozenset()
+    done = git_ok(root, "diff", "--quiet", "HEAD", "--", card)
+    if faults or row not in passed or done is None or done.returncode != 0:
+        return frozenset()
+    return frozenset(re.sub(r"^(?:- )?run:[ \t]+", "", quote.strip()) for quote in passed[row][1:-1].split('" and "'))
+
+
 def ci_items(root, files, rel, flow):
     """(item lines, grades) for one workflow that holds the rollup."""
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup  # lazy, as in ci_eval
@@ -3999,12 +4083,16 @@ def ci_items(root, files, rel, flow):
     needed = flow.needs(rollup)
     if not needed:
         items.append(("draft-skip", "unknown", "%s needs no job that can be read" % rollup))
+    lint_jobs, unread = ci_lint_jobs(root, files)
+    if unread:
+        items.append(("draft-skip", "unknown", unread))
+    quoted = functools.lru_cache(maxsize=None)(lambda: ci_hand_quotes(root))  # read once, only for a step not weighed
     for job in needed:
         state = flow.runs(job, "pull_request", True)
         if state is None:
             items.append(("draft-skip", "unknown", "job %s: its `if:` or a job it needs cannot be read, or depends on an output" % job))
         elif state:
-            grade, why = flow.draft_load(job, root, files)
+            grade, why = flow.draft_load(job, root, files, job in lint_jobs, quoted)
             if grade != "pass":
                 items.append(("draft-skip", grade, "job %s %s" % (job, why)))
 
@@ -5352,10 +5440,107 @@ def probe_lag(root):
     return finish("lag", purposed, "in shape", 0)
 
 
+def probe_suites(root):
+    """Decision zero-cases-fail in a child: a Python test file that runs no case, and a runner flag that lets
+    a run of zero cases pass. lint/check_suites_have_main.py reads the files and how each is started."""
+    import check_suites_have_main as suites  # the one reader of a suite, its runner and its starts
+    files = tracked(root)
+    commands, flag_rows, unread = [], [], {}
+    for rel in files:
+        name, folder = posixpath.basename(rel), posixpath.dirname(rel)
+        yaml = bool(WORKFLOW.match(rel)) or name in ("action.yml", "action.yaml")
+        make = name in ("Makefile", "makefile", "GNUmakefile") or name.endswith(".mk")
+        shell = name.endswith(".sh") or ("." not in name and rel.split("/")[0] in ("scripts", "tools", "bin"))
+        config = bool(suites.ZERO_CONFIG.search(rel))
+        if not (yaml or make or shell or config or name == "package.json"):
+            continue
+        if shell:
+            try:
+                with open(os.path.join(root, *rel.split("/")), "rb") as handle:
+                    if b"\0" in handle.read():
+                        continue  # a binary is no script
+            except OSError:
+                pass  # `read` names it
+        fixtures = shell and TEST_PATH.search(rel)  # a test script's flags are its fixtures; its starts count
+        text = read(root, rel)
+        if text is None:
+            unread[rel] = suites.UNREAD % "not UTF-8 text" + ". Fix the file"
+            continue
+        if config or name == "package.json":
+            flag_rows += [(rel, kind, why) for kind, why in suites.config_flags(rel, text)]
+        rows = []  # (line, one line of shell, folder, the shell it shares)
+        if yaml:
+            joined = "\n".join(uncommented(suites.logical_lines(text)))
+            rows = [(line, script, at, "%s:%d" % (rel, step)) for line, script, at, step in suites.run_scripts(joined)]
+        elif make:
+            expanded = uncommented(suites.logical_lines(expand_make_vars(text)))
+            for number, line in enumerate(expanded, 1):
+                rule = re.match(r"^[\w. $(){}%/-]+?:(?!=)[^;=]*;(.*)$", line)
+                if line.startswith("\t") or rule:  # each recipe line is its own shell
+                    rows.append((number, rule.group(1) if rule else line.strip(), "", "%s:%d" % (rel, number)))
+        elif shell:
+            rows = [(n, line, "", rel) for n, line in enumerate(uncommented(suites.logical_lines(text)), 1)]
+        elif name == "package.json":
+            try:
+                scripts = json.loads(text).get("scripts") or {}
+            except (ValueError, AttributeError):
+                continue  # config_flags names the file
+            for key, value in scripts.items():
+                if isinstance(value, str):
+                    at = text.find(json.dumps(key) + ":")
+                    rows.append((text.count("\n", 0, max(at, 0)) + 1, value, folder, "%s:%s" % (rel, key)))
+        for line, script, at, chain in rows:
+            for held in command_words(suites.hold_quoted(script), make):
+                words = suites.release(held)
+                commands.append((words, rel, line, at, chain))
+                flag_rows += [(rel, *grade) for flag, value in ([] if fixtures else suites.command_flags(words))
+                              if (grade := suites.flag_grade(value, line, flag))]
+    starts = suites.started(root, commands, files)
+    direct = {rel for rel, (mode, _) in starts.items() if mode == "direct"}
+    items, silent, loader_only = {"gap": [], "unknown": []}, [], 0
+    for rel, kind, text in suites.findings(root, files, also=direct):
+        mode, where = starts.get(rel, (None, None))
+        if kind == "unread":
+            items["unknown"].append((rel, text + ". Fix the file"))
+        elif kind == "dropped":
+            continue  # run_cases is a claude-settings helper
+        elif mode == "loader":
+            loader_only += 1
+        elif kind == "dropped-pytest":
+            items["gap" if mode == "direct" else "unknown"].append((rel, text))
+        elif kind == "unsure":
+            items["unknown"].append((rel, text))
+        elif mode == "direct":
+            items["gap"].append((rel, "%s runs this file with python, and it never calls unittest.main, so no case runs "
+                                      'and it exits 0. Add: if __name__ == "__main__": unittest.main()' % where))
+        elif kind == "no-main":
+            silent.append(rel)
+    for rel, kind, why in flag_rows:
+        items[kind].append((rel, why))
+    items["unknown"] += [(rel, why) for rel, why in unread.items()]
+    lines = ["  %s: gap - %s" % item for item in dict.fromkeys(items["gap"])]
+    unknown = list(dict.fromkeys(items["unknown"]))
+    lines += ["  %s: unknown - %s" % item for item in unknown]
+    if silent:
+        lines.append("  no known start: unknown - %s - these define a TestCase with no unittest.main, and no tracked "
+                     "command read here starts them. Add unittest.main() under a __main__ block, or name the file in the "
+                     "command that runs it" % cut_list.joined(silent, 3))
+    gaps, not_told = len(dict.fromkeys(items["gap"])), len(unknown) + len(silent)
+    if gaps:
+        return finish("suites", lines, "out - %d gap(s), %d unknown" % (gaps, not_told), 1)
+    if not_told:
+        return finish("suites", lines, "unknown - %d not told" % not_told, 2)
+    named = sum(1 for rel in files if suites.is_test_file(rel))
+    if not named:
+        return finish("suites", [], "n/a - no Python test file, and no flag that lets zero cases pass", 0)
+    return finish("suites", [], "in shape - %d Python test files read, %d run only by a loader" % (named, loader_only), 0)
+
+
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard,
+          "suites": probe_suites}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
 
@@ -5716,8 +5901,9 @@ def sleep_hits(root, card):
     return hits
 
 
-def strict_hand(root, repo, exceptions=None):
-    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings."""
+def strict_hand(root, repo, exceptions=None, only=None, passed=None):
+    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings. With
+    `only`, a marker id, that row's reading is judged and no other. `passed` gets {id: finding} of each proven `pass`."""
     parent = os.path.dirname(HERE)
     marks = {}
     for rel, heading, row in HAND_FILES:
@@ -5758,9 +5944,11 @@ def strict_hand(root, repo, exceptions=None):
             then = None
             break
         then.update(hand_rows(done.stdout.decode("utf-8", "replace"), heading, row))
-    for rid in sorted(set(readings) - set(marks)):
+    for rid in () if only else sorted(set(readings) - set(marks)):
         rows.append(("unknown", "hand: %s: unknown - no marker has this id" % rid))
     for rid, (may_na, words) in marks.items():
+        if only and rid != only:
+            continue
         got = readings.get(rid, [])
         fault = None
         if len(got) != 1:
@@ -5795,6 +5983,8 @@ def strict_hand(root, repo, exceptions=None):
                     notes += [one_line("hand: %s: %s" % (rid, line)) for line in timed]
                 if not fault and source.startswith("ran "):
                     notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
+                if not fault and passed is not None:
+                    passed[rid] = finding
         if fault:
             rows.append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
             if exceptions:

@@ -662,7 +662,7 @@ HOT_PATH_ROWS = (
     ("skills/waiting-page/page_check.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/check_designs.mjs", "code shoot guard checks_guard"),  # the arm's sample: test_export_page.py runs it (shoot, EXPORT_SUITE_FILES); hooks/guard_pages.py runs it (guard)
     ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
-    ("bin/ste-changed.cmd", "code"),  # no suite runs it by name: the Windows launcher of bin/ste-changed, which actions/ste-lint/test_action.py runs
+    ("bin/ste-changed.cmd", "code"),  # hooks/test_wrappers.py reads its text; it launches bin/ste-changed, which actions/ste-lint/test_action.py runs
 )
 
 
@@ -5283,6 +5283,20 @@ class DebtCloseStartsShards(unittest.TestCase):
                 for rename in (False, True):
                     with self.subTest(retire=label, event=event, rename=rename):
                         self.assertShardsRun(self.closing(text, event, rename), "a debt close that names the whole guard suite")
+
+    def test_a_docs_only_close_that_names_the_probe_suite_runs_its_shards_on_the_queue(self):
+        probe = split.PROBE_PATH
+        got = run([], event="merge_group", existing=[probe], moves={self.DEBT: None}, base_texts={self.DEBT: self.debt(f"`{probe}` passes.")})
+        self.assertEqual(got.get("code"), "false", f"scope: the change is not docs-only: {got}")
+        with open(os.path.join(HERE, "..", ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            text = f.read()
+        steps = split.probe_suite_steps(text)
+        self.assertEqual(len(steps), 4, f"scope: {split.PROBE_JOB} has {len(steps)} probe suite steps")
+        job_if = split.job_if_of(text, split.PROBE_JOB)
+        self.assertTrue(split.eval_value(job_if, "merge_group", "false", values=got, needs=("scope",), results={"scope": "success"}, action="checks_requested"),
+                        f"{split.PROBE_JOB} is skipped on the queue run of this close: {got}")
+        self.assertEqual([split.step_runs(st, got) for st in steps], [True] * 4,
+                         f"a probe suite shard is skipped on the queue run of this close: {got}")
 
     def test_a_comment_only_push_after_a_green_head_that_closes_the_debt_keeps_the_shards(self):
         facts = {}
