@@ -58,7 +58,8 @@ An ask with `re` is a reply to an answer. The writer routes it to the `owner` of
 If that session has ended, the writer takes it. The reply ask is answered like any ask, with steps 1 and 2.
 
 The owner reads an answered ask by opening it on the page. That sets `dismissed` on its root ask, when no record in the thread
-waits. The writer never rewrites `dismissed`, and a record with it is routed and answered as any other, with `update`.
+waits. "That answers it" sets it on any ask, a waiting one too. A closed ask is still answered: the writer never rewrites `dismissed`,
+and a record with it is routed and answered as any other, with `update`. Its answer brings the ask back.
 
 ## Message another session
 
