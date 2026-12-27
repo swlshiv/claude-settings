@@ -227,7 +227,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   A follow-up is any text sent beside a pick, or beside Mark done: the record holds the pick (`choice`, or `done: true`),
   the text as `note`, and `followup: true` (owner, Dec 13 CST). The pick is made. Only the question stays open.
   Act on it as "Route and close" says for a kept pick.
-  That answers it writes `act: "close"` with a new `at` on that record: the owner closes the item. Its pick stands.
+  That answers it writes `act: "close"` with a new `at` on that record: the owner closes the item. Its pick stands. It sends no comment.
   The owner may add to a question that waits on triage: the record then holds `messages`, a list of `{text, at}` whose first
   entry is `note` and `at`, and `at` does not change. With no note, the first entry is the first reply he added. A reply to an answer in
   Sent adds `followup: true` and his words to the record, and keeps its pick and `at`. Reply to every message, not to `note` alone. The wake for an add carries
@@ -541,7 +541,7 @@ report (see the park branch below). A `none` answer on this path gets no new opt
   (`--reply-batch`), and the item stays open. Only the owner's "That answers it" (or a park) closes a follow-up, and a reply never does. After a Change (a new `at` and
   a new pick), undo the old act, act on the new pick and rewrite `lastAnswer`.
 - That answers it. An answer with `act: "close"` closes the item and routes nothing: the pick was acted on already. Run step 1 and 2's
-  `--close-batch` on it. The page hides the item from the press on.
+  `--close-batch` on it. The page hides the item from the press on. The press sends no comment, so find closes at your next wake or turn start.
 - Changed. A kept answer with no `act: "park"` or `"close"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
   and rewrite `lastAnswer`, appending the old exchange to `earlier` in the same update (the `earlier` bullet).
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
