@@ -25,10 +25,10 @@ file the line does not name. The line changes no pick of a suite or of a file th
 files that a suite reaches. An entry that matches no tracked file, or a line with no words, exits 1 and names it.
 What a suite names:
   JavaScript, TypeScript  each string literal that resolves to a tracked file: tried against the suite's folder, each
-                          parent, then the root. A file name alone needs an extension, so a bare word is no name, and
+                          parent, then the root. A file name alone needs an extension, so a bare word other than `Makefile` is no name, and
                           outside those folders it names the one tracked file that bears it. A name with no extension
                           that holds `-` or `_` names a file of those folders only. Comments and template text name
-                          nothing, but in JSX every quote pair on a line counts (lint/shared_picker_js.mjs). `./n.js`
+                          nothing, but a template of one `${ }` and then a path with a folder names that path, and in JSX every quote pair on a line counts (lint/shared_picker_js.mjs). `./n.js`
                           with no tracked n.js names n.ts or n.tsx.
   Python                  (lint/shared_picker_py.py) a string by the rule above; a path joined from literals; each
                           import that is a tracked file, tried against what the file puts on `sys.path`, its folder,
@@ -74,6 +74,7 @@ READER = os.path.join(HOME, "lint", "shared_picker_js.mjs")
 JS = re.compile(r"\.(?:[mc]?[jt]s|[jt]sx)$")
 CODE = re.compile(r"\.(?:[mc]?[jt]s|[jt]sx|py)$")
 EXTENSION = re.compile(r"\.\w+$")
+NAMES_WITH_NO_EXTENSION = {"Makefile"}  # a file a suite reads by this name, which no extension marks as a file
 ROOT_VAR = r"(?:\$\{(?:root|ROOT|repo|REPO|repo_root|REPO_ROOT)\}|\$(?:root|ROOT|repo|REPO|repo_root|REPO_ROOT)\b)"
 ROOT_PATH = re.compile(ROOT_VAR + r"/([^\s\"'`$*?;&|()<>{}\\]+)")
 ROOT_CD = re.compile(r"\bcd\s+[\"']?" + ROOT_VAR + r"(/[^\s\"'`;&|)]*)?")
@@ -303,12 +304,13 @@ class Repo:
 
     def string(self, folder, spec):
         """The tracked file a string of a JavaScript or Python file names. A file name alone needs an extension, so a
-        bare word is no name. Outside the file's folder and its parents, it names the one tracked file that bears it.
+        bare word is no name, but for NAMES_WITH_NO_EXTENSION. Outside the file's folder and its parents, it names the one tracked file that bears it.
         A name with no extension that joins words, such as a script's, names only a file of those folders."""
         if "/" in spec:
             return self.resolve(folder, spec)
         if not EXTENSION.search(spec):
-            return self.resolve(folder, spec) if "-" in spec or "_" in spec else None
+            is_name = "-" in spec or "_" in spec or spec in NAMES_WITH_NO_EXTENSION
+            return self.resolve(folder, spec) if is_name else None
         bearers = self.named_as.get(spec, ())
         return self.resolve(folder, spec) or (bearers[0] if len(bearers) == 1 else None)
 
