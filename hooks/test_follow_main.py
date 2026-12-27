@@ -11,7 +11,7 @@ payload on stdin) starts one detached `follow_main.py run`. hooks/stale_install.
 follower on a prompt. `run` takes the lock `<config dir>/follow-main.lock`, fetches, and runs the build worktree's
 `tools/after-main <sha> --into <checkout>`. It writes `<config dir>/follow-main-state.json`: an object keyed by the
 listed path, each entry with "commit", "result" (done, held or failed), "cause" and "log" when failed, and "time".
-An after-main stdout line that starts "held: " names a source folder it held.
+An after-main stdout line that starts "after-main: held " names a source folder it held.
 
 THE SEAM. The fixture is the prompt hook's own (hooks/test_reinstall_stale.py): a bare origin, a seed, a checkout, a
 HOME and a config folder under the run folder, and a git shim that logs each call. The origin holds a stub
@@ -39,7 +39,7 @@ printf '%s|%s|%s\n' "$*" "$top" "$(git -C "$top" rev-parse HEAD)" >> "$AFTER_LOG
 exit "${AFTER_EXIT:-0}"
 '''
 BROKEN_BUILD = "error: the chrome build broke at slice 3"
-HELD_FOLDER = "held: open-inline: uncommitted changes"
+HELD_FOLDER = "after-main: held open-inline: local changes (open-inline/background.js)"
 
 
 class Follow(prompt.Fixture):
