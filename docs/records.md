@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9f3d5e3e1dbffc136c7938b7636ec1d58accd5c7
+Built from commit b6ec7bbe68d311b7a386e59805160af433008bc4
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -590,7 +590,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-prose-ste` | The rule: A child's Markdown has no STE error. | [`docs/debts/child-prose-ste.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-prose-ste.md) |
 | `child-repos-unrolled` | Some child repos do not yet follow the shared processes. | [`docs/debts/child-repos-unrolled.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-repos-unrolled.md) |
 | `child-rm-after-cd` | The rule: A delete in a script names an absolute or quoted-variable path and never follows a cd, and a git write keeps its output. | [`docs/debts/child-rm-after-cd.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rm-after-cd.md) |
-| `child-rollup-wiring` | The rule: The all-jobs-passed job needs every job that runs on a pull request. | [`docs/debts/child-rollup-wiring.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rollup-wiring.md) |
+| `child-rollup-wiring` | Fixed by the `rollup` item of the strict `ci` group: it runs the child rules on each workflow that holds `all-jobs-passed`, and asks the shared action for `workflow:`. | [`docs/debts/child-rollup-wiring.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rollup-wiring.md) |
 | `child-rules-no-check` | The rule: Each rule has a hook or check, or says why not. | [`docs/debts/child-rules-no-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rules-no-check.md) |
 | `child-same-check-kinds` | The rule: Every owner repo runs the same kinds of checks, judged by the same outcomes (owner, 2026-10-30). | [`docs/debts/child-same-check-kinds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-same-check-kinds.md) |
 | `child-scope-assert` | The rule: A test asserts that its scope is present before it asserts on the subject (test-practices P7). | [`docs/debts/child-scope-assert.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-scope-assert.md) |
@@ -864,6 +864,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ready-piped-to-tail-no-watch` | A bare `gh pr ready 2>&1 \| tail` starts no watch, so the Stop stays silent. | [`docs/debts/ready-piped-to-tail-no-watch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-piped-to-tail-no-watch.md) |
 | `ready-skips-aligned-check` | In a child repo, the step "Check that a record and the rules that cite it change together" reads the pull request's description for `Rules checked:` lines. | [`docs/debts/ready-skips-aligned-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-skips-aligned-check.md) |
 | `rebase-after-refused-push` | After its push was refused (14:38 CST Dec 18), the PR 5045 test agent rebased its own unpushed commits. | [`docs/debts/rebase-after-refused-push.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/rebase-after-refused-push.md) |
+| `rebuild-refused-by-page-guards` | The rebuild in skill `waiting-page` sends stored records to a new page, and the guards judge them as new writes. | [`docs/debts/rebuild-refused-by-page-guards.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/rebuild-refused-by-page-guards.md) |
 | `receiver-state-mjs-unused` | `receiver-state.mjs` was read only by the SendMessage busy judge, which is off. | [`docs/debts/receiver-state-mjs-unused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/receiver-state-mjs-unused.md) |
 | `record-code-spans-unindexed` | The restates check strips code spans from the record side too, so owner words that a record keeps in backticks are never indexed. | [`docs/debts/record-code-spans-unindexed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/record-code-spans-unindexed.md) |
 | `record-post-after-ci-line` | Review logs posted with findings after the CI line did not parse. | [`docs/debts/record-post-after-ci-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/record-post-after-ci-line.md) |
