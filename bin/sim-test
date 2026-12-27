@@ -253,7 +253,8 @@ text_size() {
   if [ -n "$v" ]; then
     v="it reads $v"
   else # one more read, for xcrun's own last error line
-    v=$(xcrun simctl ui "$udid" content_size 2>&1 >/dev/null </dev/null | tail -n 1)
+    v=$(exec xcrun simctl ui "$udid" content_size 2>&1 >/dev/null </dev/null) # exec, no pipe: a stop reaches a hung one
+    v=${v##*$'\n'}
     v="it could not be read${v:+ ($v)}"
   fi
   echo "sim-test: the text size of $udid is not $TEXT_SIZE: $v; ran nothing. The next run sets it again." >&2
