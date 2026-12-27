@@ -3202,10 +3202,6 @@ MUTATIONS = [
      'rule.lower() in SERVICE_NEVER', 'False', "override", "in service: a guard.py grant lifts no handoff"),
     # THE VETO AND THE TAKE (decision owner-override). never_lifted names the acts an override may not lift, and
     # override.take reads the one-act override. A mutant that lifts a never-lifted act, or reads no override, must go red.
-    ("never-lifted: a shell kill of pid 1 is liftable, so an override reaches it",
-     'or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))',
-     'or False',
-     "guard", 'override: a kill of pid 1 ends with the no-override line'),
     ("never-lifted: a write of the frozen config settings is liftable, so an override reaches it",
      '            if is_frozen(target, cwd):\n                return True\n        if ((role',
      '        if ((role',

@@ -740,6 +740,7 @@ CASE_TRAP_ALLOW = (
     ("a trap reset", "trap - INT"),
     ("a trap that ignores a signal", "trap '' HUP"),
     ("a trap listing", "trap -p"),
+    ("a trap with one operand sets nothing", "trap 'pkill node'"),
     ("a trap that removes a temp folder", """trap 'rm -rf "$tmp"' EXIT"""),
     ("the word pkill as the first case pattern", "case $x in pkill) echo no ;; esac"),
     ("the word pkill as the second case pattern", "case $x in a) echo a ;; pkill) echo no ;; esac"),
@@ -766,6 +767,9 @@ CASE_TRAP_ALLOW = (
 )
 for _name, _command in CASE_TRAP_ALLOW:
     sh("kill case and trap: " + _name + " passes", _command, "allow", cwd=NOGIT)
+# The other rules read a trap string too: it is a nested shell text (`nested_shell_texts`).
+sh("kill case and trap: a trap that runs a hard reset is refused by the shared-tree rule",
+   "trap '" + VCS + " reset --hard' EXIT", "deny", "shared-tree", cwd=NOGIT)
 
 # THE PLAYWRIGHT BROWSER CACHE. Owner ruling: a command that sets PLAYWRIGHT_BROWSERS_PATH is
 # refused, mechanically. INCIDENT 2026-10-10: a feed-build session pointed the variable at a scratch
