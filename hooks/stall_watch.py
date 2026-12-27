@@ -2148,11 +2148,13 @@ class Unqueued:
             self.commands[ev[1]] = ev[2]
         elif kind == "tried":
             entry = self.owed.get(ev[1])
-            self.calls[ev[2]] = ("tried", (ev[1], entry["quiet"] if entry else None, ev[3]))
+            if ev[1] or ev[2] not in self.calls:  # an unnamed confirm keeps what the same call's ready or close saved
+                self.calls[ev[2]] = ("tried", (ev[1], entry["quiet"] if entry else None, ev[3]))
             if entry:
                 entry["quiet"] = True
-        elif kind == "launched" and self.calls.get(ev[1], ("",))[0] == "tried":
-            number, _, last = self.calls[ev[1]][1]
+        elif kind == "launched" and (ev[1] in self.commands or self.calls.get(ev[1], ("",))[0] == "tried"):
+            how, data = self.calls.get(ev[1], (None, None))
+            number, last = (data[0], data[2]) if how == "tried" else ("", False)
             self.running[ev[1]] = (number, last, ev[2])
             if not number:
                 command = self.commands.get(ev[1], "")
