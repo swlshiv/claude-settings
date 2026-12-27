@@ -51,7 +51,8 @@ import workflow_steps as ws  # noqa: E402  the one home of the step parser
 from test_ci_scope import DOC_CASES, DOC_FLAGS, doc_groups, step_runs, suite_steps, run as scope_run  # noqa: E402  ci-scope.sh run in a temp repo, the doc groups, the step `if:` reader, the suite-step reader
 from test_windows_split import (  # noqa: E402  the one home of the `if:` evaluator, the scope conditions and the doc condition builder
     NO_MD_SCOPE_CONDITION, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
-    SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_DECISIONS_RULES_SKILLS, SCOPE_DOC_RULES, SCOPE_DOC_RULES_AGENTS, SCOPE_DOC_SKILLS,
+    SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_DECISIONS_RULES_SKILLS, SCOPE_DOC_DECISIONS_RULES_SKILLS_OTHER, SCOPE_DOC_RULES,
+    SCOPE_DOC_RULES_AGENTS, SCOPE_DOC_SKILLS,
     SCOPE_DOC_SKILLS_AGENTS,
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
@@ -292,8 +293,8 @@ DOC_STEPS = {
     'Blind brief fixture suite': ("skills", "agents"),
     'Git mailbox wait suite': ("skills", "decisions"),
     'Stop-hook cannot-claim suite': ("decisions", "rules"),  # its slug check stats docs/decisions/<id>.md (lint/report_guard.py _names_rule_id)
-    'Rule audit fixture suite': ("decisions", "rules"),
-    'Rule mechanization audit': ("decisions", "rules"),
+    'Rule audit fixture suite': ("decisions", "rules", "skills", "other"),  # it and the audit read probes.md, the ci-hygiene skill and the debts README
+    'Rule mechanization audit': ("decisions", "rules", "skills", "other"),
     'Route judge measure fixture suite': ("decisions", "rules", "other"),
     'Landed-directory check fixture suite': ("skills", "decisions"),  # HelperHomeRecordTests reads the helper-home decision record
     'Artifact cite check': ("decisions", "other"),
@@ -349,6 +350,7 @@ SCOPE_OF = {
     frozenset(["skills", "agents"]): SCOPE_DOC_SKILLS_AGENTS,
     frozenset(["decisions", "rules"]): SCOPE_DOC_DECISIONS_RULES,
     frozenset(["decisions", "rules", "other"]): SCOPE_DOC_DECISIONS_RULES_OTHER,
+    frozenset(["decisions", "rules", "skills", "other"]): SCOPE_DOC_DECISIONS_RULES_SKILLS_OTHER,
     frozenset(["decisions", "other"]): SCOPE_DOC_DECISIONS_OTHER,
     frozenset(["decisions", "map", "other"]): SCOPE_DOC_DECISIONS_MAP_OTHER,
     frozenset(["skills", "other"]): SCOPE_DOC_SKILLS_OTHER,
