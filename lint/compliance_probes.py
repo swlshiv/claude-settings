@@ -165,7 +165,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   of a child's own script too, is guessed, and an `if:` whose answer changes with those values is unread. One more is
   known, on merge_group: the output that an earlier step's script writes once, with `echo "n=${VAR}" >>
   "$GITHUB_OUTPUT"` after plain commands only, from an `env:` value that is a test, which is judged there. Each later
-  line writes a fixed text under another name, or only tests and prints. Five items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
+  line writes a fixed text under another name, or only tests and prints. Six items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
   ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. Off a Mac, a step
@@ -234,11 +234,26 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   each composite `run:` step needs the line in its own `shell:`, a `timeout-minutes` on its step is a gap, and its
   `run:` step needs the job's CI_DOWNLOADS `uses:`. A job with an `actions/checkout` step, a `run:` step or not, is a
   gap unless git's silence stop is set for that step (ci_silence_stop). A checkout inside a local action is not read.
-  A missing action file or a `uses:` expression is unknown. Unknown: a shell that is an expression or a block scalar, and a workflow
-  or job that is not read. Exit
+  A missing action file or a `uses:` expression is unknown. A time cap in a command is a gap too: a `timeout` or `gtimeout`
+  with a duration other than 0 before a command, in a `run:` step (a local action's too) or in a tracked shell script that
+  the step names, one level down; `--global-timeout` of a Playwright command; and `globalTimeout` in a tracked Playwright
+  config. A probe or a loop that sleeps to wait for a server, and that neither tests nor builds, is no cap. In a file that
+  TEST_PATH matches, only a cap on a command that tests or builds counts. Not read: caps in make recipes, npm scripts and
+  Python or Node `timeout=`, scripts that scripts call, scripts named through a variable (`$GITHUB_WORKSPACE/x.sh`,
+  `$GITHUB_ACTION_PATH/x.sh`), a cap held in a variable (`$TMO cmd`) and a PowerShell step. Unknown: a shell that is an
+  expression or a block scalar, and a workflow or job that is not read. Exit
   1 on any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
   reads itself, rulesets, branch protection, a remote reusable workflow, a remote action's steps, and a local action
   that no job uses.
+  scope-flag (skill ci-hygiene, steps 3, 16 and 19), in the needed jobs of a workflow that holds the rollup: a job or a
+  step that runs a check, whose `if:` reads a step or job output, on a push, a `schedule` run and a `workflow_dispatch`
+  run of a workflow that has that trigger. A gap when the value the scope script leaves there by default turns it off.
+  ci_written_flag reads that value: only an `if` on the event's name picks its arm, and any other block is skipped. A push
+  branch that sets 'false' passes and is named. A test that stays off for every value but 'false' is off by the event and
+  is not judged. An output that nothing shows how to read is unknown, unless the test runs when it is empty: then the
+  pass line says so. A step or job that a failed scope job turns off is a gap where the rollup does not need that job; a
+  whole job that skips is none where the shared all-jobs-passed action fails on it (no `scope-skips` name).
+  Not read: a script that the scope step calls, a value set through GITHUB_ENV, and `paths:` and `branches:` filters.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Under `strict` alone,
   the files of the child's `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row
@@ -330,6 +345,7 @@ from ui_suffixes import SCREEN_SUFFIXES, app_files, has_reader, screen_files  # 
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
+from guard_core import _walk_wrappers, _wrapper_flags  # noqa: E402  the one home of a command wrapper's flags
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
 from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy command (the CPU brake's read)
 from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
@@ -3736,18 +3752,23 @@ class CiWorkflow:
             return "unknown", "may run on a draft and %s" % hidden
         return "pass", "only detect steps, lint commands and bookkeeping, lint or setup actions run on a draft"
 
+    def rollup_step(self):
+        """The rollup's step that uses the shared all-jobs-passed action, which fails on a skipped needed job, else None."""
+        from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB, ALL_JOBS_PASSED_USES, REMOTE_ACTION, step_key, yaml_scalar
+        return next((step for step in self.steps(ALL_JOBS_PASSED_JOB)
+                     if yaml_scalar(step_key(step, "uses") or "").startswith((REMOTE_ACTION + "@", ALL_JOBS_PASSED_USES))), None)
+
     def skips_named(self):
         """The jobs the rollup step's `scope-skips` input names: a skip of one of them may pass."""
-        from all_jobs_passed_rules import (ALL_JOBS_PASSED_JOB, ALL_JOBS_PASSED_USES, REMOTE_ACTION, step_key,
-                                           step_with, yaml_scalar)
-        for step in self.steps(ALL_JOBS_PASSED_JOB):
-            if yaml_scalar(step_key(step, "uses") or "").startswith((REMOTE_ACTION + "@", ALL_JOBS_PASSED_USES)):
-                try:
-                    got = json.loads(step_with(step, "scope-skips") or "{}")
-                except ValueError:
-                    return set()
-                return {name for name, flags in got.items() if flags} if isinstance(got, dict) else set()
-        return set()
+        from all_jobs_passed_rules import step_with
+        step = self.rollup_step()
+        if step is None:
+            return set()
+        try:
+            got = json.loads(step_with(step, "scope-skips") or "{}")
+        except ValueError:
+            return set()
+        return {name for name, flags in got.items() if flags} if isinstance(got, dict) else set()
 
     def queue_bases(self, job, room=200):
         """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run, and for a
@@ -4055,6 +4076,362 @@ def ci_hand_quotes(root):
     return frozenset(re.sub(r"^(?:- )?run:[ \t]+", "", quote.strip()) for quote in passed[row][1:-1].split('" and "'))
 
 
+# The `scope-flag` item (skill ci-hygiene, steps 3, 16 and 19): the events other than a pull request that start a scope test.
+CI_OTHER_EVENTS = (("push", "a push"), ("schedule", "the daily run"), ("workflow_dispatch", "a hand-started run"))
+CI_ENV_REF = re.compile(r"(?<![\w.])env\.(\w+)(?:\s*(==|!=)\s*'(true|false)')?")
+CI_MATRIX_TEST = re.compile(r"matrix\.[\w.-]+(\s*(==|!=)\s*('[^']*'|[\w.]+))?")
+CI_EVENT_EXPR = re.compile(r"\$\{\{\s*github\.event_name\s*\}\}")
+CI_OUTPUT_NAME = r"(?:^|\n|\\n)%s=(.*?)(?=\n|\\n|$)"  # `name=value` in the text an `echo` or a `printf` writes
+CI_NOT_THE_OUTPUT = re.compile(r">&2|/dev/null|GITHUB_(?:STEP_SUMMARY|ENV)")
+
+
+def ci_scope_expr(flow, job, expr, step=""):
+    """An `if:` without `${{ }}`, each `env.NAME` that the file sets put in as its test or its text, and each `matrix.`
+    comparison read as true."""
+    from all_jobs_passed_rules import unwrap
+    env = {**env_values(flow.text, 0), **env_values(flow.block(job), 4), **env_values(step, 8)}
+
+    def value(found):
+        text = env.get(found.group(1))
+        compared = found.group(2)
+        if text is None:
+            return found.group(0)
+        whole = CI_EXPR.fullmatch(text)
+        if not whole:
+            return found.group(0) if "${{" in text or "'" in text else "'%s'%s" % (text, found.group(0)[len("env.") + len(found.group(1)):])
+        inner = whole.group(1).strip()
+        # An env value is a string, so a test compared with 'true' or 'false' is the test itself, or its negation.
+        if compared and ci_is_test(inner):
+            return "%s(%s)" % ("" if (compared == "==") == (found.group(3) == "true") else "!", inner)
+        return "(%s)%s" % (inner, found.group(0)[len("env.") + len(found.group(1)):])
+
+    return CI_MATRIX_TEST.sub("True", CI_ENV_REF.sub(value, unwrap(expr) or ""))
+
+
+def ci_event_test(words, names, event):
+    """(holds, names the event) for one `[ "$EVENT" = x ]` test on a run of `event`, else None. `names`: the variables that
+    hold the event."""
+    if words[:1] in (["["], ["[["]):
+        words = words[1:-1]
+    elif words[:1] == ["test"]:
+        words = words[1:]
+    else:
+        return None
+    if len(words) != 3 or words[1] not in ("=", "==", "!="):
+        return None
+    for variable, literal in ((words[0], words[2]), (words[2], words[0])):
+        if variable.strip("${}") in names and variable.startswith("$"):
+            same = literal == event
+            return same != (words[1] == "!="), same and words[1] != "!="
+    return None
+
+
+def ci_written_flag(script, env, output, event):
+    """(value, set by a branch that names the event) of the output `output` after `script` runs on `event`. The value: the
+    text written, "" when nothing writes it, None when that cannot be read. Only an `if` on the event's name picks its arm:
+    any other block is skipped, so the assignment above it stands. `env`: {name: value or None} at the start."""
+    if "GITHUB_OUTPUT" not in script or ("<<" in script and re.search(r"<<-?\s*[\"']?\w+[^\n]*GITHUB_OUTPUT|GITHUB_OUTPUT[^\n]*<<", script)):
+        return None, False
+    ends = []
+    text = "\n".join(uncommented(strip_heredoc_bodies(CI_EVENT_EXPR.sub("$GITHUB_EVENT_NAME", script))))
+    segments = [segment.strip() for segment in split_segments(text, ends)]
+    names = {"GITHUB_EVENT_NAME"} | {name for name, value in env.items() if value == event}
+    values = dict(env)
+    frames = []  # [kind "event" or "other", this arm runs, an arm ran, this arm names the event]
+    value, explicit, written, maybe = "", False, False, False
+    explicits = set()
+    condition = None  # [the keyword, its tests so far, only `||` joins them]
+    chain = None  # the answer of an event test that `&&` or `||` hangs the next command on: True, False or "unread"
+
+    def reading(word):
+        return re.sub(r"\$\{(\w+)\}|\$(\w+)", lambda m: values.get(m.group(1) or m.group(2)) or "\0", word)
+
+    for segment, end in zip(segments, ends):
+        while True:
+            head = re.match(r"(then|do|else|fi|done|esac|\{|\})(?:\s+|$)", segment)
+            if not head:
+                break
+            word, segment = head.group(1), segment[head.end():]
+            if word in ("fi", "done", "esac") and frames:
+                frames.pop()
+            elif word == "else" and frames:
+                frames[-1][1], frames[-1][3] = not frames[-1][2], False
+        opens = re.match(r"(if|elif|while|until|for|case)\s+", segment)
+        if opens or condition:
+            if opens:
+                condition = [opens.group(1), [], True]
+                segment = segment[opens.end():]
+            words = segment_tokens(strip_redirections(segment)) or []
+            condition[1].append(ci_event_test(words, names, event))
+            if end in ("&&", "||", "|"):
+                condition[2] = condition[2] and end == "||"
+                continue
+            keyword, tests, joined = condition
+            condition = None
+            known = keyword in ("if", "elif") and joined and all(tests)
+            holds, named = known and any(test[0] for test in tests), known and any(test[1] for test in tests)
+            if keyword != "elif":
+                frames.append(["event" if known else "other", holds, holds, named])
+            elif frames:
+                if not known:
+                    frames[-1][0] = "other"
+                else:
+                    frames[-1][1], frames[-1][3] = holds and not frames[-1][2], named
+                    frames[-1][2] = frames[-1][2] or holds
+            continue
+        if not segment:
+            continue
+        hung, chain = chain, None
+        unread = any(frame[0] == "other" for frame in frames) or hung == "unread"
+        if any(frame[0] == "event" and not frame[1] for frame in frames) or hung is False:
+            chain = hung if end in ("&&", "||") else None
+            continue
+        words = segment_tokens(strip_redirections(segment))
+        if words is None:
+            maybe = maybe or "GITHUB_OUTPUT" in segment or output in segment
+            continue
+        test = ci_event_test(words, names, event)
+        if end in ("&&", "||"):
+            chain = "unread" if test is None or unread else test[0] == (end == "&&")
+        if test is not None:
+            continue
+        if words[:1] in (["export"], ["local"], ["readonly"]):
+            words = words[1:]
+        if words and all(ASSIGNMENT.match(word) for word in words):
+            if not unread:
+                for word in words:
+                    name, _, raw = word.partition("=")
+                    read_value = None if "$(" in raw or "`" in raw else reading(raw)
+                    values[name] = None if read_value is None or "\0" in read_value else read_value
+                    if any(frame[0] == "event" and frame[3] for frame in frames):
+                        explicits.add(name)
+                    else:
+                        explicits.discard(name)
+                    if raw in ("$GITHUB_EVENT_NAME", "${GITHUB_EVENT_NAME}"):
+                        names.add(name)
+            continue
+        if words[:1] == ["exit"] and not unread:
+            break
+        found, opaque = None, False
+        if words[:1] in (["echo"], ["printf"]) and not CI_NOT_THE_OUTPUT.search(segment):
+            args = [word for word in words[1:] if word not in ("-e", "-n", "--")]
+            said = " ".join(args)
+            if words[0] == "printf" and args:
+                rest = iter(args[1:])
+                said = re.sub(r"%s", lambda m: next(rest, ""), args[0])
+            found = re.findall(CI_OUTPUT_NAME % re.escape(output), said)
+            opaque = not found and "GITHUB_OUTPUT" in segment and not re.match(r"[\w-]+=", said)
+        elif "GITHUB_OUTPUT" in segment and words:
+            opaque = True
+        if not found and not opaque:
+            continue
+        if unread:
+            maybe = True
+            continue
+        if opaque:
+            value, explicit, written = None, False, True
+            continue
+        raw = found[-1]
+        read_value = None if "$(" in raw or "`" in raw else reading(raw)
+        value = None if read_value is None or "\0" in read_value else read_value
+        written = True
+        source = re.fullmatch(r"\$\{?(\w+)\}?", raw)
+        explicit = any(frame[0] == "event" and frame[3] for frame in frames) or bool(source and source.group(1) in explicits)
+    if not written and maybe:
+        return None, False
+    return value, explicit
+
+
+def ci_env_value(flow, job, inner, event, seen):
+    """("true" or "false", or None when it cannot be told, a source of it is not read) of the `env:` test `inner` of `job`
+    on a run of `event`. A source that is not read stands as empty, and then only "true" is an answer."""
+    refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
+    read_as = {ref: ci_flag_default(flow, ref, job, event, seen) for ref in refs}
+    values = {ref: value for ref, (value, _, _) in read_as.items()}
+    unread = any(program for _, _, program in read_as.values())
+    answer = ci_scope_eval(flow, job, inner, event, values)
+    if answer is None:
+        answer = ci_scope_eval(flow, job, inner, event, {ref: value or "" for ref, value in values.items()}) or None
+    return (None if answer is None else str(answer).lower()), unread
+
+
+def ci_flag_default(flow, ref, job, event, seen=()):
+    """(value, set by a branch that names the event, the program that sets it is not read) of the output `ref` that job `job`
+    reads, on a run of `event`."""
+    from all_jobs_passed_rules import step_key, yaml_scalar
+    from workflow_steps import step_map
+    if (ref, job) in seen:
+        return None, False, True
+    seen = (*seen, (ref, job))
+    kind, name, _, output = ref.split(".")
+    fallback = None
+    if kind == "needs":
+        if name not in flow.needs(job) or flow.block(name) is None:
+            return None, False, True
+        runs = flow.runs(name, event, False)
+        if not runs:
+            return (None if runs is None else ""), False, runs is None
+        mapped = re.search(r"^    outputs:[ \t]*\n(?:(?:      .*)?\n)*?      %s:[ \t]*\$\{\{ *steps\.([\w-]+)\.outputs\."
+                           r"([\w-]+) *(?:\|\| *'([^']*)' *)?\}\}[ \t]*$" % re.escape(output), flow.block(name) + "\n", re.M)
+        if not mapped:
+            return None, False, True
+        job, name, output, fallback = name, mapped.group(1), mapped.group(2), mapped.group(3)
+    step = next((step for step in flow.steps(job) if step_key(step, "id") == name), None)
+    if step is None:
+        return None, False, True
+    runs = flow.step_runs(job, step, event, False)
+    if step_key(step, "run") is None:  # an action's output, such as a cache hit, is no scope script's
+        value, explicit, unread = ("" if runs is False else None), False, False
+    elif not runs:
+        value, explicit, unread = (None if runs is None else ""), False, runs is None
+    elif step_key(step, "shell") not in (None, "bash", "sh") \
+            and "hang-shell" not in (step_key(step, "shell") or ""):
+        value, explicit, unread = None, False, True
+    else:
+        env, guessed = {}, False
+        for key, raw in {**env_values(flow.text, 0), **env_values(flow.block(job), 4), **step_map(step, "env")}.items():
+            text = yaml_scalar(raw)
+            whole = CI_EXPR.fullmatch(text)
+            if not whole:
+                env[key] = None if "${{" in text else text
+                continue
+            inner = whole.group(1).strip()
+            if inner == "github.event_name":
+                env[key] = event
+            elif ci_is_test(inner):
+                env[key], unread = ci_env_value(flow, job, inner, event, seen)
+                guessed = guessed or unread
+            else:
+                env[key] = None
+        script = ci_script(step)
+        value, explicit = ci_written_flag(script, env, output, event)
+        unread = value is None or guessed
+    if value == "" and fallback is not None:
+        value = fallback
+    return value, explicit, unread
+
+
+def ci_scope_eval(flow, job, inner, event, values, results=None):
+    """ci_eval of the prepared `if:` `inner` of `job`, each output ref read from `values` ({ref: value, None to try all})."""
+    return ci_eval(inner, event, False, results or dict.fromkeys(flow.ancestors(job), "success"),
+                   lambda ref, queued: values.get(ref))
+
+
+def ci_gated(flow, job, inner, event, refs):
+    """False when the `if:` stays off on `event` for every value its outputs can take but an exact 'false': the event, not
+    the scope, turns it off. A test that reads 'false' beside another output is a partner step."""
+    values = [value for value in dict.fromkeys(["true", ""] + re.findall(r"'([^']*)'", inner)) if value != "false"]
+    if len(refs) > CI_MAX_OUTPUTS:
+        return True
+    return any(ci_scope_eval(flow, job, inner, event, dict(zip(refs, picked))) is not False
+               for picked in itertools.product(values, repeat=len(refs)))
+
+
+def ci_scope_judge(flow, job, inner, event):
+    """(grade, ref, what the ref holds, pushed off, unread refs) of one `if:` of `job` on a run of `event`, or None when it
+    reads no output. `pushed off`: the outputs that a push branch of the scope script sets to 'false'."""
+    refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
+    if not refs:
+        return None
+    if ci_unread(inner, event):
+        return "unknown", refs[0], None, [], []
+    if not ci_gated(flow, job, inner, event, refs):
+        return None
+    read_as = {ref: ci_flag_default(flow, ref, job, event) for ref in refs}
+    values = {ref: value for ref, (value, _, _) in read_as.items()}
+    unread = [ref for ref, (_, _, program) in read_as.items() if program]
+    pushed = []
+    if event == "push":
+        pushed = [ref for ref, (value, explicit, _) in read_as.items() if value == "false" and explicit]
+        values.update(dict.fromkeys(pushed, "true"))
+    answer = ci_scope_eval(flow, job, inner, event, values)
+    if answer is None:  # an unread output stands as empty: what the test reads when nothing sets it
+        answer = ci_scope_eval(flow, job, inner, event, {ref: "" if value is None else value for ref, value in values.items()})
+        if answer is not True:
+            ref = next((ref for ref, value in values.items() if value is None), refs[0])
+            return "unknown", ref, None, pushed, unread
+    if answer:
+        return "pass", None, None, pushed, unread
+    ref = next((ref for ref, value in values.items() if value is not None and value != "true"), refs[0])
+    return "gap", ref, values[ref], pushed, unread
+
+
+def ci_scope_flags(flow, needed, events, rollup):
+    """[(grade, why)] of the `scope-flag` item of one workflow that holds the rollup: the needed jobs and steps that a scope
+    output turns off on an event of CI_OTHER_EVENTS or on a failed scope job."""
+    from all_jobs_passed_rules import step_key
+    from test_windows_split import condition_of
+    said = dict(CI_OTHER_EVENTS)
+    lines, pushed_off, unread_scripts, failed = {}, [], [], []
+    for job in needed:
+        if flow.block(job) is None:
+            continue
+        steps = [step for step in flow.steps(job) if not ci_light_step(step, False, skipped=True)]
+        if not steps and flow.steps(job):
+            continue
+        head = flow.condition(job)
+        job_if = ci_scope_expr(flow, job, condition_of(head)) if head else ""
+        for event, _ in CI_OTHER_EVENTS:
+            if event not in events:
+                continue
+            tests = [(None, job_if)] if CI_OUTPUT_REF.search(job_if) else []
+            if not tests and flow.runs(job, event, False) is False:
+                continue
+            tests += [(step, ci_scope_expr(flow, job, step_key(step, "if"), step)) for step in steps if step_key(step, "if")]
+            for step, inner in tests:
+                found = ci_scope_judge(flow, job, inner, event)
+                if found is None:
+                    if step is None:
+                        break
+                    continue
+                grade, ref, value, pushed, unread = found
+                pushed_off += [name.split(".")[3] for name in pushed]
+                unread_scripts += [name.split(".")[3] for name in unread]
+                if grade != "pass":
+                    key = (grade, job, ref, step is None, value)
+                    lines.setdefault(key, (None if step is None else ci_label(step)[:40], []))[1].append(said[event])
+                    if step is None:
+                        break
+        # A failed scope job: only where the rollup does not need it does the run stay green.
+        for scope in flow.needs(job):
+            if scope in flow.needs(rollup) or flow.block(scope) is None or "needs.%s.outputs." % scope not in job_if + " ".join(
+                    ci_scope_expr(flow, job, step_key(step, "if"), step) for step in steps):
+                continue
+            results = dict.fromkeys(flow.ancestors(job), "success")
+            results[scope] = "failure"
+            event = next((name for name in ("pull_request", *said) if name in events), "push")
+            empty = lambda ref, queued: "" if ref.startswith("needs.%s.outputs." % scope) else None
+            job_skips = ci_eval(condition_of(head or "${{ success() }}"), event, False, results, empty) is False
+            if job_skips and flow.rollup_step() is not None and job not in flow.skips_named():
+                continue  # the rollup fails on the skipped job, so the run is red
+            for step in steps:
+                expr = step_key(step, "if")
+                off = expr and ci_eval(ci_scope_expr(flow, job, expr, step), event, False, results, empty) is False
+                if job_skips or off:
+                    failed.append(("gap", "job %s: step %s skips when job %s fails, and %s does not need %s, so that check stays "
+                                   "green; add %s to its `needs:`" % (job, ci_label(step)[:40], scope, rollup, scope, scope)))
+                    break
+    found = []
+    for (grade, job, ref, whole, value), (label, when) in lines.items():
+        start = "job %s" % job if whole else "job %s: step %s" % (job, label)
+        edit = "write that test as `(%s == 'true' || github.event_name != 'pull_request')`" % ref
+        when = " and ".join(dict.fromkeys(when))
+        if grade == "gap":
+            held = "is empty there" if value == "" else "is '%s' there by default" % value
+            found.append(("gap", "%s skips on %s: `%s` %s; %s" % (start, when, ref, held, edit)))
+        else:
+            found.append(("unknown", "%s may skip on %s: what sets `%s` cannot be read; %s" % (start, when, ref, edit)))
+    found += dict.fromkeys(failed)
+    if found:
+        return found
+    fine = "no scope flag turns a check off on a push, a daily run or a hand-started run"
+    if pushed_off:
+        fine += "; the scope script itself turns off on a push: %s" % ", ".join(dict.fromkeys(pushed_off))
+    if unread_scripts:
+        fine += "; a scope script is not read for: %s" % ", ".join(dict.fromkeys(unread_scripts))
+    return [("pass", fine)]
+
+
 def ci_items(root, files, rel, flow):
     """(item lines, grades) for one workflow that holds the rollup."""
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup  # lazy, as in ci_eval
@@ -4119,6 +4496,7 @@ def ci_items(root, files, rel, flow):
                 items.append(("queue-ready", "gap", "job %s skips on merge_group, so the rollup fails there" % job))
             room = 300 - len("  queue-ready: unknown - job %s:  (%s)" % (job, rel))
             items += [("queue-ready", grade, "job %s: %s" % (job, why)) for grade, why in flow.queue_bases(job, room)]
+    items += [("scope-flag", grade, why) for grade, why in ci_scope_flags(flow, needed, events or {}, rollup)]
     for name, fine in (("pull-request", "runs on ready_for_review"), ("draft-skip", "a draft runs no heavy needed job"),
                        ("queue-ready", "merge_group trigger, rollup and diff bases read well"
                         + "".join("; narrowed by %s; its script is not read" % n for n in sorted(flow.narrowings)))):
@@ -4265,6 +4643,7 @@ def ci_local_actions(root, files, steps, parent, seen):
                 fault = ("gap", "a `run:` step has no `shell:`") if shell is None else ci_shell_fault(shell, wrapper)
                 if fault:
                     found.append((fault[0], "%s: %s" % (label, fault[1]), rel))
+                found += ci_run_findings(root, files, step, label, ci_step_folder(step, ""), rel)
             nested, nested_ran = ci_local_actions(root, files, inner, parent, seen)
         except ValueError as err:
             found.append(("unknown", "cannot be read: %s" % err, rel))
@@ -4348,6 +4727,193 @@ def ci_silence_stop(levels):
     return None
 
 
+# A time cap in a command (decision hang-stop). `0` is no cap: `timeout 0` never ends the command.
+CI_TIMEOUTS = ("timeout", "gtimeout")
+CI_NO_CAP = re.compile(r"0*\.?0+[smhd]?")
+CI_LOOP_STARTS = ("for", "while", "until")
+CI_GLOBAL_FLAG = "--global-timeout"
+CI_PLAYWRIGHT_CONFIG = re.compile(r"(^|/)playwright(\.[\w-]+)*\.config\.[cm]?[jt]s$")
+CI_GLOBAL_KEY = re.compile(r"\bglobalTimeout[ \t]*:[ \t]*")
+CI_SYNTAX_ONLY = re.compile(r"\b(?:ba|da|z)?sh[ \t]+-[a-z]*n[a-z]*[ \t]+[^;&|\n]*")  # `bash -n x.sh` runs nothing of x.sh
+CI_NUMBERS = re.compile(r"[\d_.]+(\s*\*\s*[\d_.]+)*")
+
+
+def ci_words(part):
+    """The words of one simple command, its shell keywords, assignments, case-arm and function heads taken off. None when it
+    does not parse."""
+    words = segment_tokens(strip_redirections(part))
+    if words is None:
+        return None
+    if words[:1] == ["case"] and "in" in words:
+        words = words[words.index("in") + 1:]
+    while words:
+        word = words[0]
+        if (word in CI_SHELL_WORDS and word not in (*CI_LOOP_STARTS, "done")) or word == "function" or ASSIGNMENT.match(word) or word.endswith("()") \
+                or (word.endswith(")") and "(" not in word):
+            words = words[1:]
+        else:
+            break
+    return [GLUED_OPEN.sub("", words[0]), *words[1:]] if words else words
+
+
+def ci_cap_in(words):
+    """The words from `timeout` on when `words` caps the command after it, else None."""
+    for at, word in enumerate(words):
+        if basename(word) in CI_TIMEOUTS and _walk_wrappers((*words[:at], "x"))[0] == at:
+            after, flags = _wrapper_flags("timeout", words, at + 1)
+            if any(flag in ("--help", "--version") for flag, _ in flags) or len(words) < after + 2:
+                return None
+            return None if CI_NO_CAP.fullmatch(words[after]) else words[at:]
+    return None
+
+
+def ci_commands(script):
+    """[(text number, words or None)] of each simple command of `script` and of its substitutions, comments and heredoc bodies
+    aside."""
+    texts, too_deep = _substitutions("\n".join(uncommented(strip_heredoc_bodies(script))), arithmetic=False)
+    found = [(0, None)] if too_deep else []
+    for number, (text, _) in enumerate(texts):
+        for segment in split_segments(text):
+            found += [(number, ci_words(part)) for part in _ampersand_split(CI_FD_AMP.sub("", segment))]
+    return found
+
+
+def ci_tests_or_builds(words, depth=0):
+    """True when `words`, or the script they hand to another shell, tests or builds."""
+    if ci_hit_heavy(shlex.join(words)):
+        return True
+    inner = "" if depth else nested_script(words)
+    return bool(inner) and any(more and ci_tests_or_builds(more, 1) for _, more in ci_commands(inner))
+
+
+def ci_command_caps(script, depth=0):
+    """[(capped words, warm-up)] of the shell `script`, None in place of the words of a command that does not parse.
+    A probe that a loop which sleeps tries again, and an inline loop that sleeps, wait for a server: no cap on work."""
+    found, loops = [], []  # a loop: [its caps, it sleeps, it tests or builds]
+    number = 0
+    for text, words in ci_commands(script):
+        if text != number:
+            found += [cap for loop in loops for cap in loop[0]]
+            number, loops = text, []
+        if words is None:
+            found.append((None, False))
+            continue
+        if words[:1] and words[0] in CI_LOOP_STARTS:
+            loops.append([[], False, False])
+        if words[:1] == ["done"]:
+            if loops:
+                caps, sleeps, heavy = loops.pop()
+                target = loops[-1][0] if loops else found
+                target += [] if sleeps and not heavy else caps
+            continue
+        while words and words[0] in CI_LOOP_STARTS[1:]:
+            words = words[1:]
+        if not words or words[0] == "for":
+            continue
+        if loops:
+            loops[-1][1] = loops[-1][1] or basename(words[0]) == "sleep"
+            loops[-1][2] = loops[-1][2] or ci_tests_or_builds(words)
+        inner = "" if depth else nested_script(words)
+        capped = ci_cap_in(words)
+        if capped:
+            waits = bool(inner) and re.search(r"\b(until|while)\b", inner) and re.search(r"\bsleep\b", inner)
+            if not (waits and not ci_tests_or_builds(capped)):
+                (loops[-1][0] if loops else found).append((capped, False))
+        elif inner:
+            (loops[-1][0] if loops else found).extend(ci_command_caps(inner, 1))
+    return found + [cap for loop in loops for cap in loop[0]]
+
+
+def ci_global_flag(script):
+    """True when a Playwright command of `script` caps its whole run with CI_GLOBAL_FLAG."""
+    for _, words in ci_commands(script):
+        if words and any(basename(word) == "playwright" for word in words):
+            for at, word in enumerate(words):
+                flag, glued, value = word.partition("=")
+                if flag == CI_GLOBAL_FLAG and not CI_NO_CAP.fullmatch(value if glued else "".join(words[at + 1:at + 2])):
+                    return True
+    return False
+
+
+def ci_shown(words):
+    """A capped command as a line shows it: one line, 60 characters at most."""
+    return " ".join(" ".join(words).split())[:60]
+
+
+def ci_run_findings(root, files, step, label, folder, rel):
+    """[(grade, why, where)] of the time caps in one `run:` step and in the tracked shell scripts it names, one level down.
+    `folder`: the step's working directory, None when it is not one of the tree. `rel`: the file that holds the step."""
+    from all_jobs_passed_rules import step_key
+    script = ci_script(step)
+    if re.search(r"pwsh|powershell|\bcmd\b", step_key(step, "shell") or ""):
+        return []
+    found = []
+    flag = ("gap", "%s: `%s` caps the whole test run; delete the flag and keep `--timeout`, the limit of each test"
+            % (label, CI_GLOBAL_FLAG), rel)
+    for words, _ in ci_command_caps(script):
+        if words is None:
+            found.append(("unknown", "%s: a command does not parse as shell" % label, rel))
+        else:
+            found.append(("gap", "%s: `%s` caps its total time; delete `timeout` and its number: the hang stop ends a hung step"
+                          % (label, ci_shown(words)), rel))
+    if ci_global_flag(script):
+        found.append(flag)
+    try:
+        runs = CI_SYNTAX_ONLY.sub("true", "\n".join(uncommented(strip_heredoc_bodies(script))))
+        called = relative_scripts(runs, files, folder)
+    except CannotRun:
+        return found + [("unknown", "%s: which scripts it calls cannot be read" % label, rel)]
+    for path in dict.fromkeys(called):
+        text = read(root, path)
+        shell = path.endswith((".sh", ".bash")) or bool(re.match(r"#!.*\b(ba|da|z)?sh\b", text or ""))
+        if not shell:
+            continue
+        if text is None:
+            found.append(("unknown", "%s runs %s, which cannot be read as UTF-8" % (label, path), path))
+            continue
+        for words, _ in ci_command_caps(text):
+            if words is None:
+                continue  # a script file holds forms that this line reader does not take apart
+            after, _ = _wrapper_flags("timeout", words, 1)
+            # In a test file, a cap on one case is a hang guard (skill test-practices, P5).
+            if TEST_PATH.search(path) and not ci_tests_or_builds(words[after + 1:]):
+                continue
+            found.append(("gap", "%s runs %s, where `%s` caps its total time; delete `timeout` and its number: the hang stop "
+                          "ends a hung step" % (label, path, ci_shown(words)), path))
+        if ci_global_flag(text):
+            found.append(("gap", "%s runs %s, where `%s` caps the whole test run; delete the flag and keep `--timeout`, the "
+                          "limit of each test" % (label, path, CI_GLOBAL_FLAG), path))
+    return found
+
+
+def ci_step_folder(step, default):
+    """The folder a `run:` step starts in, "" for the root, None when it is not one of the tree."""
+    from workflow_steps import step_value
+    value = step_value(step, "working-directory")
+    return default if value is None else ci_folder(".", ci_scalar(value))
+
+
+def ci_run_caps(root, files):
+    """[(grade, why, where)] of each `globalTimeout` in a tracked Playwright config: a cap on the whole test run."""
+    from find_time_pinned import mask_js  # the one-pass JS masker
+    found = []
+    for rel in sorted(filter(CI_PLAYWRIGHT_CONFIG.search, files)):
+        text = read(root, rel)
+        if text is None:
+            found.append(("unknown", "cannot be read as UTF-8", rel))
+            continue
+        code = mask_js(text)
+        for key in CI_GLOBAL_KEY.finditer(code):
+            value = re.match(r"[^,}\n]*", code[key.end():]).group(0).strip()
+            if not CI_NUMBERS.fullmatch(value):
+                shown = re.match(r"[^,}\n]*", text[key.end():]).group(0).strip()
+                found.append(("unknown", "`globalTimeout: %s` is not a number that can be read; delete it" % shown[:40], rel))
+            elif all(number.strip("0_. \t") for number in value.split("*")):
+                found.append(("gap", "`globalTimeout` caps the whole test run; delete it and keep `timeout`, the limit of each "
+                              "test", rel))
+    return list(dict.fromkeys(found))
+
+
 def ci_hang_stop(root, files, rel, text, parent):
     """[(grade, why, where)] of one workflow for the `hang-stop` item, empty when it is in shape. `parent`: it is claude-settings."""
     from workflow_steps import job_block, step_value, workflow_parts
@@ -4385,6 +4951,10 @@ def ci_hang_stop(root, files, rel, text, parent):
                 fault = ci_shell_fault(workflow_shell if shell is None else shell, wrapper)
                 if fault:
                     faults.append((*fault, None))
+                moved = re.search(r"^ +working-directory:[ \t]*(\S.*?)[ \t]*$", block.split("    steps:")[0], re.M) \
+                    or re.search(r"^ +working-directory:[ \t]*(\S.*?)[ \t]*$", top, re.M)
+                faults += ci_run_findings(root, files, step, "step %s" % ci_label(step),
+                                          ci_step_folder(step, ci_folder(".", ci_scalar(moved.group(1))) if moved else ""), rel)
             for step in steps:
                 if not ci_scalar(step_value(step, "uses")).lower().startswith("actions/checkout@"):
                     continue
@@ -4984,11 +5554,12 @@ def probe_ci(root):
     grades |= {grade for grade, _, _ in clash}
     if not clash:
         lines.append("  group-clash: pass - no job's concurrency group is its workflow's group")
+    hang += ci_run_caps(root, files)
     lines += ["  hang-stop: %s - %s (%s)" % item for item in hang]
     grades |= {grade for grade, _, _ in hang}
     if not hang:
         lines.append("  hang-stop: pass - each `run:` step runs under hang-shell, each checkout has a silence stop for git, "
-                     "and no job or step caps its time")
+                     "and no job, step or command caps its time")
     if "gap" in grades:
         return finish("ci", lines, "out", 1)
     if "unknown" in grades:

@@ -35,7 +35,7 @@ session transcripts, not a repo.
 | Parallelism | `$PY $P/lint/compliance_probes.py lanecap .` reads each brief and plan for a lane cap (rule parallelism-no-guessed-lane-cap); read each hit in its file | exit 0. A cap the owner named passes: the probe passes a line that cites its source, `(owner, ...)` or the owner and a date, and a cap inside a pair of quotes. A brief or plan that cannot be read is named, and is unknown (exit 2) unless a cap is found <!-- probe:lanecap --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` <!-- probe:hooks --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"`. A hook that reads the tree it sits in runs through `run-hook.sh` (Hook runner, below) <!-- probe:hookpaths --> |
-| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests`, `hang-stop` and `group-clash` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `group-clash`, `queue-ready`, `edited-tests`, `shared-checks` and `hang-stop` pass; `edited-tests` may be n/a. A private repo with CI off may wait for compliance, and strict counts that wait as a miss <!-- probe:ci --> |
+| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests`, `hang-stop` and `group-clash` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `group-clash`, `queue-ready`, `edited-tests`, `shared-checks`, `scope-flag` and `hang-stop` pass; `edited-tests` may be n/a. A private repo with CI off may wait for compliance, and strict counts that wait as a miss <!-- probe:ci --> |
 | Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 <!-- probe:test-pick --> |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
 | Git | `gh api "repos/{owner}/{repo}/pulls?state=closed&per_page=20"` (read `merged_at`); `git log --first-parent --no-merges --oneline -20 origin/main`; `git grep -nE -e 'gh pr merge' -e 'enablePullRequestAutoMerge' -e 'pulls/[^ ]*/merge' -- ':!*.md'`, tests aside | `main` moves only by PR, and no workflow or script merges a PR or arms auto-merge outside the merge tool. One that does passes only where a record of the child quotes the owner's ruling for it <!-- hand:main-by-pr --> |
@@ -380,7 +380,8 @@ matches is n/a.
 step runs under the hang-shell line of skill `ci-hygiene` snippets, "Hang stop in a child repo", and its job has a
 claude-settings `uses:` at `@stable`. A local action that a job uses is read too. A job with `actions/checkout` also has
 git's silence stop ("Hang stop in a child repo"); a checkout inside a local action is not read. A remote reusable
-workflow, a remote action and a local action that no job uses are not read.
+workflow, a remote action and a local action that no job uses are not read. No command caps its total time either: no
+`timeout` or `gtimeout`, in a step or in a shell script the step names, and no Playwright `globalTimeout`.
 
 For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
 that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a
@@ -398,6 +399,8 @@ workflow with no `workflow_call`, `github.event_name == 'workflow_dispatch'` or 
 there: it is excused when only `if:` and `strategy:` read them, or an `env:` value that the probe judges:
 one of a step that no queue run starts, or of a gate whose script only writes it as above, tests it and prints. Any
 other `env:` read is unknown. A job `outputs:` map hands a read on, so its readers are followed over any number of jobs.
+`scope-flag` asks that no scope output turns a needed check off on a push, a daily run, a hand-started run or a failed
+scope job; the edit is `(<output> == 'true' || github.event_name != 'pull_request')`.
 The line for a job names its first such step, its `if:` and, where one is known, the edit that clears it.
 The module docstring holds the rest.
 
