@@ -8422,10 +8422,10 @@ class LinesUncommitted(AlignedSteps, unittest.TestCase):
         repo.write(ALIGNED_RECORD, aligned_record(ALIGNED_LINE38_NEW), stage=False)
         self.assert_named(repo, self.RULE, ALIGNED_RECORD)
 
-    def test_a_deleted_rule_file_is_named(self):
+    def test_a_deleted_record_is_named(self):  # its removal, once committed, owes the lines of the files that cite it
         repo = self.clean()
-        os.remove(os.path.join(repo.root, *self.RULE.split("/")))
-        self.assert_named(repo, self.RULE)
+        os.remove(os.path.join(repo.root, *ALIGNED_RECORD.split("/")))
+        self.assert_named(repo, ALIGNED_RECORD)
 
     def test_a_new_rule_file_in_a_new_folder_is_named(self):
         new = kind_path("rules") + "/new.md"
