@@ -89,6 +89,11 @@ STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 STALL_WATCH_SUITE = os.path.join(HERE, "test_stall_watch_stop.py")
 SIM_LEASE = os.path.join(HERE, "..", "bin", "sim-lease")
 TRANSCRIPT = os.path.join(HERE, "..", "lint", "_transcript.py")
+PRECOMPACT = os.path.join(HERE, "swlshiv_precompaction.py")
+PRECOMPACT_SUITE = os.path.join(HERE, "test_precompact_handoff.py")
+# The targets of the file replace that survives a reader (file_lock.replace_file and its callers), judged by
+# test_precompact_handoff.py. Each is laid out as a whole hooks folder, so the suite imports the mutated module.
+REPLACE_TARGETS = ("replacehome", "replaceoverride", "replacecheckout", "replacetree", "replaceprecompact")
 
 # A mutation names the file it breaks and the suite that must catch it. "guard" is the default, so
 # every mutation written before the watch existed reads unchanged.
@@ -110,6 +115,11 @@ TARGETS = {
     # lint/_transcript.py, which the guard loads for a page database call. The guard family is laid out as for "guard",
     # and the mutated file replaces the copy's lint/_transcript.py.
     "transcript": (TRANSCRIPT, SUITE, "GUARD_UNDER_TEST", "transcript"),
+    "replacehome": (os.path.join(HERE, "file_lock.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_home"),
+    "replaceoverride": (OVERRIDE, PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_over"),
+    "replacecheckout": (os.path.join(HERE, "guard_checkout.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_check"),
+    "replacetree": (os.path.join(HERE, "guard_shared_tree.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_tree"),
+    "replaceprecompact": (PRECOMPACT, PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_pre"),
 }
 
 # (label, anchor text found once in the source, its mutated replacement, target, required case
@@ -1770,7 +1780,7 @@ MUTATIONS = [
      "guard", "pointer: checkout of a branch in the pointer checkout is refused"),
 
     # RULE 0, worktree-home. Each mutant breaks one clause of
-    # docs/decisions/an-agent-outside-its-home-tree-must-stop.md. Each names the one case that kills it,
+    # docs/decisions/agent-outside-home-tree-stops.md. Each names the one case that kills it,
     # mostly `worktree_home_case`, the whole sequence: the bare family prefix ran every worktree-home case, 40 s a mutant.
     ("worktree-home: the first call from inside the worktree never writes the home record",
      '    if path_is_inside(cwd, candidate) is True:\n        write_agent_home(cwd, agent_id, candidate)',
@@ -1984,12 +1994,12 @@ MUTATIONS = [
      "guard", "env: run-file: a Python string with a Markdown sentence"),
     # RULE 0, session-home: the `session_home_*_case` log checks.
     ("session-home: an agent call writes the session's record",
-     '        return\n    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
+     '        return\n    where = drive_form_cwd(cwd)\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
      # An agent call from an agent-named tree is also shielded by session_home_agent_tree further
      # down, so dropping the agent_id return alone changes nothing the suite's case can see: the
      # mutant survives. The replacement switches both layers off, which is the rule broken: an
      # agent call writes the session's record.
-     '        globals()["session_home_agent_tree"] = lambda _lane: False\n    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
+     '        globals()["session_home_agent_tree"] = lambda _lane: False\n    where = drive_form_cwd(cwd)\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
      "guard", "session-home: an agent call writes and rewrites no session record"),
     ("session-home: ExitWorktree leaves the session's record",
      '        if tool == "ExitWorktree":',
@@ -4216,6 +4226,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_kill.py": ["kill", "git-env"],
     "hooks/guard_env.py": ["env", "git-env"],
     "hooks/guard_frozen.py": ["frozen"],
+    # hooks/guard_builder_js_merge.py holds the keep-both reading of a JS or TS test file in a builder's merge.
+    "hooks/guard_builder_js_merge.py": ["builder-refuse"],
     "hooks/guard_gh_token_print.py": ["gh-token-print"],
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
@@ -4302,6 +4314,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
+    # hooks/guard_pr_close.py holds the pr-close-needs-reason rule. Its mutants meet that family's section.
+    "hooks/guard_pr_close.py": ["pr-close-needs-reason"],
     # hooks/guard_pages.py holds the question-form loader the page rules call, the family copy of the crash refusal it prints,
     # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
@@ -4323,6 +4337,8 @@ GUARD_MODULE_DROPPED_SUITES = {
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
+    "hooks/guard_amend.py": "its cases are in hooks/test_guard_amend.py, which runs guard.py whole; no family of test_guard.py "
+                            "holds a case of its rule",
     "hooks/guard_zsh_var.py": "its cases are in hooks/test_guard_zsh_var.py, which runs guard.py whole; no family of test_guard.py "
                               "holds a case of its rule",
 }
@@ -4367,8 +4383,10 @@ def report_main(argv) -> int:
 # banchi: the TypeScript tier runs through the Playwright unit config (the `unit` script of app/package.json),
 # one file as a path argument. Its Python harness (harness/run.py) has no per-module runner of its own, so
 # the runner below imports one harness/tests/tN_*.py and calls its `run()` under `isolated_home()`, as
-# run.py does. A module is a suite only when it is green on a clean checkout: T6 needs demo-assets/ (its
-# photos are left out of the checkout), so it reads unusable. T7 is minutes long whole, so a changed T7 group
+# run.py does. Before the first harness import it starts a suite as banchi's Makefile does: BANCHI_HARNESS is 1, and the
+# runner's own interpreter folder leads PATH, so a suite's `python3` has the install's packages (the link is not
+# resolved, which would leave the venv). The py part checks out demo-assets/, which some suites read. A module is a
+# suite only when it is green on a clean checkout. T7 is minutes long whole, so a changed T7 group
 # module, harness/tests/t7/<group>.py, is a suite of its own when it defines CHECKS (`suite_filter` below; a
 # helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
 # an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
@@ -4391,6 +4409,8 @@ def report_main(argv) -> int:
 # the other suites, so a draft that edits only its inline checks runs no test.
 BANCHI_MODULE_RUNNER = """\
 import importlib, os, sys
+os.environ['PATH'] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get('PATH', os.defpath)
+os.environ['BANCHI_HARNESS'] = '1'
 sys.path.insert(0, os.getcwd())
 from harness.tests.home import isolated_home
 name = sys.argv[1][:-3].replace('/', '.')
@@ -4415,7 +4435,7 @@ if not passed:
 # banchi's per-file selector (scripts/tests-for.py), named by the ts and py parts. A commit that lacks the script has no
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
-HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
+HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
 MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
@@ -4491,7 +4511,7 @@ REPLAY_PROFILES = {
             "suite_filter": {"paths": r"^harness/tests/t7/", "keep": "defines_checks"},
             "argv": ["{deps}/venv/bin/python", "-c", BANCHI_MODULE_RUNNER, "{suite}"], "classify": "fail_line",
             "install": BANCHI_VENV,
-            "lockfile": "requirements.txt", "link": None, "sparse_skip": ["demo-assets", "vendor"],
+            "lockfile": "requirements.txt", "link": None, "sparse_skip": ["vendor"],
             "select": BANCHI_SELECT,
         },
         "selftest_py": {
@@ -4503,6 +4523,15 @@ REPLAY_PROFILES = {
             "code": NO_PRODUCT, "tests": r"^scripts/(?!worktree-provision-selftest\.)[^/]*-selftest\.sh$",
             "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None,
             "sparse_skip": ["demo-assets", "vendor"],
+        },
+        "browser": {
+            "code": r"^app/.*\.(ts|tsx|css)$", "tests": r"^app/tests/[^/]+\.spec\.ts$",
+            "select": BANCHI_SELECT, "pick_only": True,
+        },
+        "scripts": {
+            "code": r"^scripts/.*\.(py|sh)$",
+            "tests": r"^scripts/((?!worktree-provision-selftest\.)[^/]*-selftest\.(py|sh)|docs_audit/selftest_(?!data\.)[^/]+\.py)$",
+            "select": BANCHI_SELECT, "pick_only": True,
         },
     }},
     "mailaudit": {"parts": {
@@ -4537,8 +4566,11 @@ REPLAY_PROFILES = {
             "sparse_skip": [], "select": HOME_SELECT,
         },
         "swift": {
-            "code": r"\.swift$", "tests": r"^ios/HomeAppTests/([^/]+/)*[^/]*Tests\.swift$",
+            "code": r"\.swift$", "tests": r"^ios/(HomeAppTests|HomeAppKit/Tests)/([^/]+/)*[^/]*Tests\.swift$",
             "select": HOME_SELECT, "pick_only": True,
+            # `swift test` runs the kit package as one, so its manifest and sources pick all its tests.
+            "picks": {"ios/HomeAppKit/Package.swift": ["ios/HomeAppKit/Tests/"],
+                      "ios/HomeAppKit/Sources/": ["ios/HomeAppKit/Tests/"]},
         },
         "sh": {
             "code": r"^tools/[^/]+\.sh$", "tests": r"^tools/test_[^/]*\.sh$",
@@ -5841,6 +5873,7 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     env.pop("DECISION_WATCH_UNDER_TEST", None)
     env.pop("RULING_HOME_UNDER_TEST", None)
     env.pop("CALL_JUDGE_UNDER_TEST", None)
+    env.pop("PRECOMPACT_HANDOFF_UNDER_TEST", None)
     env[variable] = copy_path
     env["CLAUDE_CONFIG_DIR"] = config_dir
     env.pop("MUTATE_ONLY", None)
@@ -6029,6 +6062,15 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         if target == "transcript":
             with open(os.path.join(root, "lint", "_transcript.py"), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(sources[target].replace(old, new, 1))
+    elif target in REPLACE_TARGETS:
+        root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
+        tree = os.path.join(root, "hooks")
+        mutate_shared.guard_tree(tree)
+        lay_out_guard_reads(root)
+        tracked_tree.copy_tracked(root, *GUARD_READ_FOLDERS, root=os.path.dirname(HERE))
+        with open(os.path.join(tree, os.path.basename(TARGETS[target][0])), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(sources[target].replace(old, new, 1))
+        return os.path.join(tree, os.path.basename(PRECOMPACT))  # the suite puts its folder first on sys.path
     else:
         copy_path = os.path.join(work, "%s_%s.py" % (stem, mutate_shared.safe_name(name)))
         mutated = sources[target].replace(old, new, 1)

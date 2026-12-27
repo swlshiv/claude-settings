@@ -114,7 +114,7 @@ Owner, 2026-10-13 11:20 CDT: the reorient and re-read hooks live in claude-setti
 
 Reason for items 8 and 9: after /clear or a fork a session started blind. After compaction a session could work a turn before it read its handoff. The guard refuses that work at each call it judges. The Stop refusal catches a turn that ends unread. Reason for item 10: a compaction summary and an old handoff hold beliefs with no source.
 
-A handoff is a short-term note. It is never a ruling's only home (`memory-is-never-a-rulings-only-home`).
+A handoff is a short-term note. It is never a ruling's only home (`memory-never-rulings-only-home`).
 
 ## Every handoff and compaction check
 

@@ -26,6 +26,7 @@ import test_merge as tm  # noqa: E402  the git half's fixture and fakes (merge/t
 import test_lane_lint as tl  # noqa: E402  the lane lint's fixtures and bases (merge/test_lane_lint.py), one home: importing it runs none of its cases; it also sets the lint, hooks and testing paths
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py)
+from _test_standin import write_standin  # noqa: E402  the one home of a stand-in (lint/_test_standin.py)
 from test_cheap_lints import ALSO_FAILS_ON_BASE, BASE_NOT_READ, PASSES_ON_BASE  # noqa: E402  the three base phrases, one home: lint/test_cheap_lints.py BaseRun
 from workflow_steps import CHECKS_SUITE_JOBS, job_block, job_re, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
 import test_idle_prs as idle  # noqa: E402  the idle-red fake host (IdleHost) and its runs (one home: test_idle_prs.py); importing it runs none of its cases
@@ -271,10 +272,10 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         self.init_stub()
         self.on("feat", {merge.RECORDS_PAGE: tm.page()})  # a current page: a draft with no debt rebuilds nothing, pushes nothing, and marks ready; a case that stales the page pushes on purpose
 
-    def declare(self, names, stamp_kinds=False):
-        """Put the base's stamp on main with merge.readyChecks `names` (None: no key). Stamp kinds stay off, so no claim,
+    def declare(self, names, stamp_kinds=False, **fields):  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+        """Put the base's stamp on main with merge.readyChecks `names` (None: no key), and `fields` set in the merge block. Stamp kinds stay off, so no claim,
         unless stamp_kinds gives the repo's own kinds: a claim head needs its pending record."""
-        block = dict(tm.CONFIG["merge"])
+        block = dict(tm.CONFIG["merge"], **fields)
         if names is not None:
             block["readyChecks"] = names
         kinds = tm.CONFIG["kinds"] if stamp_kinds else []
@@ -284,16 +285,185 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         """feat carries a debt its page does not list, so a draft run rebuilds the page and would push it."""
         self.on("feat", {"debts/gap-one.md": tm.DEBT_TEXT})
 
-    def base_stamp(self, base, names):
+    def base_stamp(self, base, names, **fields):  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
         """A branch `base` on origin, made from main, whose stamp declares `names`. The pull request's base becomes it:
         a pull request's config is read from its own base, so the declaration lives there."""
         o = self.other
         tm.sh(o, "git", "fetch", "-q", "origin")
         tm.sh(o, "git", "checkout", "-q", "-B", base, "origin/main")
-        tm.put(os.path.join(o, ".github", "stamp.json"), json.dumps(dict(tm.CONFIG, merge=dict(tm.CONFIG["merge"], readyChecks=names))))
+        tm.put(os.path.join(o, ".github", "stamp.json"), json.dumps(dict(tm.CONFIG, merge=dict(tm.CONFIG["merge"], readyChecks=names, **fields))))
         tm.sh(o, "git", "commit", "-qam", f"{base}: declare the ready checks")
         tm.sh(o, "git", "push", "-q", "origin", base)
         self.host.base = base
+
+    def none_draft(self, stamp_kinds=False):  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+        """PR 7 is a draft under requiredChecks "none" whose base declares READY_WITH_ACTION, and every step of the stub passes."""
+        self.declare(list(READY_WITH_ACTION), stamp_kinds=stamp_kinds, requiredChecks="none")  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+        self.as_draft()
+
+    def as_draft(self):
+        """The host's PR 7 is this lane's draft, and every step of READY_WITH_ACTION passes."""
+        self.host.body, self.host.pulls, self.host.draft = tl.lane_body(tl.OWN), {}, True
+        self.use_ci_job([("PASS", name) for name in READY_WITH_ACTION], 0)
+
+    def asked_steps(self, base="main"):
+        """The steps the ci-job runs of the head have been asked for so far."""
+        return [n for call in self.runs_split(base)[0] for n in step_names(call["argv"])]
+
+    def join_refusal(self):
+        """The join's lane-lint read, the one `merge 7 --confirm` asks under "none". -> "" when a PASS counts, else the refusal.
+        The rollup reads not green, as with no CI: FakeHost.checks is the merge queue's scripted answer, not the check rows rollup_green reads."""
+        try:
+            with unittest.mock.patch.object(merge, "rollup_green", lambda h, n, head: False):
+                merge.lint_check(self.host, 7, dict(self.host.pr(7), branch="feat"), self.co, merge.DEFAULT_CONFIG)
+        except merge.Stop as e:
+            return str(e)
+        return ""
+
+    def take_posted(self):
+        """The newest comment the run posted goes into the repo's comment list, as GitHub would list it. -> its lines."""
+        body = self.host.posted[-1][1]
+        self.host.comments = [*self.host.comments, dict(tm.lint_comment(100 + len(self.host.comments), self.head("feat")), body=body)]
+        return body.splitlines()
+
+    def assert_posted_the_line(self, head, out):
+        self.assertEqual([n for n, _ in self.host.posted], [7], "want one lane-lint comment on #7 that says the ready checks ran: " + out)
+        lines = self.host.posted[0][1].splitlines()
+        for want in ("Head: " + head, "Result: PASS", tm.READY_RAN_LINE):
+            self.assertIn(want, lines, "the posted comment lacks the line %r: %s" % (want, lines))
+
+    def none_draft_with_pass(self, base, ran):
+        """A draft under requiredChecks "none" on base `base`, whose head holds a lane-lint PASS; `ran`: the PASS says the ready checks ran.
+        -> (rc, output, head, the steps the ci-job runs of the head were asked for)."""
+        self.declare(list(READY_WITH_ACTION), requiredChecks="none")
+        self.host.body, self.host.pulls, self.host.draft = tl.lane_body(tl.OWN), {}, True
+        if base != "main":
+            self.base_stamp(base, list(READY_WITH_ACTION), requiredChecks="none")  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+        head = self.head("feat")
+        self.host.comments = [tm.lint_comment(2, head, ready=ran)]
+        self.use_ci_job([("PASS", name) for name in READY_WITH_ACTION], 0)
+        rc, out = self.pre_ready()
+        return rc, out, head, [n for call in self.runs_split(base)[0] for n in step_names(call["argv"])]
+
+    def assert_runs_only_the_body_rows(self, base):
+        rc, out, head, asked = self.none_draft_with_pass(base, True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(asked, [ACTION_READY], "want only the row that reads the PR body run again; the PASS says the others ran: " + out)
+        self.assertEqual(self.host.readies, [7], out)
+        self.assertNotIn("draft run on GitHub", out, "a repo with no CI names a run on GitHub as the source: " + out)
+        self.assertRegex(out, r"(?i)lane-lint PASS.*%s|%s.*lane-lint PASS" % (head[:9], head[:9]), "no line names the lane-lint PASS on the head as the source: " + out)
+
+    def test_a_draft_under_none_with_a_pass_that_ran_the_ready_checks_runs_only_the_body_rows(self):
+        self.assert_runs_only_the_body_rows("main")
+
+    def test_the_same_holds_on_a_base_that_is_not_the_default(self):
+        self.assert_runs_only_the_body_rows("side")
+
+    def test_a_draft_under_none_with_a_pass_that_does_not_say_they_ran_runs_every_row(self):
+        rc, out, head, asked = self.none_draft_with_pass("main", False)
+        self.assertEqual(rc, 0, out)
+        every = sorted(bare for _job, bare in map(job_and_step, READY_WITH_ACTION))
+        self.assertEqual(sorted(asked), every, "a PASS that names no ready checks covered a row: " + out)
+        self.assert_posted_the_line(head, out)
+        self.take_posted()
+        self.assertEqual(self.join_refusal(), "", "the join does not count the PASS that --ready posted")
+        self.host.draft = True  # returned to draft and marked ready again, at the same head
+        rc, out = self.pre_ready()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.asked_steps()[len(asked):], [ACTION_READY], "a second ready mark of the same head ran the rows again: " + out)
+
+    def test_a_draft_under_none_posts_no_ready_line_without_a_pass_of_this_head_or_a_passing_row(self):
+        cases = (("no lane-lint PASS", None, False, False), ("the newest lint of the head is a FAIL", "FAIL", False, False),
+                 ("a PASS of an older head, then a commit", "PASS", True, False), ("a PASS with the line of an older head, then a commit", "ran", True, False),
+                 ("a ready row fails", "PASS", False, True))
+        self.none_draft()
+        for i, (label, lint, moves, fails) in enumerate(cases):
+            with self.subTest(label):
+                self.host.posted, self.host.draft = [], True
+                head = self.head("feat")
+                self.host.comments = [] if lint is None else [tm.lint_comment(2, head, "PASS" if lint == "ran" else lint, ready=lint == "ran")]
+                if moves:
+                    self.on("feat", {"more-%d.txt" % i: "a commit the lint never read\n"})
+                if fails:
+                    self.use_ci_job([("FAIL", READY_WITH_ACTION[0]), *(("PASS", name) for name in READY_WITH_ACTION[1:])], 1)
+                rc, out = self.pre_ready()
+                self.assertEqual(self.host.posted, [], "--ready posted a comment for a head with no PASS to add the line to: " + out)
+                if not fails:
+                    self.assertIn("--lane-lint 7", out, "--ready does not say to run the lane lint first: " + out)
+                    self.assertNotEqual(self.join_refusal(), "", "the join counts a head with no lane-lint PASS of its own: " + out)
+                if lint is None:
+                    lines = out.splitlines()
+                    told = [at for at, line in enumerate(lines) if "--lane-lint 7" in line]
+                    rows = [at for at, line in enumerate(lines) if line in verdict_lines(out)]
+                    self.assertTrue(rows, "premise: no row printed a verdict line: " + out)
+                    self.assertLess(told[0], rows[0], "with no lane-lint PASS, the lane lint is named only after the rows ran: " + out)
+
+    def test_a_draft_under_none_posts_the_ready_line_on_a_head_a_pass_carries_to(self):
+        self.none_draft()
+        for label in ("a clean merge of main on top of the linted head", "a replaced source with the same tree"):
+            with self.subTest(label):
+                self.host = tm.GitCommitsHost(self.co, self.other)  # the carry walks real parents and asks whether main holds the second one
+                self.as_draft()
+                o = self.other
+                tm.sh(o, "git", "fetch", "-q", "origin")
+                if label.startswith("a clean"):
+                    linted = self.head("feat")
+                    self.host.comments = [tm.lint_comment(2, linted)]
+                    self.on("main", {"main-moved.txt": "main\n"})
+                    tm.sh(o, "git", "fetch", "-q", "origin")
+                    tm.sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+                    tm.sh(o, "git", "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
+                    tm.sh(o, "git", "push", "-q", "origin", "feat")
+                else:
+                    head = self.head("feat")
+                    linted = tm.sh(o, "git", "commit-tree", head + "^{tree}", "-p", "origin/main", "-m", "the source")
+                    tm.sh(o, "git", "push", "-q", "origin", linted + ":refs/heads/source5")
+                    tm.sh(self.co, "git", "fetch", "-q", "origin")
+                    self.host.body += "\nReplaces #5\n"
+                    self.host.comments = []
+                    source = tm.lint_comment(3, linted, n=5)["body"]
+                    self.host.source_comments = lambda m: ({}, {5: [source]} if m == 5 else {})
+                head = self.head("feat")
+                self.assertNotEqual(head, linted, "premise: the live head is the linted head")
+                self.host.posted = []
+                rc, out = self.pre_ready()
+                self.assertEqual(rc, 0, out)
+                self.assert_posted_the_line(head, out)
+                others = [l for l in self.host.posted[0][1].splitlines() if not l.startswith("Head: ")]
+                self.assertTrue(any(linted[:9] in l for l in others), "the comment does not name the linted head %s: %s" % (linted[:9], others))
+                self.take_posted()
+                self.assertEqual(self.join_refusal(), "", "the join does not count the PASS that --ready posted")
+
+    def test_a_draft_under_none_posts_the_ready_line_before_a_ready_mark_left_to_a_person(self):
+        for label in ("the host refuses the ready mark", "a Record-claim head"):
+            with self.subTest(label):
+                claim = label.startswith("a Record")
+                self.none_draft(stamp_kinds=claim)  # glossary-ok: the repo's stamp.json config, a name kept unchanged, not a Verified line
+                if claim:
+                    self.claim_head()
+                self.host.ready_refuse = None if claim else "the mark was refused"
+                head = self.head("feat")
+                self.host.posted, self.host.comments = [], [tm.lint_comment(2, head)]
+                rc, out = self.pre_ready()
+                self.assertIn("ready by hand" if claim else "the mark was refused", out, "premise: the run did not leave the ready mark to a person: " + out)
+                self.assert_posted_the_line(head, out)
+                self.take_posted()
+                self.assertEqual(self.join_refusal(), "", "a ready mark set by hand is not counted: " + out)
+
+    def test_a_draft_under_none_whose_ready_line_cannot_be_posted_says_so_and_gives_the_remedy(self):
+        self.none_draft()
+        self.host.comments = [tm.lint_comment(2, self.head("feat"))]
+        logins = []
+
+        def refused(n, body):
+            logins.append(getattr(self.host, "post_as", None))
+            raise merge.Stop("HTTP 500: the comment was refused")
+        self.host.post_comment = refused
+        rc, out = self.pre_ready()
+        self.assertEqual(logins, [merge.GH_DEFAULT_LOGIN], "want one post, as the login whose PASS counts: " + out)
+        self.assertIn("the lane-lint comment was not posted on #7", out, "a failed post is not said: " + out)
+        self.assertTrue(self.host.readies == [] or "--lane-lint 7" in out, "a silent ready mark that the join refuses: " + out)
+        self.assertIn(tm.READY_RAN_LINE, out, "the text does not give the comment to post: " + out)
 
     def test_a_declared_step_that_fails_stops_the_draft_before_any_push_or_ready(self):
         self.declare(["check invariants"])
@@ -1298,16 +1468,19 @@ class PreReadyBaseRun(tl.CiJobStub, unittest.TestCase):
         self.git("add", "-A")
         self.git("-c", "user.name=lane", "-c", "user.email=lane@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
 
-    def make_repo(self, base_files, head_files, origin=True, remove=(), tip=None):
+    def make_repo(self, base_files, head_files, origin=True, remove=(), tip=None, texts=None, folder="repo"):
         """The checkout at <case>/repo: a base commit holding `base_files`, then a head commit that removes `remove` and adds `head_files`. origin/main
         names the base commit when `origin`. `tip` = (remove, add) makes origin/main name a commit T cut from the base commit instead: T removes the
         first list and adds the second, so the checkout is behind the tip and the merge base is the base commit (self.tip_sha is T). The base sha is
-        read as its commit is made. Each file's text is its own path."""
-        self.wt = os.path.join(self.t, "repo")
+        read as its commit is made. Each file's text is its own path, but `texts` (path -> text) adds base files with the text given. `folder`
+        names the checkout's folder."""
+        self.wt = os.path.join(self.t, folder)
         os.makedirs(self.wt)
         self.git("init", "-q")
         for path in base_files:
             tm.put(os.path.join(self.wt, path), path + "\n")
+        for path, text in (texts or {}).items():
+            tm.put(os.path.join(self.wt, path), text)
         self.commit("base")
         self.base_sha = self.git("rev-parse", "HEAD")
         target = self.base_sha
@@ -1535,6 +1708,110 @@ class PreReadyBaseRun(tl.CiJobStub, unittest.TestCase):
         self.assertEqual(match.group(1), self.base_sha[:9], "the row names %s as the base, not the merge base %s" % (match.group(1), self.base_sha[:9]))
         self.assertEqual(state, "fail", "a base pass turned the check's fail into %s: %s" % (state, out))
         self.assert_still_refuses(checks)
+
+    # A check that needs installed packages. The real bin/ci-job runs the workflow; npm, npx, pip and yarn are stand-ins that record their folder and arguments.
+    CHECK_DEPS = ("import os, sys\n"
+                  "wanted = sys.argv[1:] or ['installed']\n"
+                  "sys.exit(0 if all(os.path.exists(w) for w in wanted) and not os.path.exists('BROKEN') else 1)\n")
+    INSTALL_STEP = "      - name: Install deps\n        run: npm ci\n"
+    CHECK_STEP = "      - name: Check deps\n        run: python3 lint/check_deps.py\n"
+
+    def install_repo(self, steps, head_files=("BROKEN",), base_files=("base.txt",), remove=()):
+        """A checkout, in a folder with a space, whose job `checks` holds `steps`, with the stand-ins on PATH and a rerun cache of its own.
+        npm writes `installed`, and fails in a tree that holds NO_INSTALL."""
+        workflow = "name: t\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(steps)
+        self.make_repo(list(base_files), list(head_files), remove=remove, folder="a repo",
+                       texts={".github/workflows/checks.yml": workflow, "lint/check_deps.py": self.CHECK_DEPS,
+                              ".gitignore": "installed\ntyped\n"})
+        self.installs = os.path.join(self.t, "install-calls.txt")
+        stubs = os.path.join(self.t, "stubs")
+        os.makedirs(stubs)
+        record = "#!/bin/sh\necho \"$(pwd -P)|%s $*\" >> '" + self.installs.replace("\\", "/") + "'\n"
+        write_standin(stubs, "npm", record % "npm" + "if [ -e NO_INSTALL ]; then exit 1; fi\ntouch installed\n")
+        write_standin(stubs, "npx", record % "npx" + "touch typed\n")
+        write_standin(stubs, "pip", record % "pip")
+        write_standin(stubs, "yarn", record % "yarn")
+        env = unittest.mock.patch.dict(os.environ, {"PATH": os.pathsep.join([stubs, os.environ.get("PATH", "")]),
+                                                    "XDG_CACHE_HOME": os.path.join(self.t, "cache")})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("CI_JOB_NO_CACHE", "VERDICT_LOG"):
+            os.environ.pop(name, None)  # patch.dict puts both back
+
+    def base_installs(self):
+        """The stand-ins' calls made outside the checkout, each `<command> <args>`."""
+        if not os.path.exists(self.installs):
+            return []
+        with open(self.installs, encoding="utf-8") as f:
+            rows = [line.rstrip("\n").partition("|") for line in f]
+        return [call for where, _, call in rows if os.path.basename(where) != os.path.basename(self.wt)]
+
+    def assert_passes_on_base(self, out, name):
+        rest = self.phrase(out, "fail", name)
+        self.assertIsNotNone(rest, "no `fail %s (` line: %s" % (name, out))
+        self.assertRegex(rest, "^" + PASSES_ON_BASE, "the base read did not say the check passes on the base: %s" % out)
+
+    def test_a_check_that_needs_an_install_is_not_said_to_fail_on_the_base(self):
+        for listed in (True, False):
+            with self.subTest(listed_in_ready_checks=listed):
+                self.t = tempfile.mkdtemp(dir=tl.RUN_FOLDER)
+                self.init_stub()
+                self.install_repo([self.INSTALL_STEP, self.CHECK_STEP])
+                rows, state, out = self.pre_ready(["Install deps", "Check deps"] if listed else ["Check deps"])
+                self.assert_passes_on_base(out, "Check deps")
+                self.assertEqual(self.base_installs(), ["npm ci"], "the base copy did not install once: %s" % out)
+                self.assertEqual(state, "fail", out)
+
+    def test_a_check_that_needs_an_install_and_fails_on_the_base_says_also_fails(self):  # the control: green on the old code
+        """An install that CI skips, by an if: that reads false on a pull request, blocks nothing: the row still says the check also fails there.
+        The real bin/ci-job prints the skipped step's line, so this holds merge's copy of its wording equal to it."""
+        skipped = self.INSTALL_STEP + "        if: github.event_name == 'merge_group'\n"
+        for install, ran in ((self.INSTALL_STEP, ["npm ci"]), (skipped, [])):
+            with self.subTest(install_skipped=not ran):
+                self.t = tempfile.mkdtemp(dir=tl.RUN_FOLDER)
+                self.init_stub()
+                self.install_repo([install, self.CHECK_STEP], head_files=("note.txt",), base_files=("base.txt", "BROKEN"))
+                rows, state, out = self.pre_ready(["Check deps"])
+                rest = self.phrase(out, "fail", "Check deps")
+                self.assertIsNotNone(rest, "no `fail Check deps (` line: %s" % out)
+                self.assertRegex(rest, "^" + ALSO_FAILS_ON_BASE, "a check that truly fails on the base does not say so: %s" % out)
+                self.assertEqual(self.base_installs(), ran, "the base copy did not run exactly the installs CI would run: %s" % out)
+
+    def test_the_failing_checks_of_one_job_install_once_on_the_base(self):
+        second = "      - name: Check deps again\n        run: python3 lint/check_deps.py installed\n"
+        for install_fails in (False, True):
+            with self.subTest(install_fails_on_base=install_fails):
+                self.t = tempfile.mkdtemp(dir=tl.RUN_FOLDER)
+                self.init_stub()
+                self.install_repo([self.INSTALL_STEP, self.CHECK_STEP, second],
+                                  base_files=("base.txt", "NO_INSTALL") if install_fails else ("base.txt",),
+                                  remove=("NO_INSTALL",) if install_fails else ())
+                rows, state, out = self.pre_ready(["Check deps", "Check deps again"])
+                for name in ("Check deps", "Check deps again"):
+                    if install_fails:
+                        self.assertEqual((self.phrase(out, "fail", name) or "").split("):")[0],
+                                         "base not read: install step Install deps did not pass on %s" % self.base_sha[:9],
+                                         "a base whose install failed does not read as not read: %s" % out)
+                    else:
+                        self.assert_passes_on_base(out, name)
+                self.assertEqual(self.base_installs(), ["npm ci"], "npm did not run exactly once on the base: %s" % out)
+
+    def test_the_base_copy_runs_the_install_steps_above_the_check_by_ci_job_s_names(self):
+        """An unnamed install (ci-job names it `step N`, wait steps not counted) and a quoted name with a comment line are run. A commented
+        install line, a pip install and an install below the failing check are not."""
+        steps = ["      - uses: actions/checkout@v4\n",
+                 "      - name: Setup\n        background: true\n        run: echo setup\n",
+                 "      - wait-all: true\n",
+                 "      - run: npm ci\n",
+                 "      - name: \"Astro types\"\n        run: |\n          # types first\n          npx astro sync\n",
+                 "      - name: Decoy\n        run: |\n          # npm ci --decoy\n          echo decoy\n",
+                 "      - name: Python packages\n        run: pip install -r requirements.txt\n",
+                 "      - name: Check deps\n        run: python3 lint/check_deps.py installed typed\n",
+                 "      - name: Later install\n        run: yarn install --immutable\n"]
+        self.install_repo(steps)
+        rows, state, out = self.pre_ready(["Check deps"])
+        self.assert_passes_on_base(out, "Check deps")
+        self.assertEqual(self.base_installs(), ["npm ci", "npx astro sync"], "the base copy did not run exactly the installs above the check: %s" % out)
 
     def test_no_merge_base_reads_base_not_read(self):
         """origin/main names an unrelated root commit holding the base's tree, so HEAD and origin/main share no commit. The row says base not read,

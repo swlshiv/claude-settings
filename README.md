@@ -462,7 +462,7 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
 * **The janitor is one machine-wide sweep, not a per-repo tool.** It reaps branches and
   worktrees no session still needs, across every repository on the machine. It can stop one
   kind of process: an orphaned TCP listener it owns. Full contract in `janitor/GUIDE.md`
-  (`docs/decisions/the-janitor-is-one-machine-wide-sweep.md`).
+  (`docs/decisions/janitor-one-machine-wide-sweep.md`).
 
 ## License
 

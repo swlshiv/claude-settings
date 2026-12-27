@@ -21,9 +21,12 @@ branch's head, never a run of a tag or of a branch outside the queue. QueueCance
 cancels nothing when a read fails, never cancels a run on another live branch, and that main passes the delete event's ref
 to it. QueueRedRuns proves the one kept run: the queue dropped it for its own red, so its group's base is on the base branch
 (it was the front entry) and a job of it failed, by the jobs read. It finishes, to list every other failure (owner, 01:28 CST Dec 24, 2026: "oh wait this is perfect i didnt even know this is possible yes do this").
+QueueFrontLater runs the script as the delete step does, with a fake gh on PATH, and proves the post for an entry that was
+red while another was ahead of it: one failed required check on its group head, and none for any other state.
 
 Run with:  python3 lint/test_cancel_on_close.py -v
 """
+import base64
 import contextlib
 import importlib.util
 import inspect
@@ -40,6 +43,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 from workflow_steps import drop_comment, job_block, step_blocks, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import job_names as job_labels  # noqa: E402  {job id: the name its check row and the jobs read carry}
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(REPO, "hooks"))
+from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name
 
 WORKFLOW = os.path.join(REPO, ".github", "workflows", "cancel-on-close.yml")
 SCRIPT = os.path.join(REPO, ".github", "scripts", "cancel_closed_pr_runs.py")
@@ -409,11 +416,11 @@ class WorkflowShape(unittest.TestCase):
         self.assertEqual(job_value(self.job(), "runs-on"), "ubuntu-latest", "the job does not run on ubuntu-latest")
 
 
-    def test_job_permissions_are_actions_write_contents_read_and_pull_requests_read(self):
+    def test_job_permissions_are_actions_and_checks_write_contents_and_pull_requests_read(self):
         perms = mapping_at(self.job().split("\n"), "permissions", 4)
         self.assertIsNotNone(perms, "the job has no permissions block")
-        self.assertEqual(perms, {"actions": "write", "contents": "read", "pull-requests": "read"},
-                         "the job's permissions are not actions: write, contents: read, pull-requests: read")
+        self.assertEqual(perms, {"actions": "write", "checks": "write", "contents": "read", "pull-requests": "read"},
+                         "the job's permissions are not actions: write, checks: write, contents: read, pull-requests: read")
 
     def test_checkout_never_takes_the_pr_head(self):
         # A checkout with no ref takes the PR merge commit, so each one must name a base ref.
@@ -584,9 +591,12 @@ PULLS_LIST_ROUTE = f"repos/{REPO_FULL}/pulls"
 EVENTS_ROUTE = f"repos/{REPO_FULL}/issues/{PR}/events"
 REPO_ROUTE = f"repos/{REPO_FULL}"
 RUNS_ROUTE = f"repos/{REPO_FULL}/actions/runs"
+WORKFLOW_FILE_ROUTE = f"repos/{REPO_FULL}/contents/.github/workflows/checks.yml"
 CANCEL_RE = re.compile(rf"repos/{re.escape(REPO_FULL)}/actions/runs/(\d+)/cancel")
 JOBS_RE = re.compile(rf"repos/{re.escape(REPO_FULL)}/actions/runs/(\d+)/jobs")
-QUERY_KEYS = ("state", "head", "status", "per_page", "page", "filter")
+CHECK_POST_ROUTE = f"repos/{REPO_FULL}/check-runs"
+CHECK_LIST_RE = re.compile(rf"repos/{re.escape(REPO_FULL)}/commits/([0-9a-f]+)/check-runs")
+QUERY_KEYS = ("state", "head", "status", "per_page", "page", "filter", "check_name", "ref")
 
 
 def done(argv, code, out, err=""):
@@ -659,8 +669,15 @@ class FakeGh:
 
     def __init__(self, runs=(), states=("closed",), pr=None, open_prs=(), pr_read_fails=False, open_read_fails=False,
                  runs_read_fails=False, events=(), events_read_fails=False, refs=None, refs_read_fails=False,
-                 compare=None, jobs=None, jobs_read_fails=()):
+                 compare=None, jobs=None, jobs_read_fails=(), old_jobs=None, check_runs=(), check_read_fails=False,
+                 post_fails=False, group_workflows=None, workflow_read_fails=False):
+        # group_workflows: {head sha: checks.yml text of that head}; a sha no case gives carries this checkout's file.
+        self.group_workflows, self.workflow_read_fails = group_workflows or {}, workflow_read_fails
         self.jobs, self.jobs_read_fails = jobs or {}, set(jobs_read_fails)
+        # old_jobs: rows of earlier attempts, which the jobs read gives only with filter=all.
+        self.old_jobs = old_jobs or {}
+        self.check_runs, self.check_read_fails, self.post_fails = list(check_runs), check_read_fails, post_fails
+        self.posted = []  # the fields of each check-run post
         self.runs, self.states = list(runs), list(states)
         self.refs, self.refs_read_fails = refs, refs_read_fails
         self.compare = compare
@@ -715,7 +732,36 @@ class FakeGh:
             run_id = int(JOBS_RE.fullmatch(path).group(1))
             if run_id in self.jobs_read_fails:
                 return done(argv, 1, "", "fake gh: the jobs read failed")
-            return served_pages(argv, self.jobs.get(run_id, []), params, jq)
+            rows = self.jobs.get(run_id, [])
+            if params.get("filter") == "all":
+                rows = self.old_jobs.get(run_id, []) + rows
+            return served_pages(argv, rows, params, jq)
+        if path == CHECK_POST_ROUTE:
+            fields = dict(argv[i + 1].split("=", 1) for i, tok in enumerate(argv) if tok in ("-f", "-F"))
+            self.posted.append(fields)
+            if self.post_fails:
+                return done(argv, 1, "", "HTTP 403: Resource not accessible by integration")
+            self.check_runs.append(dict(fields, app={"id": 15368}))
+            return served(argv, {"id": 1}, jq)
+        if path and CHECK_LIST_RE.fullmatch(path):
+            if self.check_read_fails:
+                return done(argv, 1, "", "fake gh: the check-run read failed")
+            sha = CHECK_LIST_RE.fullmatch(path).group(1)
+            name = params.get("check_name")
+            rows = [row for row in self.check_runs if row.get("head_sha") == sha and name in (None, row.get("name"))]
+            if params.get("filter") != "all":
+                # GitHub's default filter gives the newest row of each name; a later row here is newer.
+                rows = list({row.get("name"): row for row in rows}.values())
+            return served(argv, {"total_count": len(rows), "check_runs": rows}, jq)
+        if path == WORKFLOW_FILE_ROUTE:
+            if self.workflow_read_fails:
+                return done(argv, 1, "", "fake gh: the checks.yml read failed")
+            text = self.group_workflows.get(params.get("ref"))
+            if text is None:
+                text = read_text(os.path.join(REPO, ".github", "workflows", "checks.yml"))
+            if any("application/vnd.github.raw" in tok for tok in argv):
+                return done(argv, 0, text)
+            return served(argv, {"encoding": "base64", "content": base64.b64encode(text.encode("utf-8")).decode("ascii")}, jq)
         if path and CANCEL_RE.fullmatch(path):
             return done(argv, 0, "")
         return done(argv, 1, "", "fake gh: no case names this endpoint: " + " ".join(argv))
@@ -984,8 +1030,12 @@ class ScriptMain(ScriptCase):
     reports the runs it skips for naming only another PR."""
 
     def run_main(self, runs, states=("closed",), github_run_id=None, open_prs=(), pr=None, pr_read_fails=False,
-                 open_read_fails=False, runs_read_fails=False, events=(), events_read_fails=False):
-        # The env is set per case, so a GITHUB_RUN_ID from the CI runner never reaches a case that does not name one.
+                 open_read_fails=False, runs_read_fails=False, events=(), events_read_fails=False, event_action=None,
+                 event_bytes=None):
+        # The env is set per case, so a GITHUB_RUN_ID or GITHUB_EVENT_PATH from the CI runner never reaches a case that does not
+        # name one. event_action writes the event file GITHUB_EVENT_PATH names; event_bytes writes that file as given.
+        if event_action is not None:
+            event_bytes = json.dumps({"action": event_action}).encode("utf-8")
         mod = self.module()
         fake = FakeGh(runs, states, pr=pr, open_prs=open_prs, pr_read_fails=pr_read_fails, open_read_fails=open_read_fails,
                       runs_read_fails=runs_read_fails, events=events, events_read_fails=events_read_fails)
@@ -993,6 +1043,13 @@ class ScriptMain(ScriptCase):
         with mock.patch.dict(os.environ), mock.patch.object(mod.subprocess, "run", fake), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             os.environ.pop("GITHUB_RUN_ID", None)
+            os.environ.pop("GITHUB_EVENT_PATH", None)
+            if event_bytes is not None:
+                folder = os.path.join(_test_temp.run_folder(), "event folder")
+                os.makedirs(folder, exist_ok=True)
+                os.environ["GITHUB_EVENT_PATH"] = os.path.join(folder, "event.json")
+                with open(os.environ["GITHUB_EVENT_PATH"], "wb") as f:
+                    f.write(event_bytes)
             if github_run_id is not None:
                 os.environ["GITHUB_RUN_ID"] = github_run_id
             try:
@@ -1171,11 +1228,14 @@ class ScriptMain(ScriptCase):
                          "main did not cut off at the newest converted_to_draft time")
 
     def test_the_events_api_name_convert_to_draft_is_the_cut_off(self):
-        err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
-                                     states=("open",), pr=pr_with_draft(True),
-                                     events=[event_of("convert_to_draft", DRAFT_AT)])
-        self.assertEqual(cancelled_ids(fake.calls), [101],
-                         "main did not read the issue events API's name for a return to draft")
+        # The row "closed": a close run that finds the PR back in draft, with a return to draft, still cancels by that time.
+        for action in (None, "closed"):
+            with self.subTest(event_action=action):
+                err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                             states=("open",), pr=pr_with_draft(True),
+                                             events=[event_of("convert_to_draft", DRAFT_AT)], event_action=action)
+                self.assertEqual(cancelled_ids(fake.calls), [101],
+                                 "main did not read the issue events API's name for a return to draft")
 
     def test_a_checks_run_created_at_or_after_the_draft_time_is_kept(self):
         runs = [run_of(id=102, created_at=DRAFT_AT, pull_requests=[{"number": PR}]),
@@ -1186,18 +1246,42 @@ class ScriptMain(ScriptCase):
         self.assertNotIn(103, cancelled_ids(fake.calls), "a checks run created after the draft time was cancelled")
 
     def test_a_draft_pr_whose_events_read_fails_cancels_nothing_and_reports_unknown(self):
-        err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
-                                     states=("open",), pr=pr_with_draft(True), events_read_fails=True)
-        self.assertEqual(cancelled_ids(fake.calls), [], "main cancelled a run although the events could not be read")
-        self.assertIn("unknown", err + self.out, "main printed no 'unknown' for events it could not read")
+        for action in (None, "closed"):
+            with self.subTest(event_action=action):
+                err, fake, rc = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                              states=("open",), pr=pr_with_draft(True), events_read_fails=True,
+                                              event_action=action)
+                self.assertEqual(rc, 1, f"main returned {rc} for events it could not read, want 1")
+                self.assertEqual(cancelled_ids(fake.calls), [], "main cancelled a run although the events could not be read")
+                self.assertIn("unknown", err + self.out, "main printed no 'unknown' for events it could not read")
 
     def test_a_draft_pr_with_no_converted_to_draft_event_cancels_nothing_and_reports_unknown(self):
-        err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
-                                     states=("open",), pr=pr_with_draft(True),
-                                     events=[event_of("ready_for_review", READY_AT)])
-        self.assertEqual(cancelled_ids(fake.calls), [],
-                         "main cancelled a run although the PR has no converted_to_draft event")
-        self.assertIn("unknown", err + self.out, "main printed no 'unknown' for a PR with no converted_to_draft event")
+        # A reopened draft takes an event file that says "closed" and a "reopened" event. The row "closed, no reopened event"
+        # is a stale PR read right after a real close.
+        for name, event in (("no event file", {}), ("converted to draft", {"event_action": "converted_to_draft"}),
+                            ("empty file", {"event_bytes": b""}), ("not UTF-8", {"event_bytes": b'{"action": "closed\xff"}'}),
+                            ("a JSON list", {"event_bytes": b'["closed"]'}),
+                            ("closed, no reopened event", {"event_action": "closed"})):
+            with self.subTest(name):
+                err, fake, rc = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                              states=("open",), pr=pr_with_draft(True),
+                                              events=[event_of("ready_for_review", READY_AT)], **event)
+                self.assertEqual(rc, 1, f"main returned {rc} for a PR with no converted_to_draft event, want 1")
+                self.assertEqual(cancelled_ids(fake.calls), [],
+                                 "main cancelled a run although the PR has no converted_to_draft event")
+                self.assertIn("unknown", err + self.out, "main printed no 'unknown' for a PR with no converted_to_draft event")
+
+    def test_a_closed_draft_that_was_opened_again_cancels_nothing_and_exits_zero(self):
+        err, fake, rc = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                      states=("open",), pr=pr_with_draft(True),
+                                      events=[event_of("closed", FIRST_DRAFT_AT), event_of("reopened", READY_AT)],
+                                      event_action="closed")
+        self.assertEqual(len(events_calls(fake.calls)), 1, "scope: main did not read the PR's events once")
+        self.assertEqual(rc, 0, f"main returned {rc} for a draft that was closed and opened again, want 0:\n{err}")
+        self.assertEqual(cancelled_ids(fake.calls), [], "main cancelled a run of a draft that was opened again")
+        self.assertIn(f"PR {PR} is an open draft that was closed and opened again, with no return to draft: nothing cancelled",
+                      self.out, "main did not say why it cancelled nothing")
+        self.assertNotIn("unknown", err + self.out, "main reported a reopened draft as an unknown read")
 
     def test_the_draft_path_reads_the_events_once(self):
         err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
@@ -1453,6 +1537,240 @@ class QueueRedRuns(DeletePath):
         got = self.cancelled_with({KEPT_RUN: [job_row("failure")]},
                                   compare={OLD_SHA: "ahead", THIRD_SHA: "ahead", group_base(OLD_SHA): None})
         self.assertEqual(got, [], "a failed read of whether the group's base is on the base branch still cancelled a run")
+
+
+# The gh that QueueFrontLater puts on PATH: FakeGh over a state file, so the script and any process it starts reach one fake.
+FAKE_GH_SHIM = """#!%(python)s
+import json, sys
+sys.path.insert(0, %(here)r)
+from test_cancel_on_close import FakeGh
+with open(%(state)r, encoding="utf-8") as handle:
+    state = json.load(handle)
+options = state["options"]
+for key in ("jobs", "old_jobs"):
+    options[key] = {int(run_id): rows for run_id, rows in options.get(key, {}).items()}
+fake = FakeGh(**options)
+done = fake(["gh"] + sys.argv[1:])
+state["calls"] += fake.calls
+state["posted"] += fake.posted
+options["check_runs"] = fake.check_runs
+with open(%(state)r, "w", encoding="utf-8") as handle:
+    json.dump(state, handle)
+sys.stdout.write(done.stdout)
+sys.stderr.write(done.stderr)
+sys.exit(done.returncode)
+"""
+
+FRONT_RUN, BEHIND_RUN, STALE_RUN = 303, 304, 305
+FRONT_SHA = "f0f0" * 10
+BEHIND_SHA = "beef" * 10
+NEEDED_JOB, OTHER_NEEDED_JOB = "checks", "checks-mutate-guard"
+OUTSIDE_JOB = "checks-windows-guard-2"  # a job of checks.yml that the required check does not need
+_RUN_FOLDER = []
+
+
+def run_url(run_id):
+    return f"https://github.com/{REPO_FULL}/actions/runs/{run_id}"
+
+
+def front_run(run_id=FRONT_RUN, number=OTHER_QUEUE_PR, sha=FRONT_SHA, **changes):
+    return queue_run(run_id, number, sha, **dict({"html_url": run_url(run_id)}, **changes))
+
+
+def front_branch():
+    return queue_branch(OTHER_QUEUE_PR, FRONT_SHA)
+
+
+class QueueFrontLater(unittest.TestCase):
+    """A group that turns red while others are ahead of it. The merge ahead deletes a queue branch, and that run of the
+    script posts the required check as failed on the new front's head, through actions/ci-done-comment/early_red.py. Each case that
+    expects no post first runs the same state without its one defect, and that control posts once."""
+
+    def labels(self):
+        """{job id: job name} of checks.yml, with the jobs these cases use asserted to be where they are claimed to be."""
+        from all_jobs_passed_rules import needs_of
+        text = read_text(os.path.join(REPO, ".github", "workflows", "checks.yml"))
+        needed = needs_of(job_block(text, "all-jobs-passed")) or []
+        labels = job_labels(text)
+        self.assertLessEqual({NEEDED_JOB, OTHER_NEEDED_JOB}, set(needed), "scope: a job used as needed is not needed")
+        self.assertNotIn(OUTSIDE_JOB, needed, "scope: the job used as not needed is needed")
+        self.assertIn(OUTSIDE_JOB, labels, "scope: the job used as not needed is not in checks.yml")
+        return labels
+
+    def row(self, job_id, conclusion="success", status="completed", steps=()):
+        return dict(job_row(conclusion, status, steps), name=self.labels()[job_id])
+
+    def red(self, job_id=NEEDED_JOB):
+        return [self.row(OTHER_NEEDED_JOB, None, "in_progress"), self.row(job_id, "failure")]
+
+    def state(self, **changes):
+        """The fake's options: a replaced group's branch was deleted, the red front is live and running, and one group waits
+        behind it. changes replace whole options."""
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), front_run(),
+                front_run(BEHIND_RUN, QUEUE_PR, BEHIND_SHA)]
+        options = {"runs": runs, "refs": {front_branch(): FRONT_SHA, queue_branch(QUEUE_PR, BEHIND_SHA): BEHIND_SHA},
+                   "compare": {OLD_SHA: "ahead", group_base(OLD_SHA): "behind", group_base(FRONT_SHA): "behind",
+                               group_base(BEHIND_SHA): "ahead", FRONT_SHA: "ahead", BEHIND_SHA: "ahead"},
+                   "jobs": {FRONT_RUN: self.red()}}
+        options.update(changes)
+        return options
+
+    def start(self, options):
+        """A case folder with the fake gh in bin/ and its state. -> the folder."""
+        if not _RUN_FOLDER:
+            _RUN_FOLDER.append(_test_temp.run_folder())
+        folder = os.path.join(_RUN_FOLDER[0], "front-%d" % len(os.listdir(_RUN_FOLDER[0])))
+        os.makedirs(os.path.join(folder, "bin"))
+        state = os.path.join(folder, "state.json")
+        with open(state, "w", encoding="utf-8") as handle:
+            json.dump({"options": options, "calls": [], "posted": []}, handle)
+        gh = os.path.join(folder, "bin", "gh")
+        with open(gh, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(FAKE_GH_SHIM % {"python": sys.executable, "here": HERE, "state": state})
+        os.chmod(gh, 0o755)
+        if os.name == "nt":
+            with open(gh + ".cmd", "w", encoding="utf-8") as handle:
+                handle.write('@"%s" "%%~dp0gh" %%*\n' % sys.executable)
+        return folder
+
+    def delete(self, folder, ref=DELETED_REF):
+        """Runs the script as the workflow's delete step does. -> (exit code, output, the state with every call so far)."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GH_", "DELETED_"))
+               and k not in ("REPO", "GROUP_SHA", "RUN_URL", "CLAUDE_CODE_REMOTE")}
+        env.update(PATH=os.path.join(folder, "bin") + os.pathsep + env.get("PATH", ""), GH_TOKEN="t", REPO=REPO_FULL,
+                   DELETED_REF=ref, DELETED_REF_TYPE="branch", GITHUB_REPOSITORY=REPO_FULL,
+                   GITHUB_SERVER_URL="https://github.com", GITHUB_WORKSPACE=os.path.abspath(REPO))
+        got = subprocess.run([sys.executable, SCRIPT, "--deleted-queue", REPO_FULL], env=env, capture_output=True,
+                             text=True, errors="replace")
+        with open(os.path.join(folder, "state.json"), encoding="utf-8") as handle:
+            state = json.load(handle)
+        return got.returncode, got.stdout + got.stderr, state
+
+    def run_once(self, **changes):
+        return self.delete(self.start(self.state(**changes)))
+
+    def assert_cancel_part_unchanged(self, rc, out, state):
+        self.assertEqual(cancelled_ids(state["calls"]), [OLD_QUEUE_RUN],
+                         "the cancel part did not cancel the replaced group's run alone: " + out)
+        self.assertEqual(rc, 0, "the front check changed the exit code: " + out)
+
+    def assert_control_posts(self):
+        rc, out, state = self.run_once()
+        self.assertEqual(len(state["posted"]), 1, "control: the red, running front got %d posts, want 1: %s"
+                         % (len(state["posted"]), out))
+
+    def assert_no_post(self, **changes):
+        self.assert_control_posts()
+        rc, out, state = self.run_once(**changes)
+        self.assertEqual(state["posted"], [], "a required check was posted: " + out)
+        self.assert_cancel_part_unchanged(rc, out, state)
+
+    def test_a_red_running_front_gets_one_failed_required_check(self):
+        already = [{"name": self.labels()[NEEDED_JOB], "head_sha": FRONT_SHA, "status": "completed",
+                    "conclusion": "failure"}]  # the failed job's own row is no required check
+        rc, out, state = self.run_once(check_runs=already)
+        self.assertEqual(len(state["posted"]), 1, "the red, running front got %d posts, want 1: %s"
+                         % (len(state["posted"]), out))
+        got = state["posted"][0]
+        url = run_url(FRONT_RUN)
+        # copy-of: actions/ci-done-comment/early_red.py: a pin that must not read its subject; this case fails when the two differ
+        self.assertEqual(got, {"name": REQUIRED_CHECK, "head_sha": FRONT_SHA, "status": "completed",
+                               "conclusion": "failure", "details_url": url,
+                               "output[title]": "CI job %s failed" % self.labels()[NEEDED_JOB],
+                               "output[summary]": url}, "the post is not early_red.py's post for the front's head")
+        self.assert_cancel_part_unchanged(rc, out, state)
+        # The cost: no second run list or branch read, and no jobs read for a group behind the front.
+        calls = state["calls"]
+        self.assertEqual(len(list_calls(calls)), len(ACTIVE), "the run list was read again")
+        self.assertEqual(sum(1 for c in calls if path_of(c) == REFS_ROUTE), 1, "the queue branches were read again")
+        self.assertEqual([c for c in calls if f"/actions/runs/{BEHIND_RUN}/jobs" in (path_of(c) or "")], [],
+                         "the jobs of a group behind the front were read")
+        writes = [c for c in calls if CANCEL_RE.fullmatch(path_of(c) or "") or path_of(c) == CHECK_POST_ROUTE]
+        self.assertEqual([c for c in calls if c not in writes and not has_get(c)], [], "a read does not say -X GET")
+
+    def test_the_delete_of_a_merged_groups_branch_posts_for_the_new_front(self):
+        # The merged group's head is on the base branch, so the cancel part has nothing to cancel.
+        rc, out, state = self.run_once(compare={**self.state()["compare"], OLD_SHA: "behind"})
+        self.assertEqual(cancelled_ids(state["calls"]), [], "scope: the merged group's run was cancelled: " + out)
+        self.assertEqual([p.get("head_sha") for p in state["posted"]], [FRONT_SHA],
+                         "the delete of a merged group's branch posted nothing for the new front: " + out)
+        self.assertEqual(rc, 0, "the delete ended red: " + out)
+
+    def test_a_running_job_with_a_failed_step_gets_the_post(self):
+        rows = [self.row(NEEDED_JOB, None, "in_progress", ("success", "failure", None))]
+        rc, out, state = self.run_once(jobs={FRONT_RUN: rows})
+        self.assertEqual([p.get("head_sha") for p in state["posted"]], [FRONT_SHA],
+                         "a needed job with a failed step got no post: " + out)
+
+    def test_many_deletes_post_once_for_one_group_head(self):
+        folder = self.start(self.state())
+        first_rc, first_out, state = self.delete(folder)
+        self.assertEqual(len(state["posted"]), 1, "control: the first delete made %d posts, want 1: %s"
+                         % (len(state["posted"]), first_out))
+        # The run's own required check then queues: a newer pending row of the same name.
+        path = os.path.join(folder, "state.json")
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+        saved["options"]["check_runs"].append({"name": REQUIRED_CHECK, "head_sha": FRONT_SHA, "status": "queued",
+                                               "conclusion": None})
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(saved, handle)
+        rc, out, state = self.delete(folder, ref=queue_branch(OTHER_PR, OLD_SHA))
+        self.assertEqual(len(state["posted"]), 1, "a second delete posted again for one group head: " + out)
+        self.assertEqual(rc, 0, "the second delete ended red: " + out)
+
+    def test_a_front_with_no_failed_job_gets_no_post(self):
+        self.assert_no_post(jobs={FRONT_RUN: [self.row(NEEDED_JOB), self.row(OTHER_NEEDED_JOB, None, "in_progress",
+                                                                              ("success", None))]})
+
+    def test_a_completed_front_run_gets_no_post(self):
+        self.assert_no_post(runs=[queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), front_run(status="completed")])
+
+    def test_a_red_entry_that_is_not_the_front_gets_no_post(self):
+        self.assert_no_post(jobs={FRONT_RUN: [self.row(NEEDED_JOB)], BEHIND_RUN: self.red()})
+
+    def test_a_red_run_at_an_older_head_of_the_front_branch_gets_no_post(self):
+        self.assert_no_post(runs=[queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), front_run(),
+                                  front_run(STALE_RUN, sha=FRONT_SHA, head_sha=THIRD_SHA)],
+                            jobs={FRONT_RUN: [self.row(NEEDED_JOB)], STALE_RUN: self.red()})
+
+    def test_a_failed_job_the_required_check_does_not_need_gets_no_post(self):
+        self.assert_no_post(jobs={FRONT_RUN: self.red(OUTSIDE_JOB)})
+
+    def test_a_failed_job_the_groups_own_required_check_does_not_need_gets_no_post(self):
+        # The front group's change takes the failing job out of `needs`, so its own all-jobs-passed would pass.
+        text = read_text(os.path.join(REPO, ".github", "workflows", "checks.yml"))
+        block = job_block(text, "all-jobs-passed")
+        dropped, count = re.subn(rf"(?m)^ *- {re.escape(NEEDED_JOB)}\n", "", block, count=1)
+        from all_jobs_passed_rules import needs_of
+        self.assertEqual((count, set(needs_of(block)) - set(needs_of(dropped))), (1, {NEEDED_JOB}),
+                         "scope: the fixture did not drop exactly the one job from needs")
+        self.assert_no_post(group_workflows={FRONT_SHA: text.replace(block, dropped)})
+
+    def test_a_cancelled_or_skipped_job_gets_no_post(self):
+        self.assert_no_post(jobs={FRONT_RUN: [self.row(NEEDED_JOB, "cancelled"), self.row(OTHER_NEEDED_JOB, "skipped")]})
+
+    def test_a_red_first_attempt_with_a_clean_second_attempt_gets_no_post(self):
+        self.assert_no_post(jobs={FRONT_RUN: [self.row(NEEDED_JOB, None, "in_progress")]},
+                            old_jobs={FRONT_RUN: self.red()})
+
+    def test_a_failed_read_of_the_front_gets_no_post(self):
+        compare = self.state()["compare"]
+        broken = {"the front's base": {"compare": {**compare, group_base(FRONT_SHA): None}},
+                  "the front run's jobs": {"jobs_read_fails": [FRONT_RUN]},
+                  # The read of what the head already carries, which keeps many deletes at one post.
+                  "the front head's check runs": {"check_read_fails": True},
+                  # The group's own `needs`: the default branch's alone can name a job the group dropped.
+                  "the front head's checks.yml": {"workflow_read_fails": True}}
+        for label, changes in broken.items():
+            with self.subTest(read=label):
+                self.assert_no_post(**changes)
+
+    def test_a_failed_post_leaves_the_cancel_and_the_exit_code(self):
+        rc, out, state = self.run_once(post_fails=True)
+        self.assertEqual(len(state["posted"]), 1, "control: the post was tried %d times, want 1: %s"
+                         % (len(state["posted"]), out))
+        self.assert_cancel_part_unchanged(rc, out, state)
 
 
 class ParserControl(unittest.TestCase):

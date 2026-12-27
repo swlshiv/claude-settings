@@ -56,6 +56,7 @@ const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 // noStore: the page gets no database (a view that cannot reach the store), so use("db") gives null.
 // failSetText: a write to asks whose text holds it is refused with code denied, so one ask of a batch fails and the rest save.
 // hold: { set: n } or { delete: n }. An asks write or delete after the first n waits at the hold until window.__release() runs; window.__held counts the calls waiting.
+// hold: { update: n } does the same for an asks update, such as the write of a read mark.
 // hold: { answer: n } does the same for a write of an answer, and hold: { answerDelete: n } for a delete of one.
 // window.__failAnswers = true, set by a case after load: every write of an answer is refused with denied, so the Send's write fails.
 // window.__failAnswerIds = [id, ...], set by a case after load: only the answers of those ids are refused, so a Send of two answers saves one and refuses the other.
@@ -69,7 +70,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
   window.__reads = []; window.__uses = [];
   window.__hold = hold; window.__held = 0;
   let openLatch; const latch = new Promise((r) => { openLatch = r; }); window.__release = () => openLatch();
-  const seen = { set: 0, delete: 0, answer: 0, answerDelete: 0 };
+  const seen = { set: 0, delete: 0, answer: 0, answerDelete: 0, update: 0 };
   const holdFor = async (op) => { const h = window.__hold; if (!h || h[op] === undefined || ++seen[op] <= h[op]) return; window.__held++; await latch; };
   // The asks are kept in the page's localStorage, so a reload finds them as the store held them.
   try { const kept = JSON.parse(localStorage.getItem("__stub.asks")); if (kept) data.asks = kept; } catch (e) {}
@@ -113,7 +114,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
         set: async (body) => { if (name === "asks") await holdFor("set"); if (name === "answers" && window.__hold && window.__hold.answer !== undefined) await holdFor("answer"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
-        update: async (body) => { if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
+        update: async (body) => { if (name === "asks") await holdFor("update"); if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
         delete: async () => { if (name === "asks") await holdFor("delete"); if (name === "answers" && window.__hold && window.__hold.answerDelete !== undefined) await holdFor("answerDelete"); if (failDelete || failDeleteIn === name) throw { code: "denied" }; window.__log.push(["delete", name, id]); delete (data[name] || {})[id]; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         onSnapshot: (cb, eb) => { window.__reads.push([name, id]); (docSubs[name + "/" + id] = docSubs[name + "/" + id] || []).push(cb); if (down.has(name)) tell(name, eb); else setTimeout(() => cb(dsnap(name, id)), 0); return () => {}; },
       }),
@@ -9232,7 +9233,7 @@ async function openAsk(page, root) {
   assert.ok((await dismissWrites(page)).length > before, "opening the answered ask wrote no update on asks: it does not mark read");
 }
 
-test("dismiss: an open ask card has no Mark read: Reply is its last control, at the thread's end", async (t) => {
+test("dismiss: an open ask card has no Mark read, and Reply is at the thread's end", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
   // A routed ask is one line until it is opened: its card, with Reply at the end, is what this case reads.
@@ -9373,6 +9374,271 @@ test("dismiss: with no store, the list says it cannot be read and no Mark read i
   const page = await open(t, { noStore: true }); if (!page) return;
   await shownBox(page, "Your asks cannot be read in this view.");
   assert.equal(await page.locator('[id^="dis-"], .dismiss').count(), 0, "a Mark read is drawn with no store");
+});
+
+// ---------------------------------------------------------------- "That answers it" on every ask (step asks-can-be-closed)
+// Contract: docs/design/asks-can-be-closed-notes.md. Owner, 14:34 CST Dec 26, 2026: an ask needs a "that answers it" press, not only Fold.
+// The press writes `dismissed` on the thread's root ask with update, and nothing else: his words and every reply stay. On a thread that waits it
+// writes the thread's newest time, and the thread is closed only while `dismissed` equals it, so an answer never lands hidden.
+const TAI_NOW = "2026-12-01T12:00:00.000Z";
+const TAI_HOMELESS = ASK_ANSWERED;
+const TAI_BARE = { id: "ask-tai-bare", text: "Who owns the queue page now?", at: "2026-10-31T08:00:30Z", owner: "triage" };
+const TAI_WAIT = { id: "ask-tai-w", text: "Is the queue still right after the fix?", at: "2026-10-31T09:00:00Z", re: TAI_HOMELESS.id };
+const TAI_AP_WAIT = { ...TAI_WAIT, id: "ask-tai-apw", re: AP_ASK.id, at: "2026-11-11T09:00:00Z" };
+const taiOpen = (t, asks, o = {}) => open(t, { dbExtra: { asks: Object.fromEntries(asks.map((a) => [a.id, a])) }, clock: TAI_NOW, keepStorage: true, ...o });
+const taiRow = (page, id) => page.locator(`li#row-${id}`);
+// Waits for the press on the row the page has drawn, so a press that is absent fails by name.
+async function taiPress(page, id) {
+  await mustHave(page, `li#row-${id}`, `the row of ask ${id}`);
+  await mustHave(page, `li#row-${id} #close-${id}`, `That answers it press on ask ${id}`);
+  const before = (await dismissWrites(page)).length;
+  await page.click(`#close-${id}`);
+  await waitUpdates(page, before + 1);
+}
+const taiClosed = (page, id) => mustHave(page, `li#row-${id}.askc.dropped`, `Marked read line in the place of ask ${id}`);
+const taiBack = async (page, root, why) => {
+  const back = await page.locator(`li#row-${root}:not(.dropped) #close-${root}`).waitFor({ timeout: 3000 }).then(() => true, () => false);
+  assert.equal(back, true, `${why}: ask ${root} is not back on the list with its press`);
+};
+const newest = (asks) => asks.flatMap((a) => [a.at, a.answered]).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+
+// [name, asks (root first), viewed storage, presses that open the card first, the thread waits]
+const TAI_KINDS = [
+  ["an open answer with no home", [TAI_HOMELESS], RPL_NEW, false, false],
+  ["an ask with no reply", [TAI_BARE], RPL_NEW, false, true],
+  ["a folded routed line", [AP_ASK], RPL_NEW, false, false],
+  ["a folded seen answer with no home", [TAI_HOMELESS], RPL_SEEN, false, false],
+  ["a folded ask with a waiting reply", [TAI_HOMELESS, TAI_WAIT], RPL_NEW, false, true],
+  ["an open card with a waiting reply", [AP_ASK, TAI_AP_WAIT], RPL_NEW, true, true],
+  ["a card opening marked read", [AP_ASK], RPL_NEW, true, false],
+];
+for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
+  test(`thats-it: on ${kind}, That answers it writes only dismissed on the root, keeps every word, and the ask leaves`, async (t) => {
+    const root = asks[0].id;
+    const page = await taiOpen(t, asks, { storage }); if (!page) return;
+    if (opens) {
+      await mustHave(page, `button.frow[data-ask="${root}"]`, "the folded row to open");
+      await page.click(`button.frow[data-ask="${root}"]`);
+      await mustHave(page, `#reply-${root}`, "Reply on the open card");
+      if (!waits) await waitUpdates(page, 1);
+    }
+    await mustHave(page, `li#row-${root} #close-${root}`, "That answers it press");
+    const press = page.locator(`#close-${root}`);
+    assert.equal((await press.innerText()).trim(), "That answers it", "the press does not read That answers it");
+    assert.ok(((await press.getAttribute("aria-label")) || "").includes(asks[0].text.slice(0, 20)), "the press's name for a screen reader does not add the ask's words");
+    assert.equal(await press.evaluate((b) => !!b.closest("button.frow")), false, "the press is inside the row button, not beside it");
+    const before = (await dismissWrites(page)).length;
+    await taiPress(page, root);
+    const ups = (await dismissWrites(page)).slice(before);
+    assert.equal(ups.length, 1, `the press made ${ups.length} update writes, not one`);
+    assert.equal(ups[0].id, root, `the press updated ${ups[0].id}, not the root ${root}`);
+    assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], "the press writes more than dismissed");
+    assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time");
+    if (waits) assert.equal(Date.parse(ups[0].body.dismissed), Date.parse(newest(asks)), "a waiting thread's dismissed is not its newest time");
+    else assert.ok(Date.parse(ups[0].body.dismissed) >= Date.parse(newest(asks)), "dismissed is earlier than a record of the thread");
+    const bad = await page.evaluate(() => window.__log.filter((l) => (l[0] === "set" || l[0] === "delete") && l[1] === "asks").map((l) => l[0] + " " + l[2]));
+    assert.deepEqual(bad, [], "the press made set or delete writes");
+    for (const a of asks) {
+      const kept = await storedAsk(page, a.id) || a;
+      assert.deepEqual([kept.text, kept.reply], [a.text, a.reply], `the press changed the words of ${a.id}`);
+    }
+    await taiClosed(page, root);
+    const line = await taiRow(page, root).innerText();
+    assert.ok(line.includes("Marked read") && line.includes(asks[0].text), `the line reads ${JSON.stringify(line)}, not Marked read and the ask`);
+    assert.equal(line.includes("It comes back if a reply lands."), waits, "the line's come-back sentence does not follow whether the ask waits");
+    await mustHave(page, `#res-${root}`, "Mark unread on the line");
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `row-${root}`, "focus did not go to the Marked read line");
+    await page.reload();
+    await mustHave(page, "#askList .empty", "the empty Ask list after the next load");
+    assert.equal(await taiRow(page, root).count(), 0, "the closed ask is still on the page after the next load");
+  });
+}
+
+test("thats-it: the Ask count and the line on the item's card leave out a closed waiting ask, at once and after a load", async (t) => {
+  const about = mk("tai-item", 1140);
+  const a = { ...TAI_BARE, about: about.n }, b = { ...TAI_BARE, id: "ask-tai-bare2", text: "Does the second ask wait?" };
+  const page = await taiOpen(t, [a, b], { items: [about], storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `#item-${about.id} .askline`, "the ask line on the item's card");
+  assert.equal((await page.textContent("#askCount")).trim(), "2", "setup: the Ask count is not 2");
+  await taiPress(page, a.id);
+  await taiClosed(page, a.id);
+  assert.equal((await page.textContent("#askCount")).trim(), "1", "the Ask count still counts the closed ask");
+  assert.equal(await page.locator(`#item-${about.id} .askline`).count(), 0, "the item card still shows the closed ask");
+  await page.reload();
+  await mustHave(page, `li#row-${b.id}`, "the other ask after the load");
+  assert.equal((await page.textContent("#askCount")).trim(), "1", "the closed ask is counted again after the load");
+});
+
+// A reply that lands after the press brings the thread back: [name, root, the record that lands]. Each case also loads a page seeded with the
+// stored mark and the record, so an answer never lands hidden on a later load.
+const TAI_RETURNS = [
+  ["an answer stamped before the press", TAI_BARE, { ...TAI_BARE, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }],
+  ["an answer with no answered time", TAI_BARE, { ...TAI_BARE, reply: "Triage does." }],
+  ["an answer stamped below the ask's own time", TAI_BARE, { ...TAI_BARE, answered: "2026-10-31T08:00:00Z", reply: "Triage does." }],
+  ["his own later reply", TAI_BARE, { id: "ask-tai-mine", text: "Please answer this one.", at: "2026-12-01T13:00:00Z", re: TAI_BARE.id }],
+];
+for (const [name, root, lands] of TAI_RETURNS) {
+  test(`thats-it: a closed waiting ask comes back after ${name}`, async (t) => {
+    const page = await taiOpen(t, [root], { storage: RPL_NEW }); if (!page) return;
+    await taiPress(page, root.id);
+    await taiClosed(page, root.id);
+    const mark = (await storedAsk(page, root.id)).dismissed;
+    await page.evaluate((r) => window.__putDoc("asks", r.id, r), lands.id === root.id ? { ...lands, dismissed: mark } : lands);
+    await taiBack(page, root.id, "on the open page");
+    const seeded = lands.id === root.id ? [{ ...lands, dismissed: mark }] : [{ ...root, dismissed: mark }, lands];
+    const next = await taiOpen(t, seeded, { storage: RPL_NEW }); if (!next) return;
+    await taiBack(next, root.id, "at the next load");
+  });
+}
+
+test("thats-it: a thread a later dismissed marks, with an older waiting reply, still shows", async (t) => {
+  const root = { ...TAI_HOMELESS, dismissed: "2026-11-20T00:00:00Z" };
+  const page = await taiOpen(t, [root, TAI_WAIT, DIS_KEEP], { storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `li#row-${DIS_KEEP.id}`, "the control ask");
+  assert.equal(await taiRow(page, root.id).count(), 1, "an ordinary later mark hid a thread whose older reply still waits");
+});
+
+test("thats-it: an answer that lands after he marked it says so, and his own later reply does not", async (t) => {
+  const root = { ...TAI_HOMELESS, dismissed: "2026-10-30T12:00:00Z" };
+  const later = { ...RPL_DEEP };
+  const page = await taiOpen(t, [root, later], { storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `li#row-${root.id}`, "the returned thread");
+  if (await page.locator(`button.frow[data-ask="${root.id}"]`).count()) await page.click(`button.frow[data-ask="${root.id}"]`);
+  await mustHave(page, `#reply-${root.id}`, "Reply on the returned card");
+  assert.ok((await taiRow(page, root.id).innerText()).includes("This reply landed after."), "the returned card does not say This reply landed after.");
+  const mine = { ...TAI_WAIT, at: "2026-10-30T13:00:00Z" };
+  const own = await taiOpen(t, [root, mine], { storage: RPL_NEW }); if (!own) return;
+  await mustHave(own, `li#row-${root.id} #close-${root.id}`, "the press on the thread back by his reply");
+  assert.ok(!(await taiRow(own, root.id).innerText()).includes("This reply landed after."), "his own later reply draws This reply landed after.");
+  // Opening a folded or routed returned ask marks it read, and the card still says why it came back.
+  for (const [kind, ask] of [["folded", { ...TAI_HOMELESS, dismissed: "2026-10-30T09:30:00Z" }], ["routed", { ...AP_ASK, dismissed: "2026-10-30T12:00:00Z" }]]) {
+    const shut = await taiOpen(t, [ask], { storage: RPL_SEEN }); if (!shut) return;
+    await mustHave(shut, `button.frow[data-ask="${ask.id}"]`, `the ${kind} row to open`);
+    await shut.click(`button.frow[data-ask="${ask.id}"]`);
+    await waitUpdates(shut, 1);
+    assert.equal((await dismissWrites(shut)).length, 1, `setup: opening the ${kind} ask did not mark it read`);
+    await mustHave(shut, `#reply-${ask.id}`, `Reply on the opened ${kind} card`);
+    assert.ok((await taiRow(shut, ask.id).innerText()).includes("This reply landed after."), `after it is opened, the returned ${kind} card does not say This reply landed after.`);
+  }
+});
+
+test("thats-it: the press while the read-on-open write is still busy closes the ask", async (t) => {
+  const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, hold: { update: 0 } }); if (!page) return;
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the folded row to open");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  await page.waitForFunction(() => window.__held === 1, null, { timeout: 3000 });
+  await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press on the opened card");
+  await page.click(`#close-${AP_ASK.id}`);
+  await page.evaluate(() => window.__release());
+  const closed = await page.locator(`li#row-${AP_ASK.id}.askc.dropped`).waitFor({ timeout: 3000 }).then(() => true, () => false);
+  assert.equal(closed, true, "the press during the read-on-open write did not close the ask");
+});
+
+test("thats-it: a refused save keeps the ask, says why, and leaves focus on the press", async (t) => {
+  for (const ask of [TAI_BARE, TAI_HOMELESS]) {
+    const page = await taiOpen(t, [ask], { storage: RPL_NEW, failUpdate: true }); if (!page) return;
+    await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
+    await page.click(`#close-${ask.id}`);
+    const said = await page.waitForFunction((id) => document.getElementById("row-" + id).textContent.includes("Not marked read (permission-denied). It stays on the list."), ask.id, { timeout: 3000 }).then(() => true, () => false);
+    assert.equal(said, true, `the refused press on ${ask.id} does not say it was not marked read`);
+    assert.equal(await page.locator(`li#row-${ask.id}.dropped`).count(), 0, "the refused press removed the card");
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${ask.id}`, "focus did not stay on the press");
+  }
+});
+
+test("thats-it: Mark unread on the closed line writes dismissed null and brings the ask back", async (t) => {
+  const page = await taiOpen(t, [TAI_BARE], { storage: RPL_NEW }); if (!page) return;
+  await taiPress(page, TAI_BARE.id);
+  await mustHave(page, `#res-${TAI_BARE.id}`, "Mark unread on the line");
+  const before = (await dismissWrites(page)).length;
+  await page.click(`#res-${TAI_BARE.id}`);
+  await waitUpdates(page, before + 1);
+  assert.deepEqual((await dismissWrites(page)).slice(before).map((u) => u.body), [{ dismissed: null }], "Mark unread did not write dismissed: null once");
+  await taiBack(page, TAI_BARE.id, "after Mark unread");
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${TAI_BARE.id}`, "focus did not go to the press");
+  await page.reload();
+  await taiBack(page, TAI_BARE.id, "at the next load after Mark unread");
+});
+
+test("thats-it: reply words typed and not sent stay on the closed line at the next load, and Reply opens them", async (t) => {
+  const page = await taiOpen(t, [TAI_HOMELESS], { storage: RPL_NEW }); if (!page) return;
+  await openReply(page, RPL_ROOT);
+  await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
+  await page.locator(`li#row-${RPL_ROOT}`).getByRole("button", { name: /^Close/ }).click();
+  await taiPress(page, RPL_ROOT);
+  await taiClosed(page, RPL_ROOT);
+  const words = `Not sent: ${RPL_TEXT}`;
+  assert.ok((await taiRow(page, RPL_ROOT).innerText()).includes(words), "the closed line does not keep the unsent words");
+  await page.reload();
+  await taiClosed(page, RPL_ROOT);
+  assert.ok((await taiRow(page, RPL_ROOT).innerText()).includes(words), "the unsent words are gone at the next load");
+  await mustHave(page, `#res-${RPL_ROOT}`, "Mark unread");
+  await page.click(`#res-${RPL_ROOT}`);
+  await openReply(page, RPL_ROOT);
+  assert.equal(await page.inputValue(`#rt-${RPL_ROOT}`), RPL_TEXT, "Reply did not open his words");
+});
+
+test("thats-it: the press is off while a reply's Undo counts in the thread", async (t) => {
+  const page = await taiOpen(t, [TAI_HOMELESS], { storage: RPL_NEW, timers: true }); if (!page) return;
+  await mustHave(page, `#close-${RPL_ROOT}`, "That answers it press");
+  // The words a screen reader reads as the press's description: the text of each node aria-describedby names, hidden ones too.
+  const description = () => page.locator(`#close-${RPL_ROOT}`).evaluate((b) => (b.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map((id) => (document.getElementById(id) || {}).textContent || "").join(" "));
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), false, "setup: the press is off before any reply");
+  assert.equal(await description(), "", "an enabled press has a description before any reply");
+  await openReply(page, RPL_ROOT);
+  await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
+  await page.click(`#rs-${RPL_ROOT}`);
+  await mustHave(page, `li#row-${RPL_ROOT} .replyend #askUndo`, "the reply's Undo on the card");
+  await mustHave(page, `li#row-${RPL_ROOT} #close-${RPL_ROOT}`, "That answers it press beside the Undo");
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), true, "the press is on while the reply's Undo counts");
+  assert.equal(await description(), "Off until Undo ends.", "the held press does not say why it is off");
+  await page.clock.runFor(9000); // the count runs out, with the page's timers on a fake clock
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), false, "setup: the press is still off after the count");
+  assert.equal(await description(), "", "the press keeps the description after the count ends");
+});
+
+for (const width of [390, 1280]) {
+  test(`thats-it: at ${width} px the press on a folded ask sits ${width === 390 ? "under the row" : "beside Show answer"}`, async (t) => {
+    const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, viewport: { width, height: 800 } }); if (!page) return;
+    await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press");
+    const row = await page.locator(`button.frow[data-ask="${AP_ASK.id}"]`).boundingBox();
+    const go = await page.locator(`li#row-${AP_ASK.id} .fgo`).boundingBox();
+    const press = await page.locator(`#close-${AP_ASK.id}`).boundingBox();
+    if (width === 390) assert.ok(press.y >= row.y + row.height - 1, `the press starts at ${press.y}, inside the row that ends at ${row.y + row.height}`);
+    else assert.ok(press.x >= go.x + go.width - 1 && press.y < row.y + row.height && press.y + press.height > row.y, `the press is not beside Show answer: ${JSON.stringify({ press, go, row })}`);
+  });
+}
+
+// The press takes no width from a folded ask's words, at every width the press shares the card with the row. Each row is
+// compared with itself without the press, so no number depends on the fonts.
+test("thats-it: a folded ask's words are no narrower for the press, at phone and mid widths", async (t) => {
+  const narrow = [];
+  for (const [kind, ask, storage] of [["routed", AP_ASK, RPL_NEW], ["seen", TAI_HOMELESS, RPL_SEEN]]) for (const width of [390, 521, 600, 961]) {
+    const page = await taiOpen(t, [ask], { storage, viewport: { width, height: 800 } }); if (!page) return;
+    await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
+    const words = await page.locator(`li#row-${ask.id}`).evaluate((li) => {
+      const read = () => Math.round(li.querySelector(".frow .ftext").getBoundingClientRect().width);
+      const withPress = read();
+      li.querySelectorAll(".closeask, .closewhy").forEach((e) => e.remove());
+      [li, ...li.querySelectorAll(".askd")].forEach((e) => e.classList.remove("askd"));
+      return { withPress, without: read() };
+    });
+    if (words.withPress < words.without) narrow.push(`${kind} at ${width} px: ${words.withPress} px, ${words.without} px without the press`);
+  }
+  assert.deepEqual(narrow, [], "the press narrows the folded ask's words");
+});
+
+test("thats-it: the press keeps its width while its save is under way", async (t) => {
+  const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, hold: { update: 0 } }); if (!page) return;
+  await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press");
+  const press = page.locator(`#close-${AP_ASK.id}`);
+  const width = () => press.evaluate((b) => b.getBoundingClientRect().width);
+  const before = await width();
+  await press.click();
+  await page.waitForFunction(() => window.__held === 1, null, { timeout: 3000 });
+  assert.equal((await press.innerText()).trim(), "Marking…", "setup: the press does not read Marking…");
+  const during = await width();
+  assert.ok(Math.abs(during - before) < 1, `the press is ${before} px at rest and ${during} px while saving`);
 });
 
 // Owner pick 480 a (09:14 CST Nov 10): Mark read follows the reply's home. An answered ask with no home draws no Mark read. The routed
@@ -13614,19 +13880,53 @@ test("a stalled or paused row reads Stalled or Paused in its status, label and m
 // the build to read its sessions by; the live read stays the build's own.
 // The build reads a live file's age against the real clock, so these live files take readAt from the clock: a fixed date goes stale.
 const freshLive = (over = {}) => liveFile({ readAt: new Date().toISOString(), ...over });
+// Session ids for the grouped pull list: two cloud ids and one local id. A group is named by the branch of its first pull in the feed,
+// without a leading lane/, then its kind and the id's last four characters. A session's title, when the build carries it,
+// heads its group: titles may be public (owner, 15:20 CST Dec 24; decision public-paths-no-scrub).
+const WREN = "session_01WrenWrenWrenWrenWren01", HERON = "session_01HeronHeronHeronHr9x", KITE = "local_a38a704d-998a-4186-a8eb-cd4dcb0fbeef";
+// Sets each pull's `session` (by its number) on a built page's live read, so these cases pin the page and not the build.
+// A null session is a pull that names none. `order`, a list of pull numbers, puts the block's pulls in that order: the build sorts them
+// by number, and the page must not lean on it.
+function withSessions(html, sessions, order) {
+  const block = /window\.ROADMAP_BUILD = (\{.*\});(\n?)<\/script>/;
+  assert.match(html, block, "the built page has no ROADMAP_BUILD block to set the sessions on");
+  return html.replace(block, (_, j, nl) => {
+    const b = JSON.parse(j);
+    b.live.pulls.forEach((p) => { if (p.number in sessions) p.session = sessions[p.number]; });
+    if (order) b.live.pulls.sort((x, y) => order.indexOf(x.number) - order.indexOf(y.number));
+    return "window.ROADMAP_BUILD = " + JSON.stringify(b).replace(/</g, "\\u003c") + ";" + nl + "</script>";
+  });
+}
+// The grouped pull list (owner, card 964 option c, 11:04 CST Nov 18, 2026: "Every open pull request, grouped by owner", "with one
+// heading per owning session"). A group is a Live work list item that holds its own disclosure, and a row is an item that holds no list.
+const PR_GROUPS = "details.live li:has(> details)", PR_ROWS = "details.live li:not(:has(li))";
+const groupOpen = (g) => g.locator(":scope > details").evaluate((d) => d.open);
+const headingText = async (g) => (await g.locator(":scope > details > summary").textContent()).replace(/\s+/g, " ").trim();
+const numbersOf = async (rows) => (await rows.allTextContents()).map((s) => Number((/#(\d+)/.exec(s) || [])[1]));
 const SEVEN = ["c1", "s2", "s3", "s4", "s5", "s6", "s7"];
-const sevenStalledPage = () => withStalled(
-  phasePageWithLive(stepsOf(SEVEN.map((id, i) => [id, "cleanup", i + 1, "doing"])), freshLive({ pulls: [], threads: [] })),
+const sevenStalledPage = (pulls = []) => withStalled(
+  phasePageWithLive(stepsOf(SEVEN.map((id, i) => [id, "cleanup", i + 1, "doing"])), freshLive({ pulls, threads: [] })),
   { why: "", steps: SEVEN.map((id) => ({ id, fix: "todo" })), paused: [], badPause: [], items: [], ...NO_ITEMS });
+// The rebuild also keeps which pull groups are open (owner, card 964 option c, 11:04 CST Nov 18, 2026). The data it draws from is
+// changed first, as a new read changes it: group state goes by session, not by place in the list.
 test("pressing Show more stalled steps does not close an open Live work disclosure", async (t) => {
-  const page = await open(t, { pageHtml: sevenStalledPage() }); if (!page) return;
+  const two = [{ number: 7, title: "Pull seven", branch: "feat-seven" }, { number: 8, title: "Pull eight", branch: "feat-eight" }];
+  const page = await open(t, { pageHtml: withSessions(sevenStalledPage(two), { 7: WREN, 8: KITE }) }); if (!page) return;
   await openStatus(page);
   await need(page.locator("details.live"), "the Status tab draws no Live work disclosure, so there is nothing to keep open");
   await page.locator("details.live > summary").click();
   assert.equal(await page.locator("details.live").evaluate((d) => d.open), true, "Live work did not open on its summary press");
+  const groups = page.locator(PR_GROUPS);
+  assert.equal(await groups.count(), 2, "the two sessions' pull requests are not in two groups");
+  await groups.filter({ hasText: "Pull eight" }).locator(":scope > details > summary").click();
+  await page.evaluate((id) => window.ROADMAP_BUILD.live.pulls.unshift({ number: 9, title: "Pull nine", branch: "feat-nine", session: id }), HERON);
   await page.locator("[data-stall-more]").click();
   assert.equal(await wip(page).locator("li.ws.stl").count(), 7, "Show more stalled steps did not list all seven stalled steps");
   assert.equal(await page.locator("details.live").evaluate((d) => d.open), true, "Show more stalled steps closed the open Live work disclosure");
+  assert.equal(await groups.count(), 3, "the rebuild did not draw the new session's group");
+  assert.equal(await groupOpen(groups.filter({ hasText: "Pull eight" })), true, "the rebuild folded the group that was open");
+  assert.equal(await groupOpen(groups.filter({ hasText: "Pull seven" })), false, "the rebuild opened a group that was folded");
+  assert.equal(await groupOpen(groups.filter({ hasText: "Pull nine" })), false, "the rebuild opened the new, unmarked group");
 });
 // Control: the same press lists all seven, so the press does reach the list the disclosure sits in.
 test("control: Show more stalled steps lists all seven stalled steps and offers Show fewer", async (t) => {
@@ -13641,24 +13941,42 @@ test("control: Show more stalled steps lists all seven stalled steps and offers 
 // The three lists at a phone and a tablet width, with long titles that have no space to break at, so only overflow-wrap can keep them
 // inside the box. Narrow coverage for the Status tab was lost with the old phase list.
 const LONG_WORD = "Unbrokenword".repeat(12);
+const LONG_TITLE = "Longtitleword".repeat(12);
 const LISTS = [["Work in progress", "#svWip"], ["Recently landed", "#svLanded"], ["Open items", "#svOpen"]];
+// Pull #7 is red and #8 shares its session, so that group is marked and offers the rest.
 const longTitlesPage = () => {
   const steps = stalledFixture();
   steps.c1.title = LONG_WORD; steps.a3.title = LONG_WORD;
-  return withStalled(phasePageWithLive(steps, freshLive({
-    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: "lane-seven" }],
+  return withSessions(withStalled(phasePageWithLive(steps, freshLive({
+    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: `lane/${LONG_WORD}`, session: WREN }, { number: 8, title: "Pull eight", branch: "feat-eight", session: WREN }],
+    sessions: [{ id: WREN, session_status: "running", tags: [], title: `?? [cs-c] Feat: ${LONG_TITLE}` }],
+    ledger: { readAt: new Date().toISOString(), rows: [{ number: 7, act: "batch", owner: "owner", ageHours: 48, red: true, blockedOn: null }, { number: 8, act: "batch", owner: "lane", ageHours: 2, red: false, blockedOn: null }] },
     landedPulls: [{ number: 101, branch: "lane-a", merged: true, title: LONG_WORD, mergedAt: "2026-07-01T03:30:00Z" }],
-  })), STALLED);
+  })), STALLED), { 7: WREN, 8: WREN });
 };
 test("the three Status tab lists do not scroll sideways at 390 and 800 wide, with long titles, in light and dark", async (t) => {
   for (const width of [390, 800]) {
     const page = await open(t, { pageHtml: longTitlesPage(), viewport: { width, height: 900 } }); if (!page) return;
     await openStatus(page);
     await page.locator("details.live > summary").click(); // the open pull request's long title sits in Live work
+    if (width === 390) {
+      const group = page.locator(PR_GROUPS);
+      const controls = [["group heading", group.locator(":scope > details > summary")], ["session link", group.locator(`a[href="https://claude.ai/code/${WREN}"]`)],
+        ["Show the other", page.getByRole("button", { name: "Show the other 1" })], ["Open all groups", page.getByRole("button", { name: "Open all groups" })]];
+      for (const [name, c] of controls) {
+        assert.equal(await c.count(), 1, `the pull list has no single ${name} control at 390 wide`);
+        const box = await c.boundingBox();
+        assert.ok(box && box.height >= 44 && box.width >= 44, `the ${name} control is under 44 px at 390 wide: ${JSON.stringify(box)}`);
+      }
+    }
     for (const [name, sel] of LISTS) {
       assert.equal(await page.locator(sel).count(), 1, `the Status tab has no ${name} list at ${width} wide`);
       assert.ok((await page.locator(sel).textContent()).includes(LONG_WORD), `${name} does not draw a long title at ${width} wide`);
     }
+    const heading = page.locator(PR_GROUPS).locator(":scope > details > summary");
+    assert.ok((await heading.textContent()).includes(LONG_TITLE), `the group heading does not show the session's long title at ${width} wide`);
+    const spill = await heading.evaluate((s) => { const h = s.querySelector("h5"); return Math.max(h.scrollWidth - h.clientWidth, h.getBoundingClientRect().right - s.getBoundingClientRect().right); });
+    assert.ok(spill <= 0, `the long session title does not wrap inside the heading at ${width} wide: ${spill} px over`);
     for (const scheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: scheme });
       const over = await page.evaluate((lists) => ({
@@ -13894,8 +14212,9 @@ const PULL_ONLY = { pulls: [{ number: 7, title: "Lane pull seven", branch: "lane
 
 // A live file with no threads list: the read stays valid, so the Status tab shows its open pull request and the read time.
 // Only the thread count is unknown, so the page never reads "No thread is open" for it (a made-up zero).
+// The pull carries a `session` key, so the sessions count as read and no other part of the panel may say "not read".
 test("the Status tab with a live file that has no threads list shows its pull request and the read as valid", async (t) => {
-  const page = await liveStatus(t, PULL_ONLY); if (!page) return;
+  const page = await liveStatus(t, { pulls: [{ ...PULL_ONLY.pulls[0], session: null }] }); if (!page) return;
   // The live work line is the one whose label reads Live work: the stalled band is also a line, and it may be a not-read one.
   const line = page.locator(".livenone").filter({ hasText: "Live work" });
   const shown = (await line.count()) ? (await line.first().textContent()).replace(/\s+/g, " ") : "(no live work line)";
@@ -13932,7 +14251,7 @@ const ACT_ROWS = [
   { number: 9, act: "lane round 1", owner: "lane", ageHours: 2, red: false, blockedOn: null },
 ];
 const actsOver = () => ({ pulls: ACT_PULLS, ledger: { readAt: new Date().toISOString(), rows: ACT_ROWS } });
-const actRow = (page, title) => page.locator("details.live li", { hasText: title });
+const actRow = (page, title) => page.locator(PR_ROWS, { hasText: title });
 const rowText = async (loc) => (await loc.first().textContent()).replace(/\s+/g, " ").trim();
 // Whether a heading's text counts `n` pulls for `owner`, in either order ("lane 2" or "2 lane").
 const countedAs = (text, owner, n) => new RegExp(`${owner}\\D{0,12}\\b${n}\\b|\\b${n}\\b\\D{0,12}${owner}`).test(text);
@@ -14039,13 +14358,372 @@ test("an ageHours of NaN reads act unknown with the wrong-shape reason on its ro
     `the row of #8 has ageHours NaN and does not read 'act unknown: its ledger row has the wrong shape': ${eight}`);
 });
 
+// One feed for the group cases, in the feed's order: number, session, act, owner, age in hours, red.
+const FEED = [
+  [21, WREN, "lane round 1", "lane", 2, false],
+  [22, KITE, "lane round 2", "lane", 5, false],
+  [23, null, "batch", "lane", 1, false],
+  [24, HERON, "batch", "lane", 3, false],
+  [25, HERON, "merge it", "owner", 4, false],
+  [26, HERON, "fix verifier", "lane", 2, true],
+  [27, WREN, "batch", "lane", 3, false],
+  [28, null, "merge it", "owner", 4, false],
+];
+// Each pull's branch is lane/pull-<number> unless `branches` gives another, or null for none.
+function groupedPage(feed = FEED, { branches = {}, ledgerAt = new Date().toISOString(), sessions = true, titles = null, asGiven = false, build = (live) => mergedPage("--live", JSON.stringify(live)) } = {}) {
+  const branch = (n) => (n in branches ? branches[n] : `lane/pull-${n}`);
+  const html = build(liveFile({
+    readAt: new Date().toISOString(),
+    pulls: feed.map(([number, id]) => ({ number, title: `Pull no. ${number}`, ...(branch(number) ? { branch: branch(number) } : {}), ...(titles ? { session: id } : {}) })),
+    ...(titles ? { sessions: titledRows(titles) } : {}),
+    ledger: { readAt: ledgerAt, rows: feed.map(([number, , act, owner, ageHours, red]) => ({ number, act, owner, ageHours, red, blockedOn: null })) },
+  }));
+  const numbers = feed.map(([n]) => n);
+  return sessions ? withSessions(html, Object.fromEntries(feed.map(([n, id]) => [n, id])), asGiven ? numbers : null) : html;
+}
+// The live file's sessions rows for {session id: title}.
+const titledRows = (titles) => Object.entries(titles).map(([id, title]) => ({ id, session_status: "running", tags: [], title }));
+async function openPulls(t, pageHtml, viewport) {
+  const page = await open(t, { pageHtml, ...(viewport ? { viewport } : {}) }); if (!page) return null;
+  await openStatus(page);
+  await page.locator("details.live > summary").click();
+  return page;
+}
+// The two pages that draw the pull list, each opened at its Live work panel, with the selector of its groups.
+const LIST_PAGES = [
+  { where: "the Status tab", sel: PR_GROUPS, open: (t, feed, opts, viewport) => openPulls(t, groupedPage(feed, opts), viewport) },
+  { where: "the other page", sel: "#live li:has(> details)", open: async (t, feed, opts, viewport) => {
+    const page = await openRoadmap(t, groupedPage(feed, { ...opts, build: builtRoadmapHtml }), viewport); if (!page) return null;
+    await page.locator("#live > summary").click();
+    return page;
+  } },
+];
+const groupNumbers = async (page) => {
+  const out = [];
+  for (const g of await page.locator(PR_GROUPS).all()) out.push(await numbersOf(g.locator("li:not(:has(li))")));
+  return out;
+};
+
+// Red first now holds inside its session's group, and across groups by the group's place. The flat red-first list is ruled out (owner,
+// card 964 option c, 11:04 CST Nov 18, 2026). Marked groups first, the rest in the feed's order. Inside a group the unmarked rows stand
+// newest pull first. "No session named" is last, unless it
+// holds a marked pull: then it follows the marked sessions.
 test("the Status tab lists a red open pull request before the others", async (t) => {
-  const page = await liveStatus(t, actsOver()); if (!page) return;
-  const order = await page.locator("details.live li").allTextContents();
-  const at = (title) => order.findIndex((s) => s.includes(title));
-  assert.ok(at("Pull eight") >= 0, "scope: the Status tab draws no row for open pull request #8: " + JSON.stringify(order));
-  assert.ok(at("Pull eight") < at("Pull seven"), "the red open pull request #8 is listed after #7, which is not red: " + JSON.stringify(order));
-  assert.ok(at("Pull eight") < at("Pull nine"), "the red open pull request #8 is listed after #9, which is not red: " + JSON.stringify(order));
+  const page = await openPulls(t, groupedPage()); if (!page) return;
+  assert.deepEqual(await groupNumbers(page), [[26, 25, 24], [28, 23], [27, 21], [22]],
+    "the groups are not: the marked session, the marked no-session group, then the others in the feed's order, with red, then waits on him, then newest first inside");
+  const plain = await openPulls(t, groupedPage(FEED.filter(([n]) => n !== 28))); if (!plain) return;
+  assert.deepEqual(await groupNumbers(plain), [[26, 25, 24], [27, 21], [22], [23]], "an unmarked No session named group is not last");
+  // Two marked rows of one rank stand newest first too, and the newest of them names the group.
+  const ranked = [[61, WREN, "batch", "lane", 1, true], [62, WREN, "batch", "lane", 1, true], [63, WREN, "batch", "lane", 1, false],
+    [71, HERON, "merge it", "owner", 1, false], [72, HERON, "merge it", "owner", 1, false], [73, HERON, "batch", "lane", 1, false]];
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const two = await openList(t, ranked); if (!two) return;
+    assert.equal(await two.locator(sel).count(), 2, `scope: ${where} draws no two groups`);
+    const rows = [];
+    for (const g of await two.locator(sel).all()) rows.push(await numbersOf(g.locator("li:not(:has(li))"))); // scope-ok: the count of 2 is asserted above
+    assert.deepEqual(rows, [[62, 61, 63], [72, 71, 73]], `${where}: the marked rows of one rank are not newest first`);
+    for (const name of ["pull-62", "pull-72"]) assert.equal(await two.locator(sel).getByRole("heading", { name, exact: true }).count(), 1, `${where}: no group is named ${name}, its newest marked pull`);
+  }
+});
+
+test("each owning session has one heading with its name, count, next acts and session link", async (t) => {
+  const page = await openPulls(t, groupedPage(FEED, { branches: { 22: "claude/kite-work" } })); if (!page) return;
+  const groups = page.locator(PR_GROUPS);
+  assert.equal(await groups.count(), 4, "the list does not draw one group for each of three sessions and one for no session");
+  const [heron, none, wren, kite] = [0, 1, 2, 3].map((i) => groups.nth(i));
+  // The name is the first marked pull's branch (#26, red, before #25, which waits on him), else the newest pull's, by number (#27).
+  for (const [g, name, kind, count] of [[heron, "pull-26", "Cloud session Hr9x", "3 pull requests"], [none, "No session named", null, "2 pull requests"],
+    [wren, "pull-27", "Cloud session en01", "2 pull requests"], [kite, "claude/kite-work", "Local session beef", "1 pull request"]]) {
+    const text = await headingText(g);
+    assert.ok(text.includes(name), `a group heading does not name ${name}: ${text}`);
+    assert.equal(await g.locator(`:scope > details > summary [aria-label="${count}"]`).count(), 1, `the heading of ${name} does not count ${count}: ${text}`);
+    if (!kind) { assert.doesNotMatch(text, /Cloud session|Local session/, "No session named reads a session kind: " + text); continue; }
+    assert.ok(text.indexOf(kind) > text.indexOf(name), `the heading of ${name} does not read ${kind} after the name: ${text}`);
+    assert.doesNotMatch(text, /lane\//, `the heading of ${name} keeps the leading lane/: ${text}`);
+    const weight = (words) => g.locator(":scope > details > summary").getByText(words).last().evaluate((e) => Number(getComputedStyle(e).fontWeight));
+    assert.ok((await weight(kind.slice(0, -5))) < (await weight(name)), `${kind} is not in a quieter weight than the branch name ${name}`);
+  }
+  for (const [g, id] of [[heron, HERON], [wren, WREN]]) {
+    assert.equal(await g.locator(`a[href="https://claude.ai/code/${id}"]`).count(), 1, `the cloud group ${id} has no link to its page`);
+    assert.equal(await g.locator('summary a[href^="https://claude.ai"]').count(), 0, "a session link sits inside the heading's press area");
+  }
+  for (const g of [kite, none]) assert.equal(await g.locator('a[href*="claude.ai"]').count(), 0, "a group with no cloud session has a claude.ai link");
+  assert.match(await headingText(wren), /lane round 1.*batch|batch.*lane round 1/, "a folded heading does not say its pulls' next acts");
+  assert.match(await headingText(wren), /waited up to 3 hours/, "a folded heading does not say its longest wait");
+  assert.match(await headingText(kite), /#22 lane round 2, waited 5 hours/, "a group of one does not show its number, act and wait");
+  // With no red pull, the one that waits on him names the group, though a newer pull follows it.
+  const waits = [[41, WREN, "batch", "lane", 1, false], [42, WREN, "merge it", "owner", 1, false], [43, WREN, "batch", "lane", 1, false]];
+  // The newest pull is the highest number, wherever the feed puts it.
+  const twins = [[81, WREN, "batch", "lane", 1, false], [82, HERON, "batch", "lane", 1, false]];
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const drawn = await openList(t, twins, { titles: { [WREN]: "Same Title", [HERON]: "Same Title" } }); if (!drawn) return;
+    assert.equal(await drawn.locator(sel).getByRole("heading", { name: "Same Title", exact: true }).count(), 2, `scope: ${where} draws no two groups of one title`);
+    for (const [id, tail] of [[WREN, "en01"], [HERON, "Hr9x"]]) {
+      const g = drawn.locator(sel).filter({ has: drawn.locator(`a[href="https://claude.ai/code/${id}"]`) });
+      assert.ok((await headingText(g)).includes(tail), `scope: ${where}: the heading does not show ${tail}`);
+      assert.equal(await g.getByRole("link", { name: new RegExp(`^Open .*Same Title.*${tail}`) }).count(), 1,
+        `${where}: the link of the session ending ${tail} has a name without that tail, so two groups of one title read alike`);
+    }
+  }
+  const newestFirst = [[53, WREN, "batch", "lane", 1, false], [51, WREN, "batch", "lane", 1, false], [52, WREN, "batch", "lane", 1, false]];
+  // A naming pull with no branch leaves the quiet part alone: another pull's branch does not stand in.
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    for (const [feed, want] of [[FEED, ["pull-26", "pull-27"]], [waits, ["pull-42"]], [newestFirst, ["pull-53"]]]) {
+      const drawn = await openList(t, feed, { asGiven: feed === newestFirst }); if (!drawn) return;
+      for (const name of want) assert.equal(await drawn.locator(sel).getByRole("heading", { name, exact: true }).count(), 1, `${where} names no group ${name}`);
+      if (feed !== newestFirst) continue;
+      assert.deepEqual(await numbersOf(drawn.locator(sel).locator("li:not(:has(li))")), [53, 52, 51], `${where}: an unmarked group's rows are not newest first, so its heading does not name its top row`);
+    }
+    const bare = await openList(t, FEED, { branches: { 27: null } }); if (!bare) return;
+    const unnamed = bare.locator(sel).filter({ hasText: "Pull no. 27" });
+    assert.equal(await unnamed.count(), 1, `scope: ${where} draws no group for the session whose newest pull has no branch`);
+    const text = await headingText(unnamed);
+    assert.match(text, /^Cloud session en01/, `${where}: a group whose newest pull has no branch does not start at its kind: ${text}`);
+    assert.doesNotMatch(text, /pull-21/, `${where}: a group whose newest pull has no branch takes an older pull's branch: ${text}`);
+  }
+});
+
+// The status codes and the lane label bin/lane-start gives have one home, hooks/title_status.py.
+function laneTitle(slug) {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import title_status; print(title_status.cloud_title('owner/claude-settings', sys.argv[2]), end='')", path.join(HERE, "..", "..", "..", "hooks"), slug], { encoding: "utf8" });
+  assert.equal(r.status, 0, "scope: the lane label was not read: " + r.stderr);
+  return r.stdout;
+}
+function titleCodes() {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import title_status; print(json.dumps(title_status.CODES))", path.join(HERE, "..", "..", "..", "hooks")], { encoding: "utf8" });
+  assert.equal(r.status, 0, "scope: the title codes were not read: " + r.stderr);
+  return JSON.parse(r.stdout);
+}
+test("a group heading shows its session's title without the status code and repo mark, and any other title whole", async (t) => {
+  const codes = titleCodes();
+  assert.ok(codes.includes("??") && codes.length > 1, "scope: no title codes: " + codes);
+  const evil = "<img src=x onerror=window.__pwned=3>";
+  const lane = laneTitle("status-titles");
+  assert.ok(lane.endsWith("]: Status Titles"), "scope: not the lane label: " + lane);
+  const cases = [  // the session's title, then the heading it gives
+    ...codes.map((c, i) => [`${c} [cs-c] Feat: Title ${i}`, `Feat: Title ${i}`]),
+    ["[dg] Fix: Wake Fixes", "Fix: Wake Fixes"],
+    [lane, "Status Titles"],
+    [`?? ${lane}`, "Status Titles"],
+    [`?? [cs-c] Docs: ${evil}`, `Docs: ${evil}`],
+    ["Plan the release week", "Plan the release week"],
+    ["?? about the release", "?? about the release"],
+    ["zz [cs-c] Feat: Not a code", "zz [cs-c] Feat: Not a code"],
+  ].map(([title, want], i) => ({ title, want, number: 201 + i, id: `session_01Title${String(i).padStart(16, "0")}` }));
+  const untitled = { number: 301, id: HERON };
+  const feed = [...cases, untitled].map((c) => [c.number, c.id, "batch", "lane", 1, false]);
+  const titles = Object.fromEntries(cases.map((c) => [c.id, c.title]));
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const page = await openList(t, feed, { titles }); if (!page) return;
+    assert.equal(await page.locator(sel).count(), cases.length + 1, `scope: ${where} draws no group for each session`);
+    for (const c of [...cases, { ...untitled, want: `pull-${untitled.number}` }]) {
+      const g = page.locator(sel).filter({ hasText: `Pull no. ${c.number}` });
+      const name = (await g.locator(":scope > details > summary h5").textContent()).trim();
+      assert.equal(name, c.want, `${where}: the heading of the session titled ${JSON.stringify(c.title ?? null)} reads wrong`);
+      assert.match(await g.locator("li:not(:has(li))").textContent(), new RegExp(`lane/pull-${c.number}`), `${where}: the row of #${c.number} lost its branch`);
+    }
+    assert.equal(await page.locator(`${sel} img`).count(), 0, `${where}: a session title became an element`);
+    assert.equal(await page.evaluate(() => window.__pwned), undefined, `${where}: a session title ran as script`);
+  }
+});
+
+// Many acts in one folded group, so its line wraps at a phone width. One act is wider than that line, so it has to wrap inside.
+const LONG_ACT = "waits on debt:red-run-amend-push-unconditional-after-rebase";
+const MANY_ACTS = [["lane round 1", 2], ["lane round 2", 3], ["fix verifier", 4], ["merge it", 5], ["rebase on main", 2], ["answer review", 3]];
+test("an act and its count stay on one line in a folded group's line from 320 to 390 px", async (t) => {
+  const feed = [...MANY_ACTS, [LONG_ACT, 2]].flatMap(([act, n]) => Array(n).fill(act)).map((act, i) => [401 + i, WREN, act, "lane", 1, false]);
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const page = await openList(t, feed, {}, { width: 390, height: 844 }); if (!page) return;
+    const line = page.locator(sel).locator(":scope > details > summary .gs");
+    assert.equal(await line.count(), 1, `scope: ${where} draws no folded line`);
+    const split = [], past = [], sideways = [], commas = [], parted = [];
+    for (let width = 320; width <= 390; width += 2) {
+      await page.setViewportSize({ width, height: 844 });
+      const got = await line.evaluate((el, [units, long]) => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), at = [];
+        let text = "";
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) for (let i = 0; i < n.length; i++) { at.push([n, i]); text += n.data[i] === "\u00a0" ? " " : n.data[i]; }
+        const top = (k) => {
+          const r = document.createRange();
+          r.setStart(at[k][0], at[k][1]);
+          r.setEnd(at[k][0], at[k][1] + 1);
+          return r.getBoundingClientRect();
+        };
+        const all = [...text].map((ch, k) => (ch === " " ? null : { ch, ...top(k).toJSON() }));
+        const ink = all.filter(Boolean);
+        const end = text.indexOf(long) + long.length;  // the space before the long act's count
+        return {
+          past: Math.max(...ink.map((c) => c.right)) - el.closest("summary").getBoundingClientRect().right,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          commas: ink.filter((c, i) => c.ch === "," && i > 0 && c.top - ink[i - 1].top > 8).length,
+          longRead: text.includes(long + " 2"),
+          parted: text.includes(long + " 2") && Math.abs(all[end + 1].top - all[end - 1].top) > 8,
+          units: units.map((u) => {
+          const from = text.indexOf(u);
+          if (from < 0) return [u, null];
+          const tops = [];
+          for (let k = from; k < from + u.length; k++) {
+            if (text[k] === " ") continue;
+            const r = document.createRange();
+            r.setStart(at[k][0], at[k][1]);
+            r.setEnd(at[k][0], at[k][1] + 1);
+            tops.push(r.getBoundingClientRect().top);
+          }
+          return [u, Math.max(...tops) - Math.min(...tops)];
+          }),
+        };
+      }, [MANY_ACTS.map(([act, n]) => `${act} ${n}`), LONG_ACT]);
+      assert.ok(got.longRead, `scope: ${where}: the folded line does not read "${LONG_ACT} 2" at ${width} px`);
+      if (got.past > 1) past.push(`${Math.round(got.past)} px at ${width}`);
+      if (got.sideways > 0) sideways.push(`${got.sideways} px at ${width}`);
+      if (got.commas) commas.push(width);
+      if (got.parted) parted.push(width);
+      for (const [unit, spread] of got.units) {
+        assert.notEqual(spread, null, `scope: ${where}: the folded line does not read "${unit}" at ${width} px`);
+        if (spread > 8) split.push(`"${unit}" at ${width}`);
+      }
+    }
+    assert.deepEqual(past, [], `${where}: a long act runs past the heading's right edge`);
+    assert.deepEqual(sideways, [], `${where}: the page scrolls sideways`);
+    assert.deepEqual(commas, [], `${where}: a line of the folded group starts with a comma`);
+    assert.deepEqual(parted, [], `${where}: a long act's count left the line where the act ends`);
+    assert.deepEqual(split, [], `${where}: an act and its count split across lines`);
+  }
+});
+
+test("Tab goes from a group's heading to its session link, which follows the group in the page source", async (t) => {
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const page = await openList(t, FEED); if (!page) return;
+    const wren = page.locator(sel).filter({ hasText: "Pull no. 21" });
+    const link = `a[href="https://claude.ai/code/${WREN}"]`;
+    assert.equal(await wren.locator(link).count(), 1, `scope: ${where} draws no session link for the folded group`);
+    assert.equal(await wren.locator(`:scope > details ~ ${link}`).count(), 1, `${where}: the session link does not follow </details>`);
+    await wren.locator(":scope > details > summary").focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("href")), `https://claude.ai/code/${WREN}`,
+      `${where}: Tab from the group heading does not reach its session link`);
+  }
+});
+
+// Thirty pulls of one session, the first of them red, so the group opens to one row and holds twenty-nine back.
+const LONG_GROUP = Array.from({ length: 30 }, (_, i) => [101 + i, WREN, "batch", "lane", 1, i === 0]);
+test("Show fewer on a long group at 390 wide keeps its heading and button on the screen after the press", async (t) => {
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const page = await openList(t, LONG_GROUP, {}, { width: 390, height: 844 }); if (!page) return;
+    const more = page.locator("[data-pr-more]");
+    assert.equal((await more.textContent()).trim(), "Show the other 29", `scope: ${where} holds back no 29 rows`);
+    await more.click();
+    assert.equal((await more.textContent()).trim(), "Show fewer", `scope: ${where} offers no Show fewer`);
+    await more.click();
+    assert.equal((await more.textContent()).trim(), "Show the other 29", `scope: ${where}: Show fewer did not fold the rows`);
+    const box = await more.boundingBox();
+    assert.ok(box && box.y >= 0 && box.y + box.height <= 844, `${where}: the button is off the 844 px screen after Show fewer: ${JSON.stringify(box)}`);
+    const clear = await more.evaluate((b) => { const r = b.getBoundingClientRect(); return b === document.elementFromPoint(r.x + 20, r.y + 2); });
+    assert.ok(clear, `${where}: something covers the top of the button after Show fewer: ${JSON.stringify(box)}`);
+    // The folded group, one row, fits the screen, so its heading is on it too.
+    const head = await page.locator(sel).locator(":scope > details > summary").evaluate((s) => {
+      const r = s.getBoundingClientRect();
+      return { y: r.y, bottom: r.bottom, clear: s.contains(document.elementFromPoint(r.x + 20, r.y + 2)) };
+    });
+    assert.ok(head.y >= 0 && head.bottom <= 844 && head.clear, `${where}: the folded group's heading is off the screen or covered after Show fewer: ${JSON.stringify(head)}`);
+  }
+});
+
+test("a group with a red pull or one that waits on him opens to those rows, and the rest are one press away", async (t) => {
+  const page = await openPulls(t, groupedPage()); if (!page) return;
+  const groups = page.locator(PR_GROUPS);
+  assert.equal(await groups.count(), 4, "scope: the list draws no four groups");
+  const open = [];
+  for (const g of await groups.all()) open.push(await groupOpen(g));
+  assert.deepEqual(open, [true, true, false, false], "the marked groups are not the open ones");
+  const rows = (i) => groups.nth(i).locator("li:not(:has(li))").filter({ visible: true });
+  assert.deepEqual(await numbersOf(rows(0)), [26, 25], "a marked group does not open to its red row and its row that waits on him alone");
+  assert.deepEqual(await numbersOf(rows(1)), [28], "the marked no-session group does not open to its marked row alone");
+  const heron = await headingText(groups.nth(0));
+  assert.match(heron, /1 waits on you/, "the marked heading does not say that one pull waits on him: " + heron);
+  assert.equal(await groups.nth(0).locator('summary [role="img"][aria-label="1 red"]').count(), 1, "the marked heading carries no 1 red tag");
+  const waiting = await rowText(actRow(page, "Pull no. 25"));
+  assert.match(waiting, /owner you/, "a row with the owner role does not read 'owner you': " + waiting);
+  const head = await rowText(page.locator("details.live h4", { hasText: "Open pull requests" }));
+  assert.ok(countedAs(head, "you", 2) && !/owner/.test(head), "the list head does not count the 2 that wait on him as 'you 2': " + head);
+  await groups.nth(0).getByRole("button", { name: "Show the other 1" }).click();
+  assert.deepEqual(await numbersOf(rows(0)), [26, 25, 24], "Show the other 1 does not show the rest of the group");
+});
+
+test("Open all groups shows every open pull request, and then folds them all", async (t) => {
+  const page = await openPulls(t, groupedPage()); if (!page) return;
+  const visible = () => page.locator(PR_GROUPS + " li:not(:has(li))").filter({ visible: true }).count();
+  const all = page.getByRole("button", { name: "Open all groups" });
+  assert.equal(await all.count(), 1, "the list has no Open all groups control");
+  assert.equal(await visible(), 3, "control: before the press the list shows other than the three marked rows");
+  await all.click();
+  assert.equal(await visible(), FEED.length, "Open all groups leaves a pull request hidden");
+  await page.getByRole("button", { name: "Fold all groups" }).click();
+  assert.equal(await visible(), 0, "Fold all groups leaves a row in view");
+});
+
+// A status file from before sessions names no `session` on any pull: the sessions were not read, which is not "none named".
+test("a live file with no session key on any pull heads one open group Sessions not read, with every row shown", async (t) => {
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    // A null session on every pull is a read that found none named.
+    const unnamed = await openList(t, FEED.map(([n, , ...rest]) => [n, null, ...rest])); if (!unnamed) return;
+    assert.equal(await unnamed.locator(sel).count(), 1, `${where}: the pulls with a null session are not in one group`);
+    assert.match(await headingText(unnamed.locator(sel)), /No session named/, `${where}: the group of null sessions is not headed No session named`);
+    assert.doesNotMatch(await headingText(unnamed.locator(sel)), /Sessions not read/, `${where}: null sessions read as Sessions not read`);
+    const page = await openList(t, FEED, { sessions: false }); if (!page) return;
+    const groups = page.locator(sel);
+    assert.equal(await groups.count(), 1, `${where}: the pulls with no session key are not in one group`);
+    assert.match(await headingText(groups), /Sessions not read/, `${where}: the group is not headed Sessions not read`);
+    assert.doesNotMatch(await headingText(groups), /No session named/, `${where}: unread sessions read as No session named`);
+    assert.equal(await groups.locator(":scope > details > summary .rg.unk").count(), 1, `${where}: the heading has no unknown ring`);
+    assert.equal(await groupOpen(groups), true, `${where}: the group is folded`);
+    const rows = groups.locator("li:not(:has(li))");
+    assert.deepEqual(await numbersOf(rows), [26, 28, 25, 27, 24, 23, 22, 21], `${where}: the group does not hold every pull, red first, then waits on him, then newest first`);
+    assert.equal(await rows.filter({ visible: true }).count(), FEED.length, `${where}: the group does not show every row`);
+    assert.equal(await groups.locator("[data-pr-more]").count(), 0, `${where}: the group has a Show the other control`);
+    assert.equal(await page.locator('a[href^="https://claude.ai/code/"]').count(), 0, `${where}: a list with no sessions has a session link`);
+    const empty = await openList(t, [], { sessions: false }); if (!empty) return;
+    // The drawn block, not the body: the body holds the inline script, which spells the line out itself.
+    const block = empty.locator(where === "the other page" ? "#live" : "details.live");
+    assert.match(await block.textContent(), /No pull request is open\./, `${where}: an empty list lost its line`);
+    assert.equal(await empty.locator(sel).count(), 0, `${where}: an empty list draws a group`);
+    assert.equal(await empty.getByRole("button", { name: "Open all groups" }).count(), 0, `${where}: an empty list has an Open all groups control`);
+  }
+});
+
+// The ledger's readAt is not a time, so every act is unknown.
+test("with every act unknown the pull requests are still grouped, and no group is marked or opened", async (t) => {
+  const page = await openPulls(t, groupedPage(FEED, { ledgerAt: "yesterday" })); if (!page) return;
+  assert.deepEqual(await groupNumbers(page), [[27, 21], [22], [26, 25, 24], [28, 23]], "the groups are not in the feed's order with No session named last, newest first inside");
+  assert.equal(await page.locator(PR_GROUPS).count(), 4, "scope: the list draws no four groups");
+  for (const g of await page.locator(PR_GROUPS).all()) { // scope-ok: the count of 4 is asserted on the line above
+    const text = await headingText(g);
+    assert.equal(await groupOpen(g), false, "a group is open with every act unknown: " + text);
+    assert.equal(await g.locator('summary [role="img"][aria-label="acts unknown"]').count(), 1, "a heading does not say its acts are unknown: " + text);
+    assert.doesNotMatch(text, /on you|waited|lane round|batch/, "a heading reads an act with every act unknown: " + text);
+  }
+  // The unknown ring is level with the count and the name, on both pages.
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const drawn = await openList(t, FEED, { ledgerAt: "yesterday" }); if (!drawn) return;
+    const summary = drawn.locator(sel).first().locator(":scope > details > summary");
+    assert.equal(await summary.locator(".rg.unk").count(), 1, `scope: ${where}: the heading has no unknown ring`);
+    const mids = await summary.evaluate((s) => [".rg.unk", ".gc", ".gn"].map((q) => { const r = s.querySelector(q).getBoundingClientRect(); return r.y + r.height / 2; }));
+    assert.ok(Math.abs(mids[0] - mids[1]) <= 2 && Math.abs(mids[0] - mids[2]) <= 2, `${where}: the unknown ring is not level with the count and the name (middles of ring, count, name: ${mids.map((m) => m.toFixed(1)).join(", ")})`);
+  }
+});
+
+test("a hostile branch name stays text in a group heading, and an id of the wrong shape makes no link", async (t) => {
+  const evil = "<img src=x onerror=window.__pwned=1>", word = "session_queue", quote = 'session_01"><img src=x onerror=window.__pwned=2>';
+  const short = "session_0123456789abcdefghi";  // 19 characters after session_: build.py reads no such id
+  const page = await openPulls(t, groupedPage([[31, WREN, "batch", "lane", 1, false], [32, word, "batch", "lane", 1, false], [33, quote, "batch", "lane", 1, false], [34, short, "batch", "lane", 1, false]], { branches: { 31: `lane/${evil}` } })); if (!page) return;
+  const wren = page.locator(PR_GROUPS).filter({ hasText: "Pull no. 31" });
+  assert.equal(await wren.count(), 1, "scope: the session with the hostile branch has no group");
+  assert.ok((await headingText(wren)).includes(evil), "the branch name does not show as its own text: " + (await headingText(wren)));
+  assert.equal(await page.locator("details.live img").count(), 0, "a branch name or an id became an element");
+  assert.equal(await page.evaluate(() => window.__pwned), undefined, "a branch name or an id ran as script");
+  const links = await page.locator('details.live a[href*="claude.ai"]').evaluateAll((a) => a.map((e) => e.getAttribute("href")));
+  assert.deepEqual(links, [`https://claude.ai/code/${WREN}`], "an id of the wrong shape made a session link");
 });
 
 test("the Open pull requests heading counts each owner's pull requests", async (t) => {
@@ -14071,10 +14749,10 @@ function builtRoadmapHtml(live) {
   assert.equal(r.status, 0, "the roadmap page build failed: " + (r.stderr || r.error));
   return r.stdout;
 }
-async function openRoadmap(t, html) {
+async function openRoadmap(t, html, viewport = { width: 1280, height: 900 }) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
   if (!browser) return null;
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(Number(process.env.WP_TIMEOUT) || 5000);
   t.after(() => page.close());
   await page.route("**/*", (r) => (r.request().url() === ORIGIN ? r.fulfill({ contentType: "text/html; charset=utf-8", body: html }) : r.abort()));
@@ -14082,19 +14760,61 @@ async function openRoadmap(t, html) {
   await page.waitForSelector("#live");
   return page;
 }
+test("a long unbroken word in a pull title wraps on the roadmap page at 390 and 800 wide", async (t) => {
+  const word = "Unbrokenword".repeat(12);
+  const live = { pulls: [{ number: 8, title: word, branch: "feat-eight" }], ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "author", ageHours: 3, red: true, blockedOn: null }] } };
+  for (const width of [390, 800]) {
+    const page = await openRoadmap(t, withSessions(builtRoadmapHtml(liveFile(live)), { 8: WREN }), { width, height: 900 }); if (!page) return;
+    await page.locator("#live > summary").click();
+    const row = page.locator("#live li:not(:has(li))", { hasText: word });
+    assert.equal(await row.filter({ visible: true }).count(), 1, `scope: the roadmap page shows no row with the long title at ${width} wide`);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(over <= 0, `the roadmap page scrolls sideways by ${over} px at ${width} wide`);
+  }
+});
 test("the roadmap page and this page draw one open pull request's act row with the same text", async (t) => {
   const over = {
     pulls: [{ number: 8, title: "Pull eight", branch: "feat-eight" }],
     ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "author", ageHours: 30, red: true, blockedOn: null }] },
   };
-  const waiting = await liveStatus(t, over); if (!waiting) return;
-  const plan = await openRoadmap(t, builtRoadmapHtml(liveFile(over))); if (!plan) return;
+  const grouped = (html) => withSessions(html, { 8: WREN });
+  const waiting = await open(t, { pageHtml: grouped(mergedPage("--live", JSON.stringify(liveFile(over)))) }); if (!waiting) return;
+  await openStatus(waiting);
+  const plan = await openRoadmap(t, grouped(builtRoadmapHtml(liveFile(over)))); if (!plan) return;
   assert.equal(await actRow(waiting, "Pull eight").count(), 1, "scope: this page draws no row for open pull request #8");
-  assert.equal(await plan.locator("#live li", { hasText: "Pull eight" }).count(), 1, "scope: the roadmap page draws no row for open pull request #8");
-  const here = await rowText(actRow(waiting, "Pull eight")), there = await rowText(plan.locator("#live li", { hasText: "Pull eight" }));
+  const planRow = plan.locator("#live li:not(:has(li))", { hasText: "Pull eight" });
+  assert.equal(await planRow.count(), 1, "scope: the roadmap page draws no row for open pull request #8");
+  const here = await rowText(actRow(waiting, "Pull eight")), there = await rowText(planRow);
   assert.match(here, /owner author/, "this page's row for #8 shows no act owner: " + here);
   assert.match(there, /owner author/, "the roadmap page's row for #8 shows no act owner: " + there);
   assert.equal(there, here, "the roadmap page and this page draw #8's row with different text:\n  roadmap: " + there + "\n  waiting: " + here);
+  const planGroup = plan.locator("#live li:has(> details)");
+  assert.equal(await planGroup.count(), 1, "the roadmap page draws no session group for #8");
+  assert.match(await headingText(planGroup), /feat-eight.*Cloud session en01/, "the roadmap page's group heading does not name the branch and the session");
+  assert.equal(await headingText(planGroup), await headingText(waiting.locator(PR_GROUPS)), "the two pages draw the group heading with different text");
+  assert.equal(await planGroup.locator(`a[href="https://claude.ai/code/${WREN}"]`).count(), 1, "the roadmap page's group has no session link");
+  // The other page's own control: #9 is a late row of an open group, and #10 sits in a folded one.
+  const three = { pulls: [...over.pulls, { number: 9, title: "Pull nine", branch: "feat-nine" }, { number: 10, title: "Pull ten", branch: "feat-ten" }], ledger: over.ledger };
+  const wide = await openRoadmap(t, withSessions(builtRoadmapHtml(liveFile(three)), { 8: WREN, 9: WREN, 10: HERON })); if (!wide) return;
+  await wide.locator("#live > summary").click();
+  const shown = () => wide.locator("#live li:has(> details) li:not(:has(li))").filter({ visible: true }).count();
+  assert.equal(await shown(), 1, "scope: before the press the roadmap page shows other than its one red row");
+  await wide.getByRole("button", { name: "Open all groups" }).click();
+  assert.equal(await shown(), 3, "Open all groups on the roadmap page leaves a pull request hidden");
+});
+
+// Each page is one file, so the two cannot share the pull list's script: this holds the copy equal to its home.
+test("the roadmap page and this page hold the same pull list script", () => {
+  const block = (file) => {
+    const src = fs.readFileSync(file, "utf8");
+    const from = src.split("\nconst PR_RED_GLY"), wire = src.split("\nfunction prWire(");
+    assert.equal(from.length, 2, "const PR_RED_GLY is not found once in " + file);
+    assert.equal(wire.length, 2, "function prWire is not found once in " + file);
+    const start = from[0].length + 1, end = src.indexOf("\n}\n", wire[0].length + 1);
+    assert.ok(end > start, "the pull list script block is empty in " + file);
+    return src.slice(start, end + 2);
+  };
+  assert.equal(block(path.join(HERE, "..", "..", "roadmap", "page", "index.html")), block(PAGE), "the two pages' pull list script differs");
 });
 
 // The threads-unknown marker in the Live work summary. A pill reads as a thread state (failed and stopped share its colour), so an
@@ -20175,7 +20895,7 @@ for (const viewport of SIZES_REPO) {
   };
   const MOVED = { hosted: true };
   const MOVED_LINE = /This page has moved\. You can only read it\./;
-  const WRITERS = [...Object.values(SEND_CONTROLS), "#send", "#askFab", "#askNew", "#askSend", ".csend", ".undo", "#askUndo", "[id^='rsundo-']", "#askSentUndoBtn", "[id^='undo-']", "[id^='keptclose-']", ".donebtn"];
+  const WRITERS = [...Object.values(SEND_CONTROLS), "#send", "#askFab", "#askNew", "#askSend", ".csend", ".undo", "#askUndo", "[id^='rsundo-']", "#askSentUndoBtn", "[id^='undo-']", "[id^='keptclose-']", "[id^='close-']", ".donebtn"];
   const seenWriters = async (page) => {
     const found = [];
     for (const sel of WRITERS) if (await page.locator(sel + " >> visible=true").count()) found.push(sel);

@@ -45,6 +45,11 @@ Contract, from decision guard-hooks-fail-closed:
   where $BASH_VERSION is empty (dash), its gate keeps cat and grep by design. The cases run each wrapper with
   stand-ins that log their starts.
 
+- The Windows launchers, bin/*.cmd: each runs its script by one line that calls bin/_py.cmd, the one home of the Python
+  pick: the first `python` on PATH outside WindowsApps, then `py -3`, then the WindowsApps `python`. Arguments and the
+  exit code pass unchanged. The run cases need cmd.exe, so they exist on Windows only. Elsewhere only the text case
+  runs: it proves what each file says, never what cmd.exe does with it.
+
 Each command string runs through `sh -c` (Git Bash on Windows). The no-python case runs with
 PATH set to one empty folder. The guard commands use only shell builtins, so no python can be found.
 The shell is started by absolute path, so it still runs.
@@ -1222,6 +1227,112 @@ def wrapper_start_cases():
     return stall + ci
 
 
+# The Windows launchers. Each run case copies one launcher (and bin/_py.cmd when it is there) into a throwaway bin
+# folder beside a stand-in script of the launcher's name, so no real tool runs.
+BIN = os.path.join(HERE, "..", "bin")
+PY_HOME = "_py.cmd"
+# prints which stub started python (CS_VIA, unset for the real one) and its arguments, then exits CS_EXIT
+STAND_IN = ("import json, os, sys\nprint(json.dumps([os.environ.get('CS_VIA'), sys.argv[1:]]))\n"
+            "sys.exit(int(os.environ.get('CS_EXIT', '0')))\n")
+# as typed on a cmd.exe line, and what python must receive. `call` in a launcher doubles ^ and drops %CS_NO_SUCH%.
+ARG_LINE = r'''"a b" "x&y" "c^d" "50%" "%CS_NO_SUCH%" "hi!" "" "say \"hi\""'''
+ARGS = ["a b", "x&y", "c^d", "50%", "%CS_NO_SUCH%", "hi!", "", 'say "hi"']
+
+
+def cmd_launchers():
+    """The launcher names: every bin/*.cmd but the shared Python finder."""
+    return sorted(n[:-4] for n in os.listdir(BIN) if n.endswith(".cmd") and n != PY_HOME)
+
+
+def cmd_text_case():
+    names = cmd_launchers()
+    if len(names) < 16:
+        return False, "found %d launchers in bin/, want 16 or more: %s" % (len(names), names)
+    wrong = []
+    for name in names:
+        with open(os.path.join(BIN, name + ".cmd"), "rb") as f:
+            raw = f.read()
+        code = [t for t in (line.strip() for line in raw.decode("utf-8").splitlines())
+                if t and not re.match(r"(?i)(@?rem\b|::|@echo off$)", t)]
+        calls = [t for t in code if PY_HOME in t]
+        if calls != ['"%%~dp0%s" "%%~dp0%s" %%*' % (PY_HOME, name)]:  # the whole line: a `call` before it changes the arguments
+            wrong.append("%s: no one line that calls %s with its script and %%*, and nothing else" % (name, PY_HOME))
+        elif any(re.search(r"(?i)\b(python|py|where)\b", t) for t in code if t not in calls):
+            wrong.append("%s: still looks for Python itself" % name)
+        elif raw.count(b"\r\n") != raw.count(b"\n"):
+            wrong.append("%s: not CRLF" % name)
+    if not wrong:
+        with open(os.path.join(BIN, PY_HOME), "rb") as f:
+            home = f.read()
+        if home.count(b"\r\n") != home.count(b"\n"):
+            wrong.append("%s: not CRLF" % PY_HOME)
+    return not wrong, "; ".join(wrong)
+
+
+def cmd_run(name, path_kinds, exit_code=0):
+    """Run bin\\<name>.cmd with ARG_LINE and a PATH of the named folders, then System32 (where, findstr). "alias" is a
+    WindowsApps python that exits 9009, "store" a WindowsApps python that works, "py" a py stand-in that prints its first
+    argument, "real" this interpreter's folder. C:\\Windows is left off, so no installed py launcher is found."""
+    with tempfile.TemporaryDirectory(dir=run_dir()) as root:
+        folder, cwd = os.path.join(root, "a b", "bin"), os.path.join(root, "cwd")
+        os.makedirs(folder)
+        os.makedirs(cwd)
+        for n in (name + ".cmd", PY_HOME):
+            if os.path.isfile(os.path.join(BIN, n)):
+                shutil.copyfile(os.path.join(BIN, n), os.path.join(folder, n))
+        write_file(os.path.join(folder, name), STAND_IN)
+        stubs = {"alias": ("WindowsApps", "python.cmd", "@exit /b 9009"),
+                 "store": ("WindowsApps", "python.cmd", '@set "CS_VIA=STORE"\r\n@"%s" %%*' % sys.executable),
+                 "py": ("launcher", "py.cmd", "@echo PY %1")}
+        path = []
+        for kind in path_kinds:
+            if kind == "real":
+                path.append(os.path.dirname(sys.executable))
+                continue
+            sub, file_name, body = stubs[kind]
+            write_file(os.path.join(root, sub, file_name), body + "\r\n")
+            path.append(os.path.join(root, sub))
+        path.append(os.path.join(os.environ["SystemRoot"], "System32"))
+        env = clean_env(PATH=os.pathsep.join(path), PATHEXT=".COM;.EXE;.BAT;.CMD", CS_EXIT=str(exit_code))
+        env.pop("CS_VIA", None)
+        env.pop("CS_NO_SUCH", None)
+        line = 'cmd.exe /d /v:off /s /c ""%s" %s"' % (os.path.join(folder, name + ".cmd"), ARG_LINE)
+        return subprocess.run(line, env=env, cwd=cwd, capture_output=True, text=True, timeout=60)
+
+
+def cmd_case(path_kinds, want_out, exit_code=0):
+    """Every launcher gives want_out (stdout) and exit_code on this PATH."""
+    def check():
+        names, wrong = cmd_launchers(), []
+        for name in names:
+            r = cmd_run(name, path_kinds, exit_code)
+            out = r.stdout.strip()
+            try:
+                out = json.loads(out)
+            except ValueError:
+                pass
+            if (r.returncode, out) != (exit_code, want_out):
+                wrong.append("%s: exit %d, stdout %r" % (name, r.returncode, r.stdout.strip()[:100]))
+        return bool(names) and not wrong, "%d of %d: %s" % (len(wrong), len(names), "; ".join(wrong))
+    return check
+
+
+def cmd_cases():
+    cases = [("cmd launcher text: each bin/*.cmd finds Python only through one line that calls bin/_py.cmd", cmd_text_case)]
+    if os.name == "nt":
+        cases += [
+            ("cmd launcher control: a real python gets every argument unchanged and its exit code passes",
+             cmd_case(("real",), [None, ARGS], exit_code=7)),
+            ("cmd launcher: a WindowsApps alias first on PATH is skipped for the real python, ahead of py",
+             cmd_case(("alias", "py", "real"), [None, ARGS], exit_code=7)),
+            ("cmd launcher: with only the alias as python, py -3 runs the script",
+             cmd_case(("alias", "py"), "PY -3")),
+            ("cmd launcher: with a Store python alone, it runs the script, arguments and exit code unchanged",
+             cmd_case(("store",), ["STORE", ARGS], exit_code=7)),
+        ]
+    return cases
+
+
 def build_cases():
     settings = load()
     cases = []
@@ -1284,6 +1395,7 @@ def build_cases():
     for u in WINDOWS_UNAMES + OTHER_UNAMES:
         cases.append(("refresh hook: uname %s runs install.sh" % u, refresh_case(u, True)))
     cases.extend(wrapper_start_cases())
+    cases.extend(cmd_cases())
     return cases
 
 

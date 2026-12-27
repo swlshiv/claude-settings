@@ -222,8 +222,8 @@ defaults:
 - A Windows job's line starts `python`, not `python3`.
 - A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
 - No job or step sets `timeout-minutes`.
-- GitHub downloads the repo of every `uses:` of a job before its first step, a skipped step's too (measured
-  on an `if:` that came out false, not on a literal `false`: decision `hang-stop`). A job with a `run:` step and no
+- GitHub downloads the repo of every `uses:` of a job before its first step, a skipped step's too (seen with a literal
+  `if: false` too: swlshiv/banchi run 51995451255, job `queue-deferred`, Dec 26 2026; decision `hang-stop`). A job with a `run:` step and no
   claude-settings `uses:` at `@stable` adds this step:
 
 ```yaml
@@ -855,7 +855,7 @@ in the rollup's `scope-skips` with `["pr_full"]`.
 ```yaml
       - name: Upload the results of a red run
         if: ${{ failure() }}
-        uses: actions/upload-artifact@<full-sha>  # v4.x.x
+        uses: actions/upload-artifact@<full-sha>  # v7.x.x
         with:
           name: browser-results-${{ matrix.shard }}
           path: test-results/

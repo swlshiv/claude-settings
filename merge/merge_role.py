@@ -23,7 +23,7 @@ def read_merge_record(repo_dir=None):
     role, another session's file, an unreadable or malformed file and a lane with no step are each None. A cloud session with no id has no role, whatever is on disk.
     Every failure is None, so the check fails closed. An absent id never equals an absent record. `repo_dir` is the checkout the lease is read in."""
     sid = _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
-    if not sid and _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+    if not sid and _m.is_cloud():
         return None
     if _m._lease_reads is None:
         record = _m.hat_lease_record(repo_dir)
@@ -123,7 +123,7 @@ def write_merge_role(role, step=None):
     Refuses outside the cloud, with no session id, for any role but the lane and for a lane with no step (with one hint-free text); nothing is written then.
     A lane's record names its step, which the guard proves by the lane branch of the checkout the call acts in."""
     sid = _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
-    if _m.os.environ.get("CLAUDE_CODE_REMOTE") != "true":
+    if not _m.is_cloud():
         raise _m.Stop("--role records a merge role in a cloud session only. " + _m.ROLE_CITE)
     if not sid:
         raise _m.Stop("--role needs CLAUDE_CODE_REMOTE_SESSION_ID, and it is not set. " + _m.ROLE_CITE)
@@ -149,7 +149,7 @@ def standing_draft_refusal(info):
 def draft_records_refusal(info, h, repo_dir=None):
     """-> why this cloud session may not run the draft step on a draft that a confirm meets after its first read, or None. It is the first read's draft rule,
     judged on the later read: a lane never may (lane_own_pr_refusal), a standing session only on its own (standing_draft_refusal). A computer may."""
-    if _m.os.environ.get("CLAUDE_CODE_REMOTE") != "true":
+    if not _m.is_cloud():
         return None
     if read_merge_role(repo_dir) == STANDING_ROLE:
         why = standing_draft_refusal(info)

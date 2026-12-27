@@ -6,7 +6,7 @@ A test must not fail on runner speed. CI runs a job only when its suites' files 
 
 1. A skipped test reports SKIP with a count, never PASS. The fail-closed test list comes from the guard modules on disk.
 2. No test times a run on a local device. Timed waits follow P5 of decision test-practices: no fixed sleep, hang guards allowed, and a verdict that depends on elapsed time uses a synthetic clock. One test
-   checks that the code follows a speed best practice, such as a count of calls or cache hits.
+   checks that the code follows a speed best practice, such as a count of calls or cache hits. A check tool follows the same rule (owner, 14:51 and 14:53 CST Dec 26, 2026, relayed by the Mac session: "if soemthing were properly in complaince check then wouldn't tehre not be a "check wait" as poorly made as it is"; "fix the other two gaps as mentioned here as well, that's a large fault in how compliance check was consturcted").
 3. One shared set of fixtures: one git template, and one fake each for `gh`, `claude` and `xcrun`.
 4. The pure-parse guard families run in one Python process. The cases that need a real hook process stay as subprocess cases.
 5. A test stays only when it names the real failure it catches: a wrong allow or deny, lost work, a stuck merge, or a wrong record (test-practices P2, red run). A test that pins a known finding

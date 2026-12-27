@@ -1479,7 +1479,7 @@ def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=
 
 
 def worktree_home_case():
-    """Rule 0, `worktree-home`: decisions/an-agent-outside-its-home-tree-must-stop.md.
+    """Rule 0, `worktree-home`: decisions/agent-outside-home-tree-stops.md.
 
     Builds one real primary checkout and one real linked worktree at
     `<primary>/.claude/worktrees/agent-<id>`, the shape the harness names. Runs the sequence a
@@ -1581,7 +1581,7 @@ def worktree_home_cross_checkout_case():
     """Rule 0, `other-checkout`, beside `worktree-home`: any session, agent or not, may not write
     into a checkout of its clone other than the one its cwd stands in. A target in no checkout of
     the clone is allowed. A nested worktree belongs to itself, not to the primary that holds it.
-    Why: docs/decisions/an-agent-outside-its-home-tree-must-stop.md."""
+    Why: docs/decisions/agent-outside-home-tree-stops.md."""
     primary, lane_a, lane_b, scratch = _cross_checkout_fixture("xco")
     in_a = os.path.join(lane_a, "src", "app.py")
     in_b = os.path.join(lane_b, "src", "app.py")
@@ -1658,7 +1658,7 @@ def worktree_home_cross_checkout_copy_case():
     os.system, subprocess, a copy call, or open() is judged. A substitution in an unquoted heredoc and
     a bash body are judged too. A write path joined with `+` or an f-string is read when every piece is
     known, and a call nested inside `open(...)` does not hide the write. Why:
-    docs/decisions/an-agent-outside-its-home-tree-must-stop.md.
+    docs/decisions/agent-outside-home-tree-stops.md.
     """
     primary, lane_a, lane_b, scratch = _cross_checkout_fixture("xcocp")
     write(os.path.join(lane_b, "bin", "ci-job"), "#!/bin/sh\n")
@@ -1779,7 +1779,7 @@ def worktree_home_scratchpad_case():
     write into it from the primary checkout. The same layout under another session's scratchpad, an
     agent call, a call with no session id, a symlink out of the scratchpad, and a `..` path that
     climbs into another checkout stay refused. Labels 1 to 10 name the forms; a failure names its label.
-    Why: docs/decisions/an-agent-outside-its-home-tree-must-stop.md (other-checkout)."""
+    Why: docs/decisions/agent-outside-home-tree-stops.md (other-checkout)."""
     if os.name == "nt":
         return SKIP, "skipped: a symlink needs a privilege Windows does not grant here"
     primary, _lane_a, lane_b, _scratch = _cross_checkout_fixture("xcoscratch")
@@ -2049,7 +2049,7 @@ def worktree_home_cd_into_other_checkout_case():
     """Rule 0, other-checkout, the `cd` act: a Bash `cd` into another checkout of the clone is
     refused, bare or chained to a build, a write or a folder made. It is judged from the primary and
     from a lane, into a lane or into the primary, and the refusal names no path.
-    Decision: an-agent-outside-its-home-tree-must-stop."""
+    Decision: agent-outside-home-tree-stops."""
     primary, lane_a, lane_b, _ = _cross_checkout_fixture("xcocd")
     problems = []
     for cwd, target in ((primary, lane_b), (lane_a, lane_b), (lane_a, primary)):
@@ -2285,7 +2285,7 @@ def worktree_home_red_root_case():
     inside it, never remove or move it. `rm -rf` of the folder, with or without a trailing slash, a
     `cd` into it chained to `rm -rf .`, `mv` of it and a Write on its path are refused. A `cp` into
     it, a `cd` into it chained to a `cp`, and a Write inside it pass. Decision:
-    an-agent-outside-its-home-tree-must-stop."""
+    agent-outside-home-tree-stops."""
     primary, home, _, _ = _cross_checkout_fixture(
         "xcoredroot", lanes=("agent-" + CD_AGENT_HOME, "agent-" + CD_AGENT_SIBLING))
     red = sh_add_lane(primary, "agent-" + CD_AGENT_HOME + "-red")[0]
@@ -2325,7 +2325,7 @@ def worktree_home_red_nested_case():
     """Rule 0, other-checkout, the red-run folder is the primary's alone: a folder named
     `agent-<its id>-red` under another linked worktree's `.claude/worktrees/` belongs to that
     worktree, so a `cd` into it, a shell write into it and a Write into it are refused. Decision:
-    an-agent-outside-its-home-tree-must-stop."""
+    agent-outside-home-tree-stops."""
     primary, home, lane_b, _ = _cross_checkout_fixture(
         "xcorednest", lanes=("agent-" + CD_AGENT_HOME, "lane-b"))
     nested = os.path.join(lane_b, ".claude", "worktrees", "agent-" + CD_AGENT_HOME + "-red")
@@ -2358,7 +2358,7 @@ RED_CASE_OFF_WINDOWS = ("Windows folds path case, so another spelling of the red
 def worktree_home_red_case_fold_case():
     """Rule 0, other-checkout, the write act's exemption on Windows: the caller's own red-run folder
     spelled in other letters of case is the same folder, so a Write into it and a `cd` into it
-    chained to a write pass. Decision: an-agent-outside-its-home-tree-must-stop."""
+    chained to a write pass. Decision: agent-outside-home-tree-stops."""
     if os.name != "nt":
         return SKIP, RED_CASE_OFF_WINDOWS
     primary, home, _, _ = _cross_checkout_fixture(
@@ -2915,6 +2915,61 @@ FIXTURELESS_CHECKS.update((
     worktree_home_cwd_builder_scratch_case))
 
 
+# ------------------------------------------------------------------ drive paths
+#
+# `/c/x` names drive C: in Git Bash on Windows only. Off Windows it is a real folder. These cases read
+# guard_core's three path readers in a child, from the folder of the guard under test.
+DRIVE_PROBE = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import guard_core
+if sys.argv[3] == "windows":
+    os.name = "nt"   # off Windows this stands in for the host; on Windows it is already so
+path, base = sys.argv[2], "base"
+print(json.dumps({"shell_abs": guard_core.shell_abs(path, base),
+                  "_absolute": guard_core._absolute(path, base),
+                  "_expanded": guard_core._expanded(path, base)}))
+"""
+
+
+def _drive_reads(path, host):
+    """What each reader makes of `path` against the folder `base`, as HOST (`own` or `windows`) reads it."""
+    done = subprocess.run([sys.executable, "-c", DRIVE_PROBE, os.path.dirname(os.path.abspath(GUARD)),
+                           path, host], capture_output=True, text=True, timeout=120)
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        return {"probe": done.stderr.strip()[-300:]}
+
+
+def _drive_verdict(path, host, want):
+    got = _drive_reads(path, host)
+    wrong = ["%s(%r) read %r, want %r" % (name, path, got.get(name), want)
+             for name in ("shell_abs", "_absolute", "_expanded") if got.get(name) != want]
+    if "probe" in got:
+        return False, "the probe printed no reads: " + got["probe"]
+    if wrong:
+        return False, "; ".join(wrong)
+    return True, "shell_abs, _absolute and _expanded each read %r as %r" % (path, want)
+
+
+def drive_path_off_windows_case():
+    """Off Windows `/w/repo/file` is a real folder, so each reader gives it back as it is. A rewrite to
+    `W:/repo/file` makes a guard judge a path the command does not name."""
+    if os.name == "nt":
+        return SKIP, "`/w/` names drive W: on Windows; the Windows drive-path case holds that read"
+    return _drive_verdict("/w/repo/file", "own", "/w/repo/file")
+
+
+def drive_path_on_windows_case():
+    """On Windows `/c/x` reads `C:/x`. Real on a Windows run. Elsewhere the child sets os.name, the value
+    drive_form_cwd reads, and `C:/x` is then relative to POSIX path functions, so it joins onto the base."""
+    return _drive_verdict("/c/x", "windows", "C:/x" if os.name == "nt" else os.path.join("base", "C:/x"))
+
+
+FIXTURELESS_CHECKS.update((drive_path_off_windows_case, drive_path_on_windows_case))
+
+
 # ------------------------------------------------------------------ other-checkout: a separate clone
 #
 # The separate-clone act. A path in another clone of this repo is another checkout too, though no
@@ -2924,7 +2979,7 @@ FIXTURELESS_CHECKS.update((
 # an unreadable config, is unknown and passes. A folder in the temp folder, a different repo, a nested
 # repo inside the own checkout and a plain folder with no `.git` all pass. With CLAUDE_PROJECT_DIR naming
 # the home clone, a cwd stranded in a separate clone refuses its writes. Decision:
-# docs/decisions/an-agent-outside-its-home-tree-must-stop.md (other-checkout).
+# docs/decisions/agent-outside-home-tree-stops.md (other-checkout).
 #
 # Each row is its own case, so a failure names one cause. A refusal row is red on a guard that lets the
 # act through.

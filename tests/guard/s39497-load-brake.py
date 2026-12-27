@@ -313,12 +313,45 @@ try:
         if "fake" in spec and holders:
             spec["reading"] = under_fake(holders[0].read_load, spec["fake"])
         if "reading" in spec:
+            later = list(spec.get("later") or [])   # the readings after the first, in order; the last one stays
+
             def read_load():
                 out["reads"] += 1
-                if spec["reading"] == "raise":
+                now = spec["reading"]
+                if out["reads"] > 1 and later:
+                    now = later[min(out["reads"] - 2, len(later) - 1)]
+                if now == "raise":
                     raise OSError("fake read failure")
-                return dict(spec["reading"])
+                return dict(now)
             put("read_load", read_load)
+        # A hold runs on a clock of its own, which only its sleeps move. A case that names no `later` holds nothing: it reads
+        # today's stop, as the limits row at 0 gives it.
+        if spec.get("later") is None:
+            put("cpu_hold_seconds", lambda: 0)
+        else:
+            def grant():   # the file that the owner's typed `override load-brake` leaves for this session, written once
+                import override
+                path = override._path(os.environ["CLAUDE_CODE_SESSION_ID"])
+                if not os.path.exists(path):
+                    override._write(path, {"kind": override.ONCE_RULE, "rule": "load-brake", "until": "2999-01-01T00:00:00+00:00"})
+
+            class HoldClock:
+                now = 1000.0
+                monotonic = staticmethod(lambda: HoldClock.now)
+
+                @staticmethod
+                def sleep(seconds):
+                    HoldClock.now += seconds
+                    out["held"] = HoldClock.now - 1000.0
+                    if spec.get("lift") == "during":
+                        grant()
+
+                def __getattr__(self, name):
+                    return getattr(time, name)
+            sys.modules["guard_load_brake"].time = HoldClock()
+            out["held"] = 0.0
+            if spec.get("lift") == "before":
+                grant()
         # floor_call reads floor_hit from guard_rule9, so put() patches that module's name as well as guard's own.
         if spec.get("patch_floor") == "deny":
             put("floor_hit", lambda tool, tool_input: "haiku")
@@ -530,6 +563,8 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)   # this container sets one: only a case that names it has one
         env.pop("CI", None)               # CI and GITHUB_ACTIONS turn the compile queue off: a case sets them through own_env
         env.pop("GITHUB_ACTIONS", None)   # or judges a local machine, whatever runs the suite
+        if spec.get("lift"):
+            env["CLAUDE_CODE_SESSION_ID"] = body["session_id"]   # the session that the owner's grant is written for
         if own_env:
             env.update(own_env)
         if remote is not None:
@@ -1651,6 +1686,88 @@ lb_add("a session whose desktop record does not parse, memory 97.2%: unread, all
        lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop="{", hat=LB_NO_HAT))
 lb_add("a started session in no checkout, memory 97.2%: its hats are unread, allowed",
        lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED))
+# THE PAUSE AT CPU FULL (owner, 14:42 CST Dec 26 2026, "Yes, build it"; ruling own-test-pausing-work-on-full-mac; decision
+# machine-load-brake, "Pause in place"). The call waits in the hook while the CPU alone is Full, then runs. After the row's time it
+# is refused with the word to send it again. Memory and disk never hold.
+LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
+LB_HOT = dict(load_per_cpu=12.0, cpu_limit=4.0, cpu_full_limit=8.0, brake_mode="normal")
+LB_COOL = dict(LB_HOT, load_per_cpu=5.0)
+LB_SEND_AGAIN = re.compile(r"[Ss]end the same call again")
+LB_STARTED_ACTS = tuple(re.compile(_words) for _words in (r"own handoff", r"one one-time check-in", r"tell the session that started you"))
+
+
+def lb_hold_check(later, want, held, names=(), lacks=(), first=None, given=None, agent=LB_AGENT, lift=None, **kwargs):
+    """A call at CPU Full whose next readings are `later`. `held` is (least, most) seconds that the pause may last. `lift` is when the
+    owner's one-act `override load-brake` lands: "before" the call or "during" its wait."""
+    def check():
+        spec = {"mode": "judge", "reading": lb_reading(**(LB_HOT if first is None else first)),
+                "later": [one if isinstance(one, str) else lb_reading(**one) for one in later], "lift": lift}
+        got, reason, side = lb_run("Bash", spec, given or {"command": "echo hi"}, agent=agent, **kwargs)
+        if lift and got == "unparsable" and "override lifted: load-brake" in reason and "permissionDecision" not in reason:
+            got = "allow"   # a lifted call prints the lift notice and no decision
+        if got != want:
+            return False, "%s, want %s: %s" % (got, want, reason[:200])
+        if not held[0] <= side.get("held", -1) <= held[1]:
+            return False, "held %s s, want %s to %s" % (side.get("held"), held[0], held[1])
+        for pattern in names:
+            if not pattern.search(reason):
+                return False, "the reason lacks %r: %s" % (pattern.pattern[:40], reason[:200])
+        for pattern in lacks:
+            if pattern.search(reason):
+                return False, "the reason holds %r: %s" % (pattern.pattern[:40], reason[:200])
+        return True, "%s after %s s" % (got, side.get("held"))
+    return check
+
+
+lb_add("the pause: an agent's shell at CPU Full waits, then runs when the CPU is under Full",
+       lb_hold_check([LB_HOT, LB_HOT, LB_COOL], "allow", (20, 60)))
+lb_add("the pause: a CPU that stays Full is refused after 420 s, with the word to send the call again",
+       lb_hold_check([LB_HOT], "deny", (419, 440), names=(LB_SEND_AGAIN, LB_COMMIT_OFFER), lacks=(LB_STOP_AGENT,)))
+lb_add("the pause: memory that fills during the wait stops the agent as today",
+       lb_hold_check([LB_HOT, dict(LB_COOL, memory_pct=97.2)], "deny", (5, 25), names=(LB_STOP_AGENT,), lacks=(LB_SEND_AGAIN,)))
+lb_add("the pause: CPU and memory both Full stop the agent at once",
+       lb_hold_check([LB_HOT], "deny", (0, 0), names=(LB_STOP_AGENT,), first=dict(LB_HOT, memory_pct=97.2)))
+lb_add("the pause: CPU and disk both Full stop the agent at once",
+       lb_hold_check([LB_HOT], "deny", (0, 0), names=(LB_STOP_AGENT,), first=dict(LB_HOT, disk_free_gb=3.1, disk_total_gb=926.0)))
+lb_add("the pause: critical memory pressure holds no call once the CPU is under Full",
+       lb_hold_check([dict(LB_HOT, memory_critical=True), dict(LB_COOL, memory_critical=True)], "allow", (5, 25), first=dict(LB_HOT, memory_critical=True)))
+lb_add("the pause: an agent's last commit never waits",
+       lb_hold_check([LB_HOT], "allow", (0, 0), given={"command": LB_LAST_COMMITS[0]}))
+lb_add("the pause: a load that cannot be read lets the call go on",
+       lb_hold_check([LB_HOT, "raise"], "allow", (5, 25)))
+lb_add("the pause: the owner's override ends the wait and the call runs",
+       lb_hold_check([LB_HOT], "allow", (5, 25), lift="during"))
+lb_add("the pause: the owner's override lifts the whole brake, memory that filled during the wait too",
+       lb_hold_check([dict(LB_HOT, memory_pct=97.2)], "allow", (5, 25), lift="during"))
+for _what, _command in (("a heavy command", "npm install"), ("a test run outside the compile queue", "python3 -m pytest tests/x.py")):
+    lb_add("the pause: %s never waits, because a later brake rule refuses it" % _what,
+           lb_hold_check([LB_HOT, LB_HOT, LB_HOT, LB_COOL], "deny", (0, 0), names=(LB_COMPILE_QUEUE,), lacks=(LB_STOP_AGENT,), given={"command": _command}))
+    lb_add("the pause: %s runs at once under the owner's override" % _what,
+           lb_hold_check([LB_HOT, LB_HOT, LB_HOT, LB_COOL], "allow", (0, 0), lift="before", given={"command": _command}))
+lb_add("the pause: a started session's shell waits too, then runs",
+       lb_hold_check([LB_HOT, LB_COOL], "allow", (10, 45), agent=None, desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("the pause: a started session at a CPU that stays Full is told to send the call again",
+       lb_hold_check([LB_HOT], "deny", (419, 440), names=(LB_SEND_AGAIN, LB_COMMIT_OFFER) + LB_STARTED_ACTS, agent=None, desktop=LB_STARTED, hat=LB_NO_HAT))
+lb_add("the pause: a started session with the triage hat never waits",
+       lb_hold_check([LB_HOT], "allow", (0, 0), agent=None, desktop=LB_STARTED, hat=("triage", LB_HOST_ID, "cwd", "local")))
+lb_add("the pause: a session the owner opened never waits",
+       lb_hold_check([LB_HOT], "allow", (0, 0), agent=None, desktop=LB_OPENED, hat=LB_NO_HAT))
+
+
+def lb_hold_row_check():
+    """The pause must end well before the app cuts the hook: a cut guard lets the call through unjudged. The later rules' reads of a
+    hung git can take one silence window and its slack."""
+    import limits
+    if not any(row.get("id") == "cpu-full-hold-seconds" for row in lb_limit_rows()):
+        return False, "hooks/limits.json has no row cpu-full-hold-seconds"
+    held, app = limits.limit("cpu-full-hold-seconds"), limits.limit("command-hook-timeout")
+    room = app - held - _lb_brake.CPU_HOLD_POLL_S[1]
+    need = 2 * limits.limit("hook-read-silence-seconds")
+    return room >= need, "hold %s s, app %s s, room %s s, want %s s" % (held, app, room, need)
+
+
+lb_add("the pause: its limits row leaves the later rules room before the app cuts the hook", lb_hold_row_check)
+
 lb_add("a started session on a PC, memory 97.2%: allowed, no read",   # his ruling names a full Mac
        lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": "echo hi"}, desktop=LB_STARTED,
                          hat=LB_NO_HAT, mac=False, reads=0))
@@ -1685,7 +1802,6 @@ lb_add("a Bash call whose agent_id is malformed reads no load under the worst re
 # The remedy names `compile-queue run`, which waits for the CPU and then runs the command. The one exception is a `ci-job <job>`
 # run: its remedy is the CI push (the web runs the job) or the wait, and it names no compile-queue run (LB_CI_PUSH).
 LB_SHELL_CPU_OVER = LB_CPU_OVER
-LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
 LB_CI_PUSH = re.compile(r"\b[Pp]ush\b.*\bCI\b.*\bweb\b")
 LB_WAIT_LOAD = re.compile(r"[Ww]ait for the load to drop")
 LB_SHELL_RULE = re.compile(r"^load-brake: ")
