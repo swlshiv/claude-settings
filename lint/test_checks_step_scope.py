@@ -617,6 +617,7 @@ MAIN_STEPS = [
     'Compliance probes fixture suite (shard 2 of 4)',
     'Compliance probes fixture suite (shard 3 of 4)',
     'Compliance probes fixture suite (shard 4 of 4)',
+    'Record the tree the shards test',  # its if: is the shards' own; lint/test_windows_split.py PROBE_SCOPES pins what it proves
     'Glossary fixture suite',
     'Glossary homes and avoided names',
     'Retired names, one word per meaning',

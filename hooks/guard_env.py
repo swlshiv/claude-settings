@@ -55,6 +55,7 @@ def names_env_file(name: str) -> bool:
 # A secret file by name, outside the `.env` family: a private key, a certificate bundle, a cloud credentials file.
 SECRET_FILE_PATTERNS = (
     "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
+    "*.p8",
     "credentials.json", "*service-account*.json", ".netrc", ".pypirc", ".git-credentials", "kubeconfig",
     "terraform.tfstate*",
 )

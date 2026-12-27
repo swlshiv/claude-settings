@@ -139,6 +139,7 @@ JSON_KEPT = {
     "lint/rule_mechanisms.json#actions.claude-md-cites.child.rows":
         "lint/test_rule_audit.py::ChildTableRunTests.test_this_repo_has_the_table_filled",
 }
+OWN_KEPT = frozenset(JSON_KEPT)  # the rows of claude-settings itself: their tests are in no other repo
 # MIN_WORDS, MIN_NUMBER_WORDS and LONG are the value rule's three fixed numbers. Each was swept on this tree on Dec 12, 2026 over the 1529
 # constants of the 201 non-test Python files, the hits were read by hand, and the replay of the last 100 merges of main was read.
 # MIN_WORDS and MIN_NUMBER_WORDS were fit on the 15 same-name groups of that tree, not on a second one.
@@ -175,12 +176,23 @@ def second_way(lst, home):
     return ""
 
 
+class Row(str):
+    """A refusal line for a copy, with its parts as fields: where the copy is, where its home is, and `names`, the strings
+    of the list or the one value."""
+
+    def __new__(cls, text, path, line, home, home_line, names):
+        self = super().__new__(cls, text)
+        self.path, self.line, self.home, self.home_line, self.names = path, line, home, home_line, frozenset(names)
+        return self
+
+
 class Lst:
     """One list: where its opener is, the last line it spans, and its distinct strings."""
 
-    def __init__(self, path, line, end, strings, key=None):
+    def __init__(self, path, line, end, strings, key=None, call=False):
         self.path, self.line, self.end, self.strings = path, line, end, frozenset(strings)
         self.key = key  # a JSON array's `<file>#<json path>`, the key of its JSON_KEPT row
+        self.call = call  # the argument vector of a program: a call, no list of facts
 
 
 class Const:
@@ -221,10 +233,101 @@ def parse_python(path, text):
         raise Unread("%s: does not parse: %s" % (path, e))
 
 
+# The programs a list may start with, and the callables that start a program. `run` and `call` are too common a name to
+# count unless `subprocess` or `_nowindow` owns them.
+PROGRAMS = frozenset(("ffmpeg", "ffprobe", "git", "gh", "python", "python3", "node", "npm", "npx", "xcodebuild", "xcrun",
+                      "swift", "bash", "sh", "pwsh", "powershell", "docker", "curl", "rsync", "ssh", "osascript",
+                      "codesign", "launchctl", "magick", "brew", "pip", "uv", "cargo", "sips", "plutil"))
+SPAWNS = frozenset(("Popen", "check_output", "check_call", "run_until_hang", "spawn", "spawnSync", "execFile",
+                    "execFileSync", "Process", "create_subprocess_exec", "execv", "execve", "execvp", "execvpe"))
+SPAWN_OWNERS = frozenset(("subprocess", "_nowindow"))
+
+
+def starts_program(items):
+    """True when `items`, the values of a list in order (None for one that is no literal), start with a program's name and
+    hold an option word."""
+    head = items[0] if items else None
+    return (isinstance(head, str) and head.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".exe") in PROGRAMS
+            and any(isinstance(i, str) and len(i) > 1 and i.startswith("-") for i in items[1:]))
+
+
+def called_name(func):
+    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+
+
+def spawn_argument(call, helpers):
+    """The expression `call` hands to a program as its argument vector, or None. `helpers` is {name: (parameter,
+    position)} of the file's own functions that hand a parameter on."""
+    name, func = called_name(call.func), call.func
+    owned = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in SPAWN_OWNERS
+    param, position = helpers.get(name, (None, 0))
+    if param is None and not (name in SPAWNS or (owned and name in ("run", "call"))):
+        return None
+    for keyword in call.keywords:
+        if keyword.arg == (param or "args"):
+            return keyword.value
+    return call.args[position] if len(call.args) > position else None
+
+
+def argv_parts(expr):
+    """The nodes that are the argument vector `expr` itself: a branch of it, and the pieces `+` joins it from. What is
+    starred into it, or added after its head by name, is a list of its own that goes to the program."""
+    yield expr
+    if isinstance(expr, ast.BinOp):
+        yield from argv_parts(expr.left)
+        if not isinstance(expr.right, ast.Name):
+            yield from argv_parts(expr.right)
+    elif isinstance(expr, ast.IfExp):
+        yield from argv_parts(expr.body)
+        yield from argv_parts(expr.orelse)
+
+
+def scope_nodes(scope):
+    """Each node of a module or a function, without the functions and classes inside it."""
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            stack.extend(ast.iter_child_nodes(node))
+
+
+def argv_nodes(tree):
+    """The ids of the list nodes of a module that are an argument vector: handed to a spawn, directly, through a function
+    of this file, or through a name of the same scope that is built up first."""
+    scopes = [tree] + [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    bodies = [(scope, list(scope_nodes(scope))) for scope in scopes]
+    helpers, out = {}, set()
+    while True:
+        before = len(helpers)
+        for scope, nodes in bodies:
+            handed = [a for n in nodes if isinstance(n, ast.Call) for a in [spawn_argument(n, helpers)] if a is not None]
+            parts = [part for a in handed for part in argv_parts(a)]
+            names = {p.id for p in parts if isinstance(p, ast.Name)}
+            for node in nodes:
+                if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    if node.value is not None and any(isinstance(t, ast.Name) and t.id in names for t in targets):
+                        parts.extend(argv_parts(node.value))
+                elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args
+                      and node.func.attr in ("extend", "append", "insert") and isinstance(node.func.value, ast.Name)
+                      and node.func.value.id in names):
+                    parts.extend(argv_parts(node.args[-1]))
+            out.update(id(p) for p in parts if isinstance(p, (ast.List, ast.Tuple)))
+            if scope is not tree:
+                params = [a.arg for a in scope.args.posonlyargs + scope.args.args]
+                skip = 1 if params[:1] in (["self"], ["cls"]) else 0
+                for part in (p for a in handed for p in argv_parts(a)):
+                    if isinstance(part, ast.Name) and part.id in params[skip:]:
+                        helpers[scope.name] = (part.id, params.index(part.id) - skip)
+        if len(helpers) == before:
+            return out
+
+
 def python_lists(path, text):
     """Every list, set, tuple and dict display of a Python file, with the str constants it holds directly."""
     tree = parse_python(path, text)
-    out = []
+    out, argv = [], argv_nodes(tree)
     for node in ast.walk(tree):
         if isinstance(node, (ast.List, ast.Set, ast.Tuple)):
             items = node.elts
@@ -234,7 +337,9 @@ def python_lists(path, text):
             continue
         strings = {i.value for i in items if isinstance(i, ast.Constant) and isinstance(i.value, str) and i.value}
         if len(strings) >= FLOOR:
-            out.append(Lst(path, node.lineno, node.end_lineno, strings))
+            call = id(node) in argv or (isinstance(node, (ast.List, ast.Tuple)) and starts_program(
+                [i.value if isinstance(i, ast.Constant) else None for i in items]))
+            out.append(Lst(path, node.lineno, node.end_lineno, strings, call=call))
     return out
 
 
@@ -300,7 +405,7 @@ def json_lists(path, text):
         strings = {v for v in values if isinstance(v, str) and v}
         if len(strings) >= FLOOR:
             out.append(Lst(path, bisect.bisect_left(newlines, start) + 1, bisect.bisect_left(newlines, end) + 1, strings,
-                           "%s#%s" % (path, where.get(id(values), ""))))
+                           "%s#%s" % (path, where.get(id(values), "")), call=starts_program(values)))
     return out
 
 
@@ -533,8 +638,9 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=No
         if homes:
             k, home = min(homes, key=lambda h: (is_test(h[1].path), -h[0], rank_key(h[1].path), h[1].line))
             fix = (TEST_HOME_FIX if is_test(home.path) else "import or read the home.") + second_way(lst, home)
-            out.append((lst.path, lst.line, "%s:%d: copied-lists: %d of %d strings are held by %s:%d. Fix: %s"
-                        % (lst.path, lst.line, k, len(lst.strings), home.path, home.line, fix)))
+            text = ("%s:%d: copied-lists: %d of %d strings are held by %s:%d. Fix: %s"
+                    % (lst.path, lst.line, k, len(lst.strings), home.path, home.line, fix))
+            out.append((lst.path, lst.line, Row(text, lst.path, lst.line, home.path, home.line, lst.strings)))
     return [text for _, _, text in sorted(out)]
 
 
@@ -625,9 +731,10 @@ def judge_values(root, by_path, candidates, in_range, comments_of):
                  and place_rank(h.path, order, in_range) < place_rank(c.path, order, in_range)]
         if homes:
             home = min(homes, key=lambda h: (place_rank(h.path, order, in_range), h.line))
-            out.append((c.path, c.line, "%s:%d: copied-values: %s = %s is also held by %s:%d%s. Fix: import or read the home.%s"
-                        % (c.path, c.line, c.name, shown(c.value), home.path, home.line,
-                           "" if home.name == c.name else " as " + home.name, second_way(c, home))))
+            text = ("%s:%d: copied-values: %s = %s is also held by %s:%d%s. Fix: import or read the home.%s"
+                    % (c.path, c.line, c.name, shown(c.value), home.path, home.line,
+                       "" if home.name == c.name else " as " + home.name, second_way(c, home)))
+            out.append((c.path, c.line, Row(text, c.path, c.line, home.path, home.line, [c.value])))
     return out
 
 
@@ -695,7 +802,10 @@ def kept_rows(root, touched_paths=None):
     """(refusal lines, unknown lines) for the JSON_KEPT rows whose JSON file or case is gone. `touched_paths` limits it to the rows whose JSON
     file or test file the range touches (a deleted test is seen too); None reads every row."""
     out, unknown = [], []
+    settings = os.path.isfile(os.path.join(root, "lint", "check_copied_lists.py"))  # claude-settings holds this check
     for key, value in sorted(JSON_KEPT.items()):
+        if key in OWN_KEPT and not settings:
+            continue
         path = key.partition("#")[0]
         test_file, _, case = value.partition("::")
         if touched_paths is not None and path not in touched_paths and test_file not in touched_paths:
@@ -935,9 +1045,13 @@ def value_homes(root, by_path, texts, candidates, named):
     return unknown
 
 
-def run_all(root):
-    paths = tracked(root)
+def scan_all(root, keep=None, calls=True):
+    """(rows, unknown lines, number of copied values) on the whole tree of `root`, printing nothing. `keep(path)`, when
+    given, limits the files that are judged and that may be a home. `calls` false leaves out each list that is the
+    argument vector of a program (`Lst.call`)."""
+    paths = [p for p in tracked(root) if keep is None or keep(p)]
     lists, unknown = read_tree(root, paths)
+    lists = [lst for lst in lists if calls or not lst.call]
     comments = {}
 
     def comments_of(path):
@@ -961,12 +1075,16 @@ def run_all(root):
             except Unread:
                 pass  # read_tree named it already
     values = judge_values(root, by_path, [c for consts in by_path.values() for c in consts], set(), comments_of)
-    rows = sorted(failures + [r[2] for r in values], key=by_place)
+    return sorted(failures + [r[2] for r in values], key=by_place), unknown, len(values)
+
+
+def run_all(root):
+    rows, unknown, values = scan_all(root)
     for row in rows + unknown:
         print(row)
-    print("copied-values: total %d" % len(values))
-    print("copied-lists: total %d" % len(failures))
-    return 1 if failures or values else 2 if unknown else 0
+    print("copied-values: total %d" % values)
+    print("copied-lists: total %d" % (len(rows) - values))
+    return 1 if rows else 2 if unknown else 0
 
 
 def main(argv=None):

@@ -255,24 +255,23 @@ elif name == "xcrun":
 '''
 FAKES = ("sim-test", "duo-fold", "hinge", "xcrun", "compile-queue", "sleep")
 
-# The synthetic clock: time.monotonic and time.time, as bin/screen-check alone reads them, run ahead by what the fakes
-# say has passed. The hang stop of its children keeps the real clock.
+# The synthetic clock: bin/screen-check alone reads as time.monotonic and time.time only what the fakes say has passed, so
+# a slow machine moves it by nothing. Its pauses are the fake `sleep`. The hang stop of its children keeps the real clock.
 CLOCK = r'''
 import os, sys, time
 
-def ahead(real):
+def synthetic(real):
     def read():
-        now = real()
-        if sys._getframe(1).f_code.co_filename.endswith("screen-check"):
-            try:
-                with open(os.path.join(os.environ["FAKE_STATE"], "clock")) as f:
-                    now += float(f.read())
-            except (OSError, ValueError):
-                pass
-        return now
+        if not sys._getframe(1).f_code.co_filename.endswith("screen-check"):
+            return real()
+        try:
+            with open(os.path.join(os.environ["FAKE_STATE"], "clock")) as f:
+                return float(f.read())
+        except (OSError, ValueError):
+            return 0.0
     return read
 
-time.monotonic, time.time = ahead(time.monotonic), ahead(time.time)
+time.monotonic, time.time = synthetic(time.monotonic), synthetic(time.time)
 '''
 
 

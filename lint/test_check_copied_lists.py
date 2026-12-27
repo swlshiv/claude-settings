@@ -32,6 +32,8 @@ Fixed numbers, and why none is pinned here:
 - TIMEOUT is a hang guard. Each case runs in well under a second.
 """
 import contextlib
+import importlib.util
+import io
 import json
 import os
 import re
@@ -1256,6 +1258,55 @@ class ValuesTotals(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(out.strip().splitlines()[-2:], ["copied-lists: judged 0 lists in 1 changed files, none copied",
                                                          "copied-values: judged 0 constants, none copied"], out)
+
+
+class ScanAll(unittest.TestCase):
+    """`scan_all(root)` gives the rows `--all` prints, for a caller that reads another repo. The rows of JSON_KEPT are this
+    repo's own, so another repo's `.github/stamp.json` answers none of them."""
+
+    READY_LIST = {".github/stamp.json": '{"merge": {"readyChecks": ["Unit tests"]}}\n'}
+
+    def load(self):
+        spec = importlib.util.spec_from_file_location("check_copied_lists_under_test", CHECK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_scan_all_returns_the_rows_and_prints_none(self):
+        root, _ = make_repo("scan-all", base={HOME: py_list("UV_FLAGS", TWELVE), "lint/zz_copy.py": py_list("UV_FLAGS", TWELVE)})
+        scan = getattr(self.load(), "scan_all", None)
+        self.assertIsNotNone(scan, "check_copied_lists has no scan_all")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rows = scan(root)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("lint/zz_copy.py:1: copied-lists:", str(rows))
+
+    def test_all_on_another_repo_reads_no_row_of_this_one(self):
+        root, _ = make_repo("other-stamp", base=self.READY_LIST)
+        rc, out = run_check(root, "--all")
+        self.assertEqual((rc, "JSON_KEPT" in out, last_line(out)), (0, False, "copied-lists: total 0"), out)
+
+    def test_this_repo_still_refuses_its_own_row_whose_case_is_gone(self):
+        module = self.load()
+        key = ".github/stamp.json#merge.readyChecks"
+        module.JSON_KEPT[key] = "lint/test_checks_step_scope.py::ReadyListMatchesCi.test_gone"
+        rows, unknown = module.kept_rows(REPO)
+        self.assertEqual((len(rows), unknown), (1, []), rows)
+        self.assertIn(key, rows[0])
+
+    def test_all_still_refuses_a_workflow_event_value_and_a_copy_in_a_fixtures_folder(self):
+        # The child's probe leaves these out; the check this repo's own CI runs keeps them.
+        event = 'MILESTONE_EVENT = "workflow_dispatch"\n'
+        argv = 'CMD = ["ffmpeg", "-v", "error", "-i", "in.mp4", "-f", "rawvideo", "pipe:1"]\n'
+        root, _ = make_repo("keeps-all", base={"server/a.py": event, HOME: py_list("UV_FLAGS", TWELVE), "server/run_a.py": argv},
+                            head={"server/b.py": event, "server/fixtures/copy.py": py_list("UV_FLAGS", TWELVE),
+                                  "server/run_b.py": argv})
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("server/b.py:1: copied-values:", out)
+        self.assertIn("server/fixtures/copy.py:1: copied-lists:", out)
+        self.assertIn("server/run_b.py:1: copied-lists:", out)
 
 
 if __name__ == "__main__":
