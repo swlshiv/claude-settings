@@ -5075,7 +5075,7 @@ MAP_SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "plain-english-map",
 # The `pattern)` that opens a `case` arm, with the `case ... in` before it on a one-line case. Something must follow
 # it, so the end of a subshell or a substitution is left alone. An alternative arm is split at its bar before this.
 CASE_ARM = re.compile(r"""^\s*(?:(?:do|then|else|\{)\s+)*"""  # the word that opens a body may stand before it
-                      r"""(?:case\s+(?:"[^"\n]*"|(?:\$\([^()\n]*\)|`[^`\n]*`|\$(?!\()|[^\s$`])+)\s+in\s+)?"""
+                      r"""(?:case\s+(?:"[^"\n]*"|(?:\$\(\([^()\n]*\)\)|\$\([^()\n]*\)|`[^`\n]*`|\$(?!\()|[^\s$`])+)\s+in\s+)?"""
                       r"""\(?(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s()"'`$\\;&|<>])+\s*\)(?=\s*[^\s)])""")
 # The head of a function, `name()` or `function name`. The body behind it is read as the same line outside one is.
 FUNCTION_HEAD = re.compile(r"^\s*(?:function\s+[\w.:-]+(?:\s*\(\s*\))?|[\w.:-]+\s*\(\s*\))\s*")
@@ -5239,25 +5239,32 @@ def bare_word(word):
 
 
 def kills_own_jobs_only(tokens):
-    """True when a `kill` or `pkill -P` segment names targets, and each is `$!`."""
+    """True when a `kill` or `pkill -P` segment can reach no process but the script's own: each target is `$!`, or
+    for `kill` the script's own group (`0`) or the group of its job (`-$!`), or the signal is 0, which sends none."""
     index = resolve_command(tokens)
     if index is None or any(os.path.basename(word) == "xargs" for word in tokens[:index]):
         return False
-    tool, rest = os.path.basename(tokens[index]), tokens[index + 1:]
+    tool, rest = os.path.basename(tokens[index].lstrip("(")), tokens[index + 1:]
+    own = {"$!"}
     if tool == "pkill":
         targets = guard_kill.parent_filter_pids(rest) or []
     elif tool == "kill":
+        if rest[:1] == ["-0"] or rest[:2] in (["-s", "0"], ["-n", "0"]):
+            return True
+        own = {"$!", "-$!", "0"}
         targets, skip = [], False
         for word in rest:
             if skip:
                 skip = False
             elif word in guard_kill.KILL_SIGNAL_ARG_FLAGS or word.endswith((">", "<")):
                 skip = True
-            elif bare_word(word) and not (word.startswith("-") or ">" in word or "<" in word):
-                targets.append(word)
+            else:
+                word = bare_word(word)
+                if word and not (word.startswith("-") and word != "-$!" or ">" in word or "<" in word):
+                    targets.append(word)
     else:
         return False
-    return bool(targets) and all(word == "$!" for word in targets)
+    return bool(targets) and all(bare_word(word) in own for word in targets)
 
 
 def kill_reads(script):
@@ -5297,7 +5304,9 @@ def kill_reads(script):
                 if not (piped and end != "|"):  # a line may end at a pipe, and the next line goes on with it
                     previous, piped = None, []
                 continue
-            tokens = ["$!" if bare_word(word) in jobs | {"$!"} else word for word in tokens]
+            own = jobs | {"$!"}
+            tokens = ["$!" if bare_word(word) in own else
+                      "-$!" if word[:1] == "-" and bare_word(word[1:]) in own else word for word in tokens]
             if not kills_own_jobs_only(tokens):
                 every.append(tokens)
             hit = (guard_kill.kill_hit(tokens) or guard_kill.kill_fed_by_name(tokens)
