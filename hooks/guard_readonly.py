@@ -216,8 +216,9 @@ def _verb_written_paths(verb: str, args):
 # Rule readonly-shell-write, the git options that write a file or run a program. The verbs that take git's diff
 # options, so `--output` and `--ext-diff`; `archive` and `format-patch` take `--output` too.
 GIT_DIFF_OPTION_VERBS = ("show", "diff", "log", "diff-tree", "diff-index", "diff-files", "stash", "whatchanged",
-                         "range-diff", "reflog", "shortlog", "rev-list", "blame", "format-patch", "archive")
-GIT_TEXT_VALUE_FLAGS = ("--grep", "-S", "-G", "-e", "--author", "--committer")   # the next word is text to search
+                         "range-diff", "reflog", "shortlog", "rev-list", "blame",
+                         "annotate", "format-patch", "archive")
+GIT_TEXT_VALUE_FLAGS = ("--grep", "-S", "-G", "--author", "--committer")   # the next word is text to search
 GREP_VALUE_LETTERS = "efABCm"   # a short `git grep` flag whose value is the rest of the word, or the next word
 # The short `-o` of each verb, alone or after flags that take no value, its file joined or the next word.
 GIT_SHORT_OUTPUT = {"archive": re.compile(r"-[v0-9]*o(.*)"), "format-patch": re.compile(r"-[knspq]*o(.*)")}

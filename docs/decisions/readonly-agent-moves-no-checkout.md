@@ -19,7 +19,7 @@ The same rule refuses these from the same agent types, in `_git_option_hit` of `
 - `grep -O` and `--open-files-in-pager`, which run a pager program.
 - `--ext-diff`, and `-c diff.external=` on `diff` without `--no-ext-diff`, which run a program.
 
-A file in the agent's own scratchpad, `/dev/null` or a stream passes, as for a redirect. `git -C` and `cd` set where a relative file lands. `bundle create -` passes. Text after `--` and the value of `--grep`, `-S`, `-G`, `-e`, `--author` or `--committer` is not read as an option.
+A file in the agent's own scratchpad, `/dev/null` or a stream passes, as for a redirect. `git -C` and `cd` set where a relative file lands. `bundle create -` passes. Text after `--` and the value of `--grep`, `-S`, `-G`, `--author` or `--committer` is not read as an option. `git difftool` is not judged: its `-x` still runs a program.
 
 The mistake (2026-12-26): a reviewer ran `git show --output=merged_show.txt` in the lead's main checkout on the owner's Mac, and an empty file stood in the tree (mail `c847c6bda519`).
 
