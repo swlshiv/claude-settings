@@ -265,7 +265,8 @@ artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cit
   record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
 lists: a list or a value that two product files of the child spell, by lint/check_copied_lists.py `scan_all`, one
   `  <path> line <n>: gap - held by <home>:<line>` item each. A test, fixture, snapshot or records/ file is neither copy
-  nor home. A name of GitHub's workflow syntax is none. n/a: no tracked .py, .json or workflow file. A file that
+  nor home. A name of GitHub's workflow syntax is none. A copy-of marker or a JSON_KEPT row that no longer holds is
+  not read. n/a: no tracked .py, .json or workflow file. A file that
   does not read is unknown.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source.
@@ -5108,16 +5109,15 @@ def probe_lists(root):
         rows, unread, _ = copies.scan_all(root, lambda rel: not (copies.is_test(rel) or NOT_PRODUCT.search(rel)))
     except (copies.Unread, OSError) as err:
         raise CannotRun(one_line(err))
-    items, notes = [], []
+    items = []
     for row in rows:
-        if not isinstance(row, copies.Row):  # a marker or a kept row that no longer holds: it names no home to count
-            notes.append("  not counted: " + row)
-        elif not row.names <= GITHUB_WORKFLOW_NAMES:
+        # A line with no home is a copy-of marker's or a kept row's. A marker may name a test, which is not read here.
+        if isinstance(row, copies.Row) and not row.names <= GITHUB_WORKFLOW_NAMES:
             items.append("  %s line %d: gap - held by %s:%d" % (row.path, row.line, row.home, row.home_line))
     unread = [one_line(line).removeprefix("unknown: ") for line in unread]
     if unread and not items:
         raise CannotRun("; ".join(unread))
-    return graded("lists", items, notes + ["  unread file: unknown - " + line for line in unread])
+    return graded("lists", items, ["  unread file: unknown - " + line for line in unread])
 
 
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
