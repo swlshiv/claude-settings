@@ -353,7 +353,7 @@ def close_retire(wt, base_ref, head, mb, debt, old, new):
     """The Retire text that judges the close of `old`, or SKIP when the rename is no close. Raises Unknown."""
     # The base tip's Retire is the one the base holds now. Only a base tip that lacks the file falls back to the fork point:
     # a failed read of a file it holds stays Unknown.
-    held = records.git_names(wt, "ls-tree", "-z", "--name-only", base_ref, "--", old)
+    held = records.git_names(wt, "ls-tree", "--full-tree", "-z", "--name-only", base_ref, "--", old)
     lines = records.show(wt, base_ref if held else mb, old)
     text = retire_text(lines)
     if new != old and debt(new) and text == retire_text(records.show(wt, head, new)):
