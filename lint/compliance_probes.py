@@ -19,6 +19,9 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
+    python3 lint/compliance_probes.py stale-cites <child root>
+    python3 lint/compliance_probes.py artifacts <child root>
+    python3 lint/compliance_probes.py lists <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py strict <child root>
 
@@ -253,6 +256,17 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
   because, until or since, in at least four words), is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
+stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
+  one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
+  new place the checker names (STALE003 <cite> moved to <path>). Not counted: a path with `...`, a new place named
+  notes.md or README.md, and a dead path with no new place. n/a: no tracked .md. A git or file read that fails is unknown.
+artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cite in a decision or a debt, by
+  lint/check_artifact_cites.py `check`, one item per find. A find in a roadmap step is shown and not counted. With no
+  record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
+lists: a list or a value that two product files of the child spell, by lint/check_copied_lists.py `scan_all`, one
+  `  <path> line <n>: gap - held by <home>:<line>` item each. A test, fixture, snapshot or records/ file is neither copy
+  nor home. A name of GitHub's workflow syntax is none. n/a: no tracked .py, .json or workflow file. A file that
+  does not read is unknown.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source.
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision
@@ -5025,10 +5039,92 @@ def probe_lag(root):
     return finish("lag", purposed, "in shape", 0)
 
 
+# Path parts that hold no product file, beside check_copied_lists.is_test.
+NOT_PRODUCT = re.compile(r"(^|/)(fixtures?|__snapshots__|snapshots?|records)/", re.I)
+# The event and activity names of GitHub's workflow syntax: a file that spells one holds no list of the repo's own.
+GITHUB_WORKFLOW_NAMES = frozenset((
+    "branch_protection_rule", "check_run", "check_suite", "create", "delete", "deployment", "deployment_status",
+    "discussion", "discussion_comment", "fork", "gollum", "issue_comment", "issues", "label", "merge_group", "milestone",
+    "page_build", "public", "pull_request", "pull_request_review", "pull_request_review_comment",
+    "pull_request_target", "push", "registry_package", "release", "repository_dispatch", "schedule", "status", "watch",
+    "workflow_call", "workflow_dispatch", "workflow_run", "opened", "synchronize", "reopened", "ready_for_review",
+    "converted_to_draft", "auto_merge_enabled", "auto_merge_disabled", "review_requested", "labeled", "unlabeled"))
+
+
+def graded(group, items, notes):
+    """The group line and exit code of a row whose every item is a gap."""
+    if items:
+        return finish(group, items + notes, "out - %d item(s)" % len(items), 1)
+    return finish(group, notes, "in shape", 0)
+
+
+def probe_stale_cites(root):
+    if not any(rel.endswith(".md") for rel in tracked(root)):
+        return finish("stale-cites", [], "n/a - no tracked .md file", 0)
+    import stale_cites  # the one home of what a dead cite is
+    try:
+        found = stale_cites.scan_tree("HEAD", root=root)[0]
+    except (stale_cites.Unknown, OSError) as err:
+        raise CannotRun(one_line(err))
+    items = []
+    for (rel, number, code), messages in sorted(found.items()):
+        for message in messages:
+            if code == "STALE003":
+                # Only a move counts. A record may speak of a file that is gone, `...` elides a path, and a file name
+                # as common as these two says nothing about where this one went.
+                moved = message.moved_to
+                if not moved or "..." in message.cite or posixpath.basename(moved) in ("notes.md", "README.md"):
+                    continue
+                message = "%s moved to %s" % (message.cite, moved)
+            items.append("  %s line %d: gap - %s %s" % (rel, number, code, message))
+    return graded("stale-cites", items, [])
+
+
+def probe_artifacts(root):
+    import check_artifact_cites as cites  # the one home of what an artifact cite must be
+    seen = {}
+    try:
+        fails, listed = cites.check(root, "list", seen)
+    except (cites.Unknown, layout.LayoutError, OSError) as err:
+        raise CannotRun(one_line(err))
+    if not seen.get("records") and not seen.get("steps"):
+        return finish("artifacts", [], "n/a - no decision, debt or roadmap step", 0)
+    items = []
+    for line in fails:
+        where, _, what = line.removeprefix(cites.FAIL).partition(": ")
+        items.append("  %s: gap - %s" % ("unregistered cite" if what.startswith("artifact:") else "bare link", where))
+    notes = ["  in a roadmap step, not counted: " + line.removeprefix(cites.LIST) for line in listed]
+    if seen.get("steps") is None:
+        # Not indented: strict adds a group's indented lines to its first miss, and this says nothing against the child.
+        notes.append("the roadmap steps are unknown: origin holds no record branch")
+    return graded("artifacts", items, notes)
+
+
+def probe_lists(root):
+    import check_copied_lists as copies  # the one home of what a copy is
+    try:
+        if not copies.tracked(root):
+            return finish("lists", [], "n/a - no tracked .py, .json or workflow file", 0)
+        rows, unread, _ = copies.scan_all(root, lambda rel: not (copies.is_test(rel) or NOT_PRODUCT.search(rel)))
+    except (copies.Unread, OSError) as err:
+        raise CannotRun(one_line(err))
+    items, notes = [], []
+    for row in rows:
+        if not isinstance(row, copies.Row):  # a marker or a kept row that no longer holds: it names no home to count
+            notes.append("  not counted: " + row)
+        elif not row.names <= GITHUB_WORKFLOW_NAMES:
+            items.append("  %s line %d: gap - held by %s:%d" % (row.path, row.line, row.home, row.home_line))
+    unread = [one_line(line).removeprefix("unknown: ") for line in unread]
+    if unread and not items:
+        raise CannotRun("; ".join(unread))
+    return graded("lists", items, notes + ["  unread file: unknown - " + line for line in unread])
+
+
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard,
+          "stale-cites": probe_stale_cites, "artifacts": probe_artifacts, "lists": probe_lists}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
 

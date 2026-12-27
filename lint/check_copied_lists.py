@@ -136,6 +136,7 @@ JSON_KEPT = {
     ".github/stamp.json#merge.readyChecks":
         "lint/test_checks_step_scope.py::ReadyListMatchesCi.test_each_ready_check_names_a_step_of_its_job",
 }
+OWN_KEPT = frozenset(JSON_KEPT)  # the rows of claude-settings itself: their tests are in no other repo
 # MIN_WORDS, MIN_NUMBER_WORDS and LONG are the value rule's three fixed numbers. Each was swept on this tree on Dec 12, 2026 over the 1529
 # constants of the 201 non-test Python files, the hits were read by hand, and the replay of the last 100 merges of main was read.
 # MIN_WORDS and MIN_NUMBER_WORDS were fit on the 15 same-name groups of that tree, not on a second one.
@@ -170,6 +171,16 @@ def second_way(lst, home):
     if kind == "json":
         return SECOND_WAY + "add a JSON_KEPT row that names the test."
     return ""
+
+
+class Row(str):
+    """A refusal line for a copy, with its parts as fields: where the copy is, where its home is, and `names`, the strings
+    of the list or the one value."""
+
+    def __new__(cls, text, path, line, home, home_line, names):
+        self = super().__new__(cls, text)
+        self.path, self.line, self.home, self.home_line, self.names = path, line, home, home_line, frozenset(names)
+        return self
 
 
 class Lst:
@@ -530,8 +541,9 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=No
         if homes:
             k, home = min(homes, key=lambda h: (is_test(h[1].path), -h[0], rank_key(h[1].path), h[1].line))
             fix = (TEST_HOME_FIX if is_test(home.path) else "import or read the home.") + second_way(lst, home)
-            out.append((lst.path, lst.line, "%s:%d: copied-lists: %d of %d strings are held by %s:%d. Fix: %s"
-                        % (lst.path, lst.line, k, len(lst.strings), home.path, home.line, fix)))
+            text = ("%s:%d: copied-lists: %d of %d strings are held by %s:%d. Fix: %s"
+                    % (lst.path, lst.line, k, len(lst.strings), home.path, home.line, fix))
+            out.append((lst.path, lst.line, Row(text, lst.path, lst.line, home.path, home.line, lst.strings)))
     return [text for _, _, text in sorted(out)]
 
 
@@ -622,9 +634,10 @@ def judge_values(root, by_path, candidates, in_range, comments_of):
                  and place_rank(h.path, order, in_range) < place_rank(c.path, order, in_range)]
         if homes:
             home = min(homes, key=lambda h: (place_rank(h.path, order, in_range), h.line))
-            out.append((c.path, c.line, "%s:%d: copied-values: %s = %s is also held by %s:%d%s. Fix: import or read the home.%s"
-                        % (c.path, c.line, c.name, shown(c.value), home.path, home.line,
-                           "" if home.name == c.name else " as " + home.name, second_way(c, home))))
+            text = ("%s:%d: copied-values: %s = %s is also held by %s:%d%s. Fix: import or read the home.%s"
+                    % (c.path, c.line, c.name, shown(c.value), home.path, home.line,
+                       "" if home.name == c.name else " as " + home.name, second_way(c, home)))
+            out.append((c.path, c.line, Row(text, c.path, c.line, home.path, home.line, [c.value])))
     return out
 
 
@@ -692,7 +705,10 @@ def kept_rows(root, touched_paths=None):
     """(refusal lines, unknown lines) for the JSON_KEPT rows whose JSON file or case is gone. `touched_paths` limits it to the rows whose JSON
     file or test file the range touches (a deleted test is seen too); None reads every row."""
     out, unknown = [], []
+    settings = os.path.isfile(os.path.join(root, "lint", "check_copied_lists.py"))  # claude-settings holds this check
     for key, value in sorted(JSON_KEPT.items()):
+        if key in OWN_KEPT and not settings:
+            continue
         path = key.partition("#")[0]
         test_file, _, case = value.partition("::")
         if touched_paths is not None and path not in touched_paths and test_file not in touched_paths:
@@ -932,8 +948,10 @@ def value_homes(root, by_path, texts, candidates, named):
     return unknown
 
 
-def run_all(root):
-    paths = tracked(root)
+def scan_all(root, keep=None):
+    """(rows, unknown lines, number of copied values) on the whole tree of `root`, printing nothing. `keep(path)`, when
+    given, limits the files that are judged and that may be a home."""
+    paths = [p for p in tracked(root) if keep is None or keep(p)]
     lists, unknown = read_tree(root, paths)
     comments = {}
 
@@ -958,12 +976,16 @@ def run_all(root):
             except Unread:
                 pass  # read_tree named it already
     values = judge_values(root, by_path, [c for consts in by_path.values() for c in consts], set(), comments_of)
-    rows = sorted(failures + [r[2] for r in values], key=by_place)
+    return sorted(failures + [r[2] for r in values], key=by_place), unknown, len(values)
+
+
+def run_all(root):
+    rows, unknown, values = scan_all(root)
     for row in rows + unknown:
         print(row)
-    print("copied-values: total %d" % len(values))
-    print("copied-lists: total %d" % len(failures))
-    return 1 if failures or values else 2 if unknown else 0
+    print("copied-values: total %d" % values)
+    print("copied-lists: total %d" % (len(rows) - values))
+    return 1 if rows else 2 if unknown else 0
 
 
 def main(argv=None):
