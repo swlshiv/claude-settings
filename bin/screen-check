@@ -371,7 +371,7 @@ class Device:
             size = text.strip() if ok else ""
             if size == TEXT_SIZE:
                 return
-        raise Stop("the text size of %s is not %s: %s"
+        raise Stop("the text size of %s is not %s: %s; the next run sets it again"
                    % (self.udid, TEXT_SIZE, "it reads %s" % size if size else "it could not be read"))
 
     def restore(self):

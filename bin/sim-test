@@ -96,7 +96,8 @@
 # and one pgrep if it is stopped; every path adds one xcrun spawn read of the pref, and one spawn write unless it reads
 # false, in that same child (a reuse run and a hold run start the child too, with one sleep per second while it runs);
 # every path adds a second child for the text size: one xcrun set and one xcrun read, one more read and sleep per read
-# that is not large (5 reads at most), and one sleep per second while it runs;
+# that is not large (5 reads at most, then one more for the error line if none could be read), and one sleep per second
+# while it runs;
 # a waiting take costs one sysctl and one ps per poll there, and writes leases.json (see
 # the header of sim-lease). A run whose every booted device of its role is in use adds one `sim-lease take --wait 0` (one
 # python3, one sysctl, one ps per lease, writes leases.json) before it waits. One folder listing per poll while the child
@@ -249,8 +250,13 @@ text_size() {
     n=$((n + 1))
     sleep 1 # the interval of a capped poll, for the new size
   done
-  if [ -n "$v" ]; then v="it reads $v"; else v="it could not be read"; fi
-  echo "sim-test: the text size of $udid is not $TEXT_SIZE: $v; ran nothing." >&2
+  if [ -n "$v" ]; then
+    v="it reads $v"
+  else # one more read, for xcrun's own last error line
+    v=$(xcrun simctl ui "$udid" content_size 2>&1 >/dev/null </dev/null | tail -n 1)
+    v="it could not be read${v:+ ($v)}"
+  fi
+  echo "sim-test: the text size of $udid is not $TEXT_SIZE: $v; ran nothing. The next run sets it again." >&2
   return 1
 }
 
@@ -528,7 +534,7 @@ run_bounded pre_run_step # best effort: its status is not read
 run_bounded text_size
 case $? in
   0) ;;
-  124) echo "sim-test: the text size of $udid was not read within ${NOISE_WAIT}s; ran nothing." >&2; exit 1 ;;
+  124) echo "sim-test: the text size of $udid was not read within ${NOISE_WAIT}s; ran nothing. The next run sets it again." >&2; exit 1 ;;
   *) exit 1 ;;
 esac
 echo "sim-test: using $udid"
