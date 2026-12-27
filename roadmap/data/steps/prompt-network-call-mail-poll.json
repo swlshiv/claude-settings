@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-24T22:15:45-06:00",
+ "updatedAt": "2026-12-27T16:06:21-06:00",
  "id": "prompt-network-call-mail-poll",
  "title": "The mail check on each prompt makes a network call that a record says a prompt never makes",
  "why": "Either the record's sentence is too wide or the prompt is slower than ruled.",
  "source": "Test author on PR 5808, 22:15 CST Dec 24.",
- "note": "With MAILBOX_REPO set, hooks/local_time.py calls hooks/mail.py, which runs git ls-remote at a prompt. Decision stale-install-cost says \"A prompt makes no network call\". Read from code; the delay is unmeasured. Next: measure it, then narrow the sentence with the owner's grant or move the poll."
+ "note": "With MAILBOX_REPO set, hooks/local_time.py calls hooks/mail.py, which runs git ls-remote at a prompt. Decision stale-install-cost says \"A prompt makes no network call\". Read from code; the delay is unmeasured. Next: measure it, then narrow the sentence with the owner's grant or move the poll. Dec 27 16:05 CST (mail from session_017No8sesbDSALRtrXK83jCo, read on main bb9bcfd134, not re-read by triage): a typed message never waits on the network or an install. The mail check waits up to 30 s (hooks/mail.py turn_start_lines) and the install or pin refresh up to 300 s (hooks/stale_install.py run_script). Fix to try: start both in the background and print the result at the next prompt. No lane started."
 }
