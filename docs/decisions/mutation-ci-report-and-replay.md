@@ -37,7 +37,7 @@ Reader: the owner, when item 163 is reopened. The read is on demand: `gh run lis
 
 ## Cost
 
-`--changed` costs one run for each (mutant, suite) pair until the mutant's first confirmed kill, and one clean run for each suite that went red. The pairs share `--jobs` cores, each run has its own temp folder, and a stopped or timed-out run costs one new checkout. The suite named after the file runs first, and a suite that names most of the others runs last. No new file, no timer. Measured 2026-12-27 on 4 cores, a fixture of 8 suites of 2 s each with one mutant that the file's own suite kills, at 4 jobs (not pinned):
+`--changed` costs one run for each (mutant, suite) pair until the mutant's first confirmed kill, and one clean run for each suite that went red (not pinned). The pairs share `--jobs` cores, each run has its own temp folder, and a stopped or timed-out run costs one new checkout (not pinned). The suite named after the file runs first, and a suite that names most of the others runs last. No new file, no timer. Measured 2026-12-27 on 4 cores, a fixture of 8 suites of 2 s each with one mutant that the file's own suite kills, at 4 jobs (not pinned). The two forms (not pinned):
 
 | Code | Wall time | Suites started |
 |---|---|---|
