@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-27T14:05:00-06:00",
+ "id": "status-tab-rebuild-refresh",
+ "title": "The rebuilt page's Status tab shows today's roadmap",
+ "why": "The rebuild carried the Dec 26 20:38 roadmap block, so the tab is out of date.",
+ "source": "Triage, account switch, 14:05 CST Dec 27.",
+ "note": "Page writer upkeep: bake with the roadmap skill and splice into the page, after pull request #5993 merges."
+}
