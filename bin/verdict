@@ -66,10 +66,10 @@ def test_argv(argv):  # read from the argv as typed, before which() rewrites arg
     exe = re.split(r"[\\/]", argv[0])[-1].lower()
     if exe.endswith(".exe"): exe = exe[:-4]
     return (exe == "xcodebuild" and any(a in ("test", "test-without-building") for a in argv[1:])) or (exe == "swift" and argv[1:2] == ["test"] and not SWIFT_INFO.intersection(argv[2:]))
-# A test run's own output also holds an app's log lines. Beside a unittest or node summary, a loose `N skipped` counts only where its line reads as a summary: it holds only that count, is pytest's summary (PY_SUMMARY) or vitest's `Tests  N skipped (N)`, or holds a number before passed, failed, case(s), test(s) or total.
+# A test run's own output also holds an app's log lines. Beside a unittest or node summary, a loose `N skipped` counts only where its line reads as a summary: it holds only that count, is pytest's summary (PY_SUMMARY) or vitest's `Tests  N skipped (N)`, or holds a number before passed, failed, case(s), test(s), todo or total.
 ONLY_COUNT = re.compile(rb"[\s=]*\d{1,10} {1,64}skipped(?: in \d[\d.]{0,20}s)?[\s=]*")  # alone, with or without pytest's bars and time
 VITEST_COUNT = re.compile(rb"\s*(?:Test Files|Tests) {1,64}\d{1,9} {1,64}skipped {1,64}\(\d{1,9}\)\s*")
-BESIDE_COUNT = re.compile(rb"\b\d{1,9} {1,64}(?:passed|failed|cases?|tests?|total)\b")
+BESIDE_COUNT = re.compile(rb"\b\d{1,9} {1,64}(?:passed|failed|cases?|tests?|todo|total)\b")
 SUMMARY_WIDTH = 4096  # a line with more than this on either side of the count is not judged, so its count stands and the scan stays linear
 def stray_count(blank, m, pos, first, last):  # True or False when this chunk holds the match's whole line, None when a chunk edge or the width cuts it: a cut line's count stands
     lo = blank.rfind(b"\n", max(0, m.start() - SUMMARY_WIDTH), m.start()) + 1
