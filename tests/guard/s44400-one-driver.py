@@ -5,7 +5,7 @@ FAMILY = "one-driver"
 # main loop's hold never blocks its own session's agents. A hold ends at SubagentStop, or 600 s after the last input.
 # Each story runs its own config folder, so its holds are its own, on the fixed clock LOCAL_TIME_NOW. The guard copy is
 # section 44300's, whose allow list covers every mcp__ tool, so a refusal is this rule's and an allow is a real one.
-# Uses from earlier sections: AMK_GUARD, AMK_SIM (44300); ov_case, ov_want, ov_type (36421); decide (27664).
+# Uses from earlier sections: AMK_GUARD, AMK_SIM (44300); ov_case, ov_want, ov_type, ov_restamp (36421); decide (27664).
 OD_RULE = "one-driver"
 OD_CHROME = "mcp__claude-in-chrome__"
 OD_SCREEN = "mcp__computer-use__"
@@ -64,8 +64,8 @@ class OdStory:
                                "navigate": {"url": "about:blank"}}.get(short, {}), tabId=tab)
         self.call(want, who, OD_CHROME + short, tool_input, seconds)
 
-    def screen(self, want, who, short="left_click", seconds=0):
-        self.call(want, who, OD_SCREEN + short, {}, seconds)
+    def screen(self, want, who, short="left_click", seconds=0, tool_input=None):
+        self.call(want, who, OD_SCREEN + short, tool_input or {}, seconds)
 
     def stop(self, who, seconds=0):
         session, agent = od_who(who)
@@ -205,6 +205,45 @@ def od_screen(story):
     story.screen("allow", "other-a2")
 
 
+# A batch item names its act in `action`. These only read the screen.
+OD_BATCH_READS = [{"action": "screenshot"}, {"action": "zoom", "region": [0, 0, 10, 10]}, {"action": "wait", "duration": 1}]
+OD_BATCH_CLICK = {"action": "left_click", "coordinate": [1, 1]}
+
+
+@od_case("batch-reads", "a computer_batch or app_batch that holds only reads takes no hold and is never refused")
+def od_batch_reads(story):
+    batches = (("computer_batch", {}), ("app_batch", {"app": "Notes"}))
+    for short, extra in batches:
+        story.screen("allow", "a1", short, tool_input=dict(extra, actions=OD_BATCH_READS))
+    story.screen("allow", "a2")
+    for short, extra in batches:
+        for who in ("a1", "other", "main"):
+            story.screen("allow", who, short, tool_input=dict(extra, actions=OD_BATCH_READS))
+        # One input act among the reads makes the batch an input call.
+        story.screen("deny", "a1", short, tool_input=dict(extra, actions=OD_BATCH_READS + [OD_BATCH_CLICK]))
+
+
+@od_case("release-passes", "release_full_control and app_release are never refused, and leave another's hold in place")
+def od_release_passes(story):
+    story.screen("allow", "a1")
+    for short in ("release_full_control", "app_release"):
+        for who in ("other", "a2", "main"):
+            story.screen("allow", who, short)
+    story.screen("deny", "other")
+
+
+@od_case("release-drops", "release_full_control and app_release drop the caller's own hold and take none")
+def od_release_drops(story):
+    for short in ("release_full_control", "app_release"):
+        story.screen("allow", "a1")
+        story.screen("allow", "a1", short)
+        story.screen("allow", "other")
+        story.screen("allow", "other", short)
+        story.screen("allow", "main", short)
+        story.screen("allow", "a2")
+        story.screen("allow", "a2", short)
+
+
 @od_case("refused-holds-nothing", "a call that another rule refuses records no hold")
 def od_refused(story):
     session, agent = od_who("a1")
@@ -222,6 +261,7 @@ def od_refused(story):
 def od_override(story):
     story.sim("allow", "a1")
     story.sim("deny", "other")
+    ov_restamp(story.config, -60)  # the refusal the override answers, on the story's clock, not the real one
     note = ov_type(story.config, OD_S2, "override one-driver")
     got, reason = story.run(1, OD_S2, tool=OD_SIM, tool_input={"action": "tap", "device": OD_U})
     problem = ov_want(got, reason, "allow", OD_RULE)
