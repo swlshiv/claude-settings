@@ -1,6 +1,6 @@
 # Concept: agents
 
-Built from commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
+Built from commit d16494defbd85bd36e68391391cb85caae65adaa
 
 Agents covers a spawned agent's role, brief, standing rules, tools and model. The agent is a builder, test-author, reviewer, Explore, Plan, record-writer, designer, design reviewer or refuter. The page covers four things about it: its scope limits, what its brief must carry and what it must not, the standing rules and tools it gets, and its model and effort. Session powers are on the roles page. Process cleanup, waits and review-gate counting are on their own pages. Each ruling or record that governs those four things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -9,6 +9,7 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 - record: agent-model-cap
 - record: agents-get-standing-rules
 - record: agent-no-remote-tools
+- record: one-driver
 - record: agent-powershell-tool
 - record: design-agents
 - record: plan-refuter
@@ -62,9 +63,9 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f0bf93728cbb0ef9444340f94bf9a4b3bad954c5
+Built from store commit 9c70b2ad4f97962e419e6655446346bd197b43b4
 
-Built from records commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
+Built from records commit d16494defbd85bd36e68391391cb85caae65adaa
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
@@ -99,7 +100,8 @@ Built from records commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
 - waiting/answers/pick-check-briefs-too.json; outbox old line 950, 2026-11-12T15:22:18-06:00, store text: Owner page save, 15:22 CST Nov 12, item 644 (pick-check-briefs-too), pick b: the check that a pick acknowledges a past ruling also reads lane briefs and agent messages. The known limit of PR 2932 becomes work. The lane was told 15:24 CST. — store ack-check-reads-briefs, step pick-ack-past-ruling
 - record, 2026-10-26: Agent model cap, ruling text: `Each agent role runs the model and effort of its row in the table below.` — agent-model-cap, no step
 - record, 2026-10-12: Every spawned agent gets the standing rules at start, ruling text: `Owner, 2026-10-12: a SubagentStart hook injects the standing rules, so a brief need not retype them.` — agents-get-standing-rules, no step
-- record, no date: Which tools an agent may call, ruling text: `An agent never starts, messages, tags or archives a session.` — agent-no-remote-tools, no step
+- record, 2026-12-26: Which tools an agent may call, ruling text: `Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in ultracode. Proceed."` — agent-no-remote-tools, no step
+- record, 2026-12-26: Who drives a simulator, a Chrome tab or the screen, ruling text: `Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in ultracode. Proceed."` — one-driver, no step
 - record, no date: An agent runs PowerShell with the PowerShell tool, ruling text: `With Claude Code's PowerShell tool.` — agent-powershell-tool, no step
 - record, 2026-11-04: Design agents, ruling text: `Owner, 2026-11-04 07:56 CST (Cockpit item 204 a): the design reviewer runs beside review round 1, on the first built head, so design fixes ride the normal revie…` — design-agents, no step
 - record, 2026-11-06: A plan gets a refuter, ruling text: `Owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d.` — plan-refuter, no step

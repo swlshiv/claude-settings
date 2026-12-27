@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
+Built from commit d16494defbd85bd36e68391391cb85caae65adaa
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -150,9 +150,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f0bf93728cbb0ef9444340f94bf9a4b3bad954c5
+Built from store commit 9c70b2ad4f97962e419e6655446346bd197b43b4
 
-Built from records commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
+Built from records commit d16494defbd85bd36e68391391cb85caae65adaa
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -315,7 +315,7 @@ Built from records commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
 - record, 2026-11-23: An agent runs only its own read copy of a scratchpad file, and never overwrites another agent's, ruling text: `` The rule `scratchpad-owner` in `hooks/guard.py` refuses when an agent runs a scratchpad file that another agent of its session wrote, writes over it, removes it… `` — scratchpad-owner, no step
 - record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when its message file resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
 - record, 2026-11-07: Two worktrees never hold one branch, ruling text: `Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now.` — two-worktrees-one-branch, no step
-- record, no date: Which tools an agent may call, ruling text: `An agent never starts, messages, tags or archives a session.` — agent-no-remote-tools, no step
+- record, 2026-12-26: Which tools an agent may call, ruling text: `Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in ultracode. Proceed."` — agent-no-remote-tools, no step
 - record, 2026-10-13: A background server or watcher needs an end condition at start, ruling text: `Owner, 2026-10-13 23:41 CDT: "End condition at start."` — background-needs-end-note, no step
 - record, 2026-11-07: A check runs through verdict, never into a filter, ruling text: `No owner ruling yet.` — background-check-through-verdict, no step
 - record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard_brief.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for … `` — brief-claim-has-probe, no step

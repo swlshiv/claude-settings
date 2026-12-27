@@ -1,6 +1,6 @@
 # Concept: ios-sims
 
-Built from commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
+Built from commit d16494defbd85bd36e68391391cb85caae65adaa
 
 iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here when its subject is an iOS app's build, test, ship or install, or the iPhone Duo and the phone simulators: boot, lease, fold, sweep, and the crash-loop stop. CI runner choice, web screenshots, and who merges a child repo are on other pages. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -28,9 +28,9 @@ iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here wh
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f0bf93728cbb0ef9444340f94bf9a4b3bad954c5
+Built from store commit 9c70b2ad4f97962e419e6655446346bd197b43b4
 
-Built from records commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
+Built from records commit d16494defbd85bd36e68391391cb85caae65adaa
 
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
 - owner, 2026-11-12T21:59:00-06:00: `"Q5 A"` — store ios-27-2-duo, step sim-lease-gaps
@@ -40,7 +40,7 @@ Built from records commit a08ae444d02a248b0d1b56b8ddfbc9e9535280ce
 - owner, 2026-11-06T15:45:00-06:00: `"a"` — store load-def-memory-disk-309a, step one-load-definition
 - record, 2026-10-25: One shared tool ships every iOS app, and the API key is documented here, ruling text: `` Owner, 2026-10-25: one tool, `bin/ios-ship`, builds and ships the owner's iOS apps from the Mac. `` — ios-ship-is-one-shared-tool, no step
 - record, 2026-11-09: Degen installs over the tailnet; the other apps install from the Mac first; TestFlight is the fallback, ruling text: `` Degen: a CI build reaches the phone by a direct network install from a CI job on the tailnet (owner, 2026-11-09 19:50 CST; Degen spec `cloud-move`, item 157). `` — ios-mac-install-first, no step
-- record, no date: A simulator boot is verified, ruling text: `` The record hook of `sweep-shuts-down-idle-simulators` (ruling 1) checks each device that an MCP `launch` took from `Shutdown` to `Booted`, and each device that … `` — sim-boot-is-verified, no step
+- record, no date: A simulator boot is verified, ruling text: `` The record hook of `sweep-shuts-down-idle-simulators` (ruling 1) checks each device that an MCP `launch` or `attach` took from `Shutdown` to `Booted`, and each … `` — sim-boot-is-verified, no step
 - record, 2026-10-27: iPhone and Mac app tests run in full at milestones, ruling text: `` Owner, 2026-10-27 12:07 CDT, roadmap step c95 (decision `ci-cut-in-steps`, step 3, milestone runs): full-scale test runs happen at milestones, not on every merg… `` — swift-tests-at-milestones, no step
 - record, 2026-10-26: A blind design brief is built from a template, ruling text: `Owner, 2026-10-26 22:58 CDT, on the mailaudit Duo mockups: "not a single one of them tried to break the mold".` — blind-briefs-use-a-template, no step
 - record, no date: A DerivedData folder whose workspace is gone is reaped after an hour, ruling text: `` The machine-wide sweep (`janitor-one-machine-wide-sweep`) removes an Xcode DerivedData folder whose project no longer exists. `` — gone-workspace-derived-data, no step
