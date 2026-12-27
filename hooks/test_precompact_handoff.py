@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
@@ -39,6 +40,9 @@ import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
 sys.path.insert(1, HERE)
 sys.path.insert(2, os.path.join(REPO_ROOT, "testing"))
+if os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST"):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(MODULE)))  # a mutant copy: its sibling modules load from it
+from case_runner_test import named_cases  # noqa: E402  the one MUTATE_ONLY filter (hooks/case_runner_test.py)
 import lease_fixture  # noqa: E402  the lease record texts, one home (testing/lease_fixture.py)
 import own_session  # noqa: E402  the one reader of the lease rows (hooks/own_session.py)
 import limits  # noqa: E402  the app's own hook limit (hooks/limits.py)
@@ -5835,6 +5839,334 @@ def case_unreadable_quote_store_says_so_on_stderr():
         c.cleanup()
 
 
+# --------------------------------------------------------------------------- A replace that survives a reader
+# file_lock.replace_file(temp, path, clock=..., sleep=...): on Windows a PermissionError is tried again until a
+# short bound, then raised; elsewhere it is a plain os.replace. Windows gets a real open handle. Elsewhere a
+# patched os.replace stands in for the refusal, and os.name reads "nt" only while the home itself runs.
+
+ON_WINDOWS = os.name == "nt"
+# A wait that never ends stops here: fake sleeps, far past any short bound.
+MOST_SLEEPS = 100000
+
+
+def _refusal():
+    return PermissionError(13, "destination held by a reader (stand-in)")
+
+
+class Reader(object):
+    """A reader that holds `path` open until release()."""
+
+    def __init__(self, path):
+        self.path = path
+        self.handle = None
+
+    def __enter__(self):
+        self.handle = open(self.path, "r", encoding="utf-8")
+        self.real = os.replace
+        if not ON_WINDOWS:
+            def replace(src, dst, *a, **k):
+                if self.handle is not None and dst == self.path:
+                    raise _refusal()
+                return self.real(src, dst, *a, **k)
+            os.replace = replace
+        return self
+
+    def release(self):
+        if self.handle is not None:
+            self.handle.close()
+            self.handle = None
+
+    def __exit__(self, *exc):
+        self.release()
+        os.replace = self.real
+        return False
+
+
+def _replace_as(name, temp, path, clock, sleep, **more):
+    """The home, with os.name reading `name` while it runs. With no home, the plain os.replace a caller does today."""
+    import file_lock
+    home = getattr(file_lock, "replace_file", None)
+    saved = os.name
+    os.name = name
+    try:
+        if home is None:
+            os.replace(temp, path)
+        else:
+            home(temp, path, clock=clock, sleep=sleep, **more)
+    except Exception as e:
+        return "%s: %s" % (type(e).__name__, e)
+    finally:
+        os.name = saved
+    return None
+
+
+def _fake_time(on_sleep=None):
+    """(clock, sleep, waits): a clock that only its own sleep moves."""
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) > MOST_SLEEPS:
+            raise RuntimeError("the wait has no bound")
+        if on_sleep:
+            on_sleep()
+
+    return (lambda: 1000.0 + sum(waits)), sleep, waits
+
+
+def _old_and_new(folder):
+    path, temp = os.path.join(folder, "state.json"), os.path.join(folder, "state.json.tmp")
+    put(path, "old")
+    put(temp, "new")
+    return temp, path
+
+
+def _text_of(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def case_replace_file_waits_out_a_reader():
+    folder = tempfile.mkdtemp(prefix="replace_reader_", dir=RUN_FOLDER)
+    temp, path = _old_and_new(folder)
+    with Reader(path) as reader:
+        clock, sleep, waits = _fake_time(on_sleep=reader.release)
+        err = _replace_as("nt", temp, path, clock, sleep)
+    check("replace: a reader that lets go does not lose the write on Windows",
+          err is None and _text_of(path) == "new" and not os.path.exists(temp) and len(waits) >= 1,
+          "error %s, file %r, waits %d" % (err, _text_of(path), len(waits)))
+
+
+def case_replace_file_still_raises():
+    """Controls: a reader that never lets go, and a system that is not Windows."""
+    folder = tempfile.mkdtemp(prefix="replace_held_", dir=RUN_FOLDER)
+    temp, path = _old_and_new(folder)
+    with Reader(path):
+        clock, sleep, waits = _fake_time()
+        err = _replace_as("nt", temp, path, clock, sleep)
+    check("replace: a file never released still raises PermissionError after a short bound",
+          (err or "").startswith("PermissionError") and _text_of(path) == "old" and sum(waits) <= 60,
+          "error %s, file %r, waited %r s" % (err, _text_of(path), sum(waits)))
+
+    real = os.replace
+
+    def refuse(src, dst, *a, **k):
+        raise _refusal()
+
+    clock, sleep, waits = _fake_time()
+    os.replace = refuse
+    try:
+        err = _replace_as("posix", temp, path, clock, sleep)
+    finally:
+        os.replace = real
+    check("replace: off Windows a PermissionError raises at once",
+          (err or "").startswith("PermissionError") and not waits, "error %s, waits %d" % (err, len(waits)))
+
+
+def case_replace_file_raises_at_once_for_a_refusal_that_cannot_end():
+    """On Windows a folder or a read-only file at the destination refuses every try, so no wait is owed."""
+    folder = tempfile.mkdtemp(prefix="replace_never_", dir=RUN_FOLDER)
+    temp, path = _old_and_new(folder)
+    a_folder, read_only = os.path.join(folder, "a_folder"), os.path.join(folder, "read_only.json")
+    os.mkdir(a_folder)
+    put(read_only, "old")
+    os.chmod(read_only, 0o444)
+    pending = os.path.join(folder, "pending.json")
+    real_replace, real_stat = os.replace, os.stat
+
+    def refuse(src, dst, *a, **k):
+        raise _refusal()
+
+    def stat_or_refused(target, *a, **k):  # a file deleted while another process holds it refuses a read of its own
+        if target == pending:
+            raise _refusal()
+        return real_stat(target, *a, **k)
+
+    def tried(target, give_up_in=None):
+        clock, sleep, waits = _fake_time()
+        more = {} if give_up_in is None else {"give_up_at": clock() + give_up_in}
+        err = _replace_as("nt", temp, target, clock, sleep, **more)
+        return (err or "").startswith("PermissionError"), err, len(waits)
+
+    os.replace, os.stat = refuse, stat_or_refused
+    try:
+        for label, target in (("a folder", a_folder), ("a read-only file", read_only)):
+            raised, err, waits = tried(target)
+            check("replace: %s at the destination raises at once on Windows" % label, raised and not waits,
+                  "error %s, waits %d" % (err, waits))
+        for label, target in (("a writable file", path), ("no file", os.path.join(folder, "absent.json")),
+                              ("a file that cannot be read", pending)):
+            raised, err, waits = tried(target)
+            check("replace control: %s at the destination is still tried again" % label, raised and waits,
+                  "error %s, waits %d" % (err, waits))
+        raised, err, waits = tried(read_only, give_up_in=1.0)
+        check("replace control: a caller's own give_up_at still retries a read-only destination", raised and waits,
+              "error %s, waits %d" % (err, waits))
+    finally:
+        os.replace, os.stat = real_replace, real_stat
+        os.chmod(read_only, 0o644)
+
+
+class RefusedOnce(object):
+    """The first os.replace onto a file named `name` is refused, as when a reader holds it. The home, when there
+    is one, reads os.name as "nt" while it runs, and only then: the caller keeps the host's own name."""
+
+    def __init__(self, name):
+        self.name = name
+        self.refused = 0
+
+    def __enter__(self):
+        import file_lock
+        self.lock = file_lock
+        self.real = os.replace
+        self.home = getattr(file_lock, "replace_file", None)
+
+        def replace(src, dst, *a, **k):
+            if not self.refused and os.path.basename(dst) == self.name:
+                self.refused += 1
+                raise _refusal()
+            return self.real(src, dst, *a, **k)
+
+        def home(*a, **k):
+            saved = os.name
+            os.name = "nt"
+            try:
+                return self.home(*a, **k)
+            finally:
+                os.name = saved
+
+        os.replace = replace
+        if self.home is not None:
+            file_lock.replace_file = home
+        return self
+
+    def __exit__(self, *exc):
+        os.replace = self.real
+        if self.home is not None:
+            self.lock.replace_file = self.home
+        return False
+
+
+def _write_through_a_reader(label, path, write, holds):
+    """Run `write()` with its first replace onto `path` refused; `holds(text of path)` says the write landed."""
+    with RefusedOnce(os.path.basename(path)) as refusal:
+        try:
+            write()
+            err = None
+        except Exception as e:
+            err = "%s: %s" % (type(e).__name__, e)
+    text = _text_of(path)
+    check("replace caller: %s keeps its write past a reader" % label,
+          refusal.refused == 1 and text is not None and holds(text),
+          "refused %d time(s), error %s, file %r" % (refusal.refused, err, text and text[:200]))
+
+
+def case_override_write_survives_a_reader():
+    import override
+    path = os.path.join(tempfile.mkdtemp(prefix="replace_override_", dir=RUN_FOLDER), "session.json")
+    put(path, '{"n": 1}')
+    _write_through_a_reader("override._write", path, lambda: override._write(path, {"n": 2}),
+                            lambda text: json.loads(text) == {"n": 2})
+
+
+def case_session_home_record_survives_a_reader():
+    import guard_checkout
+    root = os.path.realpath(tempfile.mkdtemp(prefix="replace_home_", dir=RUN_FOLDER))
+    primary = os.path.join(root, "repo")
+    lane = os.path.join(primary, ".claude", "worktrees", "lane")
+    os.makedirs(os.path.join(primary, ".git"))
+    os.makedirs(lane)
+    payload = {"session_id": "sess-replace-home"}
+    record = guard_checkout.session_home_record(payload, primary)
+    _write_through_a_reader("guard_checkout.session_home_keep", record,
+                            lambda: guard_checkout.session_home_keep(payload, "Bash", lane),
+                            lambda text: text == lane)
+
+
+def case_scratchpad_writer_record_survives_a_reader():
+    import guard_shared_tree
+    record = os.path.join(tempfile.mkdtemp(prefix="replace_writer_", dir=RUN_FOLDER), ".writers", "abc123")
+    real = guard_shared_tree.scratchpad_writer_record
+    guard_shared_tree.scratchpad_writer_record = lambda where, session_id: record
+    try:
+        _write_through_a_reader(
+            "guard_shared_tree.scratchpad_record_writer", record,
+            lambda: guard_shared_tree.scratchpad_record_writer("x", "sess-replace-writer", "agent-7"),
+            lambda text: text == "agent-7")
+    finally:
+        guard_shared_tree.scratchpad_writer_record = real
+
+
+# The total-time cap of a read in the SessionEnd hook (decision hang-stop); the app cuts the event at 60 s.
+SESSION_END_WAIT_MOST = 10
+
+
+def _held_pointer_stops_inside_session_end(path, write):
+    """A pointer file that is never released: the hook's own tries end well inside its event. The clock is fake
+    only while replace_file runs, and starts at the real one, so a give_up_at the caller set still compares."""
+    import file_lock
+    real_replace, home = os.replace, file_lock.replace_file
+    refused, waits = [], []
+
+    def replace(src, dst, *a, **k):
+        if os.path.basename(dst) == os.path.basename(path):
+            refused.append(dst)
+            raise _refusal()
+        return real_replace(src, dst, *a, **k)
+
+    def held(*a, **k):
+        saved = os.name, time.monotonic, time.sleep
+        start = time.monotonic()
+        _, sleep, slept = _fake_time()
+        os.name, time.monotonic, time.sleep = "nt", lambda: start + sum(slept), sleep
+        try:
+            return home(*a, **k)
+        finally:
+            os.name, time.monotonic, time.sleep = saved
+            waits.extend(slept)
+
+    os.replace, file_lock.replace_file = replace, held
+    try:
+        write()
+    except PermissionError:
+        pass
+    finally:
+        os.replace, file_lock.replace_file = real_replace, home
+    check("replace caller: a held SessionEnd pointer stops inside its event",
+          len(refused) > 1 and sum(waits) <= SESSION_END_WAIT_MOST,
+          "refused %d time(s), waited %.1f s, most %d s" % (len(refused), sum(waits), SESSION_END_WAIT_MOST))
+
+
+def case_precompaction_writes_survive_a_reader():
+    """The three sites of swlshiv_precompaction.py: the state file, the digest and the SessionEnd pointer."""
+    for site in ("state", "digest", "pointer"):
+        c = Case("replace_" + site)
+        try:
+            tpath = os.path.join(c.root, "transcript.jsonl")
+            write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "replace-marker"}])])
+            with Env(CLAUDE_CONFIG_DIR=c.cfg):
+                mod = under_test()
+                payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo}
+                if site == "state":
+                    path, holds = mod.state_path(c.session_id), lambda text: json.loads(text).get("ok") is True
+                    write = lambda: mod.run_precompact(payload)
+                elif site == "digest":
+                    path, holds = mod.digest_path(c.session_id), lambda text: "replace-marker" in text
+                    write = lambda: mod.run_precompact(payload)
+                else:
+                    path = os.path.join(mod.pointer_dir(), "%s.json" % c.session_id)
+                    holds = lambda text: json.loads(text).get("session_id") == c.session_id
+                    write = lambda: mod.run_session_end(dict(payload, reason="clear"))
+                _write_through_a_reader("swlshiv_precompaction %s file" % site, path, write, holds)
+                if site == "pointer":
+                    _held_pointer_stops_inside_session_end(path, write)
+        finally:
+            c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -5980,6 +6312,13 @@ def main() -> int:
     case_stop_block_names_every_lacking_token()
     case_unreadable_quote_store_says_so_on_stderr()
     run_goal_order_cases()
+    case_replace_file_waits_out_a_reader()
+    case_replace_file_still_raises()
+    case_replace_file_raises_at_once_for_a_refusal_that_cannot_end()
+    case_override_write_survives_a_reader()
+    case_session_home_record_survives_a_reader()
+    case_scratchpad_writer_record_survives_a_reader()
+    case_precompaction_writes_survive_a_reader()
 
     if FAILED:
         print()
@@ -6010,6 +6349,10 @@ def run_named(names):
 
 if __name__ == "__main__":
     try:
-        sys.exit(run_named(sys.argv[1:]) if sys.argv[1:] else main())
+        names = sys.argv[1:]
+        if not names and os.environ.get("MUTATE_ONLY"):  # hooks/mutate_guard.py names one required case
+            cases = [fn for name, fn in sorted(globals().items()) if name.startswith("case_") and callable(fn)]
+            names = [fn.__name__ for fn in named_cases(cases)]
+        sys.exit(run_named(names) if names else main())
     finally:
         shutil.rmtree(RUN_FOLDER, ignore_errors=True)

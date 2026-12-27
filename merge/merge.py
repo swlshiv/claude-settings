@@ -952,24 +952,9 @@ def beating(fn):
 # The lock code is the family merge/merge_lock.py. pid_alive stays here: code on both sides of that split reads it, and tests patch it.
 
 def pid_alive(pid):
-    """Windows never gets os.kill(pid, 0): signal 0 is CTRL_C_EVENT there."""
-    if os.name == "nt":
-        import ctypes
-        k = ctypes.WinDLL("kernel32", use_last_error=True)
-        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not h:
-            return ctypes.get_last_error() == 5  # access denied: it exists
-        code = ctypes.c_ulong()
-        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
-        k.CloseHandle(h)
-        return not ok or code.value == 259  # STILL_ACTIVE
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass
-    return True  # ponytail: a reused pid reads alive. That is the safe side. A start-time check would close it.
+    """False only when this pid is read as dead. Unknown reads as alive, the safe side: the merge lock still ends at its expiry."""
+    running = getattr(_nowindow, "pid_running", None)  # absent when the helper did not load, or is older
+    return running is None or running(pid) is not False  # ponytail: a reused pid reads alive. A start-time check would close it.
 
 # ------------------------------------------------------------------ the GitHub half (the seam)
 
@@ -1880,7 +1865,8 @@ def reopen_dropped(host, n, info):
 
 STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # the labels the status sweep reads or writes; it never writes `parked`, which a person sets; none is in PR_HOLD_LABELS, so none holds a pull request
 STATUS_WRAPPED, STATUS_SUPERSEDED, STATUS_DEAD_END, STATUS_UNKNOWN = STATUS_LABELS
-STATUS_POINTERS = ((STATUS_SUPERSEDED, re.compile(r"Replaced by #\d+\b")), (STATUS_WRAPPED, re.compile(r"Merged in #\d+\b")), (STATUS_DEAD_END, re.compile(r"Dead end:")))  # a whole comment line that starts so names the status of a closed pull request: close_replaced and close_members_after_merge post the first two
+STATUS_POINTERS = ((STATUS_SUPERSEDED, re.compile(r"Replaced by #\d+\b")), (STATUS_WRAPPED, re.compile(r"Merged in #\d+\b")), (STATUS_DEAD_END, re.compile(r"Dead end:\s*(?!<why>)\S")))  # a whole comment line that starts so names the status of a closed pull request: close_replaced and close_members_after_merge post the first two
+STATUS_FORMS = ("Replaced by #N", "Merged in #N", "Dead end: <why>")  # STATUS_POINTERS in words, which the guard's refusal prints (decision pr-close-needs-reason)
 
 LOCK_TTL_SECONDS = 1200  # unmeasured. confirm waits on no CI run under the lock. extend_for lengthens it for a rate wait and before each undo check (UNDO_CHECK_LOCK_SECONDS), so a crashed run frees the lock in 20 minutes before the first check and about 65 minutes once the undo check began, at any merge.deadlineMinutes
 UNDO_CHECK_LOCK_SECONDS = 3600  # unmeasured: undo_check has no time bound of its own. The lock covers this long before each call of it
