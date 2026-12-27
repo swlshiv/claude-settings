@@ -3986,17 +3986,21 @@ class CappedPollSwiftJsTest(TableCase):
                 "func waits(since: String?) -> Double? {", "let start = ContinuousClock.now", "while true {",
                 "if stamp() != since { return seconds(since: start) }",
                 "if seconds(since: start) > timeout { return nil }", "usleep(2_000)", "}", "}"),
-            "an_alarm_task_beside_the_loop_that_is_cancelled": swift_func(
-                "let deadline = ContinuousClock.now + timeout",
-                "let alarm = Task { if (try? await Task.sleep(until: deadline)) != nil { self.changed() } }",
-                "defer { alarm.cancel() }",
-                "while count(what) < n, ContinuousClock.now < deadline { await nextChange() }"),
             "an_alarm_task_that_fails_the_case": swift_func(
-                'let alarm = Task { try? await Task.sleep(for: .seconds(2)); XCTFail("hung"); model.finish() }',
+                'let alarm = Task { try? await Task.sleep(for: .seconds(2)); XCTFail("hung") }',
                 "defer { alarm.cancel() }", "while !model.done { await Task.yield() }"),
             "an_alarm_task_that_sets_the_flag_that_ends_the_loop": swift_func(
                 "let alarm = Task { try? await Task.sleep(for: .seconds(2)); expired = true }",
                 "defer { alarm.cancel() }", "while !model.done && !expired { await Task.yield() }"),
+            "an_alarm_task_that_records_an_issue": swift_func(
+                'let alarm = Task { try? await Task.sleep(for: .seconds(2)); Issue.record("hung") }',
+                "defer { alarm.cancel() }", "while !model.done { await Task.yield() }"),
+            "an_alarm_task_that_throws": swift_func(
+                "let alarm = Task { try await Task.sleep(for: .seconds(2)); throw Hung() }",
+                "defer { alarm.cancel() }", "while !model.done { await Task.yield() }"),
+            "an_alarm_task_that_resumes_the_continuation_with_an_error": swift_func(
+                "let alarm = Task { try? await Task.sleep(for: .seconds(2)); waiter.resume(throwing: Hung()) }",
+                "defer { alarm.cancel() }", "while !model.done { await Task.yield() }"),
         }))
 
     def test_a_js_loop_with_a_condition_and_a_cap_is_a_wait_cap(self):
@@ -4048,6 +4052,18 @@ class CappedPollSwiftJsTest(TableCase):
                 "let tap = Task {", "try? await Task.sleep(for: .seconds(1))", "XCTAssertTrue(store.items.isEmpty)",
                 "store.publish(item)", "}", "defer { tap.cancel() }",
                 "while store.items.isEmpty { await Task.yield() }"),
+            "a_failure_inside_a_guard_with_work_after_it": swift_func(
+                "let poke = Task {", "try? await Task.sleep(for: .seconds(2))",
+                "guard ok else { XCTFail(); return }", "publish()", "}",
+                "defer { poke.cancel() }", "while !model.done { await Task.yield() }"),
+            "a_failure_and_then_work": swift_func(
+                'let alarm = Task { try? await Task.sleep(for: .seconds(2)); XCTFail("hung"); model.finish() }',
+                "defer { alarm.cancel() }", "while !model.done { await Task.yield() }"),
+            "an_alarm_task_that_only_wakes_the_loop": swift_func(
+                "let deadline = ContinuousClock.now + timeout",
+                "let alarm = Task { if (try? await Task.sleep(until: deadline)) != nil { self.changed() } }",
+                "defer { alarm.cancel() }",
+                "while count(what) < n, ContinuousClock.now < deadline { await nextChange() }"),
         }))
 
     def test_a_js_loop_with_only_one_of_the_two_stays_a_sleep(self):
@@ -4073,6 +4089,11 @@ class CappedPollSwiftJsTest(TableCase):
         }))
 
 
+def listened(*timer):
+    """A promise that a close event resolves, with the timer lines beside its listener."""
+    return src("await new Promise((resolve, reject) => {", '  sock.on("close", resolve);', *["  " + t for t in timer], "});")
+
+
 class RacedCapTest(TableCase):
     PATH = "test/%s.test.mjs"
 
@@ -4082,13 +4103,6 @@ class RacedCapTest(TableCase):
             "rejecting_timer_on_its_own_line": src(
                 "await Promise.race([", "  work(),",
                 '  new Promise((_, no) => setTimeout(() => no(new Error("hung")), 5000)),', "]);"),
-            "a_kill_timer_cleared_on_close": src(
-                "await new Promise((resolve) => {", '  const guard = setTimeout(() => child.kill("SIGKILL"), 20000);',
-                '  child.on("close", () => {', "    clearTimeout(guard);", "    resolve();", "  });", "});"),
-            "a_timer_beside_a_listener_in_one_promise": src(
-                "await new Promise((resolve) => {",
-                "  sw.addEventListener('controllerchange', () => resolve(true), { once: true });",
-                "  setTimeout(() => resolve(false), 15_000);", "});"),
             "a_cap_cleared_when_the_wanted_output_arrives": src(
                 "await new Promise((resolve, reject) => {",
                 '  const t = setTimeout(() => reject(new Error("never ready")), 5000);',
@@ -4103,6 +4117,16 @@ class RacedCapTest(TableCase):
             "a_cap_beside_the_first_line_of_a_child": src(
                 "await new Promise((resolve, reject) => {", '  child.stdout.once("data", () => resolve());',
                 '  child.on("error", reject);', '  setTimeout(() => reject(new Error("silent")), 10000);', "});"),
+            "a_cap_that_throws": listened('setTimeout(() => { throw new Error("hung"); }, 100);'),
+            "a_cap_that_asserts_a_failure": listened('setTimeout(() => assert.fail("hung"), 100);'),
+            "a_cap_that_calls_a_bare_fail": listened('setTimeout(() => fail("hung"), 100);'),
+            "a_cap_that_exits_the_run_red": listened("setTimeout(() => process.exit(1), 100);"),
+            "a_cap_that_clears_its_listener_and_rejects": listened(
+                "const t = setTimeout(() => {", "  clearTimeout(t);", '  sock.removeListener("close", resolve);',
+                '  reject(new Error("hung"));', "}, 100);"),
+            "a_reject_beside_work_named_only_in_text": listened(
+                "setTimeout(() => {", "  // sock.end()", "  /* child.kill(9) */",
+                '  reject(new Error("// sock.destroy() /* don\'t"));', "}, 100);"),
         }))
 
     def test_a_timer_that_races_no_work_stays_a_sleep(self):
@@ -4127,10 +4151,34 @@ class RacedCapTest(TableCase):
                 "await new Promise((resolve, reject) => {",
                 '  child.stdout.once("data", () => setTimeout(resolve, 1000));', '  child.on("error", reject);', "});"),
             "race_named_only_in_text": src('log("await Promise.race([work, //");', JS_TIMER, 'log("]);");'),
+            "a_timer_beside_a_listener_that_resolves_another_value": src(
+                "await new Promise((resolve) => {",
+                "  sw.addEventListener('controllerchange', () => resolve(true), { once: true });",
+                "  setTimeout(() => resolve(false), 15_000);", "});"),
+            "a_grace_delay_beside_the_exit_of_a_child": src(
+                "await new Promise((resolve) => {", '  child.on("exit", (c) => resolve(c));',
+                '  setTimeout(() => resolve("alive"), 500);', "});"),
+            "a_kill_timer_cleared_on_close": src(
+                "await new Promise((resolve) => {", '  const guard = setTimeout(() => child.kill("SIGKILL"), 20000);',
+                '  child.on("close", () => {', "    clearTimeout(guard);", "    resolve();", "  });", "});"),
+            "a_send_whose_error_alone_rejects": listened('setTimeout(() => ws.send("p").catch(reject), 200);'),
+            "a_destroy_with_an_error": listened('setTimeout(() => sock.destroy(new Error("x")), 100);'),
+            "a_fail_method_of_another_object": listened("setTimeout(() => fake.fail(), 100);"),
+            "a_reject_and_then_a_close": listened(
+                'setTimeout(() => { reject(new Error("hung")); sock.close(); }, 100);'),
+            "a_run_that_exits_green": listened("setTimeout(() => process.exit(0), 100);"),
+            "a_kill_only_in_a_comment": listened("setTimeout(() => { sock.end() /* child.kill(9) */ }, 100);"),
+            "a_reject_only_in_text": listened(
+                "setTimeout(() => {", '  log("// reject(new Error()) don\'t");', "  log(`", "reject();",
+                "`);", "}, 100);"),
         }), **rows_of("", ["sleep", "sleep"], {  # both timers of the window are fixed waits
             "a_quiet_window_that_each_chunk_restarts": src(
                 "await new Promise((resolve) => {", "  let t = setTimeout(resolve, 200);",
                 '  out.on("data", () => { clearTimeout(t); t = setTimeout(resolve, 200); });', "});"),
+            "a_quiet_window_that_resolves_what_it_read": src(
+                "await new Promise((resolve) => {", "  let t = setTimeout(() => resolve(lines), 200);",
+                '  out.on("data", () => { clearTimeout(t); t = setTimeout(() => resolve(lines), 200); });',
+                '  out.on("end", resolve);', "});"),
         })})
 
     def test_a_swift_task_group_cap_stays_a_sleep(self):
@@ -4415,6 +4463,8 @@ class MillisecondBudgetTest(TableCase):
                 "ms_under_a_product": py_test("host, ms = rows()[0]", "self.assertLess(ms, WAIT * 500)"),
                 "a_suffix": py_test("took_ms = rows()", "assert took_ms < 150"),
                 "a_key": py_test("step = rows()", 'self.assertTrue(1 <= step["ms"] <= 1000, step)'),
+                "a_field_of_what_a_call_gave": py_test(
+                    "result = bench()", "took_ms = result.took_ms", "assert took_ms < 501"),
                 "a_clock_difference_in_ms": py_test(
                     "import time", "t0 = time.monotonic()", "took_ms = (time.monotonic() - t0) * 1000",
                     "assert took_ms < 1000"),
@@ -4425,6 +4475,8 @@ class MillisecondBudgetTest(TableCase):
                     "items, params = rows()", "self.assertLess(len(items), 5)", "self.assertLess(params, 3)"),
                 "an_exact_value": py_test("row = rows()", "self.assertEqual(row.ms, 12)"),
                 "a_setting_of_an_imported_config": py_test("from app import cfg", "assert cfg.debounce_ms < 1000"),
+                "a_name_filled_from_an_imported_config": py_test(
+                    "from app import cfg", "wait_ms = cfg.debounce_ms", "assert wait_ms < 1000"),
                 "a_number_the_case_wrote": py_test("delay_ms = 200", "self.assertLess(delay_ms, 1000)"),
                 "a_key_of_a_dict_of_numbers": py_test(
                     'opts = {"timeout_ms": 250}', 'assert opts["timeout_ms"] <= 1000'),
