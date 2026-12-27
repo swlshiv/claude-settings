@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-27T20:37:00Z",
+  "alone": true,
+  "context": "Goal: a finished one-time permission leaves the records with nobody having to remember it, and no live rule is lost\nProblem (rule): your rules let sessions file a one-time yes in the lasting records and nothing removes it, so may I change where they go, as it narrows your rule on where grants land?\nBased on (ruling): owner, 2026-12-27 14:29 CST: \"yes these shoudl be mechanically swept out as they go stale fast\"\nDeparts from: main lets a one-time yes land in a lasting record \u2014 it goes to the short-term rulings list instead, and only standing grants stay in the records\nWaiting on: the automatic sweep; the grants review session acts next\nA better home alone has existed since Nov 7 and did not stop the pile-up.",
+  "home": "step used-up-grants-sweep",
+  "kind": "decision",
+  "n": 1427,
+  "options": [
+    {
+      "gain": "A yes tied to a roadmap step drops off the open list by itself when the step is done.",
+      "how": "A one-time yes goes to the rulings list.",
+      "id": "move",
+      "key": "a",
+      "label": "Move them",
+      "lose": "One written in the wrong place is not caught.",
+      "source": "hooks/feedback_guard.py:342"
+    },
+    {
+      "gain": "One written in the wrong place is stopped as it is written.",
+      "how": "A one-time yes goes to the rulings list, and writing one in a record is refused.",
+      "id": "move-refuse",
+      "key": "b",
+      "label": "Move and refuse",
+      "lose": "The checker could refuse a good record by mistake.",
+      "source": "unmeasured: checked hooks/prose_judge.py; the rule is not written yet, so no trial has run"
+    }
+  ],
+  "port": false,
+  "rank": 47,
+  "rankAt": "2026-12-27T20:37:00Z",
+  "rankWhy": "The sweep you asked for waits on this.",
+  "recommended": "b",
+  "ref": "step:used-up-grants-sweep, a used-up one-time grant leaves the records",
+  "repo": "swlshiv/claude-settings",
+  "short": "Where one-time yes goes",
+  "shown": [
+    {
+      "id": "move",
+      "key": "a",
+      "label": "Move them"
+    },
+    {
+      "id": "move-refuse",
+      "key": "b",
+      "label": "Move and refuse"
+    }
+  ],
+  "status": "open",
+  "title": "Where should a one-time yes from you be kept, so it clears itself out?",
+  "why": "A better home alone has existed since Nov 7 and did not stop the pile-up."
+}

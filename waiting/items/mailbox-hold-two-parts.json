@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-27T20:32:00Z",
+  "alone": true,
+  "context": "Goal: a question a session mails counts as asked, and cloud sessions can message each other through git\nProblem (rule): May a session lift your Dec 16 hold for these two parts only and rebuild them on today's main, since the hold moves only on your word?\nBased on (read): your Dec 16 ruling makes the git mailbox part wait until all else lands (docs/decisions/mailbox-core-waits.md:8)\nBased on (read): main already has `mail status`, and counting a mailed question as sent still waits (docs/decisions/mailbox-core-waits.md:12)\nDeparts from: main has neither part \u2014 both are rebuilt on today's main, and pull request #5082 is archived and closed\nWaiting on: nothing but these two parts; a session acts after your answer",
+  "home": "step mailbox-core-rebuild-on-main",
+  "kind": "decision",
+  "n": 1426,
+  "options": [
+    {
+      "gain": "Sessions can ask and message each other without Claude's own messages.",
+      "how": "A session rebuilds the two parts on today's main, then archives and closes pull request #5082.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "That work takes time before the page move is finished.",
+      "source": "docs/decisions/mailbox-core-waits.md:8"
+    },
+    {
+      "gain": "All effort stays on the page move and other work.",
+      "how": "The hold stays.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "Sessions keep depending on Claude's own messages.",
+      "source": "docs/decisions/session-messages.md:49"
+    }
+  ],
+  "port": false,
+  "rank": 46,
+  "rankAt": "2026-12-27T20:32:00Z",
+  "rankWhy": "Held work stays held until you answer.",
+  "recommended": "a",
+  "ref": "pull request #5082, the held git mailbox work",
+  "repo": "swlshiv/claude-settings",
+  "short": "Lift mailbox hold",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May a session lift the Dec 16 hold for the two missing mailbox parts only?",
+  "why": "The parts are small and the old pull request no longer merges as it is."
+}

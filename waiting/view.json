@@ -440,7 +440,6 @@
     },
     "ask-mw79xeveem": {
       "at": "2026-11-08T03:29:43.562Z",
-      "dismissed": null,
       "id": "ask-mw79xeveem",
       "reply": "Built, not merged. The git mailbox is PR #1371: send, read and take between cloud sessions and your computers, through the private repo shivinate7/session-mailbox. It passed review round 3 on Nov 6 and has sat as an idle draft since, never batched. I told the coordinator now. After the merge, three things stay open (step session-mailbox-followups): Mac and Windows git auth, which needs a Mac session; a settings default for the store; and a 20-message cloud-to-Mac trial. Models: any session can use it, whatever its model. Accounts: a session under another GitHub account needs access to that private repo; no step covers that yet. Triage, 21:31 CST.",
       "status": "closed",
@@ -542,7 +541,6 @@
     },
     "ask-mw8lt9pjm7": {
       "at": "2026-11-09T01:50:11.815Z",
-      "dismissed": "2026-12-24T23:47:45.444Z",
       "id": "ask-mw8lt9pjm7",
       "reply": "Routed 19:51 CST Nov 8: claude-settings parks step testflight-from-actions until home's hand-off and closes item 452 as overtaken. No claude-settings work on a shared screen-check action was open. Decision ios-ship-is-one-shared-tool still says the .p8 lives only on the Mac; the lift rewrites it.",
       "status": "closed",
@@ -550,7 +548,6 @@
     },
     "ask-mw8n7hxr14": {
       "at": "2026-11-09T02:29:15.279Z",
-      "dismissed": "2026-12-25T01:45:46.088Z",
       "id": "ask-mw8n7hxr14",
       "reply": "Routed 20:30 CST Nov 8 to step branch-cleanup (roadmap 0ee228971): your Mac session holds these acts. Triage marks each one done from GitHub once it runs. Still outside the list: #1801 (closes after #2359 has its record) and the lane-step-dup-check -tests branches (after #2328 merges).",
       "status": "closed",
@@ -558,7 +555,6 @@
     },
     "ask-mw9n4rzeb6": {
       "at": "2026-11-09T19:14:54.506Z",
-      "dismissed": "2026-12-25T01:45:41.763Z",
       "id": "ask-mw9n4rzeb6",
       "reply": "You see these because the push-agent-branch rule asks instead of refusing, so its prompt reaches you instead of the session that made the push. An agent pushed its worktree-agent-<hex> branch by name, and the guard asked (decision plain-push-asks). Filed 13:19 CST Nov 9 as step agent-branch-push-refuses (roadmap fee6fbd1d): the rule refuses with its remedy, `git push origin HEAD:<lane-branch>`, so the session fixes the push itself. Approving one of these prompts lets only that one push through. Triage.",
       "status": "closed",
@@ -566,7 +562,6 @@
     },
     "ask-mwa09pjosw": {
       "at": "2026-11-10T01:22:39.636Z",
-      "dismissed": "2026-12-25T01:45:42.164Z",
       "id": "ask-mwa09pjosw",
       "reply": "Filed as roadmap step page-answer-no-receipt-list (ready, order 937), with your brief word for word: reuse the receipt fields, no new store, tests first and red on main, one Sonnet lane, PR to main. The coordinator starts the lane. Roadmap 84920f334, 19:23 CST.",
       "status": "closed",
@@ -574,7 +569,6 @@
     },
     "ask-mwa3hdpa1j": {
       "at": "2026-11-10T02:52:36.382Z",
-      "dismissed": "2026-12-25T01:26:46.617Z",
       "id": "ask-mwa3hdpa1j",
       "reply": "Both queued (roadmap e4a786ba6, 20:53 CST). 1: the read is correct. page.html optPic caps a picture at 1x and 480 px tall, so a phone mockup draws about 0.57 scale, near 220 px wide. Filed as step page-pics-fill-card with your brief: fill the card width, shown at phone and desktop, light and dark. A designer goes first, since it changes a screen. 2: added as a second incident (Degen PR 577) to the existing step fix-check-chain, which already has a lane. Intake: claude-settings has a coordinator (session_013NEJL2hB1pLZPDpzas7VgB) and this triage session; send notes for claude-settings to either one.",
       "status": "closed",
@@ -603,7 +597,6 @@
     "ask-mxjees000m": {
       "answered": "2026-12-11T17:44:40-06:00",
       "at": "2026-12-11T19:48:08.640Z",
-      "dismissed": "2026-12-20T18:54:41.463Z",
       "id": "ask-mxjees000m",
       "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
       "read": "2026-12-11T17:44:30-06:00",
@@ -622,7 +615,6 @@
     "ask-my2bxs3hk4": {
       "answered": "2026-12-26T20:09:00Z",
       "at": "2026-12-25T01:46:33.725Z",
-      "dismissed": "2026-12-26T20:33:51.859Z",
       "filed": "2026-12-24T19:47:00-06:00",
       "home": "step new-replies-clear-on-later-reply",
       "id": "ask-my2bxs3hk4",
@@ -720,58 +712,6 @@
     }
   },
   "items": {
-    "agent-start-wait-build": {
-      "added": "2026-12-23T15:42:55-06:00",
-      "context": "Goal: a new agent never starts just to be stopped, and held work restarts by itself.\nProblem (rule): it adds a hold at CPU Full that your Dec 11 pick left out, so do you sign it off?\nBased on (read): docs/plans/agent-start-wait.md:50, the draft load brake plan, says a trial version that is not merged woke a session after a real Full stop.\nDeparts from: main \u2014 an agent starts at CPU Full and is then stopped; yes holds the start, and the session board wakes the session when that start would pass.\nWaiting on: nothing is built until your sign-off; the load brake lane builds it on a yes.",
-      "dismissed": "2026-12-23T22:16:54.590Z",
-      "home": "step agent-start-wait",
-      "id": "agent-start-wait-build",
-      "kind": "decision",
-      "lane": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
-      "n": 1319,
-      "options": [
-        {
-          "gain": "Far fewer wasted starts, and held work restarts by itself.",
-          "how": "The lane builds the hold and the wake.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Held agents start a few minutes late."
-        },
-        {
-          "gain": "Nothing to build.",
-          "how": "Nothing is built.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "About four in ten stopped agents stay wasted starts."
-        }
-      ],
-      "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
-      "port": false,
-      "rank": 102,
-      "rankWhy": "Your Mac is overloaded now.",
-      "recommended": "a",
-      "replied": "2026-12-23T16:00:02-06:00",
-      "reply": "You asked for tests first. A trial version woke a session after a real Full stop; the hold and two sessions waking apart are still untested.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Sign off agent wait",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Do you sign off the wait for new agents, so I build it?",
-      "why": "It stops the wasted starts at a small cost, though the hold itself and two sessions waking apart are not yet tested."
-    },
     "approve-merge-5920": {
       "added": "2026-12-26T21:10:00Z",
       "alone": true,
@@ -793,9 +733,11 @@
       "n": 1418,
       "port": false,
       "rank": 47,
-      "rankAt": "2026-12-26T21:10:00Z",
-      "rankWhy": "You asked for this allow entry today and it is ready.",
+      "rankAt": "2026-12-27T20:01:04Z",
+      "rankWhy": "A finished change waits only for your approval.",
       "ref": "PR 5920, the allow entry that lets page writes through in auto mode",
+      "replied": "2026-12-27T20:01:04Z",
+      "reply": "The lane chat linked here ended with the account switch on Dec 27. Don't use that link. PR 5920 is still open and unmerged; a new session is needed before your approval can take effect.",
       "repo": "swlshiv/claude-settings",
       "short": "Approve PR 5920",
       "status": "open",
@@ -908,7 +850,6 @@
     "block-unchecked-causes": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
-      "dismissed": "2026-12-25T01:45:13.752Z",
       "earlier": [
         {
           "answer": {
@@ -972,107 +913,56 @@
       "title": "Still want a reply blocked when it names an unchecked cause?",
       "why": "The word match mostly misfired when measured, and a lighter check now exists."
     },
-    "build-override-lift": {
-      "added": "2026-12-27T02:41:00Z",
+    "degen-page-switch-first": {
+      "added": "2026-12-27T20:32:00Z",
       "alone": true,
-      "context": "Goal: your typed override gets you past the two limits you chose to lift\nProblem (risk): auto mode refused to start the builder because the change loosens a session's own guards, so should it be built now with your word\nBased on (ruling): own-override-lifts-two-never-stay (2026-12-26 14:34 CST): on card 1409 you chose that your typed override lifts the limit on git location settings and the role and model guards, while killing every process and the worktree home guard stay never lifted\nDeparts from: main lifts neither limit for any typed override \u2014 your typed override lifts both\nYour yes typed in that session's chat is the surest route, because auto mode reads that chat: https://claude.ai/code/session_01MVD32LrhCBKmq1QHMCWMvp\nWaiting on: the override change; the grants review session acts next",
-      "home": "typed-override-lifts-hard-limits",
+      "context": "Goal: you test the full move on a repo other than claude-settings\nProblem (rule): Should degen's waiting page move to the new page first as the test, since your earlier plan moves claude-settings first and this changes it on your word?\nBased on (read): the plan says the move goes one way, and a failed new page is fixed forward while you answer in chat (docs/plans/switch-this-repo-page.md:153)\nBased on (notes): you said at 14:27 CST Dec 27, \"I'd say we test with a non claude-settings repo for the full handover\"\nDeparts from: main plans claude-settings to move first \u2014 degen moves first\nWaiting on: the move; the page-move session acts next",
+      "home": "step page-moves-off-artifacts",
       "kind": "decision",
-      "n": 1423,
+      "n": 1425,
       "options": [
         {
-          "gain": "Your override works the way you ruled.",
-          "how": "It builds the change and opens a draft pull request.",
-          "id": "yes-build",
+          "gain": "The full move is tried on a repo other than claude-settings.",
+          "how": "Degen's page is the test, and the page-move session then asks in its own chat for your typed go before anything moves.",
+          "id": "yes",
           "key": "a",
           "label": "Yes",
-          "lose": "A too broad override could let a helper past its role or model limit.",
-          "source": "docs/decisions/owner-override.md"
+          "lose": "The way back for a failed new page is written but not built.",
+          "source": "docs/plans/switch-this-repo-page.md:153"
         },
         {
-          "gain": "The guards stay as they are.",
-          "how": "Nothing is built.",
-          "id": "no-build",
+          "gain": "Degen's page stays as it is.",
+          "how": "Another repo's page is picked for the test.",
+          "id": "no",
           "key": "b",
           "label": "No",
-          "lose": "Your ruling stays unbuilt.",
-          "source": "docs/decisions/owner-override.md"
+          "lose": "The other repos have more open cards to move: 27 in mailaudit, 61 in home, 130 in banchi.",
+          "source": "(measured 2026-12-27, the page-move lane's count of open cards)"
         }
       ],
       "port": false,
-      "rank": 53,
-      "rankAt": "2026-12-27T02:41:00Z",
-      "rankWhy": "A change you ruled today is stopped until this answer.",
+      "rank": 48,
+      "rankAt": "2026-12-27T20:32:00Z",
+      "rankWhy": "The page switch waits only for your word.",
       "recommended": "a",
-      "ref": "step:typed-override-lifts-hard-limits, your typed override gets past the two limits you chose to lift",
+      "ref": "step:page-moves-off-artifacts, the waiting page moves off claude.ai",
       "repo": "swlshiv/claude-settings",
-      "short": "Build override change",
+      "short": "Degen page first",
       "shown": [
         {
-          "id": "yes-build",
+          "id": "yes",
           "key": "a",
           "label": "Yes"
         },
         {
-          "id": "no-build",
+          "id": "no",
           "key": "b",
           "label": "No"
         }
       ],
       "status": "open",
-      "title": "May the grants review session build your typed-override change now?",
-      "why": "You already chose to lift these two limits."
-    },
-    "child-lane-branch-pushes": {
-      "added": "2026-12-27T02:03:00Z",
-      "alone": true,
-      "context": "Goal: your other repos keep each act that differs per system in one place\nProblem (rule): you let that session push changes only to this repo, so may it also push one change in each of banchi, degen and q_max\nBased on (ruling): decisions/session-tiers (2026-10-28), may be stale: it lets a coordinator run such work in any child repo, and no coordinator is running and this session is not one\nBased on (notes): the session reports your Dec 24 words allowing it to push two changes to this repo only: the adapter code and a check on page file writes\nDeparts from: that session may push only to this repo \u2014 it adds one branch and one pull request in each of the three other repos\nWaiting on: the three small changes; the adapter session acts next",
-      "home": "adapters-reach-child-repos",
-      "kind": "decision",
-      "n": 1421,
-      "options": [
-        {
-          "gain": "The copied code is gone soon.",
-          "how": "One builder and one reviewer per repo, one pull request each, merged under that repo's checks.",
-          "id": "yes-push",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Three pull requests of checks and review for code that works today.",
-          "source": "unmeasured: checked the four copies only; no fault caused by a copy is on record"
-        },
-        {
-          "gain": "That session stays inside this repo.",
-          "how": "The changes wait for a coordinator.",
-          "id": "no-push",
-          "key": "b",
-          "label": "No",
-          "lose": "The copies stay until a coordinator runs.",
-          "source": "unmeasured: checked the coordinator lease only; it dates from Dec 7"
-        }
-      ],
-      "port": false,
-      "rank": 51,
-      "rankAt": "2026-12-27T02:03:00Z",
-      "rankWhy": "The adapter work stops here until you answer.",
-      "recommended": "a",
-      "ref": "step:adapters-reach-child-repos, four copied per-system acts in three of your other repos",
-      "repo": "swlshiv/claude-settings",
-      "short": "Child repo pushes",
-      "shown": [
-        {
-          "id": "yes-push",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no-push",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May the adapter session open one pull request each in banchi, degen and q_max?",
-      "why": "The work is ready and nobody else is there to do it."
+      "title": "Should degen's waiting page move to the new page first, as the test?",
+      "why": "Degen has the least to move."
     },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
@@ -1201,10 +1091,12 @@
       ],
       "port": false,
       "rank": 43,
-      "rankAt": "2026-12-26T21:07:00Z",
-      "rankWhy": "A planning session is waiting on this answer.",
+      "rankAt": "2026-12-27T20:01:04Z",
+      "rankWhy": "A plan stops until you answer.",
       "recommended": "a",
       "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
+      "replied": "2026-12-27T20:01:04Z",
+      "reply": "The planning session ended with the account switch on Dec 27, so its chat is gone. Answer here; a new session takes it from there.",
       "repo": "swlshiv/claude-settings",
       "short": "Planned folders",
       "shown": [
@@ -1288,56 +1180,107 @@
       "title": "Build short mail names now, while other mailbox work is on hold?",
       "why": "It is small and stops mail going nowhere."
     },
-    "mailbox-pr-5082-hold": {
-      "added": "2026-12-26T21:07:00Z",
+    "mailbox-hold-two-parts": {
+      "added": "2026-12-27T20:32:00Z",
       "alone": true,
-      "context": "Goal: a question a session mails counts as asked, and you can check what happened to a message\nProblem (rule): this pull request is held by your Dec 16 ruling, so it moves only on your word\nBased on (read): docs/decisions/mailbox-core-waits.md:8\nBased on (notes): the pull request's own title says hold until you switch to git messaging\nDeparts from: main has no mail status and no counting of mailed questions \u2014 the held change adds them\nWaiting on: nothing stopped; a session rechecks the change and merges it after your answer",
-      "home": "mailbox-core-rebuild-on-main",
+      "context": "Goal: a question a session mails counts as asked, and cloud sessions can message each other through git\nProblem (rule): May a session lift your Dec 16 hold for these two parts only and rebuild them on today's main, since the hold moves only on your word?\nBased on (read): your Dec 16 ruling makes the git mailbox part wait until all else lands (docs/decisions/mailbox-core-waits.md:8)\nBased on (read): main already has `mail status`, and counting a mailed question as sent still waits (docs/decisions/mailbox-core-waits.md:12)\nDeparts from: main has neither part \u2014 both are rebuilt on today's main, and pull request #5082 is archived and closed\nWaiting on: nothing but these two parts; a session acts after your answer",
+      "home": "step mailbox-core-rebuild-on-main",
       "kind": "decision",
-      "n": 1417,
+      "n": 1426,
       "options": [
         {
-          "gain": "Your Dec 16 order of work stays as it is.",
-          "how": "It stays a draft until the rest of the work has landed.",
-          "id": "keep-hold",
+          "gain": "Sessions can ask and message each other without Claude's own messages.",
+          "how": "A session rebuilds the two parts on today's main, then archives and closes pull request #5082.",
+          "id": "yes",
           "key": "a",
-          "label": "Keep the hold",
-          "lose": "The change falls further behind main and needs more rework.",
-          "source": "unmeasured: checked the pull request's state only; no conflict count"
+          "label": "Yes",
+          "lose": "That work takes time before the page move is finished.",
+          "source": "docs/decisions/mailbox-core-waits.md:8"
         },
         {
-          "gain": "Mailed questions count, and mail status works.",
-          "how": "A session brings it up to date, has it reviewed and merges it.",
-          "id": "lift-hold",
+          "gain": "All effort stays on the page move and other work.",
+          "how": "The hold stays.",
+          "id": "no",
           "key": "b",
-          "label": "Lift the hold",
-          "lose": "Time goes to mailbox work before the other work is done.",
-          "source": "docs/decisions/mailbox-core-waits.md:8"
+          "label": "No",
+          "lose": "Sessions keep depending on Claude's own messages.",
+          "source": "docs/decisions/session-messages.md:49"
         }
       ],
       "port": false,
       "rank": 46,
-      "rankAt": "2026-12-26T21:07:00Z",
-      "rankWhy": "It has waited since December 16.",
-      "recommended": "b",
-      "ref": "#5082, mail status and counting a mailed question as sent, held since your Dec 16 ruling",
+      "rankAt": "2026-12-27T20:32:00Z",
+      "rankWhy": "Held work stays held until you answer.",
+      "recommended": "a",
+      "ref": "pull request #5082, the held git mailbox work",
       "repo": "swlshiv/claude-settings",
-      "short": "Hold on #5082",
+      "short": "Lift mailbox hold",
       "shown": [
         {
-          "id": "keep-hold",
+          "id": "yes",
           "key": "a",
-          "label": "Keep the hold"
+          "label": "Yes"
         },
         {
-          "id": "lift-hold",
+          "id": "no",
           "key": "b",
-          "label": "Lift the hold"
+          "label": "No"
         }
       ],
       "status": "open",
-      "title": "Lift the hold on the finished mailbox pull request (#5082)?",
-      "why": "Mail between your cloud sessions is now in daily use."
+      "title": "May a session lift the Dec 16 hold for the two missing mailbox parts only?",
+      "why": "The parts are small and the old pull request no longer merges as it is."
+    },
+    "one-time-yes-home": {
+      "added": "2026-12-27T20:37:00Z",
+      "alone": true,
+      "context": "Goal: a finished one-time permission leaves the records with nobody having to remember it, and no live rule is lost\nProblem (rule): your rules let sessions file a one-time yes in the lasting records and nothing removes it, so may I change where they go, as it narrows your rule on where grants land?\nBased on (ruling): owner, 2026-12-27 14:29 CST: \"yes these shoudl be mechanically swept out as they go stale fast\"\nDeparts from: main lets a one-time yes land in a lasting record \u2014 it goes to the short-term rulings list instead, and only standing grants stay in the records\nWaiting on: the automatic sweep; the grants review session acts next\nA better home alone has existed since Nov 7 and did not stop the pile-up.",
+      "home": "step used-up-grants-sweep",
+      "kind": "decision",
+      "n": 1427,
+      "options": [
+        {
+          "gain": "A yes tied to a roadmap step drops off the open list by itself when the step is done.",
+          "how": "A one-time yes goes to the rulings list.",
+          "id": "move",
+          "key": "a",
+          "label": "Move them",
+          "lose": "One written in the wrong place is not caught.",
+          "source": "hooks/feedback_guard.py:342"
+        },
+        {
+          "gain": "One written in the wrong place is stopped as it is written.",
+          "how": "A one-time yes goes to the rulings list, and writing one in a record is refused.",
+          "id": "move-refuse",
+          "key": "b",
+          "label": "Move and refuse",
+          "lose": "The checker could refuse a good record by mistake.",
+          "source": "unmeasured: checked hooks/prose_judge.py; the rule is not written yet, so no trial has run"
+        }
+      ],
+      "port": false,
+      "rank": 47,
+      "rankAt": "2026-12-27T20:37:00Z",
+      "rankWhy": "The sweep you asked for waits on this.",
+      "recommended": "b",
+      "ref": "step:used-up-grants-sweep, a used-up one-time grant leaves the records",
+      "repo": "swlshiv/claude-settings",
+      "short": "Where one-time yes goes",
+      "shown": [
+        {
+          "id": "move",
+          "key": "a",
+          "label": "Move them"
+        },
+        {
+          "id": "move-refuse",
+          "key": "b",
+          "label": "Move and refuse"
+        }
+      ],
+      "status": "open",
+      "title": "Where should a one-time yes from you be kept, so it clears itself out?",
+      "why": "A better home alone has existed since Nov 7 and did not stop the pile-up."
     },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
@@ -1496,8 +1439,7 @@
     },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
-      "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
-      "dismissed": "2026-12-25T01:45:20.173Z",
+      "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (ruling): decisions/pr-close-needs-reason (time unknown), may be stale: it quotes your Dec 26 comment on this card, and the mechanical gap it put first is now closed.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.\nThe trial run you asked for wrote nothing and had no read errors.",
       "earlier": [
         {
           "answer": {
@@ -1560,57 +1502,6 @@
       "status": "open",
       "title": "Start tagging why recently closed pull requests closed?",
       "why": "You asked for this, and the first set shows the cost before more is spent."
-    },
-    "switch-page-now": {
-      "added": "2026-12-26T21:25:00Z",
-      "alone": true,
-      "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (rule): the switch needs three acts only you can allow or run, so do you want to start it\nBased on (measured): the six changes it waited for are merged and are what sessions now run\nBased on (read): the plan says the switch goes one way, and a failed new page is fixed forward while you answer in chat (docs/plans/switch-this-repo-page.md:153)\nYour yes means typing one rule change in that session's chat and pasting one more deploy; the switch happens after the old saved answers are cleared.\nThe free host's time limit per request, your phone's key and the first real send are not yet tested.\nDeparts from: main takes your answers through the claude.ai page \u2014 after the switch they go through https://waiting-page.shivamsemwal01.workers.dev and the claude.ai page stops taking answers\nWaiting on: the switch; the page-move session acts next\nA pick here does not allow the change. Type your yes in that session's chat: https://claude.ai/code/session_01MVD32Mzvq3Vxr3hmJF6ibV",
-      "home": "page-moves-off-artifacts",
-      "kind": "decision",
-      "n": 1419,
-      "options": [
-        {
-          "gain": "The page no longer depends on claude.ai.",
-          "how": "You type the yes and paste one command, and later open the new page once.",
-          "id": "switch-now",
-          "key": "a",
-          "label": "Yes, switch now",
-          "lose": "The switch goes one way, and the way back is written but not built.",
-          "source": "docs/plans/switch-this-repo-page.md:153"
-        },
-        {
-          "gain": "Nothing changes for you.",
-          "how": "The page stays where it is.",
-          "id": "not-now",
-          "key": "b",
-          "label": "Not now",
-          "lose": "The page stays tied to a claude.ai account.",
-          "source": "docs/plans/switch-this-repo-page.md:165"
-        }
-      ],
-      "port": false,
-      "rank": 48,
-      "rankAt": "2026-12-26T21:49:00Z",
-      "rankWhy": "All the build work it waited for is now live.",
-      "recommended": "a",
-      "ref": "step:page-moves-off-artifacts, the waiting page moves off claude.ai",
-      "repo": "swlshiv/claude-settings",
-      "short": "Switch the page now",
-      "shown": [
-        {
-          "id": "switch-now",
-          "key": "a",
-          "label": "Yes, switch now"
-        },
-        {
-          "id": "not-now",
-          "key": "b",
-          "label": "Not now"
-        }
-      ],
-      "status": "open",
-      "title": "Start the switch of the claude-settings waiting page to the new page?",
-      "why": "The work is ready and waiting only on you."
     },
     "terminal-checks-main": {
       "added": "2026-12-27T02:32:00Z",
@@ -1781,9 +1672,9 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-26T20:56:18.541Z",
+    "lastSend": "2026-12-27T20:14:00Z",
     "page": {
-      "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
+      "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {
         "brand": "#b45f06",
         "face": "sans",
@@ -1791,7 +1682,7 @@
       },
       "parked": [],
       "repo": "swlshiv/claude-settings",
-      "writer": "cs triage (cloud session session_01MVD32Q2uwer74RiXSS4a5Y)"
+      "writer": "cs triage (cloud session session_017No8sevQdBeDWAJ3Ggdver)"
     }
   },
   "receipts": {

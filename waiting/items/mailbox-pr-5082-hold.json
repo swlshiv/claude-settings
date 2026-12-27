@@ -1,6 +1,7 @@
 {
   "added": "2026-12-26T21:07:00Z",
   "alone": true,
+  "closed": "2026-12-27T20:32:00Z",
   "context": "Goal: a question a session mails counts as asked, and you can check what happened to a message\nProblem (rule): this pull request is held by your Dec 16 ruling, so it moves only on your word\nBased on (read): docs/decisions/mailbox-core-waits.md:8\nBased on (notes): the pull request's own title says hold until you switch to git messaging\nDeparts from: main has no mail status and no counting of mailed questions \u2014 the held change adds them\nWaiting on: nothing stopped; a session rechecks the change and merges it after your answer",
   "home": "mailbox-core-rebuild-on-main",
   "kind": "decision",
@@ -31,6 +32,8 @@
   "rankWhy": "It has waited since December 16.",
   "recommended": "b",
   "ref": "#5082, mail status and counting a mailed question as sent, held since your Dec 16 ruling",
+  "replied": "2026-12-27T20:32:00Z",
+  "reply": "Replaced by card 1426: main already has part of this, so the question changed.",
   "repo": "swlshiv/claude-settings",
   "short": "Hold on #5082",
   "shown": [
@@ -45,7 +48,7 @@
       "label": "Lift the hold"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Lift the hold on the finished mailbox pull request (#5082)?",
   "why": "Mail between your cloud sessions is now in daily use."
 }

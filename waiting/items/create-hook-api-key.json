@@ -6,7 +6,6 @@
     "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host saved"
   },
   "context": "Goal: the automatic checks call the model with their own API key, with a spending limit you set.\nWhy yours: the key is your account's secret, so only you should create it and place it; if the Mac is enough, just say so.\nWaiting on: nothing is stopped; the code is merged, you said the Mac side is done, and a key file is on the Mac; I found no record of a key on Windows or in the cloud, where the key route is untested; you decide, then a session closes this card.",
-  "dismissed": "2026-12-20T18:54:38.317Z",
   "earlier": [
     {
       "replied": "2026-12-11T17:31:49-06:00",

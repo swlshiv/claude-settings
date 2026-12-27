@@ -2,7 +2,6 @@
   "added": "2026-12-11T20:29:25-06:00",
   "closed": "2026-12-24T15:16:09-06:00",
   "context": "Goal: Two changes you already picked get built by their Windows lanes.\nProblem (goal): Only your click in the Windows app starts these lanes, as far as the last Windows report shows.\nBased on (notes): main has neither the early check on a possibly hung helper nor the new closed pull request tags (add \"lost\", drop \"unknown\").\nBased on (notes): of the other two cards, one is obsolete because extra review rounds no longer exist, and the other looks done because main already allows and marks your own fixed numbers.\nBased on (notes): Windows reported all four cards waiting on Dec 11; I have not seen the app since, so they may have changed.\nDeparts from: main has neither change \u2014 each card you click starts the lane that builds one.\nWaiting on: these two changes; you act next, then each lane.",
-  "dismissed": "2026-12-24T19:35:55.180Z",
   "earlier": [
     {
       "replied": "2026-12-24T02:27:51-06:00",

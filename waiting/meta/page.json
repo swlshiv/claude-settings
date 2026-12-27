@@ -1,5 +1,5 @@
 {
-  "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
+  "checked": "Rebuilt from git 2026-12-27 on a new account",
   "identity": {
     "brand": "#b45f06",
     "face": "sans",
@@ -7,5 +7,5 @@
   },
   "parked": [],
   "repo": "swlshiv/claude-settings",
-  "writer": "cs triage (cloud session session_01MVD32Q2uwer74RiXSS4a5Y)"
+  "writer": "cs triage (cloud session session_017No8sevQdBeDWAJ3Ggdver)"
 }
