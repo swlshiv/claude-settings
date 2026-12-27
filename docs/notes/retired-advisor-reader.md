@@ -1,0 +1,1 @@
+- retired-advisor-reader: the retired terminal advisor still names a log reader (hooks/reply_judge.py:31, docs/decisions/reply-judge-never-refuses.md:8). The log has no live reader. Fix: none — owner decides. Until: 2026-11-23 Seen: 2026-12-26 x1

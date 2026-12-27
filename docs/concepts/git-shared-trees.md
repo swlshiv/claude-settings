@@ -4,7 +4,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 
 ## Members
 
-- record: a-branch-is-redundant-by-patch-not-by-ancestry
+- record: branch-redundant-by-patch
 - record: a-kill-by-pid-needs-an-owned-pid
 - record: agent-worktree-discard-is-noted
 - record: archive-then-delete-join
@@ -17,7 +17,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - record: plain-push-asks
 - record: when-a-worktree-may-be-removed
 - record: session-record-gone-folder
-- record: an-agent-outside-its-home-tree-must-stop
+- record: agent-outside-home-tree-stops
 - record: brief-destructive-git
 - record: merge-deletes-batch-lanes
 - record: refuse-git-after-missing-cd
@@ -30,7 +30,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - record: pipe-hides-git-failure
 - record: auto-mode-owner-acts
 - record: rm-path-wrapper
-- record: the-janitor-is-one-machine-wide-sweep
+- record: janitor-one-machine-wide-sweep
 - ruling: r45
 - ruling: fast-forward-clean-start
 - ruling: dead-host-lock-keeps-tree

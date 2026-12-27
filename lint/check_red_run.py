@@ -819,7 +819,7 @@ def main(args):
         print("check_red_run: a `ci-pending` line is for a file in the long-file table (%s) that no case name narrows. Any other test file has a red run you make here: `Red-run: <command> -> <N> failed on <sha>`." % SUITE_SECONDS_REL)
     if any(PENDING_NOT_A_CASE in line for line in bad):
         print("check_red_run: after the file, a `ci-pending` line takes unittest names only (`Class` or `Class.test`), for a Python file. "
-              "Reword the line: `git commit --amend`, or for a pushed commit reword it and push with a lease.")
+              "Reword the line: `git commit --amend`, or for a pushed commit add an `amend! <sha>` commit, autosquash it and push with a lease.")
     if any(PENDING_FAIL in line for line in bad):
         print(PENDING_REMEDY)
     if case_bad:
