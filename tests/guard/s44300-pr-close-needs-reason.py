@@ -313,6 +313,7 @@ def _build_pcnb():
     make_fake_gh(PCNB_NOLIST, "main", broken=True)
     make_repo(PCNB_REPO, {"README.md": "x\n"})
     run_vcs(PCNB_REPO, "remote", "add", "origin", "https://github.com/y/x.git")
+    run_vcs(PCNB_REPO, "checkout", "-q", "-b", "lane/work")  # off the default branch, where force-push is silent
 
 
 lazy_fixture([PCNB_REPO, PCNB_GH, PCNB_NOLIST], _build_pcnb)
@@ -364,4 +365,11 @@ for _what, _command in (
         ("a delete of an xargs placeholder", "echo lane/open | xargs -I{} " + VCS + " push origin --delete {}"),
         ("a shortened delete flag", VCS + " push origin --del lane/open"),
         ("an empty source and a heads/ ref", VCS + " push origin :heads/lane/open")):
+    pcnb_bash("%s is refused" % _what, _command, "deny")
+
+for _what, _command in (
+        ("a branch-less delete fed by xargs", "echo lane/open | xargs " + VCS + " push origin --delete"),
+        ("a delete of an xargs placeholder named %", "echo lane/open | xargs -I % " + VCS + " push origin --delete %"),
+        ("a delete fed by xargs with no remote", "echo origin lane/open | xargs " + VCS + " push --delete"),
+        ("a delete on an ssh alias of github", VCS + " push git@github-work:y/x.git --delete lane/open")):
     pcnb_bash("%s is refused" % _what, _command, "deny")

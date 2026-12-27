@@ -20,7 +20,7 @@ import os
 import re
 from urllib.parse import unquote
 
-from guard_core import segment_tokens, split_segments
+from guard_core import basename, segment_tokens, split_segments
 import guard_core  # attribute call keeps `refuse` readable by rule_audit
 from guard_merge import READY_PAGE_MCP_TOOL as PR_TOOL, _gh_mark, _gh_root_repo_flag, _push_calls, gh_api_parts, gh_call_of, gh_root_repo_value, merge_module, read_cause
 from guard_push_delete import _colon_delete, _is_local_path, _push_config, _push_parse, _push_url_is_network, push_target, push_verdict
@@ -135,15 +135,23 @@ def _holds_pull_requests(url: str) -> bool:
     if not found:
         return False
     host, path = (found.group(1) or found.group(3) or "").lower(), found.group(2) or found.group(4) or ""
+    if "." not in host and "github" in host:
+        return True  # an ssh host alias, such as `github-work`
     return host in ("github.com", "www.github.com", "ssh.github.com") or (
         host in ("127.0.0.1", "localhost") and path.startswith("/git/"))
 
 
-def _judge_push(tool: str, args, where: str, overrides):
-    """judge_delete() for one push, when it deletes a branch of a remote that reaches the network."""
+def _judge_push(tool: str, args, where: str, overrides, fed: bool):
+    """judge_delete() for one push, when it deletes a branch of a remote that reaches the network. `fed` is a push that
+    `xargs` runs: it appends words the call does not spell, so the branches of its delete are unread."""
     from guard_write import read_verb  # a later family, read at call time
     from git_reads import origin_slug
     remote, branches = _deleted_branches(args)
+    if fed and _push_parse(args)[6]:
+        branches = ["$"]
+        if not remote:  # the remote is appended too
+            judge_delete(tool, branches, "", "")
+            return
     # A forced push that may reach the default branch is rule force-push's refusal, which this one must not speak over.
     if not branches or read_verb("push", args) or push_verdict(args, where, overrides) == "ask":
         return
@@ -303,8 +311,9 @@ def shell_hit(call):
         tokens = segment_tokens(marked) or []
         if rest is None:
             if pushes:
+                fed = any(basename(token) == "xargs" for token in tokens)
                 for args, folder, overrides in _push_calls(segment, text, call.cwd):
-                    _judge_push(call.tool, args, folder, overrides)
+                    _judge_push(call.tool, args, folder, overrides, fed)
             new = ci_wake.exported_repo(tokens)
             exported = exported if new is None else new
             continue
