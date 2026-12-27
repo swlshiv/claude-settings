@@ -6990,6 +6990,8 @@ PARENT_SKIPS = {
     "scorecard": "it is no judge: it reads stdin and writes the child's scorecard file.",
     "test-pick": "the job `scope` of checks.yml picks our suites in its step `Detect which jobs and suites this change needs`, "
                  "which the step `Scope detector fixture suite` holds.",
+    "lists": "our old copies are a known gap (debt `parent-copied-lists`), and the checks.yml step `Copied lists check` "
+             "fails a pull request on a copy whose line it touches.",
 }
 
 _NO_SHOTS = "our own pages have no screenshot config and no token file (debt `own-pages-have-no-shots`), and no suite holds this."
