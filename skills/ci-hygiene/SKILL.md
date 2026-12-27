@@ -620,3 +620,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     on, does the script treat merge_group as a diff event, and does a check compare each path list with the files the
     suite loads, both ways? A strict run reads this row as `unknown - no reading` until the row is read, and that is meant.
     <!-- hand:ci-queue-narrowing n/a -->
+24. In a public repo, does no job run on a self-hosted runner? Read each `runs-on:`, its matrix and its variables. One that
+    does passes only where a record holds the owner's grant for it, and
+    `gh api repos/<owner>/<repo>/actions/permissions/fork-pr-contributor-approval` reads `all_external_contributors`
+    (decision `mac-runner-try`). A private repo answers n/a. <!-- hand:ci-self-hosted n/a -->

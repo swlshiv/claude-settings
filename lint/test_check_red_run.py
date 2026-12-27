@@ -860,6 +860,13 @@ class CiPendingCase(Fixture):
         self.assertTrue(self.has_file("HEAD", PENDING_REL), "scope: HEAD holds the script")
         self.assertObservedForCi(sha, *self.lint())
 
+    def test_pending_line_with_a_stray_word_is_told_not_to_amend_a_pushed_commit(self):
+        """The amend-pushed guard refuses an amend of a pushed commit, so the remedy names the added reword commit."""
+        self.pending_commit(base_files=PENDING_PLACEHOLDER, words=" -v")
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("for a pushed commit add an `amend! <sha>` commit", out, out)
+
     def test_ci_line_for_another_commit_does_not_resolve_it(self):
         """A later ci line that cites a commit other than the pending one leaves the pending commit unresolved."""
         self.pending_commit()

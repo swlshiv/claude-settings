@@ -50,6 +50,7 @@ runs:
       id: python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
+        # pinned: the lock requirements.txt was compiled on 3.13, and below 3.13 the library needs sslpsk-pmd3, which it lacks
         python-version: "3.13"
         update-environment: false
 

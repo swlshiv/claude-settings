@@ -3,8 +3,7 @@
 ## The ruling
 
 The `SessionEnd` hook in `settings.json` runs `janitor/session_end_sweep.py`. That script runs `janitor/sweep.py --confirm` on the
-repository of the session that ends. The hook is armed on every platform. The file name of this record keeps the word "disarmed", because
-other files cite it by that name.
+repository of the session that ends. The hook is armed on every platform.
 
 `GUARD_GIT_CALL_TIMEOUT_SECONDS` in `janitor/session_end_sweep.py` is a hand-typed constant, and the module imports no `inspect` (owner ask, undated). A test pins the constant to the timeout in `guard._git`.
 

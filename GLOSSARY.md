@@ -134,7 +134,7 @@ A name in the first column may not appear in any tracked file or path. `lint/che
 | `roles-holes-are-debts` | `roles-findings-are-debts-or-notes` | — |
 | `owner-override-pass` | `owner-override` | — |
 | `cite-by-id-blocks-unread-file` | `cite-by-id-refuses-unread-file` | — |
-| `reply-judge-samples-never-blocks` | `reply-judge-samples-never-refuses` | — |
+| `reply-judge-samples-never-blocks` | `reply-judge-never-refuses` | — |
 | `git-env-set-denied` | `git-env-set-refused` | — |
 | `settled-question-check-gap` | `settled-question-unchecked` | — |
 | `override_pass` | `override` | — |
