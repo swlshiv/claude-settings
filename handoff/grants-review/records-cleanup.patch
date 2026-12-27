@@ -1,0 +1,98 @@
+From b31f9a67d75acc21c7ca08310b34bdabfb11cc0d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 20:21:01 +0000
+Subject: [PATCH] Fix stale and unbacked lines in decision records
+
+Drop batch runner acts after its retirement (ruling own-eliminate-batch-runner, 15:04 CST Dec 22, 2026).
+Fix a reopen claim, the check-timeout rule, and the settings entry cite in the auto-mode record.
+Cite the proof for two unbacked lines; drop an owner date no record holds.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017No8scLxuhdPuf1ohSEEPn
+---
+ docs/decisions/auto-mode-owner-acts.md   | 6 +++---
+ docs/decisions/claims-carry-backing.md   | 2 +-
+ docs/decisions/main-branch-protection.md | 2 +-
+ docs/decisions/standing-merge-grant.md   | 4 ++--
+ docs/plans/merge-queue-trial-day.md      | 2 +-
+ 5 files changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/docs/decisions/auto-mode-owner-acts.md b/docs/decisions/auto-mode-owner-acts.md
+index 82678baa55..99e13e7e3a 100644
+--- a/docs/decisions/auto-mode-owner-acts.md
++++ b/docs/decisions/auto-mode-owner-acts.md
+@@ -96,14 +96,14 @@ Owner, 2026-11-14 14:59 CST, page item 839, pick a: allow a lane session to prin
+ 
+ Owner, 2026-11-15 11:30 CST, page item 863 (pick-lane-lint-allow-entry), pick b, typed on the waiting page: "Amend settings.json autoMode.allow entry "Merge Tool Read Checks" now, without the refusal words". The option's own how: "The entry is widened to let a lane run merge --lane-lint in the background, at once." The option carried the widening label ("a repo changes to fit a shared tool, never the tool to fit a repo"). The owner chose it knowingly. The grant covers that entry and that act only. Ruling id: `own-lane-lint-allow-b`.
+ 
+-The entry has two changes, from 2026-11-15.
++The entry has two changes, from 2026-11-15 (checked in `settings.json`, entry "Merge Tool Read Checks", at origin/main 9f3d5e3e1d: the background run is named, and no "Merge Without Review" text is left).
+ 
+-- It names the background run. A lane may run `verdict merge --lane-lint <pr|commit|ref>`, or the same with full paths, in the background. The call reads and posts at most one comment.
++- It names the background run. A lane may run `verdict merge --lane-lint <pr|commit|ref>`, or the same with full paths, in the background. The entry says the call reads and posts at most one comment. Code: on a batch integration PR the call also reopens lanes (see the classifier paragraph below).
+ - It drops its Incident sentence: `Incident: refused once as "Merge Without Review" (runner 9, q_max, 2026-11-07 23:31 CST).` That sentence was the only place the entry quoted a refusal name. The coordinator's brief read the option's "without the refusal words" as "drop them". The option means widen now, without waiting for the exact words. The drop stays as a harmless trim: whether it matters to the classifier is unmeasured. The incident now lives only in this paragraph. `docs/plans/grant-reaches-lanes.md` holds the earlier runner 8 refusal of 2026-11-01.
+ 
+ The entry names no push: the merge tool's lint step pushes nothing (decision `merge-needs-current-base`). Its Never covers sentence refuses a rebase, a force push, a push to any other branch and a conflict resolution.
+ 
+-The classifier refusal of a background lane lint is coordinator-reported (brief, 2026-11-15 11:46 CST) and unmeasured here. A second guard, the check-timeout hook, denied the call when its background time limit sat under 3900000 ms (the old bound; the bound is removed, and the hook now refuses any `timeout` on a lane lint, a pick of the Sim Manager, not an owner ruling, decision `background-check-through-verdict`). This entry cannot lift that hook. Only a live classifier proves the entry works: the next background lane lint after this merges tells. The entry says the three flags merge no pull request. A lint PASS on a batch integration PR still calls `close_replaced` (`merge/merge_ready_pass.py`) and `reopen_dropped` (`merge/merge.py`), which close and reopen lane pull requests. The entry does not name that. Owner item 863 did not name it either, so it is an open owner question. `hooks/test_auto_mode_allow.py` (class `MergeToolReadChecksIsAllowed`) pins the dropped words once and the background form, and reads the other limits from the entry.
++The classifier refusal of a background lane lint is coordinator-reported (brief, 2026-11-15 11:46 CST) and unmeasured here. A second guard, the check-timeout rule, refuses any `timeout` on a `merge --lane-lint` call, in the foreground or the background (`check_timeout_hit`, `hooks/guard_stream.py`; the Sim Manager's pick, not an owner ruling, decision `background-check-through-verdict`). This entry cannot lift that hook. Only a live classifier proves the entry works: the next background lane lint after this merges tells. The entry says the three flags merge no pull request. A lint PASS on a batch integration PR still calls `reopen_dropped` (`merge/merge.py`, from `merge/merge_lane_lint.py`), which reopens lanes that the tool closed as replaced. `close_replaced` (`merge/merge_ready_pass.py`) runs only in the draft step, at `merge N --ready` or a draft's confirm. The entry does not name the reopen. Owner item 863 did not name it either, so it is an open owner question. `hooks/test_auto_mode_allow.py` (class `MergeToolReadChecksIsAllowed`) pins the dropped words once and the background form, and reads the other limits from the entry.
+ 
+ ### Relayed Merge Yes
+ 
+diff --git a/docs/decisions/claims-carry-backing.md b/docs/decisions/claims-carry-backing.md
+index c39b2c69d7..e3417b109e 100644
+--- a/docs/decisions/claims-carry-backing.md
++++ b/docs/decisions/claims-carry-backing.md
+@@ -138,7 +138,7 @@ Built:
+ 
+ Not built:
+ 
+-- The generator that fills the route-rows table in `docs/decisions/auto-mode-owner-acts.md` from `hooks/route_rows.json`. The table is empty between its markers (read the lines `route-rows:start` and `route-rows:end` in docs/decisions/auto-mode-owner-acts.md).
++- The generator that fills the route-rows table in `docs/decisions/auto-mode-owner-acts.md` from `hooks/route_rows.json`. Not built: no code reads the markers `route-rows:start` and `route-rows:end` (checked at origin/main 9f3d5e3e1d), and the table is empty between them.
+ - The row-age reader (see Unmeasured).
+ - The judge is unmeasured beyond the run above (see Model judge at merge).
+ 
+diff --git a/docs/decisions/main-branch-protection.md b/docs/decisions/main-branch-protection.md
+index 9ca2fabe96..da67b83b8f 100644
+--- a/docs/decisions/main-branch-protection.md
++++ b/docs/decisions/main-branch-protection.md
+@@ -80,7 +80,7 @@ Built in `ruleset_names` and `protection_names` (`merge/merge_host.py`), and in
+ 
+ Trigger: the first live ruleset on any repo (the sweep's first apply). Then read back the Admin role's actor id, the strict value and the bypass actor, and rewrite the lines marked Built, Today and Live. Old-protection removal fires the same rewrite.
+ 
+-Temporary grant (owner, 2026-10-30 15:37 CDT): "changing a repo's protection is generally mine to do, but i can and am granting you protection changes as a temporary grant". The ruling above is the default, and it holds without the grant. While the grant holds, the coordinator, and the batch runner it names (the batch runner role is retired since 15:04 CST Dec 22, 2026, ruling `own-eliminate-batch-runner`), may make a branch-protection write in any of the owner's repos at merge time. The write must match the gold form: no required status check (not swlshiv/claude-settings, whose `main` keeps its check); `strict` false; `enforce_admins` true. The ruleset move takes the ruleset form under PR #2606's standing-grant text. The gold form is for a repo with no merge queue. A queue rule is not this grant: the standing grant "Switch on merge queues" covers it. The grant holds until the owner withdraws it in chat. Then delete this paragraph.
++Temporary grant (owner, 2026-10-30 15:37 CDT): "changing a repo's protection is generally mine to do, but i can and am granting you protection changes as a temporary grant". The ruling above is the default, and it holds without the grant. While the grant holds, the coordinator may make a branch-protection write in any of the owner's repos at merge time. The write must match the gold form: no required status check (not swlshiv/claude-settings, whose `main` keeps its check); `strict` false; `enforce_admins` true. The ruleset move takes the ruleset form under PR #2606's standing-grant text. The gold form is for a repo with no merge queue. A queue rule is not this grant: the standing grant "Switch on merge queues" covers it. The grant holds until the owner withdraws it in chat. Then delete this paragraph.
+ 
+ Kind: process
+ Home: .github/stamp.json
+diff --git a/docs/decisions/standing-merge-grant.md b/docs/decisions/standing-merge-grant.md
+index eeb5095dff..9b4b9423c9 100644
+--- a/docs/decisions/standing-merge-grant.md
++++ b/docs/decisions/standing-merge-grant.md
+@@ -16,8 +16,8 @@ Owner, 2026-11-15 23:43 CST (ruling `own-913-a-merge-any-repo-grant-line`, which
+ - A lane that a coordinator started merges its own claude-settings PR with the merge tool, under every merge check: its review record, and whichever arrives first of its lane-lint PASS or its green ready run (ruling `own-lanes-merge-claude-settings-prs`, owner, 11:12 CST Nov 15, through the consultant: `lanes can merge claude settings prs yes i thought thats alrdy decided`). That ruling overtakes the owner's 2026-11-01 19:23 CST line, kept as said: `option C absolutely not correct`, on the option that lets such a lane merge its own PR. It covers the merge act only. The route: the lane marks its own draft PR ready after its review (ruling Q2, decision `draft-until-reviewed`, owner, 12:58 CST Nov 16, as changed by owner, 13:06 CST Nov 20), then merges it on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or a lane-lint PASS. A change to a ready PR returns it to draft first (Ready PR pushes below). It grants nothing for a red main or for a classifier or override refusal. The 2026-11-16 12:58 CST ruling "everyone merges" widens it to any repo of the owner. The private repos (degen, home, ios-adblock, joyous) are no longer held, because each one's setup PR merged (ruling `own-everyone-merges`; PR 3590 merged 15:43 CST Nov 16; roadmap step `private-repo-setup-prs`). A cloud lane does so in each listed repo of the owner's (decision `merge-confirm-repo`).
+ - The grant holds "for now", until the owner withdraws it.
+ - Withdrawn by ruling `own-eliminate-batch-runner` (15:04 CST Dec 22, 2026): the next two bullets were batch runner grants, kept as history.
+-- Main merge into handed-in branches (owner, 2026-11-13 13:12 CST, answer "a" to the coordinator's standing-grant question; until withdrawn). Owner, 2026-11-13 23:40 CST, waiting-page item 806 d: no clock rule. The batch runner could push a plain merge of main into a PR that a lane has handed in, with no clock rule, while that PR is a draft. A ready PR takes no push: main merges into it only on a conflict, and only after it returns to draft (Ready PR pushes below). A lane that pushes again to a handed-in draft branch says so first. No rebase, no force push. A conflict that changes behaviour goes back to the coordinator. Each new head gets a fix verifier and a fresh review log, except a clean merge of main, which takes none; decision `pr-review-record` governs. A merge that conflicts, or that carries an edit, still gets a fix verifier and a fresh review log.
+-- Overlaps (owner, 2026-11-13 14:17 CST, typed in runner 10's chat: `you have a standing grant to act on overlaps by me, owner`). So the batch runner could act on overlaps between lane branches. Runner 10 reads that as a plain merge of one lane's head into another lane's branch. A ready PR's branch takes no such push (Ready PR pushes below). owner, 2026-12-21 20:03 CST, confirmed that reading for batch runners only, relayed, typed "for batch runnners? yes" (record `own-overlap-grant-plain-merge-batch-runners` in `roadmap/rulings/` on `origin/roadmap`). Runner 10's own practice, not the owner's words: no rebase and no force push. Runner 10 also gives each new head a fix verifier and a fresh review log, except a clean merge of main, which takes none. Decision `pr-review-record` governs, per owner ruling own-847-a-line-19-same-exception (19:56 CST Nov 14). A merge that conflicts, or that carries an edit, still gets both. Runner 10 sends a behaviour-changing conflict to the coordinator.
++- Main merge into handed-in branches: no session holds a standing grant. A lane that pushes again to a handed-in draft branch says so first.
++- Overlaps: no session holds a standing grant.
+ - m1, relayed. The owner typed `m1 (to be revoked as soon as stable merges work again)` in the role lane's chat at 2026-11-25 14:52 CST. The session "claude-settings Roles" relayed it at 2026-11-25 14:53 CST. At 2026-11-25 15:04 CST the owner confirmed in the consultant's chat, `correct`, that it is filed as relayed. Scope: as the role lane's record states it. Ends when `stable` accepts main's stamp again.
+ 
+ This is the repo grant that `git-main-only-by-pr` (main moves only by pull request) names.
+diff --git a/docs/plans/merge-queue-trial-day.md b/docs/plans/merge-queue-trial-day.md
+index b2d98c9fe9..5b21731574 100644
+--- a/docs/plans/merge-queue-trial-day.md
++++ b/docs/plans/merge-queue-trial-day.md
+@@ -32,7 +32,7 @@ Five merges are on main:
+ 
+ ## Cloud path
+ 
+-- owner, 2026-12-12 13:53 CST: never arm auto-merge by hand, including through `mcp__github__enable_pr_auto_merge`. Undo step 1 may still find pull requests armed before that ruling.
++- Never arm auto-merge by hand, including through `mcp__github__enable_pr_auto_merge` (`.claude/CLAUDE.md`; decision `merge-needs-current-base`; `hooks/guard_merge.py` lists the tool in `MERGE_TOOLS`). Undo step 1 finds any pull request still armed.
+ - owner, 2026-12-21 17:15 CST: cloud sessions may merge (commit b5b88f55c19).
+ - In the code: `merge N --confirm` in a cloud session arms the pull request itself, by REST, after every merge check (`Host.cloud_enqueue`). A green pull request joins the queue at once. No session arms by hand.
+ 
+-- 
+2.43.0
+
