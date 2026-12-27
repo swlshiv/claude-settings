@@ -611,7 +611,7 @@ class Lang:
         self.tainted = clock_taint(m, decl_re, clock_re, pass_through, function_returns)
         self.durations, self.later = {}, {}
         self.readings = {}  # names filled straight from a clock that holds no date: an exact check of one is no data check
-        decls = declarations(m, decl_re)
+        decls = declarations(m, decl_re) if clock_re.search(m) else []
         ranges = block_ranges(m, [d[1] for d in decls])
         returns = [function_returns(m, start, end) for _, _, start, end in decls]
         changed, done = True, set()
@@ -870,8 +870,9 @@ def is_switch(m, o):
 class Polls:
     """Which positions sit in a capped poll: the same rule as is_hang_guard_poll has for Python."""
 
-    def __init__(self, lang, loops, opens_function, language):
-        self.lang, self.loops, self.opens_function, self.language = lang, loops, opens_function, language
+    def __init__(self, lang, find_loops, opens_function, language):
+        self.lang, self.find_loops, self.opens_function, self.language = lang, find_loops, opens_function, language
+        self.loops = None
 
     def runs_in(self, start, p):
         """True when p runs as part of the statements at start: no function body lies between them. The executor of
@@ -917,6 +918,8 @@ class Polls:
                 or any(is_switch(m, o) for o in enclosing_braces(m, loop.body[0], p)))
 
     def capped(self, p):
+        if self.loops is None:
+            self.loops = self.find_loops(self.lang.m)
         holders = [l for l in self.loops if l.body[0] <= p < l.body[1]]
         if not holders:
             return False
@@ -1534,9 +1537,12 @@ def scan_python(text, folder=None):
         defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for _ in range(2):
             for fn in defs:
+                returns = [r.value for r in walk_scope(fn) if isinstance(r, ast.Return) and r.value is not None]
+                if not returns:
+                    continue
                 tainted = scope_info(fn, outers.get(id(fn), frozenset()))[0]
                 note_durations(fn, tainted)
-                for r in (r.value for r in walk_scope(fn) if isinstance(r, ast.Return) and r.value is not None):
+                for r in returns:
                     if isinstance(r, ast.Tuple):
                         parts = {i: k for i, e in enumerate(r.elts) if (k := duration(e, tainted, inputs=False))}
                         if parts:
@@ -1546,8 +1552,11 @@ def scan_python(text, folder=None):
 
     def visit(root, outer):
         tainted, helpers, kids = scope_info(root, outer)
-        note_durations(root, tainted)
-        for n in walk_scope(root):
+        nodes = list(walk_scope(root))
+        if any(isinstance(n, ast.Assert) or (isinstance(n, ast.Call) and getattr(
+                n.func, "attr", getattr(n.func, "id", "")).startswith("assert")) for n in nodes):
+            note_durations(root, tainted)
+        for n in nodes:
             if isinstance(n, ast.Assert) and holds_clock(n.test, tainted, True):
                 found.add((n.lineno, "elapsed-assert"))
             elif isinstance(n, ast.Call):
@@ -2108,7 +2117,7 @@ def scan_js(text):
     fake_clock = re.search(r"(?<![\w$])useFakeTimers\s*\(", m) is not None
     claimed = []  # character ranges whose `timeout:` a test-cap finding already holds
     lang = Lang(m, JS_DECL, JS_CLOCK, JS_PASS_THROUGH, js_function_returns)
-    polls = Polls(lang, js_loops(m), js_opens_function, "js")
+    polls = Polls(lang, js_loops, js_opens_function, "js")
     virtual = virtual_spans(m)
 
     def wait(pos, on_virtual_clock=False):
@@ -2388,7 +2397,7 @@ def scan_swift(text):
         return re.search(r"\bfunc\s+$", m[max(0, pos - 20):pos]) is not None
 
     lang = Lang(m, SWIFT_DECL, SWIFT_CLOCK, SWIFT_PASS_THROUGH, swift_function_returns)
-    polls = Polls(lang, swift_loops(m), swift_opens_function, "swift")
+    polls = Polls(lang, swift_loops, swift_opens_function, "swift")
     for mm in re.finditer(r"(?<![\w.])(?:sleep|usleep)\s*\(|(?<![\w])(?:Thread|Task)\s*\.\s*sleep\s*\(", m):
         if not declared(mm.start()):
             hits.add(mm.start(), "wait-cap" if polls.capped(mm.start()) else "sleep")
