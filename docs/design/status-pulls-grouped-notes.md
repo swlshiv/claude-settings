@@ -30,7 +30,7 @@ Measured on the phone, Live work box, fallback fonts: today's flat list is 9,386
 
 3. **The other groups keep the feed's order.** A group stands where its first pull request in the feed stands. The build sorts
    pulls by number (`live_work`), so on the built page the group with the oldest pull is on top. The drawn copy is newest first.
-   Rows in a group: red, then waits on him, then the feed's order.
+   Rows in a group: red, then waits on him, then the rest, each newest first.
    Gain: the order holds still, and it also works when every act is unknown.
    Loss: the longest wait is near the bottom. Its age shows on the folded line.
    Pick: as drawn.
@@ -43,13 +43,13 @@ Measured on the phone, Live work box, fallback fonts: today's flat list is 9,386
      Gain: one fixed place. Loss: what waits on him is at the end of 37 groups, and costs a press.
    Pick: Rises when it holds a marked pull.
 
-5. **Names.** A branch without a leading `lane/`, in bold: that of the group's first red pull, else of its first that waits on
-   him, else of its newest pull. Then "Cloud session" or
-   "Local session" with the last four characters of its id, in a quiet style. With no branch, the quiet part stands alone.
-   There are no session titles: the status file is public. Four characters are unique across the 36 ids here.
-   Gain: the heading says what the work is, and nothing is guessed.
-   Loss: a branch names one pull of the group, not the whole session, and the name changes when another pull turns red.
-   Pick: as drawn.
+5. **Names.** The session's title, in bold, less its status code and repo mark. A session with no title read is named by the
+   branch of the group's first row shown, without a leading `lane/`. Then "Cloud session" or "Local session" with the last four
+   characters of its id, in a quiet style. With neither title nor branch, the quiet part stands alone. Titles may be public
+   (owner, 2026-12-24 15:20 CST: "names/etc are totally okay"). The mockup's frozen copy holds no titles, so it shows branches.
+   Gain: he knows a session by its title, and nothing is guessed.
+   Loss: a branch name stands for one pull of the group, not the whole session, and it changes when another pull turns red.
+   Pick: one heading per owning session, by title (page card 964, option c).
 
 6. **Session link.** A cloud group has a 44 px link at the right edge to its page on claude.ai. It is outside the heading's press area,
    so a press on the name always folds. In the source it follows the group, so Tab reaches the heading first. A local session has no page, so it has no link.
@@ -75,8 +75,9 @@ Measured on the phone, Live work box, fallback fonts: today's flat list is 9,386
 
 ## For the builder
 
-- Each pull may hold `session`. `live_file.py` writes it and `status_build` (`skills/roadmap/build.py`) copies it to the hosted page.
-- Match a whole id: `session_` and at least 16 letters or digits that start with a digit, or `local_` and a UUID. A looser match reads
+- Each pull may hold `session`. `live_file.py` writes it. `live_work` (`skills/roadmap/build.py`) adds `sessionTitle` from the
+  live file's `sessions` row of that id, and `status_build` copies both to the hosted page.
+- Match a whole id: `session_`, a digit, then at least 19 letters or digits, or `local_` and a UUID. A looser match reads
   the word `session_queue` in one body as a session.
 - `renderWip` keeps Live work and each group's open state over a rebuild, by session id.
 - "Open all groups" reads "Fold all groups" only when every group is open and no row is hidden.

@@ -1645,6 +1645,25 @@ class Skips(unittest.TestCase):
         self.assert_skip(self.check(printing("SKIP a: no display\n0 skipped\n")), 1)
 
 
+    def test_a_node_run_counts_its_summary_not_an_app_log_line(self):
+        """A test run's own output holds an app's log line with a count before `skipped`. The runner's summary says 6, so 6 is the count."""
+        app = "[Worker] Recomputed under the live logic: 3 moved, 40 unchanged, 2460 skipped\n"
+        for label, summary in (("spec", "\u2139 tests 5778\n\u2139 pass 5772\n\u2139 fail 0\n\u2139 skipped 6\n"),
+                               ("TAP", "# tests 5778\n# pass 5772\n# fail 0\n# skipped 6\n")):
+            with self.subTest(label):
+                self.assert_skip(self.check(printing(app + summary), UTF8), 6)
+
+    def test_a_passing_unittest_run_with_a_skip_count_in_a_label_reads_pass(self):
+        label = "import sys\nsys.stderr.write('the banner says 3 skipped ... ok\\n')\nsys.stderr.flush()\n"
+        self.assert_pass(self.check(label + unittest_run(skips=0)))
+
+    def test_a_skip_count_a_summary_line_holds_is_counted_beside_a_node_summary(self):
+        """Control: beside a node summary that says 0, each of these lines is still a real skip count of 2."""
+        zero = "\u2139 tests 3\n\u2139 pass 3\n\u2139 fail 0\n\u2139 skipped 0\n"
+        for line in ("2 skipped", "  Tests  2 skipped (2)", "10 passed, 2 skipped", "== 2 skipped in 0.10s ==", "5 cases, 2 skipped", "2 skipped, 9 total", "  Tests  2 skipped | 1 todo (3)"):
+            with self.subTest(line=line):
+                self.assert_skip(self.check(printing(line + "\n" + zero), UTF8), 2)
+
     def test_node_tap_summary_skips_are_counted(self):
         self.assert_skip(self.check(printing(NODE_TAP)), 1)
 
