@@ -3,10 +3,11 @@
  "phase": "next",
  "id": "page-that-answers-it-quiet",
  "title": "Closing a card with That answers it sends no turn, if the owner says so",
- "status": "todo",
+ "status": "doing",
  "blockedBy": [],
- "updatedAt": "2026-12-27T15:54:30-06:00",
+ "updatedAt": "2026-12-27T15:56:24-06:00",
  "why": "The press starts a session turn that only files the card.",
  "source": "Owner, 15:51 CST Dec 27, typed in triage's chat: \"Why does hitting that answers it automatically submit a turn to you? IS there any value in you being notified when i hit that answers it\".",
- "note": "Waits on page item 1429."
+ "note": "Waits on page item 1429. Dec 27 15:55 CST, page item 1429 a: yes, no turn. Passed to the page-move session.",
+ "lane": "session_017No8sdEKLfva3FrsicvGtH"
 }
