@@ -980,10 +980,13 @@ def shared_resources(root):
     """[{name, owner, preflight, holds}] from the "shared-resources" key of `root`'s extras file, [] when
     it has none. owner is `<gh-owner>/<repo>`; preflight and holds are paths inside the owner repo. When
     `root` is the owner, its preflight file must exist. LayoutError names the extras file and the entry."""
-    found = _repo_keys(root).get(SHARED_RESOURCES)
+    where = layout().get("extras", "")  # from the root: an error is quoted where a machine's own paths must not go
+    try:
+        found = _repo_keys(root).get(SHARED_RESOURCES)
+    except LayoutError as err:
+        raise LayoutError(str(err).replace(_extras(root), where)) from err
     if found is None:
         return []
-    where = _extras(root)
     if not isinstance(found, list):
         raise LayoutError("%s: %s is not a list" % (where, SHARED_RESOURCES))
     names = set()

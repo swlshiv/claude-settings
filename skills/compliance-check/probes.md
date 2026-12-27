@@ -9,12 +9,14 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | Lint | Command | Reads |
 | --- | --- | --- |
 | `ste_lint.py` | `$PY $P/lint/ste_lint.py --fail-on error --quiet <child *.md>` | STE errors in child prose |
-| `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters that the change adds |
+| `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters; a line added to the old notes file |
 | `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | in agent files: a Haiku model, a missing `model:` pin or one that differs from its role's row, a wrong or missing `effort:`, an MCP tool the agent may not reach, and a fixed model name in the text. A child that tracks no `.claude/agents/*.md` is n/a: do not run it |
 | `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history --window 0` | lost lines and reversals on main |
 
-The `slugs` group calls `check_record_slugs.py` on the child's root. It reads the child's own record folders and the files
-added against the child's `origin/main`. A long slug already on main is one note line, not a gap. No `origin/main` is `unknown`.
+The `slugs` group calls `check_record_slugs.py` on the child's root. It reads the child's own record folders and notes folder.
+Each long slug is one gap, one already on main too. A CI run that judges one change takes `--report-only`, so it stays green.
+The old notes file takes deletes only: each line added or edited after the child's first one-file note landed is one gap.
+No `origin/main`, a shallow clone beside an old notes file, or a failed git read is `unknown`. No record and no note is `n/a`.
 
 These lints read the parent tree only, and cannot target a child: `rule_audit.py`,
 `check_landed_dirs.py`, `check_unknown_reads_contract.py`. `report_guard.py`
@@ -40,7 +42,7 @@ session transcripts, not a repo.
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
 | Git | `gh api "repos/{owner}/{repo}/pulls?state=closed&per_page=20"` (read `merged_at`); `git log --first-parent --no-merges --oneline -20 origin/main`; `git grep -nE -e 'gh pr merge' -e 'enablePullRequestAutoMerge' -e 'pulls/[^ ]*/merge' -- ':!*.md'`, tests aside | `main` moves only by PR, and no workflow or script merges a PR or arms auto-merge outside the merge tool. One that does passes only where a record of the child quotes the owner's ruling for it <!-- hand:main-by-pr --> |
 | Git | `gh api repos/{owner}/{repo}/rules/branches/main` first, then `gh api repos/{owner}/{repo}/branches/main/protection`; `merge.requiredChecks` in `.github/stamp.json` | deletion and force-push of `main` are each blocked: by a `deletion` and a `non_fast_forward` rule, or by classic protection whose `allow_deletions` and `allow_force_pushes` are false (decision main-branch-protection). A `main` that lacks either block is a gap. A 404 on the second read means that there is no classic protection. A 403 is unknown. `arrives.md` says who writes the fix. `requiredChecks` is `"first-proof"` (CI is live on the base), `"none"` (it runs no CI) or `"protection"` (GitHub holds the list). When it is a list, and GitHub names a list that is not empty, the two are equal, else `merge` refuses. No `stamp.json`: no comparison <!-- hand:branch-protection --> |
-| Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no added slug over 32 characters <!-- hand:record-files n/a --> |
+| Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no slug over 32 characters <!-- hand:record-files n/a --> |
 | Git | a repo that keeps decision or debt records: `git ls-files docs/records.md`; `git check-ignore docs/records.md`; `grep -rn 'claude-settings/actions/pages@' .github/workflows`; `merge.keepBranches` and `merge.ignoreChecks` in `.github/stamp.json` | the records page is on the branch `pages`, not in the tree (decision records-index-at-merge): the page is untracked and ignored, a workflow named `pages` calls `actions/pages` on each push to the default branch, and, where `stamp.json` exists, both keys name `pages`. No record: n/a (a repo with no record needs only the ignore line). To fix a gap: Records page, below <!-- hand:records-page n/a --> |
 | Git | `check_silent_undo.py --history --window 0`, in the background: it can take over 10 minutes on a long history, and a run that does not end is unknown | no unjudged hit. Run it with no range: a range `A..HEAD` hides hits, since `history()` reads only the commits in it. One decision record of the child, with its `Kind: process` and `Home:` lines, or one note in the child's notes folder, holds one verdict line per hit, named by its commit. One line may cover a whole commit only when that commit deleted those lines on purpose and each of its hits was read. The reading quotes it as `path:line`. A hit that lost wanted work is a gap until its verdict names the commit that restored it. A later reading judges every hit that has no verdict line, whatever its date. <!-- hand:silent-undo --> |
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding <!-- none --> |
@@ -94,7 +96,9 @@ One no is a gap, with the path of the check.
 | --- | --- |
 | `folder <path>/: neither a layout kind nor an extra` | a folder no kind and no extra names. A legacy record folder says where it moves |
 | `missing core kind <kind>: <path>` | a core kind of the layout that the child lacks |
-| `layout: not rolled out` | the child has no extras file, or its file lacks `"rolled-out": true`. Not a fail. Each line carries `preview`, for the roll-out lane |
+| `<path>: gap - holds many records` | a `<record folder>.md`, or a record file with two or more level-one headings outside front matter, fenced code, HTML comments and `<pre>` blocks. Names are compared in lower case |
+| `.claude/layout-extras.json: gap - <why>` | a `shared-resources` entry that `layout.shared_resources` refuses, or a `holds` path that the owner repo lacks. Another repo's paths are not judged. No GitHub origin is unknown |
+| `layout: not rolled out` | the child has no extras file, or its file lacks `"rolled-out": true`. Its record folders are then read at the old paths, so its `docs/decisions` is not read. Not a fail. Each line carries `preview` and no grade, for the roll-out lane |
 
 Exit 0: in shape or not rolled out. Exit 1: out. Exit 2: unknown. Each top-level dot folder, and
 Claude Code's own folders in `.claude/`, count as tool folders, not repo choices, so they pass.

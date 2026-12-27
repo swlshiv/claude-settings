@@ -3806,7 +3806,9 @@ class CodeCheckFromCopiedInstall(Job):
         self.git("checkout", "-qb", "lane")
 
     def test_a_remote_claude_md_cites_runs_its_steps_from_the_copy(self):
-        self.lane({"a.py": 'print("fine")\n'})
+        # The record gives `slugs` a file to read: with none it prints n/a. This repo is not rolled out, so its
+        # record folder is at the old path.
+        self.lane({"a.py": 'print("fine")\n', "decisions/fixture-record.md": self.COPY_RECORD})
         ci_job, cfg = self.empty_pointer_install()
         self.copied_action(cfg, "claude-md-cites")
         rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
