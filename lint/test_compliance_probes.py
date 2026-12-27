@@ -11741,6 +11741,12 @@ class ChildCopiedLists(ChildRows, unittest.TestCase):
         with self.subTest("a JSON file that nothing marks stays a gap"):
             self.gaps(self.repo({"server/a.py": ROW_LIST}, {"server/b.json": data}), "lists",
                       "  server/b.json line 1: gap - held by server/a.py:1")
+        # Words that ask for care, or that name a generated file the script reads, leave a file hand written.
+        for name, head in (("a head that asks for care", "# Do not edit this list without updating server/a.py\n"),
+                           ("a docstring that names what it reads", '"""Reads an auto-generated file."""\n')):
+            with self.subTest(name + " stays a gap"):
+                self.gaps(self.repo({"server/a.py": ROW_LIST}, {"server/b.py": head + ROW_LIST}), "lists",
+                          "  server/b.py line 2: gap - held by server/a.py:1")
 
     def test_an_index_that_git_cannot_read_is_unknown(self):
         repo = self.repo({"server/a.py": ROW_LIST})
