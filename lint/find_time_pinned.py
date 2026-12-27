@@ -75,13 +75,14 @@ Test retries, read apart from the files above, also from YAML:
   switches below, read from the string items of one list or one call.
 - Workflows and actions under .github/, Makefiles, `*.mk`, pytest ini files, package.json and shell scripts, comments
   cut: `-retry-tests-on-failure`, `-test-iterations` above 1 without `-run-tests-until-failure` (that is a stress run),
-  `--reruns` above 0, `--retries` above 0 on a command that names playwright, nextest, vitest, jest or mocha, `--retry`
+  `--reruns` above 0, `--retries` above 0 on a line that names playwright, nextest, vitest, jest, mocha or pytest, `--retry`
   above 0 on one that names vitest, and each of the three on a package script that runs tests (`npm run e2e --`). A
-  command that downloads or installs is no test, whatever package it names. A test command repeated after `||`, and
+  command that downloads or installs is no test, whatever package it names: it is taken out of the line, and the
+  rest is judged together. A test command repeated after `||`, and
   the action `nick-fields/retry` round a test command, are retries. `addopts` may be a list or run over several lines.
   A shell test's quoted strings and here-documents are fixtures.
 A network retry, a rerun of a CI job and a retry in product code are none. Blind spots, left out: a shell loop round a
-test, `gotestsum --rerun-fails`, `NEXTEST_RETRIES`, fastlane `number_of_retries`, `retry:` in a config that imports
+test, `if ! npm test; then npm test; fi`, `npm test || { ...; npm test; }`, `gotestsum --rerun-fails`, `NEXTEST_RETRIES`, fastlane `number_of_retries`, `retry:` in a config that imports
 only `vite`, `@mark.flaky` from an imported `mark`, a switch inside one longer Python or JS string that is no list
 item and no argument, and a runner started through a helper in another file.
 
@@ -2054,14 +2055,15 @@ _ITERATIONS = re.compile(r"""(?<![\w-])-test-iterations(?:\s+|=)["']?(\d+|\$)"""
 _RETRY_SWITCH = re.compile(r"(?<![\w-])-retry-tests-on-failure(?![\w-])")
 _RERUNS = re.compile(r"""(?<![\w-])--reruns(?:\s+|=)["']?(\d+|\$)""")
 _RETRIES = re.compile(r"""(?<![\w-])--retries(?:\s+|=)["']?(\d+|\$)""")
-_TEST_RUNNER = re.compile(r"playwright|nextest|vitest|jest|mocha")  # `--retries` of another tool retries a download
+_TEST_RUNNER = re.compile(r"playwright|nextest|vitest|jest|mocha|pytest")  # `--retries` of another tool retries a download
 _RETRY = re.compile(r"""(?<![\w-])--retry(?:\s+|=)["']?(\d+|\$)""")  # vitest's spelling; curl has it too
 _SCRIPT_RUN = re.compile(r"(?<![\w.-])(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?"
                          r"(?:t|[\w:.-]*(?:test|e2e|spec|playwright|vitest|jest)[\w:.-]*)(?![\w:.-])")
 # A command that downloads or installs: its retries are network retries, and a runner it names is a package.
 _FETCH = re.compile(r"(?<![\w.-])(?:(?:curl|wget|yt-dlp)(?![\w.-])"
-                    r"|(?:pip[\d.]*|npm|pnpm|yarn|bun|brew|apt|apt-get|cargo|gem|poetry|uv)(?:\s+-\S+)*"
-                    r"\s+(?:install|add|i|ci)(?![\w.:-]))")
+                    r"|(?:pip[\d.]*|npm|pnpm|yarn|bun|brew|apt|apt-get|cargo|gem|poetry|uv)"
+                    r"(?:\s+(?:global(?![\w.:-])|-\S+(?:\s+(?!(?:global|install|add|i|ci|download)(?![\w.:-]))[^-\s]\S*)?))*"
+                    r"\s+(?:install|add|i|ci|download)(?![\w.:-]))")
 _TEST_COMMAND = re.compile(r"(?<![\w.-])(?:pytest|unittest|playwright\s+test|vitest|jest|mocha|xcodebuild\b.*\stest"
                            r"|(?:swift|go|cargo)\s+(?:test|nextest)|make\s+[\w.-]*test[\w.-]*)(?![\w.-])|"
                            + _SCRIPT_RUN.pattern)
@@ -2158,20 +2160,35 @@ def js_script_retries(text):
         return set()
     m = mask_js(text)
     lines = Hits(m).starts
-    groups = []
-    for mm in re.finditer(r"[\[(]", m):
-        close = find_close(m, mm.start())
-        if close < 0:
-            continue
-        items = []
-        for a, b in split_args(m, mm.start() + 1, close):
-            while a < b and m[a].isspace():
-                a += 1
-            piece = text[a:b].rstrip()
-            quoted = len(piece) > 1 and piece[0] in "'\"`" and m[a + len(piece) - 1] == piece[0]
-            value = re.sub(r"\$\{[^}]*\}", "$", piece[1:-1]) if quoted else "$"
-            items.append((value, bisect_right(lines, a)))
-        groups.append(items)
+
+    def item(a, b):
+        while a < b and m[a].isspace():
+            a += 1
+        while b > a and m[b - 1].isspace():
+            b -= 1
+        if a == b:
+            return None  # `()`, or a trailing comma
+        quoted = b - a > 1 and m[a] in "'\"`" and m[b - 1] == m[a]
+        value = re.sub(r"\$\{[^}]*\}", "$", text[a + 1:b - 1]) if quoted else "$"
+        return value, bisect_right(lines, a)
+
+    # one pass, since a scan from every bracket is quadratic in nested ones
+    groups, stack = [], []  # each open bracket: [its character, where its next item starts, its items]
+    for mm in _ARG_TOKEN.finditer(m):
+        c, at = mm.group(), mm.start()
+        if c in "([{":
+            stack.append([c, at + 1, []])
+        elif stack:
+            bracket, start, items = stack[-1]
+            got = item(start, at)
+            if got:
+                items.append(got)
+            if c == ",":
+                stack[-1][1] = at + 1
+            else:
+                stack.pop()
+                if bracket != "{":
+                    groups.append(items)
     return script_switches(groups)
 
 
@@ -2219,7 +2236,7 @@ def python_script_retries(text):
 def script_switches(groups):
     """The retries among `groups`, each the (text, line) items of one list or call. The runner may be named in
     another group than the switch, so every runner name of the file is put before each group."""
-    groups = [g for g in groups if not (g and g[0][0] in ("install", "add"))]
+    groups = [g for g in groups if not (g and g[0][0] in ("install", "add", "download"))]
     runners = {w for g in groups if not _FETCH.search(" ".join(v for v, _ in g))
                for v, _ in g for w in v.split() if _RUNNER_WORD.fullmatch(w)}
     if not runners:
@@ -2232,24 +2249,22 @@ def script_switches(groups):
 
 
 def switches_retry(command):
-    """True for a command line that reruns a failed test with a switch. Each command of the line is judged alone.
+    """True for a command line that reruns a failed test with a switch. The parts that download are taken out, and
+    the rest is judged together: a cut inside a quoted pattern or a `$(...)` then loses nothing.
     `-run-tests-until-failure` makes iterations a stress run."""
-    def above(part, pattern, least):
-        return any(v == "$" or int(v) > least for v in pattern.findall(part))
+    def above(pattern, least):
+        return any(v == "$" or int(v) > least for v in pattern.findall(rest))
 
-    def one(part):
-        if _FETCH.search(part):
-            return False
-        script = bool(_SCRIPT_RUN.search(part))
-        return bool(_RETRY_SWITCH.search(part)
-                    or above(part, _RERUNS, 0)
-                    or ((script or _TEST_RUNNER.search(part)) and above(part, _RETRIES, 0))
-                    or ((script or "vitest" in part) and above(part, _RETRY, 0))
-                    or ("-run-tests-until-failure" not in part and above(part, _ITERATIONS, 1)))
-
-    # a `|` in a quoted pattern, such as `--grep "a|b"`, ends no command
-    command = _QUOTED.sub(lambda q: re.sub(r"(?<!\|)\|(?!\|)", " ", q.group()), command)
-    return any(one(part) for part in re.split(r"&&|\|\||;|\|", command))
+    # a `|`, `;` or `&` in a quoted pattern of one word, such as `--grep "curl|wget"`, ends no command
+    command = _QUOTED.sub(lambda q: q.group() if any(c.isspace() for c in q.group())
+                          else re.sub(r"[|;&]", "_", q.group()), command)
+    rest = " ".join(part for part in re.split(r"&&|\|\||;|\|", command) if not _FETCH.search(part))
+    script = bool(_SCRIPT_RUN.search(rest))
+    return bool(_RETRY_SWITCH.search(rest)
+                or above(_RERUNS, 0)
+                or ((script or _TEST_RUNNER.search(rest)) and above(_RETRIES, 0))
+                or ((script or "vitest" in rest) and above(_RETRY, 0))
+                or ("-run-tests-until-failure" not in rest and above(_ITERATIONS, 1)))
 
 
 def reruns_on_failure(command):
