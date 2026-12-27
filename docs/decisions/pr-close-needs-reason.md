@@ -21,7 +21,7 @@ It covers `gh pr close`, `gh issue close` on a pull request, the REST and GraphQ
 
 Risk kind: seen (the counts above).
 
-Cost: a substring test on each shell call. Only a close loads the merge tool. It reads GitHub only when the call's own comment names no reason: the comment pages, the issue for an `issues` form, and the number of a branch selector. A remote branch delete adds one git config read, one open pull request list, and the comments of each pull request it closes. No file is written beyond the guard's log, and no timer or process is kept.
+Cost: a substring test on each shell call. Only a close loads the merge tool. It reads GitHub only when the call's own comment names no reason: the comment pages, the issue for an `issues` form, and the number of a branch selector. A remote branch delete also reads the remote's URL, the open pull request list and the comments of the pull requests it closes. No file is written beyond the guard's log, and no timer or process is kept.
 
 Kind: process
 Home: hooks/guard_pr_close.py
