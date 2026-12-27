@@ -26,6 +26,7 @@ red while another was ahead of it: one failed required check on its group head, 
 
 Run with:  python3 lint/test_cancel_on_close.py -v
 """
+import base64
 import contextlib
 import importlib.util
 import inspect
@@ -590,11 +591,12 @@ PULLS_LIST_ROUTE = f"repos/{REPO_FULL}/pulls"
 EVENTS_ROUTE = f"repos/{REPO_FULL}/issues/{PR}/events"
 REPO_ROUTE = f"repos/{REPO_FULL}"
 RUNS_ROUTE = f"repos/{REPO_FULL}/actions/runs"
+WORKFLOW_FILE_ROUTE = f"repos/{REPO_FULL}/contents/.github/workflows/checks.yml"
 CANCEL_RE = re.compile(rf"repos/{re.escape(REPO_FULL)}/actions/runs/(\d+)/cancel")
 JOBS_RE = re.compile(rf"repos/{re.escape(REPO_FULL)}/actions/runs/(\d+)/jobs")
 CHECK_POST_ROUTE = f"repos/{REPO_FULL}/check-runs"
 CHECK_LIST_RE = re.compile(rf"repos/{re.escape(REPO_FULL)}/commits/([0-9a-f]+)/check-runs")
-QUERY_KEYS = ("state", "head", "status", "per_page", "page", "filter", "check_name")
+QUERY_KEYS = ("state", "head", "status", "per_page", "page", "filter", "check_name", "ref")
 
 
 def done(argv, code, out, err=""):
@@ -668,7 +670,9 @@ class FakeGh:
     def __init__(self, runs=(), states=("closed",), pr=None, open_prs=(), pr_read_fails=False, open_read_fails=False,
                  runs_read_fails=False, events=(), events_read_fails=False, refs=None, refs_read_fails=False,
                  compare=None, jobs=None, jobs_read_fails=(), old_jobs=None, check_runs=(), check_read_fails=False,
-                 post_fails=False):
+                 post_fails=False, group_workflows=None, workflow_read_fails=False):
+        # group_workflows: {head sha: checks.yml text of that head}; a sha no case gives carries this checkout's file.
+        self.group_workflows, self.workflow_read_fails = group_workflows or {}, workflow_read_fails
         self.jobs, self.jobs_read_fails = jobs or {}, set(jobs_read_fails)
         # old_jobs: rows of earlier attempts, which the jobs read gives only with filter=all.
         self.old_jobs = old_jobs or {}
@@ -745,7 +749,19 @@ class FakeGh:
             sha = CHECK_LIST_RE.fullmatch(path).group(1)
             name = params.get("check_name")
             rows = [row for row in self.check_runs if row.get("head_sha") == sha and name in (None, row.get("name"))]
+            if params.get("filter") != "all":
+                # GitHub's default filter gives the newest row of each name; a later row here is newer.
+                rows = list({row.get("name"): row for row in rows}.values())
             return served(argv, {"total_count": len(rows), "check_runs": rows}, jq)
+        if path == WORKFLOW_FILE_ROUTE:
+            if self.workflow_read_fails:
+                return done(argv, 1, "", "fake gh: the checks.yml read failed")
+            text = self.group_workflows.get(params.get("ref"))
+            if text is None:
+                text = read_text(os.path.join(REPO, ".github", "workflows", "checks.yml"))
+            if any("application/vnd.github.raw" in tok for tok in argv):
+                return done(argv, 0, text)
+            return served(argv, {"encoding": "base64", "content": base64.b64encode(text.encode("utf-8")).decode("ascii")}, jq)
         if path and CANCEL_RE.fullmatch(path):
             return done(argv, 0, "")
         return done(argv, 1, "", "fake gh: no case names this endpoint: " + " ".join(argv))
@@ -1634,6 +1650,14 @@ class QueueFrontLater(unittest.TestCase):
         writes = [c for c in calls if CANCEL_RE.fullmatch(path_of(c) or "") or path_of(c) == CHECK_POST_ROUTE]
         self.assertEqual([c for c in calls if c not in writes and not has_get(c)], [], "a read does not say -X GET")
 
+    def test_the_delete_of_a_merged_groups_branch_posts_for_the_new_front(self):
+        # The merged group's head is on the base branch, so the cancel part has nothing to cancel.
+        rc, out, state = self.run_once(compare={**self.state()["compare"], OLD_SHA: "behind"})
+        self.assertEqual(cancelled_ids(state["calls"]), [], "scope: the merged group's run was cancelled: " + out)
+        self.assertEqual([p.get("head_sha") for p in state["posted"]], [FRONT_SHA],
+                         "the delete of a merged group's branch posted nothing for the new front: " + out)
+        self.assertEqual(rc, 0, "the delete ended red: " + out)
+
     def test_a_running_job_with_a_failed_step_gets_the_post(self):
         rows = [self.row(NEEDED_JOB, None, "in_progress", ("success", "failure", None))]
         rc, out, state = self.run_once(jobs={FRONT_RUN: rows})
@@ -1645,6 +1669,14 @@ class QueueFrontLater(unittest.TestCase):
         first_rc, first_out, state = self.delete(folder)
         self.assertEqual(len(state["posted"]), 1, "control: the first delete made %d posts, want 1: %s"
                          % (len(state["posted"]), first_out))
+        # The run's own required check then queues: a newer pending row of the same name.
+        path = os.path.join(folder, "state.json")
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+        saved["options"]["check_runs"].append({"name": REQUIRED_CHECK, "head_sha": FRONT_SHA, "status": "queued",
+                                               "conclusion": None})
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(saved, handle)
         rc, out, state = self.delete(folder, ref=queue_branch(OTHER_PR, OLD_SHA))
         self.assertEqual(len(state["posted"]), 1, "a second delete posted again for one group head: " + out)
         self.assertEqual(rc, 0, "the second delete ended red: " + out)
@@ -1667,6 +1699,16 @@ class QueueFrontLater(unittest.TestCase):
     def test_a_failed_job_the_required_check_does_not_need_gets_no_post(self):
         self.assert_no_post(jobs={FRONT_RUN: self.red(OUTSIDE_JOB)})
 
+    def test_a_failed_job_the_groups_own_required_check_does_not_need_gets_no_post(self):
+        # The front group's change takes the failing job out of `needs`, so its own all-jobs-passed would pass.
+        text = read_text(os.path.join(REPO, ".github", "workflows", "checks.yml"))
+        block = job_block(text, "all-jobs-passed")
+        dropped, count = re.subn(rf"(?m)^ *- {re.escape(NEEDED_JOB)}\n", "", block, count=1)
+        from all_jobs_passed_rules import needs_of
+        self.assertEqual((count, set(needs_of(block)) - set(needs_of(dropped))), (1, {NEEDED_JOB}),
+                         "scope: the fixture did not drop exactly the one job from needs")
+        self.assert_no_post(group_workflows={FRONT_SHA: text.replace(block, dropped)})
+
     def test_a_cancelled_or_skipped_job_gets_no_post(self):
         self.assert_no_post(jobs={FRONT_RUN: [self.row(NEEDED_JOB, "cancelled"), self.row(OTHER_NEEDED_JOB, "skipped")]})
 
@@ -1679,7 +1721,9 @@ class QueueFrontLater(unittest.TestCase):
         broken = {"the front's base": {"compare": {**compare, group_base(FRONT_SHA): None}},
                   "the front run's jobs": {"jobs_read_fails": [FRONT_RUN]},
                   # The read of what the head already carries, which keeps many deletes at one post.
-                  "the front head's check runs": {"check_read_fails": True}}
+                  "the front head's check runs": {"check_read_fails": True},
+                  # The group's own `needs`: the default branch's alone can name a job the group dropped.
+                  "the front head's checks.yml": {"workflow_read_fails": True}}
         for label, changes in broken.items():
             with self.subTest(read=label):
                 self.assert_no_post(**changes)
