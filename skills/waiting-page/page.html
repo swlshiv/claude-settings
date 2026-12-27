@@ -899,7 +899,7 @@ body.sheet-open { overflow: hidden; }
 .live .gk .id { font-size: 13px; }
 .live .gs { color: var(--muted); font-size: 13.5px; line-height: 20px; }
 .live details[open] > summary .gs { display: none; }
-.live .gs .ac { white-space: nowrap; }
+.live .gs .ac { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .live .gu { flex: none; display: flex; align-items: center; height: 24px; }
 .live .gs .num { font-size: 13px; }
 .live .gc { flex: none; min-width: 2ch; text-align: end; font-size: 13.5px; color: var(--muted); }
@@ -6976,10 +6976,12 @@ function prActs(w, pulls, day, span) {
     rows.forEach((p) => { const k = missing(p) ? "act unknown" : p.act; n[k] = (n[k] || 0) + 1; });
     const unsure = (k) => / unknown$/.test(k);
     const acts = Object.entries(n).sort((a, b) => unsure(a[0]) - unsure(b[0]) || b[1] - a[1]);
-    const said = acts.map(([k, c]) => { const t = esc(k) + (acts.length > 1 ? " " + c : ""); return `<span class="${unsure(k) ? "unk ac" : "ac"}">${unsure(k) ? ring + " " : ""}${t}</span>`; });
     const ages = rows.filter((p) => !missing(p) && aged(p)).map((p) => p.ageHours), age = Math.max(...ages);
-    if (ages.length) said.push(`waited ${rows.length > 1 && age >= 1 ? "up to " : ""}${span(age * 36e5)}`);
-    return (rows.length === 1 ? `<span class="num">#${esc(rows[0].number)}</span> ` : "") + said.join(", ");
+    const waited = ages.length ? `waited ${rows.length > 1 && age >= 1 ? "up to " : ""}${span(age * 36e5)}` : "";
+    // A comma sits inside its act, so no line starts with one; a no-break space keeps the count with the act's last word.
+    const said = acts.map(([k, c], i) => { const t = esc(k) + (acts.length > 1 ? "\u00a0" + c : "") + (i < acts.length - 1 || waited ? "," : ""); return `<span class="${unsure(k) ? "unk ac" : "ac"}">${unsure(k) ? ring + " " : ""}${t}</span>`; });
+    if (waited) said.push(waited);
+    return (rows.length === 1 ? `<span class="num">#${esc(rows[0].number)}</span> ` : "") + said.join(" ");
   };
   const group = (g, link) => {
     const n = g.rows.length, nred = g.rows.filter(red).length, ny = g.rows.filter(yours).length, cloud = g.id.startsWith("session_");
