@@ -1553,7 +1553,9 @@ class StuckJob:
     when the watched run changes. All three must hold: the run is in progress, one job is not completed, it is in progress
     and another completed; no job ended and no CI step of that job started or ended for more than HANG_SECONDS_DEFAULT;
     and each CI step of it in progress stood longer than its time in the newest green queue run that ran it, plus the same.
-    `unknown` is why the last look could not judge, else "". At most one jobs read per look."""
+    `unknown` is why the last look could not judge, else "". At most one jobs read per look. While green runs are read
+    for a reference, the watched run is still read once per HANG_SECONDS_DEFAULT, and a green run whose read failed waits
+    behind those tried less often."""
 
     def __init__(self):
         self.reset(None)
@@ -1563,10 +1565,12 @@ class StuckJob:
         self.window = HANG_SECONDS_DEFAULT
         self.run_id = run_id
         self.due_at = 0           # the epoch second before which the held run is not read again
+        self.held_at = 0          # the epoch second of the last read of the held run, tried or done
         self.standing = []        # (job name, step name, start) of the steps to compare, once nothing moved for the window
         self.moved = 0
         self.refs, self.seen = {}, set()   # {(job, step): seconds} from the green runs read, and their ids
-        self.failed = self.unknown = ""
+        self.tries = {}           # {green run id: reads tried}
+        self.failed = self.unknown = self.refusal = ""   # refusal: why the last failed green read failed
         self.mine = False         # the stuck run is this session's own PR: that PR's watch speaks
 
     def missing(self):
@@ -1585,12 +1589,17 @@ class StuckJob:
             return None
         greens = sorted((r for r in listed if r.get("status") == "completed" and r.get("conclusion") == "success"
                          and r.get("workflowName") == run.get("workflowName")), key=lambda r: r["databaseId"], reverse=True)
-        unread = [r for r in greens if r["databaseId"] not in self.seen]
+        unread = sorted((r["databaseId"] for r in greens if r["databaseId"] not in self.seen),
+                        key=lambda i: self.tries.get(i, 0))   # stable: newest first among equals
+        # the standing step can end during a search, so the held run is read again each window
+        search = bool(self.missing() and unread) and time.time() < self.held_at + self.window
         hit = None
         try:
-            if self.missing() and unread:
-                self.read_green(unread[0]["databaseId"], repo, cwd)
+            if search:
+                self.tries[unread[0]] = self.tries.get(unread[0], 0) + 1
+                self.read_green(unread[0], repo, cwd)
             elif time.time() >= self.due_at:
+                self.held_at = time.time()
                 hit = self.read_held(run_jobs(run["databaseId"], repo, cwd))
             else:
                 return None   # nothing read: the last answer stands
@@ -1599,11 +1608,16 @@ class StuckJob:
             raise
         except (Unknown, AttributeError, KeyError, TypeError, ValueError) as e:
             self.failed = str(e) or type(e).__name__
+            if search:
+                self.refusal = self.failed
         self.unknown = self.failed
         if not self.unknown and self.missing():
             job, step = self.missing()[0]
             read = len([r for r in greens if r["databaseId"] in self.seen])
+            refused_only = read < len(greens) and all(r["databaseId"] in self.seen or r["databaseId"] in self.tries
+                                                      for r in greens)
             self.unknown = ("no green queue run in the list ran CI step %s of job %s" % (step, job) if read == len(greens)
+                            else self.refusal if refused_only and self.refusal
                             else "read %d of %d green queue runs, and none of them ran CI step %s of job %s"
                             % (read, len(greens), step, job))
         return hit
@@ -1677,9 +1691,9 @@ def stuck_lines(number, pr, run, hit, repo, cwd):
     try:
         import own_session  # the one reader of the session a PR's text names
         body = gh_json(["api", "repos/%s/pulls/%s" % (slug, owner), *tail], cwd).get("body")
-        if own_session.own_session_link(body):
-            return None
         named = own_session.body_session(body)
+        if named and own_session.own_session_line() == own_session.BODY_LINE_LEAD + named:
+            return None   # the session it names, not one it only links: that PR's own watch speaks
         who = ("Mail the session of PR %s. Session: %s. Do not cancel its run." % (owner, named) if named
                else "The text of PR %s names no session. Do not cancel its run." % owner)
     except RateLimited:
