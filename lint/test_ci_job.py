@@ -1749,7 +1749,7 @@ class OtherJobEnv(unittest.TestCase):
         raw = step_env(steps[0]).get("DEBT_RETIRE_SHARD_PROVEN")
         self.assertIsNotNone(raw, "checks.yml: the Debt retire step sets no DEBT_RETIRE_SHARD_PROVEN, so there is no proof env to read as ''")
         got = self.ci.expand(raw.strip("'\""), self.values)
-        self.assertEqual(got, "", "the Debt retire step's proof reads %r in a local run, not ''" % got)
+        self.assertEqual(got.split(), [], "the Debt retire step's proof names %r in a local run, not nothing" % got)
 
     def test_e_a_negated_or_empty_test_of_a_needs_or_steps_result_never_reads_the_proof(self):
         for raw in (

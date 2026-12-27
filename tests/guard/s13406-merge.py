@@ -132,12 +132,12 @@ for _name, _command in (
     ("pr create with --draft", "gh pr create --draft --title x --body y"),
     ("pr comment", "gh pr comment 12 --body hi"),
     ("pr edit", "gh pr edit 12 --title x"),
-    ("pr close", "gh pr close 12"),
+    ("pr close", "gh pr close 12 -c 'Dead end: dropped'"),
     ("pr review", "gh pr review 12 --approve"),
     ("issue create", "gh issue create --title x --body y"),
     ("issue comment", "gh issue comment 3 --body hi"),
     ("issue edit", "gh issue edit 3 --title x"),
-    ("issue close", "gh issue close 3"),
+    ("issue close", "gh issue close 3 -c 'Dead end: dropped'"),
     ("an issue write by api POST", "gh api -X POST repos/x/y/issues -f title=x"),
     ("an api PATCH that edits a description", "gh api -X PATCH repos/x/y/pulls/1 -f body=x"),
     ("a merge route by api PUT", "gh api -X PUT repos/x/y/pulls/1/merge"),
@@ -1669,7 +1669,8 @@ LANE_BR_HEADS = {LANE_BR_ON: ARCHIVE_SLUG, LANE_BR_FORM: "lane/" + ARCHIVE_SLUG,
 LANE_BR_OTHER_REPOS = {"banchi": ("swlshiv/banchi", ARCHIVE_SLUG), "banchi-form": ("swlshiv/banchi", "lane/" + ARCHIVE_SLUG),
                        "banchi-main": ("swlshiv/banchi", "main"), "banchi-icon": ("swlshiv/banchi", "icon-b"),
                        "qmax": ("compassdc/q_max", ARCHIVE_SLUG), "unlisted": ("swlshiv/not-listed", ARCHIVE_SLUG),
-                       "other-owner": ("someone/banchi", ARCHIVE_SLUG), "extras-lie": ("swlshiv/not-listed", ARCHIVE_SLUG)}
+                       "other-owner": ("someone/banchi", ARCHIVE_SLUG), "extras-lie": ("swlshiv/not-listed", ARCHIVE_SLUG),
+                       "unlisted-form": ("swlshiv/not-listed", "lane/" + ARCHIVE_SLUG)}
 LANE_BR_IN = {name: os.path.join(ROOT, "lanebr-" + name) for name in LANE_BR_OTHER_REPOS}
 LANE_BR_HEADS.update({LANE_BR_IN[name]: head for name, (_repo, head) in LANE_BR_OTHER_REPOS.items()})
 LANE_BR_ORIGINS = {LANE_BR_ON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_FORM: "https://github.com/" + ARCH_REPO_SETTINGS,

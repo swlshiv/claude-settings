@@ -31,7 +31,7 @@ The silent-undo check (`lint/check_silent_undo.py`) does not see these losses. I
 
 ## The log
 
-Each run uploads one artifact, `mutation-report`. A batch run uploads two JSON files: the report (base, head, profile, made, killed, crashed, timeout, survived, not_run, untested) and the replay verdicts (`known-defects.json`). A queue run uploads only `known-defects.json`. A batch run's job summary shows the catch share and the untested lines. GitHub keeps artifacts 90 days by default.
+Each run uploads one artifact, `mutation-report`. A batch run uploads two JSON files: the report (base, head, profile, made, killed, crashed, timeout, survived, not_run, untested) and the replay verdicts (`known-defects.json`). A queue run uploads only `known-defects.json`. A failed upload leaves the job green, so a run may hold no artifact: read it as missing, never as zero. A batch run's job summary shows the catch share and the untested lines. GitHub keeps artifacts 90 days by default.
 
 Reader: the owner, when item 163 is reopened. The read is on demand: `gh run list --workflow checks.yml --branch <batch>` for a batch run, or `gh run list --workflow checks.yml --event merge_group` for a queue run (the branch filter finds no queue run, whose branch is `gh-readonly-queue/...`). Then `gh run download <run> -n mutation-report`. Nothing commits a log to the repo.
 

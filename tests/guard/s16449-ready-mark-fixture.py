@@ -119,7 +119,7 @@ def _build_ready_page():
     stale = dict(head_sha=head("feat-stale"), head_ref="feat-stale", draft=True)
     make_fake_gh(GHREADY_STALE, "main", **stale)
     make_fake_gh(GHREADY_NAMED, "main", need=["y/x"], **stale)
-    make_fake_gh(GHREADY_COUNT, "main", count_file=RPR_COUNT, **stale)
+    make_fake_gh(GHREADY_COUNT, "main", count_file=RPR_COUNT, comments={"12": ["Dead end: dropped"]}, **stale)
     make_fake_gh(GHREADY_PLAIN, "main", **stale)
     make_fake_gh(GHREADY_CURRENT, "main", head_sha=head("feat-current"), head_ref="feat-current", draft=True)
     make_fake_gh(GHREADY_CLAIM, "main", head_sha=head("feat-claim"), head_ref="feat-claim", draft=True)
@@ -251,8 +251,9 @@ rpr_mcp("ready-mcp-mark: MCP draft false with no transcript is allowed", "allow"
 rpr_bash("ready-mcp-mark: gh pr ready 12 with no transcript is allowed", "gh pr ready 12", "allow", GHREADY_STALE)
 
 
-def _rpr_no_read(tool_input):
-    """An MCP update that marks nothing ready (a title edit, or a close) is allowed, and starts no gh call."""
+def _rpr_no_read(tool_input, reason_read=None):
+    """An MCP update that marks nothing ready (a title edit, or a close) is allowed, and starts no gh call, except that a
+    close reads `reason_read`, the comments that name why it closes (decision pr-close-needs-reason)."""
     if os.path.exists(RPR_COUNT):
         os.remove(RPR_COUNT)
     case = {"raw": None, "tool": "mcp__github__update_pull_request", "cwd": RPR_REPO, "session": None,
@@ -263,9 +264,12 @@ def _rpr_no_read(tool_input):
     calls = open(RPR_COUNT, encoding="utf-8").read().splitlines() if os.path.exists(RPR_COUNT) else []
     if got != "allow":
         return False, "want allow, got %s: %s" % (got, reason[:110])
-    if calls:
-        return False, "%d gh call(s) for a call that marks nothing ready" % len(calls)
-    return True, "allowed, no gh call"
+    other = [call for call in calls if not reason_read or reason_read not in call]
+    if other:
+        return False, "%d gh call(s) for a call that marks nothing ready: %s" % (len(other), other[0][:110])
+    if reason_read and not calls:
+        return False, "the close was allowed with no read of %s" % reason_read
+    return True, "allowed, no ready read"
 
 
 def rpr_title_only_case():
@@ -273,4 +277,5 @@ def rpr_title_only_case():
 
 
 def rpr_closed_case():
-    return _rpr_no_read({"owner": "y", "repo": "x", "pullNumber": 12, "state": "closed"})
+    return _rpr_no_read({"owner": "y", "repo": "x", "pullNumber": 12, "state": "closed"},
+                        reason_read="issues/12/comments")

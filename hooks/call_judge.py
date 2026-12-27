@@ -419,14 +419,14 @@ def reply_rule():
 
 
 def ask_words(payload, doc_id):
-    """The owner's words on ask `doc_id`, from the last read of it in the writer's transcript: an ArtifactData get, list
-    or query result, one JSON line per document. An agent's own transcript is read first. "" when the transcripts hold no
-    such read, None when none can be read."""
+    """The owner's words on ask `doc_id`, from the last read of it in the writer's transcript: an ArtifactData or db_get
+    result, one JSON line per document, either {"id", "data"} or, from a cloud db_get, the bare doc. An agent's own
+    transcript is read first. "" when the transcripts hold no such read, None when none can be read."""
     main_path = payload.get("transcript_path")
     if not (isinstance(main_path, str) and main_path and isinstance(doc_id, str) and doc_id):
         return None
     import _transcript
-    import local_time  # _documents: the one reader of a get's result lines
+    import local_time  # _strings: the text of a result block
     paths = [main_path]
     agent = payload.get("agent_id")
     if isinstance(agent, str) and re.fullmatch(r"[A-Za-z0-9_-]+", agent):
@@ -446,13 +446,26 @@ def ask_words(payload, doc_id):
                     except (ValueError, AttributeError):
                         continue
                     for block in blocks:
-                        for found, data in local_time._documents(block.get("content")):
+                        for found, data in _result_docs(local_time._strings(block.get("content"))):
                             text = data.get("text")
                             if found == doc_id and isinstance(text, str) and text.strip():
                                 return text
         except OSError:
             continue
     return read
+
+
+def _result_docs(texts):
+    """The (id, fields) of each line of `texts` that is one JSON object. The fields are its dict `data`, else the object
+    itself: a bare doc. local_time._documents takes only the wrapped shape, since its callers save what it yields."""
+    for text in texts:
+        for ln in text.split("\n"):  # not splitlines(): U+2028 and U+0085 inside a text must not split it
+            try:
+                doc = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(doc, dict):
+                yield doc.get("id"), doc["data"] if isinstance(doc.get("data"), dict) else doc
 
 
 def with_ask(entry, words):

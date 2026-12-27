@@ -25,19 +25,20 @@ fi
 label=''
 [ -z "${JOB:-}" ] || label="$(jq -nr --argjson n "$names" --arg j "$JOB" '$n[$j] // $j' | tr -d '\r')" || label="$JOB"
 # A merge queue run gets no PR comment. With EARLY_RED exactly `true`, a failing job of the front entry (its group's base
-# commit is on the base branch already) posts the required check red on the group's head, so the queue drops the entry while the run goes on. The
-# conclusion is a fixed word: this route can never post a pass. An entry behind others posts nothing, so it can still be
-# re-run to green. A failed read or post only warns: the job is red already (decision run-cancel, a trial).
+# commit is on the base branch already) posts the required check red on the group's head (early_red.py), so the queue drops the entry while the run goes on. The
+# poster's conclusion is a fixed word: this route can never post a pass. An entry behind others posts nothing, so it can still be
+# re-run to green. A failed read or post only warns: the job is red already (decision run-cancel).
 if [ "${EVENT:-}" = merge_group ]; then
   [ -n "${JOB:-}" ] && [ "${EARLY_RED:-}" = true ] && [ "${CI_DONE_DRY:-}" != 1 ] || exit 0
   status="$(gh api -X GET "repos/${REPO}/compare/${BASE_REF#refs/heads/}...${BASE_SHA}" --jq .status)" \
     || { echo "::warning::the group's base could not be read, so no early check is posted"; exit 0; }
   case "$status" in behind|identical) ;; *) exit 0 ;; esac
-  name="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from required_check import REQUIRED_CHECK; print(REQUIRED_CHECK)' \
-    "$(dirname "${BASH_SOURCE[0]}")/../../hooks")" \
-    && gh api -X POST "repos/${REPO}/check-runs" -f name="$name" -f head_sha="$GROUP_SHA" -f status=completed \
-      -f conclusion=failure -f details_url="$RUN_URL" -f "output[title]=CI job ${label} failed" -f "output[summary]=${RUN_URL}" >/dev/null \
-    || echo "::warning::the early red check was not posted"
+  # The poster exits 0 after a failed post, so the second name runs only when the first did not run the poster.
+  posted=''
+  for py in python3 python; do
+    "$py" "$(dirname "${BASH_SOURCE[0]}")/early_red.py" "$label" && { posted=1; break; }
+  done
+  [ -n "$posted" ] || echo "::warning::the early red check was not posted"
   exit 0
 fi
 if [ -n "${JOB:-}" ]; then

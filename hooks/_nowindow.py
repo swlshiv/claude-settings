@@ -388,6 +388,45 @@ def resolve_program(name, env=None):
     return shutil.which(name, path=env.get("PATH")) or name
 
 
+def pid_running(pid):
+    """Whether the process `pid` runs: True, False, or None when the read proves nothing. The one home of that answer: each caller
+    decides what None means for it. Cost: one signal or one handle, no process and no file."""
+    return _pid_running_windows(pid) if os.name == "nt" else _pid_running_posix(pid)
+
+
+def _pid_running_windows(pid):
+    """os.kill(pid, 0) is CTRL_C_EVENT here, so the process is opened and its exit code read: an ended process stays openable while a
+    handle to it is open. 259 (STILL_ACTIVE) is running. An open that fails with error 87 finds no process; with error 5 (access
+    denied) the process exists. Own kernel32 with use_last_error, so the error code read is this call's."""
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = k.OpenProcess(WIN_QUERY_LIMITED, False, pid)
+        if not handle:
+            return {87: False, 5: True}.get(ctypes.get_last_error())
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(handle, ctypes.byref(code))
+        k.CloseHandle(handle)
+        return code.value == 259 if ok else None
+    except Exception:
+        return None
+
+
+def _pid_running_posix(pid):
+    """A pid of 0 or less names a process group, so it is never signalled. EPERM means another user's process, which exists."""
+    if pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return None
+    return True
+
+
 def descendants(pid):
     """The pids below `pid`, children first, read once from the process table (Linux /proc, else `ps -A`). [] when the table cannot be read.
     Own reader: hooks/guard_kill.py imports this module, so it cannot be the home of a reader this module calls."""

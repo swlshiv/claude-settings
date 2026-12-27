@@ -778,7 +778,7 @@ class Host:
     def queue_entries(self):
         """-> [(number, head sha)] of the base's merge-queue entries in queue order, an entry GitHub marks UNMERGEABLE (QUEUE_ENTRY_GONE) left out; [] when the base has no queue. One GraphQL read.
         A cloud session has no GraphQL (HTTP 403), so it reads the entries by REST (cloud_queue_entries). A failed read, or a queue of more than 100 entries, raises Stop."""
-        if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        if _m.is_cloud():
             return self.cloud_queue_entries()
         owner, _, name = (self.repo or "").partition("/")
         who = ["-F", f"owner={owner}", "-F", f"name={name}"] if name else ["-F", "owner={owner}", "-F", "name={repo}"]  # gh fills {owner} and {repo} from the working directory's repository
@@ -1341,7 +1341,7 @@ class Host:
     def ready(self, n):
         """Mark a draft ready after the draft step. -> (ok, why). Locally `gh pr ready <n>`. A failed call is (False, its output). A cloud session gets HTTP 403 on
         that GraphQL call, so it goes by REST (cloud_ready)."""
-        if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        if _m.is_cloud():
             return self.cloud_ready(n)
         c, out = self.gh(["pr", "ready", str(n), *self._repo_args()], self.cwd, idempotent=True)
         return (False, out) if c else (True, "")
@@ -1542,7 +1542,7 @@ class Host:
     def to_draft(self, n):
         """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so
         it sends nothing and answers (False, DRAFT_ROUTES): the caller prints the route. A failed call is (False, its output)."""
-        if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        if _m.is_cloud():
             return False, _m.DRAFT_ROUTES
         c, out = self.gh(["pr", "ready", str(n), "--undo", *self._repo_args()], self.cwd, idempotent=True)
         return (False, out) if c else (True, "")

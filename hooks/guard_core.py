@@ -35,12 +35,6 @@ HOOKS_HOME = (lambda own: os.path.dirname(os.path.dirname(own)) if os.path.basen
               else own)(os.path.dirname(os.path.realpath(__file__)))
 
 
-def is_cloud() -> bool:
-    """True in a Claude Code cloud session: CLAUDE_CODE_REMOTE is exactly "true". Read at each call. The one home of the
-    cloud check; the load brake and its report read it. What the brake reads there is in guard_load_brake.py."""
-    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
-
-
 # ------------------------------------------------------------------ the stream encoding
 #
 # The one home is hooks/utf8_streams.py. The guard keeps its old private name for it.
@@ -49,7 +43,7 @@ def is_cloud() -> bool:
 from utf8_streams import force_utf8_streams as _force_utf8_streams  # noqa: E402,F401  re-exported: guard.py and tests read it
 
 
-from shared_names import SHELL_TOOLS  # noqa: E402,F401  re-exported: the guard families read it here
+from shared_names import SHELL_TOOLS, is_cloud  # noqa: E402,F401  re-exported: the guard families and their callers read them here
 READ_ONLY_TOOLS = ("Read", "Grep")
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 
@@ -1603,6 +1597,14 @@ def _segment_cd_target(tokens, words=("cd", "set-location")):
     return move if isinstance(move, str) and move not in ("", "-") else None
 
 
+def drive_form(path: str) -> str:
+    """A Git Bash `/c/x` path as `C:/x`, on Windows only. Elsewhere `/c/x` or `/w/x` names a real
+    folder, and the path is returned as given."""
+    if os.name == "nt" and re.match(r"^/[a-zA-Z]/", path):
+        return path[1].upper() + ":" + path[2:]
+    return path
+
+
 def shell_abs(path: str, base):
     """A path a command names, made absolute against `base` (the directory the shell is in, or
     None when that is not known). Git Bash's `/tmp` is the Windows temp folder. No variable is
@@ -1610,9 +1612,7 @@ def shell_abs(path: str, base):
     if os.name == "nt" and (path == "/tmp" or path.startswith("/tmp/")):
         import tempfile   # lazy: only a path under /tmp needs it
         path = tempfile.gettempdir() + path[4:]
-    path = os.path.expanduser(path)
-    if re.match(r"^/[a-zA-Z]/", path):
-        path = path[1].upper() + ":" + path[2:]
+    path = drive_form(os.path.expanduser(path))
     if not os.path.isabs(path):
         return os.path.join(base, path) if base else None
     return path
@@ -1992,9 +1992,7 @@ def _segment_git_c_target(tokens):
 
 def _absolute(where: str, shell_cwd: str) -> str:
     """Expand and absolutize one directory taken from a command."""
-    where = os.path.expandvars(os.path.expanduser(where))
-    if re.match(r"^/[a-zA-Z]/", where):  # Git Bash `/c/Users/...` to `C:/Users/...`
-        where = where[1].upper() + ":" + where[2:]
+    where = drive_form(os.path.expandvars(os.path.expanduser(where)))
     # Python 3.13 and later on Windows: a bare `/x` is not absolute, so test the converted
     # form, and only then join a relative path onto the cwd.
     if not os.path.isabs(where) and shell_cwd:
@@ -2201,9 +2199,7 @@ def _expanded(path: str, cwd: str) -> str:
     """`~`, env vars, a Git-Bash drive spelling and a relative path resolved against `cwd`. No
     symlink is followed here, and nothing is realpath'd: see `_resolved` and `_literal_resolved`.
     """
-    target = os.path.expandvars(os.path.expanduser(path.strip("'\"")))
-    if re.match(r"^/[a-zA-Z]/", target):  # Git Bash `/c/Users/...` to `C:/Users/...`
-        target = target[1].upper() + ":" + target[2:]
+    target = drive_form(os.path.expandvars(os.path.expanduser(path.strip("'\""))))
     if not os.path.isabs(target) and cwd:
         target = os.path.join(cwd, target)
     return target

@@ -1,0 +1,1 @@
+- items-alone-says-no-ask: `stale_pages.py --items` with neither `--answers` nor `--asks` prints nothing about asks, so its silence is not proof that no ask is open (`single_page` in `skills/waiting-page/stale_pages.py`). Seen: 2026-12-26 x1

@@ -63,10 +63,10 @@ def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", 
     info = info or host.pr(n)  # main read it once already, and the config came from that base. A read; the head compare after the lock covers a head that moves before the lock is ours
     base = info["base"]  # the PR's own base; read again under the lock
     base_ref = f"origin/{base}"
+    if _m.queue_merged(host, info):  # merged already, and its draft flag may still read true: only the after-merge steps are left
+        return confirm_merged(root, cfg, n, host, info)
     if info["draft"]:  # the draft step: no lock, no claim, no wait, never a merge
         return _m.draft_step(root, cfg, n, host, info)
-    if _m.queue_merged(host, info):  # the queue merged it: only the after-merge steps are left
-        return confirm_merged(root, cfg, n, host, info)
     lock.holder = {"pr": n, "branch": info["branch"], "session": session}
     lifts = {}  # each reason flag that lifts a check in this run, for the merge commit message
     queued = bool(getattr(host, "queue_rule", lambda: None)())  # read before any lock: a run under a merge_queue rule takes the lock only for its enqueue span (below), a PUT merge takes it here. A failed read stops here, before any push. The read is kept for the run
