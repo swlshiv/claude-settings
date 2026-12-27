@@ -1777,7 +1777,8 @@ class OpenedPRs:
     still drafts, and readied the numbers that a ready call marked ready (ci_wake starts no watch for a push to one).
     branches is {PR number: head branch} for a PR this session did not open, where merge --ready's output or a push showed it.
     ready_refs is {what a ready call named (a number, a branch or ''): the branch it can only be on, or None}, oldest first.
-    place is {PR number: (repo or None, folder or None)} of the newest ready call that named it; folder '' cannot be told.
+    place is {PR number: (repo or None, folder or None)} of the newest ready call or claim step that named it, since its
+    create; folder '' cannot be told.
     gone is the targets (see target) GitHub read as merged or closed: no push is taken to be on one.
     Built from the transcript's records alone."""
 
@@ -1825,7 +1826,16 @@ class OpenedPRs:
         in. None when unknown."""
         if repo:
             return repo
-        return self.place.get(number, (None, None))[0] or self.opened.get(number, (None, None))[1]
+        return self.place.get(number, (None, None))[0] or self.own(number)[1]
+
+    def own(self, number):
+        """opened's (branch, repo) for number, or (None, None) when the newest call that placed number is not known to be
+        on that PR: it names another repo, or names none and ran in a folder no create showed to be of that repo."""
+        branch, made = self.opened.get(number, (None, None))
+        repo, folder = self.place.get(number, (None, None))
+        where = repo or (None if folder is None else self.folders.get(folder))
+        other = (repo or folder is not None) and not (where and same_repo(where, made))
+        return (None, None) if other else (branch, made)
 
     def target(self, number, repo=None):
         """The PR to read for number, as (repo or None, number, folder or None for the Stop's folder), else None: the
@@ -1838,7 +1848,7 @@ class OpenedPRs:
 
     def is_gone(self, number, repo=None):
         """True when a push would be taken to be on a PR read as merged or closed."""
-        return any(self.target(number, r) in self.gone for r in (repo, self.opened.get(number, (None, None))[1]))
+        return any(self.target(number, r) in self.gone for r in (repo, self.own(number)[1]))
 
     def tied_push(self, repo, branch, old):
         """True when a pushed ref is of a PR the transcript names, in any state: by its head branch, or by the head the
@@ -1877,6 +1887,7 @@ class OpenedPRs:
         (self.drafts.add if draft else self.drafts.discard)(number)
         self.readied.discard(number)
         self.ready_refs.pop(number, None)
+        self.place.pop(number, None)
         return ("anchor", number, repo, False) if draft else None
 
     def newest(self, match):
@@ -1890,7 +1901,7 @@ class OpenedPRs:
                    if (kind == "pr" and key == number) or (kind == "branch" and branch is not None and key == branch))
 
     def branch_of(self, number):
-        return self.opened[number][0] if number in self.opened else self.branches.get(number)
+        return self.own(number)[0] or self.branches.get(number)
 
     def head_of(self, ref, folder):
         """The newest head sha the transcript shows for the PR a wait names (ref: a number, a branch, or '' for the branch
@@ -1997,7 +2008,7 @@ class OpenedPRs:
                         if guessed and not data:  # never self.branches: a guess ties nothing
                             self.add_head("guess", number, sha)
                 if number is not None and not data:  # a dry run moved nothing
-                    known = self.opened.get(number, (None, None))[1] or self.place.get(number, (None, None))[0]
+                    known = self.repo_for(number)
                     anchor = ("anchor", number, known or (None if guessed else repo), guessed or number in self.readied,
                               olds.get(branch), guessed)
             return anchor
@@ -2516,7 +2527,8 @@ def ci_events(rec):
                     if pr:
                         events.append(("merge", pr, b.get("id"), "now" if "--confirm" in words else "dry", True, named))
                         if "--confirm" in words:
-                            events.append(("tried", pr, b.get("id"), index == len(calls) - 1))
+                            events.append(("tried", pr, b.get("id"), index == len(calls) - 1, named,
+                                           ready_folder(inp["command"], rec.get("cwd"), index, powershell)))
             if UNNAMED_CONFIRM.search(inp["command"]) and not any(e[0] == "tried" for e in events[before_calls:]):
                 events.append(("unnamed", b.get("id"), inp["command"]))
                 events.append(("tried", "", b.get("id"), False))
@@ -2569,9 +2581,11 @@ def checkin_prs(text):
 
 
 def names_elsewhere(text, pr, repo):
-    """True when a check-in whose input is text names pr as owner/name#N, and only in repos other than repo (None when
-    unknown)."""
-    repos = re.findall(r"(?<![\w./-])([\w.-]+/[\w.-]+)#%s(?![\w-])" % re.escape(pr), checkin_prs(text)[0])
+    """True when a check-in whose input is text names pr as owner/name#N or by its URL, and only in repos other than repo
+    (None when unknown)."""
+    plain, number = checkin_prs(text)[0], re.escape(pr)
+    repos = re.findall(r"(?<![\w./-])([\w.-]+/[\w.-]+)#%s(?![\w-])" % number, plain)
+    repos += re.findall(r"github\.com/([\w.-]+/[\w.-]+)/pull/%s(?![\w-])" % number, plain)
     return bool(repos) and not any(same_repo(named, repo) for named in repos)
 
 
@@ -2826,7 +2840,7 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None, gone=frozense
                 if ev[0] == "tried" and not ev[1]:  # its launch result may hold no CI word
                     id_marks.add(str(ev[2]).encode())
                 elif ev[0] == "tried":
-                    confirms[ev[2]] = rec.get("cwd")
+                    confirms[ev[2]] = (ev[4], rec.get("cwd") if ev[5] is None else ev[5])  # where the merge ran
                 if ev[0] == "markfolder":  # the folder a `merge N --ready` ran in
                     for kind, data, folder in tracked.get(ev[1], [[]])[0]:
                         if kind == "markready":
@@ -2887,9 +2901,16 @@ def scan_ci_wait(transcript, cloud=True, agents=(), unqueued=None, gone=frozense
                         queued[number] = queued.get(number, []) + waits
                     # A claim step pushed a new head. A cloud session has no watch, so it opens an uncovered wait.
                     if claim and cloud:
-                        replaced(wait or last)
-                        marks = []
-                        wait, last = [claim.group(1), set(), None, "ready", confirms[ev[1]], True, None], None
+                        number, prior = claim.group(1), prs.place.get(claim.group(1))
+                        prs.place[number] = confirms[ev[1]]
+                        if prs.target(number) not in gone:
+                            replaced(wait or last)
+                            marks = []
+                            wait, last = [number, set(), None, "ready", confirms[ev[1]][1], True, None], None
+                        elif prior is None:  # a merged or closed PR opens no wait and moves no older one
+                            del prs.place[number]
+                        else:
+                            prs.place[number] = prior
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
