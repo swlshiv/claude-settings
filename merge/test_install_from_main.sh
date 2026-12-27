@@ -1300,7 +1300,7 @@ case29() {
   name="case29: SessionStart hook with an unreachable origin returns before its detached work ends, and the detached work logs one line with git's fetch reason"
   d="$work/case29"; hook_fixture "$d" trunk
   git -C "$d/clone" remote set-url origin "$d/no-such.git"
-  # git's ls-remote waits for home/release; a wait that gives up leaves home/gate-expired.
+  # git's ls-remote waits for home/release; a wait that gives up leaves a file that fails the case.
   mkdir -p "$d/shim"
   printf '#!/bin/sh\ncase " $* " in *" ls-remote "*) : > "$HOME/gated"; n=0; while [ ! -e "$HOME/release" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; [ -e "$HOME/release" ] || : > "$HOME/gate-expired" ;; esac\nexec "%s" "$@"\n' \
     "$(command -v git)" > "$d/shim/git"
