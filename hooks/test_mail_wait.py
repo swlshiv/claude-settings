@@ -1197,6 +1197,19 @@ class StopWithoutWaiter(MailCase):
                 write_lock(machine.cache, pid, started, deadline)
                 self.assert_blocked_with_the_command(machine)
 
+    def test_cloud_stop_during_the_audit_hold_is_allowed(self):
+        """While the compaction audit holds the session (flag `paused`), the missing waiter asks for no command: the
+        hold refuses it. Control: with no flag the same session is blocked."""
+        machine = self.cloud()
+        config = os.path.join(self.case, "config")
+        machine.env["CLAUDE_CONFIG_DIR"] = config
+        self.assert_blocked_with_the_command(machine)
+        flag = os.path.join(config, "state", "handoff", "stop-case.audit")
+        os.makedirs(os.path.dirname(flag))
+        with open(flag, "w", encoding="utf-8") as handle:
+            handle.write("paused")
+        self.assert_allowed(machine, "the compaction audit holds the session")
+
     def test_cloud_stop_with_a_live_waiter_is_allowed(self):
         machine = self.cloud()
         write_lock(machine.cache, os.getpid(), mail_mod._start_time(os.getpid()), self.AHEAD)

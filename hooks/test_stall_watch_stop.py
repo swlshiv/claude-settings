@@ -8154,14 +8154,16 @@ def gu_prefixed(line):
             ("grep of files", "%s:%s\n" % (path, line)), ("grep -n of files", "%s:2:%s\n" % (path, line)))
 
 
-def gu_job(repo, job, number=CI_PR, then="", timed_out=False, first=""):
+def gu_job(repo, job, number=CI_PR, then="", timed_out=False, first="", command=None, path=None):
     """A background `merge <number> --confirm` run in repo, and its launch result. Its tool_use id is the one the notice
     of job names. first and then are what the command line runs before and after the merge call. timed_out True is a foreground call that its
-    timeout moved to the background."""
+    timeout moved to the background. command, when given, is the whole command line in place of those. path, when
+    given, is the output file the launch names."""
     call_id = "toolu_" + job
-    rec = call(call_id, "%smerge %s --confirm%s" % (first, number, then), background=not timed_out, desc="Merge the PR")
+    line = "%smerge %s --confirm%s" % (first, number, then) if command is None else command
+    rec = call(call_id, line, background=not timed_out, desc="Merge the PR")
     rec["cwd"] = repo
-    return [rec, started(call_id, job, win_path(job), timed_out)]
+    return [rec, started(call_id, job, path or win_path(job), timed_out)]
 
 
 def gu_tracked_chains(number=CI_PR):
@@ -8184,6 +8186,33 @@ def gu_task_ends(job):
             ("TaskStop, bare text", [stop, tool_result(call_id, "Successfully stopped task: %s (sleep 600)" % job)]),
             ("restart reminder", [prompt("<system-reminder>\n%s\n</system-reminder>" % said)]),
             ("restart queued notice", [queued(note)]))
+
+
+def gu_queued_text(number=CI_PR, sha=CI_SHA):
+    """The output of a `merge N --confirm` that queued number at the head that starts with sha."""
+    return "merge: #%s enqueued at %s.\n%s\n" % (number, sha + "00", GU_ENQUEUED)
+
+
+def gu_out(base, job, text):
+    """Write <base>/<job>.output, the output file of a background job, and return its path. text None writes none."""
+    path = os.path.join(base, job + ".output")
+    if text is not None:
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    return path
+
+
+def gu_judge(rows):
+    """Problems for each row (label, owes, items, {job: output text}): the Stop on items, with those output files, asks
+    for CI_PR when owes is true and asks for no enqueue when it is false."""
+    problems = []
+    for label, owes, items, outputs in rows:
+        base = new_dir()
+        for job, text in outputs.items():
+            gu_out(base, job, text)
+        check = gu_demand if owes else gu_no_demand
+        problems += ["%s: %s" % (label, p) for p in check(items, base=base)]
+    return problems
 
 
 def gu_gh(per=None, fail=(), heads=None, **pr):
@@ -8209,12 +8238,13 @@ def gu_gh(per=None, fail=(), heads=None, **pr):
                      "if [ -n \"$expr\" ]; then printf '%s' \"$body\" | jq -r \"$expr\"; else printf '%s' \"$body\"; fi")
 
 
-def gu_run(items, stop_hook_active=False, remote=True, **pr):
+def gu_run(items, stop_hook_active=False, remote=True, base=None, **pr):
     """Run the Stop on items with a gh that answers for the PRs (gu_gh(**pr)). Return (problems, the block's reason or
-    "", the gh calls made). Each PR's head is the sha of its last green line in items, unless pr or per names a head."""
+    "", the gh calls made). Each PR's head is the sha of its last green line in items, unless pr or per names a head. base, when given, is the folder
+    that holds the job output files (STALL_WATCH_OUTPUT_BASE)."""
     greens = re.findall(r"CI green on ([0-9a-f]+): no failing jobs; run merge ([0-9]+) --confirm", json.dumps(items))
     bindir, log = gu_gh(heads={number: sha + "0" * (40 - len(sha)) for sha, number in greens}, **pr)
-    problems, out = ci_run(items, stop_hook_active=stop_hook_active, path_first=bindir, remote=remote)
+    problems, out = ci_run(items, stop_hook_active=stop_hook_active, base=base, path_first=bindir, remote=remote)
     reason = ""
     if out.strip():
         try:
@@ -8374,11 +8404,17 @@ def asks_for_end_code(reason):
 
 @case
 def BZ1_stale_busy_title_blocks_once():
-    """BZ1. a `bz` title with nothing open blocks, and the run after that block is silent"""
+    """BZ1. a `bz` title with nothing open blocks, and the run after that block is silent. While the compaction audit
+    holds the session the title asks nothing"""
     problems, reason = title_block([titled(BUSY_TITLE)])
     problems += asks_for_end_code(reason)
     more, again = title_block([titled(BUSY_TITLE)], stop_hook_active=True)
-    return problems + more + expect(again == "", f"the Stop after a block blocked again: {again!r}")
+    problems += more + expect(again == "", f"the Stop after a block blocked again: {again!r}")
+    for flag, records in (("paused", []), ("sent", audit_spawn_records())):
+        with audit_hold(flag):
+            more, held = title_block([titled(BUSY_TITLE)] + records)
+        problems += more + expect(held == "", f"flag {flag}: the title asks during the audit hold: {held!r}")
+    return problems
 
 
 @case
@@ -8492,7 +8528,8 @@ def GU12_a_pr_the_read_shows_merged_closed_draft_or_stacked_is_not_owed():
 @case
 def GU13_at_most_one_gh_read_and_none_when_nothing_is_owed():
     """GU13. green-unqueued cost: one gh read per Stop with two PRs owed and the newest askable; the reads go on, newest
-    first, only past a PR that is not askable, and the first askable one is named; no gh call when nothing is owed"""
+    first, only past a PR that is not askable, and the first askable one is named; no gh call when nothing is owed, and
+    none for a PR that a job's output file proves queued. With nothing owed, no job output file is opened"""
     repo = gu_repo()
     problems, reason, calls = gu_run(gu_owed(repo) + gu_owed(repo, CI_OTHER_PR, "1a2b3c4"))
     problems += expect(GU_WORDS in reason, f"two PRs owed and no block: {reason!r}")
@@ -8507,6 +8544,17 @@ def GU13_at_most_one_gh_read_and_none_when_nothing_is_owed():
                          ("green line with no next step", [gu_owed(repo)[0], prompt(GREEN)])):
         run_problems, _, calls = gu_run(items)
         problems += run_problems + expect(calls == [], f"{label}: nothing is owed and gh ran {calls!r}")
+    base = new_dir()
+    path = gu_out(base, "bgu13", gu_queued_text())
+    done = gu_job(repo, "bgu13", then="; echo done", path=path) + [notice("bgu13")]
+    run_problems, _, calls = gu_run(gu_owed(repo) + done + [prompt("go on")], base=base)
+    problems += run_problems + expect(calls == [], f"the output file proves the queue and gh ran {calls!r}")
+    for label, items, opened in (("nothing owed", done + [prompt("go on")], False),
+                                 ("control, a PR owed", gu_owed(repo) + done + [prompt("go on")], True)):
+        rc, _, _, opens = stop_in_process(transcript(items), remote=True)
+        got = any(name.endswith("bgu13.output") for name in opens)
+        problems += expect(rc == 0 and got == opened,
+                           f"{label}: exit {rc}, output file opened is {got}, want {opened}")
     return problems
 
 
@@ -8711,7 +8759,8 @@ def GU22_a_completed_background_merge_ends_the_debt_of_that_head():
     owes nothing, and one on another head owes again. A job that ended before the first green line leaves that line
     owing nothing. A new `gh pr ready` starts afresh. A foreground call that its timeout moved to the background ends the
     same way. A background line that runs another command after the merge call asks nothing while it runs, and it ends
-    with that command's status, so its completed notice ends nothing and N is asked for again in the same turn"""
+    with that command's status, so its completed notice alone ends nothing: with its output file missing or showing no
+    enqueued line, N is asked for again in the same turn"""
     repo = gu_repo()
     owed = gu_owed(repo)
     job = gu_job(repo, "bgu22")
@@ -8775,6 +8824,156 @@ def GU23_a_background_merge_that_did_not_complete_is_owed_again():
             problems += ["chained line, %s, failed %s notice: %s" % (label, form, p) for p in gu_demand(items)]
     moved_failed = owed + gu_job(repo, "bgu23", timed_out=True) + [attachment_notice("bgu23", "failed")]
     return problems + ["timed out call, failed notice: " + p for p in gu_demand(moved_failed)]
+
+
+@case
+def GU24_the_output_file_of_a_confirm_proves_the_queue():
+    """GU24. green-unqueued: the merge tool's enqueued line in the output file of an ended `merge N --confirm` job ends
+    the ask for the head it names, whatever the shape of the call: a head that moved before the queue, a chain, a pipe,
+    a loop, a loop its timeout moved to the background. Controls that ask: no confirm, a failed notice, an output with a
+    refusal, a missing file, another PR's line, a line quoted mid-text, a line for another head, a new ready call after
+    the queue, and a newer confirm of N that was refused, by name or in a loop. Control that stays quiet: the queue
+    dropped the PR at the same head"""
+    repo = gu_repo()
+    owed = gu_owed(repo)
+    turn = [prompt("go on")]
+    new = "1a2b3c4"
+    loop = "for n in %s; do merge $n --confirm; done" % CI_PR
+    dropped = [prompt("PR %s dropped from the merge queue, not merged" % CI_PR)]
+    queued_line = gu_queued_text()
+    refused = GU_TOOL_REFUSAL + "\n"
+
+    def job(name="bgu24", status="completed", **words):
+        return gu_job(repo, name, **words) + [notice(name, status)]
+
+    def one(text):
+        return {"bgu24": text}
+
+    chain = job(then="; echo done")
+    two = {"bgu24": queued_line, "bgu24b": refused}
+    rows = [
+        ("debt on the old head, queued at the new one", False, owed + job() + [gu_green(sha=new)],
+         one(gu_queued_text(sha=new))),
+        ("`; echo done`", False, owed + chain + turn, one(queued_line)),
+        ("`| tail -12`", False, owed + job(then=" 2>&1 | tail -12") + turn, one(queued_line)),
+        ("loop", False, owed + job(command=loop) + turn, one(queued_line)),
+        ("loop moved by its timeout", False, owed + job(command=loop, timed_out=True) + turn, one(queued_line)),
+        ("control, no confirm", True, owed + turn, {}),
+        ("control, failed notice", True, owed + job(status="failed") + turn, one(refused)),
+        ("control, a chain whose output is a refusal", True, owed + chain + turn, one(refused)),
+        ("control, output file missing", True, owed + chain + turn, {}),
+        ("control, another PR's line", True, owed + chain + turn, one(gu_queued_text(number=CI_PR + "1"))),
+        ("control, the line quoted mid-text", True, owed + chain + turn, one("it said: " + queued_line)),
+        ("control, a line for another head", True, owed + chain + turn, one(gu_queued_text(sha=new))),
+        ("control, dropped, then ready again and green", True, owed + chain + dropped + gu_owed(repo), one(queued_line)),
+        ("control, a newer confirm refused", True, owed + chain + dropped + job("bgu24b", then="; echo x") + turn, two),
+        ("control, a newer loop over N refused", True, owed + chain + dropped + job("bgu24b", command=loop) + turn, two),
+        ("dropped at the same head", False, owed + chain + dropped + turn, one(queued_line)),
+    ]
+    return gu_judge(rows)
+
+
+@case
+def GU25_a_running_confirm_that_names_no_pr_asks_nothing():
+    """GU25. green-unqueued: a background `merge --confirm` that names its PR by a variable or a loop, with no end
+    notice, asks nothing: started in the background, or moved there by its timeout. It covers only the ready PRs its
+    command holds, or every PR when it holds none, and never a PR marked ready after it started. Controls that ask: the
+    same job after a failed or a completed notice with no enqueued line, a loop over another ready PR, and a new ready
+    call after the job. A plain running confirm asks nothing"""
+    repo = gu_repo()
+    owed = gu_owed(repo)
+    turn = [prompt("go on")]
+    other = ready(CI_OTHER_PR)
+    other["cwd"] = repo
+
+    def job(command, **words):
+        return gu_job(repo, "bgu25", command=command, **words)
+
+    loop = "for n in %s; do merge $n --confirm; done" % CI_PR
+    variable = 'merge "$PR" --confirm'
+    over_other = "for n in %s; do merge $n --confirm; done" % CI_OTHER_PR
+    silent = {"bgu25": ""}
+    rows = [
+        ("loop", False, owed + job(loop) + turn, silent),
+        ("variable", False, owed + job(variable) + turn, silent),
+        ("loop moved by its timeout", False, owed + job(loop, timed_out=True) + turn, silent),
+        ("variable moved by its timeout", False, owed + job(variable, timed_out=True) + turn, silent),
+        ("plain confirm", False, owed + gu_job(repo, "bgu25") + turn, silent),
+        ("control, failed notice", True, owed + job(loop) + [notice("bgu25", "failed")] + turn, silent),
+        ("control, completed notice and no line", True, owed + job(variable) + [notice("bgu25")] + turn, silent),
+        ("control, a loop over another ready PR", True, owed + [other] + job(over_other) + turn, silent),
+        ("control, ready again after the job", True, owed + job(variable) + gu_owed(repo), silent),
+    ]
+    return gu_judge(rows)
+
+
+GU_HOLD_SPAWN = "2026-12-01T17:10:00.000Z"  # the Audit: spawn, six minutes before the Stop's clock GU_HOLD_NOW
+GU_HOLD_NOW = "2026-12-01T17:16:00+00:00"
+GU_HOLD_SID = "test-stall-watch-stop"  # the session run_stop's payload names
+GU_HOLD_READ = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nimport reread_check\n"
+                "print(reread_check.audit_held(json.loads(sys.argv[2]))[0])\n")
+
+
+@contextlib.contextmanager
+def audit_hold(flag):
+    """A config folder of its own whose audit flag holds the text flag (None: no flag file), and the Stop's clock at
+    GU_HOLD_NOW. Yields the flag's path."""
+    cfg = new_dir()
+    path = os.path.join(cfg, "state", "handoff", GU_HOLD_SID + ".audit")
+    os.makedirs(os.path.dirname(path))
+    if flag is not None:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(flag)
+    with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfg, "LOCAL_TIME_NOW": GU_HOLD_NOW}):
+        yield path
+
+
+def audit_spawn_records(report=False):
+    """The session's `Audit:` spawn, still running; report True adds its reply."""
+    spawn = {"type": "assistant", "timestamp": GU_HOLD_SPAWN, "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_audit", "name": "Agent",
+         "input": {"prompt": "Audit: compare the handoff with this session's transcript."}}]}}
+    reply = tool_result("toolu_audit", "MISSING\n- `#40001` no line in the handoff\nDONE\n- `#40002` merged\n")
+    return [spawn] + ([reply] if report else [])
+
+
+def audit_read(records):
+    """reread_check.audit_held's state for the session of records, read in a child of its own."""
+    payload = json.dumps({"session_id": GU_HOLD_SID, "transcript_path": transcript(records)})
+    done = subprocess.run([PY, "-c", GU_HOLD_READ, HERE, payload], capture_output=True, text=True, timeout=60)
+    return done.stdout.strip() if done.returncode == 0 else "crashed: " + done.stderr[-300:]
+
+
+@case
+def GU26_the_audit_hold_defers_the_ask():
+    """GU26. green-unqueued: while the compaction audit holds the session (flag `sent` with a running `Audit:` agent, or
+    `paused`) the Stop asks for no enqueue, stop_hook_active or not, and runs no gh. Controls: no flag asks, and the
+    agent's report present asks. A PR that an output file proves queued asks nothing, and the hold is not read for it"""
+    repo = gu_repo()
+    owed = gu_owed(repo)
+    problems = []
+    for flag, state in (("sent", "held"), ("paused", "paused")):
+        items = owed + audit_spawn_records()
+        with audit_hold(flag):
+            reads = audit_read(items)
+            if reads != state:
+                problems.append(f"the fixture with flag {flag} reads {reads!r}, want {state!r}")
+                continue
+            for active in (False, True):
+                run_problems, reason, calls = gu_run(items, stop_hook_active=active)
+                label = f"flag {flag}, stop_hook_active {active}"
+                problems += [f"{label}: {p}" for p in run_problems]
+                problems += expect(GU_WORDS not in reason, f"{label}: the Stop asks during the hold: {reason!r}")
+                problems += expect(calls == [], f"{label}: the Stop ran gh {calls!r} during the hold")
+    for label, flag, records in (("no flag", None, audit_spawn_records()),
+                                 ("the report is in", "sent", audit_spawn_records(report=True))):
+        with audit_hold(flag):
+            problems += [f"control, {label}: {p}" for p in gu_demand(owed + records)]
+    proven = owed + gu_job(repo, "bgu26", then="; echo done") + [notice("bgu26")] + audit_spawn_records(report=True)
+    with audit_hold("sent") as path:
+        problems += gu_judge([("proven queued", False, proven, {"bgu26": gu_queued_text()})])
+        problems += expect(os.path.isfile(path), "nothing was due and the Stop read the hold: the flag is gone")
+    return problems
 
 
 @case
