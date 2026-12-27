@@ -1,0 +1,1 @@
+- pick-check-replay-no-run-all: `.github/scripts/ci-scope.sh` runs every suite when no suite covers a changed .py path (pull request 5641). The replay in skills/ci-hygiene/pick_check.py does not model that, so for the `claude_settings` profile it may report a pick-miss that a push or queue run does not have. Read from the code, not run. Seen: 2026-12-24 x1

@@ -699,6 +699,6 @@ sh("handoff-checked-stamp: the same Bash cp with the P1 evidence in the transcri
 
 
 # =========================================================================== the machine-load brake
-# The brake's local cases are local runs. A cloud container sets CLAUDE_CODE_REMOTE=true, which turns the brake off, so the
+# The brake's local cases are local runs. A cloud container sets CLAUDE_CODE_REMOTE=true, which changes the brake, so the
 # suite drops it here, and a cloud case passes its own value to lb_decision_check (`remote`). No other case reads it.
 os.environ.pop("CLAUDE_CODE_REMOTE", None)

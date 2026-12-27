@@ -8,7 +8,8 @@ name: cancel-on-close
 # read-only. On a pull_request event the script re-reads the PR state and cancels nothing unless the PR is closed or an
 # open draft.
 # GitHub does not cancel a queue run whose group the queue replaced. The queue deletes a group's branch when the group
-# merges or is replaced, so the delete event cancels that branch's unmerged checks runs.
+# merges or is replaced, so the delete event cancels that branch's unmerged checks runs. A group that is already red when
+# the one ahead merges gets the required check posted as failed on that same delete, which needs checks: write.
 on:
   delete:
   pull_request:
@@ -22,6 +23,11 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
+
+# git ends a transfer that gets no byte: a `uses:` step, such as checkout, has no hang shell (decision hang-stop).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_TIME: "600"
 
 # Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
 # shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
@@ -37,6 +43,7 @@ jobs:
     # A job's permissions replace the top level, so contents: read is repeated for the checkout.
     permissions:
       actions: write
+      checks: write
       contents: read
       pull-requests: read
     steps:

@@ -1,0 +1,1 @@
+- failed-read-close-has-no-case: no case covers "That answers it" with the answers unread, where Send builds the body from the stored record (`skills/waiting-page/tests/page.test.mjs`). Found in round 1 of #5604. Seen: 2026-12-23 x1

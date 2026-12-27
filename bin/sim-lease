@@ -22,6 +22,8 @@ cannot be read (non-zero exit, bad JSON) refuses the take: exit 1, one stderr li
 (the owner's `simctl rename` or `create`; this tool runs neither), no lease, no queue place. The grant records the
 device's `udid` in the lease entry; the guard reads it from there. A device's iOS runtime is whatever it is on.
 
+No grant while macOS reports critical memory pressure (hooks/guard_load_brake.py MACOS_PRESSURE_CRITICAL; an unread level holds
+nothing). The same `sysctl` call as the load reads it.
 Limit on every grant: the load brake's CPU limit (decision machine-load-brake). The 5-minute
 load per CPU (the `sysctl` load over `sysctl -n hw.ncpu`) must be under the row load-per-cpu-darwin of hooks/limits.json, which
 hooks/guard_load_brake.py judge_cpu reads; this tool holds no load number and does not judge the 1-minute load.
@@ -34,7 +36,7 @@ under the same CPU limit; with every slot of the role named, it is not granted.
 The queue is strict FIFO: only its head is granted, so a later take never passes an earlier one.
 Reaping, on every call: a lease or waiter whose pid is dead, or whose `ps -o lstart=` start time differs from the one
 recorded at take, is dropped. A holder that dies therefore never needs to give.
-Load: `sysctl -n vm.loadavg` and, once per take, `sysctl -n hw.ncpu` (os.cpu_count() when that is unreadable). No-op: when `uname -s` is not Darwin, or CI or GITHUB_ACTIONS equals `true`,
+Load: `sysctl -n vm.loadavg kern.memorystatus_vm_pressure_level` and, once per take, `sysctl -n hw.ncpu` (os.cpu_count() when that is unreadable). No-op: when `uname -s` is not Darwin, or CI or GITHUB_ACTIONS equals `true`,
 take prints `none` (with --udid too) and exits 0, give exits 0, and no file is written. On Darwin, a no-op take also prints one stderr
 line saying no lease was taken. Any other CI value, such as `false` or empty, is not a no-op.
 Start times: `ps` runs with TZ=UTC, so a start time recorded under one TZ matches the same process read under another.
@@ -95,15 +97,21 @@ def start_time(pid):
 
 
 def read_load():
-    """(1-minute, 5-minute, 15-minute) as the raw strings of `sysctl -n vm.loadavg`, or None when unreadable."""
-    parts = out(["sysctl", "-n", "vm.loadavg"]).replace("{", " ").replace("}", " ").split()
-    if len(parts) < 3:
-        return None
+    """(load, critical) from one `sysctl` of two names. load is (1-minute, 5-minute, 15-minute) as the raw strings of vm.loadavg,
+    or None when unreadable. critical is True at macOS's critical memory pressure, False below it, None when unread."""
+    lines = out(["sysctl", "-n", "vm.loadavg", "kern.memorystatus_vm_pressure_level"]).splitlines()
+    parts = lines[0].replace("{", " ").replace("}", " ").split() if lines else []
     try:
         [float(p) for p in parts[:3]]
+        load = tuple(parts[:3]) if len(parts) >= 3 else None
     except ValueError:
-        return None
-    return tuple(parts[:3])
+        load = None
+    try:
+        level = int(lines[1])
+    except (IndexError, ValueError):
+        return load, None
+    import guard_load_brake
+    return load, level >= guard_load_brake.MACOS_PRESSURE_CRITICAL
 
 
 def read_ncpu():
@@ -240,10 +248,10 @@ class State:
         return next((e for e in self.data["leases"] if e["pid"] == pid), None)
 
 
-def decide(data, entry, load, ncpu, ids, avoid=()):
+def decide(data, entry, load, ncpu, ids, avoid=(), critical=None):
     """The slot for entry (`1`, `2` or `pro`) when it may be granted now, else None. ids maps each slot to its device
     udid; a slot whose udid is in avoid is not granted, and slot 2 then counts slot 1 as taken."""
-    if load is None or data["queue"][0]["pid"] != entry["pid"] or cpu_over(load, ncpu):
+    if load is None or critical or data["queue"][0]["pid"] != entry["pid"] or cpu_over(load, ncpu):
         return None
     held = {e["slot"] for e in data["leases"]}
     if entry["device"] == "pro":
@@ -256,12 +264,13 @@ def decide(data, entry, load, ncpu, ids, avoid=()):
     return None
 
 
-def describe(data, load, ncpu):
+def describe(data, load, ncpu, critical=None):
     holders = ", ".join("slot %s pid %s (%s)" % (e["slot"], e["pid"], e["device"]) for e in data["leases"]) or "none"
     waiters = ", ".join("pid %s (%s)" % (e["pid"], e["device"]) for e in data["queue"]) or "none"
     shown = ("unreadable" if load is None else
              "1-min %s 5-min %s 15-min %s (%.2f per CPU on %d CPUs)" % (load + (float(load[1]) / ncpu, ncpu)))
-    return "holders: %s; waiting: %s; load %s" % (holders, waiters, shown)
+    pressure = "; memory pressure is critical" if critical else ""
+    return "holders: %s; waiting: %s; load %s%s" % (holders, waiters, shown, pressure)
 
 
 def shown(slot, args, udid):
@@ -306,15 +315,15 @@ def cmd_take(args):
                     return 0
                 if not any(e["pid"] == pid for e in st.data["queue"]):
                     st.data["queue"].append(entry)
-                load = read_load()
-                slot = decide(st.data, entry, load, ncpu, ids, avoid)
+                load, critical = read_load()
+                slot = decide(st.data, entry, load, ncpu, ids, avoid, critical)
                 if slot:
                     st.data["queue"] = [e for e in st.data["queue"] if e["pid"] != pid]
                     st.data["leases"].append(dict(entry, slot=slot, udid=ids[slot]))
                     granted = True
                     print(shown(slot, args, ids[slot]))
                     return 0
-                last = describe(st.data, load, ncpu)
+                last = describe(st.data, load, ncpu, critical)
             now = time.monotonic()
             if now >= deadline:
                 print("sim-lease: no %s lease for pid %d after %ds; %s" % (args.device, pid, wait, last),
@@ -347,7 +356,7 @@ def cmd_status(_args):
                                                                         e.get("session") or "-", e.get("udid") or "-"))
         for e in st.data["queue"]:
             print("waiter pid %s device %s session %s" % (e["pid"], e["device"], e.get("session") or "-"))
-    load = read_load()
+    load = read_load()[0]
     print("load %s" % ("unreadable" if load is None else "1-min %s 5-min %s 15-min %s" % load))
     return 0
 

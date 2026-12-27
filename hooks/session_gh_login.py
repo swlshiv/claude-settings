@@ -22,7 +22,7 @@ It does nothing when CLAUDE_ENV_FILE is unset or empty. Apart from that removal,
 GITHUB_TOKEN is already set (cloud, or the owner's own token) or when gh is not on PATH. A CLAUDE_GH_LOGIN that names
 neither login adds nothing and prints one line on stderr. A token that is empty, holds a character outside letters, digits, `_`, `.` and `-`, or comes from a
 failed or hung gh adds nothing. It never switches gh's active login and never reads gh's config file. It sets no
-CLAUDE_GH_OWNER, which would step the gh shim aside.
+CLAUDE_GH_OWNER, which would step the gh shim aside: the shim reads a covered repo through an App whatever token is set.
 """
 import json
 import os
@@ -116,7 +116,7 @@ def with_lines(current, lines):
 
 def without_literal(current):
     """`current` without the `export GH_TOKEN=` lines that hold a literal value, or None when it has none. The login line
-    goes too when no `export GH_TOKEN=` line is left: bin/gh reads it as "this hook set GH_TOKEN"."""
+    goes too when no `export GH_TOKEN=` line is left: it marks that this hook set GH_TOKEN."""
     token_prefix, login_prefix = OWN_PREFIXES
     rows = current.splitlines(keepends=True)
     kept = [row for row in rows if not row.startswith(token_prefix) or "$" in row or "`" in row]

@@ -13,11 +13,14 @@ Modes:
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
-  A typed message removes a `!!` or `??` title code (decision session-title-status).
+  When a typed message ends a `!!` or `??` title code, it prints the rename line (decision session-title-status).
 - --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
   because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
   read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
+
+A typed message also fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, which states the
+cost; decision fast-forward-clean-start). It prints a line when the checkout moved.
 
 Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it; elsewhere use `now-central --fill`. Never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
@@ -26,7 +29,6 @@ Plain stdout is context for UserPromptSubmit. SubagentStart takes context only a
 A prompt turn holds all its output until the run ends (`Printed`). When a judge call failed in this process, the output is
 instead one JSON object: the shared alert as `systemMessage`, and as `additionalContext` the judge line, then the held text (decision judge-fail-alert;
 decision_watch.emit_judge_alert). The object is the whole of stdout, so no line follows it.
-A turn that removes a title code prints one object too: `sessionTitle`, and the held text as `additionalContext`.
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
@@ -67,13 +69,16 @@ text's first line, so it adds no line. A read with `out_dir` returns file paths 
 `<url>|<doc_id>|<at>` in `<session_id>.inbox.pagenotes`, and a key already there saves nothing. A failed
 save prints a PostToolUse `additionalContext` saying the note was not saved. Cost: one process start
 per ArtifactData call. Files are written only when a read of `answers` returns a new note: the inbox
-and the pagenotes file.
+and the pagenotes file. `bin/mail take` saves a captured answer's note through the same function (save_page_notes),
+with the mail's address in the key.
 
 Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
-default branch's file. Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
+default branch's file. A hosted repo (lint/layout.py hosted_page) prints no line. A repo with a swlshiv origin and the default
+record branch pays one `git show` of its page mark only when a line is about to print, which the counts below leave out.
+Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
 or packed-refs takes a walk up to `.git` and a few file checks, with no git and no import of the page tool. A repo whose extras
-file names no page returns after that file read. Any other repo with nothing changed imports the page tool and reads the extras file, imports the record branch reader and takes a few stats, with no git. git runs, read-only, only when the session first
+file names no page returns after that file read, with the page tool imported and no git. Any other repo with nothing changed imports the page tool and reads the extras file, imports the record branch reader and takes a few stats, with no git. git runs, read-only, only when the session first
 checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's record branch ref on origin, origin/HEAD or origin/main, a
 packed-refs file, the local page stamp or the url in the repo's extras file changed since: 2 starts with an extras file that
 names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
@@ -354,15 +359,15 @@ def is_bash_input_echo(prompt):
     return _only_blocks("bash-input|bash-stdout|bash-stderr", prompt)
 
 
-def own_prompt_record(prompt, transcript, titles=None):
+def own_prompt_record(prompt, transcript, titles=None, checkins=None):
     """(the prompt's own record, whether it is the last user or assistant record in the transcript's tail), or
     (None, False) when none is found. The record is the last one in the transcript's tail whose words equal the prompt
     (override._own_record). Unknown is (None, False): no path, an unreadable transcript, no matching record, or any error.
     Cost: one read of the transcript's last MiB (override._tail_scan gives the records and the last conversation offset
-    from that one read, and a `titles` list takes the tail's custom titles)."""
+    from that one read, and the `titles` and `checkins` lists take the tail's custom titles and check-in texts)."""
     try:
         import override  # imported here, as grant_override does: the module loads only for an ordinary prompt
-        found, last = override._tail_scan(transcript, titles)
+        found, last = override._tail_scan(transcript, titles, checkins)
         at = override._own_record(found, override._typed(prompt))
         rec = next((r for pos, r in found if pos == at), None) if at is not None else None
         return rec, rec is not None and last == at
@@ -430,8 +435,8 @@ def _past_app_blocks(prompt):
 
 def capture(raw, stamp, titles=None):
     """Saves one owner prompt to the inbox. `raw` is the hook's stdin as bytes. -> True when a person typed the
-    prompt: it passed the inbox's skips and no app frame (shared_names.BEHIND_BLOCK_HEADS) is at its head. A `titles`
-    list takes the custom titles of the transcript tail that the capture reads."""
+    prompt: it passed the inbox's skips, no frame (shared_names.BEHIND_BLOCK_HEADS) is at its head, and it is not the
+    text of a check-in that the transcript tail sets. A `titles` list takes the custom titles of that tail."""
     hook = json.loads(raw.decode("utf-8"))
     prompt = hook.get("prompt")
     paths = inbox_paths(hook.get("session_id"))
@@ -452,12 +457,14 @@ def capture(raw, stamp, titles=None):
         return  # a notice is not an owner message
     if is_bash_input_echo(words):
         return
-    rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"), titles)
+    checkins = []
+    rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"), titles, checkins)
     if is_harness_record(rec, is_last):
         return  # a session's own timed check-in is no owner message
     try:
         from shared_names import BEHIND_BLOCK_HEADS
-        typed = not words.strip().startswith(BEHIND_BLOCK_HEADS)
+        import override
+        typed = not words.strip().startswith(BEHIND_BLOCK_HEADS) and not override.is_checkin_text(prompt, checkins)
     except ImportError:
         typed = False  # unknown: the title keeps its code
     err = save_message(paths[0], stamp, words)
@@ -473,13 +480,25 @@ def capture(raw, stamp, titles=None):
     return typed
 
 
-def cleared_title(raw, titles=()):
-    """The session title an owner's typed message sets (hooks/title_status.py), or None."""
+def title_line(raw, titles=()):
+    """The title line that an owner's typed message calls for (hooks/title_status.py), or None."""
     try:
         import title_status
-        return title_status.cleared_title(json.loads(raw.decode("utf-8")), titles)
+        return title_status.message_line(json.loads(raw.decode("utf-8")), titles)
     except Exception:  # advisory and quiet: the title keeps its code
         return None
+
+
+def checkout_move_line(raw):
+    """An owner prompt fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, decision
+    fast-forward-clean-start). Prints its line when it moved. Advisory: an error goes to stderr."""
+    try:
+        import clean_forward
+        text = clean_forward.forward(json.loads(raw.decode("utf-8")), prompt=True)
+        if text:
+            print(text)
+    except Exception as e:
+        print("local_time: checkout move: %s" % e, file=sys.stderr)
 
 
 def _strings(obj):
@@ -546,17 +565,30 @@ def page_note(raw):
     if (hook.get("tool_name") != "ArtifactData" or not isinstance(inp, dict)
             or inp.get("action") != "get" or inp.get("collection") != "answers"):
         return
-    paths = inbox_paths(hook.get("session_id"))
+    failures = save_page_notes(hook.get("session_id"), inp.get("url"), _documents(hook.get("tool_response")))
+    if failures:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PostToolUse",
+            "additionalContext": page_note_failure_text(failures)}}))
+
+
+def save_page_notes(session_id, source, documents):
+    """Saves each new owner message of each (doc_id, answer data) in `documents` to the session's inbox, once per
+    `source|doc_id|at` key: `--page-note` and `bin/mail take` call it. `source` is the page's url or the mail's address.
+    Returns the error text of each note that was not saved, or None when there are notes and no inbox for `session_id`."""
+    paths = inbox_paths(session_id)
     notes = []
-    for doc_id, data in _documents(hook.get("tool_response")):
+    for doc_id, data in documents:
         if data.get("parked") is True:
             continue  # a parked act's note is the entry's own text, not the owner's words
         for note, at in _owner_messages(data):
             if isinstance(note, str) and note.strip() and note.strip() != "accepted pick":
                 notes.append((doc_id, dict(data, note=note, at=at)))
-    if paths is None or not notes:
-        return
-    keys_path = page_notes_path(hook.get("session_id"))
+    if not notes:
+        return []
+    if paths is None:
+        return None
+    keys_path = page_notes_path(session_id)
     try:
         with open(keys_path, "rb") as f:  # bytes, split on "\n" only: a key may hold U+2028 or "\r"
             seen = set(f.read().decode("utf-8", "replace").split("\n"))
@@ -565,7 +597,7 @@ def page_note(raw):
     failures = []
     for doc_id, data in notes:
         at = data.get("at")
-        key = "%s|%s|%s" % (inp.get("url"), doc_id, at)
+        key = "%s|%s|%s" % (source, doc_id, at)
         if "\n" in key or key in seen:
             continue
         stamp = line(lambda: _at_clock(at))[len("Local time: "):]
@@ -579,10 +611,7 @@ def page_note(raw):
                 f.write((key + "\n").encode("utf-8", "replace"))
         except OSError as e:
             print("local_time: page note key: %s" % e, file=sys.stderr)
-    if failures:
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "additionalContext": page_note_failure_text(failures)}}))
+    return failures
 
 
 def grant_override(raw, at):
@@ -620,9 +649,9 @@ def grant_override(raw, at):
             result = override.grant_override_ask(hook.get("session_id"), hook.get("prompt"), at,
                                                  transcript=hook.get("transcript_path"),
                                                  source=hook.get("source"))
-        if result is None:  # a relayed grant: only a quote that equals one whole record the owner typed in the sender's chat
+        if result is None:  # a relayed grant: a whole record the owner typed in the sender's chat, carried by an open step
             result = override.grant_relayed(hook.get("session_id"), hook.get("prompt"), at,
-                                            transcript=hook.get("transcript_path"))
+                                            transcript=hook.get("transcript_path"), cwd=hook.get("cwd"))
         if result:
             print(override_line(result))
     except (ValueError, AttributeError):
@@ -641,7 +670,6 @@ class Printed:
     def __init__(self, out):
         self.out = out
         self.written = []
-        self.title = None  # the session title this prompt sets, if any
 
     def write(self, text):
         self.written.append(text)
@@ -660,17 +688,12 @@ class Printed:
         Otherwise each chunk goes out in its own try, so a chunk stdout cannot encode becomes one stderr line and the rest still print."""
         dw = sys.modules.get("decision_watch")
         output = {"hookEventName": "UserPromptSubmit", "additionalContext": self.text().rstrip("\n")}
-        if self.title is not None:
-            output["sessionTitle"] = self.title
         try:
             if dw is not None and dw.judge_alert():
                 dw.emit_judge_alert({"hookSpecificOutput": output})
                 return
         except Exception as e:  # the alert is advisory: the plain text still goes out
             print("local_time: judge alert: %s" % e, file=sys.stderr)
-        if self.title is not None:  # only the JSON form carries a title
-            self.out.write(json.dumps({"hookSpecificOutput": output}) + "\n")
-            return
         for chunk in self.written:
             try:
                 self.out.write(chunk)
@@ -735,15 +758,9 @@ def page_behind_line(raw):
         if not (os.path.isfile(os.path.join(lint, "layout.py")) and os.path.isfile(os.path.join(tool, "stale_pages.py"))):
             return
         sys.path.insert(0, lint)
-        url = None  # no extras file: turn_line reads the default branch's, which runs git, only after a watched file changed
-        if own:
-            import layout
-            url = layout.waiting_page(root)
-            if url == "unknown":
-                return
         sys.path.insert(0, tool)  # stale_pages imports splice from its own folder
         import stale_pages
-        text = stale_pages.turn_line(root, url, base)
+        text = stale_pages.turn_line(root, None, base)  # it reads the page's link: the extras file's, else the default branch's
         if text:
             print(text)
     except Exception as e:  # advisory: the time line, the capture and the mail still run
@@ -833,7 +850,10 @@ def main(argv):
             try:
                 titles = []
                 if capture(raw, stamp[len("Local time: "):], titles):
-                    seen.title = cleared_title(raw, titles)
+                    rename = title_line(raw, titles)
+                    if rename:
+                        print(rename)
+                    checkout_move_line(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
             try:

@@ -60,9 +60,9 @@ NOT_BUILT = object()  # chat_page_label_hit is not in hooks/question_form.py yet
 # The two options of the owner's question, as the page holds them. Letter = position: a is Keep it as is.
 OPTIONS = [
     {"key": "a", "id": "keep-as-is", "label": "Keep it as is", "gain": "No new form on the shared allow list.",
-     "lose": "Each batch waits until the coordinator wakes."},
+     "lose": "Each batch waits until the coordinator wakes.", "source": tqf.tcj.LOSS_SOURCE},
     {"key": "b", "id": "allow-merge-role", "label": "Allow merge --role",
-     "gain": "The runner merges each batch alone.", "lose": "A second merge form on the shared allow list."},
+     "gain": "The runner merges each batch alone.", "lose": "A second merge form on the shared allow list.", "source": tqf.tcj.LOSS_SOURCE},
 ]
 # The chat lines for OPTIONS. CHAT_B_MISMATCH names a different option for letter b: it is no prefix of the label.
 CHAT_A = "a) Keep it as is"
@@ -170,7 +170,7 @@ def case_fn_letter_missing_from_chat_passes():
 
 
 def case_fn_letter_is_position():
-    options = copy.deepcopy(OPTIONS) + [{"key": "c", "id": "wait-a-day", "label": "Wait a day", "gain": "g", "lose": "l"}]
+    options = copy.deepcopy(OPTIONS) + [{"key": "c", "id": "wait-a-day", "label": "Wait a day", "gain": "g", "lose": "l", "source": tqf.tcj.LOSS_SOURCE}]
     fn_refuse("fn: letter c is the third option's position, so a differing c is refused",
               fn_label(ITEM, options, chat_question((CHAT_A, CHAT_B, "c) Hold for a day"))), "c")
 
@@ -449,7 +449,7 @@ def case_wire_footer_second_item_is_allowed():
 
 def options_with_c():
     """OPTIONS plus a third option, c, that no chat question in these cases writes."""
-    return copy.deepcopy(OPTIONS) + [{"key": "c", "id": "wait-a-day", "label": "Wait a day", "gain": "g", "lose": "l"}]
+    return copy.deepcopy(OPTIONS) + [{"key": "c", "id": "wait-a-day", "label": "Wait a day", "gain": "g", "lose": "l", "source": tqf.tcj.LOSS_SOURCE}]
 
 
 def wire_checked_or_noted(name, call, transcript):
@@ -681,6 +681,8 @@ def decision_with(**over):
     """The data of a decision whose option b widens a shared tool. Keys in `over` set or replace fields."""
     options = [{"key": "a", "label": "Keep it as is", "gain": "g", "lose": "l"},
                {"key": "b", "label": "Allow merge --role", "gain": "g", "lose": "l", "widens": True}]
+    for option in options:
+        option["source"] = tqf.tcj.LOSS_SOURCE
     data = {"kind": "decision", "options": options}
     data.update(over)
     return data

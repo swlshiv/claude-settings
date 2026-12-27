@@ -34,6 +34,7 @@ import hashlib
 import itertools
 import json
 import os
+import pathlib
 import queue
 import random
 import re
@@ -45,6 +46,8 @@ import tempfile
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+
+from select_words import select_argv
 
 # A saved verdict is filed under this version too: bump it when a change alters what a verdict means.
 MUTATE_TOOL_VERSION = "1"
@@ -80,9 +83,9 @@ def anchor_files(folder: str):
     proc_env.py, the one home of the exec-environment session-tag read, then reread_check.py,
     the one home of the handoff-unread and compaction-audit checks the guard calls, then own_session.py, the one home of
     the own get_session read that guard_merge.py and lint/report_guard.py both import, then shared_names.py, the one home
-    of the brief marker rows the guard reads."""
+    of the brief marker rows the guard reads, then start_session_audit.py, the PostToolUse start checks the guard suite runs."""
     shared = [os.path.join(folder, name) for name in ("git_reads.py", "proc_env.py", "reread_check.py", "own_session.py",
-                                                      "shared_names.py")]
+                                                      "shared_names.py", "start_session_audit.py")]
     return guard_files(folder) + [path for path in shared if os.path.exists(path)]
 
 
@@ -170,7 +173,9 @@ def assemble_mutations(table, folder: str):
 def guard_tree(dest: str) -> None:
     """Copy every module in HOOKS_DIR (module_files) and every data file beside them (data_files) into `dest`, so a
     copied guard.py finds its siblings beside it, never the real ones, and a module they import or a file they read
-    cannot be left out."""
+    cannot be left out. bin/verdict goes to <parent of dest>/bin/verdict, where _nowindow.py looks for it, so `dest`
+    sits one folder below a folder the caller owns. A verdict already there stays: copies that share a parent run at
+    the same time, and a rewrite could be read half done."""
     os.makedirs(dest, exist_ok=True)
     for path in module_files(HOOKS_DIR) + data_files(HOOKS_DIR):
         shutil.copy(path, dest)
@@ -178,6 +183,12 @@ def guard_tree(dest: str) -> None:
     prompt = os.path.join(HOOKS_DIR, "precompact_handoff_prompt.md")
     if os.path.isfile(prompt):
         shutil.copy(prompt, dest)
+    # A copy with no bin/verdict has no hang check, so every hang limit read from it is 0.
+    verdict = os.path.join(HOOKS_DIR, os.pardir, "bin", "verdict")
+    beside = os.path.join(os.path.dirname(os.path.abspath(dest)), "bin")
+    if os.path.isfile(verdict) and not os.path.isfile(os.path.join(beside, "verdict")):
+        os.makedirs(beside, exist_ok=True)
+        shutil.copy(verdict, beside)
 
 
 def find_anchor(folder: str, old: str, files=None):
@@ -918,7 +929,7 @@ def run_suite_file(folder: str, rel: str, timeout: float = None, argv=None, clas
     return (classify or classify_run)(code, output, timed_out), time.time() - started
 
 
-_LIVE_GROUPS = set()  # process group ids of the children running now, so a signal can kill them
+_LIVE_GROUPS = set()  # the Popen of each child running now, each its group's leader, so a signal can kill it
 _LIVE_LOCK = threading.RLock()  # re-entrant: a signal handler runs on the main thread, which may hold it
 _STOP = threading.Event()  # set by `request_stop`: no child starts after it
 CUT = object()  # a mutant the budget cut: `_replay_in` scores it not_run and counts it in a note
@@ -927,7 +938,7 @@ CUT = object()  # a mutant the budget cut: `_replay_in` scores it not_run and co
 _VERDICT = {}  # bin/verdict as a module, loaded once: its hang_wait is the one hang check
 
 
-def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None):
+def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None, beat: bool = True):
     """Run `command` in its own process group and return (exit code, output, timed_out). Output goes to a file:
     a grandchild that holds a pipe open would make a pipe read wait for it. `stderr` None merges the error
     stream into the output; a file takes it apart. The child is registered while it runs, so `request_stop` kills it.
@@ -935,7 +946,8 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
     With no `timeout`, the only stop is the hang stop: bin/verdict's `hang_wait`, at the N of
     `_nowindow.hang_seconds_default()`, which ends a child that prints nothing and uses no CPU for N seconds.
     A `timeout` in seconds is a cap a caller passed on purpose, and past it the group is killed. Either stop
-    returns timed_out True. Raises RuntimeError once `request_stop` has been called."""
+    returns timed_out True. `beat` False keeps the wait's heartbeat lines off this process's stdout, for a caller
+    whose stdout is a report. Raises RuntimeError once `request_stop` has been called."""
     import _nowindow  # lazy: this module defines names only at import (see the docstring)
     hang = 0
     if timeout is None:
@@ -951,21 +963,21 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
                 raise RuntimeError("the replay was stopped")
             proc = _nowindow.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT if stderr is None else stderr,
                                    stdin=subprocess.DEVNULL, env=env, **extra)
-            _LIVE_GROUPS.add(proc.pid)
+            _LIVE_GROUPS.add(proc)
         try:
             if timeout is not None:
                 proc.wait(timeout=timeout)
             else:
                 if hang:
                     _nowindow.put_in_job(proc)
-                timed_out = _VERDICT["module"].hang_wait(proc, log, hang, beat=True)[1] is not None
+                timed_out = _VERDICT["module"].hang_wait(proc, log, hang, beat=beat)[1] is not None
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_group(proc.pid, proc)
             proc.wait()
         finally:
             with _LIVE_LOCK:
-                _LIVE_GROUPS.discard(proc.pid)
+                _LIVE_GROUPS.discard(proc)
         if timed_out:
             _kill_group(proc.pid, proc)  # a process the stop's tree walk missed may still hold the group
         log.seek(0)
@@ -973,15 +985,21 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
     return proc.returncode, output, timed_out
 
 
-def _kill_group(pid: int, proc=None) -> None:
+def _kill_group(pid: int, proc) -> None:
+    """Kill the child `proc` and what it started."""
+    if os.name == "posix":
+        _kill_group_posix(pid, proc)
+    else:
+        import _nowindow
+        _nowindow.kill_tree_now(proc)  # the one home of the Windows tree kill and its ended-child check
+
+
+def _kill_group_posix(pid: int, proc) -> None:
+    """A process group outlives its leader, so it is killed after the child ended too."""
     try:
-        if os.name == "posix":
-            os.killpg(pid, signal.SIGKILL)
-        elif proc is not None:
-            proc.kill()
+        os.killpg(pid, signal.SIGKILL)
     except OSError:
-        if proc is not None:
-            proc.kill()
+        proc.kill()
 
 
 def request_stop() -> None:
@@ -989,8 +1007,8 @@ def request_stop() -> None:
     `finally` blocks of a replay can remove its checkouts."""
     with _LIVE_LOCK:
         _STOP.set()
-        for pid in list(_LIVE_GROUPS):
-            _kill_group(pid)
+        for proc in list(_LIVE_GROUPS):
+            _kill_group(proc.pid, proc)
 
 
 def clear_stop() -> None:
@@ -1154,16 +1172,23 @@ def format_report(rows, gold=None) -> str:
 # the command runs in (optional), "install": argv, or a list of argv, run once per lockfile hash, install and link, with the
 # lockfile beside it in the deps folder (None for no install), "lockfile": its path in the repository,
 # "link": the folder the install makes, linked into each checkout beside the lockfile (None for none),
-# "select": argv with {path}, run in a checkout at the pull request's commit, that prints the suites which
+# "select": argv with the placeholders of hooks/select_words.py, run in a checkout at the pull request's commit, that prints the suites which
 # test one product file (a changed suite is run on the mutants of that file only when its line is listed; a select
-# that fails, or is missing, runs every changed suite and adds a row note). A script the argv names that the commit
+# that fails, or is missing, runs every changed suite and adds a row note; a line `all: <reason>` with no suite beside
+# it does the same, and under `select_all` runs every suite at the commit). A part whose `code` is
+# mutate_guard.NO_PRODUCT only lets an edited test file run, and readers of `select` leave it out.
+# A script the argv names that the commit
 # lacks is read from the clone's HEAD instead, with its whole folder, so the siblings it loads come along; the row
 # names it. The commit's own copy wins. Only a part with a "/" is a script path: a bare command name resolves on
 # PATH, so a bare root name such as `select.sh` is never served from HEAD; `./select.sh` is, with the whole tree,
 # "suite_filter": {"paths": regex, "keep": a SUITE_FILTERS name} (optional); a changed file that "tests" matches
 # and "paths" matches is a suite only when the filter reads its text as one,
 # "sparse_skip": top folders left out of each checkout}. A profile of {"parts": {name: profile}} runs
-# each part and keeps the rows that hold something.
+# each part and keeps the rows that hold something. A part with "pick_only": True is skipped, and named on `progress`.
+# Its `tests` still tells `--changed` why a file that only its suites reach is not scored.
+
+PICK_ONLY_WHY = "its suites are pick_only"
+OTHER_PART_WHY = "its suites are in parts that do not score it"
 
 _MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from ")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -1283,11 +1308,16 @@ SUITE_FILTERS = {"defines_checks": defines_checks}
 
 
 def _is_suite(repo: str, sha: str, profile: dict, path: str) -> bool:
+    return _passes_filter(profile, path, lambda: _file_at(repo, sha, path))
+
+
+def _passes_filter(profile: dict, path: str, read) -> bool:
+    """Whether `profile`'s `suite_filter` reads `path` as a suite. `read()` gives the file's bytes."""
     rule = profile.get("suite_filter")
     if not rule or not re.search(rule["paths"], path):
         return True
     try:
-        text = _file_at(repo, sha, path).decode("utf-8")
+        text = read().decode("utf-8")
     except UnicodeDecodeError:
         return True
     return SUITE_FILTERS[rule["keep"]](text)
@@ -1405,7 +1435,25 @@ def _replay_row(repo: str, sha: str) -> dict:
     number, title = _pr_of(repo, sha)
     return {"pr": number, "sha": sha, "title": title, "status": "UNKNOWN", "reason": "", "made": 0,
             "killed": 0, "crashed": 0, "timeout": 0, "survived": 0, "not_run": 0, "survivors": [], "not_run_at": [],
-            "unusable": {}, "skipped": {}, "notes": []}
+            "not_scored_at": [], "unusable": {}, "skipped": {}, "notes": []}
+
+
+def edited_suites(repo: str, sha: str, profile: dict, files: dict) -> list:
+    """The suites of `profile` among `files` ({path: status}, as `_changed_files` reads them) that `sha` still
+    holds, sorted. A deleted file is none. A `pick_only` part names none, since its suites run nowhere."""
+    if profile.get("pick_only"):
+        return []
+    tests_re = re.compile(profile["tests"])
+    suites = sorted(p for p, s in files.items() if s != "D" and tests_re.search(p))
+    return [p for p in suites if _is_suite(repo, sha, profile, p)]
+
+
+def suite_command(profile: dict, suite: str, folder) -> list:
+    """The argv that runs `suite` under `profile`, with `folder` as the install folder. The caller runs it in the
+    profile's `cwd`. `suite` may be `file::family` (`split_suite`): the argv names the file."""
+    suite, cwd_rel = split_suite(suite)[0], profile.get("cwd", "")
+    rel = os.path.relpath(suite, cwd_rel) if cwd_rel else suite
+    return [part.replace("{suite}", rel).replace("{deps}", folder or "") for part in profile["argv"]]
 
 
 def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, suite_timeout: float = None,
@@ -1428,13 +1476,15 @@ def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, sui
     change that is no merge commit can be scored from its merge base. `select_all` (the `--changed` mode)
     runs, on the mutants of each file, every suite the profile's `select` lists for it, changed or not;
     a change with no suite is then no NO_TESTS row, and a mutant no suite reaches is not_run, with its
-    line in `not_run_at`. Without `select_all`, only changed suites run.
+    line in `not_run_at`. A file whose listed suites are all in other parts (the profile's `others`, which
+    `replay_profile` sets) is not scored: its mutants are not_run, and each is in `not_scored_at` as (path,
+    line, label, why), not in `not_run_at`. Without `select_all`, only changed suites run.
     `wall_deadline` makes `pr_budget` a wall deadline: when it passes, the suites still running are killed
     (`request_stop`), and each mutant they ran is not_run, never crashed or survived. A note counts the
     mutants the budget cut. The stop is cleared on the way out. Without it, a running mutant is let finish."""
     started = time.time()
     row = _replay_row(repo, sha)
-    code_re, tests_re = re.compile(profile["code"]), re.compile(profile["tests"])
+    code_re = re.compile(profile["code"])
     not_re = re.compile(profile["code_not"]) if profile.get("code_not") else None
     base = base or "%s^1" % sha
     try:
@@ -1444,8 +1494,7 @@ def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, sui
         row["no_run_cause"] = row["reason"]
         return row
     code = sorted(p for p, s in files.items() if s != "D" and code_re.search(p) and not (not_re and not_re.search(p)))
-    suites = sorted(p for p, s in files.items() if s != "D" and tests_re.search(p))
-    suites = [p for p in suites if _is_suite(repo, sha, profile, p)]
+    suites = edited_suites(repo, sha, profile, files)
     if not code:
         row["status"] = "NO_PRODUCT"
         return row
@@ -1483,10 +1532,17 @@ def _head_copy(repo: str, rel: str, own: str):
     return found if os.path.isfile(found) else None
 
 
-def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float = None, head=None):
+def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float = None, head=None,
+                   said_all: set = None, elsewhere: dict = None):
     """The changed `suites` that the profile's `select` lists for product file `path`, run in checkout `dest`:
-    (suites or None, note). None means no list: select is missing from the profile, or failed, and the note says why
-    for a failure. A suite name is a line of the output; any other line is ignored. A line may be `file::family`
+    (suites or None, note). None means no list: select is missing from the profile, failed, or printed a line
+    `all: <reason>` and named no suite beside it (it cannot tell). An `all:` line beside named suites leaves the list
+    standing. The note says why for a failure and for each `all:` line. An `all:` that gives no list adds `path` to
+    `said_all`.
+    With `suites` None, no `all:` line and no suite named, a listed file that `dest` holds and that is a suite of
+    another part (the profile's `others`, those parts: its `tests` match, and its `suite_filter` keeps it) puts `path`
+    in `elsewhere` with the why: PICK_ONLY_WHY when a pick_only part holds every such name, else OTHER_PART_WHY.
+    A suite name is a line of the output; any other line is ignored. A line may be `file::family`
     (`split_suite`): the regex and the file check read its file part. With `suites` None, every listed line that the
     profile's `tests` regex matches and `dest` holds is a suite, changed or not. Otherwise a changed file is chosen by
     its own line, and by each family line listed for it.
@@ -1498,7 +1554,7 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
         return None, ""
     argv = [head(part) or part if head and "/" in part and "{" not in part
             and not os.path.exists(os.path.join(dest, part)) else part for part in select]
-    argv = [part.replace("{path}", path) for part in argv]
+    argv = select_argv(argv, path)
     try:
         code, output, timed_out = run_in_group(argv, dest, timeout)
     except OSError as error:
@@ -1506,16 +1562,40 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
     if timed_out or code != 0:
         return None, "%s: select %s, every changed suite runs" % (path, "timed out" if timed_out else "exited %d" % code)
     listed = {line.strip() for line in output.splitlines()}
+    # `all::family` is a family line of a file named `all`, not the picker's `all:` answer
+    cannot_tell = sorted(line for line in listed if line.startswith("all:") and not line.startswith("all::"))
+    note = ""
+    if cannot_tell or suites is None:  # the suites the answer names, changed or not
+        named = sorted(name for name in listed if name and re.search(profile["tests"], split_suite(name)[0])
+                       and os.path.isfile(os.path.join(dest, split_suite(name)[0])))
+    if cannot_tell:
+        said = "%s: select said `%s`" % (path, "`, `".join(cannot_tell))
+        if not named:  # no list beside it: the picker cannot tell, so every test
+            if said_all is not None:
+                said_all.add(path)
+            return None, "%s, every %s runs" % (said, "test" if suites is None else "changed suite")
+        note = "%s, the suites it lists stand" % said  # a list beside it is the answer
     if suites is None:
-        return sorted(name for name in listed if name and re.search(profile["tests"], split_suite(name)[0])
-                      and os.path.isfile(os.path.join(dest, split_suite(name)[0]))), ""
+        others = profile.get("others", ())
+        if not named and elsewhere is not None:
+            def holders(suite):
+                file = os.path.join(dest, suite)
+                return [other for other in others if os.path.isfile(file) and re.search(other["tests"], suite)
+                        and _passes_filter(other, suite, lambda: pathlib.Path(file).read_bytes())]
+
+            held = [holders(split_suite(name)[0]) for name in listed if name]
+            held = [parts for parts in held if parts]
+            if held:
+                pick = all(any(other.get("pick_only") for other in parts) for parts in held)
+                elsewhere[path] = PICK_ONLY_WHY if pick else OTHER_PART_WHY
+        return named, note
     chosen = []
     for suite in suites:
         if suite in listed:
             chosen.append(suite)
         # a changed file that the select lists by family: each of its `file::family` lines
         chosen.extend(sorted(name for name in listed if split_suite(name)[1] and split_suite(name)[0] == suite))
-    return chosen, ""
+    return chosen, note
 
 
 def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, suite_timeout, jobs, deps,
@@ -1562,11 +1642,6 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
     cwd_rel = profile.get("cwd", "")
     classify = CLASSIFIERS[profile["classify"]]
 
-    def command(suite):
-        suite = split_suite(suite)[0]
-        rel = os.path.relpath(suite, cwd_rel) if cwd_rel else suite
-        return [part.replace("{suite}", rel).replace("{deps}", folder or "") for part in profile["argv"]]
-
     count = max(1, min(jobs, max(len(suites), len(mutants))))
     spare = queue.Queue()
     made_dirs = []
@@ -1590,7 +1665,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 spare.put(dest)
 
         def run_one(dest, suite, bound):
-            return run_suite_file(dest, suite, bound, argv=command(suite), classify=classify,
+            return run_suite_file(dest, suite, bound, argv=suite_command(profile, suite, folder), classify=classify,
                                   cwd=os.path.join(dest, cwd_rel))
 
         # The suites that `select` lists for each file. None for a file means no list (no select, or it failed): the
@@ -1606,14 +1681,18 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                     row["notes"].append("%s: missing at the commit, read from HEAD" % part)
             return head_copies[part]
 
-        listed_by = {}
+        listed_by, said_all, elsewhere = {}, set(), {}
         for path in paths:
             listed, note = borrow(lambda dest: _select_suites(profile, dest, path, None if select_all else changed,
-                                                              suite_timeout, head))
+                                                              suite_timeout, head, said_all, elsewhere))
             if note:
                 row["notes"].append(note)
             listed_by[path] = listed
         if select_all:
+            if said_all:  # an `all:` answer: every suite the commit holds, changed or not
+                held = _git(repo, "ls-tree", "-r", "-z", "--name-only", sha).split("\0")
+                every = edited_suites(repo, sha, profile, {name: "A" for name in held if name})
+                listed_by.update({path: every for path in said_all})
             suites = sorted({name for path in paths for name in (changed if listed_by[path] is None
                                                                   else listed_by[path])})
         else:
@@ -1648,7 +1727,9 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 allowed[path] = [suite for suite in usable if suite in changed]
                 continue
             allowed[path] = [suite for suite in usable if suite in listed]
-            if not allowed[path]:
+            if path in elsewhere:
+                row["notes"].append("%s: %s, not scored" % (path, elsewhere[path]))
+            elif not allowed[path]:
                 who = "suite" if select_all else "changed suite"
                 row["notes"].append("%s: %s" % (path, "no %s reaches it" % who if not listed else
                                                 "the %ss that reach it are unusable" % who))
@@ -1713,7 +1794,10 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
     for (path, label, _text), kinds in zip(mutants, outcomes):
         if kinds is None or kinds is CUT:
             row["not_run"] += 1
-            row["not_run_at"].append((path, _line_of(label), label))
+            if path in elsewhere:
+                row["not_scored_at"].append((path, _line_of(label), label, elsewhere[path]))
+            else:
+                row["not_run_at"].append((path, _line_of(label), label))
             cut += kinds is CUT
         elif "assert" in kinds:
             row["killed"] += 1
@@ -1729,6 +1813,10 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
         row["notes"].append("the budget cut %d of %d mutants: not_run" % (cut, len(mutants)))
     if row["not_run"] == row["made"]:
         row["reason"] = "no mutant ran (%d not run)" % row["not_run"]
+        if len(row["not_scored_at"]) == row["made"]:  # every mutant is not scored: the reason says why
+            whys = sorted({why for _path, _line, _label, why in row["not_scored_at"]})
+            row["reason"] += (": %s, not scored" % whys[0] if len(whys) == 1
+                              else ": the suites that reach them are not scored")
         return row
     if parse_errors:
         # a rate over the files that parsed would read as the whole pull request's
@@ -1764,9 +1852,16 @@ def replay_profile(repo: str, sha: str, profile: dict, **options) -> list:
         return [safely(profile)]
     rows = []
     for name, part in profile["parts"].items():
-        row = safely(part)
+        if part.get("pick_only"):
+            if options.get("progress"):
+                options["progress"]("part %s skipped: it is pick_only, so no mutant of it is made or counted" % name)
+            continue
+        others = [other for other_name, other in profile["parts"].items() if other_name != name]
+        row = safely(dict(part, others=others))
         row["part"] = name
         rows.append(row)
+    if not rows:  # every part is pick_only
+        return []
     live = [row for row in rows if row["status"] != "NO_PRODUCT"]
     if live:
         return live
@@ -1821,24 +1916,29 @@ def format_replay(rows) -> str:
 def changed_summary(rows) -> dict:
     """The totals of the rows that `--changed` scored: made, killed, crashed, survived, not_run, and `untested`, the
     sorted unique `path:line` of each line with a mutant that survived or was not run. A line with one killed and one
-    surviving mutant is untested: the share counts mutants, and the list names the lines where a wrong edit got through."""
+    surviving mutant is untested: the share counts mutants, and the list names the lines where a wrong edit got through.
+    A mutant that is not scored is counted in not_run, and its line is in `not_scored` (`path:line (why)`), not in
+    `untested`."""
     total = {key: sum(row.get(key, 0) for row in rows)
              for key in ("made", "killed", "crashed", "timeout", "survived", "not_run")}
     lines = {(path, line) for row in rows for path, line, _label in row.get("survivors", []) + row.get("not_run_at", [])}
     total["untested"] = ["%s:%d" % pair for pair in sorted(lines)]
+    unscored = {(path, line, why) for row in rows for path, line, _label, why in row.get("not_scored_at", [])}
+    total["not_scored"] = ["%s:%d (%s)" % where for where in sorted(unscored)]
     return total
 
 
 def format_changed(rows) -> str:
     """The `--changed` report: each row as `format_replay_row` writes it, then one `catch share: K/R` line (K killed over R
     mutants that ran, a crash is no kill; a percentage only when R is above 0, so UNKNOWN never reads as a rate), then one
-    `untested: path:line` line for each untested line."""
+    `untested: path:line` line for each untested line, then one `not scored: path:line (why)` line for each not scored."""
     total = changed_summary(rows)
     ran = total["made"] - total["not_run"]
     lines = [format_replay_row(row) for row in rows]
     share = "%.1f%%" % (100.0 * total["killed"] / ran) if ran else ""
     lines.append("catch share: %d/%d%s" % (total["killed"], ran, " (%s)" % share if share else ""))
     lines.extend("untested: %s" % where for where in total["untested"])
+    lines.extend("not scored: %s" % where for where in total["not_scored"])
     return "\n".join(lines)
 
 

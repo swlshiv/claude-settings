@@ -245,6 +245,5 @@ class CiteTests(unittest.TestCase):
         self.assertEqual(code, 2, "an unreadable registry exited %d, not 2 (unknown). Output:\n%s" % (code, out))
         self.assertIn("check_artifact_cites: unknown:", out, "an unreadable registry printed no unknown line. Output:\n" + out)
 
-
 if __name__ == "__main__":
     unittest.main()

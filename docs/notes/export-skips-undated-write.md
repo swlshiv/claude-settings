@@ -1,0 +1,1 @@
+- export-skips-undated-write: The exact git copy of the waiting page (#5664) looks for writes made after its lists. A write record with no timestamp counts as time 0, so the export ignores it and says nothing. No real record without a timestamp was seen. Source: fix check of #5664. Seen: 2026-12-24 x1

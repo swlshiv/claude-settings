@@ -15,11 +15,11 @@ from guard_merge import (
     BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON, brief_hit, brief_roster_hit, step_dup_hit, step_pr_hit,
 )
 from guard_rule9 import (
-    FLOOR_WORD, LANE_EFFORT_REASON, LANE_MODEL_FLOOR_REASON, LANE_REPO_TAG_REASON, LANE_START_SETTINGS_REASON,
-    below_the_floor, floor_hit, held_model, lane_effort_hit, lane_repo_tag_hit,
+    FLOOR_WORD, LANE_EFFORT_REASON, LANE_MODEL_FLOOR_REASON, LANE_START_SETTINGS_REASON,
+    below_the_floor, floor_hit, held_model, lane_effort_hit,
     lane_start_settings_hit,
 )
-from shared_names import REPO_TAG, is_lane_create_session
+from shared_names import is_lane_create_session
 
 
 def owner_names_family(payload, family, role=None, turn=None) -> bool:
@@ -64,7 +64,7 @@ LANE_START_COUNT = "%d lane-start rules broken:"
 def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge_step: bool = True,
                     session_id: str = "") -> list:
     """[(rule, reason, matched)] for each lane-start rule a create_session call that is a lane start breaks, in judge order,
-    or [] for a call that is no lane start or breaks none. The six rules come first; lane-step-dup (part one, the live
+    or [] for a call that is no lane start or breaks none. The five rules come first; lane-step-dup (part one, the live
     carrier read from `transcript`) follows them. The one collection, read by judge() and by bin/lane-start, so the
     helper checks its own start with the rules the guard applies. Each rule is judged by its own function, so a read that
     fails open there fails open here. `judge_step` False leaves lane-step-dup out, for a caller with no transcript to
@@ -77,7 +77,7 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
         hits.append(("lane-one-topic", briefed[1], briefed[0]))
     # lane-step-dup part two sits where main judged it, right after lane-one-topic and ahead of the rest, so a start that
     # breaks another rule and holds a step an open pull request holds is still filed under it and names the pull request.
-    held = step_pr_hit(tool, tool_input, transcript) if judge_step else None
+    held = step_pr_hit(tool, tool_input, transcript, cwd=cwd) if judge_step else None
     if held:
         hits.append(("lane-step-dup", held[1], held[0]))
     named_id = brief_roster_hit(tool, tool_input, cwd)
@@ -90,9 +90,6 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
     lane_prompt = lane_effort_hit(tool, tool_input)
     if lane_prompt:
         hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))
-    repo_tag_hit_tags, lane_repo = lane_repo_tag_hit(tool, tool_input, cwd)
-    if repo_tag_hit_tags:
-        hits.append(("lane-repo-tag", LANE_REPO_TAG_REASON % (REPO_TAG + (lane_repo or "<owner>/<name>")), repo_tag_hit_tags))
     lane_missing = lane_start_settings_hit(tool, tool_input)
     if lane_missing:
         hits.append(("lane-start-settings", LANE_START_SETTINGS_REASON, lane_missing))
@@ -125,7 +122,6 @@ def refuse_lane_start(tool: str, hits: list) -> None:
             "brief-ids-in-roster": ("brief-ids-in-roster", BRIEF_ID_REASON),
             "agent-model-floor": ("agent-model-floor", LANE_MODEL_FLOOR_REASON),
             "lane-effort-pin": ("lane-effort-pin", LANE_EFFORT_REASON),
-            "lane-repo-tag": ("lane-repo-tag", LANE_REPO_TAG_REASON),
             "lane-start-settings": ("lane-start-settings", LANE_START_SETTINGS_REASON),
         }.get(rule, ("lane-one-topic", BRIEF_TOPIC_REASON))
         last = len(rest) == 1

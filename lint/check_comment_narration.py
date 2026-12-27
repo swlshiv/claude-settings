@@ -9,8 +9,8 @@ Only lines the diff against the merge base adds can fail, so old lines never do.
 Languages come from the rows of lint/code_check_standard.json (extensions, and shebangs for a file with no
 extension): python, typescript, javascript, astro, swift and shell. Python comments come from `tokenize`, docstrings
 from `ast`. JS, TS and Astro comments come from one lint/comment_scan.mjs process that parses with the pinned
-TypeScript. Swift and shell comments come from one-pass scanners in this file. The same words in any string, and in
-a shell heredoc body, never fail.
+TypeScript. Swift comments come from lint/swift_scan.py, and shell comments from a one-pass scanner in this
+file. The same words in any string, and in a shell heredoc body, never fail.
 
 Exit 0 clean. Exit 1 on a hit, printed as `path:line: pattern: matched text`.
 Exit 2 when the base or a file cannot be read: an unread diff is never a clean one. An unread file does not stop
@@ -34,6 +34,7 @@ sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import layout  # noqa: E402  the one home of where a repo keeps its decisions (lint/layout.py)
 import diff_moves  # noqa: E402  the one home of a moved line (lint/diff_moves.py)
+import swift_scan  # noqa: E402  the one home of the Swift reader (lint/swift_scan.py)
 
 class DatedText:
     """A date pattern that skips a date a rule or a limit runs on: the word effective, valid, until or expires,
@@ -305,79 +306,6 @@ def narrated_lines(path):
                     yield n, rows[n - 1]
 
 
-def swift_block_end(src, i):
-    """Index after the nested block comment that opens at i; the end of the file when it never closes."""
-    depth, j = 0, i
-    while j < len(src):
-        if src.startswith("/*", j):
-            depth += 1
-            j += 2
-        elif src.startswith("*/", j):
-            depth -= 1
-            j += 2
-            if depth == 0:
-                return j
-        else:
-            j += 1
-    return j
-
-
-def swift_string_end(src, i, hashes, triple, spans):
-    """Index after the string whose body starts at i. An interpolation inside it is code, so it may hold comments and
-    strings of its own; swift_code_end adds those comments to spans. A raw string takes `#` marks on its escapes."""
-    close = ('"' * (3 if triple else 1)) + "#" * hashes
-    escape = "\\" + "#" * hashes
-    while i < len(src):
-        if src.startswith(close, i):
-            return i + len(close)
-        if src.startswith(escape, i):
-            i += len(escape)
-            if src.startswith("(", i):
-                i = swift_code_end(src, i + 1, spans, True)
-            else:
-                i += 1
-        elif src[i] == "\n" and not triple:
-            return i + 1
-        else:
-            i += 1
-    return i
-
-
-def swift_code_end(src, i, spans, in_interpolation=False):
-    """Scan code from i, adding each comment as (start, end) to spans. In an interpolation, stop after its `)`."""
-    depth = 0
-    while i < len(src):
-        if src.startswith("//", i):
-            end = src.find("\n", i)
-            end = len(src) if end < 0 else end
-            spans.append((i, end))
-            i = end
-        elif src.startswith("/*", i):
-            end = swift_block_end(src, i)
-            spans.append((i, end))
-            i = end
-        elif src[i] in '"#':
-            k = i
-            while k < len(src) and src[k] == "#":
-                k += 1
-            if k < len(src) and src[k] == '"':
-                triple = src.startswith('"""', k)
-                i = swift_string_end(src, k + (3 if triple else 1), k - i, triple, spans)
-            else:
-                i = k + 1  # a `#if` or `#warning` directive, not a raw string
-        elif src[i] == "(":
-            depth += 1
-            i += 1
-        elif src[i] == ")":
-            if in_interpolation and depth == 0:
-                return i + 1
-            depth -= 1
-            i += 1
-        else:
-            i += 1
-    return i
-
-
 def swift_comments(path):
     """Yield (line, text) for each line of each comment in a Swift file."""
     try:
@@ -387,8 +315,7 @@ def swift_comments(path):
         raise Unread("%s: cannot read: %s" % (path, e))
     src = re.sub(r"\r\n|\r", "\n", src)
     starts = [0] + [m.end() for m in re.finditer("\n", src)]
-    spans = []
-    swift_code_end(src, 0, spans)
+    spans, _ = swift_scan.scan(src)
     for start, end in spans:
         line = bisect.bisect_right(starts, start)
         for k, text in enumerate(src[start:end].split("\n")):

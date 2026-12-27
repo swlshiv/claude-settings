@@ -17,6 +17,7 @@ class Host:
         self.take_base = None  # confirm sets it to the base it read under the lock; merge compares the base it reads just before the PUT with it
         self.pending_lifted = False  # confirm sets it when a lane-lint PASS on the live head lifted a pending run: merge then sends the PUT past a BLOCKED read, and GitHub refuses it or not
         self.cwd = cwd    # where `gh` runs, so it names the repo of that directory
+        self.passed_head = None  # the head the ready pass checked, set by draft_step: a cloud ready() marks no other
         self.ignore = ignore or {}  # check name -> reason, from ignore_checks()
         self.warned = set()  # (check name, link) already warned about, so a poll loop prints each line once
         self.heads_fetch = None  # (code, output) of this run's one fetch_branch_heads, made by merge_state only when a commit is missing; None before it
@@ -41,40 +42,52 @@ class Host:
     merged_at = None  # the pull request's merged_at, set by merge from its read after the PUT; None when that read did not show this head merged
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
     before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
+    resend_check = None  # set by merge around its PUT: runs before each resend of a write, never of a GET, and False stops it (retry_net)
+    instead = None  # set by api around its own gh call: gh asks it on a rate limit, before the wait, and True means another identity takes the read, so the failed reply returns at once. Not a keyword of gh, so an override with fewer keywords keeps working
 
-    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False):
+    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False, once=False):
         """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
         `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
-        of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry inside `shared_deadline` (the guard's hard hook budget has no room for a pause).
-        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
-        raw = []
+        of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry where merge.no_retry says so (a hook's read has no room for a pause).
+        `once`: no retry at all, a rate limit included.
+        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403, 404 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
+        instead, self.instead = self.instead, None  # taken at the start, so a gh call made inside a wait never sees it
+        raw, left = [], []
         env = {**_m.os.environ, "GH_TOKEN": token} if token else None
 
         def call():
             c, out = _m.sh(["gh", *args], cwd=cwd, stdout_only=True, env=env)
             out = out.replace(token, "***") if token else out  # at the source, so no retry line, NetStop text or caller's output can carry the token
-            raw[:] = [out]
+            raw[:] = [out, c]
             return c, out
 
         def app_refused():
             return app and bool(_m.APP_REFUSED.match(raw[0]))
-        c, out, self.net_retries = _m.retry_net(call, self.pause, _m.NET_RETRIES if _m._READ_DEADLINE is None else 0, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, app_refused)
+
+        def final():
+            body = _m.split_headers(raw[0])[1]
+            if instead and _m.is_net(raw[1], body) and _m.RATE_LIMIT.search(body) and instead():
+                left.append(True)
+            return app_refused() or bool(left)
+        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if once or _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, final, None if _m.net_method(args) == "GET" else self.resend_check)
         self.count_call(args, 1 + self.net_retries, app)
         if "-i" in args:
             self.note_budget(_m.split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
-        if _m.is_net(c, out) and not app_refused():
+        if _m.is_net(c, out) and not (app_refused() or left):
             raise _m.NetStop(f"network error from `gh {' '.join(args[:2])}`, still failing after {self.net_retries} retries. Nothing was reverted. Run again.\n{out}")
         return c, raw[0] if "-i" in args else out
 
     def count_call(self, args, calls, app=False):
         """Add `calls` to the count of the route `args` names: the audit's reader (`merge --audit-prs`) prints the counts. A `gh api` call counts under its method and route
-        template, any other gh call under its first two words. `app`: the calls were the App's, counted in app_calls; the owner's go under the phase now running (_PHASE), if any."""
+        template, any other gh call under its first two words. `app`: the calls were the App's, counted in app_calls; the owner's go under the phase this thread is running (_PHASE), if any."""
         key = (_m.net_method(args), _m.route_template(args[1])) if args[:1] == ["api"] and len(args) > 1 else ("gh", " ".join(args[:2]))
-        self.route_counts[key] = self.route_counts.get(key, 0) + calls
-        if app:
-            self.app_calls += calls
-        elif _m._PHASE is not None:
-            self.phase_counts[_m._PHASE] = self.phase_counts.get(_m._PHASE, 0) + calls
+        phase = getattr(_m._PHASE, "name", None)
+        with _m._SHARED_LOCK:
+            self.route_counts[key] = self.route_counts.get(key, 0) + calls
+            if app:
+                self.app_calls += calls
+            elif phase is not None:
+                self.phase_counts[phase] = self.phase_counts.get(phase, 0) + calls
 
     def note_budget(self, headers, app=False):
         """Keep the budget a reply's headers name. A reply with no header block (a transport error) leaves the last one in place; a header that is missing
@@ -132,7 +145,7 @@ class Host:
             self.origin_name = (None if c else git_reads.origin_slug(url)) or ""
         return self.origin_name or None
 
-    def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True, token=None):
+    def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True, token=None, once=False, owner=False):
         """-> (code, output) of one REST call, through Host.gh so its retries hold. `token` is that one call's GH_TOKEN (Host.gh). The repo is Host.repo, else the repo of the working directory.
         `fields` go out as -f fields: a GET must say -X GET, or gh sends them as a POST body. A query value never goes in the route, because the
         Windows .cmd shim of gh lets cmd.exe split an argument at '&'.
@@ -142,8 +155,9 @@ class Host:
         A GET is kept for the run, keyed on its route and query, and a repeat is no call: `memo=False` always reads (a poll that waits for a change). Any other method
         clears the memo. A bulk read (`bulk`, or inside bulk_reads) is refused below a tenth of the budget (refuse_bulk); it is always sent and never kept, so it
         reads fresh. A write is never refused.
-        A GET of an App route with no `token` goes with the App's token (app_token). A 401, 403 or 429 to it is sent again as the owner, with one line;
-        a 401 also drops the token (drop_app_token)."""
+        A GET of an App route with no `token` goes with an App's token (app_token). A 401, 403, 404 or 429 to it is sent again as the owner, with one line;
+        a 401 also drops the token (drop_app_token). Any GET with no `token` that meets the owner's rate limit goes to an App in place of the wait.
+        `owner`: the read stays with the owner's login, on a rate limit too, for an answer that depends on who asks."""
         route = f"repos/{self.repo}" if self.repo else "repos/{owner}/{repo}"
         wants_headers = "-i" in extra
         extra = extra if wants_headers else (*extra, "-i")
@@ -157,21 +171,38 @@ class Host:
         if keep and memo and not bulk and key in self.memo:
             c, out = self.memo[key]
             return c, out if wants_headers else _m.split_headers(out)[1]
-        app = _m.app_token(self, rel) if keep and token is None and _m.net_method([*args, *extra]) == "GET" else None
+        app = _m.app_token(self, rel) if keep and token is None and not owner and _m.net_method([*args, *extra]) == "GET" else None
         if keep and bulk:
             self.refuse_bulk(rel or "(repo)", app=bool(app))
-        opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app))) if v}
-        if body is None:
-            c, out = self.gh([*args, *extra], self.cwd, **opts)
-        else:
+        spare = []  # the App token that takes over a read the owner's rate limit stopped
+
+        def instead():
+            spare[:] = filter(None, [_m.app_token(self, rel, rate_limited=True)])
+            return bool(spare)
+
+        def send():
+            takes_over = instead if keep and not app and not owner and token is None and _m.net_method([*args, *extra]) == "GET" else None
+            opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app)), ("once", once)) if v}
+            if body is None:
+                self.instead = takes_over
+                try:
+                    return self.gh([*args, *extra], self.cwd, **opts)
+                finally:
+                    self.instead = None
             fd, tmp = _m.tempfile.mkstemp(prefix="merge-body-", suffix=".json")
             try:
                 with _m.os.fdopen(fd, "w", encoding="utf-8") as f:
                     _m.json.dump(body, f)
-                c, out = self.gh([*args, "--input", tmp, *extra], self.cwd, **opts)
+                return self.gh([*args, "--input", tmp, *extra], self.cwd, **opts)
             finally:
                 with _m.contextlib.suppress(OSError):
                     _m.os.unlink(tmp)
+
+        c, out = send()
+        if spare:
+            app = spare[0]
+            print(f"merge: the owner's login hit GitHub's rate limit on the read of {rel}, so an App reads it {_m.APP_CITE}.", file=_m.sys.stderr)
+            c, out = send()
         refused = _m.APP_REFUSED.match(out) if app and c else None
         if refused:
             if refused.group(1) == "401":
@@ -271,6 +302,16 @@ class Host:
             raise _m.Stop(f"{len(hits)} open pull requests have the head {branch}: name the pull request by its number")
         return hits[0]
 
+    def can_push(self):
+        """-> permissions.push of the repository for the owner's login: True, False, or None when the read failed or holds no such boolean.
+        With no Host.repo, gh fills the route, so the repository judged is the one whose pull requests open_pulls lists (a fork's parent included)."""
+        try:
+            c, out = self.api("", owner=True, memo=False)
+            push = None if c else _m.json.loads(out)["permissions"]["push"]
+        except (_m.Stop, OSError, ValueError, KeyError, TypeError):
+            return None
+        return push if isinstance(push, bool) else None
+
     def open_pulls(self):
         """-> the open pull requests (drafts too), every page, as `GET pulls` lists them. A failed read is a Stop, never an empty list."""
         return self.pages("pulls", fields={"state": "open"})
@@ -309,6 +350,10 @@ class Host:
     def on_base(self, base, sha):
         """True when the branch `base` contains the commit `sha` (holds_head_gh, one compare read). A failed read is a Stop."""
         return self.holds_head_gh(sha, base)
+
+    def has_failed_job(self, run_id):
+        """True when a job of the run failed (queue_runs.job_failed). Every page, never the memo. A failed read is a Stop."""
+        return any(map(_m.queue_runs_module().job_failed, self.pages(f"actions/runs/{run_id}/jobs", "jobs", memo=False)))
 
     def cancel_run(self, run_id):
         """Cancel one workflow run. -> (True, "") or (False, why)."""
@@ -672,9 +717,69 @@ class Host:
         c, out = self.gh(["api", "graphql", "-f", f"query={mutation}", "-f", f"id={node}", *fields], self.cwd)
         return (False, out) if c else (True, "")
 
+    def queue_branch_prs(self, base):
+        """-> the numbers of the pull requests that have a queue branch on `base` (the name's form: queue_runs.QUEUE_BRANCH), lowest first, every page, never the memo. GitHub makes a branch only for an
+        entry in the build window, so a later entry is not in the list. A failed read, or a name of another form, is a Stop."""
+        refs = self.pages(f"git/matching-refs/heads/gh-readonly-queue/{base}/pr-", memo=False)
+        try:
+            found = [_m.queue_runs_module().QUEUE_BRANCH.match(r["ref"].removeprefix("refs/heads/")).group(1, 2) for r in refs]
+            if any(b != base for b, _ in found):
+                raise ValueError("a branch of another base")
+            return sorted({int(m) for _, m in found})
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise _m.Stop(f"the queue branch list of {base} cannot be read {_m.READ_CITE}: {refs}") from None
+
+    @staticmethod
+    def queue_events(rows):
+        """-> [(id, added, row)] of the merge-queue events among the issue event `rows`, oldest first. GitHub's ids grow with time. A row of another shape raises KeyError or TypeError."""
+        import ci_wake  # hooks/ci_wake.py: the one home of the two event names
+        return sorted(((e["id"], e["event"] == ci_wake.QUEUE_ADDED, e) for e in rows if e["event"] in (ci_wake.QUEUE_ADDED, ci_wake.QUEUE_REMOVED)), key=lambda e: e[0])
+
+    def last_queue_event(self, n):
+        """-> (id, added) of the newest merge-queue event of pull request n, or None when it has none. Every page, never the memo. A failed read is a Stop."""
+        rows = self.pages(f"issues/{n}/events", memo=False)
+        try:
+            events = self.queue_events(rows)
+        except (KeyError, TypeError) as e:
+            raise _m.Stop(f"the events of #{n} cannot be read {_m.READ_CITE}: {type(e).__name__}: {e}") from None
+        return events[-1][:2] if events else None
+
+    def recently_queued(self):
+        """-> the numbers of the pull requests whose newest merge-queue event, among the repo's newest 100 issue events, is an add. One read, never the memo. A failed read is a Stop."""
+        c, out = self.api("issues/events", fields={"per_page": 100}, memo=False)
+        try:
+            if c:
+                raise ValueError(out)
+            newest = {e["issue"]["number"]: added for _, added, e in self.queue_events(_m.json.loads(out))}
+        except (ValueError, KeyError, TypeError) as e:
+            raise _m.Stop(f"the repo's newest events cannot be read, so an entry with no queue branch is unread {_m.READ_CITE}: {type(e).__name__}: {e}") from None
+        return {m for m, added in newest.items() if added}
+
+    def cloud_queue_entries(self):
+        """queue_entries for a cloud session, by REST: the queue branches, then the repo's newest events, then one read of each entry's pull request for its head. The order is by number, since a branch
+        tells no position. An entry has no branch while its branch lags, or past the build window: its event shows it then, and one line names it. An event is left out when its pull request is not open on this base.
+        Not seen: an entry with no branch whose add is older than the newest 100 events. Only a full build window holds one that long, and queue_clash says so."""
+        entries, unseen = [], []
+        branches = self.queue_branch_prs(self.base)
+        for m in sorted({*branches, *self.recently_queued()}):
+            try:
+                pr = self.read_pr(m)
+            except (ValueError, KeyError, TypeError) as e:
+                raise _m.Stop(f"the pull request #{m} of the merge queue of {self.base} cannot be read {_m.READ_CITE}: {type(e).__name__}: {e}") from None
+            if m not in branches:
+                if pr["state"] != "OPEN" or pr["base"] != self.base:
+                    continue
+                unseen.append(f"#{m}")
+            entries.append((m, pr["head"]))
+        if unseen:
+            _m.say(f"merge: {', '.join(unseen)} in the merge queue of {self.base} with no queue branch yet, read from the queue events.")
+        return entries
+
     def queue_entries(self):
-        """-> [(number, head sha)] of the base's merge-queue entries in queue order, an entry GitHub marks UNMERGEABLE (QUEUE_ENTRY_GONE) left out; [] when the base has no queue. One GraphQL read
-        (a cloud session has none: HTTP 403, so confirm never calls it there). A failed read, or a queue of more than 100 entries, raises Stop."""
+        """-> [(number, head sha)] of the base's merge-queue entries in queue order, an entry GitHub marks UNMERGEABLE (QUEUE_ENTRY_GONE) left out; [] when the base has no queue. One GraphQL read.
+        A cloud session has no GraphQL (HTTP 403), so it reads the entries by REST (cloud_queue_entries). A failed read, or a queue of more than 100 entries, raises Stop."""
+        if _m.is_cloud():
+            return self.cloud_queue_entries()
         owner, _, name = (self.repo or "").partition("/")
         who = ["-F", f"owner={owner}", "-F", f"name={name}"] if name else ["-F", "owner={owner}", "-F", "name={repo}"]  # gh fills {owner} and {repo} from the working directory's repository
         c, out = self.gh(["api", "graphql", *who, "-F", f"branch={self.base}", "-f", f"query={_m.QUEUE_ENTRIES_QUERY}"], self.cwd)
@@ -813,7 +918,7 @@ class Host:
 
     def draft_ready_rows(self, sha, groups):
         """-> {declared row: (verdict, link)} for the ready rows the newest checks run of the head `sha` ran, from one runs read and one jobs read, or None when that run is not finished
-        (a head with no run reads {}: the busy Mac refuses the one and runs the rows for the other, draft_step). `groups` is ready_job_groups of the
+        (a head with no run reads {}: draft_step refuses the one and runs the rows for the other). `groups` is ready_job_groups of the
         rows asked for. A row is read when its job finished with success or failure and holds a step of the row's bare name: step success is "pass", failure is "fail", and skipped
         is "skip" only in a job that succeeded (CI's scope job skipped the step for the diff, as `ci-job --scoped` does here). Any other row is left out, so the caller runs it here:
         no run of the head, a run not finished, a job skipped, cancelled or missing, a step missing or cancelled, a skipped step in a failed job. A failed read is a Stop, never an empty answer.
@@ -1135,7 +1240,7 @@ class Host:
         `sha` is a head the caller already read (the review list has it from the pull request list); with none, the pull request is read.
         A failed read, a network fault included, is "unknown (...)": the caller never reads it as green.
         Under merge.requiredChecks "none" or "first-proof" it reads no check and no run, and is green, unless `needs_proof`: a repo with "none" runs no CI (decision private-repos-no-ci).
-        `needs_proof` (confirm, from needs_head_proof): the one required check is the ROLLUP_JOB rollup, and the read is made whatever the host holds."""
+        `needs_proof` (confirm, the preview's head checks line and the ready pass, from needs_head_proof): the one required check is the ROLLUP_JOB rollup, and the read is made whatever the host holds."""
         if _m.waits_on_no_check(self.required) and not needs_proof:
             return "green"
         try:
@@ -1200,21 +1305,19 @@ class Host:
         Under "first-proof" (needs_head_proof) it reads as a list does, with the ROLLUP_JOB rollup the one check that must pass: a head with no rollup row is pending, never green.
         Another ready PR's running CI holds no merge (per-lane merge), and the branch protection feeds no verdict here, so neither is read.
         Its `gh` calls (the pull request, the check runs, the commit statuses, the workflow runs; a branch name adds the open pull request list;
-        a head whose check runs link more than one run adds one more workflow runs read) share one deadline (SH_TIMEOUT, the guard's one budget for this whole
-        read) instead of each getting it afresh, so a hung gh holds the whole read for one deadline,
-        not one per call."""
+        a head whose check runs link more than one run adds one more workflow runs read) have no total time: in a hook each stops only on the
+        silence window (enter_hook), and the first that hangs ends the read."""
         try:
-            with _m.shared_deadline(_m.SH_TIMEOUT):
-                num = self.pr_number(n)  # a number: pr() of a number reads nothing more
-                info = self.pr(num)
-                first = _m.needs_head_proof(self.required)
-                if self.required == "none" or _m.head_none_stamp(self.cwd or ".", info["head"], _m.DEFAULT_CONFIG, base=info["base"]) is not None:  # glossary-ok: the existing merge.py function that reads a head's stamp.json, not a Verified line
-                    return "green", ""  # no CI run is read: the base's stamp says none, or a setup head's own stamp does (decision private-repos-no-ci)
-                got = self.checks(num, warn=False, sha=info["head"])
-                red, pending, _ = self.classify(got, [_m.ROLLUP_JOB] if first else [], self.ignore, info["branch"])
-                runs = self.runs(info["head"])
-                red, pending = self.settle(red, pending, *self.judge_runs(runs))
-                unseen = not got and not runs and not nothing_is_green
+            num = self.pr_number(n)  # a number: pr() of a number reads nothing more
+            info = self.pr(num)
+            first = _m.needs_head_proof(self.required)
+            if self.required == "none" or _m.head_none_stamp(self.cwd or ".", info["head"], _m.DEFAULT_CONFIG, base=info["base"]) is not None:  # glossary-ok: the existing merge.py function that reads a head's stamp.json, not a Verified line
+                return "green", ""  # no CI run is read: the base's stamp says none, or a setup head's own stamp does (decision private-repos-no-ci)
+            got = self.checks(num, warn=False, sha=info["head"])
+            red, pending, _ = self.classify(got, [_m.ROLLUP_JOB] if first else [], self.ignore, info["branch"])
+            runs = self.runs(info["head"])
+            red, pending = self.settle(red, pending, *self.judge_runs(runs))
+            unseen = not got and not runs and not nothing_is_green
         except _m.subprocess.TimeoutExpired:  # its text names the resolved program path
             return "unknown", "a gh call timed out"
         except Exception as e:  # Stop, a missing gh, malformed JSON: all unread
@@ -1236,17 +1339,210 @@ class Host:
         self.pause(30)  # no gh call: the next pass reads the checks (decision ci-wait-reads-run-status)
 
     def ready(self, n):
-        """Mark a draft ready after the records step. -> (ok, why). Locally `gh pr ready <n>`. A cloud session gets HTTP 403 on that GraphQL call, so
-        it sends nothing and answers (False, the routes): the caller prints them. The REST route is unmeasured (route pr-ready-gh-api-cloud). A failed call is (False, its output)."""
-        if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            return False, f"a cloud session has no GraphQL. {_m.READY_ROUTES}"
+        """Mark a draft ready after the draft step. -> (ok, why). Locally `gh pr ready <n>`. A failed call is (False, its output). A cloud session gets HTTP 403 on
+        that GraphQL call, so it goes by REST (cloud_ready)."""
+        if _m.is_cloud():
+            return self.cloud_ready(n)
         c, out = self.gh(["pr", "ready", str(n), *self._repo_args()], self.cwd, idempotent=True)
         return (False, out) if c else (True, "")
+
+    def cloud_ready(self, n):
+        """POST pulls/<n>/ccr/ready_for_review, then read the pull request back. -> (True, "") only when it reads as no draft at the head the ready pass checked.
+        A cloud session has marked a pull request ready this way (route pr-ready-gh-api-cloud). A moved head is read before the POST too, since a cloud session cannot
+        return a pull request to draft. A tried POST may have landed whatever its reply said, so the read-back judges every one; a moved head that is no draft,
+        or a failed read-back, is a Stop: the caller's "stays a draft" would be false. No answer here names the MCP ready mark: the guard refuses it to a lane."""
+        passed = self.passed_head
+        if not passed:
+            raise _m.Stop(f"#{n}: no head passed the ready checks in this run, so no ready mark was sent. Run `merge {n} --ready`. {_m.READY_HEAD_CITE}")
+        hand = f"Hand the ready mark of #{n} to a session on the owner's computer."
+
+        def moved(head, answer):
+            return f"the head moved from {str(passed)[:9]} to {head[:9]}, which did not pass the ready checks. {answer}."
+
+        try:
+            now = self.read_pr(n)
+        except _m.Stop as e:
+            return False, f"the pull request could not be read, so nothing was sent: {e}. {hand}"
+
+        def unchecked(head, answer):
+            return _m.Stop(f"#{n} now reads as ready at an unchecked head: {moved(head, answer)} Have a session on the owner's computer return it to draft, then run `merge {n} --ready`. {_m.READY_HEAD_CITE}")
+
+        if now["head"] != passed:
+            if not now["draft"]:
+                raise unchecked(now["head"], "nothing was sent")
+            return False, f"{moved(now['head'], 'nothing was sent')} Run `merge {n} --ready` again on the new head."
+        try:
+            failed, out = self.api(f"pulls/{n}/ccr/ready_for_review", method="POST", idempotent=True)
+            answer = f"GitHub answered: {out}"
+        except _m.Stop as e:  # a network error on every try
+            failed, answer = True, f"The call did not finish: {e}"
+        try:
+            back = self.read_pr(n)
+        except _m.Stop as e:
+            raise _m.Stop(f"#{n}: whether it is still a draft is unknown: the read after the REST ready mark failed: {e}. {answer}. {hand} {_m.READY_HEAD_CITE}") from None
+        if back["head"] != passed:
+            if not back["draft"]:
+                raise unchecked(back["head"], answer)
+            return False, f"{moved(back['head'], answer)} Run `merge {n} --ready` again on the new head."
+        if not back["draft"]:
+            return True, ""
+        what = "the REST ready mark was refused or did not finish" if failed else "the pull request still reads as a draft after the REST ready mark"
+        return False, f"{what}. {answer}. {hand}"
+
+    def cloud_queue_state(self, n):
+        """-> {head, merged, armed, branch, event} of pull request n, fresh. armed: auto-merge is on. branch: it has a queue branch. event: last_queue_event. The pull request is read before the
+        queue: one that joins between the reads then shows in the queue, where the other order would miss both. A failed read is a Stop."""
+        c, out = self.api(f"pulls/{n}", memo=False)
+        try:
+            if c:
+                raise ValueError(out)
+            d = _m.json.loads(out)
+            head, base, merged, armed = d["head"]["sha"], d["base"]["ref"], bool(d.get("merged")), bool(d["auto_merge"])
+        except (ValueError, KeyError, TypeError) as e:
+            raise _m.Stop(f"the pull request could not be read {_m.READ_CITE}: {type(e).__name__}: {e}") from None
+        return {"head": head, "merged": merged, "armed": armed, "branch": n in self.queue_branch_prs(base), "event": self.last_queue_event(n)}
+
+    def auto_merge_call(self, n, method, once=False):
+        """One write on pulls/<n>/ccr/auto_merge, a cloud session's route into and out of the merge queue. -> (GitHub accepted the call, the reply was lost, the answer's text)."""
+        try:
+            c, out = self.api(f"pulls/{n}/ccr/auto_merge", method=method, once=once)
+        except _m.Stop as e:
+            return False, True, f"The {method} call did not finish: {e}"
+        return not c, False, f"GitHub answered the {method} call: {out}"
+
+    def queue_state_after(self, n, unknown, answer):
+        """cloud_queue_state after a write: a failed read leaves the write's effect unknown, so it raises the caller's `unknown`."""
+        try:
+            return self.cloud_queue_state(n)
+        except _m.Stop as e:
+            raise unknown(f"the read after the call failed: {e}. {answer}") from None
+
+    @staticmethod
+    def queue_added(s):
+        """The newest queue event of state `s` is an add."""
+        return bool(s["event"] and s["event"][1])
+
+    @staticmethod
+    def queue_newer(s, old):
+        """The newest queue event of state `s` came after `old`, the one read before the call: by id, since a stale read can end at an older event."""
+        return bool(s["event"]) and (not old or s["event"][0] > old[0])
+
+    def cloud_enqueue(self, n, sha):
+        """PUT pulls/<n>/ccr/auto_merge from a cloud session, which has no GraphQL, then read the state back. -> (ok, why).
+        True: the pull request reads at the proven head `sha` and in the queue, by an added event newer than the call or by a queue branch that no removal event casts doubt on. None: armed at `sha` and not seen in the queue, after two more
+        reads. False: a read proves that nothing is armed or queued, since the caller then reverts its claim. All else is an UnknownStop.
+        The route takes no expected head, so the head is read before the PUT and after it. A head that moved in between is unproven: a DELETE on the route takes the call back. An empty read after it is
+        no proof, since a branch or an event can lag: only a removal event newer than the call is, of a pull request that was not armed or queued before it. Whether that DELETE takes an entry with a queue branch out of the queue is unmeasured.
+        The PUT is sent once, a rate limit included: its wait is minutes, and a repeat could arm a head that moved. The DELETE may repeat.
+        Not covered: a push after the last read, to a pull request that is armed and not yet queued. The None text warns of it."""
+        def unknown(why):
+            return _m.UnknownStop(f"UNKNOWN: whether #{n} is in the merge queue is not known: {why} Nothing was reverted. Read #{n} on GitHub before you run again. {_m.UNKNOWN_CITE}")
+
+        try:
+            before = self.cloud_queue_state(n)
+        except _m.Stop as e:
+            raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
+        old = before["event"]
+        stood = before["armed"] or before["branch"] or self.queue_added(before)  # an earlier call may stand: GitHub can queue an armed pull request at any time, and the reads can lag that
+        if before["head"] != sha:
+            why = f"the head moved from {sha[:9]} to {before['head'][:9]}, which this run did not prove. Nothing was sent."
+            if stood:
+                raise unknown(f"{why} An earlier call may still stand.")
+            return False, why
+
+        def queued(s):  # an add from before the call proves no join: the removal that ended it can lag
+            if self.queue_newer(s, old):
+                return self.queue_added(s)
+            return s["branch"] and (self.queue_added(before) or not old or not before["branch"])  # a removal is newest and the branch is no newer: its deletion may lag
+
+        accepted, lost, answer = self.auto_merge_call(n, "PUT", once=True)
+        now = self.queue_state_after(n, unknown, answer)
+        for _ in range(2):
+            if now["head"] != sha or queued(now) or now["merged"] or not accepted:
+                break
+            self.pause(_m.NET_PAUSE)
+            now = self.queue_state_after(n, unknown, answer)
+        if now["head"] != sha:
+            moved = f"the head moved from {sha[:9]} to {now['head'][:9]} during the call, and this run did not prove the new head."
+            undone, _, undo = self.auto_merge_call(n, "DELETE")
+            left = self.queue_state_after(n, unknown, f"{answer} {undo}")
+            removed = self.queue_newer(left, old) and not self.queue_added(left) and not stood  # queued before the call: a late removal of that entry looks the same
+            if undone and removed and not (left["armed"] or left["branch"] or left["merged"]):
+                return False, f"{moved} The call was taken back: it is not armed, and a new event shows it left the queue."
+            raise unknown(f"{moved} The call may still stand. {answer} {undo}")
+        if now["merged"]:
+            raise unknown(f"it reads MERGED after the call. {answer}")
+        if lost:
+            raise unknown(f"{answer}. It reads as {'queued' if queued(now) else 'armed' if now['armed'] else 'not armed and not in the queue'}.")
+        if queued(now):
+            return True, ""
+        if now["armed"]:
+            return None, (f"#{n} is armed at {sha[:9]} and not yet seen in the merge queue. GitHub queues it when its rules are met. Nobody may push to its branch: GitHub would queue the new head, "
+                          f"which no check here proved. Nothing was reverted. Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
+        if accepted or stood or now["branch"] or self.queue_added(now):
+            raise unknown(f"nothing is armed, and no read shows that this call queued it. {answer}")
+        return False, answer
+
+    def cloud_dequeue(self, n):
+        """DELETE pulls/<n>/ccr/auto_merge from a cloud session: take pull request n out of the merge queue, then read the state back. -> (ok, why).
+        The cloud reads no queue order, so the build window is read from the queue branches: a pull request with one is being built and stays. With none, its newest queue event
+        being an add makes it a waiting entry. A pull request that is armed and not queued is disarmed by the same call. Nothing is sent for any other state.
+        True: a read proves it. A waiting entry needs a removal event newer than the read before the call, with nothing armed and no queue branch, after at most two more reads.
+        why is "" for that, and the line to print for a pull request that was only armed. False: nothing was taken out, or it merged. All else is an UnknownStop.
+        A merge writes a removal event too, so the pull request is read once more after the events, before either True answer.
+        The DELETE is sent once, a rate limit included: its wait is minutes, and the entry can enter the build window in that time.
+        Not covered: a queue branch that appears between the read and the DELETE."""
+        def unknown(why):
+            return _m.UnknownStop(f"UNKNOWN: whether #{n} left the merge queue is not known: {why} Read #{n} on GitHub before you run again. {_m.UNKNOWN_CITE}")
+
+        try:
+            before = self.cloud_queue_state(n)
+        except _m.Stop as e:
+            raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
+        old, queued = before["event"], self.queue_added(before)
+        if before["merged"]:
+            return False, "it reads MERGED. Nothing was sent."
+        if before["branch"]:
+            return False, "it has a queue branch, so it is being built. Nothing was sent."
+        if not (queued or before["armed"]):
+            return False, f"it is not an entry of the merge queue of {self.base}, and auto-merge is off. Nothing was sent."
+
+        def gone(s):
+            if s["armed"] or s["branch"]:
+                return False
+            if queued:
+                return self.queue_newer(s, old) and not self.queue_added(s)
+            return not (self.queue_newer(s, old) and self.queue_added(s))
+
+        accepted, lost, answer = self.auto_merge_call(n, "DELETE", once=True)
+        now = self.queue_state_after(n, unknown, answer)
+        for _ in range(2):
+            if now["merged"] or gone(now) or lost or not accepted:
+                break
+            self.pause(_m.NET_PAUSE)
+            now = self.queue_state_after(n, unknown, answer)
+        if now["merged"]:
+            return False, f"it reads MERGED after the call, so the queue merged it. {answer}"
+        if lost:
+            raise unknown(f"{answer}.")
+        if not accepted:
+            if all(now[key] == before[key] for key in ("armed", "branch", "event")):
+                return False, answer
+            raise unknown(f"the call was refused and the state changed. {answer}")
+        if not gone(now):
+            raise unknown(f"no read shows that it left. {answer}")
+        try:
+            merged = self.read_pr(n)["state"] == "MERGED"  # now's pull request read is older than its events read
+        except (_m.Stop, ValueError, KeyError, TypeError) as e:
+            raise unknown(f"the read after the call failed: {e}. {answer}") from None
+        if merged:
+            return False, f"it reads MERGED after the call, so the queue merged it. {answer}"
+        return True, "" if queued else f"merge: auto-merge of #{n} is off. It was armed and not yet in the merge queue of {self.base}. No pull request was merged."
 
     def to_draft(self, n):
         """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so
         it sends nothing and answers (False, DRAFT_ROUTES): the caller prints the route. A failed call is (False, its output)."""
-        if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        if _m.is_cloud():
             return False, _m.DRAFT_ROUTES
         c, out = self.gh(["pr", "ready", str(n), "--undo", *self._repo_args()], self.cwd, idempotent=True)
         return (False, out) if c else (True, "")
@@ -1293,13 +1589,32 @@ class Host:
         # The old `gh pr merge` (no --admin) refused a BLOCKED or BEHIND pull request itself. The REST PUT does not: a token that may bypass branch
         # protection merges it. So read the pull request right before the PUT; blocked or behind is a proven refusal, and no PUT is sent. Clean, unstable and the rest go on.
         taken = self.take_base or self.base  # confirm sets take_base to the base it read under the lock; with none, the last pr() read. The PUT lands on whatever base the PR has now
-        p = self.pr(n)
-        if p["base"] != taken:
-            return None, f"#{n} base changed from {taken} to {p['base']} after the take, so its checks and lock were for the old base. No merge call was sent."
-        state_now = p["merge_state"]
-        if state_now == "BEHIND" or (state_now == "BLOCKED" and not self.pending_lifted):  # GitHub reads a pending required check as BLOCKED: that one cause goes on to the PUT, and GitHub refuses it or not
-            return None, (f"#{n} reads {state_now}: its base rules are not met or its branch is behind the base {_m.GRANT_CITE}. gh's merge refuses it the same way, so no merge call was sent."
-                          + (" " + _m.HEAL_BLOCKED if state_now == "BLOCKED" and _m.waits_on_no_check(self.required) else ""))  # under none the tool read no protection, so the text names the cause itself
+        def refusal(p, sent="no merge call was sent"):
+            """-> why no merge call may be sent for the pull request as read, else None. `sent` says what was sent before this read."""
+            if p["base"] != taken:
+                return f"#{n} base changed from {taken} to {p['base']} after the take, so its checks and lock were for the old base. {sent[0].upper()}{sent[1:]}."
+            state_now = p["merge_state"]
+            if state_now == "BEHIND" or (state_now == "BLOCKED" and not self.pending_lifted):  # GitHub reads a pending required check as BLOCKED: that one cause goes on to the PUT, and GitHub refuses it or not
+                return (f"#{n} reads {state_now}: its base rules are not met or its branch is behind the base {_m.GRANT_CITE}. gh's merge refuses it the same way, so {sent}."
+                        + (" " + _m.NONE_BLOCKED if state_now == "BLOCKED" and _m.waits_on_no_check(self.required) else ""))  # under none the tool read no protection, so the text names the cause itself
+            return None
+        why = refusal(self.pr(n))
+        if why:
+            return None, why
+        refused_late, unread = [], []
+        after_one = "what was sent did not merge it, and no further merge call was sent"
+
+        def unchanged():  # before a resend of the PUT, after a wait that can last 900 s: read the pull request again
+            try:
+                p = self.pr(n)
+            except (_m.Stop, _m.NetStop, ValueError, KeyError, TypeError) as e:
+                unread.append(str(e))
+                return False
+            if p["state"] != "OPEN":
+                return False  # merged or closed: no resend, and the read after the call reports which. A closed one keeps the claim: only an open one is a refusal
+            moved = None if p["head"] == sha else f"#{n} head moved to {str(p['head'])[:9]} from the proven {sha[:9]} {_m.REFUSED_CITE}: {after_one}."
+            refused_late[:] = filter(None, [refusal(p, after_one) or moved])
+            return not refused_late
         def merged_at_sha():  # a lost reply may still have merged: True when the PR reads merged at this run's head or reads open while main holds its merge, False when it reads open and main does not, None when unread or merged elsewhere
             c4, v = self.api(f"pulls/{n}", memo=False)
             try:
@@ -1313,10 +1628,17 @@ class Host:
             except (ValueError, KeyError, TypeError, AttributeError):
                 return None
         lost = False
+        self.resend_check = unchanged
         try:
             c, out = self.api(f"pulls/{n}/merge", method="PUT", landed=merged_at_sha, body={"merge_method": method, "sha": sha, **({"commit_message": self.commit_message} if self.commit_message else {})})
         except _m.NetStop as e:
             lost, c, out = True, 1, str(e)
+        finally:
+            self.resend_check = None
+        if unread:
+            raise _m.NetStop(f"the merge of #{n} may have landed, and the read before a resend failed. Nothing was reverted. Read the pull request #{n} before a new run {_m.REFUSED_CITE}.\n{unread[0]}")
+        if refused_late:
+            return None, refused_late[0]  # no PUT sent has landed: a rate limit refuses it, and after a network error merged_at_sha read it as not landed
         try:
             c2, view = self.api(f"pulls/{n}", memo=False)
             d = _m.json.loads(view) if not c2 else None
@@ -1339,7 +1661,8 @@ class Host:
                 raise _m.NetStop(f"the merge call of #{n} did not merge it by the pull request's read, and main cannot be read to tell whether the merge landed. Nothing was reverted. Check {taken} for the merge of #{n}: "
                               f"if it is there, do the after-merge steps by hand; if not, run again {_m.REFUSED_CITE}.\n{out}")
         if lost:
-            raise _m.NetStop(f"network error on the merge call of #{n}, and the pull request is not merged. Nothing was reverted. Run again {_m.REFUSED_CITE}.\n{out}")
+            raise _m.NetStop(f"#{n} is closed, and was not merged. Nothing was reverted {_m.REFUSED_CITE}." if state == "CLOSED"  # no gh text: it says to run again
+                             else f"network error on the merge call of #{n}, and the pull request is not merged. Nothing was reverted. Run again {_m.REFUSED_CITE}.\n{out}")
         if not c:  # exit 0 and still OPEN: not a refusal (a queued merge, or a lagging read). The claim stays.
             raise _m.NetStop(f"the merge call of #{n} exited 0, but the pull request still reads OPEN. Nothing was reverted. Check the pull request #{n} on GitHub: "
                           f"if it merged, do the after-merge steps by hand; if it is open, run again {_m.REFUSED_CITE}.\n{view}")

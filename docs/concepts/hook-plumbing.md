@@ -4,7 +4,8 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 
 ## Members
 
-- record: hooks-share-the-transcript-reader
+- record: hooks-share-transcript-reader
+- record: tool-names-one-table
 - record: hook-inputs-carry-token-counts
 - record: hook-catalog-page
 - record: catalog-cells-never-cut
@@ -16,8 +17,8 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - record: haiku-prompt-hooks
 - record: judge-fail-alert
 - record: session-title-status
-- record: reply-judge-samples-never-refuses
-- record: stop-guardrail-became-a-command-hook
+- record: reply-judge-never-refuses
+- record: stop-guardrail-is-command-hook
 - record: cloud-start-hooks-run-fresh
 - record: install-hooks-whole
 - record: guard-hooks-fail-closed

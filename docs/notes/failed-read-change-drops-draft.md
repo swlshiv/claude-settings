@@ -1,0 +1,1 @@
+- failed-read-change-drops-draft: with the answers unread, a held Send draws the saved answer and hides the words he typed. A press on Change then puts the saved choice and note over them (`skills/waiting-page/page.html`, the held route of Send). Found by reading the code in round 1 of #5604; not run. Seen: 2026-12-23 x1

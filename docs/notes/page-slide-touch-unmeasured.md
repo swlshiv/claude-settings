@@ -1,0 +1,1 @@
+- page-slide-touch-unmeasured: No check swipes a finger on a real iPhone: the slide on a phone card, the full-screen view (its frame takes touches itself), and a press on the bar at the slide's foot. The runs of 2026-12-23 slid the box by script in Chromium and WebKit. Source: the #5465 reviews. Seen: 2026-12-23 x1

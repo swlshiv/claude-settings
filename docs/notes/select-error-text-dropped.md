@@ -1,0 +1,1 @@
+- select-error-text-dropped: `_select_suites` in hooks/mutate_shared.py keeps only the exit code of a failed select script and drops its output, so the replay says "select exited 1, every changed suite runs" with no cause. Fix: add the last line of the output to the note. Seen: 2026-12-24 x1

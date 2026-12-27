@@ -4,7 +4,8 @@ This guide is for the owner of a repository on this machine. It states what
 the sweep does to your repository, how you change that, and how you add a tier
 of your own.
 
-`janitor/sweep.py` reaps local branches that hold no unique work. It removes
+`janitor/sweep.py` reaps local branches that hold no unique work. It also
+archives and reaps a branch that holds the only copy of its work. It removes
 worktrees that no session still uses. It also signals an orphaned TCP listener
 left behind inside a repository it covers. It prunes stale worktree
 registrations. It deletes leftover folders. It runs against every repository on
@@ -12,26 +13,31 @@ this machine.
 
 ## What it never does
 
-The sweep never pushes. It reads each remote with `git ls-remote`. In each
+The sweep pushes only to `archive/` on a repository's own origin, and never
+forces a push over another commit. It reads each remote with `git ls-remote`. In each
 repository it judges, except with `--tier1` or past the run deadline, it first
 runs `git fetch --prune --no-tags`, in a preview too. The fetch moves
 remote-tracking refs only: no local branch, no tag, no working tree.
+A run, a preview too, also clears a dead ref lock that fails that fetch (decision
+`when-a-worktree-may-be-removed`).
 
-The sweep never stops a program a live session still needs. It can stop three
+The sweep never stops a program a live session still needs. It can stop four
 kinds. The first is an orphaned TCP listener inside a repository or worktree this
-sweep covers. The second is an orphaned dead-rooted server. The third is an iOS
-simulator that a session booted. The first two must be owned by the account
+sweep covers. The second is an orphaned dead-rooted server. The third is an
+orphan of a test run whose test folder is gone (a full run only, never the run at
+a session's end). The fourth is an iOS simulator that a session booted. The first three must be owned by the account
 running the sweep. See "Orphaned TCP listeners" and "Dead-rooted servers" below.
 A simulator is machine-wide. The sweep stops only a device that a session booted,
 that is idle, and that the owner did not boot (decision
 `sweep-shuts-down-idle-simulators`, the sweep stops idle simulators).
 
 The sweep never runs code that your repository supplies, not even an npm
-script such as `reap:worktrees` (decisions `the-janitor-is-one-machine-wide-sweep`
+script such as `reap:worktrees` (decisions `janitor-one-machine-wide-sweep`
 and `uniform-over-variants`). It reads one file from your repository, and it
 reads that file as data.
 
-The sweep deletes no branch that holds the only copy of its work.
+The sweep deletes no branch that holds the only copy of its work before origin
+holds that work. See "Only-copy branches" below.
 
 ## How it decides
 
@@ -40,13 +46,26 @@ The sweep reads the state of each subject. It matches no list of names.
 A branch is reapable when the default branch already contains it, OR when
 `git cherry` finds every patch on the default branch. The sweep keeps a branch,
 and names it as the only copy, when a patch survives that test and no remote ref
-carries the branch. See decision `a-branch-is-redundant-by-patch-not-by-ancestry`
+carries the branch. See decision `branch-redundant-by-patch`
 (a branch is redundant by patch).
 
 The sweep resolves your default branch in this order: `origin/HEAD`, then
 `origin/main`, `origin/master`, local `main`, local `master`. If none of the
 five answers, the sweep refuses your whole repository and reaps nothing in it.
 See decision `default-branch-read-order` (the default-branch read order).
+
+## Only-copy branches
+
+A full run with no deadline takes a branch with no worktree that holds the only
+copy, unless the run has `--no-archive-branches`. It pushes the branch to
+`archive/<branch>` on origin, reads the ref back, then deletes the local branch.
+A preview names what would go and pushes nothing.
+It takes at most 50 branches a repository a run, longest idle first. `noArchive`
+or `protectedPrefixes` in `.claude/janitor.json`, or a `.no-archive` file in the
+primary checkout or in the branch's tip commit, keeps a branch out. `git gc`
+resets the idle clock, so a branch may stay up to 24 hours longer. The other
+keeps are in decision `branch-redundant-by-patch`, "An
+only-copy branch with no worktree".
 
 ## How it picks repositories
 
@@ -89,7 +108,7 @@ or a folder inside it. The three mode flags exclude each other.
 
     sweep.py --root PATH --tier1               stale registrations and husks
     sweep.py --root PATH --branches --confirm  branches only
-    sweep.py --root PATH --fast --confirm      worktrees already in main only
+    sweep.py --root PATH --fast --confirm      merged or pushed idle trees only
 
 `--tier1` acts for real and needs no `--confirm`. It prunes stale worktree
 registrations and deletes husks. It removes no worktree, reaps no branch, and
@@ -98,14 +117,17 @@ stops no process. It runs no process tier.
 `--branches` reaps branches that hold no unique work. It previews without
 `--confirm`. It removes no worktree and prunes no registration, so every
 branch that a worktree checks out stays held. When git gives no worktree
-list, it refuses the repository.
+list, it refuses the repository. `--branches` and `--fast` report strays and
+leftover folders as `unknown (not scanned in <mode> mode)`.
 
-`--fast` removes only a worktree whose HEAD is already in the default branch. It
-needs a remote-tracking default branch, such as `origin/main`, and refuses the
-repository without one. It makes no fetch, no remote read and no branch work, and it
-prunes no registration. It keeps the clean, lock, live-session, 1 hour idle and
-process keeps, and a tree it cannot prove merged stays. It previews without
-`--confirm`.
+`--fast` removes a worktree whose HEAD is already in the default branch. It also
+removes an unlocked, clean agent tree (`agent-*` or `wf_`) that is idle 4 hours
+and whose HEAD is on a remote. It reads the remote once per repository, and only
+when such a tree could go. When that read fails, the tree stays. It needs a
+remote-tracking default branch, such as `origin/main`, and refuses the repository
+without one. It makes no fetch and no branch work, pushes nothing and prunes no
+registration. It keeps the clean, lock, live-session and process keeps, and the
+1 hour idle keep for a merged tree. It previews without `--confirm`.
 
 ## What it refuses
 
@@ -113,15 +135,21 @@ The sweep keeps a branch under a protected prefix. `backup/` is the default.
 
 The sweep keeps a branch that any worktree checks out.
 
-The sweep keeps `main`, `master` and the default branch itself.
+The sweep keeps `main` and `master`. The archive step also keeps the default
+branch under any name.
 
 The sweep keeps a worktree that holds uncommitted or untracked work.
 
+The sweep keeps a worktree with an edit that git hides: a file under
+assume-unchanged or skip-worktree whose content or type differs from the index. The reason names
+the first such path.
+
 The sweep keeps a worktree that a live session stands in.
 
-The sweep keeps a worktree that holds a lock, and it names the holder. A stale
+The sweep keeps a worktree that holds a lock, and it names the holder, then any
+failed read of an agent lock. A stale
 Claude agent lock does not keep the worktree. The lock forms and the stale test
-are in decision `the-janitor-is-one-machine-wide-sweep` (the janitor is one
+are in decision `janitor-one-machine-wide-sweep` (the janitor is one
 machine-wide sweep), "A stale agent lock does not keep a worktree".
 
 A stale agent lock frees the worktree for the other checks. `--confirm` then
@@ -130,18 +158,32 @@ fails, the sweep locks the worktree again with the old reason, and the report
 says whether that worked. The preview lists the worktree as `REAP` and unlocks
 nothing.
 
-The sweep keeps a worktree with a commit that is on no remote branch, and the
-reason is `unpushed`. This holds for every worktree, locked or not. A detached
-HEAD counts. A repository with no remote keeps every worktree. A failed fetch
-adds `: fetch failed` to the reason of a tree kept as `unreadable-subject`. A
-SessionEnd run that skipped the fetch inside its 10-minute window adds `: fetch
-throttled` instead, and keeps a branch that only a remote-tracking ref proves
-safe. It keeps no other tree. The sweep judges other trees on the refs as they stand.
+A commit that is on no remote branch is `unpushed`. A detached HEAD counts. A
+full sweep with no deadline pushes the commits of an unlocked, idle tree
+under `.claude/worktrees/` to `archive/<branch>` (detached:
+`archive/<folder name>`), then removes the tree and its local branch. A dirty
+tree's dirty state is archived on top of those commits before the removal. The
+agent end pushes its own tree's commits, dirty or not, and keeps the tree. A secret in a commit, a
+failed push, or any other run keeps the tree, and the reason starts `unpushed`.
+The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
+commits". A repository with no remote keeps every worktree. A reason
+`unreadable-subject: <what>` names the read that failed. A stopped merge whose head origin holds,
+with each conflict side equal to a parent's file, is archived and removed like any dirty tree. Another
+unmerged path keeps the tree, and so does every other stopped operation or autostash (`stopped:`).
+The conditions and cost are in decision `when-a-worktree-may-be-removed`, "A dirty tree". A failed fetch is one `git fetch failed:` line for the
+repository, with git's error text or the sweep's own reason. No tree's reason
+names it. The sweep judges the other trees on the refs as they stand. A
+SessionEnd run that skipped the fetch inside its 10-minute window runs no
+`ls-remote` either. It keeps every tree that reaches the pushed check, with the
+reason `unreadable-subject: the pushed check could not be read: fetch throttled`.
+It adds `: fetch throttled` to the reason of any other tree kept by a failed
+read. It keeps a branch that only a remote-tracking ref proves safe, with the
+reason `unreadable-subject: fetch throttled`.
 
 Every `--confirm` run adds two more keeps. A tree that is not merged is kept
 until it has been idle long enough, and the reason is `unmerged`. A tree with
 git activity inside the idle limit is kept, and the reason is `recently-active`.
-A time that cannot be read keeps the tree (`unreadable-subject`). The limits,
+A time that cannot be read keeps the tree (`unreadable-subject: the idle time could not be read`). The limits,
 and what idle means, are in decision `when-a-worktree-may-be-removed`
 (when a worktree may be removed). Strict is the default, so a
 job that an older installer wrote is strict with no reinstall. A person passes
@@ -149,7 +191,9 @@ job that an older installer wrote is strict with no reinstall. A person passes
 
 An agent worktree is removed at agent end, and by the session-end sweep, under
 its own limits. See decision `when-a-worktree-may-be-removed`
-(when a worktree may be removed).
+(when a worktree may be removed). At agent end one run per repository judges the trees, and a second one
+skips them. It writes its place after each tree it keeps. It runs no patch read, so a squash-merged tree
+on no live remote head waits for the daily run.
 
 The sweep keeps a worktree that any process sits inside, not only a
 listener. It names the pids. This check runs right before the removal
@@ -276,7 +320,7 @@ or check is KEEP.
 before the delete. A folder that changed since the preview is kept. A folder
 that became a link is refused, and a link inside a husk is removed as a link.
 An error keeps the folder and is reported. The proof rules are in decision
-`the-janitor-is-one-machine-wide-sweep` (the janitor is one machine-wide
+`janitor-one-machine-wide-sweep` (the janitor is one machine-wide
 sweep), "Leftover folders are deleted only when proven twice".
 
 This tier runs per repository, so `sweep: false` opts it out.
@@ -309,8 +353,8 @@ daily sweep stays clean too. The sweep above is the backstop, not the only clean
 | `ci-job-*.log` in the temp folder | `bin/ci-job` | start of a run with no `VERDICT_LOG` | over 1 day old |
 | `ci-job-lint-*` folder and `ci-job-pin-*` trees | `bin/ci-job` | exit | the run's own, always |
 | `merge-wt-*` tree of a finished run | `merge/merge.py` | exit | the run's own, always |
-| `merge-wt-*` and `merge-fresh-*` tree of a dead run | `merge/merge.py` (`add_worktree`) | job start | lock reason `merge tool, pid N` (a lane lint's tree adds `, lane lint`) with N dead |
-| `ci-job-lint-<pid>-*`, `ci-job-pin-<pid>-*` and `mutate_guard_<pid>-*` folder of a dead run | `merge/merge.py` (`add_worktree`) | job start | the pid in the name is dead |
+| `merge-wt-*` and `merge-fresh-*` tree of a dead run | `merge/merge_trees.py` (`add_worktree`) | job start | lock reason `merge tool, pid N` (a lane lint's tree adds `, lane lint`) with N dead; with no lock, a folder of the tool's own shape unwritten for 1 day (decision `leftover-temp-reap`) |
+| `ci-job-lint-<pid>-*`, `ci-job-pin-<pid>-*` and `mutate_guard_<pid>-*` folder of a dead run | `merge/merge_trees.py` (`add_worktree`) | job start | the pid in the name is dead |
 | test run folder `<pid>-<uuid>` (a `bin/red-run` copy left by a run that died without its exit too) | `lint/_test_temp.py` | job start (the next test run) | pid dead and over 1 hour old; pid alive and over 1 day old |
 | session scratch `<temp>/claude/...` (Windows) and `<tmp>/claude-<uid>/...` (POSIX) | `janitor/temp_sweep.py`, through `janitor/sweep.py` | each sweep, on every OS | transcript idle over 24 hours, and no live session |
 
@@ -398,6 +442,10 @@ do your own work:
 
 Preview first. The sweep deletes nothing without `--confirm`, and the preview
 names every decision with its reason.
+
+This run also pushes: an only-copy branch goes to `archive/<branch>` on origin
+before it is deleted here ("Only-copy branches"). From a session-end hook, add
+`--session-end`. To keep such branches here, add `--no-archive-branches`.
 
 Three rules your own tier must meet, because the generic half already meets
 them:

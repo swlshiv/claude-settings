@@ -10,9 +10,11 @@ network. Roster removal is not built.
 """
 import argparse
 import getpass
+import glob
 import hashlib
 import importlib.util
 import inspect
+import itertools
 import json
 import math
 import os
@@ -24,13 +26,18 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "testing"))
+import cpu_wait  # noqa: E402  the one list of the queue's caller variables (testing/cpu_wait.py)
+import own_session  # noqa: E402  the one reader of a lease record's send id
 
 try:
     import lease  # noqa: E402  the one lease home (hooks/lease.py)
@@ -56,12 +63,14 @@ BETA = "session_beta"
 CALLER_VARS = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID")  # the caller variables lease reads: stripped per case
 HOST_UUID = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a desktop session's bare uuid: the holder a local session takes a hat as
 HOST_LOCAL_ID = "local_" + HOST_UUID  # the same session's local id, as the host gives it in CLAUDE_CODE_HOST_SESSION_ID
+CLI_UUID = "c4e8a1f7-2b39-4d06-9f5a-7e1c3b8d6a20"  # a CLAUDE_CODE_SESSION_ID that differs from the host's uuid, as the two can
+OTHER_UUID = "9a2f7d41-5c8e-4b13-a6d0-2e4f8b1c7d95"  # another session's bare uuid
 GIT_OPTS = ["-c", "gc.auto=0", "-c", "user.name=lease-test", "-c", "user.email=lease-test@localhost"]
 RUN_FOLDER = _test_temp.run_folder()
 
 # Shims: a `git` on PATH that runs the real git after one extra step. Each is a POSIX shell script, so its cases skip on Windows.
 # RACE_SHIM runs one take by another holder on the first push of the take under test. That take read the ref absent, and it
-# loses its push. SLOW_SHIM is `exec sleep`, so the process a budget kills is the sleep itself, with no orphan holding a pipe.
+# loses its push. SILENT_SHIM says nothing on `ls-remote` for 6 s, then runs the real git: a read that waits gets a good answer.
 RACE_SHIM = r'''#!/bin/sh
 case " $* " in
   *" push "*)
@@ -74,7 +83,9 @@ esac
 exec "$REAL_GIT" "$@"
 '''
 COUNT_SHIM = '#!/bin/sh\necho start >> "$COUNT_LOG"\nexec "$REAL_GIT" "$@"\n'
-SLOW_SHIM = "#!/bin/sh\nexec sleep 20\n"
+SILENT_SHIM = '#!/bin/sh\nif [ "$1" = ls-remote ]; then sleep 6; fi\nexec "$REAL_GIT" "$@"\n'
+SILENCE_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds a hook read's silence window
+SHORT_WINDOW_S = 2  # the case's window: under the shim's 6 s of silence
 # FLAKY_FETCH_SHIM logs each git start as `start SUBCOMMAND`. It fails the fetches up to the FAIL_FETCHES-th with git's own
 # ref-lock message, so FAIL_FETCHES=1 is one lost race and FAIL_FETCHES=99 is a dead remote. Each failed fetch logs `failed fetch`.
 FLAKY_FETCH_SHIM = r'''#!/bin/sh
@@ -142,6 +153,39 @@ case " $* " in
     ;;
 esac
 exec "$REAL_GIT" "$@"
+'''
+
+# SYNTHETIC_RUN is one hook run: a process of its own, on a clock that only its git calls move, so no case waits on a real clock.
+# argv: the hooks folder, the clone, the seconds each silent git call takes (`hang`: it never ends), the number of reads. A call
+# that outlasts its stop (`hang=` or `timeout=` of _nowindow.run) ends at that time, as a real one does. It prints each read's
+# outcome and the run's seconds.
+SYNTHETIC_RUN = r'''
+import json, subprocess, sys, time
+start = time.monotonic()
+clock = [start]
+time.monotonic = lambda: clock[0]
+sys.path.insert(0, sys.argv[1])
+import _nowindow
+import lease
+real_run, per, calls = _nowindow.run, float("inf" if sys.argv[3] == "hang" else sys.argv[3]), []
+def run(cmd, **kwargs):
+    limit = kwargs.pop("hang", None) or kwargs.get("timeout")
+    calls.append(cmd[1])
+    if limit is not None and limit < per:
+        clock[0] += limit
+        raise subprocess.TimeoutExpired(cmd, limit)
+    if per == float("inf"):
+        sys.exit("git %s has no stop: a hung one would run until the app cuts the hook" % cmd[1])
+    clock[0] += per
+    return real_run(cmd, **dict(kwargs, timeout=60))
+_nowindow.run = run
+outcomes = []
+for _ in range(int(sys.argv[4])):
+    try:
+        outcomes.append("held" if lease.holds(sys.argv[2], "origin", "triage", "session_alpha") else "not held")
+    except lease.Unknown as err:
+        outcomes.append("unknown: %s" % err)
+print(json.dumps({"outcomes": outcomes, "seconds": clock[0] - start, "calls": calls}))
 '''
 
 
@@ -375,7 +419,16 @@ class LeaseTakeTest(LeaseCase):
 
 class LeaseLocalLineTest(LeaseCase):
     """A take writes a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID), so the
-    roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was."""
+    roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was. A take in another
+    session's name writes none: the line would let the caller still match a lease it handed over."""
+
+    def command_take(self, name, *holder_args):
+        """`lease take NAME` as a command, with its record read back. -> the record's fields."""
+        done = self.command("take", name, *holder_args)
+        self.assertEqual(done.returncode, 0, "control: the take did not exit 0: " + done.stdout + done.stderr)
+        record = lease.read(self.repo, "origin", name)
+        self.assertIsNotNone(record, "control: the take left no record")
+        return record.fields
 
     def test_a_take_with_a_valid_host_id_writes_it_as_a_local_line_and_keeps_the_holder(self):
         self.need()
@@ -386,6 +439,23 @@ class LeaseLocalLineTest(LeaseCase):
         self.assertEqual(record.fields.get("holder"), HOST_UUID, "control: the holder line is not the bare uuid the take named")
         self.assertEqual(record.fields.get("local"), HOST_LOCAL_ID,
                          "the take wrote no local line with the host's valid local id")
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        for name, args, holder in (("own-no-flag", (), CLI_UUID), ("own-bare", ("--holder", CLI_UUID), CLI_UUID),
+                                   ("own-local", ("--holder", HOST_LOCAL_ID), HOST_LOCAL_ID)):
+            with self.subTest(take=name):
+                fields = self.command_take(name, *args)
+                self.assertEqual(fields.get("holder"), holder, "control: the holder line is not the id the take was made under")
+                self.assertEqual(fields.get("local"), HOST_LOCAL_ID, "the caller's own take lost its local line")
+
+    def test_a_take_in_another_sessions_name_writes_no_local_line(self):
+        self.need()
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        for name, other in (("other-bare", OTHER_UUID), ("other-local", "local_" + OTHER_UUID)):
+            with self.subTest(take=name):
+                fields = self.command_take(name, "--holder", other)
+                self.assertEqual(fields.get("holder"), other, "control: the holder line is not the session the take named")
+                self.assertIsNone(fields.get("local"), "a take in another session's name stamped the caller's local line")
 
     def test_a_take_with_no_host_id_writes_no_local_line(self):
         self.need()
@@ -621,23 +691,68 @@ class LeaseReadUnknownTest(LeaseCase):
         self.assertLessEqual(fetches, 2, "a read whose every fetch failed started fetch %d times: more than one extra fetch" % fetches)
 
 
-class LeaseReadBudgetTest(LeaseCase):
-    def test_the_default_budget_is_a_number_at_most_fifteen_seconds(self):
-        self.need()
-        budget = lease.READ_BUDGET_S
-        self.assertIsInstance(budget, (int, float), "READ_BUDGET_S is not a number")
-        self.assertTrue(0 < budget <= 15, "READ_BUDGET_S is %r, outside (0, 15]" % (budget,))
+class LeaseReadStopTest(LeaseCase):
+    """A lease read has no total time. Each of its git calls stops only on a hang: the silence window of the limits row
+    hook-read-silence-seconds."""
 
-    @unittest.skipIf(os.name == "nt", "the slow git is a POSIX shell shim on PATH")
-    def test_holds_raises_unknown_when_a_git_call_outlasts_the_budget(self):
+    @unittest.skipIf(os.name == "nt", "the silent git is a POSIX shell shim on PATH")
+    def test_holds_raises_unknown_when_a_git_call_is_silent_past_the_window(self):
         self.need()
         lease.take(self.repo, "origin", NAME, ALPHA)
-        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA, budget_s=30),
-                        "control: a holds read inside a generous budget did not hold")
-        folder = write_shim(os.path.join(self.base, "slow"), SLOW_SHIM)
-        with mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ.get("PATH", "")}):
-            with self.assertRaises(lease.Unknown, msg="a read that outlasted its budget did not raise Unknown"):
-                lease.holds(self.repo, "origin", NAME, ALPHA, budget_s=0.5)
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: the holder does not hold on a quick git")
+        folder = write_shim(os.path.join(self.base, "silent"), SILENT_SHIM)
+        real = limits.limit
+        short = lambda row, *a: SHORT_WINDOW_S if row == SILENCE_ROW else real(row, *a)
+        real(SILENCE_ROW)  # scope: a renamed row raises here, so the case cannot pass on the real window
+        env = {"PATH": folder + os.pathsep + os.environ.get("PATH", ""), "REAL_GIT": REAL_GIT}
+        with mock.patch.dict(os.environ, env), mock.patch.object(limits, "limit", short):
+            with self.assertRaises(lease.Unknown, msg="a git call silent for longer than the window was waited for, not stopped"):
+                lease.holds(self.repo, "origin", NAME, ALPHA)
+
+    def test_a_read_is_not_cut_by_the_time_its_git_calls_take_together(self):
+        self.need()
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        clock = itertools.count(0, 100)  # each look at the clock is 100 s later than the last: no wait, and every total is past
+        slow = types.SimpleNamespace(monotonic=lambda: next(clock), time=time.time, sleep=time.sleep)
+        record = unknown = None
+        with mock.patch.object(lease, "time", slow, create=True):
+            try:
+                record = lease.read(self.repo, "origin", NAME)
+            except lease.Unknown as err:
+                unknown = err
+        self.assertIsNone(unknown, "a read whose git calls all answered was cut on total time: %s" % unknown)
+        self.assertEqual(record.fields.get("holder"), ALPHA, "the read did not return the record")
+
+
+class LeaseReadBudgetTest(LeaseCase):
+    """A read has no ordinary-speed limit (ruling own-remove-lease-read-limit). The one bound left stops a hung read before the app
+    cuts the guard hook (limits row command-hook-timeout), since a cut hook lets the call through."""
+
+    def hook_run(self, per_call, reads):
+        """`reads` holds reads of a taken lease in one SYNTHETIC_RUN, each git call taking `per_call` seconds. -> its report."""
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        done = subprocess.run([sys.executable, "-c", SYNTHETIC_RUN, HERE, self.repo, str(per_call), str(reads)],
+                              capture_output=True, text=True, timeout=HANG_S * 3)
+        self.assertEqual(done.returncode, 0, "scope: the synthetic run crashed: " + done.stderr)
+        report = json.loads(done.stdout)
+        self.assertTrue(report["calls"], "scope: no git call went through _nowindow.run, so the synthetic clock judged nothing")
+        return report
+
+    def test_a_read_slowed_by_load_is_not_unknown(self):
+        self.need()
+        report = self.hook_run(per_call=40, reads=1)
+        self.assertEqual(report["outcomes"], ["held"],
+                         "a read whose git calls each took 40 s was cut: an ordinary-speed limit is still on the read")
+
+    def test_hung_reads_of_one_run_end_unknown_before_the_hook_is_cut(self):
+        self.need()
+        import limits  # the one home of the hook's time limit
+        cut = limits.limit(limits.COMMAND_HOOK_ROW)
+        # A guard arm refuses on its first unknown read. 8 is room for several arms of one run to each meet the hung remote.
+        report = self.hook_run(per_call="hang", reads=8)
+        self.assertEqual([got.split(":")[0] for got in report["outcomes"]], ["unknown"] * 8, "a hung read did not end as UNKNOWN")
+        self.assertLess(report["seconds"], cut,
+                        "the hung reads of one run took %.0f s, past the %d s at which the app cuts the hook" % (report["seconds"], cut))
 
 
 class LeaseHolderIdTest(LeaseBase):
@@ -878,11 +993,11 @@ class LeaseRefsWrittenTest(LeaseCase):
         self.get_url_hits = []
         hits = self.get_url_hits
 
-        def fail_get_url(repo, args, timeout, input=None):
+        def fail_get_url(repo, args, *rest, **kwargs):
             if list(args[:2]) == ["remote", "get-url"]:
                 hits.append(repo)
                 return 2, "", "forced failure: get-url is off for this case"
-            return real(repo, args, timeout, input)
+            return real(repo, args, *rest, **kwargs)
 
         return mock.patch.object(lease, "_git", new=fail_get_url)
 
@@ -1052,6 +1167,14 @@ class LeaseHatTrackingRefTest(LeaseCase):
                 self.assertIn("UNKNOWN", run.stderr, "scope: the %s did not read UNKNOWN" % verb)
                 self.assert_current("a %s that read UNKNOWN left the hat's tracking ref missing" % verb)
 
+    def test_a_take_of_each_hat_the_load_brake_spares_writes_its_tracking_ref(self):
+        """The brake reads the tracking ref only, so a hat that no take refreshes would spare nobody."""
+        self.need()
+        for hat in lease.BRAKE_HATS:
+            with self.subTest(hat=hat):
+                self.ran(0, "take", hat, "--holder", ALPHA)
+                self.assertIs(own_session.lease_held_by(self.repo, hat, (ALPHA,)), True, "the take left the hat unread here")
+
     def test_the_ref_fetch_starts_no_auto_maintenance(self):
         """Git's auto maintenance detaches, so it would outlive the command. The env turns it on last, over a CI job that turns it off."""
         self.need()
@@ -1099,6 +1222,12 @@ class LeaseHatTrackingRefTest(LeaseCase):
 
 
 class LeaseCommandTest(LeaseCase):
+    def test_a_take_of_a_hat_says_to_read_the_role_mail_and_another_take_does_not(self):
+        self.need()
+        line = "mail to this role: `~/.claude/bin/mail read`"
+        self.assertIn(line, self.command("take", "triage", "--holder", ALPHA).stdout.splitlines())
+        self.assertNotIn(line, self.command("take", "pr-1", "--holder", ALPHA).stdout)
+
     def test_take_exits_0_when_taken_and_again_when_it_is_the_holders_own(self):
         self.need()
         first = self.command("take", NAME, "--holder", ALPHA)
@@ -1220,7 +1349,7 @@ class LeaseCommandTest(LeaseCase):
 
     def test_a_take_of_another_hat_prints_no_delegate_first_line(self):
         self.need()
-        for hat in ("consultant", "batch-runner"):
+        for hat in ("consultant",):
             with self.subTest(hat=hat):
                 run = self.command("take", hat, "--holder", ALPHA)
                 self.assertEqual(run.returncode, 0, "a take of the free hat %s did not exit 0: %s%s" % (hat, run.stdout, run.stderr))
@@ -1306,6 +1435,28 @@ class LeaseCommandTest(LeaseCase):
                       "the refused give back did not name the not-holder outcome")
         given = self.command("give", NAME, "--holder", ALPHA)
         self.assertEqual(given.returncode, 0, "the holder's give back did not exit 0: " + given.stdout + given.stderr)
+        # A desktop session that another session's take recorded by its local_ id gives back with no --holder.
+        other_local = "local_" + OTHER_UUID
+        for name, holder in (("by-local", HOST_LOCAL_ID), ("by-other", other_local)):
+            self.assertEqual(self.command("take", name, "--holder", holder).returncode, 0, "control: the take did not exit 0")
+        self.put_record("lease %s\ntaken: 2026-11-24T00:00:00Z" % NAME)
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        with self.subTest("a caller with no local_ id and a record with no holder line"):
+            run = self.command("give", "back", NAME)
+            self.assertEqual(run.returncode, 1, "an empty id matched an empty holder: " + run.stdout + run.stderr)
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        with self.subTest("another session's local_ id"):
+            run = self.command("give", "back", "by-other")
+            self.assertEqual(run.returncode, 1, "another local_ id gave the lease back: " + run.stdout + run.stderr)
+        with self.subTest("an explicit --holder"):
+            run = self.command("give", "back", "by-local", "--holder", CLI_UUID)
+            self.assertEqual(run.returncode, 1, "an explicit --holder also matched the local_ id: " + run.stdout + run.stderr)
+        with self.subTest("a take on the same lease"):
+            run = self.command("take", "by-local")
+            self.assertEqual(run.returncode, 1, "a take under the other id no longer reads held: " + run.stdout + run.stderr)
+        run = self.command("give", "back", "by-local")
+        self.assertEqual(run.returncode, 0, "the session recorded by its local_ id could not give its lease back: " + run.stdout + run.stderr)
+        self.assertTrue(lease.read(self.repo, "origin", "by-local").released, "the give back did not release the record")
 
     def test_give_back_as_two_words_releases_the_lease_as_give_does(self):
         self.need()
@@ -1338,6 +1489,11 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "show did not exit 0: " + run.stdout + run.stderr)
         self.assertIn(ALPHA, run.stdout + run.stderr, "control: show did not name the holder of the planted record")
         self.assertIn("fix the guard", run.stdout + run.stderr, "show did not print the topic of the lease")
+        self.assertNotIn(", local ", run.stdout, "show named a local id for a record with no local line")
+        self.put_record("lease %s\nholder: %s\nlocal: %s" % (NAME, ALPHA, HOST_LOCAL_ID))
+        sent = own_session.record_send_id(lease.read(self.repo, "origin", NAME).fields)
+        self.assertEqual(sent, HOST_LOCAL_ID, "control: the planted record's send id is not its local line")
+        self.assertIn(", local " + sent, self.command("show", NAME).stdout, "show did not print the local id of the lease")
 
     def test_a_take_by_the_holder_with_a_different_topic_exits_1_and_names_both_topics(self):
         self.need()
@@ -1395,9 +1551,7 @@ QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
 QUEUE_MODULE = os.path.join(ROOT, "hooks", "compile_queue.py")
 STAND_IN = None  # the __main__ block sets it from --stand-in PATH (a path from the repo root); the caller's environment is never read
 QUEUE_MISSING = "hooks/compile_queue.py is missing: the compile queue does not exist yet"
-COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_HOME",
-                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS",
-                "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU", "COMPILE_QUEUE_PLATFORM")
+COMPILE_VARS = cpu_wait.QUEUE_VARS + ("CLAUDE_CODE_SESSION_ID", "COMPILE_QUEUE_HOME")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
 SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits behind a holder or one store poll (5 s): well above that
 POLL_S = 0.05
@@ -1515,10 +1669,10 @@ SUBCOMMAND = ("def _subcommand(args):\n"
               "    return ''\n")
 # REFUSED_PUSH_BODY refuses every push with a plain rejection, not a `cannot lock ref` (that one reads as unread, not refused).
 REFUSED_PUSH_BODY = (SUBCOMMAND + "_real_git = lease._git\n"
-                     "def _refuse(repo, args, timeout, input=None):\n"
+                     "def _refuse(repo, args, *rest, **kwargs):\n"
                      "    if _subcommand(args) == 'push':\n"
                      "        return 1, '', 'fixture: push refused'\n"
-                     "    return _real_git(repo, args, timeout, input)\n"
+                     "    return _real_git(repo, args, *rest, **kwargs)\n"
                      "lease._git = _refuse\n")
 # CLOCK_BODY gives the queue a synthetic monotonic clock that moves only when the queue sleeps. A verdict that depends on the wait's
 # elapsed time (the `waiting:` line before the deadline, `waited=`) then reads no real clock.
@@ -1537,7 +1691,7 @@ CLOCK_NOTE_BODY = ("_note_inner_sleep = _time.sleep\n"
 # SCRIPTED_STORE_BODY runs one acquire() on a store whose takes are scripted: a take of a slot named by LOSE_N loses, and a live rival
 # (this child's own pid) holds that cell after it, as a take another run won does. Each read, take, sleep and give back is logged in
 # order. The call prints the events, then the grant or the timeout, as one JSON line. The prelude sets SLOTS, LOSE_N and WAIT_S first.
-SCRIPTED_STORE_BODY = r'''import json
+SCRIPTED_CELLS_BODY = r'''import json
 import os
 _events = []
 _inner_sleep = _time.sleep
@@ -1573,7 +1727,9 @@ class _Store:
         _events.append(["give", name])
         self.cells[name] = None
 
-
+'''
+# The acquire() run on that scripted store, after SCRIPTED_CELLS_BODY's _Store, HOST, _me and _rival.
+SCRIPTED_STORE_BODY = SCRIPTED_CELLS_BODY + r'''
 names = [q.cell_name(HOST, str(n)) for n in range(1, SLOTS + 1)]
 names += [q.cell_name(HOST, "w%d" % k) for k in range(1, q.WAITER_CELLS + 1)]
 out = {}
@@ -1628,10 +1784,10 @@ def run_options(args):
 def count_body(path):
     """A patch of lease._git that appends each git start's subcommand to `path`: the run's git starts, counted with no shim."""
     return SUBCOMMAND + ("_real_git = lease._git\n"
-                         "def _counted(repo, args, timeout, input=None):\n"
+                         "def _counted(repo, args, *rest, **kwargs):\n"
                          "    with open(%r, 'a', encoding='utf-8') as handle:\n"
                          "        handle.write(_subcommand(args) + '\\n')\n"
-                         "    return _real_git(repo, args, timeout, input)\n"
+                         "    return _real_git(repo, args, *rest, **kwargs)\n"
                          "lease._git = _counted\n") % (path,)
 
 
@@ -1644,14 +1800,14 @@ def moving_body(bare):
     """A patch that moves every compile cell of `bare` to a fresh commit before each fetch or push, so no take lands on the sha it read."""
     return SUBCOMMAND + ("_real_git = lease._git\n"
             "_moves = [0]\n"
-            "def _move(repo, args, timeout, input=None):\n"
+            "def _move(repo, args, *rest, **kwargs):\n"
             "    if _subcommand(args) in ('push', 'fetch'):\n"
             "        _moves[0] += 1\n"
             "        tree = _real_git(%(bare)r, ['mktree'], 30, input='')[1]\n"
             "        commit = _real_git(%(bare)r, ['-c', 'user.name=shim', '-c', 'user.email=shim@localhost', 'commit-tree', tree, '-m', 'moved ' + str(_moves[0])], 30)[1]\n"
             "        for ref in _real_git(%(bare)r, ['for-each-ref', '--format=%%(refname)', 'refs/heads/lease/compile-*'], 30)[1].split():\n"
             "            _real_git(%(bare)r, ['update-ref', ref, commit], 30)\n"
-            "    return _real_git(repo, args, timeout, input)\n"
+            "    return _real_git(repo, args, *rest, **kwargs)\n"
             "lease._git = _move\n") % {"bare": bare}
 
 
@@ -1688,12 +1844,16 @@ def alive(pid):
 class CompileCase(LeaseCase):
     """LeaseCase's bare remote and clone, plus the new store: the bare remote is the store, its own --repo-dir with remote `.`, and no
     clone is used by a queue run. Also a config folder for the queue's log and default store, latch files that hold a run's command, and an
-    events file the commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case."""
+    events file the commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case, and
+    the load per CPU is then pinned quiet: a queued run waits with no cap while the CPU is over the load brake's limit, so the host's
+    real load would hold a case's run past the hang guard."""
 
     def setUp(self):
         super().setUp()
         for key in COMPILE_VARS:
             os.environ.pop(key, None)
+        os.environ["COMPILE_QUEUE_LOAD_PER_CPU"] = "0.5"
+        os.environ["COMPILE_QUEUE_MEMORY_CRITICAL"] = "0"  # nor the host's memory pressure
         self.latch_dir = os.path.join(self.base, "latchs")
         self.events = os.path.join(self.base, "events.txt")
         os.makedirs(self.latch_dir)
@@ -1810,6 +1970,7 @@ class CompileCase(LeaseCase):
         finally:
             out.close()
             err.close()
+        proc.run_label = label
         self.procs.append(proc)
         return proc
 
@@ -1839,7 +2000,9 @@ class CompileCase(LeaseCase):
         try:
             return proc.wait(timeout=cap_s)
         except subprocess.TimeoutExpired:
-            self.fail("a run ran past the hang guard")
+            label = getattr(proc, "run_label", None)
+            tail = "" if label is None else self.text(label)[-2000:]  # long enough for the whole CPU wait line of the load brake
+            self.fail("a run ran past the hang guard: label %s, stderr tail: %s" % (label or "unknown", tail or "(none read)"))
 
     def log_path(self):
         return os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.log")
@@ -2102,6 +2265,151 @@ class CompileLostTakeTest(CompileCase):
                          "after its lost take the run did not file its ticket first: next events %s" % after[:2])
         self.assertEqual(after[1:2], [["sleep", module.GitStore.poll_s]],
                          "after its ticket the run did not wait one poll before reading again: next events %s" % after[1:3])
+
+
+# QUEUED_MEMORY_BODY runs q.queued() on the scripted store with critical memory pressure as `_critical` says, after CLOCK_BODY and
+# SCRIPTED_CELLS_BODY (LOSE_N empty). HELD_UNTIL: the one slot reads held by the rival before that fake second. TICKET: the rival
+# also holds an earlier waiter ticket. LIFTED: queued()'s own flag, a run the owner's grant lifted. The owner's grant is spent by
+# the first ask and gone after it, as a one-time grant is. It prints the exit code, the fake second and the asks.
+QUEUED_MEMORY_BODY = r'''import argparse, sys
+import guard_load_brake
+guard_load_brake.read_load_per_cpu = lambda: 0.5
+guard_load_brake._read_memory_critical = lambda: CRITICAL
+_asks = []
+def _grant_once():
+    _asks.append(_clock[0])
+    return len(_asks) == 1
+guard_load_brake._owner_lift = _grant_once
+host = q.host_hash()
+slot = q.cell_name(host, "1")
+ticket = q.cell_name(host, "w1")
+
+
+class _Held(_Store):
+    def read(self, host):
+        if HELD_UNTIL:
+            self.cells[slot] = dict(_rival) if _clock[0] < HELD_UNTIL else None
+        return _Store.read(self, host)
+
+
+store = _Held([slot] + [q.cell_name(host, "w%d" % k) for k in range(1, q.WAITER_CELLS + 1)])
+if TICKET:
+    store.cells[ticket] = dict(_rival)
+q.default_store = lambda: store
+code = q.queued(argparse.Namespace(repo_dir=None, remote=None, work="compile"), CMD, WAIT_S, lifted=LIFTED)
+print(json.dumps({"code": code, "clock": _clock[0], "asks": len(_asks)}))
+'''
+
+
+# GIT_LIFT_BODY runs two lifted runs on a real GitStore over the case's bare repo, at critical memory pressure. A rival holds the one
+# slot, so the earlier run files its ticket unlifted; the owner's grant lifts it at its next ask. At its second sleep its ticket is
+# read through a fresh GitStore, the slot is freed, and a later lifted run asks for it. The earlier run then goes on.
+GIT_LIFT_BODY = r'''import json, os, sys, types
+import guard_load_brake
+_asks, _sleeps, out = [], [], {}
+def _grant_at_second_ask():
+    _asks.append(1)
+    return len(_asks) > 1
+guard_load_brake._owner_lift = _grant_at_second_ask
+host = q.host_hash()
+slot, ticket = q.cell_name(host, "1"), q.cell_name(host, "w1")
+def fresh():
+    return q.GitStore(REMOTE, ".")
+def entry(holder):
+    return {"holder": holder, "pid": os.getpid(), "start": q.start_time(os.getpid()), "at": "fixture"}
+rival = fresh()
+assert rival.take(slot, entry("run-rival"), None), "fixture: the rival took no slot"
+
+
+class _Done(Exception):
+    pass
+
+
+def _sleep(seconds):
+    _sleeps.append(1)
+    if len(_sleeps) == 2:
+        cell = fresh().read(host).get(ticket)
+        out["ticket"] = cell.entry if cell else None
+        rival.give(slot, "run-rival")
+        try:
+            out["later"] = q.acquire(fresh(), host, 1, entry("run-later"), 0, lifted=True).slot
+        except q.Timeout:
+            out["later"] = "waits"
+    elif len(_sleeps) > 2:
+        raise _Done
+
+
+q.time = types.SimpleNamespace(monotonic=q.time.monotonic, time=q.time.time, time_ns=q.time.time_ns, sleep=_sleep)
+try:
+    out["earlier"] = q.acquire(fresh(), host, 1, entry("run-earlier"), 600).slot
+except _Done:
+    out["earlier"] = "waits"
+out["slot"] = slot
+print(json.dumps(out))
+'''
+
+
+class CompileMemoryTest(CompileCase):
+    """The slot line holds at critical memory pressure (owner, 16:46 CST Dec 24 2026, "approved"; decision machine-load-brake).
+    Each case runs in a child with the pressure read patched or stood in, so no case reads this Mac's memory or load. The cases
+    use the synthetic clock and a scripted store, save the one that reads what GitStore keeps."""
+
+    def queued_at_pressure(self, critical=True, held_until=0, ticket=False, lifted=False, wait_s=30):
+        """One queued() run on one slot. -> (the child's result, whether its command ran)."""
+        self.need_queue()
+        head = ("SLOTS = 1\nLOSE_N = []\nWAIT_S = %r\nCRITICAL = %r\nHELD_UNTIL = %r\nTICKET = %r\nLIFTED = %r\nCMD = %r\n"
+                % (float(wait_s), critical, held_until, ticket, lifted, self.touch_cmd("Q")))
+        proc = self.child(CLOCK_BODY + head + SCRIPTED_CELLS_BODY + QUEUED_MEMORY_BODY, "",
+                          COMPILE_QUEUE_LOAD_PER_CPU="", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_PLATFORM="darwin",
+                          **self.queue_env())
+        self.assertTrue(proc.stdout.strip(), "the queued run printed no result: %s" % proc.stderr.strip()[-600:])
+        return json.loads(proc.stdout.strip().splitlines()[-1]), os.path.exists(self.mark("Q"))
+
+    def test_the_first_run_in_line_takes_no_free_slot_while_pressure_is_critical_keeps_its_ticket_then_takes_it(self):
+        module = self.queue_module()
+        slot = module.cell_name("host-fixture", "1")
+        ticket = module.cell_name("host-fixture", "w1")
+        self.need_queue()
+        body = CLOCK_BODY + ("SLOTS = 1\nLOSE_N = []\nWAIT_S = 600.0\nimport guard_load_brake\n"
+                             "guard_load_brake._read_memory_critical = lambda: _clock[0] < 30\n") + SCRIPTED_STORE_BODY
+        proc = self.child(body, "", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_LOAD_PER_CPU="")
+        self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-600:])
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        events = result["events"]
+        self.assertEqual(result.get("grant"), [slot, "taken"], "the run did not get the slot once the pressure cleared: %s" % result)
+        before = events[:events.index(["take", slot, True])]
+        slept = sum(event[1] for event in before if event[0] == "sleep")
+        self.assertGreaterEqual(slept, 30, "the run took the free slot after %s fake seconds, while the pressure was critical until "
+                                "30: %s" % (slept, events))
+        self.assertIn(["take", ticket, True], before, "the held run filed no ticket, so it keeps no place in line: %s" % events)
+        self.assertNotIn(["give", ticket], before, "the held run gave its ticket back while it waited: %s" % events)
+
+    def test_a_run_lifted_in_the_first_wait_still_takes_its_slot_more_than_ten_minutes_later(self):
+        result, ran = self.queued_at_pressure(held_until=700, wait_s=1200)
+        self.assertGreaterEqual(result["asks"], 1, "the run spent no grant in the first wait, so it did not hold at critical "
+                                "pressure there: %s" % result)
+        self.assertEqual((result["code"], ran), (0, True), "a run the owner's grant lifted did not run once its slot freed at fake "
+                         "second 700, after the one-time grant had ended: %s" % result)
+
+    def test_a_lifted_run_passes_an_earlier_run_that_memory_holds_when_a_slot_is_free(self):
+        result, ran = self.queued_at_pressure(ticket=True, lifted=True)
+        self.assertEqual((result["code"], ran), (0, True), "a lifted run stayed behind a run that critical memory holds, with a "
+                         "free slot: %s" % result)
+
+    def test_control_a_lifted_run_keeps_its_place_in_line_when_pressure_is_not_critical(self):
+        result, ran = self.queued_at_pressure(critical=False, ticket=True, lifted=True)
+        self.assertEqual((result["code"], ran), (1, False), "a lifted run passed an earlier waiter that nothing holds: %s" % result)
+
+    def test_a_late_lift_is_kept_by_the_git_store_so_a_later_lifted_run_does_not_pass_the_earlier(self):
+        self.need_queue()
+        proc = self.child("REMOTE = %r\n" % self.remote + GIT_LIFT_BODY, "", COMPILE_QUEUE_MEMORY_CRITICAL="1", **self.queue_env())
+        self.assertTrue(proc.stdout.strip(), "the two runs printed no result: %s" % proc.stderr.strip()[-600:])
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual((result["ticket"] or {}).get("holder"), "run-earlier", "scope: the earlier run filed no ticket: %s" % result)
+        self.assertEqual(result["ticket"].get("free"), 1, "a ticket marked as lifted did not read back as lifted from a fresh "
+                         "GitStore: %s" % result)
+        self.assertEqual(result["later"], "waits", "a later lifted run passed an earlier lifted one: %s" % result)
+        self.assertEqual(result["earlier"], result["slot"], "control: the earlier lifted run did not take the freed slot: %s" % result)
 
 
 class CompileTakeoverTest(CompileCase):
@@ -2425,10 +2733,54 @@ class CompileDiskTest(CompileCase):
         self.assertFalse(os.path.exists(self.mark("U")), "the command ran on a full disk on the unread path")
 
 
+# The bodies below stand in, inside the queue's process, for what a busy runner can starve: the child's CPU and the time it needs to
+# print. bin/verdict's check still judges; only what it reads is supplied. STAND_IN_BODY replaces what load_verdict gives the queue.
+STAND_IN_BODY = ("import os, time\n"
+                 "_load = q._nowindow.load_verdict\n"
+                 "_looks = [0]\n"
+                 "def _sample(proc, cpu):\n"
+                 "    pid = str(proc.pid)\n"
+                 "    return {pid: [pid, '1', 'R', '0:00']}, {pid: cpu}\n"
+                 "%s"
+                 "def _stand_in():\n"
+                 "    verdict = _load()\n"
+                 "    _patch(verdict)\n"
+                 "    return verdict\n"
+                 "q._nowindow.load_verdict = _stand_in\n")
+# Each CPU sample reads one second more than the last. The third one, after the first comparison, opens the child's latch.
+CPU_ADVANCES_BODY = STAND_IN_BODY % ("def _patch(verdict):\n"
+                                     "    def sample(proc):\n"
+                                     "        _looks[0] += 1\n"
+                                     "        with open(%(looks)r, 'w') as handle:\n"
+                                     "            handle.write(str(_looks[0]))\n"
+                                     "        if _looks[0] == 3:\n"
+                                     "            open(%(latch)r, 'w').close()\n"
+                                     "        return _sample(proc, float(_looks[0]))\n"
+                                     "    verdict.hang_sample = sample\n")
+# The CPU reads flat, so only output can keep the child. Each of the first five looks asks the child for a line and waits for it
+# (at most 30 s) before the real check reads the output. The sixth opens the latch and judges nothing.
+LINE_PER_LOOK_BODY = STAND_IN_BODY % ("def _patch(verdict):\n"
+                                      "    real = verdict.hang_check\n"
+                                      "    def check(proc, out, state, hang, now):\n"
+                                      "        _looks[0] += 1\n"
+                                      "        if _looks[0] > 5:\n"
+                                      "            open(%(latch)r, 'w').close()\n"
+                                      "            return None\n"
+                                      "        size, end = os.fstat(out.fileno()).st_size, time.monotonic() + 30\n"
+                                      "        with open(%(asked)r, 'w') as handle:\n"
+                                      "            handle.write('x' * _looks[0])\n"
+                                      "        while os.fstat(out.fileno()).st_size == size and time.monotonic() < end:\n"
+                                      "            time.sleep(0.02)\n"
+                                      "        return real(proc, out, state, hang, now)\n"
+                                      "    verdict.hang_check = check\n"
+                                      "    verdict.hang_sample = lambda proc: _sample(proc, 0.0)\n")
+
+
 class CompileHangTest(CompileCase):
     """A queued child runs under the hang stop of hooks/_nowindow.py run_until_hang: no output and no CPU for the window ends its tree.
-    The window is VERDICT_HANG_SECONDS (1 s here; the default is HANG_SECONDS_DEFAULT, and 0 is off). Each child writes its pid, and a
-    run it lets finish writes label.end, so a stop shows as no label.end and a dead pid."""
+    The window is VERDICT_HANG_SECONDS (1 s here; the default is HANG_SECONDS_DEFAULT, and 0 is off). A child_cmd child writes its pid
+    to label.pid, and one that runs to its end writes label.end, so a stop shows as no label.end and a dead pid. The computing case runs
+    latch_cmd, which writes neither: its end is the `C-end` event."""
     WINDOW_S = 1
     LONG_S = 8  # past the stop (about 2 N s) and under the hang guard HANG_S
 
@@ -2442,11 +2794,11 @@ class CompileHangTest(CompileCase):
     def end_mark(self, label):
         return os.path.exists(os.path.join(self.base, label + ".end"))
 
-    def run_child(self, label, body, window):
+    def run_child(self, label, body, window, patch=""):
         self.need_queue()
         self.slots(1)
         env = {} if window is None else {"VERDICT_HANG_SECONDS": str(window)}
-        return self.finish(self.spawn(label, [], self.child_cmd(label, body), env=env, via="main"))
+        return self.finish(self.spawn(label, [], self.child_cmd(label, body), env=env, via="main", body=patch))
 
     def test_a_silent_child_is_stopped_with_a_hang_line_and_gives_the_slot_back(self):
         rc = self.run_child("S", "time.sleep(%d)" % self.LONG_S, self.WINDOW_S)
@@ -2460,11 +2812,45 @@ class CompileHangTest(CompileCase):
         after = self.spawn("S-after", ["--wait", "1"], self.touch_cmd("S-after"))
         self.assertEqual(self.finish(after), 0, "the slot was not given back after the hang stop: " + self.text("S-after"))
 
+    def test_a_run_whose_own_tree_goes_during_the_wait_keeps_its_hang_stop(self):
+        """An install removes the live folder this queue runs from while the run waits (merge/install_from_main.sh prune_trees). The
+        window and the check are then gone from the disk, and the run still stops its silent child."""
+        self.need_queue()
+        self.slots(1)
+        tree = os.path.join(self.base, "live")
+        for folder, names in (("hooks", ("*.py", "*.json")), ("bin", ("verdict",))):
+            os.makedirs(os.path.join(tree, folder))
+            for name in names:
+                for path in glob.glob(os.path.join(ROOT, folder, name)):
+                    shutil.copy(path, os.path.join(tree, folder))
+        body = (host_body("Darwin") + "\nimport os, shutil\n_wait = q.wait_for_cpu\n"
+                "def _gone(wait_s):\n"
+                "    left = _wait(wait_s)\n"
+                "    shutil.rmtree(%r)\n"
+                "    return left\n"
+                "q.wait_for_cpu = _gone\n" % tree)
+        argv = ["run", "--repo-dir", self.remote, "--remote", ".", "--", *self.child_cmd("G", "time.sleep(%d)" % self.LONG_S)]
+        code = MAIN_LAUNCH % {"hooks": os.path.join(tree, "hooks"), "body": body, "argv": argv}
+        rc = self.finish(self.launch("G", code, {"VERDICT_HANG_SECONDS": str(self.WINDOW_S)}))
+        self.assertFalse(os.path.exists(tree), "scope: the tree was still there after the wait: " + self.text("G"))
+        self.assertTrue(self.text("G", "pid"), "scope: the child never started: " + self.text("G"))
+        self.assertFalse(self.end_mark("G"), "the run lost its hang stop with its tree: " + self.text("G"))
+        self.assertNotEqual(rc, 0, "a silent child was not stopped: the run exited 0")
+
     def test_a_child_that_prints_is_not_stopped(self):
-        rc = self.run_child("P", "for i in range(8):\n    print('tick', i, flush=True)\n    time.sleep(0.4)", self.WINDOW_S)
+        asked, latch = os.path.join(self.base, "P.asked"), self.latch_path("P")
+        child = ("seen, end = '', time.monotonic() + 60\n"
+                 "while not os.path.exists(%r) and time.monotonic() < end:\n"
+                 "    want = open(%r).read() if os.path.exists(%r) else ''\n"
+                 "    if len(want) > len(seen):\n"
+                 "        seen = want\n"
+                 "        print('tick', seen, flush=True)\n"
+                 "    time.sleep(0.02)") % (latch, asked, asked)
+        rc = self.run_child("P", child, self.WINDOW_S, patch=LINE_PER_LOOK_BODY % {"latch": latch, "asked": asked})
+        self.assertTrue(os.path.exists(asked), "scope: the hang stop never looked at the run, so it judged nothing")
         self.assertEqual(rc, 0, "a child that prints was stopped: rc=%s %s" % (rc, self.text("P")))
         self.assertTrue(self.end_mark("P"), "the printing child did not run to its end")
-        self.assertIn("tick 7", self.text("P", "out"), "the child's output did not reach the run's stdout")
+        self.assertIn("tick xxxxx", self.text("P", "out"), "the child's output did not reach the run's stdout")
 
     @unittest.skipIf(os.name == "nt", "a non-blocking pipe is set with fcntl, a POSIX call")
     def test_a_non_blocking_pipe_read_slowly_gets_every_byte(self):
@@ -2496,9 +2882,16 @@ class CompileHangTest(CompileCase):
         self.assertEqual(rc, 0, "the run did not exit 0: rc=%s" % rc)
 
     def test_a_child_that_computes_is_not_stopped(self):
-        rc = self.run_child("C", "end = time.monotonic() + 3.5\nwhile time.monotonic() < end:\n    pass", self.WINDOW_S)
+        looks = os.path.join(self.base, "C.looks")
+        patch = CPU_ADVANCES_BODY % {"looks": looks, "latch": self.latch_path("C")}
+        self.need_queue()
+        self.slots(1)
+        run = self.spawn("C", [], self.latch_cmd("C"), env={"VERDICT_HANG_SECONDS": str(self.WINDOW_S)}, via="main", body=patch)
+        rc = self.finish(run)
+        self.assertTrue(os.path.exists(looks) and int(read_text(looks)) >= 2,
+                        "scope: the hang stop never compared two CPU samples, so it judged nothing")
         self.assertEqual(rc, 0, "a child that uses CPU was stopped: rc=%s %s" % (rc, self.text("C")))
-        self.assertTrue(self.end_mark("C"), "the computing child did not run to its end")
+        self.assertIn("C-end", self.events_list(), "the computing child did not run to its end")
 
     def test_a_zero_window_turns_the_stop_off(self):
         rc = self.run_child("Z", "time.sleep(3.5)", 0)
@@ -3316,12 +3709,12 @@ class CompileLocalStoreTest(CompileCase):
         mark = os.path.join(self.base, "ran")
         body = ("real = lease._git\n"
                 "refused = []\n"
-                "def refuse_first_push(repo, args, timeout, input=None):\n"
+                "def refuse_first_push(repo, args, *rest, **kwargs):\n"
                 "    if 'push' in args and not refused:\n"
                 "        refused.append(1)\n"
                 "        open(%r, 'w').close()\n"
                 "        return 1, '', \"error: cannot lock ref 'refs/heads/lease/x': Unable to create the lock: File exists.\"\n"
-                "    return real(repo, args, timeout, input)\n"
+                "    return real(repo, args, *rest, **kwargs)\n"
                 "lease._git = refuse_first_push\n") % lock
         proc = self.child(body, self.queued_call(self.remote, ".", self.py_touch_cmd(mark)), **self.queue_env())
         self.assertEqual(proc.returncode, 0, "exit %s: a `cannot lock ref` push with the ref unmoved refused the run: %s"

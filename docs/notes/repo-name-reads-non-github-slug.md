@@ -1,0 +1,1 @@
+- repo-name-reads-non-github-slug: `repo_name` in `lint/layout.py` reads a `/git/owner/repo` or a `/github.com/owner/repo` path on any host as GitHub, so a non-GitHub origin gets a GitHub slug. Its callers are `hooks/feedback_guard.py` and `hooks/question_form.py`. Seen: 2026-12-23 x1

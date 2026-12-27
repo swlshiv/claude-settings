@@ -1,5 +1,6 @@
 # section 42840
 FAMILY = "simulator"
+lease_write_label = "simulator: the lease read writes nothing: a dead lease is refused and sim-lease's files keep their bytes"
 if os.name != "nt":
     register_simulator_boot_cases()
     register_simulator_hold_cases()
@@ -18,7 +19,6 @@ if os.name != "nt":
     LOG_FAMILY[sim_lease_label] = FAMILY
     LOG_CHECKS = LOG_CHECKS + ((sim_lease_label, sim_lease_override_check()),)
     lease_dead_case, lease_ps_counts = register_simulator_lease_cases()
-    lease_write_label = "simulator: the lease read writes nothing: a dead lease is refused and sim-lease's files keep their bytes"
     LOG_FAMILY[lease_write_label] = FAMILY
     LOG_CHECKS = LOG_CHECKS + ((lease_write_label, lease_no_write_check(lease_dead_case)),)
     for ps_count_label, ps_count_check in lease_ps_counts:
@@ -29,4 +29,7 @@ if os.name != "nt":
     LOG_CHECKS = LOG_CHECKS + ((lease_ps_label, lease_fake_ps_check()),)
 else:
     skip_case("section 42840 (simulator): the boot, hold, bypass, route, lease and fake-ps cases, which need the POSIX fakes", NO_SIMULATOR)
+    # NAMED_FIXTURELESS (section 44100) names these four, so each has a row of its own here.
+    for sim_label in (lease_write_label, LEASE_NAME_DUO, LEASE_NAME_DOUBLE, LEASE_NAME_PRO):
+        skip_case(sim_label, NO_SIMULATOR)
 

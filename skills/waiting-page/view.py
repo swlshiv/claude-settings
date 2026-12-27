@@ -33,7 +33,7 @@ PAGE_FILE = os.path.join(HERE, "page.html")
 VERSION = 1
 # The page's one-line consts the filter runs, each as the start of its line: the page has a second `byId` of another shape.
 PAGE_STARTS = ("const ts = (", "const isRuling = (", "const byId = (", "const staleAnswer = (", "const closedByAnswer = (",
-               "const settleItems = (", "const ACTS = [", "const parkList = (")
+               "const openOf = (", "const settleItems = (", "const ACTS = [", "const parkList = (")
 
 # Runs in node: argv[1] is page.html, stdin is {"items": {...}, "answers": {...}, "page": meta/page or null}. It evaluates
 # the page's lines that start as argv[2] names, over a `state` and a `feed` filled as the page fills them, then prints

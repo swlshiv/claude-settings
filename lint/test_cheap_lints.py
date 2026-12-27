@@ -59,6 +59,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import silent_child as hang_child  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 from git_bash import to_python_literal_path  # noqa: E402  the one home of the python literal path (hooks/git_bash.py)
+import tracked_tree  # noqa: E402  the one home of a fixture's copy of a tool and its imports (testing/tracked_tree.py)
 
 WORKFLOW = """\
 name: cheap-lints fixture
@@ -241,6 +242,7 @@ def run_in(case, text, script, args=(), body=None, gh=("none", None)):
 LOAD_STAND_IN = (
     "mock.patch.object(guard_load_brake, 'read_load_per_cpu', lambda: float(os.environ.get('CHEAP_LOAD', '0.5'))).start()\n"
     "mock.patch.object(guard_load_brake, 'cpu_limit', lambda platform=None, mode=None: 4.0).start()\n"  # the darwin Busy row, on every platform
+    "mock.patch.object(guard_load_brake, '_read_memory_critical', lambda: os.environ.get('CHEAP_MEMORY_CRITICAL') == '1').start()\n"
 )  # the load a --diff run reads: CHEAP_LOAD per CPU (quiet unless a case sets it), and one limit on every platform
 CPU_DISK_STAND_IN = (
     "import os, runpy, sys\n"
@@ -357,8 +359,10 @@ class CheapLints(unittest.TestCase):
 
     def test_records_step_without_a_pr_body_prints_each_owed_rules_checked_line(self):
         """With no PR body, the records step is not run and the owed lines print under its not-run line. The plain run reads the open
-        pull request of the branch once, through gh; --diff reads no GitHub at all, even when gh would answer a body."""
+        pull request of the branch once, through gh; --diff reads no GitHub at all, even when gh would answer a body.
+        A rule file that no commit holds takes no owed line away, and the lines mode's line that names it prints too."""
         for label, args, gh, reason in (("plain, no PR open for the branch", [], ("none", None), "no open pull request for branch"),
+                                        ("plain, an uncommitted rule file", [], ("none", None), "no open pull request for branch"),
                                         ("plain, the PR read fails", [], ("fail", None), "(unknown: the open pull request could not be read"),
                                         ("--diff, gh would answer a body", ["--diff", "main"], ("pr", PR_BODY_TEXT), "--diff reads no GitHub")):
             with self.subTest(run=label):
@@ -368,12 +372,17 @@ class CheapLints(unittest.TestCase):
                 _, premise = owed_lines_run(repo, case)
                 self.assertEqual(sorted(ascii_text(premise)), sorted(ascii_text(OWED_LINES)),
                                  "premise: the lines mode does not owe both lines for this fixture: %a" % premise)
+                if "uncommitted" in label:
+                    write_files(repo, [("docs/rules/dirty.md", "- A rule that no commit holds.\n")])
                 rc, lines = run_repo(repo, case, CHEAP, args=args, gh=gh)
                 not_run = [i for i, line in enumerate(lines) if RECORDS_STEP in line and "not run" in line]
                 self.assertTrue(not_run, "no not-run line for the records step with no PR body: %a" % lines)
                 self.assertIn(reason, lines[not_run[0]], "the not-run line does not give its reason, %s: %r" % (label, lines[not_run[0]]))
                 missing = [line for line in OWED_LINES if line not in lines]
                 self.assertEqual(ascii_text(missing), [], "no owed line with no PR body: %a, in %a" % (missing, lines))
+                if "uncommitted" in label:
+                    self.assertTrue(any("not committed" in line and "docs/rules/dirty.md" in line for line in lines),
+                                    "no line names the uncommitted rule file beside the owed lines: %a" % ascii_text(lines))
                 self.assertTrue(all(i > not_run[0] for i, line in enumerate(lines) if line in OWED_LINES),
                                 "an owed line is not under the not-run line: %a" % lines)
                 self.assertEqual(rc, 0, "exit %d with owed lines and no PR body: an owed line must not change the exit" % rc)
@@ -389,13 +398,19 @@ class CheapLints(unittest.TestCase):
 
     def test_no_owed_record_prints_no_rules_checked_line(self):  # control: the same fixture with nothing owed prints no such line
         moved = owed_files(OWED_RECORD_CHANGED, OWED_CITES_CHANGED)
-        for label, head_files in (("no record changed", ()), ("each record changed with its citing sentence", moved)):
+        for label, head_files in (("no record changed", ()), ("each record changed with its citing sentence", moved),
+                                  ("an uncommitted rule file and no committed line", ())):
             with self.subTest(case=label):
                 case = new_case()
                 repo = owed_repo(case, head_files=head_files)
                 _, premise = owed_lines_run(repo, case)
                 self.assertEqual(ascii_text(premise), [], "premise: the lines mode owes lines when %s: %a" % (label, premise))
+                if "uncommitted" in label:
+                    write_files(repo, [("docs/rules/dirty.md", "- A rule that no commit holds.\n")])
                 rc, lines = run_repo(repo, case, CHEAP)
+                if "uncommitted" in label:
+                    self.assertTrue(any("not committed" in line and "docs/rules/dirty.md" in line for line in lines),
+                                    "no line names the uncommitted rule file when no line is owed yet: %a" % ascii_text(lines))
                 self.assertEqual(rc, 0, "exit %d when %s, want 0: nothing is owed" % (rc, label))
                 self.assertEqual(ascii_text([line for line in lines if line.startswith("Rules checked:")]), [],
                                  "a Rules checked line when %s: %a" % (label, lines))
@@ -557,7 +572,7 @@ class DiffFlag(unittest.TestCase):
         A fixture workflow holds each row as a step in the job its prefix names (`checks-3:` is job checks-3,
         a row with no prefix is job checks), each passing (the records step needs the PR body), so the run names each row it
         reads and no other. Red on a stamp that drops one of the new rows: the premise fails, named."""
-        new_rows = ("Glossary homes and avoided names", "Cost line pins", CODE_CHECK, RECORDS_STEP, "Decisions on a concept page", TIME_PINNED)
+        new_rows = ("Glossary homes and avoided names", "checks-9:Cost line pins", CODE_CHECK, RECORDS_STEP, "checks-9:Decisions on a concept page", TIME_PINNED)
         rows = real_diff_rows()
         for name in new_rows:
             self.assertIn(name, rows, "the stamp's --diff rows (readyChecks less readyDiffSkip) do not hold %r: a --diff run cannot run that check" % name)
@@ -1276,6 +1291,7 @@ def ready_run(case, repo, tools, pipx=None, keep_path=False):
     for a case whose checks need no pipx and no stand-in tool: no_pipx_dir reads POSIX folders. -> (exit code, output lines)."""
     env = git_env(case)
     env.pop("CODE_CHECK_TOOLS", None)
+    env["CI"] = ""  # the ready run is a lane's run: with CI set the Code check reds on a helper the fixture tree lacks
     env["PR_BODY"] = "a pull request body"  # the records stub runs only with a body; cheap-lints drops it without one
     if tools or pipx is not None:
         bin_dir = os.path.join(case, "ruff-bin")
@@ -1378,32 +1394,28 @@ class CodeCheckReady(unittest.TestCase):
         self.assertEqual(rc, 0, "a ready run whose checks all pass did not exit 0: %r" % lines)
 
 
-# The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-3). The entry names its job; the bare name is the step's.
-TIME_PINNED = "checks-3:Time-pinned new-finding check"
+# The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-11). The entry names its job; the bare name is the step's.
+TIME_PINNED = "checks-11:Time-pinned new-finding check"
 TIME_PINNED_STEP = "Time-pinned new-finding check"
-# What that step runs and what its scope reads: the finder; the added-line reader it imports, with that reader's layout and move imports;
-# the hooks folder its imports read; and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail`
-# with no message, so ci-job reads no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
-TIME_PINNED_FILES = ("lint/find_time_pinned.py", "lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                     "hooks/_nowindow.py", "hooks/utf8_streams.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
+# The step runs the finder and each repo module it reaches (tracked_tree.copy_closure). No import reaches the files below: the layout data,
+# and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail` with no message, so ci-job reads
+# no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
+TIME_PINNED_DATA = ("lint/layout.json", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
 TIME_PINNED_FIXED = "hooks/compile_queue.py"  # the file that CI's run failed on for fixed numbers in the incident
 TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word: a fixed number (find_time_pinned.py, Fixed numbers)
 
 
 def time_pinned_case(case, lane_files, fixture_steps=(), extra_checks=()):
-    """A fixture repo for the checks-3 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
-    job checks-3 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
+    """A fixture repo for the checks-11 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
+    job checks-11 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
     readyChecks entries that this fixture's steps name, in the repo's own order, then `extra_checks`. `fixture_steps` are names of WORKFLOW's
     steps, added to job checks after the records stub. -> the repo path."""
     workflow = ("name: time-pinned fixture\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
                 + records_stub() + "".join(fixture_step(name) for name in fixture_steps)
-                + "  checks-3:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-3"))
+                + "  checks-11:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-11"))
     ready_json = config_text([name for name in real_ready_checks() if name in (RECORDS_STEP, TIME_PINNED)] + list(extra_checks))
     repo = make_fixture(case, ready_json, workflow=workflow)
-    for rel in TIME_PINNED_FILES:
-        dst = os.path.join(repo, rel)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(os.path.join(ROOT, rel), dst)
+    tracked_tree.copy_closure(repo, ["lint/find_time_pinned.py"], data=TIME_PINNED_DATA, root=ROOT)
     git_run(case, repo, "add", "-A")
     git_run(case, repo, "commit", "-qm", "base")
     git_run(case, repo, "update-ref", "refs/remotes/origin/main", "HEAD")

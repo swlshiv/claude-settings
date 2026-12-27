@@ -18,14 +18,13 @@ Rule index:
 """
 import os
 import re
-import subprocess
 import sys
 
 from guard_core import (SHELL_TOOLS, cap_safe, inline_script, lint_dir, resolve_default_base, segment_tokens,
                         split_segments, strip_heredoc_bodies)
 import guard_core  # attribute call keeps `refuse` readable by rule_audit
-from guard_merge import (DISPATCH_REPO_NAME, READY_PAGE_MCP_TOOL, READY_PUSH_LIST_SECONDS, _gh_root_repo_flag, gh_api_parts,
-                         gh_call_of, gh_root_repo_value, git_call_of, merge_module)
+from guard_merge import (DISPATCH_REPO_NAME, READY_PAGE_MCP_TOOL, HungCause, _gh_root_repo_flag, gh_api_parts,
+                         gh_call_of, gh_root_repo_value, git_call_of, merge_module, read_cause)
 from guard_push_delete import DEFAULT_BRANCH_FALLBACK, push_target
 from _nowindow import HANG_SECONDS_DEFAULT  # the one hang definition: a job whose step ended inside it is not hung
 
@@ -38,8 +37,9 @@ from _nowindow import HANG_SECONDS_DEFAULT  # the one hang definition: a job who
 # definition (decision hang-stop).
 # UNGUARDED GAP (passes): a cancel in the middle of a long step passes, because the rule reads the last step end and not how
 # long the current step has run.
-# Cost: only a cancel reads GitHub, one `gh api` read of the run's jobs under the deadline READY_PUSH_LIST_SECONDS (the
-# pattern of _ready_push_pulls). A failed read, a timed-out read, or an unreadable run id passes. No log, timer or process.
+# Cost: only a cancel reads GitHub, one `gh api` read of the run's jobs, stopped only on a hang (the pattern of
+# _ready_push_pulls). A failed read, a hung read, or an unreadable run id passes, and the first hung read ends the reads of the
+# call. No log, timer or process.
 MCP_TOOL = "mcp__github__actions_run_trigger"
 MCP_METHOD = "cancel_workflow_run"
 CANCEL_ROUTE = re.compile(r"^(?:https?://[^/\s]+)?/?(?:repos/([^/\s]+)/([^/\s]+)/)?actions/runs/(\d+)/(?:force-)?cancel/?$")
@@ -120,13 +120,10 @@ def read_jobs(run: str, repo: str, where: str):
     if module is None:
         return None, "the merge tool could not be loaded"
     try:
-        with module.shared_deadline(READY_PUSH_LIST_SECONDS):
-            host = module.Host(required="protection", cwd=where, repo=repo or None)
-            jobs = host.pages("actions/runs/%s/jobs" % run, "jobs")
-    except subprocess.TimeoutExpired:  # its text names the resolved program path
-        return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
-    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
-        return None, " ".join(str(e).split()) or type(e).__name__
+        host = module.Host(required="protection", cwd=where, repo=repo or None)
+        jobs = host.pages("actions/runs/%s/jobs" % run, "jobs")
+    except Exception as e:  # a hang, a Stop, a missing gh, malformed JSON: all unread
+        return None, read_cause(e)
     return [job for job in jobs if isinstance(job, dict)], ""
 
 
@@ -165,11 +162,12 @@ def verdict_of(run: str, jobs, repo: str, where: str):
 
 
 def judge(tool: str, run: str, repo: str, where: str):
-    """Read the run's jobs once and refuse a cancel they show would lose work. A failed read passes with one stderr line."""
+    """Read the run's jobs once and refuse a cancel they show would lose work. A failed read passes with one stderr line.
+    -> True when the read hung, so the caller reads no more."""
     jobs, why = read_jobs(run, repo, where)
     if jobs is None:
         print(RUN_CANCEL_WARNING % cap_safe(why, 120), file=sys.stderr)
-        return
+        return isinstance(why, HungCause)
     found = verdict_of(run, jobs, repo, where)
     if found:
         guard_core.refuse(tool, "deny", "run-cancel", found[0], "cancel run %s: %s" % (run, found[1]))
@@ -338,7 +336,8 @@ def cancel_shell_hit(call):
         found = cancel_of(rest)
         if found:
             repo = found[1] or _repo_name(ci_wake.prefix_repo(tokens, exported) or os.environ.get("GH_REPO", ""))
-            judge(call.tool, found[0], repo, push_target(segment, stripped, call.cwd)[0] or call.cwd)
+            if judge(call.tool, found[0], repo, push_target(segment, stripped, call.cwd)[0] or call.cwd):
+                return
 
 
 def hit(call):

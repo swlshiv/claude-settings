@@ -16,7 +16,8 @@ needs a row in Part A. A new judge joins by adding its row, and the coverage tes
 Part C (TreeTests): decision_watch._run_model passes tree=True to _nowindow.run, so a timed-out judge's process tree ends.
 
 No real model and no real clock. A stub `claude` on PYTHONPATH (a sitecustomize in the case folder) raises
-subprocess.TimeoutExpired, exits 1, or blocks. The join case also swaps time.monotonic for a synthetic clock.
+subprocess.TimeoutExpired, exits 1, or blocks. A blocked call ends at its own limit only once the hook is waiting on
+its join, so the join case shows the hook waits for the call. It uses no clock.
 The run folder is lint/_test_temp.py's (test-temp-standard); the hook's own temp folder is TMPDIR inside it.
 
 Run from the repository root:  python3 hooks/test_judge_fail_alert.py
@@ -241,6 +242,8 @@ STUB_SITE = r'''
 import json, os, subprocess, threading
 _real_run = subprocess.run
 CALLED = threading.Event()  # set when the stub's model call starts, before any wait in it
+JOINED = threading.Event()  # set when the hook starts a join that outlasts the call
+LIMIT = []  # [the call's own timeout]
 
 
 def _is_claude(argv):
@@ -264,6 +267,7 @@ def _fake_run(argv, **kwargs):
     prompt = prompt.decode("utf-8", "replace") if isinstance(prompt, bytes) else str(prompt)
     with open(os.environ["JFA_RECORD"], "a", encoding="utf-8") as handle:
         handle.write(json.dumps({"argv": list(argv), "prompt": prompt}) + "\n")
+    LIMIT[:] = [kwargs.get("timeout")]
     CALLED.set()
     mode = os.environ.get("JFA_MODE", "answer")
     if mode == "timeout":
@@ -271,24 +275,29 @@ def _fake_run(argv, **kwargs):
     if mode == "error":
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
     if mode == "block":
-        threading.Event().wait()  # never returns: the caller's join gives up first
+        JOINED.wait()  # ends at the call's own limit, once the hook waits for it; a hook that gives up first never gets here
+        if kwargs.get("timeout") is None:
+            threading.Event().wait()  # a call with no limit never returns
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
     envelope = dict(json.loads(os.environ.get("JFA_DURATIONS") or "{}"), result=_answer())
     return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(envelope), stderr="")
 
 
 subprocess.run = _fake_run
-if os.environ.get("JFA_JOIN") == "expire" and os.environ.get("JFA_MODE") == "block":
-    # The wait on a call that never returns gives up at once, as a join does at its timeout. It gives up only after
-    # the call has started, so the case is not a race. No clock and no sleep: the Event is the only wait, capped.
+if os.environ.get("JFA_MODE") == "block":
+    # A join with no limit, or one longer than the call's, lasts until the call ends. A shorter join gives up at once,
+    # as it would before the call ends. It is judged only after the call has started, so the case is not a race.
     _real_join = threading.Thread.join
 
-    def _expired_join(self, timeout=None):
-        if timeout is None:
-            return _real_join(self, timeout)
-        CALLED.wait(20)
-        return None
+    def _ordered_join(self, timeout=None):
+        if timeout is not None:
+            CALLED.wait(20)
+            if not LIMIT or LIMIT[0] is None or timeout <= LIMIT[0]:
+                return None
+        JOINED.set()
+        return _real_join(self, timeout)
 
-    threading.Thread.join = _expired_join
+    threading.Thread.join = _ordered_join
 '''
 
 
@@ -684,7 +693,7 @@ ROWS = [
     Row("sendmessage", "hooks/sendmessage_state.py", "sendmessage wording judge", SEND_INPUT, outcome="timeout",
         fail_closed=False),
     Row("sendmessage_join", "hooks/sendmessage_state.py", "sendmessage wording judge", SEND_INPUT, outcome="timeout",
-        fail_closed=False, modes=("block",), extra_env={"JFA_JOIN": "expire"}),
+        fail_closed=False, modes=("block",)),
     Row("reply", "hooks/reply_judge.py", "reply judge",
         lambda case: _stop_stdin(case, "Done. The readme now names the short form."), outcome="timeout", fail_closed=False),
     Row("decision_watch", "hooks/decision_watch.py", "decision watch", _decision_stdin, outcome="timeout",

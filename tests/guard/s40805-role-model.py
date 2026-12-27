@@ -252,9 +252,9 @@ role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line is all
            "Round 2 of 3. Re-check the diff.")
 role_model_allow("role-model: reviewer on sonnet with a Round 3 of 3 line is allowed", "reviewer", "sonnet",
            "Round 3 of 3. Re-check the diff.")
-# A reviewer's row is sonnet, so a sonnet spawn sits at its row whatever its round line names.
-role_model_allow("role-model: reviewer on sonnet with a Round 4 of 3 line is allowed (its row is sonnet)",
-           "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
+# There is no fourth reviewer pass, so a sonnet spawn at its row is refused too.
+add("role-model: reviewer on sonnet with a Round 4 of 3 line is denied (there is no round 4)", "deny", "roles-third-round-steps-up",
+    tool="Agent", config=ROLE_REAL_CFG, carries="no reviewer round 4", **role_input("reviewer", "sonnet", "Round 4 of 3. Re-check the diff."))
 # The row reads a round line on line three too: the same scan the step-up reads.
 role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed", "reviewer", "sonnet",
            "Check the diff.\nThe lane is c204.\nRound 2 of 3. Re-check the diff.")
@@ -900,11 +900,11 @@ def role_model_rank_comment_check():
 # ---- F: the three role lists agree with the role table (decision agent-model-cap). role_list_drift(pointer_root)
 # in hooks/guard.py returns one line per disagreement, and [] when all agree. The lists are constants, and the table
 # is read from the pointer at run time. A real role is an agents/ file's `name`, or a built-in name. The junk rows
-# below are the ones the reader yields on the real record (fallbackModel, advisorModel, and haiku and opus from the
-# measured-cost rows). None of them is a real role, so none may cause drift.
+# below are the ones the reader yields on the real record (fallbackModel, and haiku and opus from the
+# measured-cost rows), plus otherSettingKey, a made-up non-role key on opus. None of them is a real role, so none may cause drift.
 ROLE_LIST_BUILTINS = ("general-purpose", "claude")
 ROLE_LIST_JUNK = ("| `fallbackModel` | sonnet | n/a |\n"
-                  "| `advisorModel` | opus | n/a |\n"
+                  "| `otherSettingKey` | opus | n/a |\n"
                   "| `haiku`, `opus` | sonnet | not a role |\n")
 DRIFT_ABSENT = "the guard has no role_list_drift(pointer_root) to check the three role lists"
 
@@ -970,10 +970,10 @@ def role_list_junk_check():
         return False, "the guard has no role_model_table(root) to read the decision file"
     pointer = role_list_pointer("listdrift-clean", role_list_table())
     table = reader(pointer) or {}
-    absent = [key for key in ("fallbackModel", "advisorModel") if key not in table]
+    absent = [key for key in ("fallbackModel", "otherSettingKey") if key not in table]
     if absent:
         return False, "the reader does not yield %s, so this case proves nothing" % ", ".join(absent)
-    return role_drift_clean_check(pointer, "the junk keys fallbackModel and advisorModel")
+    return role_drift_clean_check(pointer, "the junk keys fallbackModel and otherSettingKey")
 
 
 def role_list_haiku_check():
@@ -1167,6 +1167,9 @@ def brief_markers_order_check():
     return True, "brief_markers keeps line order; a reviewer on haiku gets the Round 3 refusal"
 
 
+FENCE = "`" * 3  # built from parts, so this file opens no fence of its own
+
+
 _BRIEF_MARKER_CHECKS = (
     ("brief markers: BRIEF_MARKERS has round, try and audit rows, each positioned, and the audit row holds "
      "EXPLORE_AUDIT_MARKER", brief_marker_table_check),
@@ -1198,10 +1201,28 @@ _BRIEF_MARKER_CHECKS = (
                        ("Round 2 Of 3 and Round 3 of 3", "round", "3", False))),
     ("brief markers: brief_markers keeps line order, and a reviewer on haiku gets the Round 3 refusal from it",
      brief_markers_order_check),
+    ("brief markers: fence: a Round or Try line inside a closed ``` fence does not count",
+     marker_rows_check(("Find X.\n" + FENCE + "\nRound 3 of 3\n" + FENCE, "round", "3", False),
+                       ("Find X.\n" + FENCE + "\nTry 3 of 3\n" + FENCE, "try", "3", False),
+                       ("Find X.\n  " + FENCE + "text\nRound 3 of 3\n  " + FENCE, "round", "3", False))),
+    ("brief markers: fence: a Round line outside a fence still counts",
+     marker_rows_check((FENCE + "\nquoted\n" + FENCE + "\nRound 3 of 3", "round", "3", True),
+                       ("Run " + FENCE + "x" + FENCE + " now.\nRound 2 of 3", "round", "2", True),
+                       (FENCE + "git status" + FENCE + " first.\nRound 2 of 3", "round", "2", True))),
+    ("brief markers: fence: an unclosed or odd fence hides no Round line",
+     marker_rows_check(("Find X.\n" + FENCE + "\nRound 3 of 3", "round", "3", True),
+                       (FENCE + "\nquoted\n" + FENCE + "\n" + FENCE + "\nRound 3 of 3", "round", "3", True),
+                       ("Stray:\n" + FENCE + "\nRound 2 of 3\n" + FENCE + "\nquoted\n" + FENCE,
+                        "round", "2", True))),
 )
 for _label, _check in _BRIEF_MARKER_CHECKS:
     LOG_CHECKS_EXTRA.append((_label, _check))
     FIXTURELESS_CHECKS.add(_check)
+
+# The verdict reads the same scan: a reviewer whose brief only quotes a fourth round is not refused for one.
+add("brief markers: fence: a sonnet reviewer with a fenced Round 4 of 3 quote is allowed",
+    "allow", tool="Agent", config=ROLE_REAL_CFG,
+    **role_input("reviewer", "sonnet", "Review the diff.\n" + FENCE + "\nRound 4 of 3\n" + FENCE))
 
 
 # ---- B4: the fix verifier marker (owner item 444 a). A reviewer's fix verifier carries no round, so it
@@ -2917,9 +2938,6 @@ add("prior-work: a record-writer spawn whose none found for its words is allowed
 
 
 
-
-role_model_allow("role-model: reviewer on sonnet with a granted Round 4 of 3 line is allowed",
-           "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
 
 
 role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row names sonnet lets a round 1 reviewer run sonnet",

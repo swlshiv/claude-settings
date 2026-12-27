@@ -1,0 +1,10 @@
+[
+  {
+    "row": "test-pick: shared",
+    "grade": "partial",
+    "repo": "swlshiv/degen",
+    "reason": "Degen's record shared-server-files: the route cases import server/api.py through one test harness and the routes share one handler class, so a split is not worth it. Most database suites run the schema migration in server/db.py, and one refuter found that moving the opener out hides test catchers (4 of 9 planted defects).",
+    "grant": "Owner, 2026-12-24 19:32 CST: \"as long as we've been able to split the test as much as we can / particleize it as much as we can and map tests as best as we can ie after two refuters have looked at how the server's setup and th etests that run and at the frequency they run and those all are of consensus that this needs to occur then ok ill allow a named execption\"",
+    "paths": ["server/api.py", "server/db.py"]
+  }
+]

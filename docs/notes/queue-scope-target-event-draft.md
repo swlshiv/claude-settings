@@ -1,0 +1,1 @@
+- queue-scope-target-event-draft: `stage` in `actions/queue-scope/queue-scope.sh` reads the merge queue only for a pull_request event. On a pull_request_target run, `draft_unqueued` stays false, so all-jobs-passed on a draft counts as proof. No workflow file in `.github` uses pull_request_target today. Seen: 2026-12-23 x1

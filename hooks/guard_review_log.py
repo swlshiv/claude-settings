@@ -35,6 +35,10 @@ REVIEW_FORM_REASON = (
     "This comment opens with the review log marker, but the merge tool cannot read its body, so the merge would "
     "stop on it. Do not type a review log by hand. " + REVIEW_REMEDY + " That printed text is the one source of "
     "review log text. " + REVIEW_CITE)
+REVIEW_NO_ROUND_REASON = (
+    "This review log holds a round above the last one. There is no round 4: after a failed round 3 a fresh judge and a "
+    "fresh refuter run the net-value test, and the log holds rounds 1 to 3 with that net value. " + REVIEW_REMEDY +
+    " " + REVIEW_CITE)
 REVIEW_FETCH = "The commit may be on origin: fetch the branch (`git fetch origin <branch>`), then post again."
 REVIEW_SHA_REASON = (
     "A sha on a head line of this review log names no commit in this checkout, so the log would record a review "
@@ -183,9 +187,12 @@ def review_log_hit(tool: str, tool_input, cwd: str):
         lines = _review_log_lines(body, merge.REVIEW_MARKER)
         if lines is None:
             continue
-        if merge.parse_review(body) is None:
-            shown = (lines[1] if len(lines) > 1 else "marker alone")[:100]
+        rec = merge.parse_review(body)
+        shown = (lines[1] if len(lines) > 1 else "marker alone")[:100]
+        if rec is None:
             return "review-log-form", REVIEW_FORM_REASON, "unreadable review log: " + shown
+        if any(r[0] > merge.REVIEW_LAST_ROUND for r in rec["rounds"]):   # an old form that parses for readers of history
+            return "review-log-form", REVIEW_NO_ROUND_REASON, "review log with a fourth round: " + shown
         if _other_repo(repo, cwd):
             continue   # a sha of another repo's branch names no commit here
         sha = _unresolved(lines, merge.REVIEW_SHA, cwd)

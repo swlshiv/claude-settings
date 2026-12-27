@@ -1,0 +1,1 @@
+- main-merge-wakes-ci-unknown: partly confirmed. On Dec 23 a push that merged main woke the session with "CI unknown". The push path reports that no run exists yet for the head. Whether GitHub starts no run while it cannot test the merge for a conflict is unmeasured. Seen: 2026-12-23 x1

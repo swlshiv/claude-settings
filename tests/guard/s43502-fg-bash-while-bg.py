@@ -90,13 +90,15 @@ def fg_agent(call_id, agent_id):
             fg_result(call_id, "Async agent launched successfully.\nagentId: %s" % agent_id, tur)]
 
 
+def fg_job(job_id, command="sleep 600"):
+    """One background command this session launched: its call and the launch result."""
+    call_id = "call-" + job_id
+    return [fg_bash(call_id, command, background=True), fg_launch(call_id, job_id)]
+
+
 def fg_launched(*job_ids):
     """Background commands this session launched, one call each, in the order given."""
-    records = []
-    for job_id in job_ids:
-        call_id = "call-" + job_id
-        records += [fg_bash(call_id, "sleep 600", background=True), fg_launch(call_id, job_id)]
-    return records
+    return [record for job_id in job_ids for record in fg_job(job_id)]
 
 
 def fg_queue(content):
@@ -152,6 +154,28 @@ FG_LINES = {
     "queue-running": fg_launched("bgqr1") + [fg_task_queue("bgqr1", "running")],
     "restart-running": fg_launched("bgrr1") + [fg_restart_queue(["bgrr1"], status="running")],
 }
+# The mail waiter wakes an idle session, and a session inside a call is not idle: one lone `mail wait` call is no
+# background work. A background command that does anything more than that one call still counts.
+FG_WAIT = "~/.claude/bin/mail wait"
+FG_LONE_WAITS = (
+    ("mail-wait", FG_WAIT),
+    ("mail-wait-also", FG_WAIT + " --also repo/example-owner-example-repo"),
+    ("mail-wait-options", "mail wait --interval 30 --max-seconds 900"),
+)
+FG_NOT_LONE_WAITS = (
+    ("mail-wait-then-pytest", "mail wait; pytest"),
+    ("mail-wait-and-npm", "mail wait && npm test"),
+    ("mail-wait-piped", "mail wait | sh"),
+    ("mail-wait-two-lines", "mail wait\nnpm test"),
+    ("mail-wait-in-bash-c", 'bash -c "mail wait; pytest"'),
+    ("mail-wait-substitution", "mail wait --also $(pytest)"),
+    ("mail-read", "mail read"),
+    ("mail-wait-echoed", "echo mail wait"),
+)
+for _fg_name, _fg_command in FG_LONE_WAITS + FG_NOT_LONE_WAITS:
+    FG_LINES[_fg_name] = fg_job("w-" + _fg_name, _fg_command)
+FG_LINES["mail-wait-and-job"] = fg_job("wjob1", FG_WAIT) + fg_job("wjob2")
+FG_LINES["mail-wait-and-agent"] = fg_job("wjob3", FG_WAIT) + fg_agent("agent-w", "agentwait1")
 
 
 def write_fg_transcripts():
@@ -181,7 +205,7 @@ def fg_allow(name, command, transcript, silent=False, **fields):
 # A foreground lane lint is refused by check-timeout at any limit, with or without background work, so the
 # foreground allow cases below leave it out.
 FG_LONG = (
-    ("verdict", "verdict python3 hooks/test_guard.py"),
+    ("verdict", "verdict pytest hooks/test_stall_watch.py"),
     ("pytest", "pytest hooks/test_stall_watch.py"),
     ("npm test", "npm test"),
     ("npm run build", "npm run build"),
@@ -207,15 +231,15 @@ FG_LONG_ROSTER = (
     ("docker build", "docker build -t app ."),
     # A queued run waits for the compile queue, then runs its command: it is as long as that command, and the guard reads through it.
     ("compile-queue run pytest", "compile-queue run -- pytest -q"),
-    ("compile-queue run with flags", "compile-queue run --wait 600 --work test -- python3 hooks/test_guard.py"),
+    ("compile-queue run with flags", "GUARD_FAMILY=stream compile-queue run --wait 600 --work test -- python3 hooks/test_guard.py"),
     ("git clone", "git clone https://example.invalid/repo.git"),
 )
 FG_LONG_ALL = FG_LONG + FG_LONG_ROSTER
 FG_LONG_LIMIT = {}  # no lane lint sets a time limit: check-timeout refuses any limit, so the background lint runs with none
 FG_LONG_FOREGROUND_ALLOWED = tuple(item for item in FG_LONG_ALL if item[0] not in FG_LONG_LIMIT)
 # THE MERGE TOOL. Its short sub-commands are exempt from this rule: the preview (`merge N`), `--ready`, `--confirm`,
-# `--confirm --head`, `-C <checkout>` (decision merge-confirm-repo), `--session NAME`, and `--express` (decision
-# express-batch), each also behind `env`. A foreground Bash call stops at 120 s by default (decision stall-watch).
+# `--confirm --head`, `-C <checkout>` (decision merge-confirm-repo), and `--session NAME`,
+# each also behind `env`. A foreground Bash call stops at 120 s by default (decision stall-watch).
 # The merge tool's own reader decides which segment runs the merge tool, so a git merge or a word inside a
 # string is not one. A lane lint is not exempt: decision fg-bash-while-bg names lint as a command the rule refuses, and a
 # lane lint is a long local test run. It is in FG_MERGE_TOOL only for the background cases, which set no time limit
@@ -226,7 +250,6 @@ FG_MERGE_TOOL_EXEMPT = (
     ("merge N --confirm --head", "merge 12 --confirm --head " + LT_HEAD),
     ("merge -C checkout N --confirm", "~/.claude/bin/merge -C ~/Developer/example-repo 12 --confirm"),
     ("merge N --confirm --session NAME", "merge 12 --confirm --session lane-x"),
-    ("merge N --confirm --express", "merge 12 --confirm --express"),
     ("merge N preview", "merge 12"),
     ("env-prefixed merge N --ready", "env -u AI_AGENT -u CLAUDECODE ~/.claude/bin/merge 12 --ready"),
     ("env-prefixed merge N --confirm --head",
@@ -318,10 +341,6 @@ fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --session chained wi
           "merge 12 --confirm --session lane-x && pytest hooks/test_stall_watch.py", fg_path("bg-running"))
 fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --session with a command substitution running pytest is refused while a background command runs",
           "merge 12 --confirm --session lane-x $(pytest hooks/test_stall_watch.py)", fg_path("bg-running"))
-fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --express chained with a test run is refused while a background command runs",
-          "merge 12 --confirm --express && pytest hooks/test_stall_watch.py", fg_path("bg-running"))
-fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --express with a command substitution running pytest is refused while a background command runs",
-          "merge 12 --confirm --express $(pytest hooks/test_stall_watch.py)", fg_path("bg-running"))
 fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --lane-lint is refused while a background command runs",
           "merge 12 --confirm --lane-lint", fg_path("bg-running"))
 fg_refuse("fg-bash-while-bg: a foreground test run is refused while a background command runs",
@@ -411,6 +430,45 @@ for fg_command in FG_SHAPE_QUICK:
     fg_allow("fg-bash-while-bg: a foreground %s is allowed in the foreground while a background command runs" % fg_command,
              fg_command, fg_path("bg-running"), silent=True)
 
+# A LONE MAIL WAIT. It is no background work, so a long call is allowed beside it.
+for fg_name, _ in FG_LONE_WAITS:
+    fg_allow("fg-bash-while-bg: a foreground pytest is allowed while the only background command is a lone %s" % fg_name,
+             "pytest hooks/test_stall_watch.py", fg_path(fg_name))
+fg_allow("fg-bash-while-bg: a foreground verdict of a lint is allowed while the only background command is a lone mail wait",
+         "verdict python3 lint/check_record_slugs.py", fg_path("mail-wait"))
+fg_allow("fg-bash-while-bg: a git status with a 110000 ms limit is allowed while the only background command is a lone mail wait",
+         "git status", fg_path("mail-wait"), timeout=110000)
+for fg_name, _ in FG_NOT_LONE_WAITS:
+    fg_refuse("fg-bash-while-bg: a foreground npm test is refused beside the background command %s" % fg_name,
+              "npm test", fg_path(fg_name))
+fg_refuse("fg-bash-while-bg: a foreground npm test is refused while a second command runs beside a mail wait",
+          "npm test", fg_path("mail-wait-and-job"))
+fg_refuse("fg-bash-while-bg: a foreground npm test is refused while an agent runs beside a mail wait",
+          "npm test", fg_path("mail-wait-and-agent"))
+
+# HEREDOC BODIES. A body that feeds data or a script interpreter is not a shell command, body by body. A body a
+# shell runs stays in view.
+for _fg_label, _fg_command in (
+        ("a python body with a variable named make, then git diff",
+         "python3 - <<'E'\nmake = shutil.which('make')\nE\ngit diff --stat"),
+        ("a python body, then a note body with a line that starts with merge",
+         "python3 - <<'E'\nprint(1)\nE\ncat > note.txt <<'E'\nmerge the two later\nE"),
+):
+    fg_allow("fg-bash-while-bg: %s, is allowed while a background command runs" % _fg_label, _fg_command,
+             fg_path("bg-running"))
+for _fg_label, _fg_command in (
+        ("a bash body that runs pytest", "bash <<'E'\npytest\nE"),
+        ("a bash body that runs pytest beside a python body",
+         "python3 - <<'P'\nprint(1)\nP\nbash <<'E'\npytest\nE"),
+        ("a heredoc written to r.sh that bash then runs",
+         "python3 -V; cat > r.sh <<'E'\npytest\nE\nbash r.sh"),
+        ("a heredoc written to r.sh that then runs by its path",
+         "python3 -V; cat > r.sh <<'E'\npytest\nE\nchmod +x r.sh; ./r.sh"),
+        ("an npm test after a python body", "python3 - <<'E'\nprint(1)\nE\nnpm test"),
+):
+    fg_refuse("fg-bash-while-bg: %s is refused while a background command runs" % _fg_label, _fg_command,
+              fg_path("bg-running"))
+
 # AGENT AND TRANSCRIPT PINS. A call from an agent is not judged: its payload carries agent_id and agent_type, and the
 # transcript is its parent's. The bg-running transcript holds a background command, so only the agent fields exempt
 # this call.
@@ -488,6 +546,16 @@ FG_SCOPE = (
      ('"backgroundTaskId": "bgqr1"', "<task-id>bgqr1</task-id>", "<status>running</status>"), ()),
     ("restart-running", "a background command with a restart-shaped notice whose status is not terminal",
      ('"backgroundTaskId": "bgrr1"', "(task bgrr1)", "<status>running</status>"), ("<task-id>",)),
+) + tuple(
+    (name, "one running background command, %s" % json.dumps(command),
+     ('"backgroundTaskId": "w-%s"' % name, '"command": %s' % json.dumps(command)),
+     ("<task-notification>", '"async_launched"'))
+    for name, command in FG_LONE_WAITS + FG_NOT_LONE_WAITS
+) + (
+    ("mail-wait-and-job", "a mail wait and a second running command",
+     ('"backgroundTaskId": "wjob1"', '"backgroundTaskId": "wjob2"'), ("<task-notification>",)),
+    ("mail-wait-and-agent", "a mail wait and a running agent",
+     ('"backgroundTaskId": "wjob3"', '"agentId": "agentwait1"'), ("<task-notification>",)),
 )
 
 

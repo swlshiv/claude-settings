@@ -40,6 +40,8 @@ file and the tool version). The cases drive `mutate_guard.main()` over a fixture
 The ninth part pins the saved-verdict key (`mutate_guard.verdict_digest`): an edit to any file a copied guard reads, testing/ included, changes it.
 The tenth part pins `safe_name` on Windows: a guard mutant's root path stays under the Windows path limit, every name is
 unique under a case-insensitive filesystem, and posix names keep their 60-character base.
+The eleventh part pins the stop of a child on Windows (`run_in_group`, `request_stop`, `_kill_group`): a tree kill, only
+while the child has not ended.
 """
 import ast
 import contextlib
@@ -68,10 +70,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402
 import mutate_shared  # noqa: E402
-import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.py), read for the checkout's spawn row
 import mutate_sweep  # noqa: E402
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py), the seam the timeout cases shrink
 sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "testing"))
+import cost_probe  # noqa: E402  the shared judge time (testing/cost_probe.py)
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
 
 REQUIRED = "case: the rule under test"
@@ -121,7 +123,7 @@ class ShardTests(unittest.TestCase):
 
         def run_one(entry):
             if finish_in_reverse:  # the later the entry, the sooner it finishes
-                time.sleep(0.05 * (len(entries) - entries.index(entry)))
+                time.sleep(0.05 * (len(entries) - entries.index(entry)))  # time-pinned-ok: it ends by itself; a late wake only weakens the reversed order, and no assert reads the order
             ran.append(entry)
             return entry, 1, RED_RIGHT, REQUIRED, None
         env = dict(os.environ)
@@ -340,8 +342,9 @@ class GuardTreeImportsTests(unittest.TestCase):
     limits.json beside itself, so a copy without that file fails every limit read."""
 
     def test_copied_guard_and_watch_import_from_the_tree_alone(self):
-        dest = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, dest, True)
+        root = tempfile.mkdtemp()  # guard_tree writes bin/verdict beside dest, so dest sits one folder down
+        self.addCleanup(shutil.rmtree, root, True)
+        dest = os.path.join(root, "hooks")
         mutate_shared.guard_tree(dest)
         shutil.copy(os.path.join(HOOKS, "config_watch.py"), dest)
         for module in ("guard", "config_watch"):
@@ -349,7 +352,7 @@ class GuardTreeImportsTests(unittest.TestCase):
                 [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import " + module, dest],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, module + ": " + result.stderr[-300:])
-        # call_judge's spawn check reads the command-hook-timeout row less its margin row through limits.json beside it. A copy
+        # call_judge's spawn check reads the command-hook-timeout row less one hang stop through limits.json beside it. A copy
         # without that file fails the read, and the judge fails open, so every mutant of its layout is judged on a broken copy.
         # The child pins its clock, so no time has elapsed when the limit is read.
         result = subprocess.run(
@@ -358,7 +361,7 @@ class GuardTreeImportsTests(unittest.TestCase):
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0,
                          "call_judge's copy cannot read its spawn limit row: " + result.stderr[-300:])
-        expected = float(limits.limit(limits.COMMAND_HOOK_ROW)) - float(limits.limit("judge-margin-spawn-check"))
+        expected = float(cost_probe.judge_room())
         self.assertEqual(float(result.stdout), expected,
                          "call_judge's copy reads a different spawn limit than the checkout: %r" % result.stdout)
 
@@ -471,7 +474,7 @@ TEMP_STANDIN = 36  # len(tempfile.gettempdir()) on the Windows PC this was measu
 PID_STANDIN = 12345  # a 5-digit pid, the digits in a run folder's name and in main's work folder's name
 TEST_WORK_PREFIX = "w"  # the one-character prefix run_main_outcome_on gives main's work folder under the run folder
 PROD_WORK_PREFIX = "mutate_guard_%d-"  # main's work folder prefix, the mkdtemp call in mutate_guard.main: 19 characters at a 5-digit pid
-GUARD_ROOT_TARGETS = ("guard", "simlease", "audit")  # the targets lay_out builds a guard root for, with the read folders in it
+GUARD_ROOT_TARGETS = ("guard", "simlease", "audit") + mutate_guard.REPLACE_TARGETS  # the targets lay_out builds a guard root for, with the read folders in it
 
 
 def guard_root_stem_length():
@@ -526,8 +529,8 @@ class SafeNameTests(unittest.TestCase):
         """Two layouts, each with the longest stem, the longest read path and the longest name. (a) The tests' own:
         the run folder, then main's work folder under it with TEST_WORK_PREFIX, then the root. Here it runs to 250
         characters, a 9-character margin, and it holds the limit only while the temp path is 45 characters or less.
-        (b) Production: the temp folder, then main's work folder with PROD_WORK_PREFIX, then the root. Here it runs to
-        203 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
+        (b) Production: the temp folder, then main's folder with PROD_WORK_PREFIX, then `w`, then the root. Here it runs to
+        205 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
         is 92 or less. Both use the stand-in temp and pid lengths, so the figures hold on any machine. A machine with a
         temp path over 45 characters breaks the tests' own layout, and this case reads the stand-in, so it does not see that."""
         stem, read = guard_root_stem_length(), longest_guard_read_path()
@@ -543,7 +546,7 @@ class SafeNameTests(unittest.TestCase):
         self.assertLessEqual(path, WIN_PATH_LIMIT,
                              "the tests' own guard-root path is %d characters, for the label %r, over the limit %d"
                              % (path, label, WIN_PATH_LIMIT))
-        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail)
+        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail + len("/w"))
         self.assertLessEqual(path, WIN_PATH_LIMIT - WIN_PATH_MARGIN,
                              "a production guard-root path is %d characters, for the label %r, over the limit %d "
                              "less the margin %d" % (path, label, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
@@ -649,7 +652,8 @@ class _FakeSuite:
     `peak` count the calls in flight, `events` lists each call's end by key in order, and `calls` records
     each call's key, `only`, `tree` and `mutant`. The counts sit under one lock."""
 
-    def __init__(self, entries, control_passes, hooks=None, join=False, release=None):
+    def __init__(self, entries, control_passes, hooks=None, join=False, release=None, control_answer=None):
+        self.control_answer = control_answer  # a function of `only` that answers each control call, or None
         self.names = {}  # key -> required case, or None for a target's clean-layout control
         self.required = []
         for entry in entries:
@@ -686,6 +690,8 @@ class _FakeSuite:
         try:
             if key in self.hooks:
                 return self.hooks[key]()
+            if self.names[key] is None and self.control_answer:
+                return self.control_answer(only)
             if self.names[key] is None:
                 return pass_result(*self.required) if self.control_passes else fail_result(*self.required)
             return fail_result(self.names[key])
@@ -766,6 +772,36 @@ class CleanLayoutControlTests(unittest.TestCase):
             label, old, new = mutate_guard.mutation_parts(entry)[:3]
             self.assertIn(old, tree, "the control's tree is not the unmutated guard for: " + label)
             self.assertNotIn(new, tree, "the control's tree holds the mutated text of: " + label)
+
+    def two_names(self, target):
+        """Two entries of `target` that run here, with required names that differ."""
+        runnable = [e for e in mutate_guard.MUTATIONS if mutate_guard.mutation_parts(e)[3] == target
+                    and not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
+        other = next(e for e in runnable if mutate_guard.mutation_parts(e)[4] != mutate_guard.mutation_parts(runnable[0])[4])
+        return [runnable[0], other]
+
+    def assert_second_name_reads_unknown(self, answer_for_second):
+        """For each target whose suite runs one case alone, the control asks for each required name alone, and what
+        `answer_for_second` gives for the second name makes every mutant of the target UNKNOWN."""
+        for target in ("audit", "stall", "calljudge"):
+            with self.subTest(target=target):
+                entries = self.two_names(target)
+                names = [mutate_guard.mutation_parts(e)[4] for e in entries]
+                suite = _FakeSuite(entries, control_passes=True, control_answer=lambda only: (
+                    answer_for_second(only) if only == names[1] else pass_result(only)))
+                code, lines = self.run_main(entries, suite)
+                asked = [call["only"] for call in suite.calls if not call["mutant"]]
+                unknown = [line for line in lines if line.startswith("UNKNOWN") and "clean layout" in line]
+                self.assertEqual((code != 0, len(unknown)), (True, 2),
+                                 "the second required name failed alone on the clean layout, and the mutants of %s "
+                                 "still read judged (control asked %r): %r" % (target, asked, lines))
+                self.assertEqual(sorted(asked), sorted(names), "the control of %s did not ask each name alone" % target)
+
+    def test_a_red_second_required_name_reads_the_target_unknown(self):
+        self.assert_second_name_reads_unknown(fail_result)
+
+    def test_a_required_name_that_no_case_line_names_reads_the_target_unknown(self):
+        self.assert_second_name_reads_unknown(lambda only: pass_result("some other case"))
 
     def test_controls_count_inside_the_job_cap(self):
         entries = self.guard_entries("work-tree: the tree option goes unread")
@@ -888,7 +924,7 @@ class CleanLayoutControlTests(unittest.TestCase):
 
         # A target whose every mutation is skipped on this platform has no control, as run_controls leaves it out:
         # simlease's mutations are posix only, so a Windows run has none to ask about. Without this filter, Windows
-        # reaches control_case for simlease, which raises ValueError at hooks/mutate_guard.py:5698 (no simlease
+        # reaches control_cases for simlease, which raises ValueError (no simlease
         # mutation runs there), and this case errors instead of asserting.
         runnable = [e for e in mutate_guard.MUTATIONS if not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
         bad = []
@@ -1346,6 +1382,93 @@ class GuardTimeoutTests(unittest.TestCase):
         self.assertEqual(errors, [], "run_suite raised once the stop killed its group: %r" % (errors,))
 
 
+class FakeChildProc:
+    """The child `run_in_group` starts. `during` runs inside its first wait, while the run is in the live set; it returns
+    True to leave the wait timed out. `ended` is what poll() tells."""
+
+    pid = 4321
+
+    def __init__(self, during=None):
+        self.during, self.ended, self.returncode, self.kills = during, False, None, 0
+
+    def poll(self):
+        return self.returncode if self.ended else None
+
+    def end(self, code=0):
+        self.ended, self.returncode = True, code
+
+    def kill(self):
+        self.kills += 1
+        self.end(1)
+
+    terminate = kill  # what a real Windows calls, where signal has no SIGKILL; TerminateProcess either way
+
+    def wait(self, timeout=None):
+        during, self.during = self.during, None
+        if during is not None and during(self):
+            raise subprocess.TimeoutExpired("child", timeout)
+        if not self.ended:
+            self.end()
+        return self.returncode
+
+
+class WindowsKillGroupTests(unittest.TestCase):
+    """The stop of a child on Windows ends its whole tree (`_nowindow.taskkill_tree`), and only while the child has not
+    ended: after that its pid may be another process's. Windows is faked, so the cases run on any platform. The faked
+    tree kill ends nothing, as a missing taskkill would."""
+
+    def setUp(self):
+        self.addCleanup(mutate_shared.clear_stop)
+        self.tree_kills = []
+
+    @contextlib.contextmanager
+    def windows(self, child):
+        with mock.patch.object(_nowindow, "taskkill_tree", lambda pid, timeout=5: self.tree_kills.append(pid)), \
+                mock.patch.object(_nowindow, "Popen", lambda *args, **kwargs: child), \
+                mock.patch.object(os, "name", "nt"), mock.patch.object(sys, "platform", "win32"):
+            killpg = os.__dict__.pop("killpg", None)  # Windows has none, and `_nowindow.kill_tree` asks for it
+            try:
+                yield
+            finally:
+                if killpg:
+                    os.killpg = killpg
+
+    def run_child(self, during):
+        child = FakeChildProc(during)
+        with self.windows(child):
+            result = mutate_shared.run_in_group(["child"], HOOKS, timeout=1)
+        self.assertIsNone(child.during, "scope: the run never waited on the faked child")
+        return child, result
+
+    def test_a_timed_out_child_has_its_tree_killed_once_while_it_lives(self):
+        child, (_code, _output, timed_out) = self.run_child(lambda proc: True)
+        self.assertTrue(timed_out, "scope: the faked wait did not time out")
+        self.assertEqual(self.tree_kills, [child.pid],
+                         "the live child's tree was not killed once: none leaves its grandchildren running, and a "
+                         "second kill after it ended can hit another process's pid")
+        self.assertGreaterEqual(child.kills, 1, "the leader was never killed, so it runs on when taskkill ends nothing")
+        self.assertNotIn(child, mutate_shared._LIVE_GROUPS, "a child that ended stays in the live set of a later stop")
+
+    def test_a_stop_kills_the_tree_of_a_live_child(self):
+        child, _result = self.run_child(lambda proc: mutate_shared.request_stop())
+        self.assertEqual(self.tree_kills, [child.pid], "request_stop left the live child's tree running")
+
+    def test_control_a_stop_after_the_child_ended_kills_no_tree(self):
+        def ends_then_stops(proc):
+            proc.end()
+            mutate_shared.request_stop()
+
+        self.run_child(ends_then_stops)
+        self.assertEqual(self.tree_kills, [], "request_stop ran a tree kill on the pid of a child that had ended")
+
+    def test_control_an_ended_child_gets_no_tree_kill(self):
+        child = FakeChildProc()
+        child.end()
+        with self.windows(child):
+            mutate_shared._kill_group(child.pid, child)
+        self.assertEqual(self.tree_kills, [], "a tree kill ran on the pid of a child that had ended")
+
+
 class ControlTimeoutTests(unittest.TestCase):
     """A clean-layout control that the hang stop ends says it timed out, not that its layout went red."""
 
@@ -1626,8 +1749,12 @@ class FamilySuiteEngineTests(unittest.TestCase):
 
     def test_select_lists_a_family_line_whose_file_matches_the_tests_regex(self):
         dest = os.path.join(self.run, "dest")
-        make_files(dest, {"select.py": "print('suites/test_fam.py::x')\n", "suites/test_fam.py": FAMILY_SUITE})
-        profile = {"tests": r"(^|/)test_[^/]*\.py$", "select": [sys.executable, "select.py", "{path}"]}
+        # it answers only when {settings} in a word names the checkout that runs it, and {path} the product file
+        script = ("import os, sys\nif os.path.isfile(sys.argv[1]) and sys.argv[2] == 'widget.py':\n"
+                  "    print('suites/test_fam.py::x')\n")
+        make_files(dest, {"select.py": script, "suites/test_fam.py": FAMILY_SUITE})
+        profile = {"tests": r"(^|/)test_[^/]*\.py$",
+                   "select": [sys.executable, "select.py", "{settings}/hooks/select_words.py", "{path}"]}
         names, note = mutate_shared._select_suites(profile, dest, "widget.py", None, 60)
         self.assertEqual(names, ["suites/test_fam.py::x"],
                          "the regex reads the file part of a family line, so it is a suite: %s" % note)

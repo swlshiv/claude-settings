@@ -1,0 +1,6 @@
+# A repo with CI off cannot prove a change to a suite its lint cannot run
+
+- **What.** With `merge.requiredChecks` "none", a lane-lint PASS comment is the only proof a merge takes. The lint reads a changed suite of a macOS job as unknown. `--lint-unknown-ok "<reason>"` lifts the unknown, but prints no `PASS:` line and posts no comment. So `merge --confirm` refuses with "no lane-lint PASS names this head", though the suite passed by hand on this Mac. Seen 2026-12-24 13:54 CST: the ios-adblock pull request that adds test picks touched seven Mac-only suites by one comment line each. It could merge only without those lines. Claude meets it on each change to a Mac-only suite in a private repo that waits for compliance.
+- **Where.** `bin/ci-job` (`tell_owed`, `reached_suites`); `merge/merge_review_read.py` (`lint_check`); the lane-lint command in `merge/merge.py`.
+- **Decision.** `lanes-run-no-full-ci-job` (an unknown needs a reason, and prints no PASS); `private-repos-no-ci`.
+- **Retire.** On a Mac, the lint runs the macOS suites that the change touches, and posts its PASS when they pass. A case in `lint/test_ci_job.py` shows a touched macOS suite reading pass or fail there, never unknown.

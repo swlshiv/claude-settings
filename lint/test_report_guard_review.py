@@ -25,8 +25,8 @@ review record for its live head. Choices pinned here:
   finds merge/merge.py, and a claim with no record still blocks. The copied layout (cloud) is the same, with regular
   files: the check finds merge/merge.py through the checkout the global rules file names.
 
-A lane is a session whose own get_session record is tagged cs-build:lane or names a parent. A session with no
-such record is owner-facing, and is never read for this check.
+A lane is a session whose checkout is on a lane/ branch, with or without a parent id. No tag makes or unmakes one.
+A session on any other branch is never read for this check.
 
 Each case runs the Stop hook as a subprocess. A stand-in `gh` comes first on PATH: it answers the REST reads from
 a state file, and logs each call's argv. No live GitHub is reached. The Stop runner, the transcript records and the
@@ -34,6 +34,7 @@ run folder are lint/test_report_guard.py's, imported and not copied.
 
     python3 lint/test_report_guard_review.py -v
 """
+import inspect
 import json
 import os
 import re
@@ -52,6 +53,7 @@ import test_report_guard as trg  # noqa: E402  the Stop runner, transcript recor
 import merge as merge_mod  # noqa: E402  the review log's parser (one home, merge/merge_review_log.py)
 import ruled_store  # noqa: E402  the one reader of the ruling store and its ruling_path (lint/ruled_store.py)
 import report_guard as rg  # noqa: E402  the Stop hook's review check, run in this process for the budget cases (one home)
+import limits  # noqa: E402  the one home of the silence window row (hooks/limits.py)
 import guard_merge  # noqa: E402  the merge tool's loader: the check's merge module is the one the budget cases patch
 import _nowindow  # noqa: E402  the one no-window child start, where every read of the check goes
 
@@ -228,11 +230,14 @@ def incident(note):
 
 class FakeClock:
     """The clock of the review check, when the check runs in this process. Each gh call takes `seconds` of fake time; a call longer than its
-    timeout ends at that timeout, as subprocess.run does. A local git call takes no fake time. `now` is the only clock the check's deadlines read,
-    and no assert reads the real clock."""
+    timeout ends at that timeout, as subprocess.run does. A call given `hang=` has no total time: only a silent one is stopped. `hung(args)`
+    picks the calls that stay silent: one given `hang=N` raises ChildHung after N, one given a timeout alone ends at the timeout, and one
+    given neither is listed in `unbounded`. `failed(args)` may give a failed call's (code, stderr). A local git call takes no fake time.
+    `now` is the only clock the check reads, and no assert reads the real clock."""
 
-    def __init__(self, seconds, answer):
+    def __init__(self, seconds, answer, hung=None, failed=None):
         self.now, self.seconds, self.answer, self.gh_calls = 0.0, seconds, answer, []
+        self.hung, self.failed, self.bounds, self.unbounded, self.sleeps = hung, failed, [], [], []
         self.real_run = _nowindow.run  # captured before a case patches it
 
     def monotonic(self):
@@ -240,14 +245,26 @@ class FakeClock:
 
     def time_module(self):
         """A stand-in for merge/merge.py's `time`: its deadlines read `now`, and nothing sleeps."""
-        return types.SimpleNamespace(monotonic=self.monotonic, time=lambda: self.now, sleep=lambda s: None)
+        return types.SimpleNamespace(monotonic=self.monotonic, time=lambda: self.now, sleep=self.sleeps.append)
 
     def run(self, args, **kw):
         if os.path.normcase(os.path.basename(args[0])) not in ("gh", "gh.exe"):
             return self.real_run(args, **kw)
         self.gh_calls.append(list(args))
-        timeout = kw.get("timeout")
-        if timeout is not None and self.seconds > timeout:
+        timeout, hang = kw.get("timeout"), kw.get("hang")
+        self.bounds.append((None if hang else timeout, hang))
+        if self.hung and self.hung(args):
+            if hang:
+                self.now += hang
+                raise _nowindow.ChildHung(args, hang)
+            if timeout is None:
+                self.unbounded.append(list(args))
+            self.now += timeout or 0
+            raise subprocess.TimeoutExpired(args, timeout)
+        failed = self.failed and self.failed(args)
+        if failed:
+            return subprocess.CompletedProcess(args, failed[0], stdout="", stderr=failed[1])
+        if not hang and timeout is not None and self.seconds > timeout:
             self.now += timeout
             raise subprocess.TimeoutExpired(args, timeout)
         self.now += self.seconds
@@ -276,6 +293,7 @@ class ReviewRecordTests(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.repo], check=True, capture_output=True)
         subprocess.run(["git", "-C", self.repo, "remote", "add", "origin",
                         "https://github.com/example-owner/example-repo.git"], check=True, capture_output=True)
+        trg.checkout_on(self.repo)
         write_fake_gh(self.gh_dir)
         self.assertIsNotNone(shutil.which("gh", path=self.gh_dir), "the stand-in gh is not on its own PATH")
         self.serve()
@@ -357,13 +375,16 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
-    def lane_record(self, tags=("cs-build:lane",), parent=None):
-        """This session's own get_session record. A lane tag or a parent id marks a lane."""
-        ccr = {"id": LANE_ID, "tags": list(tags), "parent_session_id": parent}
+    def lane_record(self, tags=None, parent=None):
+        """This session's own get_session record. `tags` None leaves the field out. The record marks no lane: the
+        repo's lane/ branch does."""
+        ccr = {"id": LANE_ID, "parent_session_id": parent}
+        if tags is not None:
+            ccr["tags"] = list(tags)
         return CALLS.call("mcp__claude-code-remote__get_session", {"session_id": LANE_ID},
                           result=json.dumps({"ccr": ccr}))
 
-    def lane_turn(self, reply, tags=("cs-build:lane",), parent=None, landed=False):
+    def lane_turn(self, reply, tags=None, parent=None, landed=False):
         """One lane turn: its own record, the peer message that starts it, and the reply. A landed turn has a
         human message and a git commit before the reply."""
         own = self.lane_record(tags, parent)
@@ -527,12 +548,41 @@ class ReviewRecordTests(unittest.TestCase):
         # Catches: a quote scanner that reads the text between two apostrophes as quoted, and so hides the claim.
         self.assert_blocked(self.stop(self.lane_turn("OTHER: don't merge yet; round 2 PASS on PR #12. Won't re-run it.")))
 
-    def test_lane_pass_blocks_under_either_lane_mark(self):
-        # Catches: a lane recognised by its tag only, or by its parent only.
-        for label, marks in (("tag only", {"tags": ("cs-build:lane",), "parent": None}),
-                             ("parent only", {"tags": (), "parent": PARENT})):
-            with self.subTest(label):
-                self.assert_blocked(self.stop(self.lane_turn(CLAIM, **marks)))
+    def test_lane_pass_blocks_on_a_lane_branch_with_or_without_a_parent(self):
+        # Catches: the review check asking for a parent or a remote id before it takes a lane/ branch for a lane.
+        owner_started = [trg.human("do the task"), trg.assistant_text(report(CLAIM))]
+        for label, records, env_id in (("no parent", self.lane_turn(CLAIM), True),
+                                       ("a parent", self.lane_turn(CLAIM, parent=PARENT), True),
+                                       ("no remote session id", owner_started, False)):
+            with self.subTest(lane=label):
+                self.serve()
+                out = self.stop(records, env_id=env_id)
+                self.assert_reads_of(PR)
+                self.assert_blocked(out)
+
+    def test_one_branch_read_a_stop_and_none_when_no_check_asks(self):
+        # Catches: each check reading the branch for itself (two reads), or the read made at every Stop (one read in
+        # the quiet turn). GIT_TRACE writes one line a git process.
+        pick = trg.QuestionReachesPageTests.PICK
+        both = "\n".join(["> **Done** " + CLAIM, "> **Input Needed** " + pick[0]] + ["> " + line for line in pick[1:]]
+                         + ["> **Next** wait"])
+        for label, reply, reads in (("a PASS claim and an unsent pick", both, 1),
+                                    ("no claim and no question", report("OTHER: read the code."), 0)):
+            with self.subTest(turn=label):
+                self.serve()
+                trace = os.path.join(self.run_dir, "trace-%d" % reads)
+                records = [*self.lane_record(parent=PARENT), trg.human("do the task"), trg.assistant_text(reply)]
+                with mock.patch.dict(os.environ, {"GIT_TRACE": trace}):
+                    out = self.stop(records)
+                text = ""
+                if os.path.exists(trace):
+                    with open(trace, encoding="utf-8", errors="replace") as handle:
+                        text = handle.read()
+                got = len(re.findall(r"built-in: git symbolic-ref -q --short HEAD\s*$", text, re.M))
+                self.assertEqual(got, reads, "branch reads in the Stop: %r" % (out,))
+                if reads:
+                    self.assertIn("Lane pick guard", out.get("reason", ""), "scope: the pick check did not ask")
+                    self.assert_reads_of(PR)
 
     def test_landed_lane_pass_without_a_record_blocks(self):
         # Catches: the check run on unlanded turns only, so a commit in the turn lets the claim through.
@@ -629,9 +679,9 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertIn("UNKNOWN", (out or {}).get("systemMessage", ""), out)
 
     def test_exception_in_the_lane_check_emits_unknown_not_silence(self):
-        # Catches: an exception in the lane check, from the override import or the own-lane read, ending the check
+        # Catches: an exception in the lane check, from the import of its branch reader, ending the check
         # with no word. The claim is not blocked, and the reply says the check read unknown.
-        for label, module in (("override import", "override"), ("own-lane read", "own_session")):
+        for label, module in (("lane branch read", "guard_merge"),):
             with self.subTest(label):
                 self.serve()
                 out = self.stop(self.lane_turn(CLAIM), block=(module,))
@@ -763,6 +813,7 @@ class ReviewRecordTests(unittest.TestCase):
             self.assertNotEqual(git_tree, [commits[live]["tree"]], "fixture: the edited merge has git's clean merge tree")
         else:
             self.assertEqual(git_tree, [commits[live]["tree"]], "fixture: git's merge of old and main is not the live merge's tree")
+        self.git_in_repo("symbolic-ref", "HEAD", "refs/heads/" + trg.LANE_BRANCH)  # the session stays on its lane branch
         return {"old": old, "main": main, "live": live, "commits": commits, "compares": {f"{main}...main": "ahead"}}
 
     def serve_merge(self, merged):
@@ -796,16 +847,17 @@ class ReviewRecordTests(unittest.TestCase):
 
     def test_non_lane_pass_claim_is_not_read_or_blocked(self):
         # Catches: an owner-facing session read for the review check, or refused for a claim it does not own.
+        trg.checkout_on(self.repo, "main")
         with self.subTest("owner-facing, no session id"):
             out = self.stop([trg.human("do the task"), trg.assistant_text(report(CLAIM))], env_id=False)
             self.assertIsNone(out, out)
             self.assertEqual(self.gh_calls(), [])
-        with self.subTest("own record tagged coordinator, no parent"):
-            records = [*self.lane_record(tags=("coordinator",), parent=None), trg.human("do the task"),
+        with self.subTest("on main, a record with the old lane tag and a parent"):
+            records = [*self.lane_record(tags=("cs-build:lane",), parent=PARENT), trg.human("do the task"),
                        trg.assistant_text(report(CLAIM))]
             out = self.stop(records)
+            self.assertEqual(self.gh_calls(), [], "a session off a lane/ branch was read as a lane")
             self.assertIsNone(out, out)
-            self.assertEqual(self.gh_calls(), [])
 
     def test_lane_without_a_review_pass_claim_makes_no_read(self):
         # Catches: a reply with no review claim read for the check, or a test's verdict read as a review claim.
@@ -895,19 +947,22 @@ class ReviewRecordTests(unittest.TestCase):
                     return hook["timeout"]
         self.fail("settings.json holds no Stop hook for lint/report_guard.py")
 
-    def review_check_on_fake_clock(self, seconds, numbers=(PR,)):
-        """-> (refusal, note, elapsed, gh_calls): the review check of a lane's PASS claim on each PR in `numbers`, run in this process on a FakeClock
+    def review_check_on_fake_clock(self, seconds, numbers=(PR,), hung=None, failed=None):
+        """-> (refusal, note, clock): the review check of a lane's PASS claim on each PR in `numbers`, run in this process on a FakeClock
         whose every gh call takes `seconds`. Each PR's newest record is for an earlier head, so the check runs that PR's clean-merge walk: the live
-        head's commit read, then its parent's. The parent's tree differs, so each record stays stale and each PR's claim is refused."""
+        head's commit read, then its parent's. The parent's tree differs, so each record stays stale and each PR's claim is refused.
+        The live head is a real commit of this run's repo, because the walk also reads it with git."""
+        self.git_in_repo("commit", "-q", "--allow-empty", "-m", "live head")
+        live = self.git_in_repo("rev-parse", "HEAD")
         parent = "2b" * 20
-        trees = {LIVE: "3c" * 20, parent: "4d" * 20}
-        parents = {LIVE: [parent], parent: []}
+        trees = {live: "3c" * 20, parent: "4d" * 20}
+        parents = {live: [parent], parent: []}
 
         def answer(args):
             route = next(a for a in args if re.search(r"/(pulls|issues|commits|compare)/", a))
             pull = re.search(r"/pulls/(\d+)$", route)
             if pull:
-                return {"head": {"sha": LIVE}}
+                return {"head": {"sha": live}}
             issue = re.search(r"/issues/(\d+)/comments$", route)
             if issue:
                 return [[{"body": record(head=OLD, n=int(issue.group(1)))}]]
@@ -917,7 +972,7 @@ class ReviewRecordTests(unittest.TestCase):
             return {"status": "diverged"}
 
         claim = "OTHER: round 2 PASS on " + " and ".join("PR #%d" % n for n in numbers) + "."
-        clock = FakeClock(seconds, answer)
+        clock = FakeClock(seconds, answer, hung, failed)
         path = trg.write_transcript(self.lane_turn(claim), self.run_dir)
         hook = {"hook_event_name": "Stop", "transcript_path": path, "cwd": self.repo}
         merge_tool = guard_merge.merge_module()
@@ -926,34 +981,68 @@ class ReviewRecordTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": LANE_ENV}), \
                 mock.patch.object(_nowindow, "run", clock.run), \
                 mock.patch("time.monotonic", clock.monotonic), \
-                mock.patch.object(merge_tool, "time", clock.time_module()):
+                mock.patch.object(merge_tool, "time", clock.time_module()), \
+                mock.patch.object(merge_tool.Host.__init__, "__defaults__", self.host_defaults(merge_tool, clock)):
             refusal, note = rg.review_record_problem(hook, claim)
-        return refusal, note, clock.now, clock.gh_calls
+        return refusal, note, clock
 
-    def test_slow_gh_reads_keep_the_review_check_inside_the_hook_budget(self):
-        # Catches: the walk's deadline starting only after the two reads of each PR, so slow reads of stale records run the check past the Stop
-        # hook's timeout. The hook is killed there and prints no block, so the check must end inside that timeout. One claimed PR and two
-        # claimed PRs: the budget is for the whole check of a claim, not for each PR. The verdict must still block, or say UNKNOWN: never a silent pass.
-        budget = self.hook_budget()
-        for numbers in ((PR,), (PR, PR + 1)):
-            with self.subTest(claimed=numbers):
-                refusal, note, elapsed, calls = self.review_check_on_fake_clock(rg.REVIEW_READ_TIMEOUT, numbers)
-                self.assertTrue(any("/commits/" in a for argv in calls for a in argv),
-                                "the check did not reach the clean-merge walk, so its slow reads test nothing: %r" % (calls,))
-                self.assertTrue(("PR #%d" % PR) in (refusal or "") or "unknown" in (note or "").lower(),
-                                "the slow check passed PR #%d with neither a block nor an UNKNOWN note: %r / %r" % (PR, refusal, note))
-                self.assertLessEqual(elapsed, budget,
-                                     "the review check ran %.2f s on the fake clock, past the %d s Stop hook budget" % (elapsed, budget))
+    def host_defaults(self, merge_tool, clock):
+        """Host's defaults with `pause` on the fake clock: the default is bound when Host is made, so the patched `time` never sees it."""
+        with_default = [p for p in inspect.signature(merge_tool.Host.__init__).parameters.values() if p.default is not p.empty]
+        self.assertIn("pause", [p.name for p in with_default], "fixture: Host takes no pause default")
+        return tuple(clock.sleeps.append if p.name == "pause" else p.default for p in with_default)
+
+    def test_slow_gh_reads_are_not_cut_by_a_total(self):
+        # Catches: a total time over the reads. Slow reads that answer are all used: each claimed PR is read and walked, and its stale record
+        # blocks, with no UNKNOWN. Each read stops on the hook's silence window alone. 40 s a read, two PRs: well past any old total.
+        window = limits.limit("hook-read-silence-seconds")
+        refusal, note, clock = self.review_check_on_fake_clock(40, (PR, PR + 1))
+        for n in (PR, PR + 1):
+            self.assertIn("PR #%d" % n, refusal or "", "slow reads that answered did not block PR #%d's stale record: %r / %r" % (n, refusal, note))
+        self.assertNotIn("unknown", (note or "").lower(), "a slow read that answered was cut: %r" % note)
+        self.assertTrue(any("/commits/" in a for argv in clock.gh_calls for a in argv), "the check did not reach the clean-merge walk: %r" % (clock.gh_calls,))
+        self.assertEqual(set(clock.bounds), {(None, window)}, "a gh read was not bounded by the silence window alone (timeout, hang)")
 
     def test_fast_reads_reach_the_walk_and_block_inside_the_hook_budget(self):
-        # Control: the same stale records with reads that take no time reach each walk and block each claimed PR, so the time of the slow case
+        # Control: the same stale records with reads that take no time reach each walk and block each claimed PR, so the slow case's verdict
         # is its reads'.
-        refusal, _note, elapsed, calls = self.review_check_on_fake_clock(0, (PR, PR + 1))
-        self.assertTrue(any("/commits/" in a for argv in calls for a in argv),
-                        "the check did not reach the clean-merge walk: %r" % (calls,))
+        refusal, _note, clock = self.review_check_on_fake_clock(0, (PR, PR + 1))
+        self.assertTrue(any("/commits/" in a for argv in clock.gh_calls for a in argv),
+                        "the check did not reach the clean-merge walk: %r" % (clock.gh_calls,))
         for n in (PR, PR + 1):
             self.assertIn("PR #%d" % n, refusal or "", "the stale record of PR #%d did not block its PASS claim: %r" % (n, refusal))
-        self.assertLessEqual(elapsed, self.hook_budget(), "the fast check ran past the Stop hook budget: %.2f s" % elapsed)
+        self.assertLessEqual(clock.now, self.hook_budget(), "the fast check ran past the Stop hook budget: %.2f s" % clock.now)
+
+    def test_a_hung_read_ends_the_review_check_of_every_later_pr(self):
+        # Catches: a loop that goes on after a hung read, one silence window for each claimed PR, until the Stop hook is killed and every block
+        # of this hook is lost. The first hung PR or comment read ends the group: an UNKNOWN note for each claimed PR, no block, no more reads.
+        for route, reads in (("/pulls/", 1), ("/comments", 2)):
+            with self.subTest(hung=route):
+                refusal, note, clock = self.review_check_on_fake_clock(0, (PR, PR + 1), hung=lambda args: any(route in a for a in args))
+                self.assertEqual(len(clock.gh_calls), reads, "reads went on after the hung one: %r" % (clock.gh_calls,))
+                for n in (PR, PR + 1):
+                    self.assertRegex(note or "", r"UNKNOWN[^.]*#%d\b" % n, "no UNKNOWN note names PR #%d: %r" % (n, note))
+                self.assertEqual(refusal, "", "a read that could not run blocked the reply: %r" % refusal)
+
+    def test_a_hung_clean_merge_read_blocks_as_stale_and_ends_the_group(self):
+        # Catches: a walk read with no stop, or one that ends the walk and then lets the next PR hang for a window of its own. The record stays
+        # stale and blocks, with a note; the later PR is unknown and is not read.
+        refusal, note, clock = self.review_check_on_fake_clock(0, (PR, PR + 1), hung=lambda args: any("/commits/" in a for a in args))
+        self.assertEqual(clock.unbounded, [], "a clean-merge read ran with no silence window and no time limit")
+        self.assertEqual(clock.bounds[-1], (None, limits.limit("hook-read-silence-seconds")),
+                         "the hung clean-merge read was not bounded by the silence window alone (timeout, hang)")
+        self.assertIn("PR #%d" % PR, refusal, "the stale record did not block: %r / %r" % (refusal, note))
+        self.assertRegex(note, r"PR #%d reads stale" % PR, "no note says the clean-merge read is unknown: %r" % note)
+        self.assertEqual(len(clock.gh_calls), 3, "reads went on after the hung walk read: %r" % (clock.gh_calls,))
+        self.assertRegex(note, r"UNKNOWN[^.]*#%d\b" % (PR + 1), "no UNKNOWN note names the later PR: %r" % note)
+
+    def test_a_rate_limited_clean_merge_read_never_waits_in_the_stop_hook(self):
+        # Catches: the walk's reads taken as a command's once the total is gone, which waits out a rate limit for minutes inside the hook.
+        refusal, _note, clock = self.review_check_on_fake_clock(
+            0, failed=lambda args: (1, "gh: API rate limit exceeded (HTTP 403)") if any("/commits/" in a for a in args) else None)
+        self.assertTrue(any("/commits/" in a for argv in clock.gh_calls for a in argv), "the check did not reach the walk")
+        self.assertEqual(clock.sleeps, [], "the Stop hook slept on a rate limit")
+        self.assertIn("PR #%d" % PR, refusal, "a record the walk could not prove did not block: %r" % refusal)
 
     def publish_roadmap(self, files):
         """origin/roadmap in this repo holds `files` ({path: text}), as a fetch of the ruling store leaves it: the one read of the owner's line."""

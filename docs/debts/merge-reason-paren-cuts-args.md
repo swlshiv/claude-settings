@@ -4,6 +4,6 @@
 
 **Where.** `hooks/guard_merge.py`, `_command_words` and its use in `_unproved_confirm`.
 
-**Decision.** merge-confirm-repo (a cloud merge acts only in a repo its own record names).
+**Decision.** merge-confirm-repo (a cloud merge confirm acts only from a checkout that proves the session: a lane branch or a lease holder).
 
-**Retire.** The clause reads the `)` or `&` ending from the raw segment text, not from the unquoted tokens. A case in `hooks/test_guard.py` denies both commands above when the own record names only the cwd repo.
+**Retire.** The clause reads the `)` or `&` ending from the raw segment text, not from the unquoted tokens. A case in `hooks/test_guard.py` denies both commands above when the cwd checkout proves neither a lane nor a lease holder.

@@ -67,6 +67,16 @@ add("agent-no-mcp-tools: %s from a general-purpose agent is refused, the allow l
     raw=mcp_call(M365_SERVER + "__sharepoint_delete_item", {}, AGENT_ID_VALUE, "general-purpose"),
     rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
 
+# A page write of a server the allow list does not cover is read as ArtifactData before the rules, so this rule judges it
+# by the name as sent. The session's own same call passes.
+UNLISTED_PAGE_WRITE = ("mcp__0f3a9c1e-5b7d-4e2a-9c11-7a2d4f6b8e90__db_write",
+                       {"slug": "agent-no-mcp-tools-probe", "ops": [{"op": "set", "path": "answers/a-1", "data": {"a": 1}}]})
+add("agent-no-mcp-tools: an agent's page write on an unlisted server is judged by the name sent", "deny",
+    raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
+add("agent-no-mcp-tools: the session's own page write on an unlisted server is allowed", "allow",
+    raw=mcp_call(*UNLISTED_PAGE_WRITE))
+
 # A remote-server tool that the allow list names is still refused by agent-no-remote-tools, which judges it before this rule.
 add("agent-no-mcp-tools: send_message from a general-purpose agent is still refused by agent-no-remote-tools", "deny",
     raw=remote_call("send_message", {"session_id": "session_AGENTSEND01", "message": "x"}, AGENT_ID_VALUE, "general-purpose"),

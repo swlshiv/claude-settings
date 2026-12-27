@@ -9,5 +9,13 @@ Owner, 2026-10-27 12:07 CDT, roadmap step c95 (decision `ci-cut-in-steps`, step 
 
 Cost: the Mac runs only at milestones. A broken batch can sit on main until the next milestone run finds it.
 
+Owner, 2026-12-24 16:04 CST: "ok u have my permission to loosen it up then have it bend to ours". mailaudit's Duo tests follow the milestone rule too. This replaces his 2026-11-08 choice there ("Build a CI path for the Duo tests") for when they run, not that they run on a hosted Mac.
+
+## UI tests in CI
+
+The `slow tests` row of the `ios` probe (`lint/compliance_probes.py` `slow_ui_tests`) reads the ruling for UI tests in CI. A job that runs them is a gap when it can start on a push, a queue run or a pull request with no label. Session picks, 2026-12-24, not owner rulings: a run by hand, on a schedule or behind a named label passes. The owner's words cover full-scale runs at milestones, not where else a UI test may run.
+
+Not read: `paths:` filters, a branch or tag filter of a push, and a step's own `if:`.
+
 Kind: process
 Home: skills/ios-apps/SKILL.md

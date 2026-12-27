@@ -224,8 +224,8 @@ FINDING_LINE = "Finding: <coordinator names the finding the fix answers>"
 ROLE_TASK_LINE = {  # the line a role's Task adds; a <...> part is for the coordinator to fill
     "explore": "You write no file: `agents/explore.md` holds the rule.",
     "test-author": "Old sha for the red run: <coordinator names the base commit>",
-    "reviewer": "PR and head: <coordinator names the pull request and its head sha>",
-    "fix-verifier": "PR and head: <coordinator names the pull request and its head sha>",
+    "reviewer": "PR, head and checkout: <coordinator names the pull request, its head sha and the checkout>",
+    "fix-verifier": "PR, head and checkout: <coordinator names the pull request, its head sha and the checkout>",
 }
 PRIOR_WORK_PREFIX = "Prior work:"
 

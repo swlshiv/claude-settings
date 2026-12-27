@@ -1,0 +1,1 @@
+- merge-job-log-gh-escapes: `gh api repos/{owner}/{repo}/actions/jobs/{id}/logs` with captured output exits non-zero ("the response contains terminal escape sequences; pass --allow-escape-sequences"), and `Host.api` passes no such flag, so the merge tool's job-log read is likely to stop on such a log. Seen: 2026-12-24 x1

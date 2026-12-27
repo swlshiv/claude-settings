@@ -1,1 +1,0 @@
-- stall-pr-state-timeout-comment: The comment on PR_STATE_TIMEOUT in hooks/stall_watch.py says "the one gh call may take". A Stop can make two gh calls, one for each of two PRs, and the comment above it says at most two. Each call takes at most PR_STATE_TIMEOUT. Seen: 2026-12-20 x1

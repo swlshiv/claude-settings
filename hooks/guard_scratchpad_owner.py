@@ -12,7 +12,7 @@ import re
 
 from guard_checkout import AGENT_ID, write_targets
 from guard_core import (
-    SHELL_TOOLS, WRITE_TOOLS, _RUNNER, basename, dir_before_segment, inner_commands, refuse, resolve_command,
+    SHELL_TOOLS, UV_VALUE_FLAGS, WRITE_TOOLS, _RUNNER, basename, dir_before_segment, inner_commands, refuse, resolve_command,
     segment_tokens, shell_abs, split_segments, strip_heredoc_bodies, walk_quotes,
 )
 from guard_env import ENV_RUNNER_VALUE_FLAGS, _substitutions
@@ -25,7 +25,6 @@ from guard_shared_tree import (
     scratchpad_clear_writer, scratchpad_folder_writer, scratchpad_record_writer, scratchpad_writer_of, session_id_of,
     under_session_scratchpad,
 )
-from guard_stream import UV_VALUE_FLAGS
 
 
 # ------------------------------------------------------------------ another agent's scratchpad script
@@ -40,14 +39,16 @@ SCRATCHPAD_WORD = "scratchpad"
 SCRATCHPAD_OWNER_REASON = (
     "Rule (scratchpad-owner): this script was written by another agent of this session, and running it "
     "runs code this agent did not write. "
-    "Remedy: read the file, write your own copy of the script under a fresh file name, and run that copy. "
+    "Remedy: read the file, write your own copy of the script under a fresh file name "
+    "in your own folder in the scratchpad (your start rules name it), and run that copy. "
     "If this refusal looks wrong for your task, comply anyway and say so in your report. "
     "(decision scratchpad-owner, an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)"
 )
 SCRATCHPAD_OVERWRITE_REASON = (
     "Rule (scratchpad-owner): this file was written by another agent of this session, and removing, moving or writing over it "
     "destroys work that agent may still need. "
-    "Remedy: write your own file under a fresh file name in the scratchpad. "
+    "Remedy: write your own file under a fresh file name "
+    "in your own folder in the scratchpad (your start rules name it). "
     "If this refusal looks wrong for your task, comply anyway and say so in your report. "
     "(decision scratchpad-owner, an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)"
 )

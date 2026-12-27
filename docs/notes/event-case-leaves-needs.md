@@ -1,0 +1,1 @@
+- event-case-leaves-needs: `eval_value` in `lint/test_windows_split.py` compares `github.event_name` with Python `==`, which is case-sensitive. GitHub compares strings without case, so a job with `'Pull_Request'` runs on a pull request, yet `split_jobs` reads it as off and leaves it out of all-jobs-passed's needs. Seen: 2026-12-23 x1

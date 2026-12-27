@@ -25,6 +25,7 @@ import re
 import runpy
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -431,7 +432,7 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
 
         Two different states reach this point, and folding them together would hide one of
         them. An ABSENT `SessionEnd` key is the disarm recorded in
-        decisions/session-end-sweep-is-disarmed-until-liveness-is-proven.md. There is no
+        decisions/session-sweep-armed-on-liveness.md. There is no
         ceiling to check, so the three arms below have nothing to say, and they skip. The skip
         reads the config itself, so these arms come back on their own the day the hook returns.
         Nobody has to remember to remove a marker.
@@ -443,7 +444,7 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
         if timeout is None and "SessionEnd" not in self.settings.get("hooks", {}):
             raise unittest.SkipTest(
                 "the SessionEnd hook is disarmed, see "
-                "decisions/session-end-sweep-is-disarmed-until-liveness-is-proven.md"
+                "decisions/session-sweep-armed-on-liveness.md"
             )
         self.assertIsNotNone(timeout, "no SessionEnd entry in settings.json calls this hook")
         return timeout
@@ -457,16 +458,16 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
     def test_guard_git_call_timeout_constant_matches_the_real_guard_git(self):
         """session_end_sweep.GUARD_GIT_CALL_TIMEOUT_SECONDS is a plain, hand-typed constant, so
         nothing else stops `git_reads._git`'s real subprocess timeout drifting away from it. THIS
-        TEST reads the real number back out of `git_reads._git`'s own source and pins it against the
-        module's constant. The three arithmetic/settings.json arms around it never re-read
-        git_reads.py, so a bump of `git_reads._git`'s `timeout=` turns only this arm red."""
+        TEST reads the name the timeout takes out of `git_reads._git`'s own source and pins its value
+        against the module's constant. The three arithmetic/settings.json arms around it never re-read
+        git_reads.py, so a bump of `git_reads.READ_TOTAL_SECONDS` turns only this arm red."""
         import importlib
         import inspect
         import re
-        source = inspect.getsource(importlib.import_module("git_reads")._git)
-        match = re.search(r"timeout\s*=\s*(\d+)", source)
+        git_reads = importlib.import_module("git_reads")
+        match = re.search(r"timeout\s*=\s*([A-Z_]+)\b", inspect.getsource(git_reads._git))
         self.assertIsNotNone(match, "could not find git_reads._git's own timeout= in its source")
-        real_timeout = float(match.group(1))
+        real_timeout = float(getattr(git_reads, match.group(1)))
         self.assertEqual(
             real_timeout, self.mod.GUARD_GIT_CALL_TIMEOUT_SECONDS,
             "git_reads._git's real subprocess timeout (%r) no longer matches "
@@ -521,17 +522,14 @@ def _denied_by(entries, tool, path):
 
 class PermissionsDenyCarriesTheStateFreeGuardRules(unittest.TestCase):
     """The second permissions.deny layer must keep every entry it shipped with, so a missing
-    interpreter still blocks .env* and the frozen config paths (see settings.json, "permissions.deny").
-    pkill and killall are no deny entries: such an entry refuses before the hook runs, so an owner override
-    could not lift it. The guard refuses them (machine-wide-kill), and the guard launcher blocks when
+    interpreter still blocks .env* (see settings.json, "permissions.deny").
+    pkill, killall and the installed config paths are no deny entries: such an entry refuses before the hook runs, so an owner override
+    could not lift it. The guard refuses them (machine-wide-kill, frozen-path), and the guard launcher blocks when
     python or guard.py is missing; the two cases below pin those two halves."""
 
     EXPECTED = (
         "Read(.env)", "Edit(.env)", "Read(.env.*)",
         "Edit(.env.*)", "Read(!.env.example)", "Edit(!.env.example)",
-        "Edit(~/.claude/settings.json)", "Edit(~/.claude/CLAUDE.md)",
-        "Edit(~/.claude/hooks/**)", "Edit(~/.claude/lint/**)", "Edit(~/.claude/agents/**)",
-        "Edit(~/.claude/janitor/**)", "Edit(~/.claude/state/**)",
     )
 
     def test_deny_list_has_every_state_free_rule(self):
@@ -544,6 +542,12 @@ class PermissionsDenyCarriesTheStateFreeGuardRules(unittest.TestCase):
         with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
             deny = json.load(handle)["permissions"]["deny"]
         held = [e for e in deny if e.startswith(("Bash(pkill", "Bash(killall"))]
+        self.assertEqual(held, [], "an owner override cannot lift a deny entry")
+
+    def test_settings_refuse_no_installed_config_path(self):
+        with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
+            deny = json.load(handle)["permissions"]["deny"]
+        held = [e for e in deny if "~/.claude/" in e]
         self.assertEqual(held, [], "an owner override cannot lift a deny entry")
 
     def test_the_refuse_reader_reads_the_forms_the_repo_writes(self):
@@ -1307,68 +1311,77 @@ class HookLoadsNoGuardModule(unittest.TestCase):
         self.assertEqual(loaded, [], "one hook run loaded these guard modules")
 
 
-# THE SCRATCHPAD REAP (decision agent-end-reap-stops-what-a-finished-agent-left).
+# THE SCRATCHPAD REAP (decision agent-end-reap-stops-leftovers).
 # At SessionEnd the hook also stops each process whose PPID is 1,
 # whose environment holds exactly `CLAUDE_CODE_SESSION_ID=<payload session_id>`, and whose cwd sits
 # in the payload's `scratchpad_dir`. Both paths are realpath'd: macOS shows /var as /private/var, so
 # the payload names the /var form while the holder's cwd reads back as /private/var. Each holder is
-# a python process whose shell exits first, so init adopts it. A holder writes a heartbeat file every
-# 0.1 s, so a case reads its liveness with no pid, ps or kill, and it ends when its stop file appears.
+# a python process whose shell exits first, so init adopts it. A holder keeps a loopback socket for life,
+# so a case sees its end with no pid, ps or kill, and it ends when its stop file appears.
 TAG = "CLAUDE_CODE_SESSION_ID"
 # No "/" in this text: MSYS sh on Windows can rewrite an argument that looks like a POSIX path.
 HOLDER = textwrap.dedent("""\
-    import os, sys, time
-    beat = sys.argv[1]
+    import os, socket, sys, time
+    stem = sys.argv[1]
+    link = socket.create_connection(("127.0.0.1", int(sys.argv[2])))
     end = time.time() + 300
-    while time.time() < end and not os.path.exists(beat + ".stop"):
-        with open(beat, "w", encoding="utf-8") as handle:
-            handle.write(repr(time.time()))
+    while time.time() < end and not os.path.exists(stem + ".stop"):
         time.sleep(0.1)
 """)
-HOLDERS = []  # (pid, heartbeat path) of each holder this suite started, in start order
+HOLDERS = []  # (pid, stem path) of each holder this suite started, in start order
+LINKS = {}  # stem path -> the accepted socket of that holder
 
 
-def read_beat(path):
-    """The heartbeat text at `path`, or None when nothing wrote it yet."""
+def listen():
+    """A loopback listener for one process's life socket."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    return server
+
+
+def accept_link(server):
+    """The connection to `server`, or None when none arrives in the 30 s start cap."""
+    server.settimeout(30)
     try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read()
-    except OSError:
+        return server.accept()[0]
+    except socket.timeout:
         return None
+    finally:
+        server.close()
 
 
-def assert_heartbeat_stops(case, path, what):
-    """Passes once the heartbeat at `path` holds still for 1 s, within 10 s. It reads no pid and runs no
-    ps or kill, so a stop that failed cannot read as a pass. A heartbeat that never started fails: then
-    the case proved nothing."""
-    last = read_beat(path)
-    case.assertIsNotNone(last, "%s never wrote a heartbeat, so this case proved nothing" % what)
-    deadline = time.time() + 10
-    while True:
-        time.sleep(1.0)  # the holder writes every 0.1 s, so a 1 s hold with no write is a stop; no pid decides it
-        now = read_beat(path)
-        if now == last:
-            return
-        if time.time() > deadline:
-            case.fail("%s still runs: its heartbeat still moves" % what)
-        last = now
+def assert_process_ends(case, link, what):
+    """Passes once the OS closes the socket the process keeps for life, at its exit or kill. It reads no
+    pid and runs no ps or kill, so a stop that failed cannot read as a pass. A process that never
+    connected fails: then the case proved nothing."""
+    case.assertIsNotNone(link, "%s never connected, so this case proved nothing" % what)
+    with link:
+        link.settimeout(10)
+        try:
+            data = link.recv(1)  # the process sends nothing, so only its end answers
+        except socket.timeout:
+            case.fail("%s still runs: its socket is still open" % what)
+        except ConnectionError:
+            return  # Windows resets a killed process's socket
+        case.assertEqual(data, b"", "%s sent data, so its end is not proved" % what)
 
 
-STOPPED = set()  # beat paths already stopped, so kill_holder stops each holder once
+STOPPED = set()  # stem paths already stopped, so kill_holder stops each holder once
 
 
 def kill_holder(pid):
     """Stop each holder this suite started with `pid`, once. The stop file ends the holder's loop on every
     platform. Off Windows a shell `kill` also runs, since the pid is the shell's `$!`; a `kill` that finds
     no process does nothing. On Windows the MSYS pid is not a Windows pid, so only the stop file is used."""
-    beats = [beat for held, beat in HOLDERS if held == pid and beat not in STOPPED]
-    if not beats:
+    stems = [stem for held, stem in HOLDERS if held == pid and stem not in STOPPED]
+    if not stems:
         return
-    for beat in beats:
-        write(beat + ".stop", "")
+    for stem in stems:
+        write(stem + ".stop", "")
     if os.name != "nt":
         run_capped(["sh", "-c", 'kill "$1" 2>/dev/null; true', "sh", str(pid)], timeout=10)
-    STOPPED.update(beats)  # last: a stop that raised is retried by the next call, not skipped
+    STOPPED.update(stems)  # last: a stop that raised is retried by the next call, not skipped
 
 
 def spawn_orphan(cwd, env_entries=()):
@@ -1379,20 +1392,21 @@ def spawn_orphan(cwd, env_entries=()):
     env.update(entry.split("=", 1) for entry in env_entries)
     os.makedirs(cwd, exist_ok=True)
     stem = os.path.join(ROOT, uuid.uuid4().hex)
-    pidfile, beat = stem + ".pid", stem + ".beat"
+    pidfile = stem + ".pid"
+    server = listen()
     try:
         # The shell's stdio is files and the holder's is /dev/null, so no pipe reaches the holder. Its
         # pid comes back in a file.
         run_capped(["sh", "-c", '"$@" </dev/null >/dev/null 2>&1 & echo $! > "$0"', pidfile,
-                    sys.executable, "-c", HOLDER, beat], cwd=cwd, env=env, timeout=20)
+                    sys.executable, "-c", HOLDER, stem, str(server.getsockname()[1])],
+                   cwd=cwd, env=env, timeout=20)
         with open(pidfile, encoding="utf-8") as handle:
             pid = int(handle.read().strip())
     except (OSError, ValueError):
+        server.close()
         return None
-    HOLDERS.append((pid, beat))  # before the ppid check, so the holder is stopped even when the case skips
-    start_by = time.time() + 30  # each read below judges a holder that runs, not one still starting
-    while read_beat(beat) is None and time.time() < start_by:
-        time.sleep(0.05)  # poll step: the first beat is a condition, and start_by above caps the wait
+    HOLDERS.append((pid, stem))  # before the ppid check, so the holder is stopped even when the case skips
+    LINKS[stem] = accept_link(server)  # each read below judges a holder that runs, not one still starting
     try:
         parent = run_capped(["ps", "-o", "ppid=", "-p", str(pid)], timeout=5).stdout.strip()
     except OSError:
@@ -1411,7 +1425,7 @@ def still_running(pid):
 
 def stop_holders():
     """At exit, stop each holder. Never raises, but a failed stop is printed, not hidden."""
-    for pid, _beat in HOLDERS:
+    for pid, _stem in HOLDERS:
         try:
             kill_holder(pid)
         except Exception as exc:
@@ -1516,12 +1530,12 @@ class SkippedCaseLeavesNoHolder(unittest.TestCase):
         with mock.patch.object(sys.modules[__name__], "run_capped", fake):
             result = spawn_orphan(os.path.join(ROOT, "scratch_" + name), [TAG + "=" + name])
         started = HOLDERS[before:]
-        for pid, _beat in started:
+        for pid, _stem in started:
             self.addCleanup(kill_holder, pid)
         self.assertEqual(len(started), 1, "spawn_orphan started no holder, so this case proved nothing")
         self.assertIsNone(result, "a case that skips must get None, not a pid")
-        pid, beat = started[0]
-        assert_heartbeat_stops(self, beat, "the holder of a skipped case (pid %d)" % pid)
+        pid, stem = started[0]
+        assert_process_ends(self, LINKS.get(stem), "the holder of a skipped case (pid %d)" % pid)
 
     def test_the_holder_is_stopped_when_the_ppid_check_fails(self):
         self.assert_skips_and_leaves_no_holder(
@@ -1539,18 +1553,18 @@ class KillHolderStopsOnce(unittest.TestCase):
     belong to another process by then."""
 
     def test_a_second_kill_of_one_holder_sends_no_second_kill(self):
-        beat = os.path.join(ROOT, uuid.uuid4().hex + ".beat")
+        stem = os.path.join(ROOT, uuid.uuid4().hex + ".stem")
         sent = []
 
         def record(argv, timeout, **kwargs):
             sent.append(list(argv))
             return subprocess.CompletedProcess(argv, 0, "", "")
 
-        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4242, beat)]), \
+        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4242, stem)]), \
                 mock.patch.object(sys.modules[__name__], "run_capped", record):
             kill_holder(4242)
             kill_holder(4242)
-        self.assertTrue(os.path.exists(beat + ".stop"), "kill_holder wrote no stop file for its holder")
+        self.assertTrue(os.path.exists(stem + ".stop"), "kill_holder wrote no stop file for its holder")
         shell_kills = [argv for argv in sent if argv[:1] == ["sh"]]
         self.assertEqual(len(shell_kills), 0 if os.name == "nt" else 1,
                          "two kill_holder calls for one holder sent %d shell kills" % len(shell_kills))
@@ -1561,7 +1575,7 @@ class KillHolderRetriesAFailedStop(unittest.TestCase):
     Otherwise the at-exit stop skips the holder, and it runs on."""
 
     def test_a_failed_stop_file_write_is_retried(self):
-        beat = os.path.join(ROOT, uuid.uuid4().hex + ".beat")
+        stem = os.path.join(ROOT, uuid.uuid4().hex + ".stem")
         real_write = write
         calls = []
 
@@ -1574,19 +1588,19 @@ class KillHolderRetriesAFailedStop(unittest.TestCase):
         def no_kill(argv, timeout, **kwargs):
             return subprocess.CompletedProcess(argv, 0, "", "")
 
-        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4343, beat)]), \
+        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4343, stem)]), \
                 mock.patch.object(sys.modules[__name__], "write", flaky_write), \
                 mock.patch.object(sys.modules[__name__], "run_capped", no_kill):
             with self.assertRaises(OSError):
                 kill_holder(4343)
             kill_holder(4343)
-        self.assertTrue(os.path.exists(beat + ".stop"),
+        self.assertTrue(os.path.exists(stem + ".stop"),
                         "the retry after a failed stop write wrote no stop file, so the holder is never stopped")
 
     def test_a_failed_kill_is_retried(self):
         if os.name == "nt":
             self.skipTest("Windows sends no shell kill, so there is no kill to fail")
-        beat = os.path.join(ROOT, uuid.uuid4().hex + ".beat")
+        stem = os.path.join(ROOT, uuid.uuid4().hex + ".stem")
         sent = []
 
         def flaky_kill(argv, timeout, **kwargs):
@@ -1595,7 +1609,7 @@ class KillHolderRetriesAFailedStop(unittest.TestCase):
                 raise OSError("the first kill fails")
             return subprocess.CompletedProcess(argv, 0, "", "")
 
-        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4444, beat)]), \
+        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4444, stem)]), \
                 mock.patch.object(sys.modules[__name__], "run_capped", flaky_kill):
             with self.assertRaises(OSError):
                 kill_holder(4444)
@@ -1649,34 +1663,39 @@ def kill_sweep(pid_path):
 class HookRunIsCapped(unittest.TestCase):
     """A hook run past its cap fails by name. Before, the call raised TimeoutExpired, which reads as a
     crash of the harness. On Windows the same call also waited on the pipes after the kill. The cap
-    starts at the sweep's first heartbeat, so a slow host cannot spend it before the hook reaches the
+    starts when the sweep is up, so a slow host cannot spend it before the hook reaches the
     sweep."""
 
     def test_a_hook_run_past_its_cap_is_a_named_fail(self):
         repo = os.path.join(ROOT, "capped_repo")
         make_repo(repo)
-        # The sweep writes its pid and a heartbeat, and does not watch its parent: on Windows the dead
+        # The sweep writes its pid, keeps a life socket, and does not watch its parent: on Windows the dead
         # hook's pid stays in getppid(), so a parent check would run the full 600 s.
         pid_path = os.path.join(ROOT, "capped_sweep.pid")
         patient = os.path.join(ROOT, "fake_sweep_outlives_its_hook.py")
         write(patient, textwrap.dedent("""\
             import os
+            import socket
             import time
             with open(os.environ["FAKE_SWEEP_PID"], "w", encoding="utf-8") as handle:
                 handle.write(str(os.getpid()))
-            end = time.time() + 600
-            while time.time() < end:
-                with open(os.environ["FAKE_SWEEP_PID"] + ".beat", "w", encoding="utf-8") as handle:
-                    handle.write(repr(time.time()))
-                time.sleep(0.1)
+            link = socket.create_connection(("127.0.0.1", int(os.environ["FAKE_SWEEP_PORT"])))
+            open(os.environ["FAKE_SWEEP_PID"] + ".up", "w").close()
+            time.sleep(600)
         """))
-        beat = pid_path + ".beat"
-        self.addCleanup(assert_heartbeat_stops, self, beat, "the sweep the hook started")  # runs last
-        self.addCleanup(kill_sweep, pid_path)  # runs first: the sweep this case started, by its own pid
+        server = listen()
+        port = str(server.getsockname()[1])
+
+        def end_sweep():
+            link = accept_link(server)  # before the kill: Windows may drop a queued connection that is reset
+            kill_sweep(pid_path)  # the sweep this case started, by its own pid
+            assert_process_ends(self, link, "the sweep the hook started")
+
+        self.addCleanup(end_sweep)
         with self.assertRaises(AssertionError) as caught:
             run_hook({"hook_event_name": "SessionEnd", "cwd": repo},
-                     env_extra={"JANITOR_SWEEP_PATH": patient, "FAKE_SWEEP_PID": pid_path},
-                     timeout=2, start_after=beat)
+                     env_extra={"JANITOR_SWEEP_PATH": patient, "FAKE_SWEEP_PID": pid_path, "FAKE_SWEEP_PORT": port},
+                     timeout=2, start_after=pid_path + ".up")
         self.assertIn("hang guard", str(caught.exception))
 
 

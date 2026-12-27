@@ -11,8 +11,9 @@ import warnings
 from guard_core import (
     ASSIGNMENT, DURATION, ENV_PATTERN_COMMANDS, FIND_EXEC_ACTIONS, INTERPRETER_HEREDOC, NODE_WORDS,
     POWERSHELL_CALL, PYTHON_WORDS, REDIRECT, SHELL_HEREDOC, TIMEOUT_FLAGS_BARE, TIMEOUT_FLAGS_WITH_VALUE,
-    _interpreter_command, _split_heredocs, _walk_heredocs, _without_message_values, is_powershell, norm,
-    script_language, segment_tokens, split_segments,
+    _SCRIPT_RUNNER, _SHELL_RUNNER, _drop_heredoc_bodies, _feeds_data, _interpreter_command, _runs_written_file, _split_heredocs,
+    _walk_heredocs, _without_message_values, interpreter_bodies, is_powershell, norm, script_language, segment_tokens,
+    split_segments,
 )
 
 
@@ -397,8 +398,13 @@ ENV_MAX_DEPTH = 64
 ENV_DEPTH_REASON = "substitutions are nested too deep for the guard to read"
 
 
+# A numbered substitution's place in the text around it: an expansion no typed command can spell.
+SUBSTITUTION_PLACE = "${\x02%d}"
+SUBSTITUTION_PLACE_RE = re.compile("\\$\\{\x02(\\d+)\\}")
+
+
 def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: bool = False,
-                   arithmetic: bool = True):
+                   arithmetic: bool = True, numbered: int = -1):
     """Return ([(text, in a message)], too_deep). The last text is the command itself.
 
     One pass, no recursion. Each command substitution `$(...)`, backtick pair or process
@@ -420,6 +426,9 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
     command. Bash reads `$((` as arithmetic only when the paren after `$(` closes right before the
     last `)`; `$((a) )` and `$((a); (b))` are command substitutions and stay in. A substitution
     inside the arithmetic is a text of its own and stays in.
+
+    With `numbered` at 0 or above (0 from a caller; -1 is off), a child's place is `SUBSTITUTION_PLACE` in lieu of `x`, holding the
+    child's index in the returned list, so a caller can tell which text holds which.
     """
     escape = "`" if powershell else "\\"
     if depth > ENV_MAX_DEPTH:
@@ -434,6 +443,8 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
         pieces, _, _, message, _, arith = stack.pop()
         if arithmetic or not arith:
             done.append(("".join(pieces), message))
+            if numbered >= 0 and stack:
+                stack[-1][0].append(SUBSTITUTION_PLACE % (numbered + len(done) - 1))
 
     def opens_message(pieces):
         """True when a `"` opened now is the value of a message flag of a commit or a PR."""
@@ -474,18 +485,20 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
             j = i + 1
             while j < n and cmd[j] != "`":
                 j += 2 if cmd[j] == "\\" else 1
-            inner, deep = _substitutions(cmd[i + 1:j].replace("\\`", "`"), depth + 1, arithmetic=arithmetic)
+            inner, deep = _substitutions(cmd[i + 1:j].replace("\\`", "`"), depth + 1, arithmetic=arithmetic,
+                                         numbered=numbered + len(done) if numbered >= 0 else -1)
             if deep:
                 return [], True
             done.extend(inner)
-            pieces.append("`x`")
+            pieces.append("`x`" if numbered < 0 else SUBSTITUTION_PLACE % (numbered + len(done) - 1))
             i = j + 1
             continue
         elif cmd[i:i + 2] == "$(" or (quote == "" and cmd[i:i + 2] in ("<(", ">(")):
             if len(stack) + depth > ENV_MAX_DEPTH:
                 return [], True
             message = quote == '"' and frame[4]
-            pieces.append("x")
+            if numbered < 0:
+                pieces.append("x")
             stack.append([[], "", 0, message, False, cmd[i:i + 3] == "$(("])
             i += 2
             continue
@@ -681,7 +694,7 @@ def _js_module_names(script: str):
     return names, calls
 
 
-def script_spots(script: str, lang: str = "", unread: bool = False):
+def script_spots(script: str, lang: str = "", unread: bool = False, files: bool = True):
     """The shell text of each spot of a script where it hands a string to a shell: the call text of each shell
     call, and the command of each perl or ruby backtick span, `qx` and `%x`. `lang` is "py", "js", "perl" or
     "ruby", or '' for a script of unknown language (every language is tried). Python is read with `ast`
@@ -691,13 +704,13 @@ def script_spots(script: str, lang: str = "", unread: bool = False):
     without comments. In the other languages, a call whose arguments hold no quote, a variable handed to a
     shell, reads the whole script: the string it holds cannot be told. So does a node script that names
     child_process other than as `name.call(` (`_js_module_names`). With `unread`, a node call whose arguments are no
-    literal is still a call text, with its arguments as they stand, for the reader of lines."""
+    literal is still a call text, with its arguments as they stand, for the reader of lines. `files` is `py_spots`'s."""
     langs = [lang] if lang else list(_SPOT_CALLS)
     out = []
     if lang in ("", "py"):
         from guard_frozen import py_spots   # the home of the ast reading; it imports this module
         try:
-            found = py_spots(script)
+            found = py_spots(script, files=files)
         except (SyntaxError, ValueError):
             pass   # python runs no line of it, so the pattern reader below only tries a literal name
         else:
@@ -1013,6 +1026,100 @@ def _script_bodies_as_text(cmd: str) -> str:
         if quote and body and lang and not SHELL_HEREDOC(header):
             cmd = cmd.replace(body, "\n".join([_elide_substitutions(body)] + script_spots(body, lang)), 1)
     return cmd
+
+
+# A `.` that opens a glob in a script's text, as in a regex, and a call that globs on purpose.
+_DOT_GLOB = re.compile(r"\.(?=[*?\[])")
+_INNER_DOT_GLOB = re.compile(r"(?<!\s)\.(?=[*?\[])")   # not one that opens a word, as a shell dot glob does
+_GLOB_CALL = re.compile(r"(?<![\w$])(?:i?glob|rglob|globSync|fnmatch(?:case)?|fnmatch\.filter)\s*\(")
+# What writes in a script: a python method, and a node name (read anywhere in the body, so a mention counts).
+_PY_WRITES = frozenset(("write", "writelines", "write_text", "write_bytes", "dump", "writerow", "writerows", "copy",
+                        "copy2", "copyfile", "copytree", "move", "rename", "symlink", "link"))
+_JS_WRITES = re.compile(r"[wW]rite|append|copyFile|cpSync|rename|[lL]ink")
+# A script's output that leaves it: substituted, redirected to a file, or piped to more than a filter.
+_OUTPUT_ON = re.compile(
+    r"(?:\$\(|<\(|`)\s*(?:python|node)|\b(?:python[\d.]*|node(?:js)?|bun|deno)\b[^;&\n]*?(?:&>|"
+    r"(?:(?<!\|)\|(?!\|)\s*(?:%s|grep)\b[^;&|>\n]*)*"   # through any filters
+    r"(?:>(?!\s*/dev/null)|(?<!\|)\|(?!\|)(?!\s*(?:%s|grep)\b)))" % (("|".join(ENV_FIND_FILTERS),) * 2))
+
+
+def _script_writes(body: str, python: bool) -> bool:
+    """True when the script may write a file, so a later command may run its text."""
+    if not python:
+        return bool(_JS_WRITES.search(body))
+    import ast
+    for node in ast.walk(ast.parse(body)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        if name == "open":
+            modes = [kw.value for kw in node.keywords if kw.arg == "mode"]
+            modes += node.args[1:2] if isinstance(func, ast.Name) else [
+                arg for arg in node.args[:2]
+                if isinstance(arg, ast.Constant) and re.fullmatch(r"[rwaxbtU+]+", str(arg.value))]
+            if any(not isinstance(mode, ast.Constant) or set("wax+") & set(str(mode.value)) for mode in modes):
+                return True
+        elif name in _PY_WRITES:
+            return True
+    return False
+
+
+def _script_as_lines(body: str, lang: str, output_on: bool) -> str:
+    """A quoted python or node script body as the shell reader may take it, by what the script can do with its text.
+
+    A script with a shell or process call, and one python cannot parse, comes back as written. So does every script
+    for its comments and strings when it writes a file or its output goes on (`output_on`): that text may run later.
+    Only a script that can do neither loses its comments, its prose strings, a backtick or `$( )` inside a quoted
+    string and its escaped quotes and backticks, with each line it runs that holds a substitution added after it.
+    Unless the script globs, the `.` of a regex wildcard drops from each script with no call. From a script that may
+    pass its text on, a `.` that opens a word stays."""
+    from guard_frozen import _js_shell_lines, py_spots   # the home of both readings; it imports this module
+    python = lang == "py"
+    if python:
+        import ast
+        try:
+            ast.parse(body)
+        except (SyntaxError, ValueError):
+            return body
+    if script_spots(body, lang, files=False):
+        return body
+    text, ran = body, []
+    passes_on = output_on or _script_writes(body, python)
+    if not passes_on:
+        text = _ESCAPED_QUOTE.sub(lambda m: m.group(0) if m.group(0) == "\\\\" else "_", body).replace("\\`", "_")
+        text = _blank_code_prose(text, python)
+        text = re.sub(_STRING, lambda m: m.group(0) if m.group(0)[0] == "`" else _elide_substitutions(m.group(0)), text)
+        ran = py_spots(body, lines=True) if python else _js_shell_lines(body)
+    if not _GLOB_CALL.search(body):
+        text = (_INNER_DOT_GLOB if passes_on else _DOT_GLOB).sub("_", text)
+    return "\n".join([text] + [line for line in ran if "$(" in line or "`" in line])
+
+
+def written_scripts_as_lines(raw: str) -> str:
+    """The command with each quoted heredoc body that is written to a file, and that python or node then runs in the
+    same call, read as that script (`_script_as_lines`). A body a shell also runs, an unquoted body, and a body this
+    cannot read stay as written."""
+    if "<<" not in raw:
+        return raw
+    try:
+        scripts = {body: lang for lang, body, quote in interpreter_bodies(raw) if quote and lang in ("py", "js")}
+        if not scripts:
+            return raw
+        spans = []
+        bodies = _walk_heredocs(raw, spans=spans)[1]
+        text = _without_message_values(_drop_heredoc_bodies(raw))
+        output_on = bool(_OUTPUT_ON.search(re.sub(r"\d?>&\d", "", text)))
+        lines = raw.split("\n")
+        for (quote, body, header), (start, end) in reversed(list(zip(bodies, spans))):
+            header = _without_message_values(header)
+            if (quote and body in scripts and _feeds_data(header, False) and not SHELL_HEREDOC(header)
+                    and _runs_written_file(text, [header], _SCRIPT_RUNNER)
+                    and not _runs_written_file(text, [header], _SHELL_RUNNER)):
+                lines[start:end] = [_script_as_lines(body, scripts[body], output_on)]
+        return "\n".join(lines)
+    except Exception:
+        return raw
 
 
 def env_refusal(cmd: str, subs_only: bool = False, heredoc: bool = False):

@@ -1,0 +1,1 @@
+- export-refuses-after-other-list: The exact git copy of the waiting page (#5664) reads the lists the session saved. A later list of another artifact makes an honest export refuse. Listing the page again cures it. Source: review round 1 of #5664, finding F3. Seen: 2026-12-24 x1

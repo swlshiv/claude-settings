@@ -18,9 +18,9 @@ This repo runs no STE lint job. In the workflow that runs `all-jobs-passed`, add
       runs-on: ubuntu-latest
       steps:
         - uses: actions/checkout@<the pin this repo uses>
-        - uses: swlshiv/claude-settings/actions/claude-md-cites@<sha>
+        - uses: swlshiv/claude-settings/actions/claude-md-cites@stable
 
-`<sha>` is the claude-settings main commit that holds `actions/claude-md-cites`. Put the line fix and the job in one PR.
+Put the line fix and the job in one PR.
 
 ## Done check
 

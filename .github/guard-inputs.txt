@@ -26,12 +26,14 @@ bin/lane-start
 bin/sim-lease
 bin/sim-test
 bin/verdict
+bin/hang-shell
 actions/ci-alarm/events.json
 actions/ci-alarm/clear_rule.py
 actions/ste-lint/test_action.py
 skills/roadmap/tests/page.test.mjs
 .github/scripts/suite-seconds.json
 .github/scripts/touched-tests.py
+.github/scripts/pending-red-runs.py
 .github/workflows/lane-touched-tests.yml
 .github/stamp.json
 .ste-lint-exclude

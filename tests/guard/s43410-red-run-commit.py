@@ -2,8 +2,9 @@
 FAMILY = "red-run"  # the commit-time check on test commits (rule red-run, decision red-run-trailer-on-test-commits)
 
 # A Bash `git commit` with no `git push` after it in the same call is refused when it adds lines to a test path and
-# its own `-m` message holds no valid Red-run trailer. The push cases in s43400-red-run-push.py judge the same trailer at
-# push time. A refusal names both trailer forms and a fix that re-runs the commit with the trailer in `-m`. It names no
+# the message it can read (the `-m` text, a heredoc body or an `-F` file) holds no valid Red-run trailer. The push cases
+# in s43400-red-run-push.py judge the same trailer at push time, and hold the lone `-F <file>` refusal. A refusal names
+# both trailer forms and a fix that re-runs the commit with the trailer in its message. It names no
 # `git commit --amend`: the commit has not landed, so an amend would reach the previous HEAD.
 RC_RULE = "red-run"
 RC_LACKS = RR_REMEDY_LACKS + ("--amend",)
@@ -59,6 +60,8 @@ def _build_red_run_commit():
     _cmk_pushed(RC_TRACKED, {RR_TEST: RR_TEST_TEXT})
     write(os.path.join(RC_TRACKED, RR_TEST), RR_TEST_TEXT + "def test_more():\n    assert 2 == 2\n")
     _rc_scope(RC_TRACKED, [RR_TEST], " M")
+    write(os.path.join(RC_TRACKED, "msg.txt"), "add test\n")
+    write(os.path.join(RC_TRACKED, "dollar.txt"), "add test of $HOME\n")
 
     _cmk_pushed(RC_SIX, RR_BASE)
     six = ["hooks/test_%d.py" % number for number in range(1, 7)]
@@ -173,7 +176,7 @@ rc_allow("a revert commit that restores hooks/test_x.py, with git's This reverts
 
 # 6. known-limit: a message from a place the guard cannot read gives no hit, so the commit is allowed. This pins the
 # current behaviour, not a desired one. A fix that reads these forms turns these cases red, and then they are re-pointed.
-for limit_form in ("-F msg.txt", "-t msg.txt", "-C HEAD", "-c HEAD", "--fixup=HEAD", "--squash=HEAD"):
+for limit_form in ("-t msg.txt", "-C HEAD", "-c HEAD", "--fixup=HEAD", "--squash=HEAD"):
     rc_allow("known-limit: a commit %s with hooks/test_x.py staged and no Red-run line" % limit_form,
              VCS + " commit " + limit_form, RC_LIMIT)
 rc_allow("known-limit: a plain commit with no -m opens an editor, whose message the guard cannot read",
@@ -255,6 +258,24 @@ rc_allow("an rm of hooks/test_x.py, then a commit -qam, with no Red-run line",
          "rm " + RR_TEST + " && " + VCS + ' commit -qam "drop"', RC_CLEAN)
 rc_allow("an rm of hooks/test_x.py, then a commit -qam, with Red-run: none: x",
          "rm " + RR_TEST + " && " + VCS + ' commit -qam "drop" -m "%s"' % RR_NONE_LINE, RC_CLEAN)
+
+
+# 9. A --trailer value is part of the message git writes. The file has no Red-run line, and the Case line names a case the
+# parent holds. The `-m` form is pinned by a push case in s43400-red-run-push.py.
+rc_allow("message file: a commit -a -F of a file with no Red-run line, with --trailer Red-run: none: x and its Case line",
+         VCS + ' commit -a -F msg.txt --trailer "%s" --trailer "Case: extended %s::test_x"' % (RR_NONE_LINE, RR_TEST),
+         RC_TRACKED)
+
+# 10. A --trailer value is typed on the command line, so a `$` or a backtick in it is a substitution the guard cannot read,
+# also where the body comes from a file. The text of the file itself holds no substitution.
+rc_allow("message file: a commit -a -F with a --trailer Red-run value that ends in $SHA",
+         VCS + ' commit -a -F msg.txt --trailer "Red-run: c -> 1 failed on $SHA"', RC_TRACKED)
+rc_allow("message file: a commit -a -F with a --trailer= Red-run value that holds backticks",
+         VCS + ' commit -a -F msg.txt --trailer="Red-run: c -> 1 failed on `cat sha.txt`"', RC_TRACKED)
+rc_refuse("message file: a commit -a -F with a --trailer that holds no substitution and no Red-run line",
+          VCS + ' commit -a -F msg.txt --trailer "Co-Authored-By: x <x@example.invalid>"', RC_TRACKED)
+rc_refuse("message file: a commit -a -F of a file that holds a $ and no Red-run line",
+          VCS + " commit -a -F dollar.txt", RC_TRACKED)
 
 
 RC_REMEDY_LABEL = ("red-run: a commit with no push after it and no Red-run line is refused, and the refusal names both "

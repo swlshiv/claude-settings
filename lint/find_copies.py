@@ -14,6 +14,9 @@ It reports two kinds of copy:
   of significant lines as plain text: the share of the parent's lines that the child holds, so
   a header added on top still reads as a copy. It never parses code,
   so a comment opener or a quote inside a string cannot change a result.
+  A file whose first COPY_HEADER_LINES lines say it is vendored or copied from claude-settings is a
+  copy too, however far it drifted (kind `says-copied`).
+A parent file in MEANT_TO_COPY is no copy.
 
 Blind spots, by design: a file under MIN_LINES significant lines or MIN_BYTES is boilerplate
 and never a copy; a child file with over CHILD_GROWTH times the parent's lines only quotes it.
@@ -35,6 +38,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import tree_export  # noqa: E402  the one home of the export manifest's name (hooks/tree_export.py, MANIFEST)
+from shared_names import LOCK_FILES  # noqa: E402
 
 MAX_BYTES = 1_000_000
 MIN_BYTES = 200  # a byte-equal file smaller than this is boilerplate, not a copy
@@ -42,10 +46,13 @@ MIN_LINES = 12  # a near-equal file needs this many significant lines on the par
 CHILD_GROWTH = 2  # a child with more than this many times the parent's lines only quotes it
 COMMON = 20  # a line in more parent files than this picks no candidate
 SKIP_NAMES = re.compile(r"^(LICENSE|LICENCE|NOTICE|COPYING)(\..*)?$|^\.git(ignore|attributes|keep)$|"
-                        r"^(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock)$",
+                        r"^(%s)$" % "|".join(map(re.escape, LOCK_FILES)),
                         re.IGNORECASE)
 TEMPLATE_DIRS = {"examples", "templates"}  # a parent file here is meant to be copied, so it is no copy
 OWN_FILES = {".github/pull_request_template.md"}  # each repo keeps its own, so the same path is no copy
+MEANT_TO_COPY = {"testing/skip-locally-fail-in-ci.mjs"}  # skill ci-hygiene tells a child to copy it
+COPY_HEADER_LINES = 10  # time-pinned-ok: a count of lines read, no time
+COPY_HEADER = re.compile(r"(?<!\bnot )(?<!\bnever )(?<!\bno longer )(?<!\bidea is )\b(?:vendored|copied)\s+from\s+(?:the\s+)?(?:swlshiv/)?claude-settings\b", re.I)
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
 DEFAULT_PARENT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -153,10 +160,22 @@ def own_twins(parent, rel, candidates, lines_of, threshold):
             or (p.split("/")[-1] == base and near_score(lines_of[p], own_lines) >= threshold)}
 
 
+def said_source(data, pfiles, rel):
+    """The parent file that a header saying `vendored from` or `copied from claude-settings` names, else the parent file
+    of the same name, else "(not named)". None when the first lines say no such thing."""
+    head = data.decode("utf-8", "replace").splitlines()[:COPY_HEADER_LINES]
+    text = " ".join(re.sub(r"^\s*(?:#|//|/\*|\*|<!--)\s*", "", line) for line in head)
+    if not COPY_HEADER.search(text):
+        return None
+    base = rel.split("/")[-1]
+    named = [p for p in pfiles if "/" in p and re.search(r"(?<![\w./-])%s(?![\w/-])" % re.escape(p), text)]
+    return min(named or [p for p in pfiles if p.split("/")[-1] == base] or ["(not named)"])
+
+
 def find_file_copies(parent, pfiles, child, cfiles, skip_folders, threshold):
     by_hash, lines_of, index = {}, {}, {}
     for rel in pfiles:
-        if SKIP_NAMES.match(rel.split("/")[-1]) or TEMPLATE_DIRS & set(rel.split("/")[:-1]):
+        if SKIP_NAMES.match(rel.split("/")[-1]) or TEMPLATE_DIRS & set(rel.split("/")[:-1]) or rel in MEANT_TO_COPY:
             continue
         data = read(parent, rel)
         if data is None:
@@ -204,6 +223,11 @@ def find_file_copies(parent, pfiles, child, cfiles, skip_folders, threshold):
                 best = (p, score)
         if best:
             found.append({"child": rel, "parent": best[0], "kind": "near-equal", "score": round(best[1], 2)})
+            continue
+        source = said_source(data, pfiles, rel)
+        if source and source not in MEANT_TO_COPY:
+            score = near_score(lines_of[source], clines) if source in lines_of else 0
+            found.append({"child": rel, "parent": source, "kind": "says-copied", "score": round(max(score, 0), 2)})
     return found
 
 

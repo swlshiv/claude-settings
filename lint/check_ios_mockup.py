@@ -27,10 +27,14 @@ cannot be read. It is not a CI check over a repo's design folder: the designer a
 ios-apps run it on a new mockup. Cost: one python start per run; it writes no file.
 """
 import html.parser
+import os
 import re
 import sys
 
-FOLDED, UNFOLDED = "iphone-duo-folded", "iphone-duo-unfolded"  # device ids in lint/layout.json
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import layout  # noqa: E402  the one home of the Duo pose ids
+
+FOLDED, UNFOLDED = layout.DUO_FOLDED, layout.DUO_UNFOLDED
 SYSTEM_FONTS = ("-apple-system", "system-ui")
 FONT_FAMILY = re.compile(r"(?<![\w-])font-family\s*:\s*([^;{}]*)", re.I)
 FONT_SHORTHAND = re.compile(r"(?<![\w-])font\s*:\s*([^;{}]*)", re.I)

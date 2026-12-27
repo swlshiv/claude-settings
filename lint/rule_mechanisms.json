@@ -106,7 +106,7 @@
     "roles-brief-contents": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "No spawn judge reads it now: the Agent judge in hooks/call_judge.py calls the model only for an Explore spawn on haiku or no model, or a brief that names the page (owner, 23:58 CST Dec 12, 2026: about 2 catches in 3,104 builder, reviewer and test-author spawns). Decision lane-brief-from-step covers every role's brief."
+        "reason": "No spawn judge reads it now: the Agent judge in hooks/call_judge.py reads no brief for this rule, and decision haiku-prompt-hooks lists the briefs it does read (owner, 23:58 CST Dec 12, 2026: about 2 catches in 3,104 builder, reviewer and test-author spawns). Decision lane-brief-from-step covers every role's brief."
       }
     },
     "roles-third-round-steps-up": {
@@ -149,7 +149,7 @@
     "parallelism-keep-going": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls the model on its `agent-model-cap` row and returns a finding as a note on the next turn, per reply-judge-samples-never-refuses and keep-going-check-one-concept. It reads each Next and Unstarted line and never refuses. It wakes no idle session."
+        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls the model on its `agent-model-cap` row and returns a finding as a note on the next turn, per reply-judge-never-refuses and keep-going-check-one-concept. It reads each Next and Unstarted line and never refuses. A finding wakes an idle session when `wake_hold` allows it."
       }
     },
     "parallelism-argue-max-parallelism": {
@@ -222,7 +222,7 @@
         "kind": "guard",
         "ref": "gh-write-cloud"
       },
-      "test": "hooks/test_guard.py::gh-write-cloud: a pull request opened without --draft is refused in a cloud session"
+      "test": "hooks/test_guard.py::gh-write-cloud: a create with no draft field is refused in a cloud session"
     },
     "git-ci-wait-checks-in": {
       "mechanism": {
@@ -337,7 +337,7 @@
     "verification-counts-from-rest": {
       "mechanism": {
         "kind": "judgment",
-        "reason": "Model-judged by hooks/reply_judge.py, which flags a search total quoted as a count and never refuses (per reply-judge-samples-never-refuses)."
+        "reason": "Model-judged by hooks/reply_judge.py, which flags a search total quoted as a count and never refuses (per reply-judge-never-refuses)."
       }
     },
     "verification-report-unknown-reads": {
@@ -370,7 +370,7 @@
     "tokens-point-brief-at-files": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "No hook judges it now: the Agent judge in hooks/call_judge.py calls the model only for an Explore spawn on haiku or no model, or a brief that names the page (owner, 23:58 CST Dec 12, 2026)."
+        "reason": "No hook judges it now: the Agent judge in hooks/call_judge.py reads no brief for this rule, and decision haiku-prompt-hooks lists the briefs it does read (owner, 23:58 CST Dec 12, 2026)."
       }
     },
     "tokens-read-report-not-transcript": {
@@ -489,7 +489,7 @@
     "output-start-with-point": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls Haiku at xhigh and returns a finding as a note on the next turn, per reply-judge-samples-never-refuses; it moves to a mechanism after the hook makes a real catch."
+        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls the model on its `agent-model-cap` row and returns a finding as a note on the next turn, per reply-judge-never-refuses; it moves to a mechanism after the hook makes a real catch."
       }
     },
     "output-tracking-turn-one-line": {
@@ -525,7 +525,7 @@
     "output-never-paste-passing-output": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls Haiku at xhigh and returns a finding as a note on the next turn, per reply-judge-samples-never-refuses; it moves to a mechanism after the hook makes a real catch."
+        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls the model on its `agent-model-cap` row and returns a finding as a note on the next turn, per reply-judge-never-refuses; it moves to a mechanism after the hook makes a real catch."
       }
     },
     "output-bring-decisions-as-question": {
@@ -640,7 +640,7 @@
     "style-cut-narration": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls Haiku at xhigh and returns a finding as a note on the next turn, per reply-judge-samples-never-refuses; it moves to a mechanism after the hook makes a real catch."
+        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls the model on its `agent-model-cap` row and returns a finding as a note on the next turn, per reply-judge-never-refuses; it moves to a mechanism after the hook makes a real catch."
       }
     },
     "style-limits-kept-silently": {
@@ -822,7 +822,7 @@
     "roles-findings-are-debts-or-notes": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "A prose rule. No check reads the debt store yet; one would have to find each open finding in the repo and check that it has a debt. The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply that names a finding and gives it no home, per reply-judge-samples-never-refuses."
+        "reason": "A prose rule. No check reads the debt store yet; one would have to find each open finding in the repo and check that it has a debt. The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply that names a finding and gives it no home, per reply-judge-never-refuses."
       }
     },
     "building-comments-say-why": {

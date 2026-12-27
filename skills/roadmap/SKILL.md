@@ -33,7 +33,7 @@ the whole old read-only page. Nothing publishes it.
   nothing. Offline, a GitHub-origin checkout with no local record exits 1 and writes no block (fail closed); with a
   local record it reads that copy and warns on stderr. The block is as old as that read.
 - `--block` needs `--out`, on either path.
-- `--status-json FILE` writes the `ROADMAP_DATA` data as canonical JSON to FILE alone, with no `--out`: it feeds the record branch's `waiting/status.json`.
+- `--status-json FILE` writes the `ROADMAP_DATA` data, plus the drawn fields of `ROADMAP_BUILD` under `build`, as canonical JSON to FILE alone, with no `--out`: it feeds the record branch's `waiting/status.json`.
 
 The record homes (decisions, debts, debt notes, notes, plans, specs) come from the checkout, at the paths
 `lint/layout.py` gives. A home that is not there reads "unknown", never "none". The notes folder is optional in the
@@ -44,6 +44,13 @@ layout, so a checkout without it reads "empty".
 The page writer alone publishes the page (skill waiting-page, "Update the roadmap block").
 This skill never calls `Artifact` for a page.
 
+On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), the Status tab takes a file, not a page write:
+
+1. Build to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live <live file> --items-from <scratch>/waiting --status-json <scratch file>`. `<scratch>/waiting` is the `waiting` folder of `origin/roadmap`, from `git archive` (skill waiting-page, "On a moved repo: git in place of ArtifactData"). `--items-from` needs `--live`. `<live file>` is what `live_file.py` writes ("Live work"). Add `sessions` and `landedPulls` to it as "Live work" says, or the stalled steps and lane holds read unknown. It holds no `items`: the store's items take that place.
+2. The lease holder commits it: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --status <scratch file>`. It commits `waiting/status.json` only when a field other than `build.builtAt` changed.
+
+Neither step calls ArtifactData.
+
 ## Lane and grants
 
 Two step fields serve the guard, not the page:
@@ -53,6 +60,10 @@ Two step fields serve the guard, not the page:
 - `grants`: a list of step grants, written by triage only. Each is `{"words": "<the owner's exact
   words>", "at": "<ISO-8601 with offset>", "role": null | "<role>", "by": "triage"}`. A null `role`
   covers every Opus spawn of the lane, else one role from `OPUS_ROLES` in `hooks/override.py`.
+- `relayed_yes`: a list of the owner's relayed yeses, written by triage only. Each is `{"words": "<the owner's
+  whole typed message>", "by": "triage"}`. A relayed override or held model counts only while the step and its `pr`
+  are open (decision `owner-override`, ruling `own-relayed-yes-lasts-until-step-closes`). Triage sets the step's
+  `pr` (a number, with `repo` as `owner/name`) as soon as a PR opens: a step with no `pr` ends only by status.
 
 The guard reads them from the lane's local `origin/roadmap`, so a lane fetches it after triage writes a
 grant (decision `agent-model-cap`).
@@ -73,16 +84,19 @@ home yet, and the session board's store lives on one machine, so both read "unkn
 The Status tab's Live work line, inside Work in progress, shows each open project thread's state (asking in its chat, working,
 ready for review, failed, stopped) and the open pull requests, folded to one line of counts. Its body
 lists the threads, the pull requests and the branches. The roadmap build script cannot reach project threads or
-GitHub, so the publisher reads them just before the build and passes one file:
+GitHub, so the publisher reads them just before the build and passes one file. `live_file.py` writes its
+`readAt`, `pulls` and `ledger`; add the other keys you read, and set `reviewLog` on each pull row that has a posted
+review log. Run in order, in `<checkout>`:
 
-    merge --reviewed --json     # one run before the build; its whole output goes under live.json's "ledger" key
+    merge --reviewed --json > ledger.json
+    python3 ~/.claude/skills/roadmap/live_file.py --repo <checkout> --ledger ledger.json --out live.json
     python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live live.json --block --out FILE
 
     {"readAt": "<ISO time of the reads>",
      "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
-     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?}],
+     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?, "session"?}],
      "branches": [{"name", "updatedAt"?}],
-     "sessions": [{"id", "session_status", "tags", "status_bucket"?}],
+     "sessions": [{"id", "session_status", "tags", "status_bucket"?, "title"?}],
      "items": [{"n", "status", "home", "lane"?}],
      "ledger"?: {"readAt": "<ISO time>", "rows": [{"number", "act", "owner", "ageHours", "red", "blockedOn"}]}}
 
@@ -92,7 +106,7 @@ GitHub, so the publisher reads them just before the build and passes one file:
   optional. A missing or unreadable `createdAt` is not a wrong shape. Only the joint line reads it; the
   stale-draft row reads GitHub itself. `head` is the pull's head commit sha, also optional: the lanes-to-archive row reads it to
   release a lane whose draft pull is already in the default branch. `held` and `reviewLog` are optional JSON
-  bools (absent means false) that triage fills: `held` is true when the batch runner's hand-in or hold list names
+  bools (absent means false) that triage fills: `held` is true when a hold list (no role keeps one now) names
   the pull, `reviewLog` when the pull has a posted review log. The stale-draft row skips a draft with either
   true, matched by pull number. A present key must be a JSON bool (`null` counts as non-bool); a pull row with a non-bool value is skipped, so the
   stale-draft, pair, unlaned and lanes-to-archive rows read unknown. `branches`: lane branches with no open pull request.
@@ -102,14 +116,16 @@ GitHub, so the publisher reads them just before the build and passes one file:
   `title` and `mergedAt` (GitHub's `merged_at`, an ISO time with a zone), which the Recently landed list draws; a missing one reads "not read". Triage's live-file brief must fill it; see "A merge marks a step".
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
-  it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
+  it is optional, and a row without it reads as not completed. `title` is list_sessions' session title, copied as it comes; it
+  is optional. The open pull list heads a session's group with it, less its status code and repo mark. A missing or bad
+  `title` leaves the group named by a branch. The upkeep list reads the rows for steps
   in progress and for lanes to archive. The build also reads the live `step-<slug>` leases on origin (`read_step_leases`): each
   marks its step live in `liveSteps` and `sessionSteps`, never in `liveRows`. A failed lease read adds nothing and `leaseWhy`
   says why. Cost: the processes `lease.tips` starts and one `git remote get-url`, unmeasured, once per build run whose live file reads and
   holds a `sessions` list; any other live file starts none. A live file with no `sessions` list still renders Live work.
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
-  `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
-  such as `batch-runner`, or `null` for none. Copy it when the item has one; leave the key out when the
+  `n`, `status`, `home`, `lane` and `owner`. On a moved repo the rows come from the store's `waiting/items` folder instead, read with `--items-from` (skill waiting-page, "On a moved repo: git in place of ArtifactData"); a missing `lane` counts as null. `lane` is where the item's answer went: the lane's slug, a tier name
+  such as `arbiter`, or `null` for none. Copy it when the item has one; leave the key out when the
   page row has none. `owner` is a session id that only an older item carries, also optional: a new item's receiver is its `home`, a roadmap step. The build keeps each
   exactly when its key is present. The upkeep list reads the items for page rulings and for lanes to archive,
   and the red line reads `lane` for stalled items. A live file with no `items` list still renders Live work.
@@ -180,14 +196,15 @@ build.py also exits 1 on a stalled step. A `doing` or `active` step with no live
 stalled until it has a disposition (the same test as the in-progress upkeep row, so the two never
 disagree). It prints `stalled step: <id> (resume, pause or done)`, or `stalled step: <id> (done: landed in
 #N)` when a `Step:` trailer is on main or a `landedPulls` row proves it, writes the page, then exits 1. A landed feel-fix with no valid
-device trial is not stalled; the device row lists it. A step is live by `cs-step:<id>` on
+device trial is not stalled; the device row lists it. A step is live by its live step lease `step-<id>`, by `cs-step:<id>` on
 a live session of this repo, or an open pull whose branch is the id or `lane/<id>`. A session whose status
 bucket is completed or failed has ended and holds no step; an idle or review ready one still does. The tag value is
 read stripped, as idle_lanes reads it. A `cs-topic:` tag never keeps a step live. The page's stalled block lists the ids.
+Nothing writes session tags now. The tag read is parked (ruling `own-live-file-park-and-stop-line`), here and below.
 
 An open waiting-page item whose `lane` is a non-empty text and has no live work is stalled too. It
 prints `stalled step: item <n> (lane <slug>: re-route, close or resume)` and exits 1. The lane is live
-by the same `cs-step:` tag and pulls, and also by `cs-topic:<slug>`, or `cs-build:<tier>` for a tier lane such as `batch-runner`. A closed item is
+by the same lease, `cs-step:` tag and pulls, and also by `cs-topic:<slug>`, or `cs-build:<tier>` for a tier lane such as `arbiter`. A closed item is
 never stalled, and a `null` lane names no lane.
 
 With no usable live read the lines read `stalled step: unknown (<why>)` and `stalled step: items
@@ -251,7 +268,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
   so no step gets two. Its `Why yours:` line names the device trial and says a feel on a real device is the
   owner's to judge;
 - steps marked `doing` or `active` with no live lane or open PR, except a landed feel-fix with no valid
-  device trial, which the row above lists. A step is live when a session that is
+  device trial, which the row above lists. A step is live when its step lease `step-<step id>` holds, a session that is
   not archived has the tag `cs-step:<step id>`, or an open pull request's branch equals the step
   id or `lane/<step id>`. Both match the id exactly. A `cs-topic:` or `cs-build:` tag never keeps a step live.
   The session also needs the tag `cs-repo:<owner>/<repo>` for this
@@ -348,8 +365,8 @@ After each build the roadmap build script prints the upkeep list for the triage 
   So does an open pull on a `lane/<slug>-*` branch (the archive guard counts it as the lane's own). The lane's session
   row needs `idle_since` (ISO time with a zone) over 12 h before `readAt`. It also needs `unarchived_epoch` as the JSON
   int 0 (not false, 0.0 or text). One open pull whose title or branch holds the word
-  `records` stops every joint line. The batch runner pushes each branch to `archive/<branch>`, closes each draft, then
-  archives the lane. The joint pass reads rows already loaded: no process, file or log of its own.
+  `records` stops every joint line. Triage closes each draft (decision `stalled-steps`). No role owns the push of
+  each branch to `archive/<branch>`. Whoever started the lane archives it (decision `session-tiers`, Archive). The joint pass reads rows already loaded: no process, file or log of its own.
 
   The live file's optional `keepSessions` (`[{id, reason}]`, the lanes the owner keeps) names the sessions to leave. A kept session that
   would be read as idle prints one `hold (kept: <reason>; lane <session id>)` line, never a lane line, and is not counted among the lanes to archive.
@@ -358,7 +375,8 @@ After each build the roadmap build script prints the upkeep list for the triage 
   No merge prints this report: the automatic list is parked (decision `session-tiers`). The report runs by hand, with `merge --idle-lanes --live FILE`.
 
   An idle lane not to archive now reads `hold (<reason>; lane <session id>)`. The reason is one of three, or `kept:` (above).
-  `no cs-step tag`: the archive guard refuses such a lane. A step id that is off the record branch with no
+  `no cs-step tag`: the list reads a lane's steps from its tags only, so it cannot tell which step the lane holds. The archive guard
+  does not refuse it for that: it judges the lane by its work. A step id that is off the record branch with no
   `Step:` trailer on main. When the lane also carries another repo's `cs-repo:` tag, that reason ends `; also tagged <those tags>`.
   `step <ids> still doing under this lane`: each step whose `lane` is the session, with status doing or active, not landed on main.
   The last clears when the step's status is set to todo or done. A lane that waits (a step not done, an
@@ -375,7 +393,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
   - the record branch has no steps;
   - the repo's GitHub name cannot be read.
 
-  `merge --idle-lanes --live FILE` prints the same list for the batch runner: lane lines and hold lines, then
+  `merge --idle-lanes --live FILE` prints the same list: lane lines and hold lines, then
   a summary line that gives the held count when there are holds. A lane tagged `cs-archive-ready:<slug>` whose `roadmap/outbox/<slug>-handoff.md` is not on the record branch
   ends with `HOLD: handoff <slug> is not on the record branch`. The summary then reads `N lanes to archive, M held`. N counts only the clear lanes. M counts the hold lines and the HOLD-flagged lanes. The held lanes count only in M. The page row lists every flagged lane, with no count of its own. An empty slug,
   or one with `/` or `..`, or a handoff read that fails, reads the lane unknown. It exits 1, with no summary line, when every entry is unknown;
@@ -393,7 +411,7 @@ About six git processes, plus up to four when a step cites a mockup, and one fil
 one `list_threads` walk and one or two GitHub list calls, and one file it writes and the roadmap build script
 reads. The stale-step row adds one more `list_sessions` walk inside that publish, and three more
 fields per session in the file. The page-ruling row adds one `ArtifactData list items` read (every
-page) to the same publish. The roadmap build script adds no git process, file, timer or log for either row. The
+page) to the same publish. On a moved repo that read is the store's `waiting/items` folder, which `--items-from` takes; build.py adds no git process for it (its docstring says so). The roadmap build script adds no git process, file, timer or log for either row. The
 dated-claim row reads the notes already loaded and adds nothing.
 The red line, the stalled lines and the ready lines read the live file and steps build.py
 already reads. They add no process, file, timer or log. The publisher's `createdAt` per pull row comes from the

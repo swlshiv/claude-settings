@@ -9,7 +9,7 @@ Eight templates any repo can adopt live in one home and one shape: a composite a
 | --- | --- |
 | All-jobs-passed check | `actions/all-jobs-passed` |
 | CI done comment on a red run | `actions/ci-done-comment` |
-| Nightly CI alarm | `actions/ci-alarm` (also holds `issue.sh`, the one open-or-comment helper; opt-in `dropped-start` flags a pull request whose check run never started) |
+| Nightly CI alarm | `actions/ci-alarm` (also holds `issue.sh`, the one open-or-comment helper; opt-in `dropped-start` flags a ready pull request with no real `all-jobs-passed` run and no `checks.yml` run still going; a run still going, queued or ended with `action_required` is silent) |
 | Weekly README link check | `actions/readme-links` (calls `ci-alarm/issue.sh`) |
 | Ruling kind check on a pull request | `actions/ruling-kind` (runs `lint/check_ruling_kind.py` on the caller's checkout) |
 | Main-ref refusal hook | `githooks/main-ref` (its `install.sh` copies it) |
@@ -18,7 +18,7 @@ Eight templates any repo can adopt live in one home and one shape: a composite a
 
 Why composite, not `workflow_call`:
 
-- `actions/ste-lint` and `actions/stamp` are composite and q_max consumes them with `uses: <repo>/actions/<name>@<sha>`. A second shape would be a second home.
+- `actions/ste-lint` and `actions/stamp` are composite and q_max consumes them with `uses: <repo>/actions/<name>@stable`. A second shape would be a second home.
 - The check must be a CI step in the caller's own job. Its check name stays fixed, and the caller sets `needs` and `if: always()`. A reusable workflow adds a nested job name and cannot read the caller's `needs`.
 - The caller keeps the trigger, `permissions`, runner and `timeout-minutes`. A reusable workflow would hide the grant that zizmor should see.
 - Logic lives in a script beside `action.yml`. The test runs that script, so the test and the action cannot drift.

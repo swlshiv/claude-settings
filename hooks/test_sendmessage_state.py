@@ -34,7 +34,9 @@ check. Only the hang and hold cases set a short timeout, and they need it to fir
 Mutation: SENDMESSAGE_STATE_UNDER_TEST names another copy of the hook to run instead.
 """
 import atexit
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -54,6 +56,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 ROOT = _test_temp.run_folder()  # every temp file of this run, fixture repos included, lives under it
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import silent_child  # noqa: E402  a git that is silent or slow (testing/silent_child.py)
 import lease_fixture  # noqa: E402  the lease record fixtures (testing/lease_fixture.py)
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
@@ -726,12 +729,14 @@ STORES = {}  # one fixture repo per kind, built on first use and shared by the c
 HAND_ROW_IDS = (("Coordinator", "session_0c01"), ("Triage", "session_0t01"), ("Consultant", "session_0k01"),
                 ("Batch runner", "session_0b01"), ("Resource manager", "session_0r01"))  # the rows the record still holds
 LOCAL_COORD = "local_1c0a2e4f-6b8d-4f10-9a2c-3e5f7a9b1d20"  # the coordinator's desktop id, in no hand row: its lease's local line names it
-ROLE_IDS = (("Coordinator", LOCAL_COORD), ("Triage", "session_0t01"), ("Batch runner", "session_0b02"))  # a hat lease holder's send id
-NO_LEASE_IDS = (("Consultant", "session_0k01"), ("Batch runner", "session_0b01"),
+ROLE_IDS = (("Coordinator", LOCAL_COORD), ("Triage", "session_0t01"), ("Consultant", "session_0k02"))  # a hat lease holder's send id
+# session_0b02 holds a lease of the removed batch-runner hat (ruling own-eliminate-batch-runner), which is no lease.
+NO_LEASE_IDS = (("Consultant", "session_0k01"), ("Batch runner", "session_0b01"), ("Batch runner", "session_0b02"),
                 ("Resource manager", "session_0r01"))  # a hand row's id: no lease names it, so the send is judged
 ROLE_SID = dict(ROLE_IDS)
 LEASES = {"coordinator": lease_fixture.lease_text("coordinator", LOCAL_COORD[len("local_"):], "coordinator", local=LOCAL_COORD),
           "triage": lease_fixture.lease_text("triage", "session_0t01", "triage"),
+          "consultant": lease_fixture.lease_text("consultant", "session_0k02", "consultant"),
           "batch-runner": lease_fixture.lease_text("batch-runner", "session_0b02", "batch runner 10")}
 ROSTER_MD = ("# Fixture record\n\n## Standing sessions\n\n"  # the stale row shape of the record, which no reader reads for a send
              + "".join('- %s (a standing session): "fixture %s", %s, since 2026-11-10 14:29 CST.\n'
@@ -1268,6 +1273,30 @@ def case_mid_text_code_ref_does_not_refuse_per_decision():
           reason.startswith("past-ruling: ") and "bare-slug-retired" in reason and "r50" in reason, detail(r))
 
 
+def slow_past_ruling(**options):
+    """past_ruling_hit in this process on the full store, its grep held by testing/silent_child.py.
+    -> (the hit, the stderr lines, the number of greps started)."""
+    mod = load_hook()
+    cwd = store("full")  # built before the block: its git starts are not the check's
+    buffer = io.StringIO()
+    with silent_child.silent_child(mod._nowindow, lambda argv: "grep" in argv, then_run=True,
+                                   **options) as reached, contextlib.redirect_stderr(buffer):
+        hit = mod.past_ruling_hit({"cwd": cwd}, settled_text(SETTLING[0][1], "`decision %s`" % SLUG))
+    return hit, buffer.getvalue().strip().splitlines(), len(reached)
+
+
+def case_slow_past_ruling_read_still_refuses():
+    hit, lines, greps = slow_past_ruling(delay=7, window=None)  # past the old 5 s total, far under the window
+    check("past-ruling grep that answers after 7 s: the superseded decision is still hit (%s, r44)" % SLUG,
+          greps == 1 and hit == (SLUG, "r44"), "greps=%d hit=%r stderr=%r" % (greps, hit, lines))
+
+
+def case_silent_past_ruling_read_allows_with_one_line():
+    hit, lines, greps = slow_past_ruling()  # silent well past the short window, then the real answer
+    check("past-ruling grep that stays silent: allow with one stderr line",
+          greps == 1 and hit is None and len(lines) == 1, "greps=%d hit=%r stderr=%r" % (greps, hit, lines))
+
+
 def case_hook_runs():
     for case in (case_model_row_names_the_call,
                  case_wording_call_carries_its_model_and_no_effort,
@@ -1294,6 +1323,8 @@ def case_hook_runs():
                  case_settled_superseded_is_refused_for_a_reply_and_for_a_role,
                  case_git_popen_is_recorded,
                  case_settled_superseded_is_denied,
+                 case_slow_past_ruling_read_still_refuses,
+                 case_silent_past_ruling_read_allows_with_one_line,
                  case_two_cited_ids_read_the_store_once,
                  case_origin_only_store_is_read,
                  case_override_lifts_a_past_ruling_refusal,
@@ -1577,9 +1608,9 @@ class CostTests(unittest.TestCase):
         self.assertEqual(busy, [], "no busy call in either run; got %r" % busy)
 
     def test_the_wording_call_and_join_wait_the_time_left_of_the_deadline_on_every_platform(self):
-        # Pick 92b, on a fake clock in this process, so it holds on Windows too. The deadline is the 600 s row less the busy
-        # margin row judge-margin-send-busy: the wording call waits that less its own margin, and the join waits the deadline.
-        # No busy call runs and no board read runs (the reader stub counts any call).
+        # Pick 92b, on a fake clock in this process, so it holds on Windows too. The wording call waits the 600 s row less
+        # one full hang stop. The join waits for that bounded call: longer than the call and short of the app's cut, or
+        # with no limit of its own. No busy call runs and no board read runs (the reader stub counts any call).
         import contextlib
         import io
         import threading
@@ -1611,12 +1642,13 @@ class CostTests(unittest.TestCase):
         self.assertEqual(reads, [], "no board read runs for a send; got %r" % reads)
         self.assertEqual([key for key, _ in calls], ["wording"], "the wording call only; got %r" % calls)
         row = limits.limit(limits.COMMAND_HOOK_ROW)
-        margin_busy = limits.limit("judge-margin-send-busy")
-        margin_wording = limits.limit("judge-margin-send-wording")
-        self.assertEqual(calls[0][1], row - margin_busy - margin_wording,
-                         "the wording call waits %r s, want the deadline less its margin %r s" % (calls[0][1], margin_wording))
-        self.assertEqual(joins, [row - margin_busy],
-                         "the join waits %r s, want the deadline, 600 s row less the busy margin" % (joins,))
+        room = cost_probe.judge_room()  # the clock is frozen, so no time is spent
+        self.assertEqual(calls[0][1], room,
+                         "the wording call waits %r s, want the 600 s row less one hang stop, %r s" % (calls[0][1], room))
+        self.assertEqual(len(joins), 1, "one join of the wording call; got %r" % (joins,))
+        self.assertTrue(joins[0] is None or calls[0][1] < joins[0] < row,
+                        "the join waits %r s: it must outlast the %r s call and end before the app's %r s cut"
+                        % (joins[0], calls[0][1], row))
 
     def test_the_send_judge_calls_name_their_log_on_every_platform(self):
         # Pick 94b, in this process so it holds on Windows too: the wording call names the log its judge-call line goes to, by

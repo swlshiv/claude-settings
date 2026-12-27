@@ -443,9 +443,9 @@ class CiWiring(unittest.TestCase):
     def step(self, name):
         with open(CHECKS, encoding="utf-8") as handle:
             jobs = all_jobs(handle.read())
-        self.assertIn("checks", jobs, "checks.yml has no checks job")
-        found = [s for s in jobs["checks"]["steps"] if s.get("name") == name]
-        self.assertEqual(len(found), 1, "checks job needs exactly one step named %r" % name)
+        self.assertIn("checks-9", jobs, "checks.yml has no checks-9 job")
+        found = [s for s in jobs["checks-9"]["steps"] if s.get("name") == name]
+        self.assertEqual(len(found), 1, "checks-9 job needs exactly one step named %r" % name)
         return found[0]
 
     def test_checks_job_runs_the_check(self):

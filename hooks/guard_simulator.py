@@ -35,7 +35,7 @@ import sys
 import time
 
 import guard_core
-from guard_core import REDIRECTION, basename, command_indexes, inner_commands, refuse, segment_tokens, split_segments
+from guard_core import REDIRECTION, basename, command_indexes, inner_commands, refuse, runner_at, segment_tokens, split_segments
 from guard_core import HOOKS_HOME as _HERE
 
 
@@ -69,6 +69,12 @@ def _sim_commands(segment: str):
         return
     for start in command_indexes(tokens):
         yield tokens[start], tokens[start + 1:]
+    # `sim-test --hold -- CMD` is the sanctioned boot path, so CMD is not read: it may test on the device held.
+    for at in command_indexes(tokens):
+        word, rest = runner_at(tokens, at)
+        if word == "sim-test" and "--" in rest:
+            tokens = tokens[:tokens.index("--", len(tokens) - len(rest))]
+            break
     for text in inner_commands(tokens):
         for part in split_segments(text):
             yield from _sim_commands(part)
@@ -140,6 +146,7 @@ SIM_BYPASS_REASON = (
 # not checked against it. Any other dash word is a flag with no value, so the word after it can be the action.
 # A wrong entry changes only the remedy text, never the verdict. A colon or `=` form
 # (`-only-testing:X`, `-scheme=X`) holds its value in the same word and is in no list.
+# The one list: hooks/compile_queue.py and hooks/compile-shims read xcodebuild arguments by it too.
 SIM_ROUTE_VALUE_FLAGS = frozenset({
     "-project", "-workspace", "-target", "-scheme", "-configuration", "-xcconfig", "-arch", "-sdk", "-toolchain",
     "-destination", "-destination-timeout", "-jobs", "-derivedDataPath", "-resultBundlePath", "-resultBundleVersion",

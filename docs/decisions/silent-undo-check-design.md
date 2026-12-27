@@ -70,6 +70,15 @@ an unflagged close gets no run read. It starts no long-lived process.
 - **Verdict.** When the check finds a dropped line, `bin/merge preview` prints one `BLOCKED: <reason>`
   line and exits 1. An unreadable history is a plain refusal with no BLOCKED line.
 
+**The history audit runs in parallel.** `--history --jobs N` reads one commit per task (merges first, then the
+first-parent line) in N processes, by default the processors the process may use. The output is that of `--jobs 1`,
+which starts no process. A commit that cannot be read is named and ends the audit as UNKNOWN. Stderr gets one line
+per 100 items, and one for each item that took over 60 s. A line is compared by `ratio()` only when both quick
+ratios, its upper bounds, reach the limit. A process keeps its last 256 `ratio()` results, so a pair among them is
+not compared again. A worker ends when its parent is gone, and Ctrl-C stops the audit at once. A pair of very long lines stays slow: no
+faster read is used that is not a proven bound of `ratio()`. Why: the serial audit of one repo did not end in an
+hour. Cost: N worker processes for the run, and no file.
+
 **The window starts at the fork point,** not at the plain merge-base, which moves to main's tip once the
 branch merges main. There is no `--since` time. Reason: a commit-time window let the same shape pass or
 fail by its timestamp, and a commit-count floor read old main work that a branch may remove on purpose.
@@ -128,13 +137,13 @@ failed git read prints UNKNOWN. The exit codes of `lint/check_silent_undo.py`:
 (case `unreadable-base-red` in `actions/silent-undo/test_action.sh`), so a named run of the action reads
 `unknown`, never `fail`.
 
-`merge.py` refuses on unknown, because its merge cannot be taken back. The
-way out that does not depend on the check is the reason flag
-`merge <pr> --confirm --undo-check-unknown-ok "<reason>"`. Claude may type it, with a reason (owner
-ruling, Cockpit item 178 a, 2026-11-03 22:31 CST). Each lift is printed and written to the merge
-commit message as `Reason flag: --undo-check-unknown-ok: <reason>`. It never excuses a finding.
+`merge.py` refuses on unknown, because its merge cannot be taken back. No flag lifts it (owner ruling,
+00:36 CST Dec 23, 2026, option "a) Remove both"): git older than 2.38, a shallow clone the tool could not deepen,
+and a failed git read each refuse, also in the dropped-lane check. The tool deepens a shallow clone itself before
+it runs the check. An octopus merge is read pairwise. The refusal names the remedy: update git, or fix the read.
 
-The merge tool deepens a shallow clone itself before it runs the check. Of the cases the check cannot run (git older than 2.38, a shallow clone; an octopus merge is read pairwise), the flag lifts only git older than 2.38: a shallow clone the tool could not deepen refuses even with the flag. Other unreadable reads (a failed git read, no upstream) are unchanged (owner ruling M2 a, "approved", 17:31 CST Dec 3, 2026, typed in the Mac lane's chat).
+A reason flag's reason (`--base-red-ok`, decision `no-merge-onto-red-main`) lands in the merge commit as
+`Reason flag: <flag>: <reason>`. The tool refuses a reason that holds a closing form, which would close an issue.
 
 ## Push guard
 

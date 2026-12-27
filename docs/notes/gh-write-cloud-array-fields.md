@@ -1,0 +1,1 @@
+- gh-write-cloud-array-fields: gh-write-cloud: fields held in a shell array, as in `a=(-f title=t); gh api repos/o/r/pulls "${a[@]}"`, are not read, so the guard takes the call for a read and lets a create that is no draft pass. Seen: 2026-12-23 x1

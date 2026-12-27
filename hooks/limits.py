@@ -192,8 +192,17 @@ def seconds_left(budget, started, now=None):
     return budget - ((now or time.monotonic)() - started)
 
 
-def judge_seconds_left(margin_id, started, now=None):
-    """The time a model-judge call may wait: seconds left of the command-hook-timeout row less the margin row `margin_id` (the
-    work after the call), counted from `started`, the hook's own time.monotonic reading at the start of its main(). Never
-    below 0. A row that cannot be read leaves 0, so a fail-closed judge ends in its own refusal, not the app's silent cut."""
-    return max(0.0, seconds_left(hook_budget(margin_id), started, now))
+def judge_seconds_left(started, now=None):
+    """The time a model-judge call may wait: seconds left of the command-hook-timeout row less one full hang stop
+    (git_reads.ready_start_needs), the room kept for the work after the call, counted from `started`, the hook's own
+    time.monotonic reading at the start of its main(). Never below 0. A row or reserve that cannot be worked out leaves 0,
+    so a fail-closed judge ends in its own refusal, not the app's silent cut."""
+    try:
+        import git_reads  # lazy: only a judge call needs the reserve
+        reserve = git_reads.ready_start_needs()
+        budget = float(limit(COMMAND_HOOK_ROW)) - reserve
+    except Exception:  # an unreadable row, or a bin/verdict that will not load
+        return 0.0
+    if reserve <= 0:  # no bin/verdict, or the stop is off: there is no room to work out
+        return 0.0
+    return max(0.0, seconds_left(budget, started, now))

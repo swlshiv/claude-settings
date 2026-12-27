@@ -1,0 +1,1 @@
+- export-read-publish-no-url: The page export counts a publish of the page only when the call names the page. A desktop `Artifact` publish with no `url` is not counted, so an export with the older page file passes. The `page-stale` guard skips that publish too. Source: review of #5735, round 1, F1, probed on a made-up transcript. Seen: 2026-12-24 x1

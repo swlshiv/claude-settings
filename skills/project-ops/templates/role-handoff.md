@@ -13,9 +13,6 @@ From "<old session title>" at <the limit hit, or the slip>. Checked: main <commi
 waits), the home of the list: a page collection, a roadmap ref, a git ref or a GitHub query. Add only
 the items that have no home, each with whom it is handed to. Never copy a list that has a home.>
 
-<A batch runner adds one line here: `Runner state: origin/roadmap:plans/runner-state.json, last sent version <N>.`, with the record branch, `roadmap` by default, as the repo names it. The queue,
-folds, gos, holds and archive pass live in that file, never in this one. `scripts/check_runner_state.py handoff` checks the line.>
-
 ## Deferred for the owner
 
 <The home of the list of deferred steps: a page collection, a roadmap ref, a git ref or a GitHub
@@ -41,11 +38,13 @@ Open items: <items collection URL> or none
 Never copy item ids here: a copy goes stale. The successor rewrites `owner` on each open item in
 that collection to itself.>
 
+On a moved repo, the Open items line holds the store folder's GitHub link in place of the page's: `https://github.com/<owner>/<repo>/tree/<record branch>/waiting/items`. Each open item is one `waiting/items/<id>.json` there (skill waiting-page, "On a moved repo: git in place of ArtifactData").
+
 Watch: <page URL>
 
 <One `Watch:` line for each page this role owns. The successor runs `ArtifactComments` action `watch`
 on each URL first, before any other act. `Watch: none` is allowed only with `Open items: none`.
-`scripts/check_handoff.py` checks both lines.>
+`scripts/check_handoff.py` checks both lines. On a moved repo, the Watch line holds the hosted page's link, the `?addr=` form that `python3 ~/.claude/lint/layout.py waiting-page <repo root>` prints. Nothing is watched with `ArtifactComments` there: an answer arrives as mail, so the successor keeps `mail wait --also repo/<owner>-<repo>` running. A plain `mail wait` does not hear the page's address; `--also` adds it.>
 
 ## Sessions
 

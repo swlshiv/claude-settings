@@ -204,6 +204,55 @@ sh("recovery: mv of an old stamped tree that no link points at is allowed",
    "mv " + OLD_PIN + " /tmp/aside", "allow", cwd=NOGIT)
 sh("recovery: rm -rf of an old stamped tree that no link points at is allowed",
    "rm -rf " + OLD_PIN, "allow", cwd=NOGIT)
+# A RELATIVE TARGET AFTER A `cd` BELONGS TO THE NEW FOLDER. A session that stands in the pin may `cd`
+# out and write. A write into the pin stays refused, and so does one after a `cd` that may not run.
+sh("frozen: from the pin, cd out and write a relative file is allowed",
+   "cd " + slash(NOGIT) + " && cat > coll.py <<'EOF'\nprint(1)\nEOF", "allow", cwd=LIVE_PIN)
+sh("frozen: from the pin, a relative write with no cd is refused",
+   "echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a relative write after a cd that may be skipped is refused",
+   "false && cd " + slash(NOGIT) + "; echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+# Only a `cd` that opens the command moves the judged folder. In each of these the write can still land in the pin.
+sh("frozen: from the pin, a write that runs when the cd fails is refused",
+   "cd " + slash(NOGIT) + " || echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a write after a negated cd is refused",
+   "! cd " + slash(NOGIT) + " && echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a cd inside a shell's heredoc moves no later write",
+   "bash <<'EOF'\ncd " + slash(NOGIT) + "\nEOF\necho x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a second folder move keeps the write refused",
+   "cd " + slash(NOGIT) + " && noglob cd " + slash(LIVE_PIN) + " && echo x > coll.py", "deny", "frozen-path",
+   cwd=LIVE_PIN)
+sh("frozen: from the pin, a cd given two folders may fail, so the write stays refused",
+   "cd " + slash(NOGIT) + " extra; echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a sourced file may move back, so the write stays refused",
+   "cd " + slash(NOGIT) + " && . ./back.sh && echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+# QUOTED TEXT THAT THE COMMAND CANNOT RUN LATER IS NOT A REDIRECT. The `->` sits in the last segment.
+sh("frozen: from the pin, a last printf whose text holds an arrow is allowed",
+   "git status; printf -- '- q -> answered\\n' >> " + slash(os.path.join(NOGIT, "inbox.md")),
+   "allow", cwd=LIVE_PIN)
+# Only the shell's own redirect onto a plain name is read in the cd's folder.
+for _label, _write in (("a previous-folder tilde", "echo x > ~-/coll.py"),
+                       ("a folder a substitution names", 'echo x > "$(git -C ' + slash(LIVE_PIN) + ' rev-parse --show-toplevel)/coll.py"'),
+                       ("a child shell's own redirect", "sh -c 'echo x > coll.py'"),
+                       ("a command that changes folder for its operand", "env -C " + slash(LIVE_PIN) + " tee coll.py"),
+                       ("a sourced file after a redirect", ">/dev/null . ./env.sh; echo x > coll.py")):
+    _name = "frozen: from the pin, after an opening cd, " + _label + " stays refused"
+    if os.name == "nt" and "~-" in _write:
+        # Windows Python expands `~-` as another user's home, so the guard reads no relative name there
+        skip_case(_name, "Windows expands ~- as a user's home")
+        continue
+    sh(_name, "cd " + slash(NOGIT) + " && " + _write, "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a trap can run the last printf's script, so it is read",
+   "trap 'sh s.sh' EXIT; printf 'echo x > " + CFG_SETTINGS + "' > " + slash(os.path.join(NOGIT, "s.sh")),
+   "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a link made after an opening cd keeps the write refused",
+   "cd " + slash(NOGIT) + " && ln -s " + slash(ROOT) + " " + slash(os.path.join(NOGIT, "up"))
+   + " && echo x > up/" + os.path.basename(LIVE_PIN) + "/coll.py",
+   "deny", "frozen-path", cwd=LIVE_PIN)
+add("frozen: from the pin, a PowerShell write after an opening cd stays refused", "deny", "frozen-path",
+    tool="PowerShell", cwd=LIVE_PIN, command="cd " + slash(NOGIT) + "; echo x > coll.py")
+sh("frozen: a printed script that a later segment runs is still read",
+   "printf 'echo x > " + CFG_SETTINGS + "' > s.sh; sh s.sh", "deny", "frozen-path", cwd=NOGIT)
 # A FOLDER IS A PIN ONLY WHEN ITS SIBLING CLONE HOLDS merge/install_from_main.sh, the script that
 # makes the pin (orchestrator call, 2026-10-17). The two marker files alone do not make one, so a
 # sibling with only settings.json, or only install.ps1, leaves `X-live` editable.
@@ -228,6 +277,76 @@ add("frozen: Write of X-live beside a clone with both markers and no install scr
 add("frozen: Write of X-live beside a clone that holds merge/install_from_main.sh is frozen",
     "deny", "frozen-path", tool="Write", cwd=NOGIT,
     file_path=slash(os.path.join(ROOT, "cloned-live", "CLAUDE.md")), content="rules\n")
+
+# A PIN REFUSES LANE WORK. A pin the install made is a LOCKED worktree named `<clone>-live` or `<clone>-live-<12 hex>`,
+# so these run on a real clone with a real one. A git command that moves or commits in it is refused, and so is the same
+# command by any spelling of its folder, and a relative write there. The same calls in the clone, reads in the pin, a `-live` folder that is no
+# locked worktree, and the install script stay allowed.
+PR_CLONE = os.path.join(ROOT, "pinned", "repo")
+PR_STAMPED = PR_CLONE + "-live-abcdef123456"
+PR_LINK = PR_CLONE + "-live"
+PR_OTHER = os.path.join(ROOT, "pinned-other", "other-live")   # its own checkout, no worktree, no clone beside it
+
+
+def build_locked_pin():
+    make_repo(PR_CLONE, {"merge/install_from_main.sh": "# install\n", "CLAUDE.md": "rules\n"})
+    added = run_vcs(PR_CLONE, "worktree", "add", "-q", "--detach", "--lock", "--reason", "fixture", PR_STAMPED, "main")
+    if added.returncode != 0:
+        sys.exit("fixture setup failed in build_locked_pin: the locked worktree was not made. stderr: %s"
+                 % added.stderr.strip())
+    os.symlink(PR_STAMPED, PR_LINK)
+    make_repo(PR_OTHER, {"CLAUDE.md": "rules\n"})
+
+
+lazy_fixture([PR_CLONE, PR_STAMPED, PR_LINK, PR_OTHER], build_locked_pin)
+PIN_REFUSED = (
+    ("switch -c by the pin link", VCS + " -C " + slash(PR_LINK) + " switch -c lane/x", NOGIT),
+    ("switch -c by the stamped path", VCS + " -C " + slash(PR_STAMPED) + " switch -c lane/x", NOGIT),
+    ("commit -am", VCS + " -C " + slash(PR_LINK) + " commit -am x", NOGIT),
+    ("merge from the pin as the call's folder", VCS + " merge lane/x", PR_LINK),
+    ("checkout after a cd into the pin", "cd " + slash(PR_LINK) + " && " + VCS + " checkout main", NOGIT),
+    ("reset", VCS + " -C " + slash(PR_LINK) + " reset -q HEAD", NOGIT),
+    ("restore", VCS + " -C " + slash(PR_LINK) + " restore --staged CLAUDE.md", NOGIT),
+)
+# Each other verb that moves the pin's HEAD, index or files, and a relative write after a `cd` into it.
+PIN_TREE_VERBS = ("pull", "pull --rebase", "rebase main", "cherry-pick main", "stash", "clean -fd", "add -A",
+                  "apply fix.patch", "rm CLAUDE.md")
+PIN_REFUSED += tuple((verb, VCS + " -C " + slash(PR_LINK) + " " + verb, NOGIT) for verb in PIN_TREE_VERBS)
+PIN_WRITES = (
+    ("sed -i", "sed -i s/a/b/ CLAUDE.md"),
+    ("a redirect", "echo x > CLAUDE.md"),
+    ("cp", "cp " + slash(os.path.join(ROOT, "x.md")) + " CLAUDE.md"),
+    ("rm", "rm CLAUDE.md"),
+)
+PIN_REFUSED += tuple((label + " after a cd into the pin", "cd " + slash(PR_LINK) + " && " + command, NOGIT)
+                     for label, command in PIN_WRITES)
+PIN_ALLOWED = (
+    ("switch -c in the clone", VCS + " -C " + slash(PR_CLONE) + " switch -c lane/x", NOGIT),
+    ("commit -am in the clone", VCS + " -C " + slash(PR_CLONE) + " commit -am x", NOGIT),
+    ("merge from the clone as the call's folder", VCS + " merge lane/x", PR_CLONE),
+    ("checkout after a cd into the clone", "cd " + slash(PR_CLONE) + " && " + VCS + " checkout main", NOGIT),
+    ("reset and restore in the clone",
+     VCS + " -C " + slash(PR_CLONE) + " reset -q HEAD && " + VCS + " -C " + slash(PR_CLONE) + " restore --staged CLAUDE.md",
+     NOGIT),
+    ("log, show, status, fetch and stash list in the pin",
+     " && ".join(VCS + " -C " + slash(PR_LINK) + " " + verb
+                 for verb in ("log --oneline -1", "show HEAD:CLAUDE.md", "status", "fetch origin", "stash list")), NOGIT),
+    ("checkout -h in the pin only prints help", VCS + " -C " + slash(PR_LINK) + " checkout -h", NOGIT),
+    ("cp out of the pin after a cd into it",
+     "cd " + slash(PR_LINK) + " && cp CLAUDE.md " + slash(os.path.join(ROOT, "pin-copy.md")), NOGIT),
+    ("switch -c in a -live folder that is no locked worktree",
+     VCS + " -C " + slash(PR_OTHER) + " switch -c lane/x", NOGIT),
+    ("the install script run from a locked pin", "bash merge/install_from_main.sh", PR_LINK),
+)
+PIN_ALLOWED += tuple((verb + " in the clone", VCS + " -C " + slash(PR_CLONE) + " " + verb, NOGIT) for verb in PIN_TREE_VERBS)
+PIN_ALLOWED += tuple((label + " after a cd into the clone", "cd " + slash(PR_CLONE) + " && " + command, NOGIT)
+                     for label, command in PIN_WRITES)
+for expected, rule, rows in (("deny", "frozen-path", PIN_REFUSED), ("allow", None, PIN_ALLOWED)):
+    for label, command, folder in rows:
+        if PIN_LINKED:
+            sh("pin lane work: " + label, command, expected, rule, cwd=folder)
+        else:
+            skip_case("pin lane work: " + label, NO_LINK_HERE)
 
 # THE MAIN MIRROR IS FROZEN. A cloud install takes its files from $HOME/claude-settings-main when the session
 # checkout is on a branch, dirty or at a commit main lacks (use_main_mirror in install.sh). Those files land in
@@ -271,8 +390,8 @@ add("frozen mirror: Write of a sibling folder named with the mirror's name as a 
 # Run only this block: MUTATE_ONLY="frozen dup:" python3 hooks/test_guard.py (the name filter).
 DUP_HOOKS_CWD = slash(os.path.join(CFG, "hooks"))   # the config directory's hooks folder, as a cwd
 # ALLOW: a descriptor dup, from the live pin and from the config directory's hooks folder.
-sh("frozen dup: the REST branch delete from the live pin, a 2>&1 tail, is allowed",
-   'cd /home/user && for b in batch-38 batch-37; do gh api -X DELETE "repos/swlshiv/claude-settings/git/refs/heads/$b" 2>&1 | tail -1; echo "$b exit $?"; done',
+sh("frozen dup: the REST branch read from the live pin, a 2>&1 tail, is allowed",
+   'cd /home/user && for b in batch-38 batch-37; do gh api -X GET "repos/swlshiv/claude-settings/git/refs/heads/$b" 2>&1 | tail -1; echo "$b exit $?"; done',
    "allow", cwd=LIVE_PIN)
 sh("frozen dup: git fetch 2>&1 from the live pin's clone is allowed",
    "cd /home/user/claude-settings && git fetch origin main 2>&1 | tail -1", "allow", cwd=LIVE_PIN)
@@ -1011,6 +1130,9 @@ sh("frozen shell: pwsh-c-text-mode, a Bash echo of an escaped quote with no Powe
 sh("frozen shell: pwsh-c-text-mode pin, cmd /c runs a smart-quoted config settings write after a `&` inside "
    "double quotes and denies [pwsh-c-text-mode pin]",
    "cmd /c \"echo don’t & copy NUL " + SMART_CFG_SETTINGS + "\"", "deny", "frozen-path", cwd=NOGIT)
+sh("frozen shell win-form: cmd //c runs a smart-quoted config settings write after a `&` inside double quotes "
+   "and denies",
+   "cmd //c \"echo don’t & copy NUL " + SMART_CFG_SETTINGS + "\"", "deny", "frozen-path", cwd=NOGIT)
 sh("frozen shell: pwsh-c-text-mode pin, iex runs a smart-quoted config settings write whose comment holds a "
    "double quote, and denies [pwsh-c-text-mode pin]",
    "iex 'Set-Content -Path " + SMART_CFG_SETTINGS + " -Value 1 # don\"t'", "deny", "frozen-path", cwd=NOGIT)
@@ -1170,3 +1292,40 @@ sh("frozen heredoc var control: $F only printed by python in a quoted heredoc, t
 
 
 # =========================================================================== 6b. the model cap
+
+# A search word of a plain grep is not a write: `install` names a program only in command position. A grep whose output
+# or command text can still write stays refused.
+sh("frozen grep word: grep -n of a word that names a writer allows", "grep -n install " + CFG_HOOK,
+   "allow", cwd=NOGIT)
+sh("frozen grep word: grep -n of a word that names a writer, into head, allows", "grep -n install " + CFG_HOOK + " | head",
+   "allow", cwd=NOGIT)
+for _label, _command in (
+        ("a redirect onto a hook", "grep install x > " + CFG_HOOK),
+        ("a pipe into xargs rm", "grep -l rm " + CFG_HOOK + " | xargs rm"),
+        ("echoed text piped into sh", "echo rm " + CFG_HOOK + " | sh"),
+        ("a $( ) substitution that removes", "grep x $(rm " + CFG_HOOK + ")"),
+        ("a backtick substitution that removes", "grep x `rm " + CFG_HOOK + "`"),
+        ("a process substitution that removes", "grep x <(rm " + CFG_HOOK + ")")):
+    sh("frozen grep word: control, " + _label + " still denies", _command, "deny", "frozen-path", cwd=NOGIT)
+
+# The grep may stand inside a group or a compound whose OUTER pipe, redirect or closer feeds a command that runs or
+# removes what it prints. The `:;` or newline puts the grep in a segment of its own, so only a read of the whole
+# compound sees the consumer.
+_GREP = "grep -l rm " + CFG_HOOK
+for _label, _command in (
+        ("a brace group into xargs rm", "{ :; " + _GREP + "; } | xargs rm"),
+        ("a for loop into xargs rm", "for f in 1; do :; " + _GREP + "; done | xargs rm"),
+        ("a brace group split by newlines into xargs rm", "{\n" + _GREP + "\n} | xargs rm"),
+        ("a subshell ended by a semicolon into xargs rm", "( :; " + _GREP + "; ) | xargs rm"),
+        ("a while loop into xargs rm", "while false; do :; " + _GREP + "; done | xargs rm"),
+        ("an if block into xargs rm", "if true; then :; " + _GREP + "; fi | xargs rm"),
+        ("a case block into xargs rm", "case x in x) :; " + _GREP + ";; esac | xargs rm"),
+        ("a brace group into sh", "{ :; " + _GREP + "; } | sh"),
+        ("a brace group into a while read that removes", "{ :; " + _GREP + '; } | while read f; do rm "$f"; done'),
+        ("a brace group into a list that xargs rm reads", "{ :; " + _GREP + "; } > list; xargs rm < list"),
+        ("a heredoc script fed to bash into xargs rm", "bash <<'X' | xargs rm\n" + _GREP + "\nX"),
+        ("a heredoc script fed to bash into a list that xargs rm reads",
+         "bash <<X > list\n" + _GREP + "\nX\nxargs rm < list"),
+        ("a shell that exec redirects into a list that xargs rm reads",
+         "exec > list; " + _GREP + "; xargs rm < list")):
+    sh("frozen grep word: a grep in " + _label + " denies", _command, "deny", "frozen-path", cwd=NOGIT)

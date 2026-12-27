@@ -179,6 +179,13 @@ class RoundCounts(TallyCase):
         self.assertEqual(rounds(out, SECTION_BEFORE, 3, "opus"), (1, 0), f"round 3 opus PASS is counted under round 3: {out}")
         self.assertEqual(follow(out, SECTION_BEFORE), (0, 1, 0), f"a round 1 FAIL that round 2 failed reads as FAIL, not none: {out}")
 
+    def test_an_old_log_with_a_round_four_is_still_counted(self):
+        old = record(7, HAIKU_FAIL, SONNET_R2_FAIL, "Round 3: reviewer, opus, FAIL", "Round 4: reviewer, opus, PASS").replace(
+            f"Head: {tm.REVIEW_HEAD}\n", f"Head: {tm.REVIEW_HEAD}\nGrant: {tm.REVIEW_GRANT_TEXT}\n")
+        out = self.tally([comment(1, 7, old, EARLY)], "--split", SPLIT)
+        self.assertEqual(unknown(out, SECTION_BEFORE), 0, f"the old log with a round 4 is not read: {out}")
+        self.assertEqual(rounds(out, SECTION_BEFORE, 4, "opus"), (1, 0), f"the old round 4 line is not counted: {out}")
+
     def test_a_first_record_with_no_round_one_line_is_skipped_and_the_next_one_counts(self):
         comments = [
             comment(1, 7, record(7, fix=(FIX_VERIFIER,)), EARLY),

@@ -34,13 +34,12 @@ ROSTER_NEAR = "session_013NEJL2f1YCYsvLdpFqtWP4"  # runner 10's id with its last
 ROSTER_LANE = "session_01LaneOutsideRoster9"  # a lane's id, in the lane notes section after the roster
 ROSTER_BATCH = "session_01RosBatchRepoCc0003Xx"  # a batch runner per repo scope
 ROSTER_ARBITER = "session_01RosArbiterDd0004Ww"
-ROSTER_CONSULTANT = "session_01RosConsultantEe0005Vv"  # the consultant: a hat with a live lease
 ROSTER_WRONG_UPPER = "SESSION_" + ROSTER_WRONG[len("session_"):]  # the wrong id with its prefix in capitals
 ROSTER_RUNNER_UPPER = "SESSION_" + ROSTER_RUNNER[len("session_"):]  # the runner's roster id, typed in capitals
-FULL_IDS = [ROSTER_COORD, ROSTER_TRIAGE, ROSTER_RUNNER, ROSTER_CONSULTANT]  # the four hats a full roster holds
+FULL_IDS = [ROSTER_COORD, ROSTER_TRIAGE, ROSTER_RUNNER]  # the three hats a full roster holds
 
 ROSTER_REPO = os.path.join(ROOT, "roster-repo")  # the roster the coordinator keeps: three hats hold live leases
-ROSTER_FULL = os.path.join(ROOT, "roster-full")  # full size: four hats hold live leases
+ROSTER_FULL = os.path.join(ROOT, "roster-full")  # full size: all three hats hold live leases, beside more hand rows
 ROSTER_EMPTY = os.path.join(ROOT, "roster-empty")  # the section is there, with only the template's placeholders, no lease
 ROSTER_NOSECTION = os.path.join(ROOT, "roster-nosection")  # CLAUDE.md with no Standing sessions section, no lease
 ROSTER_UNREADABLE = os.path.join(ROOT, "roster-unreadable")  # a roadmap ref and a lease ref that git cannot read
@@ -59,8 +58,7 @@ ROSTER_ROW_PLACEHOLDER = ('- Coordinator (starts every other session, holds lane
                           '"<session title>", <session id>, since <date and time>.')
 # The hats whose live leases a fixture holds: (hat, holder id, roster title). The hand rows above stay beside them, stale.
 THREE_HATS = (("coordinator", ROSTER_COORD, "coordinator"), ("triage", ROSTER_TRIAGE, "triage"),
-              ("batch-runner", ROSTER_RUNNER, "batch runner 10"))
-FOUR_HATS = THREE_HATS + (("consultant", ROSTER_CONSULTANT, "consultant"),)
+              ("consultant", ROSTER_RUNNER, "consultant"))  # the consultant holds the incident's runner id
 
 
 def roster_claude_md(rows, heading="## Standing sessions", before_rows=""):
@@ -128,7 +126,7 @@ def build_rosters():
     roster_leases(ROSTER_REPO, THREE_HATS)
     roster_repo(ROSTER_FULL, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER,
                                                ROSTER_ROW_BATCH, ROSTER_ROW_ARBITER]))
-    roster_leases(ROSTER_FULL, FOUR_HATS)
+    roster_leases(ROSTER_FULL, THREE_HATS)
     roster_repo(ROSTER_EMPTY, roster_claude_md([ROSTER_ROW_PLACEHOLDER]))
     roster_repo(ROSTER_NOSECTION, ROSTER_NOSECTION_TEXT)
     roster_repo(ROSTER_UNREADABLE, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER]))
@@ -146,7 +144,7 @@ def build_rosters():
     # Each fixture must hold what its cases claim. A roster that failed to build would make a roster case prove nothing.
     for where, (needle, present) in (
             (ROSTER_REPO, (ROSTER_RUNNER, True)),
-            (ROSTER_FULL, (ROSTER_CONSULTANT, True)),
+            (ROSTER_FULL, (ROSTER_RUNNER, True)),
             (ROSTER_FULL, (ROSTER_ARBITER, False)),
             (ROSTER_EMPTY, (ROSTER_COORD, False)),
             (ROSTER_DATED, (ROSTER_RUNNER, True)),
@@ -174,21 +172,22 @@ def _bad_ids(bad):
     return (bad,) if isinstance(bad, str) else tuple(bad)
 
 
-def roster_send(name, expected, message, cwd=ROSTER_REPO, target=ROSTER_RUNNER, bad=None, **kw):
-    """A send_message the guard judges. A deny names its rule, and never the bad id."""
+def roster_send(name, expected, message, cwd=ROSTER_REPO, target=ROSTER_RUNNER, bad=None, tool=ROSTER_SEND, **kw):
+    """A send the guard judges. A deny names its rule, and never the bad id. The built-in SendMessage names its target in
+    `to`."""
     kw.setdefault("session", RELAY_SENDER)
     kw.setdefault("config", RELAY_CFG)
     if expected == "deny":
-        add(name, "deny", rule=ROSTER_RULE, tool=ROSTER_SEND, cwd=cwd, session_id=target, message=message,
-            lacks=_bad_ids(bad), **kw)
+        kw.update(rule=ROSTER_RULE, lacks=_bad_ids(bad))
     else:
-        add(name, "allow", tool=ROSTER_SEND, cwd=cwd, session_id=target, message=message, silent=True, **kw)
+        kw.update(silent=True)
+    add(name, expected, tool=tool, cwd=cwd, message=message, **{"to" if tool == "SendMessage" else "session_id": target}, **kw)
 
 
 def roster_start(name, expected, prompt, cwd=ROSTER_REPO, bad=None):
     """A create_session that tags a lane. Built from the lane start template (section 43100's TITLE_START), so only the
     roster check can refuse it: the lane rules around it pass."""
-    fields = dict(TITLE_START, cwd=cwd, prompt=prompt, title=ROSTER_TITLE)
+    fields = dict(TITLE_START, cwd=cwd, prompt=lane_start_prompt(prompt), title=ROSTER_TITLE)
     if expected == "deny":
         add(name, "deny", rule=ROSTER_RULE, lacks=_bad_ids(bad), **fields)
     else:
@@ -221,8 +220,8 @@ roster_send("brief-ids-in-roster: an apostrophe in Don't does not hide a wrong i
 # An id that appears only in another section of CLAUDE.md is refused like any other: the lane notes section is no roster.
 roster_send("brief-ids-in-roster: an id that sits in a lane notes section of CLAUDE.md is refused", "deny",
             GRANT_TASK + "Lane " + ROSTER_LANE + " holds the step.", bad=ROSTER_LANE)
-# Full size: the four hats' ids are bare ids, and a wrong id beside them is refused too.
-roster_send("brief-ids-in-roster: a full roster, with a wrong id beside its four hat ids, is refused", "deny",
+# Full size: the three hats' ids are bare ids, and a wrong id beside them is refused too.
+roster_send("brief-ids-in-roster: a full roster, with a wrong id beside its three hat ids, is refused", "deny",
             GRANT_TASK + " ".join(FULL_IDS) + " and " + ROSTER_WRONG + ".", cwd=ROSTER_FULL, bad=ROSTER_WRONG)
 # A lane start: the exact text of the incident's start prompt, with the wrong id bare, is refused.
 roster_start("brief-ids-in-roster: a lane start with the incident's start text and a bare wrong id is refused", "deny",
@@ -242,7 +241,7 @@ roster_send("brief-ids-in-roster: a roster id before a bracket, a semicolon or a
 roster_send("brief-ids-in-roster: a Lane brief to a lane on its own topic that names a roster id is refused", "deny",
             "Lane brief: icon-a. Topic: icons.\nRunner 10 is " + ROSTER_RUNNER + ".", bad=ROSTER_RUNNER,
             target=ROLE_OTHER, transcript=role_path("step-topic-lane"), env=ROLE_ENV)
-roster_send("brief-ids-in-roster: the full roster's four hat ids are all refused", "deny",
+roster_send("brief-ids-in-roster: the full roster's three hat ids are all refused", "deny",
             GRANT_TASK + " ".join(FULL_IDS) + ".", cwd=ROSTER_FULL, bad=tuple(FULL_IDS))
 roster_start("brief-ids-in-roster: a lane start naming runner 10 by its roster id is refused", "deny",
              ROSTER_GRANT + "\n" + ROSTER_TASK + "Runner 10 is " + ROSTER_RUNNER + ".", bad=ROSTER_RUNNER)
@@ -346,3 +345,32 @@ roster_send("brief-ids-in-roster: an empty roster, placeholders only, refuses a 
 # An unreadable roadmap ref: it resolves to nothing readable.
 roster_send("brief-ids-in-roster: an unreadable roadmap ref refuses a bare wrong id", "deny",
             GRANT_TASK + "Runner 10 is " + ROSTER_WRONG + ".", cwd=ROSTER_UNREADABLE, bad=ROSTER_WRONG)
+
+# ---- The other session sends (ruling own-translator-every-family). The built-in SendMessage, and the desktop send that the
+# app forwards it as, are read only when the first non-blank line, after an optional Grant line, is the lane brief line.
+# The cloud send is read for any Grant, Lane brief or role-word line.
+ROSTER_DESKTOP_SEND = "mcp__ccd_session_mgmt__send_message"
+ROSTER_LANE_BRIEF = "Lane brief: icon-a. Topic: icons."
+roster_send("brief-ids-in-roster: a desktop Lane brief that names a bare wrong id is refused", "deny",
+            ROSTER_LANE_BRIEF + "\nRunner 10 is " + ROSTER_WRONG + ".", bad=ROSTER_WRONG, tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: a desktop Grant and Task message with no lane brief line that names a bare local id is "
+            "allowed", "allow", GRANT_TASK + "Runner 10 is " + BRIEF_LOCAL_ID + ".", tool=ROSTER_DESKTOP_SEND)
+ROSTER_PEER_REPORT = "The merge failed on the watcher.\nBrief: the worker " + ROSTER_WRONG + " holds the log."
+roster_send("brief-ids-in-roster: a SendMessage peer report with a mid-message Brief line and an id is allowed", "allow",
+            ROSTER_PEER_REPORT, tool="SendMessage", target="lane-worker")
+roster_send("brief-ids-in-roster: the same peer report as the desktop send, which forwards a SendMessage, is allowed",
+            "allow", ROSTER_PEER_REPORT, tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: the same peer report as the cloud send is refused: its mid-message Brief line is read",
+            "deny", ROSTER_PEER_REPORT, bad=ROSTER_WRONG)
+roster_send("brief-ids-in-roster: a SendMessage Lane brief after a Grant line that names a bare wrong id is refused", "deny",
+            ROSTER_GRANT + "\n\n" + ROSTER_LANE_BRIEF + "\nRunner 10 is " + ROSTER_WRONG + ".", bad=ROSTER_WRONG,
+            tool="SendMessage", target="lane-worker")
+roster_send("brief-ids-in-roster: a desktop Lane brief with its id in backticks is allowed", "allow",
+            ROSTER_LANE_BRIEF + "\nThe incident id was `" + ROSTER_WRONG + "`.", tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: a plain desktop message that names an id is allowed", "allow",
+            "Status: PR 12 merged. Runner 10 is " + ROSTER_WRONG + ".", tool=ROSTER_DESKTOP_SEND)
+roster_send("brief-ids-in-roster: a SendMessage with a role-word opener and an id is allowed: only a lane brief line counts",
+            "allow", "Brief: wake " + ROSTER_WRONG + ".", tool="SendMessage", target="lane-worker")
+roster_send("brief-ids-in-roster: a lane brief with an id on another server's send_message is allowed: a made-up new send "
+            "tool is not caught until it joins the send table", "allow",
+            ROSTER_LANE_BRIEF + "\nRunner 10 is " + ROSTER_WRONG + ".", tool="mcp__other__send_message")

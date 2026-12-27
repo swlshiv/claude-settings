@@ -14,6 +14,7 @@ import disk_floor  # noqa: E402  the one stand-in for the drive reads, in proces
 from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of a native path in a bash line (hooks/git_bash.py)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and READY_PASS_SKIPPED_FMT; the ready-pass cases read them, never a copy
+from claim_line import claim_line  # noqa: E402  the merge tool's claim line (testing/claim_line.py)
 import merge_tool_copy  # noqa: E402  the one home of the merge tool's source list, merge.py and its family files (testing/merge_tool_copy.py)
 RUN_FOLDER = _test_temp.run_folder()  # its sweep is proved in test_find_copies.py
 V = os.environ.get("VERDICT_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")
@@ -683,6 +684,7 @@ class T(unittest.TestCase):
         for i in range(30):
             steps += ["verdict: still running, %ds, log=/nowhere/v.log\n" % i,
                       "verdict: quiet stretch: seconds_quiet=61 cpu_seconds=0.0 new_processes=0 bytes_read=unknown\n",
+                      "verdict: longest quiet stretch: seconds=61 step=- run=python3 a.py\n",
                       0.4]
         self.assert_fake_runs_to_end(steps, "verdict's own lines were counted as repeats")
 
@@ -980,7 +982,8 @@ class T(unittest.TestCase):
     def test_hang_stop_ps_down_is_no_stop(self):
         """Control. When the process-table read fails, verdict has no table to judge CPU by, so a silent child is not stopped:
         at the baseline and after N = 1 s of silence it runs its 5 s and reads PASS. Two ways for ps to fail: a ps that exits
-        non-zero (an empty table, no note), and a ps that cannot start (the PS_DOWN note). Only the second reaches the mutant at bin/verdict:156."""
+        non-zero (an empty table, no note), and a ps that PATH finds but that cannot start (the PS_DOWN note). Both reach the no-sample
+        return of hang_sample in bin/verdict: a mutant that drops it stops the child."""
         code = "import time\nprint('LAST-LINE-BEFORE-SILENCE', flush=True)\ntime.sleep(5)\nprint('END-MARK')"
         for label in ("exits non-zero", "cannot start"):
             with self.subTest(ps=label), tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
@@ -994,10 +997,12 @@ class T(unittest.TestCase):
                         with open(counter, encoding="utf-8") as h: starts = h.read().count("start")
                     self.assertGreaterEqual(starts, 2, "scope: verdict read no process table at the baseline and after silence")
                 else:
-                    no_ps = os.path.join(d, "no-ps")
-                    os.mkdir(no_ps)
-                    self.assertIsNone(shutil.which("ps", path=no_ps), "scope: the PATH with no ps still finds a ps")
-                    r = self.run_bounded(code, log, {"VERDICT_HANG_SECONDS": "1", "PATH": no_ps})
+                    bad_ps = os.path.join(d, "bad-ps")  # the whole PATH, so the exec search finds no second ps
+                    _test_standin.write_standin(bad_ps, "ps", "#!%s\n" % os.path.join(d, "no-such-interpreter"))
+                    self.assertIsNotNone(shutil.which("ps", path=bad_ps), "scope: the PATH does not find the ps")
+                    with self.assertRaises(OSError, msg="scope: the ps on the PATH can start"):
+                        subprocess.run(["ps"], env={"PATH": bad_ps}, capture_output=True, timeout=HANG_CAP)
+                    r = self.run_bounded(code, log, {"VERDICT_HANG_SECONDS": "1", "PATH": bad_ps})
                 self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()),
                                  "a ps with no process table stopped a silent child: " + r.stdout)
                 with open(log, encoding="utf-8") as h: full = h.read()
@@ -1194,7 +1199,7 @@ class T(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "System32's WSL launcher exists on Windows only")
     def test_a_bare_bash_argv_runs_git_bash_not_the_wsl_launcher(self):
         # verdict's own which() scan finds System32\bash.exe (WSL) ahead of Git's bin; a bash that ran under WSL would not say Msys
-        # (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub)
+        # (decision windows-bash-may-be-wsl-stub)
         if find_git_bash() is None: self.skipTest(NO_BASH_SKIP)
         r = run(argv=["bash", "-c", 'test "$(uname -o)" = Msys'], timeout=60)
         self.assertEqual(r.returncode, 0, (r.stdout[:300], r.stderr[-300:]))
@@ -1639,6 +1644,25 @@ class Skips(unittest.TestCase):
         """The count is the max of the summary sum and the marker-line count, so a 0 summary does not hide a SKIP line."""
         self.assert_skip(self.check(printing("SKIP a: no display\n0 skipped\n")), 1)
 
+
+    def test_a_node_run_counts_its_summary_not_an_app_log_line(self):
+        """A test run's own output holds an app's log line with a count before `skipped`. The runner's summary says 6, so 6 is the count."""
+        app = "[Worker] Recomputed under the live logic: 3 moved, 40 unchanged, 2460 skipped\n"
+        for label, summary in (("spec", "\u2139 tests 5778\n\u2139 pass 5772\n\u2139 fail 0\n\u2139 skipped 6\n"),
+                               ("TAP", "# tests 5778\n# pass 5772\n# fail 0\n# skipped 6\n")):
+            with self.subTest(label):
+                self.assert_skip(self.check(printing(app + summary), UTF8), 6)
+
+    def test_a_passing_unittest_run_with_a_skip_count_in_a_label_reads_pass(self):
+        label = "import sys\nsys.stderr.write('the banner says 3 skipped ... ok\\n')\nsys.stderr.flush()\n"
+        self.assert_pass(self.check(label + unittest_run(skips=0)))
+
+    def test_a_skip_count_a_summary_line_holds_is_counted_beside_a_node_summary(self):
+        """Control: beside a node summary that says 0, each of these lines is still a real skip count of 2."""
+        zero = "\u2139 tests 3\n\u2139 pass 3\n\u2139 fail 0\n\u2139 skipped 0\n"
+        for line in ("2 skipped", "  Tests  2 skipped (2)", "10 passed, 2 skipped", "== 2 skipped in 0.10s ==", "5 cases, 2 skipped", "2 skipped, 9 total", "  Tests  2 skipped | 1 todo (3)"):
+            with self.subTest(line=line):
+                self.assert_skip(self.check(printing(line + "\n" + zero), UTF8), 2)
 
     def test_node_tap_summary_skips_are_counted(self):
         self.assert_skip(self.check(printing(NODE_TAP)), 1)
@@ -2562,18 +2586,21 @@ class NoChecksReadyLines(unittest.TestCase):
 
 class EnqueueLine(unittest.TestCase):
     """A bin/merge run that enqueues its pull request prints the merge tool's enqueue line (merge/merge.py QUEUED_LINE, which opens with
-    MERGE_ENQUEUED_LINE, the one home in hooks/shared_names.py). verdict keeps that line after its PASS line, word for word. The Stop check
+    MERGE_ENQUEUED_LINE, the one home in hooks/shared_names.py). verdict keeps that line, and the draft step's line that names the PR's head
+    and branch (merge.READY_HEAD_FMT), after its PASS line, word for word. The Stop check
     reads it in the transcript to know the merge only enqueued the pull request (hooks/stall_watch.py scan_ci_wait). Without it, a
     `verdict bin/merge N --confirm` result is a bare PASS line, and the Stop check takes the call for a merge."""
     LINE = merge.QUEUED_LINE  # the one line the merge tool prints after `merge: #N enqueued at <sha>.`
 
-    def test_enqueue_line_is_kept_after_the_pass_line(self):
-        r = run(fifty_lines_with(self.LINE))
+    def test_enqueue_line_and_head_line_are_kept_after_the_pass_line(self):
+        head = merge.READY_HEAD_FMT.format(n="12", sha="1234abcde", branch="feat-x")  # hooks/stall_watch.py TOOL_READY_HEAD reads it
+        claim = claim_line("12", "feat-x", "1234abcde" + "0" * 31) + " (the claim step's cite)"  # the Stop and the CI watch read it
+        r = run(fifty_lines_with(head, self.LINE, claim))
         lines = r.stdout.splitlines()
         self.assertEqual(r.returncode, 0)
         self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
-        self.assertEqual(lines[1:], [self.LINE], "verdict drops the merge tool's enqueue line, which the Stop check reads to know a merge "
-                         "only enqueued its pull request (hooks/stall_watch.py scan_ci_wait): %r" % r.stdout)
+        self.assertEqual(lines[1:], [head, self.LINE, claim], "verdict drops the merge tool's head line, enqueue line or claim line, which the Stop check "
+                         "and the CI watch read (hooks/stall_watch.py, hooks/ci_wake.py): %r" % r.stdout)
 
     def test_a_line_that_quotes_the_enqueue_line_mid_line_is_not_kept(self):  # control: the line is kept at a line start only
         r = run(fifty_lines_with("note: " + self.LINE))
@@ -3313,6 +3340,48 @@ class QuietRecord(unittest.TestCase):
         limit = load_verdict_module().QUIET_RECORD
         out = self.recorded(limit)
         self.assertEqual(out, "", "a stretch of %d s, at the limit, printed a record line: %r" % (limit, out))
+
+
+class LongestQuietStretch(unittest.TestCase):
+    """The longest-gap line each run under the hang stop prints once at its end, with no floor (decision hang-stop).
+    Named failure: a short run prints no line, a run with the stop off prints one, or the line names no command."""
+
+    LINE = re.compile(r"^verdict: longest quiet stretch: seconds=(\d+) step=\S+ run=(.*)$", re.M)
+
+    def test_a_run_under_the_stop_prints_one_line_with_its_command_and_longest_gap(self):
+        code = "import time\nprint('a', flush=True)\ntime.sleep(2)\nprint('b', flush=True)"
+        r = run(code, extra={"VERDICT_HANG_SECONDS": "60"})
+        found = self.LINE.findall(r.stderr)
+        self.assertEqual(len(found), 1, "want one gap line, got %r" % (r.stderr,))
+        self.assertGreaterEqual(int(found[0][0]), 2, "the 2 s silence is missing from the gap: %r" % (found,))
+        self.assertTrue(found[0][1].startswith(sys.executable), "the line does not name the command: %r" % (found,))
+
+    def test_the_verdict_line_stays_first_when_both_streams_are_read_together(self):
+        r = run("print('a')", extra={"VERDICT_HANG_SECONDS": "60"}, shell="{cmd} 2>&1")
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines and lines[0].startswith("PASS "), lines)
+        self.assertTrue(lines[-1].startswith("verdict: longest quiet stretch: "), lines)
+
+    def test_a_run_with_the_stop_off_prints_no_line(self):
+        r = run("print('a')")
+        self.assertEqual(self.LINE.findall(r.stderr), [], r.stderr)
+
+    def test_the_label_is_the_first_non_blank_line_cut_to_200_characters(self):
+        verdict = load_verdict_module()
+        self.assertEqual(verdict.run_label("\n  python3 a.py  \nb\n"), "python3 a.py")
+        self.assertEqual(verdict.run_label("x" * 500), "x" * 200)
+
+    def test_hang_wait_hands_the_longest_gap_to_its_caller_and_prints_nothing(self):
+        verdict = load_verdict_module()
+        stderr, longest = io.StringIO(), []
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d, open(os.path.join(d, "log.txt"), "ab") as f:
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.2)"], stdout=f)
+            with mock.patch.object(sys, "stderr", stderr):
+                rc, stopped = verdict.hang_wait(proc, f, 60, longest=longest)
+        self.assertEqual((rc, stopped), (0, None))
+        self.assertEqual(len(longest), 1, longest)
+        self.assertGreaterEqual(longest[0], 1.0)
+        self.assertEqual(stderr.getvalue(), "")
 
 
 FULL_FALLING = [(4.0, 100.0), (3.0, 100.0)]  # a drive of 100 GB: under the floor (5 GB), and the second read is lower than the first

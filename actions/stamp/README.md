@@ -15,7 +15,7 @@ A repo that adopts this engine meets each item below.
 3. Every pull request runs mode `check`. A record numbered on the branch fails it.
 4. Every push to the default branch runs mode `check` too. A pending record there fails it.
 5. The claim runs before the merge, through the merge tool ("The merge tool contract" below).
-6. The workflow pins this action by commit SHA.
+6. The workflow pins this action at `@stable`.
 
 ## Record shapes
 
@@ -208,10 +208,10 @@ Use `unclaimed` for a marker that your repo has no claim rule for yet. `--claim`
 ## The composite action
 
 ```yaml
-uses: swlshiv/claude-settings/actions/stamp@<sha>
+uses: swlshiv/claude-settings/actions/stamp@stable
 ```
 
-**Pin it by commit SHA. Never use `@main`.**
+**Pin it at `@stable`. Never use `@main`.**
 
 ### Inputs
 
@@ -232,6 +232,9 @@ on:
   pull_request:
   push:
     branches: [main]
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1"
+  GIT_HTTP_LOW_SPEED_TIME: "600"
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -241,7 +244,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0   # the base tree, the merge base, and the default-branch question
-      - uses: swlshiv/claude-settings/actions/stamp@<sha>
+      - uses: swlshiv/claude-settings/actions/stamp@stable
         with:
           mode: check
           config: .github/stamp.json
@@ -264,7 +267,7 @@ Do each step in your own repo, from your own tree.
    file that teaches the cite syntax.
 6. Retire each step that claims a number on a branch, such as a claim in a merge script.
    Mode `check` refuses each number that a branch writes.
-7. Add the check job to your workflow. Pin the SHA. Run it on every pull request and on every
+7. Add the check job to your workflow. Pin it at `@stable`. Run it on every pull request and on every
    push to the default branch. `--check` on the default branch refuses any pending record.
 
 ## The merge tool contract
@@ -281,7 +284,7 @@ meets each item below. What the tool does when it runs is written in `confirm` i
 2. `merge.method` is `merge`, `squash` or `rebase`. Read it from the repo's own merge history
    before you set it. `merge.deadlineMinutes` is the longest that one wait for checks may last.
 3. `merge.requiredChecks` is `"protection"` (the default), `"none"` (a repo with no required check, which reads neither ruleset nor protection), `"first-proof"` (a repo whose CI runs on its base: confirm needs a proof of the head, the green all-jobs-passed rollup or a lane-lint PASS), or a list of check names.
-   `"protection"` reads the branch protection of the pull request's base. If the list is
+   `"protection"` reads the ruleset of the pull request's base first, then its classic branch protection. If the list is
    empty or cannot be read, the command stops before the claim push. A repo with no branch
    protection on a base, such as an integration branch, must write the list.
 4. `merge.ignoreChecks` is an optional list of `{"name": "...", "reason": "..."}`. The wait
@@ -298,7 +301,7 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    standing merge grant for the repo: `standing-merge-grant`, the coordinator's standing merge grant.
    Absent means true. When it is false, a cloud session's `merge <pr> --confirm` stops.
 8. `merge.readyChecks` is an optional list of step names. A bare name is a step of the repo's `checks` job. `<job>:<step>`, such as
-   `checks-2:project-ops skill scaffold suite`, is a step of another job. On a draft, `merge <pr> --confirm` runs
+   `checks-10:project-ops skill scaffold suite`, is a step of another job. On a draft, `merge <pr> --confirm` runs
    them through one `bin/ci-job <job> --step NAME ...` per job, jobs in the order the list first names them, before any push and before the ready mark. A FAIL or unknown stops the
    draft: `lanes-run-no-full-ci-job`, a lane runs no full CI job. Absent: no ready check runs, and one line says so.
    With the list present, the same run also reads two more checks: the debt-close lint and the open-PR clash. That run is the pre-ready run:
@@ -306,8 +309,8 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    The clash compares the PR's head with every other open PR on its base. It counts a clash only with a PR that is not a draft.
    A draft is read by its changed files alone, with no merge-tree. A file it shares with the head is a report line: `#N shares files: a, b`.
    One switch sets that: `PRE_READY_CLASH_SCOPE` in `merge/merge_ready_pass.py`.
-   The pre-ready run covers the declared steps, the debt-close lint and the open-PR clash. The project-ops scaffold suite lives in the `checks-2` job and is a
-   declared step: `checks-2:project-ops skill scaffold suite`. A job's steps are read from that job's own ci-job lines. The state of the run is fail over unknown over pass.
+   The pre-ready run covers the declared steps, the debt-close lint and the open-PR clash. The project-ops scaffold suite lives in the `checks-10` job and is a
+   declared step: `checks-10:project-ops skill scaffold suite`. A job's steps are read from that job's own ci-job lines. The state of the run is fail over unknown over pass.
    It reads the list through the merge tool's own host,
    GitHub REST `GET pulls`, which a lane or a runner can call. A PR whose changed paths meet none of this head's is skipped before any merge-tree.
    A draft whose changed files cannot be read (its head is not in the clone) reads `unknown open-PR clash`, never a pass.
@@ -327,6 +330,9 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    and runs one Retire test for each closed debt (`lint/check_debt_retire.py`).
    One fetch of every branch head, one `git diff` per other open PR on the base, a merge-tree per overlap, and two worktrees (the dry merge and the debt lint's scratch).
    The files written are ci-job's log and the temporary worktrees.
+   Under `requiredChecks` `"none"`, a lane-lint PASS counts only with its `Ready checks: PASS` line. `merge <pr> --ready`
+   adds that line once the steps pass, and `merge --lane-lint <pr>` runs them itself on a pull request that is no draft
+   (decision `private-repos-no-ci`).
 9. `merge.lintSuites` is an optional list of step names, read as `merge.readyChecks` reads them: a bare name is a step of the repo's `checks` job, and `<job>:<step>` is a step of another job. Local lane lint (`merge --lane-lint`) runs each listed step the change reaches, whatever its language. It reads the list from the tree under test, not from the base that item 1 names. A listed name the workflow lacks is a FAIL. Absent or empty: nothing is listed (decision `lanes-run-no-full-ci-job`).
 10. `merge.lintJobs` is an optional list of job names, the lint family: the jobs that hold the repo's lint steps, when it splits them over more than one job. Local lane lint (`merge --lane-lint`) runs `bin/ci-job <first name> --lint`, which also plans and runs the lint steps of every other job in the list, from one selector pick. It reads the list from the tree under test. A name the workflow lacks is a FAIL; a job on a runner that is not `ubuntu-*` is unknown; a value that is not a non-empty list of names stops at preview. Absent: the family is `["checks"]`, the job named on the command line (decision `lanes-run-no-full-ci-job`). A new key lands after the merge tool that reads it is on the stable branch (decision `config-lands-after-its-reader`).
 11. `merge.readyDiffSkip` is an optional object that maps a `merge.readyChecks` row, spelled as `readyChecks` spells it, to the reason that row cannot run on a lane's laptop tree. `bin/cheap-lints --diff <base>` runs every `merge.readyChecks` row except these, through the same pre-ready path, with the base the PR targets: the diff run holds no list of its own. Absent: it runs every row. The merge tool checks the shape: each key is one of the `readyChecks` rows and each reason is a non-empty string. Add the key in a second pull request, after the stable branch holds the tool that reads it (decision `config-lands-after-its-reader`).

@@ -52,7 +52,8 @@ def _reload_copy_stamped(name, first_line_for):
         with open(src, encoding="utf-8") as handle:
             good[entry] = (first_line_for(entry) or "") + handle.read()
         _put_whole(os.path.join(folder, entry), good[entry])
-    for path in mutate_shared.module_files(source):  # shared_names.py, git_reads.py and the rest, unstamped
+    # shared_names.py, git_reads.py and the rest, unstamped, with the data they read (limits.json)
+    for path in mutate_shared.module_files(source) + mutate_shared.data_files(source):
         if os.path.basename(path) not in good:
             shutil.copy(path, folder)
     return folder, good

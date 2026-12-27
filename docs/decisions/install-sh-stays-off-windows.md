@@ -35,6 +35,14 @@ Changes at Migration step 4:
 
 Departs from: the old install.ps1 retried a failed landing at 2, 4 and 8 s (`Resolve-Failures`) and re-read the stamp of each copied guard file. install.sh retries each rename 8 times, waiting 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 and 3.2 s between tries, about 9.5 s in all (`mv_retry`; owner, 09:45 CST Dec 21, "yes make that change") and does not re-read a stamp. The old install.ps1 also read `CLAUDE_SETTINGS_FORCE_COPY=1` to force copy mode on any machine. install.sh reads it on Windows. With exactly `1`, it skips the link probe and the run lands copies.
 
+## The store-app warning
+
+owner, 2026-12-24 18:28 CST (ruling own-windows-warning-where-app): "C: Only where the store app is installed".
+
+- A local Windows run of install.sh asks PowerShell for `Get-AppxPackage -Name *Claude*`. A result adds `rules/windows-store-app.md` to the user's `rules` folder (`land_app_warning`). Mac, Linux and cloud runs never ask.
+- No result, or a failed check, adds nothing and removes nothing. So an added warning stays after the app is removed. The ruling does not cover that case.
+- A file of the person's at that name stays as it is.
+
 ## Measured
 
 Source: a side session's census and probes, on the owner's Windows PC, 2026-12-15, at main f47749c8ce.
@@ -51,6 +59,7 @@ Source: a side session's census and probes, on the owner's Windows PC, 2026-12-1
 
 Unmeasured:
 
+- The store-app check on a real Windows PC. Its cases in `hooks/test_install_src.sh` use a stub PowerShell.
 - install.sh timing on Mac and Linux.
 - install.sh rerun time on a Windows runner.
 - The copy fallback on a Windows host that refuses a real link. Case `copyfallback1` in `hooks/test_install_src.sh` fakes the refusal with a stub `ln`. No probe is planned: every Windows account the owner uses has Developer Mode on, so no real host of his takes the copy path (owner, 10:27 CST Dec 21); the stub case covers the code.
@@ -76,7 +85,7 @@ Taken by the session after an Opus refuter said revise on the first leans. Recor
   - A `--cloud` run never calls it.
 
   It keeps the `CLAUDE_SETTINGS_USER_ENV_KEY` test override, which the old install.ps1 read: `win_user_path` in install.sh reads it, as `HKCU:\...` or `HKCU\...`, and case `winpath_override1` in `hooks/test_install_src.sh` pins it. It skips its rc-file PATH line on Windows, because Windows PowerShell and cmd do not read that file: the `IS_WINDOWS` branch before the rc-file append in install.sh. The thin install.ps1 does no PATH work: case `start2` in `install-thin-start.test.ps1` pins it. Migration step 3 builds it.
-- Git Bash lookup in the thin install.ps1 (pick 2). The thin install.ps1 asks git: `git var GIT_SHELL_PATH` gives `<Git>/usr/bin/sh.exe`. It takes `<Git>`, two folders above the folder that holds sh.exe, and starts `<Git>\bin\bash.exe`. It does not start `usr\bin\bash.exe`, so uname reports MINGW. When that fails, it stops with a named message. It never starts a bare `bash`, which can be the WSL launcher (bare-bash-on-windows-can-resolve-to-the-wsl-stub). It holds no copy of `find_git_bash()` and uses no Python. Gives up: Git versions too old to have GIT_SHELL_PATH. The oldest such version is unknown.
+- Git Bash lookup in the thin install.ps1 (pick 2). The thin install.ps1 asks git: `git var GIT_SHELL_PATH` gives `<Git>/usr/bin/sh.exe`. It takes `<Git>`, two folders above the folder that holds sh.exe, and starts `<Git>\bin\bash.exe`. It does not start `usr\bin\bash.exe`, so uname reports MINGW. When that fails, it stops with a named message. It never starts a bare `bash`, which can be the WSL launcher (windows-bash-may-be-wsl-stub). It holds no copy of `find_git_bash()` and uses no Python. Gives up: Git versions too old to have GIT_SHELL_PATH. The oldest such version is unknown.
 - Post-merge hook removal (pick 3). Recorded 2026-12-15 18:18 CST. install.ps1 removes a post-merge hook it already wrote, and stops writing one. The owner's 11:12 CST ruling says only that there is no post-merge hook. Removing hooks already written is this pick. Migration steps 4a and 4c carry it.
 - Whole-install PowerShell cases retire (pick 4). Recorded 2026-12-16 09:22 CST, after a refuter. With the thin start, every Windows install runs install.sh, so a PowerShell case that runs the whole install.ps1 tests only the thin start. Those cases retire in step 4d, and Windows CI runs their bash twins. `lock1sh` does not join them: it fails on Windows under Git Bash, and the cause is unmeasured (note lock1sh-fails-windows).
 

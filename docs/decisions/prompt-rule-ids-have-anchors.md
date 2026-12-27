@@ -11,7 +11,7 @@ Question: does every rule id that a judge prompt names have a home anchor? Rulin
   - a guard rule name: `rule_audit.emitted_rule_ids`, the one reader of the files that write guard.log (`agent-role-model` is the rule argument of a `refuse()` call).
   - a decision record slug: a key of `compliance_probes.decision_records`, the one reader of the decisions folder (`rulings-declare-kind`). The lint calls it and keeps no reader of its own.
 - It prints one `FAIL` line for each id that no home declares, naming the file, the line, the id and the homes it looked in. It also fails when it reads no id at all, and when a file cannot be read or parsed. A clean run prints `ok` and the count of ids.
-- CI runs it as CI step "Prompt rule-id lint" of the checks job, and runs its fixture suite as CI step "Prompt rule-id fixture suite". The lint is in `merge.readyChecks` of `.github/stamp.json`, so a lane runs it before its draft goes ready.
+- CI runs it as CI step "Prompt rule-id lint" of job `checks-9`, and runs its fixture suite as CI step "Prompt rule-id fixture suite" of job `checks-11`. The lint is in `merge.readyChecks` of `.github/stamp.json`, so a lane runs it before its draft goes ready.
 
 ## Why and harm
 

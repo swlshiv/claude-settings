@@ -16,21 +16,24 @@ Contract the builder codes against. The names are pinned in this block, and each
   line (new mail, not started, or ended) goes to stdout or stderr; the cases capture both. Defaults: interval 30 s,
   max_seconds 6600 s. pid_alive(pid) -> bool. start_time(pid) -> float or None, for the reuse check. pid and ppid
   are the waiter's own. run_git(args, env, cache=None, timeout=..., input_text=None) -> (code, out, err): when
-  given, every git call of the waiter goes through it. Default: git_bounded.
+  given, every git call of the waiter goes through it. Default: git. No call of the waiter has a total time bound.
 - Exit codes: 0 new mail; 2 not started; 3 ended at max_seconds with no mail.
 - Lock: <cache>/wait-<address with / as _>.lock, created O_EXCL, JSON {pid, ppid, session, started, deadline}.
   started is start_time(pid) at creation. A lock is stale when its pid is dead, its deadline has passed, or its
   started differs from start_time(pid); a stale lock is replaced. The waiter exits when its lock is gone or its
   ppid is dead. It removes its lock on every exit, SIGTERM included. wait() itself installs and restores its
   SIGTERM handler, so an in-process call gets the same handler the CLI gets.
-- hooks/mail.py git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None) keeps main's route on every
-  platform: its child starts through _nowindow.run. git_bounded takes the same arguments and raises
-  MailError("timeout in <git subcommand>") on a timeout. Its Windows branch runs when mail.WINDOWS is True, read at call time, and that
-  branch never calls communicate() after kill. wait() takes git_bounded as its default run_git. Windows is unmeasured:
-  on this Linux runner the cases drive that branch through subprocess._mswindows and a fake child.
+- hooks/mail.py git(args, env, cache=None, timeout=None, input_text=None): its child starts through _nowindow.run on
+  every platform. No timeout means the hang stop (decision hang-stop). A named timeout that passes raises
+  MailError("timeout in <git subcommand>").
 - Wake subject. The subject is the first non-blank line after the header block, whether the message's lines end in LF
   or CRLF. The wake line holds no CR.
-- Writes. The waiter creates its lock. Its baseline fetch writes the cache once, as the mailbox fetch always does.
+- Seen file: <cache>/wait-<first address with / as _>.seen, written by the waiter alone, under its lock. It holds
+  the open ids the waiter has named or taken as its baseline, per address. An open id that is not in it wakes at the
+  start. No file, or an address with no entry: today's quiet baseline, recorded. Unreadable or unwritable: today's
+  baseline. Ids no longer open are pruned, only for the addresses the run reads. The cases read ids from its text and
+  assume no other format.
+- Writes. The waiter creates its lock and its seen file. Its baseline fetch writes the cache once, as the mailbox fetch always does.
   During a poll nothing is written, and no listing-*.json file is ever written.
 """
 import contextlib
@@ -41,15 +44,19 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from collections import Counter
+from pathlib import Path
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import test_mail  # noqa: E402  the mailbox suite's fixtures; only the helpers imported below are used
-from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git_subcommand,  # noqa: E402
+from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git, git_subcommand,  # noqa: E402
                        in_folder, program_name, run_cli, snapshot, turn)
 
 mail_mod = test_mail.MAIL_MODULE
@@ -65,6 +72,7 @@ DEAD_PID, REUSED_PID, OLD_PID = 6999, 6998, 6997
 PROCESS_START, REUSED_START = 500.0, 250.0
 FAKE_PID = 4242  # the fake git child's pid: a tree kill names it
 FAILED_GIT = (128, "", "fatal: unable to access 'store': Could not resolve host: store")  # one transient git failure
+HUNG_SECONDS = 720  # about when the hang stop ends a silent git, well past the start read's retry window
 SKILL_REL =os.path.join("skills", "waiting-page", "reference", "routing-and-sessions.md")
 RECORD_REL = os.path.join("docs", "decisions", "session-messages.md")
 
@@ -166,6 +174,40 @@ def write_lock(cache, pid, started, deadline, addr=ADDR):
         json.dump(record, handle)
 
 
+def seen_path(cache, addr=ADDR):
+    return os.path.join(cache, "wait-%s.seen" % addr.replace("/", "_"))
+
+
+@contextlib.contextmanager
+def failing_seen_writes():
+    """Each write of a seen file fails with OSError, by open, os.open or a rename onto it. Reads still work."""
+    real_open, real_os_open = io.open, os.open
+
+    def refuse(path):
+        if isinstance(path, (str, os.PathLike)) and ".seen" in os.path.basename(os.fspath(path)):
+            raise OSError("injected: the seen file cannot be written")
+
+    def opened(file, mode="r", *args, **kwargs):
+        if set(mode) & set("wax+"):
+            refuse(file)
+        return real_open(file, mode, *args, **kwargs)
+
+    def os_opened(path, flags, *args, **kwargs):
+        if flags & (os.O_WRONLY | os.O_RDWR):
+            refuse(path)
+        return real_os_open(path, flags, *args, **kwargs)
+
+    def moved(real):
+        def move(src, dst, *args, **kwargs):
+            refuse(dst)
+            return real(src, dst, *args, **kwargs)
+        return move
+
+    with mock.patch("builtins.open", opened), mock.patch("io.open", opened), mock.patch.object(os, "open", os_opened), \
+            mock.patch.object(os, "replace", moved(os.replace)), mock.patch.object(os, "rename", moved(os.rename)):
+        yield
+
+
 def diff(before, after):
     added = sorted(path for path in after if path not in before)
     removed = sorted(path for path in before if path not in after)
@@ -177,22 +219,14 @@ def git_names(argv):
     return [git_subcommand(args) for args in argv if program_name(args) == "git"]
 
 
-def named_route(case, name, cause):
-    """The mail.py function `name`. A missing name fails the case by assert that names the cause, never by a crash (P3)."""
-    route = getattr(mail_mod, name, None)
-    if route is None:
-        case.fail("mail.%s is missing: %s" % (name, cause))
-    return route
-
-
 def slow_git_runner(calls, subcommands=None):
-    """A run_git for `mail wait`. It fails each git call whose bound is under SLOW_REMOTE, the way git() fails at its
+    """A run_git for `mail wait`. It fails each git call whose bound is under SLOW_PAST_OLD, the way git() fails at its
     timeout, and runs the other calls through the real git. `subcommands` limits the rule to those git subcommands;
     None applies it to every one. Each call the rule covers is appended to `calls` as (subcommand, timeout)."""
-    def run(args, env, cache=None, timeout=mail_mod.TRANSFER_BOUND, input_text=None):
+    def run(args, env, cache=None, timeout=None, input_text=None):
         if subcommands is None or (args and args[0] in subcommands):
             calls.append((args[0], timeout))
-            if timeout < test_mail.SLOW_REMOTE:
+            if timeout is not None and timeout < test_mail.SLOW_PAST_OLD:
                 raise mail_mod.MailError("timeout in %s" % args[0])
         return mail_mod.git(args, env, cache, timeout, input_text)
     return run
@@ -211,6 +245,55 @@ class WaitCase(MailCase):
     def assert_ended_quiet(self, code, text):
         self.assertEqual(code, 3, "mail wait exited %r, expected 3 (ended, no mail)" % (code,))
         self.assertIn("mail wait: ended, no mail", text, "the ended waiter printed no 'ended, no mail' line: %r" % text)
+
+
+class RoleWait(WaitCase):
+    """`mail wait` and role mail: only the lease holder wakes, and mail that waited wakes the next holder."""
+
+    ROLE = "repo/swlshiv-widgets/triage"
+
+    def role_fixture(self):
+        store = self.store()
+        store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
+        origin = os.path.join(self.case, "o", "swlshiv", "widgets.git")
+        os.makedirs(origin)
+        git(origin, ["init", "--bare", "-q"], fixture_env(os.path.join(self.case, "fixture-home")))
+        machine = self.machine("b", store, session="cse_b", origin=Path(origin).as_uri())
+        store.seed(self.ROLE, "0a1b2c3d4e74", "request", SENDER, "Body marker: role-wake\n")
+        return store, machine
+
+    def take(self, machine):
+        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "lease"), "take", "triage"],
+                              cwd=machine.checkout, env=machine.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, combined(done))
+
+    def wait_once(self, machine):
+        fake = FakeTime()
+        with mock.patch.dict(os.environ, machine.env, clear=True):
+            return run_wait(machine.env, fake, Procs(), cwd=machine.checkout, max_seconds=60)
+
+    def test_a_non_holder_does_not_wake_and_wakes_after_it_takes_the_lease(self):
+        _store, machine = self.role_fixture()
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 3, "a session with no lease woke for role mail: %r" % text)
+        self.take(machine)
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 0, "role mail that waited did not wake the new holder: %r" % text)
+        self.assertIn("0a1b2c3d4e74", text)
+
+    def test_an_unreadable_lease_says_unknown(self):
+        _store, machine = self.role_fixture()
+        self.take(machine)
+        git(machine.checkout, ["remote", "set-url", "origin", Path(self.case, "gone", "swlshiv", "widgets.git").as_uri()],
+            fixture_env(os.path.join(self.case, "fixture-home")))
+        _code, text = self.wait_once(machine)
+        self.assertIn("mail unknown: lease triage", text, "an unreadable lease read as no mail: %r" % text)
+
+    def test_a_first_waiter_of_a_holder_wakes_for_role_mail_already_open(self):
+        _store, machine = self.role_fixture()
+        self.take(machine)
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 0, "the first waiter took open role mail as a quiet baseline: %r" % text)
 
 
 class WaitControls(WaitCase):
@@ -281,6 +364,88 @@ class TwoWaiters(WaitCase):
         self.assert_ended_quiet(code, text)
 
 
+class Peek(WaitCase):
+    """`mail peek` and `mail mark`: the one check the session-board mod runs for a local session (decision
+    session-messages, "The doorbell: mail wait"). peek writes only a shared address's quiet baseline to the seen
+    file; mark records what the host took as a prompt."""
+    SID = "S1"
+
+    def local(self):
+        host = mock.patch("socket.gethostname", return_value=test_mail.PC_HOST)
+        host.start()
+        self.addCleanup(host.stop)
+        store = self.store()
+        store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
+        box = self.machine("pc", store, origin=test_mail.ORIGIN)
+        env = dict(box.env)
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        return store, box, env
+
+    def peek(self, env, cwd, tip=None):
+        return mail_mod.peek(env, self.SID, cwd, 0.0, known_tip=tip)
+
+    def test_peek_finds_session_mail_from_a_folder_with_no_repo_until_it_is_marked(self):
+        store, box, env = self.local()
+        addr = PC_BASE + "/" + self.SID
+        store.seed(addr, "0a1b2c3d4ef1", "inform", SENDER, "Body marker: peek-one\n")
+        first = self.peek(env, self.case)
+        self.assertEqual(first["keys"], [addr + "/0a1b2c3d4ef1"])
+        self.assertIn("peek-one", first["lines"][0])
+        self.assertEqual(self.peek(env, self.case)["keys"], first["keys"], "an unmarked message is offered again")
+        mail_mod.mark(env, self.SID, first["keys"])
+        self.assertEqual(self.peek(env, self.case)["keys"], [], "a marked message must not wake twice")
+        store.seed(addr, "0a1b2c3d4ef2", "inform", SENDER, "Body marker: peek-two\n")
+        self.assertEqual(self.peek(env, self.case)["keys"], [addr + "/0a1b2c3d4ef2"])
+
+    def test_an_unmoved_tip_reads_nothing_more(self):
+        store, box, env = self.local()
+        tip = self.peek(env, self.case)["tip"]
+        calls = []
+        real = mail_mod.git
+
+        def spy(args, *rest, **kwargs):
+            calls.append(args[0])
+            return real(args, *rest, **kwargs)
+
+        with mock.patch.object(mail_mod, "git", spy):
+            self.assertEqual(self.peek(env, self.case, tip), {"tip": tip, "lines": [], "keys": []})
+        self.assertEqual(calls, ["ls-remote"])
+
+    def test_open_mail_on_the_shared_repo_address_is_a_quiet_baseline(self):
+        store, box, env = self.local()
+        store.seed(PC_BASE, "0a1b2c3d4ef3", "inform", SENDER, "Body marker: shared-old\n")
+        self.assertEqual(self.peek(env, box.checkout)["keys"], [])
+        store.seed(PC_BASE, "0a1b2c3d4ef4", "inform", SENDER, "Body marker: shared-new\n")
+        self.assertEqual(self.peek(env, box.checkout)["keys"], [PC_BASE + "/0a1b2c3d4ef4"])
+
+    def test_a_live_waiter_keeps_peek_quiet_and_its_seen_ids_stay_quiet_after(self):
+        store, box, env = self.local()
+        addr = PC_BASE + "/" + self.SID
+        store.seed(addr, "0a1b2c3d4ef5", "inform", SENDER, "Body marker: waited\n")
+        lock = mail_mod._wait_stem(env, addr) + ".lock"
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        with open(lock, "w", encoding="utf-8") as handle:
+            json.dump({"pid": os.getpid(), "deadline": FAR}, handle)
+        self.assertIsNone(self.peek(env, self.case), "a session with a live waiter has a watcher already")
+        os.remove(lock)
+        mail_mod.write_json(mail_mod._wait_stem(env, addr) + ".seen", {addr: ["0a1b2c3d4ef5"]})
+        self.assertEqual(self.peek(env, self.case)["keys"], [])
+
+    def test_a_role_that_cannot_be_judged_gives_no_tip_to_skip_by(self):
+        store, box, env = self.local()
+        with mock.patch.object(mail_mod, "keep_own_roles", lambda env, sid, cwd, found: (found, "lease unread")):
+            self.assertIsNone(self.peek(env, box.checkout, "0" * 40)["tip"])
+
+    def test_the_page_address_wakes_the_holder_of_triage_only(self):
+        store, box, env = self.local()
+        page = mail_mod.page_addr(box.checkout)
+        store.seed(page, "0a1b2c3d4ef6", "inform", "page/phone", "Body marker: page\n")
+        with mock.patch.object(mail_mod, "_holds_role", lambda env, sid, cwd, hat: False):
+            self.assertEqual(self.peek(env, box.checkout)["keys"], [])
+        with mock.patch.object(mail_mod, "_holds_role", lambda env, sid, cwd, hat: hat == "triage"):
+            self.assertEqual(self.peek(env, box.checkout)["keys"], [page + "/0a1b2c3d4ef6"])
+
+
 class Wake(WaitCase):
     def wake_run(self, run_git=None):
         store, machine = self.fixture()
@@ -313,32 +478,30 @@ class Wake(WaitCase):
             'read: `mail read --addr cloud/session_b 0a1b2c3d4e21`; take: `mail take --addr cloud/session_b 0a1b2c3d4e21`'],
                          "mail wait printed the wrong wake line (the open id 0a1b2c3d4e20 is not new)")
 
-    def test_wait_on_six_second_remote_starts_and_wakes(self):
-        # A loaded PC's ls-remote takes 6-10 s. This fake fails each remote call whose bound is under SLOW_REMOTE, the way
-        # git() fails at its timeout, and runs the other calls through the real git. No prompt waits on `mail wait`,
-        # so its remote reads must take the transfer bound and not the 3 s turn-start bound.
+    def test_wait_on_31_second_remote_starts_and_wakes(self):
+        # This fake fails each remote call whose bound is under 31 s, the way git() fails at its timeout, and runs the
+        # other calls through the real git. No prompt waits on `mail wait`, so no total time ends its remote reads.
         remote = []
         code, text, probe = self.wake_run(run_git=slow_git_runner(remote, test_mail.REMOTE_SUBCOMMANDS))
         self.assertTrue(remote, "control: mail wait made no remote call, so the slow remote was not hit")
         self.assertIn("sent_at", probe, "the send never landed: the waiter did not reach its second sleep")
         self.assertEqual(code, 0, "mail wait on a %d s remote exited %r, not 0; its remote reads were %r; printed: %r"
-                         % (test_mail.SLOW_REMOTE, code, remote, text))
+                         % (test_mail.SLOW_PAST_OLD, code, remote, text))
         self.assertIn("0a1b2c3d4e21", text, "mail wait on a %d s remote did not name the new message: %r"
-                      % (test_mail.SLOW_REMOTE, text))
+                      % (test_mail.SLOW_PAST_OLD, text))
 
-    def test_wait_on_six_second_git_starts_and_wakes(self):
-        # The baseline's grep and each poll's grep and log run through git_bounded too. On the slow PC each git call takes
-        # 6-10 s, so the helper fails each git call whose bound is under SLOW_REMOTE. The baseline must give its grep the
-        # transfer bound, not the 2 s grep bound, or the waiter never starts.
+    def test_wait_on_31_second_git_starts_and_wakes(self):
+        # The baseline's grep and each poll's grep and log run through run_git too. The helper fails each git call whose
+        # bound is under 31 s, so a waiter that bounds any of them never starts or never wakes.
         calls = []
         code, text, probe = self.wake_run(run_git=slow_git_runner(calls))
         grep = [timeout for name, timeout in calls if name == "grep"]
-        self.assertTrue(grep, "control: mail wait made no git grep, so the grep bound is not measured: %r" % calls)
         self.assertEqual(code, 0, "mail wait on a %d s git exited %r, not 0; its git calls were %r; printed: %r"
-                         % (test_mail.SLOW_REMOTE, code, calls, text))
+                         % (test_mail.SLOW_PAST_OLD, code, calls, text))
+        self.assertTrue(grep, "control: mail wait made no git grep, so the grep bound is not measured: %r" % calls)
         self.assertIn("sent_at", probe, "the send never landed: the waiter did not reach its second sleep")
         self.assertIn("0a1b2c3d4e21", text, "mail wait on a %d s git did not name the new message: %r"
-                      % (test_mail.SLOW_REMOTE, text))
+                      % (test_mail.SLOW_PAST_OLD, text))
 
 
 class FalseWake(WaitCase):
@@ -425,7 +588,7 @@ class FalseWake(WaitCase):
         probe = {"failed_at": None}
         fake = FakeTime()
 
-        def flaky_git(args, env, cache=None, timeout=mail_mod.TRANSFER_BOUND, input_text=None):
+        def flaky_git(args, env, cache=None, timeout=None, input_text=None):
             if "ls-remote" in args and fake.now >= 60 and probe["failed_at"] is None:
                 probe["failed_at"] = fake.now
                 return 128, "", "fatal: unable to access 'store': Could not resolve host: store"
@@ -440,164 +603,140 @@ class FalseWake(WaitCase):
 
 
 class Windows(MailCase):
-    """A git child that outlives its bound can hold its pipes open through a grandchild (ssh). On Windows,
-    subprocess.run then calls communicate() after kill, and that call blocks. These cases run a timed-out git call
-    through CPython's own run() with a fake child that never blocks: each call is recorded, so the call after kill is
-    the one that would block. Windows is unmeasured. On this Linux run only the branch is driven, by injection."""
+    """A git call with a named bound ends at it, and reads as a timeout. The child is a fake, run through CPython's own
+    run(), so nothing waits."""
 
-    def timed_out_git(self, windows, name="git"):
-        """Runs the named git route (mail.git_bounded for the Windows cases) on a child whose first communicate() times
-        out. Returns (the MailError raised or None, the fake children, the taskkill argvs run through the seam). The seam
-        is _nowindow.run, the one home of a no-window child start: the Windows tree kill goes through it, and the recorder
-        answers it without a process start. Only the Windows case patches it, since the POSIX path runs its git through
-        the same function."""
-        route = named_route(self, name, "the Windows timeout is not scoped to the wait")
-        made, taskkills = [], []
+    def timed_out_git(self, windows):
+        """mail.git with a named bound on a child that outlives it. -> (the fake children, the pids whose tree was ended, the error text)."""
+        made, trees, env, error = [], [], fixture_env(self.case), None
 
         def factory(args, *rest, **kwargs):
-            child = FakeChild(args, *rest, **kwargs)
-            made.append(child)
-            return child
+            made.append(FakeChild(args, *rest, **kwargs))
+            return made[-1]
 
-        def recorder(argv, *rest, **kwargs):
-            taskkills.append(list(argv))
-            if made:
-                made[-1].events.append(("taskkill", None))
-            return subprocess.CompletedProcess(argv, 0)
-
-        seam = mock.patch.object(mail_mod._nowindow, "run", recorder) if windows else contextlib.nullcontext()
-        error = None
         with mock.patch.object(subprocess, "Popen", factory), \
-                mock.patch.object(subprocess, "_mswindows", windows), \
-                mock.patch.object(mail_mod, "WINDOWS", windows, create=True), seam:
+                mock.patch.object(subprocess, "_mswindows", False), \
+                mock.patch.object(mail_mod, "WINDOWS", windows), \
+                mock.patch.object(mail_mod._nowindow, "taskkill_tree", lambda pid, *a, **k: trees.append(pid)), \
+                mock.patch.object(os, "name", "nt" if windows else "posix"):
             try:
-                route(["ls-remote", "file:///nowhere", mail_mod.REF], fixture_env(self.case), timeout=3)
+                mail_mod.git(["ls-remote", "file:///nowhere", mail_mod.REF], env, timeout=3)
             except mail_mod.MailError as caught:
-                error = caught
-        return error, made, taskkills
-
-    def test_timed_out_git_on_windows_never_calls_communicate_after_kill(self):
-        error, made, _ = self.timed_out_git(windows=True, name="git_bounded")
-        self.assertEqual(len(made), 1, "control: the helper started no child, so the timeout path never ran")
-        events = made[0].events
-        self.assertIn(("kill", None), events, "control: the timed-out child was never killed")
-        after_kill = [name for name, _ in events[events.index(("kill", None)) + 1:]]
-        self.assertNotIn("communicate", after_kill,
-                         "after kill the helper called communicate() again: on Windows that call blocks while a "
-                         "grandchild holds the pipes")
-        self.assertEqual(str(error), "timeout in ls-remote",
-                         "the timed-out git call raised %r, expected MailError('timeout in ls-remote')" % (error,))
+                error = str(caught)
+        self.assertEqual(len(made), 1, "scope: the helper started %d children, so the timeout path is not the one read" % len(made))
+        return made, trees, error
 
     def test_control_timed_out_git_on_posix_returns_timeout_without_communicate_after_kill(self):
-        error, made, _ = self.timed_out_git(windows=False)
-        self.assertEqual(len(made), 1, "control: the helper started no child, so the timeout path never ran")
+        made, trees, error = self.timed_out_git(windows=False)
         events = made[0].events
         self.assertIn(("kill", None), events, "control: the timed-out child was never killed")
         after_kill = [name for name, _ in events[events.index(("kill", None)) + 1:]]
         self.assertNotIn("communicate", after_kill, "control: the POSIX path called communicate() after kill")
-        self.assertEqual(str(error), "timeout in ls-remote",
+        self.assertEqual(trees, [], "control: the POSIX path ended a process tree with taskkill")
+        self.assertEqual(error, "timeout in ls-remote",
                          "control: the POSIX timeout raised %r, expected MailError('timeout in ls-remote')" % (error,))
 
-    def test_timed_out_git_on_windows_kills_the_child_tree_before_a_bounded_wait(self):
-        error, made, taskkills = self.timed_out_git(windows=True, name="git_bounded")
-        self.assertEqual(len(made), 1, "control: the helper started no child, so the timeout path never ran")
-        self.assertEqual(taskkills, [["taskkill", "/F", "/T", "/PID", str(FAKE_PID)]],
-                         "the timed-out Windows child's tree was not killed with taskkill /F /T /PID through the seam: %r"
-                         % taskkills)
-        names = [name for name, _ in made[0].events]
-        self.assertIn("taskkill", names, "control: the tree kill is missing from the child's events")
-        waits = [timeout for name, timeout in made[0].events[names.index("taskkill") + 1:] if name == "wait"]
-        self.assertTrue(waits and waits[-1] is not None,
-                        "after the tree kill the helper did not wait on the child with a bound: %r" % waits)
+    def test_on_windows_a_timed_out_git_ends_its_whole_process_tree(self):
+        made, trees, error = self.timed_out_git(windows=True)
+        self.assertEqual(error, "timeout in ls-remote", "scope: the Windows timeout raised %r" % (error,))
+        self.assertEqual(trees, [FAKE_PID],
+                         "a timed-out git on Windows ended no process tree, so git's own child lives on and holds the pipe")
 
-    def test_timed_out_git_on_windows_never_closes_the_child_pipes(self):
-        error, made, _ = self.timed_out_git(windows=True, name="git_bounded")
-        self.assertEqual(len(made), 1, "control: the helper started no child, so the timeout path never ran")
-        closed = [name for name in ("stdin", "stdout", "stderr") if getattr(made[0], name).closed]
-        self.assertEqual(closed, [], "the helper closed the timed-out child's pipes: %r" % closed)
+    @unittest.skipUnless(os.name == "nt", "a real Windows process tree: the Windows CI job runs this")
+    def test_on_windows_a_real_grandchild_of_a_timed_out_git_is_ended(self):
+        """git runs an alias that starts Python. That grandchild writes its pid, sleeps 60 s, marks its own end and ends.
+
+        Two faults, one assert each: a git call that waits the grandchild out, and one that returns while it still runs."""
+        script, started, outlived = (os.path.join(self.case, name).replace("\\", "/") for name in ("hang.py", "started", "outlived"))
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("import os, sys, time\nwith open(sys.argv[1], 'w') as f:\n    f.write(str(os.getpid()))\n"
+                         "time.sleep(60)\nopen(sys.argv[2], 'w').close()\n")
+        alias = "alias.hang=!'%s' '%s' '%s' '%s'" % (sys.executable.replace("\\", "/"), script, started, outlived)
+        with self.assertRaisesRegex(mail_mod.MailError, "timeout in"):
+            mail_mod.git(["-c", alias, "hang"], fixture_env(self.case), timeout=20)
+        self.assertTrue(os.path.exists(started), "scope: the grandchild never started, so no tree was there to end")
+        self.assertFalse(os.path.exists(outlived),
+                         "git's grandchild ran to its own end: the timeout on git waited for it")
+        with open(started, encoding="utf-8") as handle:
+            pid = int(handle.read())
+        end = time.monotonic() + 10  # the tree stop may return before the process is gone; far under its 60 s sleep
+        while mail_mod._nowindow.pid_running(pid) is not False and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertIs(mail_mod._nowindow.pid_running(pid), False,
+                      "git's grandchild still runs: the timeout on git did not end the process tree")
+
+
+class PidAliveWindows(unittest.TestCase):
+    """`_pid_alive` on Windows, on faked kernel32 answers, so it runs on any platform."""
+
+    def alive(self, **answer):
+        with mock.patch.object(mail_mod, "WINDOWS", True), \
+                fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(**answer)) as kernel:
+            alive = mail_mod._pid_alive(PARENT_PID)
+        self.assertEqual(kernel.asked, [PARENT_PID], "scope: the faked OpenProcess was never asked for this pid")
+        return alive
+
+    def test_a_denied_open_of_a_process_reads_as_alive(self):
+        for label, answer, words in (
+                ("access denied", {"opened": False, "error": 5},
+                 "an access-denied OpenProcess reads as a dead process, so a waiter ends while its parent lives"),
+                ("odd open error", {"opened": False, "error": 31},
+                 "an OpenProcess error that proves nothing reads as a dead process"),
+                ("failed exit read", {"opened": True, "exit_read_fails": True},
+                 "a failed exit-code read reads as a dead process")):
+            with self.subTest(label):
+                self.assertIs(self.alive(**answer), True, words)
+        with self.subTest("control: the lock deadline still ends a waiter whose holder reads unknown"):
+            with mock.patch.object(mail_mod, "WINDOWS", True), \
+                    fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(opened=False, error=31)):
+                stale = mail_mod._lock_is_stale({"pid": PARENT_PID, "deadline": 100}, 101, mail_mod._pid_alive, lambda pid: None)
+            self.assertIs(stale, True, "a lock past its deadline is held for as long as its holder reads unknown")
+
+    def test_control_no_such_pid_reads_as_dead(self):
+        self.assertIs(self.alive(opened=False, error=87), False, "a pid with no process reads as alive")
+
+    def test_control_an_exited_process_reads_as_dead(self):
+        self.assertIs(self.alive(opened=True, exit_code=0), False, "an exited process reads as alive")
+
+    def test_control_a_live_process_reads_as_alive(self):
+        self.assertIs(self.alive(opened=True, exit_code=259), True, "a live process reads as dead")
 
 
 class Routes(MailCase):
-    """The two git routes stay apart. mail.git keeps main's route on every platform, so the send path and the turn-start
-    read are unchanged: its child starts through _nowindow.run, the seam SshBatchDefault patches. The Windows-safe
-    timeout lives in mail.git_bounded alone, so its child starts through Popen on Windows, and the seam sees only a
-    tree kill after a timeout."""
-
-    def run_recorded(self, route, timeout=3):
-        """Calls the route with Windows on, a child that never blocks, and _nowindow.run recorded. Returns (argvs run
-        through the seam, argvs started through Popen)."""
-        runs, starts = [], []
-
-        def recorder(argv, *rest, **kwargs):
-            runs.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0, "", "")
-
-        def factory(args, *rest, **kwargs):
-            starts.append(list(args))
-            return FakeChild(args, *rest, **kwargs)
-
-        with mock.patch.object(subprocess, "Popen", factory), \
-                mock.patch.object(mail_mod, "WINDOWS", True, create=True), \
-                mock.patch.object(mail_mod._nowindow, "run", recorder):
-            try:
-                route(["ls-remote", "file:///nowhere", mail_mod.REF], fixture_env(self.case), timeout=timeout)
-            except mail_mod.MailError:
-                pass  # the fake child times out: the case reads what was started, not the result
-        return runs, starts
+    """mail.git starts its child through _nowindow.run on Windows too, the seam SshBatchDefault patches."""
 
     def test_on_windows_git_still_starts_its_child_through_the_seam_as_on_main(self):
-        route = named_route(self, "git", "the send path and the turn-start read no longer take main's route")
-        runs, starts = self.run_recorded(route)
-        self.assertTrue([argv for argv in runs if program_name(argv) == "git"],
-                        "mail.git with WINDOWS True did not start its git child through _nowindow.run, as on main: "
-                        "the seam saw %r, and Popen started %r" % (runs, starts))
-
-    def test_on_windows_git_bounded_starts_its_child_through_popen_not_the_seam(self):
-        route = named_route(self, "git_bounded", "the Windows timeout is not scoped to the wait")
-
-        class DoneChild(FakeChild):
-            def communicate(self, input=None, timeout=None):
-                self.events.append(("communicate", timeout))
-                self.returncode = 0
-                return b"ok\n", b""
-
-        runs, starts = [], []
+        runs = []
 
         def recorder(argv, *rest, **kwargs):
             runs.append(list(argv))
             return subprocess.CompletedProcess(argv, 0, "", "")
 
-        def factory(args, *rest, **kwargs):
-            starts.append(list(args))
-            return DoneChild(args, *rest, **kwargs)
-
-        with mock.patch.object(subprocess, "Popen", factory), \
-                mock.patch.object(mail_mod, "WINDOWS", True, create=True), \
-                mock.patch.object(mail_mod._nowindow, "run", recorder):
-            route(["ls-remote", "file:///nowhere", mail_mod.REF], fixture_env(self.case), timeout=3)
-        self.assertEqual([argv for argv in runs if program_name(argv) == "git"], [],
-                         "mail.git_bounded on Windows ran its git child through _nowindow.run: %r" % runs)
-        self.assertTrue([argv for argv in starts if program_name(argv) == "git"],
-                        "mail.git_bounded on Windows started no git child through Popen: %r" % starts)
+        with mock.patch.object(mail_mod, "WINDOWS", True), mock.patch.object(mail_mod._nowindow, "run", recorder):
+            mail_mod.git(["ls-remote", "file:///nowhere", mail_mod.REF], fixture_env(self.case), timeout=3)
+        self.assertTrue([argv for argv in runs if program_name(argv) == "git"],
+                        "mail.git with WINDOWS True did not start its git child through _nowindow.run: the seam saw %r"
+                        % runs)
 
 
 class DefaultRoute(WaitCase):
-    def test_wait_without_run_git_takes_its_git_calls_from_git_bounded(self):
-        """With no run_git injected, wait() routes its git calls through git_bounded, the Windows-safe route. The spy keeps
-        the real route, so the waiter runs as it would. The waiter ends at its first sleep, so its baseline ls-remote is
-        the call under test."""
-        route = named_route(self, "git_bounded", "wait() has no git_bounded route to take by default")
+    def test_wait_without_run_git_takes_its_git_calls_from_git_with_no_bound(self):
+        """With no run_git injected, wait() routes its git calls through git, and names no total time bound. The spy
+        keeps the real route, so the waiter runs as it would. The waiter ends at its first sleep, so its baseline
+        ls-remote is the call under test."""
+        route = mail_mod.git
         store, machine = self.fixture()
         calls = []
 
-        def spy(args, *rest, **kwargs):
-            calls.append(list(args))
-            return route(args, *rest, **kwargs)
+        def spy(args, env, cache=None, timeout=None, input_text=None):
+            calls.append((args[0], timeout))
+            return route(args, env, cache, timeout, input_text)
 
-        with mock.patch.object(mail_mod, "git_bounded", spy):
+        with mock.patch.object(mail_mod, "git", spy):
             run_wait(machine.env, FakeTime(end_at=0), Procs())
-        self.assertTrue(any(args[:1] == ["ls-remote"] for args in calls),
-                        "wait() with no run_git made no ls-remote through git_bounded: %r" % calls)
+        remote = [timeout for name, timeout in calls if name == "ls-remote"]
+        self.assertTrue(remote, "wait() with no run_git made no ls-remote through git: %r" % calls)
+        self.assertEqual(remote, [None] * len(remote), "wait()'s ls-remote got timeouts %r, not none" % remote)
 
 
 class FakeChild:
@@ -775,6 +914,7 @@ class Cost(WaitCase):
             "sleeps": set(fake.sleeps),
             "hour": hour,
             "locks": [path for path in added_at_start if path.endswith(".lock")],
+            "seen": [path for path in added_at_start if path.endswith(".seen")],
             "listings": [path for path in snapshot(cache) if os.path.basename(path).startswith("listing-")],
         }
 
@@ -821,7 +961,8 @@ class Cost(WaitCase):
                          % (interval, sorted(m["sleeps"])))
         self.assertEqual(reads, len(m["polls"]), "the record says reads per hour %d, the stand-in made %d polls"
                          % (reads, len(m["polls"])))
-        written = len(m["locks"]) + sum(len(group) for group in m["hour"])
+        self.assertEqual(len(m["seen"]), 1, "the waiter created %d seen files at its start, expected 1" % len(m["seen"]))
+        written = len(m["locks"]) + len(m["seen"]) + sum(len(group) for group in m["hour"])
         self.assertEqual(files, written, "the record says files written %d, the stand-in wrote %d" % (files, written))
 
 
@@ -883,6 +1024,118 @@ class FastExit(WaitCase):
                       "mail wait without an address printed no not-started line: %r" % combined(raw))
 
 
+def named_ids(text):
+    return [line.split()[2] for line in wake_lines(text)]
+
+
+class SeenMail(WaitCase):
+    """Successive waiters on one machine. Mail that no waiter has named wakes the next start, and only once."""
+
+    def start(self, machine, addrs=None, land=None):
+        """One waiter, start to exit. `land` runs once, at its second sleep. Returns (code, text, sleeps)."""
+        landed = []
+
+        def hook(fake):
+            if land and len(fake.sleeps) == 2 and not landed:
+                landed.append(True)
+                land()
+
+        fake = FakeTime(hook=hook)
+        code, text = run_wait(machine.env, fake, Procs(), addrs=addrs, max_seconds=120)
+        return code, text, len(fake.sleeps)
+
+    def mail(self, store, ids, addr=ADDR):
+        for mid in ids:
+            store.seed(addr, mid, "request", SENDER, wake_subject(mid))
+
+    def assert_woke_at_once(self, result, ids, cause):
+        code, text, sleeps = result
+        self.assertEqual((code, named_ids(text), sleeps), (0, ids, 0),
+                         "%s: (exit, named ids, sleeps) differ; printed %r" % (cause, text))
+
+    def assert_quiet(self, result, cause):
+        code, text, _ = result
+        self.assertEqual((code, named_ids(text)), (3, []), "%s: (exit, named ids) differ; printed %r" % (cause, text))
+
+    def test_mail_that_lands_between_two_waiters_wakes_the_next_at_once_and_only_once(self):
+        store, machine = self.fixture()
+        polled, missed = "0a1b2c3d4ea0", "0a1b2c3d4ea1"
+        code, text, _ = self.start(machine, land=lambda: self.mail(store, [polled]))
+        self.assertEqual((code, named_ids(text)), (0, [polled]), "control: the first waiter did not wake: %r" % text)
+        self.mail(store, [missed])
+        self.assert_woke_at_once(self.start(machine), [missed], "mail that landed with no waiter running")
+        self.assert_quiet(self.start(machine), "mail already named, not taken, woke a later start")
+
+    def test_an_address_with_no_entry_stays_quiet_while_a_known_address_wakes(self):
+        store, machine = self.fixture()  # OTHER holds the fixture's old message
+        both = [ADDR, OTHER]
+        fresh, later = "0a1b2c3d4ea2", "0a1b2c3d4ea3"
+        self.assert_quiet(self.start(machine), "control: the first waiter")
+        self.mail(store, [fresh])
+        self.assert_woke_at_once(self.start(machine, both), [fresh], "the first start that also reads an address")
+        self.mail(store, [later], addr=OTHER)
+        self.assert_woke_at_once(self.start(machine, both), [later], "new mail at the added address")
+
+    def test_more_than_five_new_messages_wake_as_five_and_then_the_rest(self):
+        store, machine = self.fixture()
+        polled = ["0a1b2c3d4e%02x" % n for n in range(0xb0, 0xb7)]
+        missed = ["0a1b2c3d4e%02x" % n for n in range(0xc0, 0xc7)]
+        code, text, _ = self.start(machine, land=lambda: self.mail(store, polled))
+        self.assertEqual((code, named_ids(text)), (0, polled[:5]), "control: the poll did not name five: %r" % text)
+        self.assert_woke_at_once(self.start(machine), polled[5:], "the two a poll left unnamed")
+        self.assert_quiet(self.start(machine), "all seven were named")
+        self.mail(store, missed)
+        result = self.start(machine)
+        self.assert_woke_at_once(result, missed[:5], "seven that landed with no waiter running")
+        self.assertIn(count_line(5, 7), result[1], "a cut start printed no 'showing 5 of 7' line: %r" % result[1])
+        self.assert_woke_at_once(self.start(machine), missed[5:], "the two a start left unnamed")
+
+    def test_a_seen_file_that_cannot_be_written_or_read_keeps_the_quiet_baseline(self):
+        store, machine = self.fixture()
+        first, second = "0a1b2c3d4ea4", "0a1b2c3d4ea5"
+        path = seen_path(machine.cache)
+        self.assert_quiet(self.start(machine), "control: the first waiter")
+        self.assertTrue(os.path.isfile(path), "the first waiter wrote no seen file at %s" % os.path.basename(path))
+        self.mail(store, [first])
+        with failing_seen_writes():
+            for nth in ("first", "second"):
+                self.assert_quiet(self.start(machine), "the %s start that cannot write its seen file" % nth)
+        self.mail(store, [second])
+        self.assert_woke_at_once(self.start(machine), [first, second], "the first start that can write again")
+        os.remove(path)
+        os.mkdir(path)  # neither readable nor writable
+        self.mail(store, ["0a1b2c3d4ea6"])
+        self.assert_quiet(self.start(machine), "a start with an unreadable seen file")
+
+    def test_a_start_prunes_taken_ids_only_for_the_addresses_it_reads(self):
+        store, machine = self.fixture()
+        taker = self.machine("c", store, session="cse_c")
+        mine, theirs = "0a1b2c3d4ea7", "0a1b2c3d4ea8"
+        self.mail(store, [mine])
+        self.mail(store, [theirs], addr=OTHER)
+        self.assert_quiet(self.start(machine, [ADDR, OTHER]), "control: the first waiter")
+        recorded = read_text(seen_path(machine.cache)) or ""
+        self.assertTrue(mine in recorded and theirs in recorded,
+                        "the seen file does not record the ids open at the first start: %r" % recorded)
+        for actor, addr, mid in ((machine, ADDR, mine), (taker, OTHER, theirs)):
+            self.assertEqual(run_cli(actor, "take", "--addr", addr, mid).returncode, 0, "control: the take failed")
+        self.assert_quiet(self.start(machine), "a start after the takes")
+        recorded = read_text(seen_path(machine.cache)) or ""
+        self.assertNotIn(mine, recorded, "a taken id of a read address was not pruned")
+        self.assertIn(theirs, recorded, "an id of an address this start did not read was pruned")
+
+
+class SeenDocs(unittest.TestCase):
+    def test_the_record_and_the_skill_no_longer_say_open_mail_never_wakes_a_waiter(self):
+        record = read_text(os.path.join(REPO, RECORD_REL)) or ""
+        doorbell = record.split("## The doorbell: mail wait", 1)[-1].split("\n## ", 1)[0]
+        skill = read_text(os.path.join(REPO, SKILL_REL)) or ""
+        stale = r"open at (?:a |the )?start never wakes|files written 1 \(lock\)"
+        self.assertEqual(re.findall(stale, doorbell), [], "%s still states the old baseline or one file" % RECORD_REL)
+        self.assertEqual(re.findall(stale, skill), [], "%s still states the old baseline" % SKILL_REL)
+        self.assertIn(".seen", doorbell, "%s does not name the seen file in the doorbell section" % RECORD_REL)
+
+
 class SkillReads(unittest.TestCase):
     def skill_sentences(self):
         text = read_text(os.path.join(REPO, SKILL_REL)) or ""
@@ -900,6 +1153,123 @@ class SkillReads(unittest.TestCase):
                 and re.search(r"at most once", s)]
         self.assertTrue(hits, "%s has no sentence that says a session restarts at most once after mail wait exits 3"
                         % SKILL_REL)
+
+
+class StopWithoutWaiter(MailCase):
+    """The Stop check of a cloud session (decision session-messages, "The doorbell: mail wait"). The one Stop entry is
+    `hooks/stall_watch.py --stop`, run here as settings.json runs it: a subprocess with the payload on stdin. It blocks
+    once when the session has mail addresses and no live waiter holds the lock, and names the command to start."""
+
+    PAST, AHEAD = 1, 10 ** 12  # lock deadlines: long over, and far off on the real clock the hook reads
+    NO_PID = 2 ** 31 - 2  # above any pid the kernel gives out
+
+    def cloud(self, name="m", session="cse_b", origin=None):
+        machine = self.machine(name, self.store(name + "-store"), session=session, origin=origin, stub=True)
+        machine.env["CLAUDE_CODE_REMOTE"] = "true"
+        self.git_log = os.path.join(self.case, name + "-git.log")
+        machine.stub_actions({}, log=self.git_log)
+        return machine
+
+    def stop_hook(self, machine, **payload):
+        """(decision, reason, raw stdout) of one Stop. A hook that fails to run is a failure, never an allowed stop."""
+        transcript = os.path.join(self.case, "transcript.jsonl")
+        open(transcript, "w").close()
+        call = dict({"hook_event_name": "Stop", "session_id": "stop-case", "stop_hook_active": False,
+                     "transcript_path": transcript, "cwd": machine.checkout}, **payload)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "stall_watch.py"), "--stop"], input=json.dumps(call),
+                              env=machine.env, cwd=machine.checkout, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, "the Stop hook exited %d: %s" % (done.returncode, done.stderr))
+        out = json.loads(done.stdout) if done.stdout.strip() else {}
+        return out.get("decision"), out.get("reason", ""), done.stdout
+
+    def assert_blocked_with_the_command(self, machine):
+        decision, reason, raw = self.stop_hook(machine)
+        self.assertEqual(decision, "block", "a cloud stop with no live waiter was allowed: %r" % raw)
+        self.assertRegex(reason, r"\bmail wait\b", "the block names no `mail wait` command: %r" % reason)
+        self.assertIn("run_in_background", reason, "the block does not say to start it in the background: %r" % reason)
+        self.assertIn("7200000", reason, "the block does not give the timeout to start it with: %r" % reason)
+
+    def assert_allowed(self, machine, why, **payload):
+        decision, _, raw = self.stop_hook(machine, **payload)
+        self.assertNotEqual(decision, "block", "%s, and the stop was blocked: %r" % (why, raw))
+
+    def test_cloud_stop_with_no_lock_is_blocked_with_the_command_and_costs_no_git_and_no_write(self):
+        machine = self.cloud()
+        os.makedirs(machine.cache)
+        before = snapshot(machine.cache)
+        self.assert_blocked_with_the_command(machine)
+        self.assertEqual(snapshot(machine.cache), before, "the Stop check wrote in the mailbox cache")
+        self.assertIsNone(read_text(self.git_log), "the Stop check started git: %r" % read_text(self.git_log))
+
+    def test_cloud_stop_before_any_mail_call_made_the_cache_is_blocked(self):
+        self.assert_blocked_with_the_command(self.cloud())
+
+    def test_cloud_stop_with_a_stale_lock_is_blocked(self):
+        began = mail_mod._start_time(os.getpid())
+        locks = [("dead-pid", self.NO_PID, None, self.AHEAD), ("past-deadline", os.getpid(), began, self.PAST)]
+        if began is not None:  # where no start time is read (not Linux), only the deadline shows a reused pid
+            locks.append(("reused-pid", os.getpid(), 1.0, self.AHEAD))
+        for name, pid, started, deadline in locks:
+            with self.subTest(name):
+                machine = self.cloud(name)
+                write_lock(machine.cache, pid, started, deadline)
+                self.assert_blocked_with_the_command(machine)
+
+    def test_cloud_stop_during_the_audit_hold_is_allowed(self):
+        """While the compaction audit holds the session (flag `paused`), the missing waiter asks for no command: the
+        hold refuses it. Control: with no flag the same session is blocked."""
+        machine = self.cloud()
+        config = os.path.join(self.case, "config")
+        machine.env["CLAUDE_CONFIG_DIR"] = config
+        self.assert_blocked_with_the_command(machine)
+        flag = os.path.join(config, "state", "handoff", "stop-case.audit")
+        os.makedirs(os.path.dirname(flag))
+        with open(flag, "w", encoding="utf-8") as handle:
+            handle.write("paused")
+        self.assert_allowed(machine, "the compaction audit holds the session")
+
+    def test_cloud_stop_with_a_live_waiter_is_allowed(self):
+        machine = self.cloud()
+        write_lock(machine.cache, os.getpid(), mail_mod._start_time(os.getpid()), self.AHEAD)
+        self.assert_allowed(machine, "a live waiter holds the lock")
+
+    def test_cloud_stop_after_mail_wait_could_not_read_the_mailbox_is_allowed_until_a_wait_runs(self):
+        """A session with MAILBOX_REPO set and no access to it: `mail wait` exits 2 after its baseline retries. A later
+        turn end must not ask for it again. Once a wait reads the mailbox, an end with no waiter is blocked as before."""
+        machine = self.cloud()
+        reachable = machine.env["MAILBOX_REPO"]
+        machine.env["MAILBOX_REPO"] = os.path.join(self.case, "no-such-store")
+        code, text = run_wait(machine.env, FakeTime(), Procs())
+        self.assertEqual(code, 2, "control: a wait on an unreadable mailbox exited %r: %r" % (code, text))
+        self.assert_allowed(machine, "mail wait could not read the mailbox and exited 2")
+        machine.env["MAILBOX_REPO"] = reachable
+        code, text = run_wait(machine.env, FakeTime(), Procs(), max_seconds=90)
+        self.assertEqual(code, 3, "control: a wait on a readable mailbox exited %r: %r" % (code, text))
+        self.assert_blocked_with_the_command(machine)
+
+    def test_stop_after_a_blocked_stop_is_allowed(self):
+        self.assert_allowed(self.cloud(), "stop_hook_active is true", stop_hook_active=True)
+
+    def test_agent_stop_is_allowed(self):
+        self.assert_allowed(self.cloud(), "the payload is from an agent", agent_id="0123456789abcdef0",
+                            agent_type="general-purpose")
+
+    def test_local_stop_with_an_address_is_allowed(self):
+        machine = self.machine("local", self.store(), origin="https://github.com/o/r.git")
+        machine.env.pop("CLAUDE_CODE_REMOTE", None)
+        self.assert_allowed(machine, "the session is local")
+
+    def test_cloud_stop_where_mail_wait_would_exit_2_is_allowed(self):
+        with self.subTest("MAILBOX_REPO unset"):
+            machine = self.cloud("unset")
+            del machine.env["MAILBOX_REPO"]
+            self.assert_allowed(machine, "MAILBOX_REPO is unset")
+        with self.subTest("no address"):
+            self.assert_allowed(self.cloud("bare", session=None), "the session has no mail address")
+        with self.subTest("lock cannot be taken"):
+            machine = self.cloud("blocked")
+            open(machine.cache, "w").close()  # the cache path is a file, so no lock can be made in it
+            self.assert_allowed(machine, "the lock cannot be taken")
 
 
 class Deadline(WaitCase):
@@ -928,7 +1298,7 @@ class BaselineRetry(WaitCase):
         probe = {"failures": []}
         fake = FakeTime(hook=hook)
 
-        def flaky_git(args, env, cache=None, timeout=mail_mod.TRANSFER_BOUND, input_text=None):
+        def flaky_git(args, env, cache=None, timeout=None, input_text=None):
             if args and args[0] in down and (recover_at is None or fake.now < recover_at):
                 probe["failures"].append(fake.now)
                 return FAILED_GIT
@@ -974,6 +1344,41 @@ class BaselineRetry(WaitCase):
         self.assertEqual(code, 0, "a baseline that recovered at 120 s made the waiter exit %r, expected 0 (new mail)"
                          % (code,))
         self.assertTrue(text.startswith("mail: new 0a1b2c3d4e70 "), "the wake line is not the new message: %r" % text)
+
+    def assert_one_hung_start_read_is_retried(self, subcommand):
+        """The first `subcommand` call takes HUNG_SECONDS on the injected clock and raises as git() does at a hang
+        stop. Every later call is the real git. Mail sent after that call succeeded on a later try is new to the
+        baseline, and it must wake the waiter."""
+        store, machine = self.fixture()
+        hung, retried, sent = [], [], []
+
+        def send_after_the_retry(fake):
+            if retried and not sent:
+                store.seed(ADDR, "0a1b2c3d4e71", "request", SENDER, "Body marker: after-hang")
+                sent.append(fake.now)
+
+        fake = FakeTime(hook=send_after_the_retry)
+
+        def hung_once(args, env, cache=None, timeout=None, input_text=None):
+            if args and args[0] == subcommand and not hung:
+                hung.append(fake.now)
+                fake.now += HUNG_SECONDS
+                raise mail_mod.MailError("stopped on a hang: no output and no CPU for 600 s in %s" % subcommand)
+            if args and args[0] == subcommand:
+                retried.append(fake.now)
+            return mail_mod.git(args, env, cache, timeout, input_text)
+
+        code, text = run_wait(machine.env, fake, Procs(), run_git=hung_once)
+        self.assertEqual(len(hung), 1, "the start %s never ran, so no hang was tested" % subcommand)
+        self.assertEqual(code, 0, "one hung start %s made the waiter exit %r, expected 0 (retried, then new mail): %r"
+                         % (subcommand, code, text))
+        self.assertTrue(text.startswith("mail: new 0a1b2c3d4e71 "), "the wake line is not the new message: %r" % text)
+
+    def test_one_hung_start_ls_remote_is_retried(self):
+        self.assert_one_hung_start_read_is_retried("ls-remote")
+
+    def test_one_hung_start_fetch_is_retried(self):
+        self.assert_one_hung_start_read_is_retried("fetch")
 
 
 # The blobs the CRLF cases land. The header block and its blank line end in CRLF. The body ends in CRLF, or in LF

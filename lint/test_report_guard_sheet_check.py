@@ -49,6 +49,8 @@ NO_MATCH = "No matches found"
 EXIT_1 = "Exit code 1"  # grep found no match: a valid none
 EXIT_2 = "Exit code 2\ngrep: ledger/claude-settings-open-work.md: No such file or directory"  # grep failed: backs nothing
 GH_EMPTY = "[]"
+REST_EMPTY = '{"total_count":0,"incomplete_results":false,"items":[]}'
+REST_SEARCH = "gh api -X GET search/issues -f q='repo:o/n is:pr %smerge queue'"  # %s: a state qualifier, or nothing
 # The search tool (bin/item-search): its last line is the only backing for a none (owner, 15:03 CST Dec 2, 2026, ruling 53a).
 ITEM_SEARCH = "bin/item-search"
 ZERO_HITS = "0 hits in ledger/claude-settings-open-work.md for merge queue"  # the tool's none line, the sheet in its stores
@@ -120,10 +122,10 @@ def sidechain(records):
     return records
 
 
-def agent_file(run_dir, records, agent="a1"):
+def agent_file(run_dir, records, agent="a1", run=None):
     """Write an agent's transcript where the harness does: <session>/subagents/agent-<id>.jsonl, with the session's
-    transcript at <run_dir>/transcript.jsonl."""
-    folder = os.path.join(run_dir, "transcript", "subagents")
+    transcript at <run_dir>/transcript.jsonl. An agent of the Workflow run `run` sits in subagents/workflows/<run>/."""
+    folder = os.path.join(run_dir, "transcript", "subagents", *(("workflows", run) if run else ()))
     os.makedirs(folder, exist_ok=True)
     trg.write_transcript(sidechain(records), folder, "agent-%s.jsonl" % agent)
 
@@ -203,6 +205,11 @@ class SheetCheckStopTests(unittest.TestCase):
                    *shell_call('gh pr list --search "merge queue"', "tu_p1", GH_EMPTY),
                    trg.assistant_text(LINE + "\n\n" + PR_Q)]
         self.assert_blocked(self.stop(records), "an every-state PR claim backed by gh pr list without --state all")
+        # A REST search of one state is no more: it backs no every-state claim either.
+        records = [trg.human("is there a merge queue?"), *sheet_search("tu_s1"),
+                   *shell_call(REST_SEARCH % "is:open ", "tu_p2", REST_EMPTY),
+                   trg.assistant_text(LINE + "\n\n" + PR_Q)]
+        self.assert_blocked(self.stop(records), "an every-state PR claim backed by a REST search of open PRs")
 
     def test_sc_red_search_that_exits_2_backs_nothing_is_blocked(self):
         # Catches: a grep that failed with exit 2 read as a search that found none.
@@ -313,12 +320,22 @@ class SheetCheckStopTests(unittest.TestCase):
         agent_file(self.run_dir, sheet_search("tu_a1"))
         self.assert_passes(self.stop(records), "a line backed by an agent's search of the sheet")
 
+    def test_sc_workflow_agent_search_that_covers_the_sheet_passes(self):
+        records = [trg.human("check the sheet"), trg.assistant_text(LINE)]
+        agent_file(self.run_dir, sheet_search("tu_a1"), run="wf_a")
+        self.assert_passes(self.stop(records), "a line backed by a Workflow agent's search of the sheet")
+
     def test_sc_green_every_state_claim_with_all_states_passes(self):
         # Control for the every-state red: `--state all` lists PRs in every state.
         records = [trg.human("is there a merge queue?"), *sheet_search("tu_s1"),
                    *shell_call('gh pr list --state all --search "merge queue"', "tu_p1", GH_EMPTY),
                    trg.assistant_text(LINE + "\n\n" + PR_Q)]
         self.assert_passes(self.stop(records), "an every-state PR claim backed by --state all")
+        # Catches: the REST search a cloud session must use (`gh pr list` is refused there) backing no every-state claim.
+        records = [trg.human("is there a merge queue?"), *sheet_search("tu_s1"),
+                   *shell_call(REST_SEARCH % "", "tu_p2", REST_EMPTY),
+                   trg.assistant_text(LINE + "\n\n" + PR_Q)]
+        self.assert_passes(self.stop(records), "an every-state PR claim backed by a REST search with no state")
 
     def test_sc_red_plain_grep_exit_1_backs_no_none_is_blocked(self):
         # Catches: the incident of Dec 2, 2026. `grep prune` on the sheet exited 1, and the "none" passed. The sheet line

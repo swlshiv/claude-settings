@@ -15,8 +15,8 @@ from guard_core import (
     ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
-    is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
-    wrapped_commands,
+    is_powershell, plain_cmd_flag, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
+    wrapped_commands, SCRIPT_INTERPRETER, THROUGH_RUNNERS, uv_run_start,
 )
 from guard_env import _substitutions
 from guard_paths import WORKFLOW_PYTEST_VALUE_FLAGS
@@ -108,7 +108,6 @@ TRUNCATING_FILTERS = ("tail", "head")
 # its file is the only copy of the stream, as with `> file`.
 # Compared on the word `basename` gives, with `.exe` stripped as in `_roster_word`.
 FILE_WRITER_STAGES = ("tee", "tee-object", "out-file")
-SCRIPT_INTERPRETER = re.compile(r"(?:python[\d.]*w?|py)$")
 
 
 def narrating_stage(segment: str) -> str:
@@ -256,36 +255,15 @@ NARRATED_TAIL_REASON = (
 CHECK_COMMANDS = ("ci-job", "ci-job.cmd")
 CHECK_FLAGS = ("--lane-lint", "--review-record", "--release-check")
 CHECK_SCRIPT_TAIL = "bin/ci-job"
-# The `uv` and `uv run` flags that take the next word as their value (`uv run --help`, uv 0.11), so
-# `uv run -w pytest python x.py` skips `pytest`. The global flags that sit before `run` are in this list too.
-UV_VALUE_FLAGS = frozenset((
-    "--allow-insecure-host", "--cache-dir", "--color", "--config-file", "--config-setting",
-    "--config-settings-package", "--default-index", "--directory", "--env-file", "--exclude-newer",
-    "--exclude-newer-package", "--extra", "--extra-index-url", "--find-links", "--fork-strategy",
-    "--group", "--index", "--index-strategy", "--index-url", "--keyring-provider", "--link-mode",
-    "--no-binary-package", "--no-build-isolation-package", "--no-build-package",
-    "--no-editable-package", "--no-extra", "--no-group", "--no-sources-package", "--only-group",
-    "--package", "--prerelease", "--project", "--python", "--python-platform",
-    "--refresh-package", "--reinstall-package", "--resolution", "--upgrade-group",
-    "--upgrade-package", "--with", "--with-editable", "--with-requirements",
-    "-C", "-P", "-f", "-i", "-p", "-w",
-))
-
-
 def _skip_uv_run(tokens, index: int) -> int:
     """The index of the command `uv [flags] run [flags] ...` starts, read through `resolve_command`
     again, else `index`. `uv` is no entry of COMMAND_WRAPPERS: adding it would move every rule that
-    reads the command word, and only the check rule needs it."""
+    reads the command word. `wrapped_commands` reads its command too."""
     index = _skip_redirects(tokens, index)
     while index < len(tokens) and basename(tokens[index]) == "uv":
-        run = index + 1
-        while run < len(tokens) and tokens[run].startswith("-"):
-            run += 2 if tokens[run] in UV_VALUE_FLAGS else 1
-        if tokens[run:run + 1] != ["run"]:
+        start = uv_run_start(tokens, index)
+        if start is None:
             break
-        start = run + 1
-        while start < len(tokens) and tokens[start].startswith("-"):
-            start += 2 if tokens[start] in UV_VALUE_FLAGS else 1
         at = resolve_command(tokens[start:])
         if at is None:
             break
@@ -712,16 +690,17 @@ CHECK_TIMEOUT_REASON = (
 )
 
 
-# AN AGENT'S FULL LOCAL CHECK (rule agent-full-lint, decision lanes-run-no-full-ci-job). Three spellings run every ready check, or a whole CI job, in
-# one call: `cheap-lints` with no `--diff`, `merge <N> --fast-checks`, and `ci-job ... --lint`. The call's agent-ness is the caller's
-# (guard.py's `agent`); this reader only names the spelling, one segment at a time through the same stage readers the check rule uses, so
-# quoted text, a heredoc body and a comment name a command and run none.
+# A FULL LOCAL CHECK (rule agent-full-lint, decision lanes-run-no-full-ci-job), judged on every shell call, the session's and an agent's. These
+# spellings run every ready check, a whole CI job or the whole mutation test: `cheap-lints` with no `--diff`, `merge <N> --fast-checks`, a
+# `ci-job` run with no step or plan, and `mutate_guard.py` with no argument and no narrowing. This reader names the spelling, one segment at a
+# time through the same stage readers the check rule uses, so quoted text, a heredoc body and a comment name a command and run none.
 CHEAP_LINTS_WORDS = ("cheap-lints", "cheap-lints.cmd")
-
-
-# A runner that runs the command after its own `--`: `red-run <commit> ... -- <cmd>` and `compile-queue run [flags] -- <cmd>` (it waits for the CPU, then
-# runs <cmd>). The run is the run of <cmd>, as it is through `verdict` (a COMMAND_WRAPPERS entry, which `resolve_command` already steps past).
-THROUGH_RUNNERS = ("red-run", "compile-queue")
+CI_JOB_NO_RUN = ("--plan", "-h", "--help")   # the words with which `ci-job` runs nothing
+MUTATION_SCRIPT = "mutate_guard.py"
+MUTATION_NARROWING = re.compile(r"(?:MUTATE_ONLY|MUTATE_SINCE)=.")   # the env words that run less than every mutant; MUTATE_SHARD is a slice
+# The words that start the command a wrapper script runs: `python3 wrap.py python3 hooks/test_guard.py`.
+WRAPPED_INTERPRETER = re.compile(r"(?:python[\d.]*|py|bash|sh|node|pytest)(?:\.exe)?")
+ENV_WORD = re.compile(r"[A-Za-z_]\w*=")
 
 
 def _unwrap_runner(tokens, index: int):
@@ -735,22 +714,69 @@ def _unwrap_runner(tokens, index: int):
     return tokens, index
 
 
-def _full_lint_stage(segment: str) -> str:
-    """The command word when one segment runs a full local check, else ''. `cheap-lints --diff <base>` and a `ci-job --step ... --scoped` run are the fast forms and are no hit: `--diff` runs the ready rows minus merge.readyDiffSkip and never waits for the CPU, and `--scoped` skips each step whose scope flag reads false."""
+def _judged_commands(tokens, index: int):
+    """(tokens, index) of each command the full-check stages judge in one segment: the command itself, read through a THROUGH_RUNNERS word
+    (`_unwrap_runner`), then the command a wrapper script runs, from the first interpreter word after the script that a word follows. The env
+    words before a runner or a wrapper stay in front of each, so they still narrow the run behind it."""
+    lead = [token for token in tokens[:index] if ENV_WORD.match(token)]
+    inner, at = _unwrap_runner(tokens, index)
+    if inner is not tokens:   # a runner was read through: the env words of the command before it lead, then its own
+        tokens, index = lead + inner, len(lead) + at
+    if index >= len(tokens):
+        return
+    yield tokens, index
+    word = basename(tokens[index])
+    interpreter = word.removesuffix(".exe")
+    start = index + 1
+    if SCRIPT_INTERPRETER.match(interpreter) or SHELL_INTERPRETER.match(interpreter) or interpreter in ("node", "nodejs"):
+        start += 1   # the word after the interpreter is the script, or its flag
+    elif not word.endswith((".py", ".sh")):
+        return
+    lead = [token for token in tokens[:index] if ENV_WORD.match(token)]
+    for at in range(start, len(tokens) - 1):
+        if WRAPPED_INTERPRETER.fullmatch(basename(tokens[at])):
+            yield lead + tokens[at:], len(lead)
+            return
+
+
+def _full_lint_stage(segment: str, exported: bool = False) -> str:
+    """The command word when one segment runs a full local check, else ''. `cheap-lints --diff <base>`, `ci-job --step ...`, `ci-job --plan` and a
+    narrowed mutation run are no hit: `--diff` runs the ready rows minus merge.readyDiffSkip and never waits for the CPU, and a step is one
+    check. `exported` is True when an earlier segment exported a narrowing."""
     tokens = segment_tokens(segment)
     index = resolve_command(tokens) if tokens else None
     if index is None:
         return ""
     index = _skip_uv_run(tokens, index)
-    tokens, index = _unwrap_runner(tokens, index)
     if index >= len(tokens):
         return ""
+    spots = backgrounding_amp_spots(segment, tokens, index)
+    if spots:   # the words after a job's `&` belong to another command
+        tokens = spots[0][2]
+    for judged, at in _judged_commands(tokens, index):
+        hit = _full_lint_command(judged, at, exported)
+        if hit:
+            return hit
+    return ""
+
+
+def _full_lint_command(tokens, index: int, exported: bool) -> str:
+    """`_full_lint_stage`'s answer for the one command at `index`."""
     rest = tokens[index + 1:]
     word, script = basename(tokens[index]), _script_run(tokens, index)
     if word in CHEAP_LINTS_WORDS or basename(script) in CHEAP_LINTS_WORDS:
         return "" if any(t == "--diff" or t.startswith("--diff=") for t in rest) else "cheap-lints"
     if word in CHECK_COMMANDS or script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
-        return "ci-job" if "--lint" in rest else ""
+        narrowed = any(t in CI_JOB_NO_RUN or t == "--step" or t.startswith("--step=") for t in rest)
+        return "" if narrowed else "ci-job"
+    if basename(script.replace("\\", "/")) == MUTATION_SCRIPT:
+        at = next((at for at in range(index, len(tokens)) if basename(tokens[at].replace("\\", "/")) == MUTATION_SCRIPT), index)
+        cursor = at + 1
+        while cursor < len(tokens) and redirect_width(tokens, cursor):
+            cursor += redirect_width(tokens, cursor)
+        if cursor < len(tokens) or exported or any(MUTATION_NARROWING.match(t) for t in tokens[:at]):
+            return ""   # an argument names a mode, or prints the usage: mutate_guard starts the whole test on none
+        return "mutate_guard"
     if _roster_word(tokens, index, interpreter_only=True, launcher_script=True) and _merge_flag(rest, "--fast-checks"):
         return "merge"
     return ""
@@ -765,15 +791,15 @@ def _full_lint_stage(segment: str) -> str:
 # in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
 HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
 SUITE_SECONDS_TAIL = (".github", "scripts", "suite-seconds.json")
-# A GUARD_FAMILY whose whole run is long, so naming it narrows nothing. fixtureless (the opt-in family): 517 to 557 s on a runner (checks-fixtureless,
-# three merge-queue runs), 1036 s on a Mac. Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
+# A GUARD_FAMILY whose whole run is long, so naming it narrows nothing. fixtureless (the opt-in family): 427 s on a 4-CPU Linux box
+# (one run; unmeasured on a runner or a Mac since its members run side by side). Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
 # measured by its case rows ran under 100 s on a runner; those rows name 47 % of the cases, so the rest is unmeasured.
 LONG_GUARD_FAMILIES = ("fixtureless",)
 GUARD_NARROWING = re.compile(
     r"(?:GUARD_FAMILY=(?!['\"]?(?:%s)(?![\w-]))|MUTATE_ONLY=)." % "|".join(map(re.escape, LONG_GUARD_FAMILIES)))   # GUARD_SHARD is a slice of the whole run, no narrowing
 SHELL_INTERPRETER = re.compile(r"(?:ba|da|z)?sh$")
 NO_EXEC_FLAG = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
-FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge")
+FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge", "mutate_guard")
 _HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE, LONG, the table's unread line), or None when the list cannot be read
 
 
@@ -1007,7 +1033,7 @@ def _elsewhere(path: str, folder, member: str) -> bool:
 def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -> str:
     """The HEAVY or LONG member (its path in HEAVY or in the table) when one segment runs that suite as a whole file, else ''. `folder_of` reads
     the folder the segment runs in, only when the script names a test: a bare name is judged as that folder's file.
-    `exported` is True when an earlier segment exported a narrowing. A run through a THROUGH_RUNNERS word is the run of its `<cmd>` (`_unwrap_runner`)."""
+    `exported` is True when an earlier segment exported a narrowing. A run through a runner or a wrapper script is judged too (`_judged_commands`)."""
     tokens = segment_tokens(segment)
     index = resolve_command(tokens) if tokens else None
     if index is None:
@@ -1018,9 +1044,15 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
     spots = backgrounding_amp_spots(segment, tokens, index)
     if spots:   # the words after a job's `&` (`& echo $!`) belong to another command, never to this run's narrowing
         tokens = spots[0][2]
-    tokens, index = _unwrap_runner(tokens, index)
-    if index >= len(tokens):
-        return ""
+    for judged, at in _judged_commands(tokens, index):
+        hit = _suite_command(judged, at, folder_of, exported)
+        if hit:
+            return hit
+    return ""
+
+
+def _suite_command(tokens, index: int, folder_of, exported: bool) -> str:
+    """`_suite_stage`'s answer for the one command at `index`."""
     word = basename(tokens[index]).removesuffix(".exe")
     script = _script_run(tokens, index)
     if not script and SHELL_INTERPRETER.match(word):
@@ -1056,9 +1088,26 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
     return ""
 
 
+def _runner_script(segment: str) -> str:
+    """The script a shell's `-c` runs behind a THROUGH_RUNNERS word in one segment, else ''. The env words before the
+    runner and the shell lead it as an export, so they still narrow the run. A `-c` with no runner is judged by
+    `judge_shell` itself (`nested_shell_texts`)."""
+    tokens = segment_tokens(segment)
+    index = resolve_command(tokens) if tokens else None
+    if index is None:
+        return ""
+    index = _skip_uv_run(tokens, index)
+    inner, at = _unwrap_runner(tokens, index)
+    if inner is tokens or at >= len(inner):
+        return ""
+    script = inline_script(inner[at:])
+    lead = [shlex.quote(token) for token in tokens[:index] + inner[:at] if ENV_WORD.match(token)]
+    return type(script)("export %s && %s" % (" ".join(lead), script)) if script and lead else script
+
+
 def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
     """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY or LONG member it
-    runs whole (`_suite_stage`), else ''. `cwd` is the call's own folder. The caller judges an agent's call only."""
+    runs whole (`_suite_stage`), else ''. `cwd` is the call's own folder."""
     ends = []
     segments = split_segments(stripped, ends)
     folders = []
@@ -1070,25 +1119,34 @@ def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
 
     exported = False
     for at, segment in enumerate(segments):
-        hit = _full_lint_stage(segment) or _suite_stage(segment, lambda at=at: folder_at(at), exported)
+        hit = _full_lint_stage(segment, exported) or _suite_stage(segment, lambda at=at: folder_at(at), exported)
+        script = "" if hit else _runner_script(segment)
+        if script:
+            hit = agent_full_lint_hit(script, folder_at(at) or cwd)
         if hit:
             return hit
         exported = exported or _exports_narrowing(segment, ends[at] if at < len(ends) else "")
     return ""
 
 
+# What every refusal of the rule tells its caller, the session or an agent.
+NO_OWN_CHECK = "Queue the pull request; add no check of your own."
+MERGE_QUEUE_PROOF = ("The merge queue's run is the proof, or the pull request's own run where main has no queue. "
+                     + NO_OWN_CHECK)
+
+
 AGENT_FULL_LINT_REASON = (
-    "a full local check runs every ready check, or a whole CI job, and takes minutes while the lanes wait on it. "
-    "A lane runs only what its change touches, and the batch's CI run is the one full run "
-    "(decision lanes-run-no-full-ci-job). "
+    "a full local check runs every ready check, a whole CI job or the whole mutation test, and takes minutes "
+    "(decision lanes-run-no-full-ci-job). " + MERGE_QUEUE_PROOF + " "
     "Remedy: run `~/.claude/bin/cheap-lints --diff <the PR's base>`, with the base the PR targets (a stacked PR's base is not main). "
-    "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own."
+    "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own. "
+    "For one check of a CI job, run `ci-job <job> --step \"<step>\"`."
 )
 
 
 SUITE_LINT_REASON = (
-    "a whole-file run of a heavy suite takes minutes while the lanes wait on it, and the batch's CI shard jobs run it in full "
-    "(decision lanes-run-no-full-ci-job). A draft pull request's run proves at most part of it: the merge queue's full run proves the rest. "
+    "a whole-file run of a heavy suite takes minutes, and the merge queue runs it in full "
+    "(decision lanes-run-no-full-ci-job). " + MERGE_QUEUE_PROOF + " "
     "Remedy: %s Then run the narrowed command in the background through `verdict`."
 )
 SUITE_NARROWINGS = (
@@ -1103,12 +1161,13 @@ LONG_SUITE_REASON = (
     "a whole-file run of %s takes about %d s on a CI runner (measured %s), more on a busy Mac while the lanes wait for CPU "
     "(decision lanes-run-no-full-ci-job). Remedy: run the cases you add or change by name, with their red run on the old code: "
     "`<Class>` or `<Class>.<test>` after the file for a unittest file, a case name or `--list` for a file with its own runner "
-    "(its header says which). %s Then run the named cases in the background through `verdict`."
+    "(its header says which). %s Then run the named cases in the background through `verdict`. " + NO_OWN_CHECK
 )
 # A row whose `cases` is false is a file that takes no case name: any run of it is the whole file.
 LONG_SUITE_WHOLE_REASON = (
     "a run of %s is a whole-file run: the file takes no class or case name, so a word after it narrows nothing. The whole file takes about %d s on a CI runner "
-    "(measured %s), more on a busy Mac while the lanes wait for CPU (decision lanes-run-no-full-ci-job).%s Remedy: run nothing of it here. %s"
+    "(measured %s), more on a busy Mac while the lanes wait for CPU (decision lanes-run-no-full-ci-job).%s Remedy: run nothing of it here. %s "
+    + NO_OWN_CHECK
 )
 LONG_SUITE_FLAGS = " Only %s runs less than the whole file."
 LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run runs it whole, so push and let that run prove the rest. "
@@ -1116,13 +1175,14 @@ LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
-# The red run of a file that takes no case name and no narrowing flag is its draft run on the old product code, so a test-author pushes the test-only commit first. The trailer
-# forms are read by lint/check_red_run.py (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
-LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is that draft run on the old product code: a test-author pushes the test-only commit first, with "
-                          "`Red-run: ci-pending: <file>`, waits for that run to end (the next push cancels it), reads it, then pushes an empty commit with "
-                          "`Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
+# The red run of a file that takes no case name and no narrowing flag is a CI run of the test-only commit. The trailer forms are read by lint/check_red_run.py
+# (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
+LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is a CI run on the old product code: a test-author commits the test with no product change, with "
+                          "`Red-run: ci-pending: <file>`, and pushes it. In a repo that holds .github/scripts/pending-red-runs.py the `checks` run proves it, "
+                          "with no second commit. In a repo without that script, or for a file Linux cannot run, it waits for the draft run to end (the next "
+                          "push cancels it), reads it, then pushes an empty commit with `Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
 LONG_SUITE_WHOLE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
-                          "only the merge queue's full run does, so no run before the merge reds it. Report the need to the spawner.")
+                          "only the merge queue's full run does, so no run before the merge reds it. The merge queue's run is the proof.")
 
 
 def agent_full_lint_reason(matched: str) -> str:
@@ -1571,6 +1631,45 @@ def wait_until_far(tokens, index) -> bool:
     return (when - local_time.clock()).total_seconds() >= WAIT_UNTIL_AHEAD
 
 
+# A PAUSE IS LOOPED ONLY INSIDE A LOOP: from `do` to `done`, and in the test of a `while` or `until`, up to its
+# `do`. A `for` header waits for its `do` the same way, since `for ((...)) do` holds `do` mid-segment. Where the
+# text cannot show which pause a loop runs (a function a loop may call; a `case` arm, whose `done)` pattern reads
+# like a closer; PowerShell, whose loops have no `done`), a loop word anywhere in the command counts.
+LOOP_HEAD = re.compile(r"(?:^|[($`)])(while|until|for|select)(?![\w-])")
+CASE_HEAD = re.compile(r"(?:^|[($`)])(case)(?![\w-])")
+LOOP_LEAD_WORDS = frozenset(("!", "time", "-p", "{", "(", "do", "then", "else", "elif", "if", "while", "until", "&",
+                             "coproc"))
+LOOP_CLOSER = re.compile(r"done\)*(?:[<>&].*)?$")
+AFTER_CLOSER = re.compile(r"\d*[<>]|&|\)|\}")
+FUNCTION_NAME = re.compile(r"[\w.:-]+\(\).*")
+
+
+def command_head(words, pattern) -> bool:
+    """True when a word `pattern` names stands where a command starts: first, after a keyword, `(` or `)`, or joined
+    to the `(`, `$(` or backtick that opens a substitution."""
+    for at, word in enumerate(words):
+        found = None if any(c.isspace() for c in word) else pattern.search(word)
+        if found and (found.start(1) or not at or words[at - 1] in LOOP_LEAD_WORDS or words[at - 1].endswith((")", "("))):
+            return True
+    return False
+
+
+def defines_function(words) -> bool:
+    """True for `name()`, `name ()` or `function name`."""
+    return words[0] == "function" or any(
+        FUNCTION_NAME.fullmatch(word) or at and word == "()" for at, word in enumerate(words))
+
+
+def loop_depth(words, depth: int, pending: bool):
+    """(depth, pending) after one segment: `do` opens a loop and `done` closes one; `pending` is a loop head that has
+    not met its `do`."""
+    if words[0] == "do":
+        depth, pending = depth + 1, False
+    elif LOOP_CLOSER.match(words[0]) and (len(words) == 1 or AFTER_CLOSER.match(words[1])):
+        depth, pending = (depth if pending else max(0, depth - 1)), False
+    return depth, pending or command_head(words, LOOP_HEAD)
+
+
 def waiter_verdict(segments, background: bool) -> str:
     """Return the matched text when a command waits by looping, else ''.
 
@@ -1581,9 +1680,15 @@ def waiter_verdict(segments, background: bool) -> str:
     and a `clock_loop`: a `+%s` read ordered against an epoch, or an ISO read ordered against an ISO time."""
     sleeps, loop, watcher, run_watch, followed = [], False, "", "", False
     token_rows = []
+    depth, pending, looped_pause, unscoped = 0, False, False, False
     for segment in segments:
         # Braces get their own token, so a compact `while(1){Start-Sleep 1}` reads like a spaced one.
-        tokens = segment_tokens(re.sub(r"([{}])", r" \1 ", segment))
+        spaced = re.sub(r"([{}])", r" \1 ", segment)
+        tokens = segment_tokens(spaced)
+        words = tokens or spaced.split()
+        if words:
+            depth, pending = loop_depth(words, depth, pending)
+            unscoped = unscoped or is_powershell(segment) or defines_function(words) or command_head(words, CASE_HEAD)
         if not tokens:
             continue
         token_rows.append(tokens)
@@ -1593,10 +1698,12 @@ def waiter_verdict(segments, background: bool) -> str:
             continue
         word = basename(tokens[index]).lower()
         followed = followed or bool(sleeps) and word not in WAITER_COMMANDS
+        paused = len(sleeps)
         # A PowerShell loop keeps its sleep in a `{ ... }` block inside the same segment.
         for at in sorted({index, *(i + 1 for i, t in enumerate(tokens[:-1]) if t == "{")}):
             if basename(tokens[at]).lower() in WAITER_COMMANDS:
                 sleeps.append((tokens[at], sleep_seconds(tokens, at)))
+        looped_pause = looped_pause or len(sleeps) > paused and (depth > 0 or pending)
         if word in WAITER_COMMANDS:
             pass
         elif word.lstrip("(") == "wait-until":
@@ -1609,6 +1716,8 @@ def waiter_verdict(segments, background: bool) -> str:
                 run_watch = run_watch or found
         elif waiter_hit(segment):
             return waiter_hit(segment)
+    if not unscoped:
+        loop = looped_pause
     if background and clock_loop(token_rows):
         # A `+%s` read ordered against an epoch, or an ISO read ordered against an ISO time, ends the loop at
         # that time, so only its pauses are judged.
@@ -1623,15 +1732,17 @@ def waiter_verdict(segments, background: bool) -> str:
 
 WAITER_REASON = (
     "a pause between polls turns waiting into a loop of turns that each print a word. "
-    "Remedy: to wait, then run a command, use `~/.claude/bin/wait-until TIME [--timeout SECS]`, with TIME an ISO-8601 "
+    "Remedy: in the main session, to wait for your own background command, end the turn: its completion notice "
+    "wakes the session. For a short pause use one `sleep 20`, or any one pause under 25 seconds, or wait-until with "
+    "a literal time under 25 seconds away, or with a `--timeout` under 25. To wait, then run a command, use "
+    "`~/.claude/bin/wait-until TIME [--timeout SECS]`, with TIME an ISO-8601 "
     "instant that has a zone, then run the command. To wait for CI, wait for the CI-wake notice that "
     "follows gh pr ready. To wait on one pid, use `~/.claude/bin/wait-pid PID [--timeout SECS]`. "
     "To wait for another condition, run the long command in the background and wait for its completion "
     "notice. In the background, one pause of any length followed by a command is allowed, and so is a "
     "loop whose test orders the date output against a literal time of the same kind: date +%s against an "
     "epoch with -gt or -ge, or an ISO date-time read against an ISO time with \\>. "
-    "A single pause under 25 seconds is allowed in the foreground, and so is wait-until for a time under 25 "
-    "seconds away. " + WAIT_UNTIL_FAR_REFUSED + " Avoid gh pr checks --watch in the "
+    + WAIT_UNTIL_FAR_REFUSED + " Avoid gh pr checks --watch in the "
     "foreground, which serves a cached status. For a server warm-up, use a "
     "readiness check such as `curl --retry 5 --retry-connrefused http://localhost:3000`."
 )
@@ -1716,7 +1827,7 @@ def _inner_scripts(tokens, at: int):
     word = basename(tokens[at])
     if word in PLAYWRIGHT_PS_SHELLS:
         return _pwsh_script(tokens)
-    if word in ("cmd", "cmd.exe") and at + 1 < len(tokens) and tokens[at + 1].lower() in ("/c", "/k"):
+    if word in ("cmd", "cmd.exe") and at + 1 < len(tokens) and plain_cmd_flag(tokens[at + 1:at + 2])[0] in ("/c", "/k"):
         return PowerShellScript(" ".join(tokens[at + 2:]))
     return ""
 
@@ -2148,14 +2259,14 @@ def _fg_tokens_hit(tokens, depth: int, cpu: bool = False, required: bool = False
 
 # The short merge tool options, named from MERGE_OPTIONS (hooks/merge_options.py, the one home of the tool's option
 # names; importing merge/merge.py for its parser would load the whole tool on each long-capable call). Whether an
-# option takes a value is read from build_parser() in merge/merge.py: -C/--repo-dir, --session and --head do;
-# --ready, --confirm and --express do not. A renamed option drops out of these sets, so the call is refused, never exempt.
-FG_MERGE_EXEMPT_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--ready", "--confirm", "--express"))
+# option takes a value is read from build_parser() in merge/merge_args.py: -C/--repo-dir, --session and --head do;
+# --ready and --confirm do not. A renamed option drops out of these sets, so the call is refused, never exempt.
+FG_MERGE_EXEMPT_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--ready", "--confirm"))
 FG_MERGE_EXEMPT_VALUE_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--repo-dir", "--session", "--head")) | {"-C"}
 
 
 def _fg_merge_exempt(segment: str) -> bool:
-    """True when the segment runs a short merge tool call: one PR number, with `--ready`, `--confirm`, `--express`,
+    """True when the segment runs a short merge tool call: one PR number, with `--ready`, `--confirm`,
     `--head SHA`, `--session NAME` and `-C PATH` (or `--repo-dir PATH`) in any order. guard_merge's one reader says which
     segment runs the merge tool (a git merge, or merge text in a string or heredoc, is not one). Any other option, such as
     `--lane-lint` (a long local test run), or a value that is missing or starts with `-`, is not exempt."""
@@ -2240,16 +2351,25 @@ def fg_long_hit(segments, timeout_ms=None) -> str:
     return next((hit for hit in map(fg_long_segment, segments) if hit), "")
 
 
+# One lone `mail wait` call, with its plain options: no pipe, chain, redirect, substitution or second line. It is
+# the doorbell that wakes an idle session, and a session inside a call is not idle (decision fg-bash-while-bg).
+LONE_MAIL_WAIT = re.compile(r"(?:(?:\$HOME|~)?[\w./-]*bin/)?mail[ \t]+wait"
+                            r"(?:[ \t]+(?:--(?:interval|max-seconds)(?:[ \t]+|=)\d+|--also(?:[ \t]+|=)[\w./-]+))*")
+
+
 def background_work_running(transcript) -> bool:
     """True when the session's transcript shows a background command or agent with no terminal notice and no
-    TaskStop. False for no transcript, an unreadable one, or a failed import: the rule fails open."""
+    TaskStop, a lone `mail wait` aside. False for no transcript, an unreadable one, or a failed import: the rule
+    fails open."""
     if not isinstance(transcript, str) or not transcript:
         return False
     try:
         # Loaded by name, and only for a call that can run long. The darwin-arm scan of test_guard reads import
         # statements, and scan_jobs reads one file and never reaches the process-table arms of stall_watch.
-        jobs, _stop = importlib.import_module("stall_watch").scan_jobs(transcript)
-        return bool(jobs)
+        extra = {}
+        jobs, _stop = importlib.import_module("stall_watch").scan_jobs(transcript, extra=extra)
+        # An agent has no command, so it always counts.
+        return any(not LONE_MAIL_WAIT.fullmatch((extra["commands"].get(job) or "").strip()) for job in jobs)
     except Exception:
         return False
 

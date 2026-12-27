@@ -5,7 +5,8 @@
 A note is a finding Claude is not likely to hit in normal work. Each note carries `Seen: YYYY-MM-DD xN`: the date of its last sighting and how many times it was seen (README of the notes folder holds the form).
 
 - A repeat sighting edits the line: N goes up and the date is today's. Only a repeat sighting refreshes the date.
-- N of 2 or more makes the note a debt: it moves to a debt file with its Seen line, and the note file is deleted.
+- So a second sighting restarts the note's 30 days. The note stays a note at any N (ruling `own-note-twice-stays-note`, owner 18:28 CST Dec 24, 2026, card 1358 option A; it overturns card 358, two sightings).
+- A note becomes a debt only after a real problem. `check_record_slugs.py --promote <slug>` then moves it to a debt file and deletes the note file. The debt keeps the note's N (1 with no Seen line). A debt already at that slug takes one more sighting.
 - A note expires when today is more than 30 days after its Seen date (`SEEN_EXPIRY_DAYS` in `lint/check_record_slugs.py`). On day 30 it still stands.
 - A note with no valid Seen date is undated. It is listed apart and never expired, because it holds no sighting date to judge.
 - `check_record_slugs.py` judges a note's Seen field when a note is added (a new note is dated no more than 30 days back) or edited (an edit may not lower the count or drop the field), and never judges age on an edit. It deletes nothing.

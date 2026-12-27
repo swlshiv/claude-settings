@@ -27,7 +27,7 @@ something that changes its work). Spec: docs/decisions/agent-model-cap.md, the S
 - The wording judge reads every other send, by wording only (WORDING_PROMPT), and only leaves a note (owner, 23:58 CST
   Dec 12, 2026: of 50 refusals in 7.3 days, 4 were real and 5 were false alarms on `Act:` lane instructions). A finding
   writes one guard.log line (decision noted) and prints one note the session reads, as the reply judge does (decision
-  reply-judge-samples-never-refuses); the send goes through. There is no busy judge and no session-board read: a
+  reply-judge-never-refuses); the send goes through. There is no busy judge and no session-board read: a
   receiver's state no longer decides a send.
 The model call goes through decision_watch.invoke_model, the one model caller.
 
@@ -52,13 +52,8 @@ except ImportError:  # a hook never dies for a missing helper (it lands a moment
     _nowindow = subprocess
 
 OK_SHAPE = {"ok": (True, False)}
-# THE TIME BUDGET. One deadline for the whole hook: the settings.json PreToolUse entry's "timeout", the
-# command-hook-timeout row, less limits row BUSY_MARGIN_ROW, counted from the start of main(). The wording call is given
-# a limit limits row WORDING_MARGIN_ROW shorter, and the join waits until the deadline, so a refusal prints before the
-# app's cut. The row keeps its old name (busy) because limits.json and its readers name it.
-RULINGS_TIMEOUT = 5  # one deadline for the whole past-ruling read (ref list, then one grep of about 150 small files)
-BUSY_MARGIN_ROW = "judge-margin-send-busy"
-WORDING_MARGIN_ROW = "judge-margin-send-wording"
+# THE TIME BUDGET. The wording call waits the time left of the hook (limits.judge_seconds_left, counted from the start of
+# main()), and the join waits for that bounded call, so a note prints before the app's cut.
 RULE = "parallelism-no-mid-task-talk"
 # The cite names the record, not the rule: the deny prefix already carries the rule id once.
 RULE_CITE = "(decision haiku-prompt-hooks, the SendMessage wording judge holds a peer message to what changes its work)"
@@ -229,8 +224,9 @@ def key_words(text, slug=""):
 def read_rulings(root):
     """({ruling id: [(slug, sentence)]}, state) from the ruled store's `"ref":` lines on the record branch, local and
     origin, both read when both exist (lint/ruled_store.py, the one reader). A first `git for-each-ref` says which
-    exist. state is "ok", "absent" (no repo, or neither ref) or "unreadable: <why>". Never fetches. One deadline
-    (RULINGS_TIMEOUT) covers both starts."""
+    exist. state is "ok", "absent" (no repo, or neither ref) or "unreadable: <why>". Never fetches. Each start stops
+    only on a hang (git_reads.silence_window), with no total time; a hung one raises _nowindow.ChildHung."""
+    import git_reads
     import question_form
     repo = question_form._git_root_of(root)
     if repo is None:
@@ -245,12 +241,11 @@ def read_rulings(root):
     pair, why = ruled_store.record_refs(repo)
     if why:
         return {}, why
-    deadline = time.monotonic() + RULINGS_TIMEOUT
     env = dict(os.environ, LC_ALL="C")
 
     def git(argv):
         proc = _nowindow.run(["git", "-C", root, *argv[1:]], stdin=subprocess.DEVNULL, capture_output=True,
-                             timeout=max(0.1, deadline - time.monotonic()), env=env)
+                             hang=git_reads.silence_window(), env=env)
         return subprocess.CompletedProcess(argv, proc.returncode, proc.stdout.decode("utf-8", "replace"),
                                            proc.stderr.decode("utf-8", "replace"))
 
@@ -380,9 +375,7 @@ def main():
                       "an owner override lifts this refusal." % (slug, rid), PAST_RULE)
     try:
         import limits  # the one home of the judge's time left
-        wording_margin = limits.limit(WORDING_MARGIN_ROW)
-        if limits.hook_budget(BUSY_MARGIN_ROW) is None:
-            raise ValueError("the row %s or the command-hook-timeout row cannot be read" % BUSY_MARGIN_ROW)
+        limits.limit(limits.COMMAND_HOOK_ROW)
     except Exception as exc:  # no limits, no deadline the judges can answer by: the send is held, never passed unjudged
         print("sendmessage state judge cannot read its limits: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
               file=sys.stderr)
@@ -397,20 +390,11 @@ def main():
         return 0
     log_as = ("SendMessage", payload.get("session_id"))
 
-    def left():  # seconds to the deadline: the row less the busy margin, from the start of main()
-        return limits.judge_seconds_left(BUSY_MARGIN_ROW, started, time.monotonic)
-
     answers = {}
     wording = threading.Thread(target=ask, daemon=True, args=(answers, "wording", build_wording_prompt(tool_input, message)),
-                               kwargs={"log_as": log_as, "timeout": max(0.0, left() - wording_margin)})
+                               kwargs={"log_as": log_as, "timeout": limits.judge_seconds_left(started, time.monotonic)})
     wording.start()
-    wording.join(left())
-    if "wording" not in answers:  # the join ran out: the call counts as a timeout and writes its judge-call line
-        try:
-            import decision_watch
-            decision_watch.judge_gave_up()
-        except Exception as exc:  # the call is counted only when the module loads; the send still passes
-            print("sendmessage judge timeout not counted: %s" % type(exc).__name__, file=sys.stderr)
+    wording.join()  # the call ends by its own timeout
     answers.setdefault("wording", (None, "the wording call did not return"))
     verdict, error = answers["wording"]
     if error:

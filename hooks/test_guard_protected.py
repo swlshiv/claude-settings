@@ -670,7 +670,16 @@ BUILDER_SCOPE_FORMS = (
     ("unlink", "unlink {target}"),
     ("touch", "touch {target}"),
 )
-FROZEN_SCOPE_FORMS = (
+# The python -c deletes. The shared write reader reads inline `python -c` code (decision `inline-code-guard`), so
+# builder-test-edit refuses each builder form and frozen-path refuses each frozen form. Each case checks its own rule.
+BUILDER_SCOPE_REFUSED_FORMS = (
+    ("python_c_os_remove", "python3 -c \"import os; os.remove('{target}')\""),
+    ("python_c_rmtree", "python3 -c \"import shutil; shutil.rmtree('tests')\""),
+    ("python_c_path_unlink", "python3 -c \"from pathlib import Path; Path('{target}').unlink()\""),
+)
+# The wider write forms count for the installed names a typed override opens: no settings.json entry stands behind the
+# guard there (decision owner-override).
+FROZEN_SCOPE_REFUSED_FORMS = (
     ("git_restore", "git restore {frozen}"),
     ("git_checkout_double_dash", "git checkout -- {frozen}"),
     ("rsync", "rsync -a {src} {frozen}"),
@@ -680,15 +689,6 @@ FROZEN_SCOPE_FORMS = (
     ("unlink", "unlink {frozen}"),
     ("python_c_rmtree", "python3 -c \"import shutil; shutil.rmtree('{frozen_dir}')\""),
     ("touch", "touch {frozen}"),
-)
-# The python -c deletes. The shared write reader reads inline `python -c` code (decision `inline-code-guard`), so
-# builder-test-edit refuses each builder form and frozen-path refuses each frozen form. Each case checks its own rule.
-BUILDER_SCOPE_REFUSED_FORMS = (
-    ("python_c_os_remove", "python3 -c \"import os; os.remove('{target}')\""),
-    ("python_c_rmtree", "python3 -c \"import shutil; shutil.rmtree('tests')\""),
-    ("python_c_path_unlink", "python3 -c \"from pathlib import Path; Path('{target}').unlink()\""),
-)
-FROZEN_SCOPE_REFUSED_FORMS = (
     ("python_c_os_remove", "python3 -c \"import os; os.remove('{frozen}')\""),
     ("python_c_path_unlink", "python3 -c \"from pathlib import Path; Path('{frozen}').unlink()\""),
 )
@@ -727,13 +727,12 @@ class ScopeFence(Guarded):
 
 
 class ScopeAllows(ScopeFence):
-    """With no protected list in the repo, the write forms the protected-path rule added leave builder-test-edit and
-    frozen-path as origin/main has them. Each form origin/main allows is allowed here, after a live control on the same
-    rule: a builder's Write to a test file, and a Write to the frozen guard under the config folder."""
+    """With no protected list in the repo, the write forms the protected-path rule added leave builder-test-edit
+    as it was. Each form is allowed here, after a live control on the same rule: a builder's Write to a test file."""
 
 
 class ScopeRefuses(ScopeFence):
-    """The python -c deletes that builder-test-edit and frozen-path refuse. Each case shows its rule live on a Write, then
+    """The write forms that builder-test-edit and frozen-path refuse. Each case shows its rule live on a Write, then
     checks that the deny names that rule, so a refusal by any other rule fails the case."""
 
 
@@ -742,14 +741,6 @@ def _builder_scope_case(template):
         self.assertBuilderLive()
         command = self.command(template)
         self.assertAllowed(self.builder_body(command), "builder-test: %s" % command)
-    return case
-
-
-def _frozen_scope_case(template):
-    def case(self):
-        self.assertFrozenLive()
-        command = self.command(template)
-        self.assertAllowed(shell_body(command, self.plain), "frozen-path: %s" % command)
     return case
 
 
@@ -771,8 +762,6 @@ def _frozen_refused_case(template):
 
 for _name, _template in BUILDER_SCOPE_FORMS:
     setattr(ScopeAllows, "test_builder_%s_is_allowed" % _name, _builder_scope_case(_template))
-for _name, _template in FROZEN_SCOPE_FORMS:
-    setattr(ScopeAllows, "test_frozen_%s_is_allowed" % _name, _frozen_scope_case(_template))
 for _name, _template in BUILDER_SCOPE_REFUSED_FORMS:
     setattr(ScopeRefuses, "test_builder_%s_is_refused" % _name, _builder_refused_case(_template))
 for _name, _template in FROZEN_SCOPE_REFUSED_FORMS:

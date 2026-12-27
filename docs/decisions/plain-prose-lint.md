@@ -20,6 +20,10 @@ STE018 (a gendered pronoun) is deleted outright. STE006 (a semicolon) is prose-o
 - STE020 (label length) and STE021 (bad UI escape) are dropped (owner, 2026-10-22 10:10 CDT). The
   icon-and-label rule and design review carry label length. A UI escape is `ste-disable-line CODE: reason`
   or `ste-disable-next-line CODE: reason` in a comment. Any other escape suppresses nothing.
+- **One checker for screen text.** One shared checker must read the text of every front end, web, Swift and others. Svelte has no reader yet (`lint/ui_suffixes.py`). The checker's rules are one trunk (`lint/ste_lint.py`). What one language needs to be read is a branch on it, such as `lint/swift_scan.py`, and never a second checker. Owner, on waiting-page item 1338, 2026-12-24 13:42 CST: "we realistically do need some osrt of shared front end screen checker conceptually". Typed again 16:49 CST: "there needs to be one overall shared checker for general front end text screens/web/otherwise" and "atop of that shared helper if there needs to be specific stuff built like branches on a trunk that may make sense like swift and such in certain instances".
+- The lint reads Markdown, and screen text: `.tsx`, `.jsx`, `.html`, `.vue`, `.astro`, Swift string literals of two or more words, `.strings` values, `.xcstrings` values and keys with no English value, and the usage texts of an `Info.plist`. It does not read strings in `.tsx` or `.jsx` variables, Vue `<script>` strings, one-word Swift strings, storyboard or `.xib` text, text that `.js` or `.ts` code builds, text in braces, or the front matter of an `.astro` file. A Swift log call and a `systemImage`, `comment` or `tableName` argument are not screen text.
+- CI's STE step (`actions/ste-lint`) reads the changed Markdown and app screen files (`lint/ui_suffixes.py` `screen_files`). Only an added or changed line fails it. A changed screen file with no reader prints one line and fails nothing. A caller that sets `changed_paths` picks the files itself. Scope `all` reads its `paths` input.
+- Screen text skips STE008, STE009 and STE015, and the "not un…" pattern of STE013. Markdown keeps them.
 - Six codes are advisory and never refuse: STE003 (nominalization), STE007 (Latin abbreviation), STE008
   (contraction), STE009 (phrasal verb), STE015 (condition order) and STE017 (omitted "that").
 - Autofix covers STE011 only, and only a fixed bloat phrase. A borderline STE011 row has no fix and still
@@ -27,7 +31,7 @@ STE018 (a gendered pronoun) is deleted outright. STE006 (a semicolon) is prose-o
 - Config key `max_words` is a removed key. The lint ignores it and says so on stderr. Mode decides only whether STE015 runs.
 - `actions/ste-lint` reports an advisory finding as a `::warning` and never fails the step.
 - Rule `output-write-in-ste` has a `ci` row in `lint/rule_mechanisms.json`, at the `STE lint` CI step of `checks.yml`.
-- No renames yet. q_max and banchi pin `actions/ste-lint` by SHA, so every code, file and key keeps its name.
+- No renames yet. Child repos pin `actions/ste-lint` at `@stable` (decision `action-pins-follow-sessions`), so a rename reaches them all at once.
 
 Reason: safer outcome first, smaller diff second. A rewrite that changes meaning costs more than a nudge.
 A guard that goes red on prose the project already lives with finds no defect and is spent (`verification-cry-wolf-guard-is-spent`).

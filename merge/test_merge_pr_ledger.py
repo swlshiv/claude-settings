@@ -61,6 +61,22 @@ class ReviewedList(tm.ReviewEnv):
         self.assertEqual(rc, 0, out + err)
         self.assertRegex(list_line(self, out, 7), rf"^#7 feat7 {REVIEW_HEAD[:9]} done: ")
 
+    def test_under_none_with_ready_checks_a_done_record_needs_a_pass_that_says_they_ran(self):
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none", readyChecks=["Unit tests"]))), takes_head=False)
+        record = review_comment(1, 7, record_text(rounds=REVIEW_PASS))
+        for ran, state in ((False, "no lint"), (True, "done")):
+            with self.subTest(ran=ran):
+                _host, rc, out, err = self.listing([batch_pull(7, REVIEW_HEAD)], [record, tm.lint_comment(2, REVIEW_HEAD, ready=ran)])
+                self.assertEqual(rc, 0, out + err)
+                self.assertRegex(list_line(self, out, 7), rf"^#7 feat7 {REVIEW_HEAD[:9]} {state}: ")
+        for ran in (False, True):  # a draft's PASS without the line is the lane's lint: its ready rows run at --ready
+            with self.subTest(draft=True, ran=ran):
+                _host, rc, out, err = self.listing([batch_pull(7, REVIEW_HEAD, draft=True)], [record, tm.lint_comment(2, REVIEW_HEAD, ready=ran)])
+                self.assertEqual(rc, 0, out + err)
+                line = list_line(self, out, 7)
+                self.assertRegex(line, rf"^#7 feat7 {REVIEW_HEAD[:9]} ready: ")
+                self.assertEqual("ready rows owed" in line, not ran, line)
+
     def test_a_record_for_an_older_head_is_stale(self):
         comments = [review_comment(1, 7, record_text(rounds=REVIEW_PASS, head=REVIEW_OLD_HEAD))]
         host, rc, out, err = self.listing([batch_pull(7, REVIEW_HEAD)], comments)
@@ -1187,7 +1203,7 @@ class ReleaseCheck(tm.ReviewEnv):
         self.assert_fails_alone(line, 7, r"^the newest review record was edited after it was posted$")
         self.assertEqual(rc, 1, err)
 
-# `merge --reviewed --root DIR [--root DIR ...]`: one call reads every repo the batch runner owns. The seam is `hosts`: main takes a mapping
+# `merge --reviewed --root DIR [--root DIR ...]`: one call reads every repo named. The seam is `hosts`: main takes a mapping
 # from each --root string, exactly as given, to that root's Host. A root's header is the `repo` of its host, and its config is read by
 # load_config on that root. A test host keeps its own checks, as `host` does.
 OPEN_ROUNDS = ("Round 1: reviewer, sonnet, FAIL",)  # a failed round: the pull request is open

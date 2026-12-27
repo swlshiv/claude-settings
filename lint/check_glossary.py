@@ -124,11 +124,11 @@ def read(rel):
         return None
 
 
-def binary(rel):
+def binary(rel, root=None):
     """True when the file's first bytes hold a NUL and no UTF-16 byte-order mark: an image or bytecode, not text
     in another encoding. UTF-16 text holds NULs too, so its mark tells it apart."""
     try:
-        with open(os.path.join(ROOT, *rel.split("/")), "rb") as f:
+        with open(os.path.join(root or ROOT, *rel.split("/")), "rb") as f:
             head = f.read(8192)
     except OSError:
         return False

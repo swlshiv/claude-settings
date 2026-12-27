@@ -223,6 +223,38 @@ def write_content_parts(tool_input):
     return parts
 
 
+def _settings_caps(text: str):
+    """The cap variables that a settings file's `env` block sets, or None when the text is no JSON object."""
+    try:
+        env = json.loads(text)
+        env = env.get("env", {})
+        return {key: value for key, value in env.items() if AGENT_CAP_KEY.fullmatch(key)}
+    except (ValueError, AttributeError):
+        return None
+
+
+def cap_moves(path: str, tool_input: dict) -> bool:
+    """True when an Edit, MultiEdit or Write of the settings file at `path` leaves other cap values than the file holds now,
+    or leaves a file whose cap cannot be read. It judges the result, so an edit that names only the old value counts."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            before = handle.read()
+    except FileNotFoundError:
+        before = "{}"
+    except (OSError, ValueError):
+        return True
+    after = tool_input.get("content")
+    if not isinstance(after, str):
+        after = before
+        for edit in tool_input.get("edits") or [tool_input]:
+            old, new = edit.get("old_string"), edit.get("new_string")
+            if not isinstance(old, str) or not isinstance(new, str) or not old or old not in after:
+                return True
+            after = after.replace(old, new) if edit.get("replace_all") else after.replace(old, new, 1)
+    left = _settings_caps(after)
+    return left is None or left != _settings_caps(before)
+
+
 def cap_verdict(payload) -> str:
     """The cap write's verdict: "deny" for an agent (the payload carries a non-empty agent_id), else "ask"."""
     return "deny" if isinstance(payload, dict) and payload.get("agent_id") else "ask"

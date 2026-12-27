@@ -7,13 +7,16 @@ Run: python3 merge/test_idle_prs.py
 WHAT IT PROVES. `merge --draft-idle` (the janitor's entry), run in-process through merge.main with IdleHost (no gh call). It lists the
 open pull requests once, drafts each non-draft PR whose head is red and idle, posts one comment per drafted PR, and prints a summary
 line with the count drafted. A failed read is unknown: that PR is left alone, and a failed list read drafts nothing and exits nonzero.
-The clash hook (a red idle PR does not block `merge <n> --ready`) is in test_lane_lint.py, class ReadyChecks, beside the pre-ready
+Before the list read it asks whether the owner's login may push to the repository. No push: one line that says it was skipped, nothing read,
+exit 0. Unknown: nothing read, exit nonzero. The real Host's half of that read is in test_merge_net.py, class AppTokenReads.
+The clash hook (a red idle PR does not block `merge <n> --ready`) is in test_merge_lane_ready_checks.py, class ReadyChecks, beside the pre-ready
 clash cases, and uses IdleHost from here.
 
 A cloud host cannot draft: its route is printed, no comment says the PR returned to draft, and the PR is not counted as drafted, so a
 clash still counts it. A draft that lands before a failed comment is reported as drafted, comment failed.
 
 Host surface these cases pin (the names the builder implements; IdleHost is the fake of each):
+  can_push()        the one push-permission read per sweep, before the list: True, False, or None for unknown
   open_pulls()      one list read per sweep; REST rows of the open pulls
   runs(sha)         the pull_request runs of a head: name, status, conclusion, event, createdAt (ISO, GitHub's own field)
   head_state(n, sha) "red: <names>" for a completed failure, "pending: <names>" while a run is still going, "green" otherwise
@@ -33,8 +36,8 @@ Host does. Their ages count from DATE_EPOCH, the instant that header names, neve
 answer gh at merge.sh (the seam RateLimitWait.replies patches), so Host.gh and its header read run as in production. GitHubDateSweep
 answers gh with the fake gh on PATH (test_merge.FAKE_GH_PR), so the subprocess call runs too.
 
-Cost pin (CostHost, the real merge.Host with each gh call answered here, so every call that reaches gh is counted): one open-pulls read
-per sweep. Per non-draft PR under a pinned requiredChecks list: one `GET actions/runs` read (memoized per head) and two checks page reads (check runs,
+Cost pin (CostHost, the real merge.Host with each gh call answered here, so every call that reaches gh is counted): one repository read
+(permissions.push), then one open-pulls read per sweep. Per non-draft PR under a pinned requiredChecks list: one `GET actions/runs` read (memoized per head) and two checks page reads (check runs,
 statuses). Under "none": the actions/runs read only, and no checks read. Per drafted PR: one `gh pr ready --undo` and one comment POST. A draft PR
 is read for nothing. No file is written, and no timer is started.
 Not pinned here: the required-names read (the ruleset, then the classic protection) that a non-list requiredChecks makes once per base, since
@@ -111,6 +114,7 @@ class IdleHost(tm.FakeHost):
     runs_fail: {sha: text}: a runs() read of that head raises merge.Stop with the text (unknown for that head).
     list_fail: the text the open-pulls read raises (unknown for the whole sweep).
     drafts: each n the local draft call drafted. draft_refuse: a cloud host, which cannot send the undo and answers the route.
+    push: what can_push() answers. push_reads counts its calls; lists_before_push is the list reads made before the last of them.
     github_now: GitHub's clock, as server_now() answers it (None: unread). local_now: the clock now() answers.
     comment_fail: the text post_comment raises merge.Stop with (a comment that fails after the draft landed).
     """
@@ -121,8 +125,14 @@ class IdleHost(tm.FakeHost):
         self.include_own = False
         self.runs_by_sha, self.runs_reads, self.runs_fail = {}, [], {}
         self.list_fail = None
+        self.push, self.push_reads, self.lists_before_push = True, 0, None
         self.drafts, self.draft_refuse = [], False
         self.github_now, self.local_now, self.comment_fail = tm.FAKE_NOW, tm.FAKE_NOW, None
+
+    def can_push(self):
+        self.push_reads += 1
+        self.lists_before_push = self.pull_list_reads
+        return self.push
 
     def now(self):
         return self.local_now
@@ -221,7 +231,9 @@ class CostHost(merge.Host):
                 return 0, gh_ok({"workflow_runs": [rest_run(r, sha) for r in self.runs_by_sha.get(sha, [])]})
             self.calls.append((method, rel))
             m = re.fullmatch(r"commits/([0-9a-f]+)/(check-runs|status)", rel)
-            if method == "GET" and rel == "pulls":
+            if method == "GET" and rel == "":
+                body = {"permissions": {"push": True}}
+            elif method == "GET" and rel == "pulls":
                 body = [row for row in self.pulls.values() if row["state"] == "open"]
             elif method == "GET" and m and m.group(2) == "check-runs":
                 body = {"check_runs": self.check_rows.get(m.group(1), [])}
@@ -352,6 +364,27 @@ class IdleSweep(tm.Env):
         self.assertIn("unknown", text, "the failed open-list read is not printed as unknown: " + text)
         self.assert_nothing_drafted(text, "the open list did not read")
 
+        self.host.list_fail, self.host.push, self.host.pull_list_reads = None, None, 0  # the push permission is unknown
+        rc, text = self.sweep()
+        self.assert_sweep_ran(rc, text, reads=0)
+        self.assertNotEqual(rc, 0, "an unknown push permission exited 0: " + text)
+        self.assertIn("unknown", text, "an unknown push permission is not printed as unknown: " + text)
+        self.assert_nothing_drafted(text, "the push permission did not read")
+
+    def test_a_repository_the_owner_cannot_push_to_is_skipped_with_one_line_and_nothing_is_read(self):
+        self.pr(7, [red(age=3 * HOUR)])
+        self.host.push = False
+        rc, text = self.sweep()
+        self.assert_sweep_ran(rc, text, reads=0)
+        self.assert_nothing_drafted(text, "no push permission")
+        self.assertEqual(self.host.runs_reads, [], "runs were read in a repository with no push permission: " + text)
+        self.assertEqual(rc, 0, "a skipped repository exited %s: %s" % (rc, text))
+        lines = [line for line in text.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, "a skipped repository did not print exactly one line: " + text)
+        for needle, what in (("skip", "that the repository was skipped"), ("push", "why: no push permission")):
+            self.assertIn(needle, lines[0], "the line does not say %s: %s" % (what, text))
+        self.assertNotIn("unknown", lines[0], "a read that answered push false is printed as unknown: " + text)
+
     def test_empty_open_list_drafts_nothing_and_counts_zero(self):
         rc, text = self.sweep()
         self.assert_sweep_ran(rc, text)
@@ -369,6 +402,8 @@ class IdleSweep(tm.Env):
         self.pr(15, [red(age=3 * HOUR), pending("Deploy preview", age=3 * HOUR)])
         rc, text = self.sweep()
         self.assert_sweep_ran(rc, text)
+        self.assertEqual((self.host.push_reads, self.host.lists_before_push), (1, 0),
+                         "the sweep did not read the push permission once, before the list (reads, lists before it): " + text)
         self.assertEqual(self.host.drafts, [7, 8, 9, 10], "the mixed sweep drafted the wrong PRs: " + text)
         self.assertEqual([n for n, _ in self.host.posted], [7, 8, 9, 10], "the mixed sweep commented on the wrong PRs: " + text)
         self.assertRegex(text, r"\bdrafted 4\b", "the summary does not count 4 drafted: " + text)
@@ -396,6 +431,8 @@ class IdleSweep(tm.Env):
         }
         host, text = self.cost_sweep([RED_JOB], rows)
         calls = host.calls
+        self.assertEqual(calls[:2], [("GET", ""), ("GET", "pulls")], "the sweep did not read the repository, then the open list: %s" % calls)
+        self.assertEqual(calls.count(("GET", "")), 1, "the sweep did not read the push permission once: %s" % calls)
         self.assertEqual(calls.count(("GET", "pulls")), 1, "the sweep did not read the open list once: %s" % calls)
         for sha in (sha7, sha8):
             self.assertEqual(calls.count(("GET actions/runs", sha)), 1, "head %s was not read through GET actions/runs once: %s" % (sha, calls))
@@ -404,7 +441,7 @@ class IdleSweep(tm.Env):
         self.assertEqual([c for c in calls if sha9 in str(c)], [], "the draft PR #9 was read, and a draft costs nothing: %s" % calls)
         self.assertEqual(calls.count(("pr ready --undo", 7)), 1, "the red idle PR #7 was not drafted once: " + text)
         self.assertEqual(calls.count(("POST", "issues/7/comments")), 1, "the drafted PR #7 did not get one comment: " + text)
-        self.assertEqual(len(calls), 9, "the sweep made %d GitHub calls, and the cost pin names 9 (1 open list, 3 per non-draft PR, 2 for the draft): %s" % (len(calls), calls))
+        self.assertEqual(len(calls), 10, "the sweep made %d GitHub calls, and the cost pin names 10 (1 repository read, 1 open list, 3 per non-draft PR, 2 for the draft): %s" % (len(calls), calls))
 
     def test_cost_under_none_is_one_run_list_per_non_draft_pr_and_no_checks_read(self):
         sha7, sha8 = sha_of(7), sha_of(8)
@@ -414,12 +451,13 @@ class IdleSweep(tm.Env):
         }
         host, text = self.cost_sweep("none", rows)
         calls = host.calls
+        self.assertEqual(calls.count(("GET", "")), 1, "the sweep did not read the push permission once under none: %s" % calls)
         self.assertEqual(calls.count(("GET", "pulls")), 1, "the sweep did not read the open list once: %s" % calls)
         for sha in (sha7, sha8):
             self.assertEqual(calls.count(("GET actions/runs", sha)), 1, "head %s was not read through GET actions/runs once under none: %s" % (sha, calls))
         self.assertEqual([c for c in calls if c[0] == "GET" and c[1].startswith("commits/")], [], "a checks page was read under none, which reads no check: %s" % calls)
         self.assertEqual(calls.count(("pr ready --undo", 7)), 0, "under none the red PR #7 was drafted, though none reads no check: " + text)
-        self.assertEqual(len(calls), 3, "the sweep made %d GitHub calls under none, and the cost pin names 3 (1 open list, 1 actions/runs read per non-draft PR): %s" % (len(calls), calls))
+        self.assertEqual(len(calls), 4, "the sweep made %d GitHub calls under none, and the cost pin names 4 (1 repository read, 1 open list, 1 actions/runs read per non-draft PR): %s" % (len(calls), calls))
 
     def test_second_sweep_posts_no_second_comment(self):
         self.pr(7, [red(age=3 * HOUR)])

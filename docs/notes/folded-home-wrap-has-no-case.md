@@ -1,0 +1,1 @@
+- folded-home-wrap-has-no-case: No waiting page case goes red when the home label of a folded row wraps: the folded-row cases use a short home or none. The opened-row case uses a home with hyphens, so it stays green without `overflow-wrap: anywhere`. Source: fix check of #5676, the small page faults, read not run. Seen: 2026-12-24 x1

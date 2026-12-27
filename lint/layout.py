@@ -9,6 +9,7 @@ extras file with no mark does not roll a repo out. Its keys that are not about f
 "devices", "shared-resources", "roadmap", "record-branch", "artifacts") read whenever the file exists (`has_extras()`). The
 "artifacts" key is the registry of the claude.ai artifacts the repo holds (`artifacts()`, decision waiting-data-in-repo).
 The registry entry whose role is "waiting-page" holds the repo's waiting page: its links, one per account (`waiting_page(root, account)`, skill waiting-page).
+A repo marked for the hosted page reads as its address there instead (`hosted_page()`).
 With no account, `waiting_page` reads this session's own (`session_account()`: the UUID in CLAUDE_CODE_ACCOUNT_UUID, mapped to a label in account-labels.json under the config folder).
 The old "waiting-page" key holds the URL of that page for a repo with no such entry, or an entry with no links;
 "waiting-page-colour" (#rrggbb) and "waiting-page-icon" (an .svg or .png path in the repo) are its
@@ -26,9 +27,10 @@ Cause: each repo moves its own files in its own roll-out (owner, Oct 17). The la
 "legacy", "legacy-repos", `legacy()`, `legacy_repos()`, `unmoved()`, `candidates()` and the branches in `path()`.
 
 Safe to import: it reads files only when a function is called. It needs the standard library and
-hooks/git_reads.py, which `repo_name` imports on first use.
+hooks/git_reads.py, which `repo_name` imports on first use, and hooks/mail.py for the hosted page.
 """
 import contextlib
+import importlib
 import json
 import ntpath
 import os
@@ -36,6 +38,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import urllib.parse
 import uuid
 
 LAYOUT_FILE = "lint/layout.json"  # relative to the claude-settings root; hooks/guard.py holds the same literal
@@ -50,13 +53,18 @@ class BranchNameError(LayoutError):
     """The extras file reads, and its "record-branch" key is not a branch name."""
 
 
+class UnreadMark(LayoutError):
+    """read_mark could not read the page mark; the text says how."""
+
+
 _LAYOUT_TEXT = None  # ((path, st_mtime_ns, st_size), text) of the last read of the layout file, or None
 
 
 def _reset():
-    """Forget the memo of the layout file's text, so the next read opens the file."""
+    """Forget the memos of the layout file's text and of the page marks, so the next read reads again."""
     global _LAYOUT_TEXT
     _LAYOUT_TEXT = None
+    _MARKS.clear()
 
 
 def _layout_key(path):
@@ -115,6 +123,7 @@ def _extras(root):
     return os.path.join(root, *layout().get("extras", "").split("/"))
 
 
+DUO_FOLDED, DUO_UNFOLDED = "iphone-duo-folded", "iphone-duo-unfolded"  # the device ids of the two iPhone Duo poses
 ROLLED_OUT = "rolled-out"  # the extras key that marks a repo as rolled out to the layout
 
 
@@ -153,19 +162,24 @@ def legacy(name):
 
 
 # An origin repo_name may read: github.com in https, ssh and scp form, a port after the host allowed, or the
-# /git/<owner>/<name> path of a cloud session's git proxy. The path is exactly owner/name, `.git` and trailing
+# /git/<owner>/<name> path of a cloud session's git proxy on a loopback host (no other host, no folder path).
+# The path is exactly owner/name, `.git` and trailing
 # slashes optional; git_reads.origin_slug reads the owner/name.
 GITHUB = re.compile(
-    r"(?:^|[/@])github\.com(?::\d+)?[:/]+[^/\s]+/[^/\s]+?(?:\.git)?/*$|/git/[^/\s]+/[^/\s]+?(?:\.git)?/*$")
+    r"(?:^|[/@])github\.com(?::\d+)?[:/]+[^/\s]+/[^/\s]+?(?:\.git)?/*$|://(?:[^/@\s]*@)?(?:127\.0\.0\.1|localhost)(?::\d+)?/git/[^/\s]+/[^/\s]+?(?:\.git)?/*$")
 
 
-def _git_reads():
-    """hooks/git_reads.py, imported on first use so this module stays safe to import."""
+def _hooks_module(name):
+    """The module `name` of hooks/, imported on first use so this module stays safe to import."""
     hooks = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks")
     if hooks not in sys.path:
         sys.path.append(hooks)
-    import git_reads
-    return git_reads
+    return importlib.import_module(name)
+
+
+def _git_reads():
+    """hooks/git_reads.py (_hooks_module)."""
+    return _hooks_module("git_reads")
 
 
 def _origin_slug(url):
@@ -319,13 +333,31 @@ def _artifact_link(found, where):
     return found
 
 
+# A page's UUID, as a db tool's `slug` holds it. A link holds the same 128 bits in base58 (the Bitcoin alphabet).
+PAGE_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+BASE58_WIDTH = 22  # a link's id is padded to this width with BASE58[0], its zero
+
+
+def _base58_id(uuid_text):
+    """The link form of the page UUID `uuid_text`."""
+    number, digits = int(uuid_text.replace("-", ""), 16), ""
+    while number:
+        number, rest = divmod(number, len(BASE58))
+        digits = BASE58[rest] + digits
+    return digits.rjust(BASE58_WIDTH, BASE58[0])
+
+
 def artifact_id(url):
     """The artifact id of a claude.ai artifact link: its last path segment, with a trailing slash, a query
-    and a fragment ignored. "" when `url` is no string or names no id, as a bare `.../artifact/` does. The one
+    and a fragment ignored. A UUID segment is given in its base58 link form, so both forms of one page are one id.
+    "" when `url` is no string or names no id, as a bare `.../artifact/` does. The one
     home of "same artifact", so the /artifact/ and /code/artifact/ forms of one page compare equal."""
     if not isinstance(url, str):
         return ""
     found = _bare_link(url).rsplit("/", 1)[-1]
+    if PAGE_UUID.fullmatch(found):
+        return _base58_id(found)
     return "" if found == "artifact" else found
 
 
@@ -334,16 +366,115 @@ def _bare_link(url):
     return url.split("#", 1)[0].split("?", 1)[0].rstrip("/")
 
 
+def page_accounts(root):
+    """{artifact id: [account labels]} of each link of the waiting page of `root`, {} when it has no page. One read of
+    the registry, for a caller that compares several ids. LayoutError as for _page_links."""
+    found = {}
+    for link in _page_links(root):
+        found.setdefault(artifact_id(link["url"]), []).append(link["account"])
+    return found
+
+
 def is_waiting_page_url(root, url, any_form=False):
-    """True when `url` is a claude.ai artifact link (ARTIFACT_URL, after _bare_link) that names the waiting page of `root`
-    (same artifact id) in any account's link, false for a repo with no page. A URL on another host or with another path
-    is false, even with the page's id as its last segment. `any_form` drops the link-shape test and compares the id
-    alone, so a bare id or an http link names the page too: a guard that refuses an act on the page needs it, since a
-    form it misses passes the act."""
-    if not isinstance(url, str) or not (any_form or ARTIFACT_URL.fullmatch(_bare_link(url))):
+    """True when `url` names the waiting page of `root`, false for a repo with no page. Two forms name it: a claude.ai
+    artifact link (ARTIFACT_URL, after _bare_link) with the page's artifact id, in any account's link, and the hosted
+    address (_names_hosted_page). Any other URL is false, even with the page's id as its last segment. `any_form` drops
+    the claude.ai link-shape test and compares the id alone, so a bare id or an http link names the page too: a guard
+    that refuses an act on the page needs it, since a form it misses passes the act."""
+    if not isinstance(url, str):
+        return False
+    if _names_hosted_page(root, url):
+        return True
+    if not (any_form or ARTIFACT_URL.fullmatch(_bare_link(url))):
         return False
     wanted = artifact_id(url)
     return bool(wanted) and any(artifact_id(link["url"]) == wanted for link in _page_links(root))
+
+
+def _names_hosted_page(root, url):
+    """True when `url` is at the hosted origin, with path "/" and the one `addr` of `root`'s hosted page
+    (hosted_page). Other query fields and the fragment are ignored. A repo with no hosted page matches no URL. The URL is
+    tested first, so only one at the hosted origin reads the repo."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        addr = urllib.parse.parse_qs(parts.query).get("addr")
+    except ValueError:
+        return False
+    if not addr or parts.path != "/" or not is_hosted_address(url):
+        return False
+    page = hosted_page(root)
+    return page is not None and addr == urllib.parse.parse_qs(urllib.parse.urlsplit(page).query)["addr"]
+
+
+HOSTED_ORIGIN = "hosted-origin"  # the layout key: the one origin, as https://<host>, that serves the hosted page
+# A named copy of `const ORG` in skills/waiting-page/host/core.mjs, whose ORG_ADDR serves no other account; Python
+# cannot import the Worker.
+HOSTED_OWNER = "swlshiv"
+PAGE_MARK = "waiting/meta/page.json"  # on the record branch; `"hosted": true` says the repo has switched to the hosted page
+_MARKS = {}  # root -> hosted_page's mark is true, so a process that asks twice starts git once
+ORIGIN = re.compile(r"https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")
+
+
+def _hosted_origin():
+    """The layout's hosted origin when it has the form https://<host> (a lower-case host with a dot, nothing else),
+    else None."""
+    origin = layout().get(HOSTED_ORIGIN)
+    return origin if isinstance(origin, str) and ORIGIN.fullmatch(origin) else None
+
+
+def is_hosted_address(url):
+    """True when `url` is at the hosted origin. A string test: it says nothing about which repo's page it is."""
+    origin = _hosted_origin()
+    return bool(origin) and isinstance(url, str) and url.startswith(origin + "/")
+
+
+def hosted_page(root):
+    """The hosted address of `root`'s page, <origin>/?addr=repo/<owner>-<repo>, else None. It needs an origin of the
+    HOSTED_OWNER account, the default record branch (the Worker reads no other) and the mark read as exactly true. An
+    unread mark is never a hosted address. The mark is read once per root per process."""
+    origin = _hosted_origin()
+    try:
+        parts = _hooks_module("mail").repo_parts(root)
+        if not origin or not parts or parts[0].lower() != HOSTED_OWNER or record_branch(root) != DEFAULT_RECORD_BRANCH:
+            return None
+    except (OSError, ValueError, ImportError, LayoutError):
+        return None
+    if root not in _MARKS:
+        _MARKS[root] = page_mark(root) is True
+    if not _MARKS[root]:
+        return None
+    return "%s/?addr=repo/%s-%s" % (origin, HOSTED_OWNER, parts[1])
+
+
+def page_mark(root):
+    """read_mark, with a read that failed as None. Not cached, so a caller that just fetched reads what it fetched."""
+    try:
+        return read_mark(root)
+    except UnreadMark:
+        return None
+
+
+def read_mark(root):
+    """The `hosted` value of PAGE_MARK on origin's default record branch, as last fetched: True, False, or None for no
+    such boolean or no such file. A git read that fails and a file that is not JSON raise UnreadMark. Cost: one
+    `git show`, stopped only on a hang (which writes its own temp files); no fetch, no other file written."""
+    try:
+        done = _nowindow_run(["git", "-C", root, "show", "refs/remotes/origin/%s:%s" % (DEFAULT_RECORD_BRANCH, PAGE_MARK)],
+                             capture_output=True, stdin=subprocess.DEVNULL,
+                             env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", LC_ALL="C"))
+        said = done.stderr.decode("utf-8", errors="replace")
+        if done.returncode != 0:
+            if "does not exist in" in said or "exists on disk, but not in" in said:  # git's words for no such file (LC_ALL=C)
+                return None
+            raise UnreadMark("could not be read: %s" % _hooks_module("mail").reason(said))
+    except (OSError, subprocess.SubprocessError, ImportError) as err:
+        raise UnreadMark("could not be read: %s" % type(err).__name__)
+    try:
+        found = json.loads(done.stdout.decode("utf-8"))
+    except ValueError:
+        raise UnreadMark("%s is not JSON" % PAGE_MARK)
+    value = found.get("hosted") if isinstance(found, dict) else None
+    return value if isinstance(value, bool) else None
 
 
 def names_a_registered_artifact(root, artifact):
@@ -451,7 +582,8 @@ def _registry(root, found, where):
             if not isinstance(target, str) or not target.strip("/") or target != target.strip():
                 raise LayoutError("%s: %s (id %s) export is not a path" % (where, label, entry_id))
             target = _safe(target, "%s: %s (id %s) export" % (where, label, entry_id)).strip("/")
-        out.append(dict(item, links=links, collections=list(names), export=target))
+        entry = dict(item, links=links, collections=list(names), export=target)
+        out.append(entry)
     if sum(1 for e in out if e["role"] == WAITING_ROLE) > 1:
         raise LayoutError("%s: %s holds more than one entry with the role %s" % (where, ARTIFACTS, WAITING_ROLE))
     return out
@@ -519,18 +651,24 @@ def _page_in(root, keys, where):
     return [] if found is None else [{"account": "", "url": _artifact_link(found, where)}]
 
 
-def _page_links(root):
-    """The waiting page links of `root`, [] when it has no page. A checkout with no extras file reads them from the
-    default branch's (_default_branch_extras); its own file always wins. A ref's file that does not hold a page is no page."""
+def _from_page_extras(root, read, none):
+    """`read(root, keys, where)` over the extras that hold `root`'s waiting page, else `none`. A checkout with no extras
+    file reads the default branch's (_default_branch_extras); its own file always wins. A ref's file that `read` refuses
+    is `none`."""
     if has_extras(root):
-        return _page_in(root, _read(_extras(root), True), _extras(root))
+        return read(root, _read(_extras(root), True), _extras(root))
     held = _default_branch_extras(root)
     if held is None:
-        return []
+        return none
     try:
-        return _page_in(root, *held)
+        return read(root, *held)
     except LayoutError:
-        return []
+        return none
+
+
+def _page_links(root):
+    """The waiting page links of `root`, [] when it has no page (_from_page_extras)."""
+    return _from_page_extras(root, _page_in, [])
 
 
 ACCOUNT_ENV = "CLAUDE_CODE_ACCOUNT_UUID"  # the environment value that names the session's account
@@ -601,12 +739,16 @@ def link_for_account(links, account):
     return next((link["url"] for link in links if link["account"] == account), None)
 
 
-def waiting_page(root, account=None):
-    """The URL of the waiting page of `root` (skill waiting-page): the link of `account` in the registry entry whose
-    role is "waiting-page", else its first link. An entry with no links falls through to the old "waiting-page" key. With no
+def waiting_page(root, account=None, hosted=True):
+    """The URL of the waiting page of `root` (skill waiting-page): its hosted address when it has one (hosted_page),
+    else the link of `account` in the registry entry whose role is "waiting-page", else its first link. An entry with no links falls through to the old "waiting-page" key. With no
     `account` it is the link of this session's account (session_account()), else the first link. Read from the extras file,
     mark or not; see _page_links for a checkout with none.
-    "unknown" when the repo has no page: a repo with no page is not an error."""
+    "unknown" when the repo has no page: a repo with no page is not an error. `hosted=False` leaves the hosted address
+    out and reads no page mark, for a caller that asks hosted_page only once it has something to say."""
+    address = hosted_page(root) if hosted else None
+    if address:
+        return address
     links = _page_links(root)
     if not links:
         return "unknown"
@@ -765,6 +907,18 @@ def devices(root):
     return [dict(table[item], id=item) for item in listed]
 
 
+PRIVACY_SLOT = "{privacy-stance}"  # an act that is this slot reads as the "privacy-stance" line, so each level holds no copy
+
+
+def privacy_stance():
+    """The owner's stance on what is private, one line: the "privacy-stance" key of lint/layout.json, its one home (decision
+    public-paths-no-scrub). Each caution level prints it, and hooks/privacy_stance.py judges by it."""
+    line = layout().get("privacy-stance")
+    if not isinstance(line, str) or not line.strip():
+        raise LayoutError("%s: no privacy-stance line" % LAYOUT_FILE)
+    return line
+
+
 def caution(root):
     """{level, facts, acts} for the repo at `root`: its "caution" key, else the level its "visibility"
     key maps to. A missing, non-string, "default" or unmapped visibility resolves to the layout's default,
@@ -776,7 +930,8 @@ def caution(root):
         if level not in layout().get("cautions", {}):
             raise LayoutError("%s: visibility-caution maps to no caution level" % LAYOUT_FILE)
     found = layout()["cautions"][level]
-    return {"level": level, "facts": list(found["facts"]), "acts": list(found["acts"])}
+    acts = [privacy_stance() if act == PRIVACY_SLOT else act for act in found["acts"]]
+    return {"level": level, "facts": list(found["facts"]), "acts": acts}
 
 
 def describe_devices(root):
@@ -825,10 +980,13 @@ def shared_resources(root):
     """[{name, owner, preflight, holds}] from the "shared-resources" key of `root`'s extras file, [] when
     it has none. owner is `<gh-owner>/<repo>`; preflight and holds are paths inside the owner repo. When
     `root` is the owner, its preflight file must exist. LayoutError names the extras file and the entry."""
-    found = _repo_keys(root).get(SHARED_RESOURCES)
+    where = layout().get("extras", "")  # from the root: an error is quoted where a machine's own paths must not go
+    try:
+        found = _repo_keys(root).get(SHARED_RESOURCES)
+    except LayoutError as err:
+        raise LayoutError(str(err).replace(_extras(root), where)) from err
     if found is None:
         return []
-    where = _extras(root)
     if not isinstance(found, list):
         raise LayoutError("%s: %s is not a list" % (where, SHARED_RESOURCES))
     names = set()

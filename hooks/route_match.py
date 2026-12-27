@@ -17,7 +17,7 @@ does not read), for the reader that must report an unread file as UNKNOWN.
 Cost: one file read per hook run that already runs, no process, no write. It never writes the rows file. A match
 runs each row's pattern once per call target, over at most MAX_TARGET_CHARS of it, and skips a pattern longer than
 MAX_PATTERN_CHARS.
-The surface is guard_core.is_cloud, the one home of the cloud check.
+The surface is shared_names.is_cloud, the one home of the cloud check.
 """
 import json
 import os
@@ -27,7 +27,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
-from shared_names import install_root  # noqa: E402  stdlib only: the one home of the install root
+from shared_names import SHELL_TOOLS, install_root, is_cloud  # noqa: E402  stdlib only: the shell tool names, the install root and the cloud check
 
 ROUTE_ROWS_SEAM = "GUARD_ROUTE_ROWS"
 # A stamped copy in hooks/guard.d/<id>/ holds no rows file, so the path goes through the install root (decision
@@ -57,9 +57,8 @@ def _compile(pattern):
 
 
 def surface():
-    """The session's surface. Loads guard_core here, so a hook with no row to judge never pays for the import."""
-    import guard_core
-    return "cloud" if guard_core.is_cloud() else "local"
+    """The session's surface."""
+    return "cloud" if is_cloud() else "local"
 
 
 def read_rows():
@@ -80,8 +79,8 @@ def load_rows():
 
 
 def call_target(tool_name, tool_input):
-    """The text a row's pattern is matched against: the command of a Bash call, else the tool name."""
-    if tool_name == "Bash":
+    """The text a row's pattern is matched against: the command of a shell call, else the tool name."""
+    if tool_name in SHELL_TOOLS:
         command = tool_input.get("command") if isinstance(tool_input, dict) else None
         return command if isinstance(command, str) else ""
     return tool_name if isinstance(tool_name, str) else ""

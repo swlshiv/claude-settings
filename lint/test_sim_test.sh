@@ -69,6 +69,11 @@
 #    still runs. A refusal makes no such call. It never writes a plist on disk, the host's defaults or ConnectHardwareKeyboard.
 #    On every one of those paths, bootstatus for the device runs before the first pref call (cases 118, 119, 92). Its own
 #    boot is the one place the tool boots it; the reuse path waits on the already booted device the same way.
+#  - Text size (step sim-text-size-reset): on the own-boot, reuse and hold paths, after bootstatus and before xcodebuild or
+#    CMD, the tool runs `xcrun simctl ui UDID content_size large` and reads the size back with `xcrun simctl ui UDID
+#    content_size`. A read that shows the old size is asked again within a short cap. A read that stays other than large, or
+#    fails, exits 1 before xcodebuild or CMD and names the size read. A path that runs no simulator makes no such call. The
+#    size found is not restored.
 #  - Overlapping starts (cases 113, 117): boots go one at a time under the boot lock, the folder state/sim-test.boot with
 #    the holder's pid. A run that waits for it says `waiting for the boot lock held by pid N`. It lists the devices again
 #    under the lock, then boots its own.
@@ -85,8 +90,8 @@ why=
 case_pass() { echo "PASS $1"; pass_n=$((pass_n + 1)); }
 case_fail() { echo "FAIL $1: $2"; fail=1; fail_n=$((fail_n + 1)); failed=${failed:+$failed, }$1; }
 end_case() { if [[ -z $why ]]; then case_pass "$1"; else case_fail "$1" "$why"; fi; why=; }
-# need MSG CMD...: the first failed need names the case's failure.
-need() { local msg=$1; shift; [[ -n $why ]] && return 0; "$@" || why=$msg; }
+# need MSG CMD...: the first failed need names the case's failure. A check may set seen to what it saw: it joins MSG.
+need() { local msg=$1 seen=; shift; [[ -n $why ]] && return 0; "$@" || why=$msg${seen:+ ($seen)}; }
 
 # ---- run folder (decisions/test-temp-standard.md) ----
 tmp_root=${TMPDIR:-/tmp}/claude-settings-tests
@@ -142,6 +147,7 @@ link_target=$work/store_target
 cat > "$stubs/xcodebuild" <<'SH'
 #!/bin/sh
 echo "xcodebuild $*" >> "$RUN/calls"
+echo "${COMPILE_QUEUE_SIM_BOOTED:-}" > "$RUN/sim_booted"
 udid=$(printf '%s\n' "$*" | sed -n 's/.*id=\([0-9A-Fa-f-]*\).*/\1/p')
 lock="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/sim-test.lock.$udid"
 if [ -d "$lock" ]; then
@@ -189,6 +195,11 @@ SH
 # STUB_KEYS_RC makes that read exit with its code after one stderr line; STUB_KEYS_HANG holds it, writing $RUN/keys_started,
 # for STUB_KEYS_HANG_SECS (default 60), then writes $RUN/keys_hang_done. STUB_KEYS_WRITE_RC makes the defaults write exit with that code after one stderr
 # line; otherwise the write prints nothing. STUB_SPAWN_* apply to every spawn, reads included.
+# `ui UDID content_size` prints accessibility-medium, the size the device kept, until `ui UDID content_size SIZE` sets
+# another. STUB_SIZE_KEEP makes the set change nothing; STUB_SIZE_LAG=N shows the new size from read N+1 after the set;
+# STUB_SIZE_RC makes each read exit with that code after one stderr line. STUB_SIZE_HANG holds a read: it writes
+# $RUN/size_started and waits for $RUN/size_release, which no case writes, then writes $RUN/size_hang_done. A hang the tool cuts
+# never reaches that write. The wait gives up after 600 turns of 0.1 s or more, so a tool that cuts nothing leaves no stub running.
 cat > "$stubs/xcrun" <<'SH'
 #!/bin/sh
 [ "$1" = simctl ] || exit 99
@@ -198,7 +209,7 @@ lockp="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/sim-test.lock"
 lease="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/sim-lease/leases.json"
 # boot, shutdown, spawn and bootstatus name a device in $2: lock_simctl says whether that device's lock folder exists.
 # list names no device (the tool lists before it picks one), so its record is n/a.
-case "$1" in boot|shutdown|spawn|bootstatus) held=no; [ -d "$lockp.$2" ] && held=yes ;; *) held=n/a ;; esac
+case "$1" in boot|shutdown|spawn|bootstatus|ui) held=no; [ -d "$lockp.$2" ] && held=yes ;; *) held=n/a ;; esac
 echo "$1 $held" >> "$RUN/lock_simctl"
 case "$1" in
   list) [ -n "${STUB_LIST_RC:-}" ] && exit "$STUB_LIST_RC"; case "$*" in
@@ -230,6 +241,18 @@ case "$1" in
   bootstatus) if [ -n "${STUB_BOOTSTATUS_HANG:-}" ]; then : > "$RUN/bootstatus_started"; sleep "${STUB_BOOTSTATUS_HANG_SECS:-60}" && : > "$RUN/bootstatus_hang_done"; fi
     [ -n "${STUB_BOOTSTATUS_RC:-}" ] && exit "$STUB_BOOTSTATUS_RC" ;;
   shutdown) rm -f "$RUN/booted.d/$2" ;;
+  ui) [ "$3" = content_size ] || exit 99
+    if [ -n "${4:-}" ]; then
+      [ -n "${STUB_SIZE_KEEP:-}" ] || { echo "$4" > "$RUN/size_set.$2"; echo 0 > "$RUN/size_reads.$2"; }
+    else
+      if [ -n "${STUB_SIZE_HANG:-}" ]; then : > "$RUN/size_started"; n=0
+        while [ ! -e "$RUN/size_release" ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
+        : > "$RUN/size_hang_done"; fi
+      [ -n "${STUB_SIZE_RC:-}" ] && { echo "xcrun stub: simctl ui refused" >&2; exit "$STUB_SIZE_RC"; }
+      n=$(cat "$RUN/size_reads.$2" 2>/dev/null); n=${n:-0}
+      if [ -e "$RUN/size_set.$2" ] && [ "$n" -ge "${STUB_SIZE_LAG:-0}" ]; then cat "$RUN/size_set.$2"; else echo accessibility-medium; fi
+      echo $((n + 1)) > "$RUN/size_reads.$2"
+    fi ;;
 esac
 exit 0
 SH
@@ -319,23 +342,28 @@ fresh() {
   rm -f "$work/spawn_hang_done" "$work/keys_hang_done" "$work/bootstatus_hang_done"
   rm -f "$work/lease_at_boot" "$work/lease_at_xc" "$work/loadavg" "$work/load_reads" "$work/boot_started" "$work/boot_release" \
     "$work/store_at_boot" "$work/spawn_record" "$work/spawn_started" "$work/bootstatus_started" "$work/xc_release" \
-    "$work/boot_counts"
+    "$work/boot_counts" "$work/sim_booted" "$work"/size_set.* "$work"/size_reads.* \
+    "$work/size_started" "$work/size_hang_done"
   devroot=$devdir; no_devices_seam=
   /bin/mkdir -p "$crashdir" "$work/home"
   fleet_json > "$work/devices.json"
 }
 # start_tool [VAR=value...]: starts the tool in its own process group, behind a hard timeout. Its stdout and stderr go
 # to run.std and run.err, or to $tool_out.std and $tool_out.err when tool_out is set (a second run in flight beside the
-# first). Defaults: a temp HOME, no CLAUDE_CONFIG_DIR, the crash dir in the run folder, a 1 s poll and
+# first). Both files are emptied here, before the tool starts: the background child opens its redirects later, and a poll
+# in between would read an earlier run's lines. Defaults: a temp HOME, no CLAUDE_CONFIG_DIR, the crash dir in the run folder, a 1 s poll and
 # a 2 s lock wait, a 1 s lease poll, CI and GITHUB_ACTIONS unset (sim-lease does nothing under them), and reports that
 # name DUO1, the Duo of slot 1. SIM_TEST_DEVICES_DIR is devdir, unless no_devices_seam is set (then it is unset, so the
 # tool uses its default root). Sets tool_pid and wd_pid. ARGS holds the tool's own arguments.
+# COMPILE_QUEUE_TASKPOLICY names no file, so no build is slowed: with CI unset, a Mac runs a slowed test as two xcodebuild
+# calls, the compile and then the test (hooks/compile-shims, tested in hooks/test_compile_queue_cpu.py).
 start_tool() {
+  : > "$work/${tool_out:-run}.std"; : > "$work/${tool_out:-run}.err"
   set -m
   devices_env=(SIM_TEST_DEVICES_DIR="$devdir")
   [[ -n ${no_devices_seam:-} ]] && devices_env=(-u SIM_TEST_DEVICES_DIR)
   env -u CLAUDE_CONFIG_DIR -u CI -u GITHUB_ACTIONS -u SIM_TEST_NOISE_WAIT "${devices_env[@]}" HOME="$work/home" SIM_TEST_CRASH_DIR="$crashdir" SIM_TEST_POLL=1 \
-    SIM_TEST_LOCK_WAIT=2 SIM_LEASE_POLL=1 \
+    SIM_TEST_LOCK_WAIT=2 SIM_LEASE_POLL=1 COMPILE_QUEUE_MEMORY_CRITICAL=0 COMPILE_QUEUE_TASKPOLICY="$work/no-taskpolicy" \
     STUB_CRASH_UDID="$DUO1" "$@" \
     "$script" "${ARGS[@]}" > "$work/${tool_out:-run}.std" 2> "$work/${tool_out:-run}.err" &
   tool_pid=$!
@@ -362,7 +390,12 @@ has_call() { grep -Fxq "$1" "$calls"; }
 # no_call_names TEXT: no logged simctl or xcodebuild call holds TEXT, as a UDID or a name does.
 no_call_names() { ! grep -Fq -- "$1" "$calls"; }
 rc_is() { [[ $rc -eq $1 ]]; }
-steps_are() { [[ "$(steps)" == "$1" ]]; }
+steps_are() {
+  local got; got=$(steps); seen=
+  [[ $got == "$1" ]] && return 0
+  seen="steps seen: '$got'"
+  return 1
+}
 # dest_is UDID: a logged xcodebuild call names this destination. Its other arguments are not checked.
 dest_is() { grep -Fq -- "-destination platform=iOS Simulator,id=$1" "$calls"; }
 # no_boot: no logged simctl boot call. The anchor takes `boot` followed by a space or the end of the line, so `simctl bootstatus`
@@ -384,6 +417,11 @@ hold_lock() { /bin/mkdir -p "$lockdir" && printf '%s\n' "$1" > "$lockdir/pid"; }
 # holder_ends_after SECS: sets holder_pid to a process alive now that exits in SECS. It is double-forked, so its parent
 # exits at once and no zombie is left for the tool to see as alive.
 holder_ends_after() { holder_pid=$(sh -c "sleep $1 > /dev/null 2>&1 & echo \$!"); }
+# lock_held_by_live: the Duo's lock folder names the live holder (holder_pid) in its pid file.
+lock_held_by_live() { [[ "$(cat "$lockdir/pid" 2>/dev/null)" == "$holder_pid" ]] && kill -0 "$holder_pid" 2>/dev/null; }
+# poll_for TRIES CMD...: runs CMD now and then every 0.5 s, up to TRIES runs, and returns at the first success. It waits for
+# a step the tool or the test has made, never for a fixed time: TRIES is a ceiling only.
+poll_for() { local n=$1; shift; while [ "$n" -gt 0 ]; do "$@" && return 0; n=$((n - 1)); "$REAL_SLEEP" 0.5; done; "$@"; }
 # lock checks: the stub records the lock at each xcodebuild call, and at each simctl call with yes or no.
 lock_seen() { test -e "$work/lock_during"; }
 lock_alive() { test -e "$work/lock_alive"; }
@@ -499,6 +537,7 @@ need "exit code" rc_is 0
 need "destination is the booted Duo" dest_is "$DUO1"
 need "steps are run only" steps_are "run "
 need "no lease taken" lease_not_held_at_xc
+need "a reused phone is marked as booted by this run" test "$(cat "$work/sim_booted")" = ""
 end_case "1 booted Duo is reused by UDID: no boot, no shutdown, no lease"
 
 fresh; booted "iPhone Duo" $DUO2; run
@@ -513,6 +552,7 @@ need "destination is that UDID" has_call "$DEST$DUO1"
 need "shutdown of that UDID" has_call "simctl shutdown $DUO1"
 need "steps are boot run shutdown" steps_are "boot run shutdown "
 need "exit code" rc_is 0
+need "a phone this run booted is not marked for compile-queue" test "$(cat "$work/sim_booted")" = 1
 end_case "4 none booted: boots the Duo the lease grants, tests, shuts that same Duo down"
 
 fresh; booted "iPad Pro 13-inch" $OTHER; run
@@ -648,15 +688,21 @@ need "pid in the lock is the tool's pid" lock_pid_is_tool
 need "lock gone after the run" lock_gone
 end_case "33 stale lock (dead pid) is taken over, rewritten to the tool's pid, freed after"
 
-fresh; holder_ends_after 1; hold_lock "$holder_pid"; run SIM_TEST_LOCK_WAIT=10
+fresh; holder_ends_after 60; hold_lock "$holder_pid"
+start_tool SIM_TEST_LOCK_WAIT=15
+# The holder ends only once the run says that it waits, so no timer races the run's start.
+need "waited: stderr names the holder's pid" poll_for 30 grep -Fq "waiting for the lock held by pid $holder_pid " "$work/run.err"
+need "no simctl boot while the holder lives" no_boot
+need "the lock still names the live holder" lock_held_by_live
+kill "$holder_pid" 2>/dev/null
+finish_tool
 need "scope: the run used DUO1, the Duo whose lock it waited for" dest_is "$DUO1"
 need "exit code" rc_is 0
-need "waited: stderr names the holder's pid" grep -Fq "$holder_pid" "$work/run.err"
 need "steps are boot run shutdown" steps_are "boot run shutdown "
 need "lock held during xcodebuild" lock_seen
 need "pid in the lock is the tool's pid" lock_pid_is_tool
 need "lock gone after the run" lock_gone
-end_case "34 live holder that ends in about 1 s: the run waits, then runs normally"
+end_case "34 live holder that ends once the run waits for it: the run then runs normally"
 
 # Crash loop: step sim-crash-loop-stop (roadmap record 55264090). Named incident: 7-minute simulator
 # crash loop, home repo.
@@ -796,7 +842,7 @@ copy_tool() {
   rm -rf "$1"
   /bin/mkdir -p "$1/bin"
   cp "$script" "$1/bin/sim-test"; cp "$sim_lease" "$1/bin/sim-lease"
-  cp -R "$root/hooks" "$1/hooks"; rm -f "$1/hooks/sim_boot_record.py"
+  python3 -I -c 'import shutil, sys; shutil.copytree(sys.argv[1], sys.argv[2], ignore=shutil.ignore_patterns("__pycache__"))' "$root/hooks" "$1/hooks"; rm -f "$1/hooks/sim_boot_record.py"
   if [ -f "$(dirname "$script")/sim-noise-services" ]; then cp "$(dirname "$script")/sim-noise-services" "$1/bin/"; fi
   chmod +x "$1/bin/sim-test" "$1/bin/sim-lease"
 }
@@ -983,9 +1029,6 @@ end_case "68 lock held through a --hold run: the child sees the lock with this t
 
 # ---- Cases 69 to 77: the queued duo run, simctl list failing, a hold past its time, a crash loop in a hold, and TERM
 # during the lease wait and during a boot.
-# poll_for TRIES CMD...: runs CMD now and then every 0.5 s, up to TRIES runs, and returns at the first success. It waits for
-# a step the tool or the test has made, never for a fixed time: TRIES is a ceiling only.
-poll_for() { local n=$1; shift; while [ "$n" -gt 0 ]; do "$@" && return 0; n=$((n - 1)); "$REAL_SLEEP" 0.5; done; "$@"; }
 # in_lease_file: this tool's pid is in leases.json, as a lease or as a place in the queue.
 in_lease_file() { lease_holds "$lease_file" "$tool_pid"; }
 # tool_ended: the tool has exited. A zombie counts as exited: finish_tool reaps it.
@@ -1148,6 +1191,7 @@ disable_call() { echo "simctl spawn $DUO1 launchctl disable user/foreground/$1";
 # spawn_count: the logged launchctl disable calls, the noise step's only. The pref step's calls are counted by keys_reads and keys_writes.
 spawn_count() { grep -c '^simctl spawn [^ ]* launchctl disable ' "$calls"; }
 no_spawn() { [[ "$(spawn_count)" -eq 0 ]]; }
+no_size_call() { ! grep -Eq '^simctl ui [^ ]+ content_size' "$calls"; }
 # keys_calls: every logged defaults call on any device, the pref step's read and write alike. no_keys: none was made.
 keys_calls() { grep -Ec '^simctl spawn [^ ]+ defaults ' "$calls"; }
 no_keys() { [[ "$(keys_calls)" -eq 0 ]]; }
@@ -1214,10 +1258,12 @@ fresh; run CI=true
 need "no-op lease: exit 1, no boot, no xcodebuild" refused_clean
 need "no-op lease: no disable call" no_spawn
 need "no-op lease: no pref call" no_keys
+need "no-op lease: no text-size call" no_size_call
 fresh; run STUB_BOOT_RC=1
 need "failed boot: exit non-zero, boot tried, no xcodebuild" failed_boot_clean
 need "failed boot: no disable call" no_spawn
 need "failed boot: no pref call" no_keys
+need "failed boot: no text-size call" no_size_call
 end_case "84 control: list failure, no-op lease and a failed boot make no disable call and no pref call"
 
 fresh; run STUB_SPAWN_RC=1 STUB_RC=65
@@ -1346,7 +1392,8 @@ end_case "92 TERM during a hanging bootstatus: the tool ends before the hang end
 # no_noise_output: the run says nothing about the noise step: no spawn, bootstatus, launchctl, domain, bound or label.
 no_noise_output() { no_spawn_output && ! grep -Eq 'bootstatus|noise' "$work/run.std" "$work/run.err"; }
 # bounded_noise_case VAR SECS_VAR MARKER [reuse|hold|lag]: a run whose stub hangs when VAR is set (SECS_VAR is 60 s), with
-# SIM_TEST_NOISE_WAIT=2 cutting the hang. The tool must end before the hang does (hang_cut_first), with xcodebuild run,
+# SIM_TEST_NOISE_WAIT=8 cutting the hang. The bound is also the text-size step's, which is healthy here, so it is far above
+# what that step needs on a loaded machine. The tool must end before the hang does (hang_cut_first), with xcodebuild run,
 # xcodebuild's exit code, the booted Duo shut down, the lock freed, and no output about the noise step.
 # With reuse as the fourth argument the fixture is a booted Duo: no boot and no shutdown, and the Duo is left running.
 # With hold as the fourth argument the run is `--hold -- CMD` on an own boot: CMD runs after the bounded step, and the tool
@@ -1359,7 +1406,7 @@ bounded_noise_case() {
   if [[ ${4:-} == reuse ]]; then booted "iPhone Duo" $DUO1; fi
   if [[ ${4:-} == hold ]]; then ARGS=(--hold -- "$hold_cmd"); fi
   if [[ ${4:-} == lag ]]; then lag=10; fi
-  start_tool SIM_TEST_NOISE_WAIT=2 "$1=1" "$2=60" STUB_RC=65 STUB_LAG="$lag"
+  start_tool SIM_TEST_NOISE_WAIT=8 "$1=1" "$2=60" STUB_RC=65 STUB_LAG="$lag"
   ARGS=(-scheme X)
   poll_for 130 hang_began_or_ended "$3"
   need "the hang began (marker $3)" test -e "$work/$3"
@@ -1386,10 +1433,10 @@ bounded_noise_case() {
 }
 
 bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_started
-end_case "93 bootstatus hangs with SIM_TEST_NOISE_WAIT=2: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
+end_case "93 bootstatus hangs with SIM_TEST_NOISE_WAIT=8: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 bounded_noise_case STUB_SPAWN_HANG STUB_SPAWN_HANG_SECS spawn_started
-end_case "94 a disable call hangs with SIM_TEST_NOISE_WAIT=2: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
+end_case "94 a disable call hangs with SIM_TEST_NOISE_WAIT=8: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 # Case 95 is a control: a prompt bootstatus under the default bound. The bound must change nothing here.
 fresh; run
@@ -1666,8 +1713,6 @@ no_boot_of() { ! has_call "simctl boot $1"; }
 no_run_names() { ! grep -E '^(simctl |xcodebuild)' "$calls" | grep -Fq -- "$1"; }
 # not_booted UDID: the fixture lists no booted device with UDID.
 not_booted() { ! grep -Fq "($1) (Booted)" "$booted_file"; }
-# lock_held_by_live: the Duo's lock folder names the live holder (holder_pid) in its pid file.
-lock_held_by_live() { [[ "$(cat "$lockdir/pid" 2>/dev/null)" == "$holder_pid" ]] && kill -0 "$holder_pid" 2>/dev/null; }
 # no_lease_file: no lease is on file, so no lease names the holder.
 no_lease_file() { [[ ! -e $lease_file ]]; }
 
@@ -1793,6 +1838,23 @@ bootstatus_before_pref() {
   [[ -n $b && -n $p && $b -lt $p ]]
 }
 
+# size_before_run UDID [N]: `large` is set on UDID, then read N times or more (default 1), all before the first xcodebuild or CMD.
+size_before_run() {
+  awk -v set="simctl ui $1 content_size large" -v get="simctl ui $1 content_size" -v want="${2:-1}" '
+    $0 == set { s = 1; next }
+    s && $0 == get { n++; next }
+    /^(xcodebuild|cmd )/ { ran = 1; exit }
+    END { exit !(ran && n >= want) }' "$calls"
+}
+# bootstatus_before_size UDID: a bootstatus call on UDID is logged before the first text-size call.
+bootstatus_before_size() {
+  local b s
+  b=$(first_line "^simctl bootstatus $1( |\$)")
+  s=$(first_line '^simctl ui [^ ]+ content_size')
+  [[ -n $b && -n $s && $b -lt $s ]]
+}
+size_named() { grep -Fq accessibility-medium "$work/run.out"; }
+
 # Case 118: own boot, answer 1. bootstatus comes first; the read comes after the boot; one write follows, before xcodebuild.
 # Two pref calls in all.
 fresh; run STUB_KEYS_VALUE=1
@@ -1804,6 +1866,8 @@ need "the write came before xcodebuild" write_before_run "$DUO1"
 need "exactly two pref calls: one read, one write" test "$(keys_calls)" -eq 2
 need "exit code 0" rc_is 0
 need "steps are boot run shutdown" steps_are "boot run shutdown "
+need "text size large was set and read back before xcodebuild" size_before_run "$DUO1"
+need "bootstatus came before the first text-size call" bootstatus_before_size "$DUO1"
 end_case "118 own boot, pref answer 1: bootstatus first, then one read after the boot, then one write -bool false on the booted UDID, before xcodebuild"
 
 # Case 119: reuse path, answer 1. bootstatus comes first, then one read and one write on the reused UDID, before xcodebuild; no boot.
@@ -1816,6 +1880,8 @@ need "exactly two pref calls: one read, one write" test "$(keys_calls)" -eq 2
 need "reuse: no boot" no_boot
 need "exit code 0" rc_is 0
 need "steps are run only" steps_are "run "
+need "text size large was set and read back on the reused UDID before xcodebuild" size_before_run "$DUO1"
+need "bootstatus came before the first text-size call" bootstatus_before_size "$DUO1"
 end_case "119 reuse path, pref answer 1: bootstatus first, then one read, then one write -bool false on the reused UDID, before xcodebuild, with no boot"
 
 # Case 120: --hold -- CMD on an own boot, answer 1. The read and the write both come before the child runs.
@@ -1825,6 +1891,7 @@ need "the pref was read once on the held UDID" read_once_on "$DUO1"
 need "the pref was written once on the held UDID" write_once_on "$DUO1"
 need "the write came before the child" write_before_run "$DUO1"
 need "exit code is the child's, 7" rc_is 7
+need "text size large was set and read back on the held UDID before CMD" size_before_run "$DUO1"
 end_case "120 --hold -- CMD, own boot, pref answer 1: one read and one write -bool false on the held UDID, both before CMD"
 
 # Case 121: --hold -- CMD on a booted Duo, answer 1. Same claims, with no boot.
@@ -1834,6 +1901,7 @@ need "the pref was written once on the held UDID" write_once_on "$DUO1"
 need "the write came before the child" write_before_run "$DUO1"
 need "reuse: no boot" no_boot
 need "exit code is the child's, 7" rc_is 7
+need "text size large was set and read back on the held UDID before CMD" size_before_run "$DUO1"
 end_case "121 --hold -- CMD, reuse, pref answer 1: one read and one write -bool false on the held UDID, both before CMD, no boot"
 
 # Case 122: answer 0 (false) on all three paths: one read, and no write.
@@ -1886,12 +1954,12 @@ end_case "126 TERM during a hanging pref read on a reused Duo: the tool ends bef
 # Case 127: the hanging pref read is bounded by SIM_TEST_NOISE_WAIT on an own boot: xcodebuild runs and the tool ends in time.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started
 need "no output names the pref" no_keys_output
-end_case "127 a pref read hangs with SIM_TEST_NOISE_WAIT=2, own boot: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
+end_case "127 a pref read hangs with SIM_TEST_NOISE_WAIT=8, own boot: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
 
 # Case 128: the same bound on a reused Duo: no boot, xcodebuild still runs, and the tool ends in time.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started reuse
 need "no output names the pref" no_keys_output
-end_case "128 a pref read hangs with SIM_TEST_NOISE_WAIT=2, reuse: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
+end_case "128 a pref read hangs with SIM_TEST_NOISE_WAIT=8, reuse: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
 
 # Case 129: the host is untouched. The write is the subject, so its scope is checked first: without it the host checks
 # pass for no reason.
@@ -1948,17 +2016,17 @@ bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_sta
 script=$saved_script
 end_case "132 no bin/sim-noise-services on an own boot: bootstatus still runs before the pref read, no disable call is made, and a hanging bootstatus stays bounded with xcodebuild run"
 
-# Case 133: the hold path, own boot, a pref read that hangs with SIM_TEST_NOISE_WAIT=2 (new: none covers a hold hang). The held
+# Case 133: the hold path, own boot, a pref read that hangs with SIM_TEST_NOISE_WAIT=8 (new: none covers a hold hang). The held
 # CMD still runs after the bounded step, and the tool ends before the hang ends, with CMD's exit code.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started hold
 need "no output names the pref" no_keys_output
-end_case "133 --hold -- CMD, own boot, a pref read hangs with SIM_TEST_NOISE_WAIT=2: CMD runs after the bounded step, the tool ends before the hang ends with exit code 7, the Duo is shut down, and no output names the pref"
+end_case "133 --hold -- CMD, own boot, a pref read hangs with SIM_TEST_NOISE_WAIT=8: CMD runs after the bounded step, the tool ends before the hang ends with exit code 7, the Duo is shut down, and no output names the pref"
 
 # Case 134: a tool slower than the bound still passes (new: none covers a tool that ends late, after the bound). The bootstatus
-# hangs, SIM_TEST_NOISE_WAIT=2 cuts it, and then xcodebuild takes 10 s more (STUB_LAG). Only the hang's end decides: the tool
+# hangs, SIM_TEST_NOISE_WAIT=8 cuts it, and then xcodebuild takes 10 s more (STUB_LAG). Only the hang's end decides: the tool
 # ends at about 12 s, well before the 60 s hang does, so the case passes. Its cost is that 10 s of lag.
 bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_started lag
-end_case "134 a slow tool after the bound: bootstatus hangs with SIM_TEST_NOISE_WAIT=2 and xcodebuild takes 10 s more; the tool still ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
+end_case "134 a slow tool after the bound: bootstatus hangs with SIM_TEST_NOISE_WAIT=8 and xcodebuild takes 10 s more; the tool still ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 # Case 135: the compile-slot wait has no cap (owner, 14:52 CST Dec 21 2026). A compile-queue stub beside a copy of the tool logs its
 # arguments, then runs the command after `--`. With COMPILE_QUEUE_WAIT_S unset the call carries no --wait, so the 540 s default is
@@ -1981,6 +2049,172 @@ script=$work/cqtool/bin/sim-test; run COMPILE_QUEUE_WAIT_S=7; script=$saved_scri
 need "control: the queue stub was called" test -s "$work/cq_args"
 need "control: the caller's own cap 7 goes through as --wait 7" test "$(cq_wait_arg)" = 7
 end_case "135 the compile-slot wait has no cap: with no COMPILE_QUEUE_WAIT_S the compile-queue call carries no --wait; a caller's own COMPILE_QUEUE_WAIT_S=7 still goes through as --wait 7"
+
+# Case 136: start_tool empties both streams before it starts the tool, so no poll reads an earlier run's text.
+# start_late is start_tool with the child held before it opens its redirects, so what is read on return is the parent's
+# own work. The tool is `true`.
+eval "$(declare -f start_tool | sed -e '1s/^start_tool/start_late/' -e 's/env -u CLAUDE_CONFIG_DIR/"$REAL_SLEEP" 0.5 \&\& &/')"
+fresh
+need "fixture: start_late holds the child" grep -Fq '"$REAL_SLEEP" 0.5 && env' <<< "$(declare -f start_late)"
+real_script=$script; script=true
+for tool_out in '' late; do
+  stream=$work/${tool_out:-run}
+  echo "earlier run" > "$stream.std"; echo "earlier run" > "$stream.err"
+  start_late
+  need "${stream##*/}.std is empty before the tool starts" test ! -s "$stream.std"
+  need "${stream##*/}.err is empty before the tool starts" test ! -s "$stream.err"
+  finish_tool
+done
+script=$real_script; tool_out=
+end_case "136 the tool's stdout and stderr files hold no earlier run's text once start_tool returns"
+
+# Case 137: a child the tool has forked holds the tool's traps until it resets them. A TERM in that gap (the --for stop,
+# stop_child) runs `exit 130` and then cleanup in the child, while the tool still holds the simulator, the lease and the
+# lock. The gap cannot be timed from outside, so the harness (lint/_test_forked.sh) takes the tool's own functions and trap
+# lines, sets up what a run holds, and ends a forked child by TERM with those traps set. The control: the harness is the
+# tool's own process there, so its own exit still cleans up.
+. "$root/lint/_test_forked.sh"
+forked=$work/forked
+# forked_world: a fresh stub state and what a run holds, with the tool's functions and trap lines read.
+forked_world() {
+  fresh
+  rm -rf "$forked"; /bin/mkdir -p "$forked/bin" "$forked/lock" "$work/booted.d"
+  printf '%s\n' '#!/bin/sh' 'echo "sim-lease $*" >> "$RUN/calls"' > "$forked/bin/sim-lease"
+  chmod +x "$forked/bin/sim-lease"
+  forked_read "$script" "$forked" '^trap '
+}
+# forked_tool CHILD: run the tool's own process. With CHILD not empty, a forked child ends by TERM first.
+forked_tool() { F=$forked H=$root/lint/_test_forked.sh UDID=$DUO1 CHILD=$1 /bin/bash "$forked/harness" > "$forked/out" 2>&1; }
+forked_harness() {
+  cat > "$forked/harness" <<'SH'
+. "$H"
+. "$F/functions"
+self_dir=$F/bin
+booted_by_me=$UDID recorded=1 have_lease=1 child= noise_step=
+have_lock=1 LOCK=$F/lock have_boot_lock= BOOT_LOCK=
+TAKE_OUT=$F/take
+echo $$ > "$LOCK/pid"
+: > "$TAKE_OUT"
+if [ -n "$CHILD" ]; then
+  forked_child "$F"
+  cp "$RUN/calls" "$F/calls_after_child"
+  [ -f "$LOCK/pid" ] && : > "$F/lock_after_child"
+  [ -f "$TAKE_OUT" ] && : > "$F/take_after_child"
+fi
+eval "$(cat "$F/traps")"
+exit 0
+SH
+}
+forked_world; forked_harness
+forked_tool child
+need "scope: the tool's cleanup function was read" grep -q '^cleanup() {' "$forked/functions"
+need "scope: the tool's EXIT trap was read" grep -q '^trap .* EXIT' "$forked/traps"
+need "scope: TERM ran the inherited trap in the child, which exited 130" grep -Fxq 130 "$forked/child_rc"
+need "the forked child shut no simulator down" test -z "$(grep '^simctl shutdown' "$forked/calls_after_child")"
+need "the forked child gave no lease back" test -z "$(grep '^sim-lease give' "$forked/calls_after_child")"
+need "the forked child left the device lock" test -e "$forked/lock_after_child"
+need "the forked child left the take's output file" test -e "$forked/take_after_child"
+need "control: the tool's own exit shuts the simulator down" has_call "simctl shutdown $DUO1"
+need "control: the tool's own exit gives the lease back" grep -q '^sim-lease give --pid ' "$calls"
+need "control: the tool's own exit frees the lock" test ! -e "$forked/lock"
+end_case "137 a forked child of the tool that ends by TERM with the tool's traps shuts nothing down, gives no lease back and frees no lock"
+
+# Case 138: the pid read that tells the tool's own process from a child gives nothing (the sh does not start). The tool's
+# own process still cleans up.
+forked_world; forked_harness; forked_no_pid_read "$forked"
+forked_tool ''
+need "scope: the cleanup's pid read ran and printed nothing" test -e "$forked/no_pid_ran"
+need "with no pid read, the tool's own exit shuts the simulator down" has_call "simctl shutdown $DUO1"
+need "with no pid read, the tool's own exit gives the lease back" grep -q '^sim-lease give --pid ' "$calls"
+need "with no pid read, the tool's own exit frees the lock" test ! -e "$forked/lock"
+need "with no pid read, the tool's own exit removes the take's output file" test ! -e "$forked/take"
+end_case "138 the pid read gives nothing: the tool's own exit still shuts down, gives the lease back and frees the lock"
+
+# Case 139: stop_child's child drops its first TERM, as a forked child does before it resets the traps. The child here
+# exits on the second. stop_child's one-second ticks are counted, not timed: the harness's sleep is one tick, and it waits
+# for the child to act on the TERMs sent so far (its cap is a hang guard).
+forked_world
+printf '%s\n' 'n=0' "trap 'n=\$((n + 1)); echo TERM >> \"\$F/terms\"; [ \$n -lt 2 ] || exit 0' TERM" ': > "$F/ready"' \
+  'i=0; while [ $i -lt 1200 ]; do "$REAL_SLEEP" 0.05; i=$((i + 1)); done' > "$forked/stubborn"
+cat > "$forked/harness" <<'SH'
+. "$F/functions"
+: > "$F/terms"
+ticks=0
+sleep() {
+  local i=0 n
+  ticks=$((ticks + 1))
+  while [ $i -lt 40 ]; do
+    n=$(grep -c . "$F/terms")
+    [ "$n" -ge 1 ] && [ "$ticks" = 1 ] && break
+    [ "$n" -ge 2 ] && ! kill -0 "$child" 2>/dev/null && break
+    "$REAL_SLEEP" 0.05; i=$((i + 1))
+  done
+}
+noise_step=
+F=$F REAL_SLEEP=$REAL_SLEEP /bin/bash "$F/stubborn" &
+child=$!
+i=0; while [ ! -e "$F/ready" ] && [ $i -lt 200 ]; do "$REAL_SLEEP" 0.05; i=$((i + 1)); done
+stop_child
+echo $? > "$F/stop_rc"
+echo "$ticks" > "$F/ticks"
+SH
+F=$forked REAL_SLEEP=$REAL_SLEEP /bin/bash "$forked/harness" > "$forked/out" 2>&1
+need "scope: the tool's stop_child was read" grep -q '^stop_child() {' "$forked/functions"
+need "scope: the child got the first TERM" grep -q TERM "$forked/terms"
+need "the child ended by its own exit after a second TERM, not by KILL (exit $(cat "$forked/stop_rc"))" grep -Fxq 0 "$forked/stop_rc"
+need "stop_child ended within 3 of its 10 one-second ticks (took $(cat "$forked/ticks"))" test "$(cat "$forked/ticks")" -le 3
+end_case "139 stop_child's child drops the first TERM: a second TERM ends it, well before the 10 s"
+
+# Case 140: a text size that stays other than large, or that cannot be read, runs no test and no CMD (new: none covers the
+# text size). The run still cleans up what it took.
+fresh; run STUB_SIZE_KEEP=1
+need "own boot: exit 1" rc_is 1
+need "own boot: no xcodebuild" no_xcodebuild
+need "own boot: the booted Duo is shut down" steps_are "boot shutdown "
+need "own boot: the output names the size read" size_named
+need "own boot: the lease is released" lease_released
+need "own boot: the lock is gone" lock_gone
+fresh; booted "iPhone Duo" $DUO1; run STUB_SIZE_KEEP=1
+need "reuse: exit 1" rc_is 1
+need "reuse: no xcodebuild" no_xcodebuild
+need "reuse: the Duo is left running" no_shutdown
+need "reuse: the output names the size read" size_named
+need "reuse: the lock is gone" lock_gone
+fresh; booted "iPhone Duo" $DUO1; ARGS=(--hold -- "$hold_cmd"); run STUB_SIZE_KEEP=1; ARGS=(-scheme X)
+need "hold: exit 1" rc_is 1
+need "hold: CMD did not run" test ! -e "$work/cmd_udid"
+fresh; run STUB_SIZE_RC=1
+need "own boot, failed read: exit 1" rc_is 1
+need "own boot, failed read: no xcodebuild" no_xcodebuild
+need "own boot, failed read: the booted Duo is shut down" steps_are "boot shutdown "
+fresh; booted "iPhone Duo" $DUO1; run STUB_SIZE_RC=1
+need "reuse, failed read: exit 1" rc_is 1
+need "reuse, failed read: no xcodebuild" no_xcodebuild
+# A read that never returns. The bound leaves the healthy calls before the read far more time than they need.
+fresh
+LIMIT=90
+run SIM_TEST_NOISE_WAIT=8 STUB_SIZE_HANG=1
+LIMIT=20
+need "scope: the size read was held" test -e "$work/size_started"
+need "the tool cut the held read: it did not run to its own end" test ! -e "$work/size_hang_done"
+need "exit 1" rc_is 1
+need "no xcodebuild" no_xcodebuild
+need "the output says that the size was not read in time" grep -Fq "was not read within" "$work/run.out"
+need "the booted Duo is shut down" steps_are "boot shutdown "
+need "the lease is released" lease_released
+need "the lock is gone" lock_gone
+end_case "140 a text size that does not read large, or cannot be read, or whose read hangs past SIM_TEST_NOISE_WAIT: exit 1 before xcodebuild or CMD, with the size named (own boot, reuse, hold)"
+
+# Case 141: the old size on the first read, large on the second: the run goes on.
+fresh; run STUB_SIZE_LAG=1
+need "own boot: exit code 0" rc_is 0
+need "own boot: large was read on a second read before xcodebuild" size_before_run "$DUO1" 2
+need "own boot: steps are boot run shutdown" steps_are "boot run shutdown "
+fresh; booted "iPhone Duo" $DUO1; run STUB_SIZE_LAG=1
+need "reuse: exit code 0" rc_is 0
+need "reuse: large was read on a second read before xcodebuild" size_before_run "$DUO1" 2
+need "reuse: steps are run only" steps_are "run "
+end_case "141 a text size that shows large on the second read: the run passes (own boot and reuse)"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail

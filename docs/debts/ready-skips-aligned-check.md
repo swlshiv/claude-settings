@@ -1,0 +1,6 @@
+# Marking a pull request ready can turn it red over a line in its description
+
+- **What.** In a child repo, the step "Check that a record and the rules that cite it change together" reads the pull request's description for `Rules checked:` lines. It runs on a ready run, never on a draft. `merge --ready` does not run it, so a changed record that a rule cites turns the first ready run red. The fix is a line in the description and a new commit, then the whole run again. Seen three times on 2026-12-24 in swlshiv/mailaudit (497, 498, 499), and once in swlshiv/ios-adblock, where the lane lint caught it before the merge. In 498 the new commit also runs the Duo tests on eight Macs again.
+- **Where.** `merge/merge.py`, the `--ready` step; `probe_aligned` in `lint/compliance_probes.py`; `actions/claude-md-cites`.
+- **Decision.** `child-cites-not-copies` (the step runs on pull requests); debt `aligned-needs-pr-base` (the probe needs a base from outside a pull request).
+- **Retire.** `merge --ready` runs the probe with the live description and the merge base, and refuses with the lines to add. A case in `merge/test_merge.py` shows a changed, cited record refused before the pull request leaves draft, and passed once its line is there.

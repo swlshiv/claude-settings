@@ -15,12 +15,14 @@ import re
 import shlex
 import sys
 
+import guard_builder_js_merge
 import guard_core
 from guard_checkout import drive_form_cwd
 from guard_cite import RECORD_LAYOUT_FILE
 from guard_core import (
     AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, MARK_START, MARK_STOP, POWERSHELL_CALL, REPLAY_MARKS, ROLE_MARK,
-    WRITER_ROLE, _expanded, agent_role, basename, is_worktree, layout_module, mark_role, norm, record, refuse,
+    WRITER_ROLE, _expanded, agent_role, basename, cut_case_patterns, is_worktree, layout_module, mark_role, norm, record,
+    refuse, split_segments,
 )
 from guard_frozen import _shell_write_hit, interpreter_write_hit
 from guard_merge import settings_roots
@@ -403,21 +405,38 @@ def workflow_command_tests(command: str) -> set:
     return found
 
 
+def workflow_without_case_patterns(script):
+    """The command lines of one `run:` script with each `case` header and pattern cut out, since neither runs
+    a command; what follows a pattern's `)` stays. A line with nothing cut stays as written. A script this
+    cannot follow to every `esac` is returned whole, so a misread never hides a test run."""
+    commands, stack = [], []   # `stack`: the open `case`s across lines (`cut_case_patterns`)
+    for line in script:
+        ends = []
+        segments = split_segments(line, ends)
+        kept = cut_case_patterns(segments, ends, stack)
+        if kept is None:
+            return script
+        commands.extend([text for text in kept if text.strip()] if kept != segments else [line])
+    return script if stack else commands
+
+
 def workflow_run_commands(text: str):
-    """The command lines of every `run:` in `text`: an inline value, or each line of a block scalar."""
-    commands, block = [], None
+    """The command lines of every `run:` in `text`: an inline value, or each line of a block scalar, without
+    `case` patterns."""
+    scripts, block = [], None
     for line in text.splitlines():
         if block is not None:
             if not line.strip() or len(line) - len(line.lstrip()) > block:
-                commands.append(line.strip())
+                scripts[-1].append(line.strip())
                 continue
             block = None
         opened = WORKFLOW_RUN_BLOCK.match(line)
         if opened:
             block = len(opened.group(1)) + (2 if line.lstrip().startswith("- ") else 0)
+            scripts.append([])
         elif WORKFLOW_RUN_PREFIX.match(line):
-            commands.append(WORKFLOW_RUN_PREFIX.sub("", line, count=1))
-    return commands
+            scripts.append([WORKFLOW_RUN_PREFIX.sub("", line, count=1)])
+    return [command for script in scripts for command in workflow_without_case_patterns(script)]
 
 
 def workflow_invoked_tests(text: str) -> set:
@@ -882,7 +901,7 @@ def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str
             if pairs and all(workflow_test_steps_only(o, n) for o, n in pairs):
                 return ""
         # `session_id` is the parent's, the same for an agent (decision
-        # an-agent-outside-its-home-tree-must-stop), and so is the id in the scratchpad path.
+        # agent-outside-home-tree-stops), and so is the id in the scratchpad path.
         # Another session's scratchpad is neither this one's nor "outside a repository".
         if in_any_session_scratchpad(full):
             return target
@@ -1250,7 +1269,10 @@ MERGE_TEST_REASONS = {
     "new": "Your merge result holds a new test case that no parent had.",
     "config": "Your merge result changes test config beyond one parent's version.",
     "mutation": "A merge that conflicts in a mutation test goes to a test-author, whatever you keep.",
-    "unread": "The guard could not read a test file of this merge, so it cannot tell that every case survived.",
+    "unread": "The guard could not read a test file of this merge, so it cannot tell that every case survived."
+              " In a JavaScript or TypeScript test file, keep both added tests whole, one after the other."
+              " This passes only for tests added at top level (column 0, outside any describe block), where neither"
+              " side edited a line. Otherwise run 'git merge --abort' and report.",
 }
 # The classes in the order the reason names them, when a file holds more than one.
 MERGE_TEST_ORDER = ("unread", "lost", "renamed", "moved", "skip", "body", "new")
@@ -1705,7 +1727,8 @@ def builder_merge_test_why(root: str, top: str, rel: str, paths, new=None) -> st
     """Why a builder's resolution of the conflicted test path `rel` is refused: a key of `MERGE_TEST_REASONS`;
     '' when it keeps every test case of both parents as the parents have it. `paths` holds the files the
     resolution changed, for a case moved to another test file. A mutation test is always refused. Test config
-    must equal one parent's version. Any test file the check cannot parse as python is unread."""
+    must equal one parent's version. A JS or TS test file passes when both added sides are kept whole
+    (hooks/guard_builder_js_merge.py). Any other test file that is no python the check can parse is unread."""
     if is_mutation_test_rel(rel):
         return "mutation"
     parents = merge_parent_revs(root, new)
@@ -1719,7 +1742,7 @@ def builder_merge_test_why(root: str, top: str, rel: str, paths, new=None) -> st
     if is_test_config_rel(rel) and not is_test_rel(rel):
         return "" if any(same_text(result, text_at(root, p, rel, top)) for p in parents) else "config"
     if not rel.lower().endswith(".py"):
-        return "unread"
+        return guard_builder_js_merge.why(root, top, rel, parents, new)
     texts = [text_at(root, p, rel, top, missing=None) for p in parents]
     read = [test_file_parts(text or "") for text in [result] + texts]
     if None in read:

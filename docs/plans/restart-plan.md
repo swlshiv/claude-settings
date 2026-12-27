@@ -164,7 +164,7 @@ for the guard test file split.
   consultant. The owner starts it on demand in claude-settings; no coordinator starts it. It talks with
   the owner, runs read-only audits, keeps one plan file rewritten in place, and sends each ruling to
   triage. A finding about another repo goes to that repo's triage. It builds what the owner asks of it and merges its own pull requests. Its rulings count with the owner's authority, but they are not owner rulings: each is marked `consultant, <ISO date> <time> CST: <plain statement>`, never `owner`. It ends when its plan lands. The
-  name "advisor" is not used, since the built-in advisor (`advisorModel`) has it. Home: decision
+  name "advisor" is not used, since the built-in advisor had it. Home: decision
   session-tiers and GLOSSARY.md.
 
 ### 3.1 Checks that can refuse a merge run in CI
@@ -674,7 +674,7 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   claude.md or mechanically idk or a judge that scans and says hey you yappin too much)". The reply
   judge gains one item: a reply longer than its reader needs, judged by who reads it, never by a word
   count (R37). It flags and never refuses. Home: agents/*.md; decisions agent-model-cap and
-  reply-judge-samples-never-refuses.
+  reply-judge-never-refuses.
 
 - **R38. The repeat judge skips its own thread and marks without blocking.** Read 13:00 CST Nov 11:
   decision owner-feedback-inbox, Repeats (owner 2026-11-01 17:57 CST, "a model's meaning match, no
@@ -703,7 +703,7 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
      like how it identifies when shared mistakes and other stuff happens". The reply judge gains one
      item: a reply that names a flaw in a ruling but leaves it to the owner's authority, with no measure
      or fix. It flags, like its other items, and never refuses.
-  Home: decision question-form; decision reply-judge-samples-never-refuses; rule
+  Home: decision question-form; decision reply-judge-never-refuses; rule
   outcomes-stale-decision-protocol.
 
 - **R44. Child repos follow claude-settings, with cited exceptions only.** Owner 14:05 CST Nov 11: "on
@@ -713,9 +713,9 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   repos, owner 2026-11-02 14:02 CST: a child contradicts a parent line only where it cites it as a
   known exemption, with the owner's grant). What enforces it: probe group restates catches copied
   record text only; skill compliance-check runs only when asked; claude-settings actions in child CI
-  are pinned and move only when a session notices (decision action-pins-follow-sessions, which names
-  seven pins that drift unseen). That decision's "no bot, no schedule" leaned on the timer ban that
-  3.15 relaxed. Nothing flags a child line that contradicts a parent rule without an exemption.
+  pin `@stable` and follow main with no edit (decision action-pins-follow-sessions). A SHA pin of one
+  needs an exemption with the owner's grant. That decision's "no bot, no schedule" leaned on the timer
+  ban that 3.15 relaxed. Nothing flags a child line that contradicts a parent rule without an exemption.
   Step child-repo-gap ("Check how far each child repo is from claude-settings main") has been todo since
   Oct 29 with no lane; R44 folds into it.
   Owner 14:03 CST: "audits feel more like one-timey than they are mechanical ... i'd allow for example
@@ -887,8 +887,8 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   than just append". And: "does this make sense? in general something like notes/debts probably should be
   visible from the artifact itself too"; 17:03 CST: "why it's so hard for AI to track the time"; 17:11
   CST: "approved".
-  1. Owner item 358 lands first (sightings and expiry, one debt-fix lane per batch; step
-     notes-sightings-expiry, PR #1619, not on main). It gives the 190 `Until:` lines a reader.
+  1. Owner item 358 lands first (sightings and expiry, one debt-fix lane per batch; a second
+     sighting no longer makes a debt, ruling `own-note-twice-stays-note`; step notes-sightings-expiry, PR #1619, not on main). It gives the 190 `Until:` lines a reader.
   2. Triage owns debts and notes as it owns the roadmap: its whole review at each batch merge merges
      families into one line, closes what is stale or past `Until:`, and rewrites the rest to what is
      true now.

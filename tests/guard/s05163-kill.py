@@ -527,6 +527,75 @@ sh("kill: one process id with Stop-Process", "Stop-Process -Id 123", "allow", to
    cwd=NOGIT)
 sh("kill: taskkill by image name, no other flag", "taskkill /IM node.exe", "deny",
    "machine-wide-kill", cwd=NOGIT)
+
+# A KILL BY NAME IN ITS WINDOWS FORMS (rule machine-wide-kill). Git Bash doubles a leading slash (`//IM`,
+# `cmd //c`), taskkill filters by image name with `/FI`, and PowerShell names a process by `-Name`,
+# `-ProcessName`, a pipe from `Get-Process` or its `.Id`. The aliases `kill`, `gps`, `ps` and `spps` are
+# PowerShell's only in PowerShell text. A kill by one pid stays allowed in each form.
+for _name, _command, _tool in (
+    ("Git Bash doubled slashes", "taskkill //IM node.exe //F", "Bash"),
+    ("taskkill.exe by image", "taskkill.exe /F /IM node.exe", "Bash"),
+    ("cmd //c runs taskkill by image", "cmd //c 'taskkill /IM node.exe /F'", "Bash"),
+    ("cmd //C in capitals runs taskkill by image", "cmd //C 'taskkill /IM node.exe /F'", "Bash"),
+    ("cmd //k runs taskkill by image", "cmd //k 'taskkill /IM node.exe /F'", "Bash"),
+    ("a bash call hands pwsh a kill by name", 'pwsh -c "kill -Name node"', "Bash"),
+    ("taskkill filters on the image name", 'taskkill /FI "IMAGENAME eq node.exe"', "PowerShell"),
+    ("Stop-Process -ProcessName", "Stop-Process -ProcessName node", "PowerShell"),
+    ("the spps alias", "spps -Name node", "PowerShell"),
+    ("the PowerShell kill alias", "kill -Name node", "PowerShell"),
+    ("Get-Process by name piped to Stop-Process", "Get-Process node | Stop-Process", "PowerShell"),
+    ("gps piped to kill", "gps node | kill", "PowerShell"),
+    ("the PowerShell ps alias piped to spps", "ps node | spps", "PowerShell"),
+    ("Stop-Process -Id of a process found by name", "Stop-Process -Id (Get-Process node).Id", "PowerShell"),
+    ("Where-Object on the name", "Get-Process | Where-Object Name -eq node | Stop-Process", "PowerShell"),
+    ("the ? alias with a script block",
+     'Get-Process | ? { $_.Name -eq "node" } | Stop-Process', "PowerShell"),
+    ("the where alias with a script block",
+     'Get-Process | where { $_.Name -eq "node" } | Stop-Process', "PowerShell"),
+    ("Where-Object on ProcessName", "Get-Process | Where-Object ProcessName -eq node | Stop-Process", "PowerShell"),
+    ("Stop-Process -PID of a process found by name", "Stop-Process -PID (Get-Process node).Id", "PowerShell"),
+    ("Stop-Process -Id of a listing by name in a second bracket",
+     "Stop-Process -Id ((Get-Process node).Id)", "PowerShell"),
+    ("the name flag cut to -Na", "Stop-Process -Na node", "PowerShell"),
+    ("the ProcessName flag cut to -Proc", "Stop-Process -Proc node", "PowerShell"),
+    ("Get-Process -Na piped to Stop-Process", "Get-Process -Na node | Stop-Process", "PowerShell"),
+):
+    sh("kill win-form: %s is refused" % _name, _command, "deny", "machine-wide-kill", tool=_tool, cwd=NOGIT)
+for _name, _command, _tool in (
+    ("taskkill //PID", "taskkill //PID 123", "Bash"),
+    ("taskkill /FI on a pid", 'taskkill /FI "PID eq 4711"', "PowerShell"),
+    ("cmd //c runs taskkill by pid", "cmd //c 'taskkill /PID 4711 /F'", "Bash"),
+    ("Get-Process by name alone", "Get-Process node", "PowerShell"),
+    ("Get-Process by name piped to a reader", "Get-Process node | Select-Object Id", "PowerShell"),
+    ("Where-Object on the name with no kill", "Get-Process | Where-Object Name -eq node", "PowerShell"),
+    ("Get-Process -Id piped to Stop-Process", "Get-Process -Id 4711 | Stop-Process", "PowerShell"),
+    ("Stop-Process -Id", "Stop-Process -Id 4711", "PowerShell"),
+    ("Stop-Process -Id of a process found by id",
+     "Stop-Process -Id (Get-Process -Id 4711).Id", "PowerShell"),
+    ("the PowerShell kill alias by id", "kill -Id 4711", "PowerShell"),
+    ("a listing by name, then a stop by id", "Get-Process node; Stop-Process -Id 4711", "PowerShell"),
+    ("a listing by name, then a pipe by id",
+     "Get-Process node; Get-Process -Id 4711 | Stop-Process", "PowerShell"),
+    ("Where-Object on the id", "Get-Process | Where-Object Id -eq 4711 | Stop-Process", "PowerShell"),
+    ("a listing by id filtered on ProcessName",
+     "Get-Process -Id 4711 | Where-Object ProcessName -eq node | Stop-Process", "PowerShell"),
+    ("a listing by id filtered on the name in a script block",
+     "Get-Process -Id 4711 | Where-Object {$_.ProcessName -eq 'node'} | Stop-Process", "PowerShell"),
+    ("Get-Process -PID piped to Stop-Process", "Get-Process -PID 4711 | Stop-Process", "PowerShell"),
+    ("Stop-Process -PID", "Stop-Process -PID 4711", "PowerShell"),
+    ("-PassThru is no name flag", "Stop-Process -Id 4711 -PassThru", "PowerShell"),
+    ("one letter after the dash names no flag", "Stop-Process -P 4711", "PowerShell"),
+    ("the pipe form held in a PowerShell string",
+     'Write-Output "Get-Process node | Stop-Process"', "PowerShell"),
+    ("an echo of the text", 'echo "taskkill //IM x"', "Bash"),
+    ("a grep for the text", 'grep -rn "taskkill //IM" hooks/', "Bash"),
+    ("a commit message holding the text", VCS + ' commit -m "docs: taskkill //IM is refused"', "Bash"),
+    ("bash ps alone", "ps", "Bash"),
+    ("bash kill -n takes a signal number, not a name", "kill -n 9 $!", "Bash"),
+    ("bash gps is no PowerShell alias", "gps node | kill $!", "Bash"),
+    ("bash spps is no PowerShell alias", "spps -Name node", "Bash"),
+):
+    sh("kill win-form: %s is allowed" % _name, _command, "allow", tool=_tool, cwd=NOGIT)
 sh("kill: xargs unwraps to the real command it runs", "xargs pkill", "deny",
    "machine-wide-kill", cwd=NOGIT)
 
@@ -611,6 +680,97 @@ NESTED_KILL_ALLOW = (
 for _name, _command in NESTED_KILL_ALLOW:
     sh("kill nested: " + _name + " passes", _command, "allow", cwd=NOGIT)
 
+# A CASE ARM AND A TRAP STRING. The command of a `case` arm, and the command string of a `trap`, run as
+# any command does, so each is judged as the bare kill is. A case pattern is never a command. In a heredoc
+# body the two forms are read when a shell owns the heredoc, or a shell later runs the file it writes; a
+# body that is a message stays data, even with a shell command on the header line.
+ARM = 'case "$1" in stop) pkill node ;; esac'
+TRAP = "trap 'pkill node' EXIT"
+CASE_TRAP_REFUSE = (
+    ("a case arm runs pkill", ARM),
+    ("the second case arm runs killall", "case $x in a) echo a ;; b) killall vite ;; esac"),
+    ("an arm on its own line of a multi-line case runs pkill",
+     'case "$1" in\n  stop) pkill node ;;\nesac'),
+    ("an arm whose pattern opens with a bracket runs pkill", "case $x in (stop) pkill node ;; esac"),
+    ("an arm with two patterns runs pkill", "case $x in a|b) pkill node ;; esac"),
+    ("an arm of a case inside a case runs pkill",
+     "case $x in a) case $y in b) pkill node ;; esac ;; esac"),
+    ("a case arm inside a while loop runs pkill",
+     "while true; do case $1 in a) pkill node;; esac; done"),
+    ("a case arm runs sh -c around pkill", "case $x in a) sh -c 'pkill node' ;; esac"),
+    ("a case arm pipes pgrep into xargs kill", "case $x in a) pgrep x | xargs kill ;; esac"),
+    ("an arm after a quoted pattern that holds a comment opener runs pkill",
+     "case $x in '/*') echo a ;; b) pkill node ;; esac"),
+    ("an arm after a string that holds a hash and a bracket runs pkill",
+     'case $x in a) echo "# )" ;; b) pkill node ;; esac'),
+    ("a trap on EXIT runs pkill", TRAP),
+    ("a trap on two signals runs killall", 'trap "killall vite" INT TERM'),
+    ("a trap after -- runs pkill", "trap -- 'pkill node' EXIT"),
+    ("a trap string with a quoted hash runs pkill after it", """trap 'echo "# done"; pkill node' EXIT"""),
+    ("bash -c sets a trap that runs pkill", '''bash -c "trap 'pkill node' EXIT"'''),
+    ("a case arm sets a trap that runs pkill", "case $x in a) trap 'pkill node' EXIT ;; esac"),
+    ("a trap line after a cat heredoc runs pkill", "cat <<EOF\nnotes\nEOF\n" + TRAP),
+    ("a trap in a heredoc fed to bash runs pkill", "bash <<'E'\n" + TRAP + "\nE"),
+    ("a case arm in a heredoc fed to bash runs pkill", "bash <<'E'\n" + ARM + "\nE"),
+    ("a trap in a script a heredoc writes and bash runs", "cat > r.sh <<'E'\n" + TRAP + "\nE\nbash r.sh"),
+    ("a case arm in a script a heredoc writes and bash runs",
+     "cat > r.sh <<'E'\n" + ARM + "\nE\nbash r.sh"),
+)
+for _name, _command in CASE_TRAP_REFUSE:
+    sh("kill case and trap: " + _name, _command, "deny", "machine-wide-kill", cwd=NOGIT)
+for _name, _command in (
+    ("a trap kills a pid this session did not start", "trap 'kill %d' EXIT" % FOREIGN),
+    ("a case arm kills a pid this session did not start", "case $x in a) kill %d ;; esac" % FOREIGN),
+):
+    if os.name != "nt":   # Windows has no `ps`: ownership reads unknown, so this allows
+        sh("kill case and trap: " + _name, _command, "deny", "machine-wide-kill", cwd=NOGIT,
+           carries="did not start")
+    else:
+        skip_case("kill case and trap: " + _name, NO_PS)
+_QUOTED = "bash run.sh && " + VCS + " commit -F - <<'E'\nKill rule\n\n"
+_PR_BODY = ("bash x.sh; gh pr create --draft --title t --body-file - <<'E'\n"
+            "Session: https://claude.ai/code/session_01AAAAAAAAAAAAAAAAAAAAAA\n\n")
+CASE_TRAP_ALLOW = (
+    ("a trap kills a variable pid, single quotes", "trap 'kill $server' EXIT"),
+    ("a trap kills a variable pid, double quotes", 'trap "kill $pid" EXIT'),
+    ("a trap kills $!", "trap 'kill $!' EXIT"),
+    ("a trap kills a pid this session started", "trap 'kill %d' EXIT" % OWNED.pid),
+    ("a trap kills the children of this shell", "trap 'pkill -P $$' EXIT"),
+    ("a trap names a cleanup function", "trap cleanup EXIT"),
+    ("a trap reset", "trap - INT"),
+    ("a trap that ignores a signal", "trap '' HUP"),
+    ("a trap listing", "trap -p"),
+    ("a trap with one operand sets nothing", "trap 'pkill node'"),
+    ("a trap that removes a temp folder", """trap 'rm -rf "$tmp"' EXIT"""),
+    ("the word pkill as the first case pattern", "case $x in pkill) echo no ;; esac"),
+    ("the word pkill as the second case pattern", "case $x in a) echo a ;; pkill) echo no ;; esac"),
+    ("the word pkill as a case pattern on its own line", "case $x in\n  pkill) echo no ;;\nesac"),
+    ("the word pkill in the middle of a pattern list", "case $x in start|pkill|stop) echo no ;; esac"),
+    ("a subshell, then a command", "(cd x; ls) ; echo ok"),
+    ("a command substitution", "echo $(ls)"),
+    ("echo prints a case that holds a kill", "echo 'case a in a) pkill node;; esac'"),
+    ("a lone quote in a comment on the case line",
+     "case a in # it's a) b\n  a) echo a ;;\n  b) echo b ;;\nesac"),
+    ("a multi-line string in an arm holds an arm that kills",
+     'case $x in a) echo "usage:\nb) pkill node ;;\n" ;; esac'),
+    ("a commit message quotes a case arm and a trap",
+     VCS + ''' commit -m "docs: case x in a) pkill node;; esac and trap 'pkill node' EXIT"'''),
+    ("a commit heredoc quotes a case arm and a trap",
+     VCS + " commit -F - <<'E'\nKill rule\n\n" + ARM + "\n" + TRAP + "\nE"),
+    ("a python3 heredoc string holds an apostrophe, a trap line and an arm line",
+     "python3 - <<'EOF'\ndoc = '''\nit's text\n" + TRAP + "\n" + ARM + "\n'''\nprint(doc)\nEOF"),
+    # A shell on the header line does not own the message heredoc.
+    ("a commit heredoc quotes a trap, with a shell run on the header line", _QUOTED + TRAP + "\nE"),
+    ("a commit heredoc quotes a case arm, with a shell run on the header line", _QUOTED + ARM + "\nE"),
+    ("a PR body heredoc quotes a trap, with a shell run on the header line", _PR_BODY + TRAP + "\nE"),
+    ("a PR body heredoc quotes a case arm, with a shell run on the header line", _PR_BODY + ARM + "\nE"),
+)
+for _name, _command in CASE_TRAP_ALLOW:
+    sh("kill case and trap: " + _name + " passes", _command, "allow", cwd=NOGIT)
+# The other rules read a trap string too: it is a nested shell text (`nested_shell_texts`).
+sh("kill case and trap: a trap that runs a hard reset is refused by the shared-tree rule",
+   "trap '" + VCS + " reset --hard' EXIT", "deny", "shared-tree", cwd=NOGIT)
+
 # THE PLAYWRIGHT BROWSER CACHE. Owner ruling: a command that sets PLAYWRIGHT_BROWSERS_PATH is
 # refused, mechanically. INCIDENT 2026-10-10: a feed-build session pointed the variable at a scratch
 # directory to work around a missing chromium_headless_shell. The real cause was a stale `__dirlock`
@@ -634,6 +794,7 @@ PLAYWRIGHT_SET_DENY = (
     ("playwright: cmd /c set sets it", "cmd /c set PLAYWRIGHT_BROWSERS_PATH=C:\\x", "Bash"),
     ("playwright: cmd /c with a quoted set sets it",
      'cmd /c "set PLAYWRIGHT_BROWSERS_PATH=C:\\x"', "Bash"),
+    ("playwright win-form: cmd //c set sets it", "cmd //c set PLAYWRIGHT_BROWSERS_PATH=C:\\x", "Bash"),
     ("playwright: sh -c assigns it ahead of a test run",
      "sh -c 'PLAYWRIGHT_BROWSERS_PATH=/x npx playwright test'", "Bash"),
     ("playwright: builtin export sets it", "builtin export PLAYWRIGHT_BROWSERS_PATH=/x", "Bash"),
@@ -1264,6 +1425,7 @@ PLAYWRIGHT_INSTALL_DENY = (
     ("playwright-install: npx -c runs the install in a shell string", "npx -c 'npx playwright install'",
      "Bash"),
     ("playwright-install: cmd /c runs the install", "cmd /c npx playwright install", "Bash"),
+    ("playwright-install win-form: cmd //c runs the install", "cmd //c npx playwright install", "Bash"),
     ("playwright-install: powershell -Command runs the install",
      'powershell -Command "npx playwright install"', "Bash"),
     ("playwright-install: pwsh -c runs the install", "pwsh -c 'npx playwright install'", "Bash"),
@@ -1570,6 +1732,10 @@ sh("detached: cmd /c start opens an untracked window, from PowerShell",
    "cmd /c start python server.py", "deny", "detached-launch", tool="PowerShell", cwd=NOGIT)
 sh("detached: cmd.exe /c start opens an untracked window, from Bash",
    "cmd.exe /c start notepad.exe", "deny", "detached-launch", cwd=NOGIT)
+sh("detached win-form: cmd //c start from Git Bash opens an untracked window",
+   "cmd //c start notepad.exe", "deny", "detached-launch", cwd=NOGIT)
+sh("detached win-form: cmd //c with no start subcommand is allowed",
+   "cmd //c echo hello", "allow", cwd=NOGIT)
 
 sh("detached: Start-Process -Wait blocks until the child exits",
    "Start-Process notepad.exe -Wait", "allow", tool="PowerShell", cwd=NOGIT)

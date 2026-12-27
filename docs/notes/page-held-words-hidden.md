@@ -1,0 +1,1 @@
+- page-held-words-hidden: on a screen 500px high or less, a Send with both a refused and a held item can leave the held sentence to screen readers only (`fitBarNote`, `skills/waiting-page/page.html`). The held card still shows its saved answer. Found by reading the code in round 1 of #5604; not run. Seen: 2026-12-23 x1

@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get("IOS_MOCKUP_UNDER_TEST") or os.path.join(HERE, "check_ios_mockup.py")
@@ -205,6 +206,20 @@ class Faults(ModuleCase):
 
     def test_lone_quote_in_text_is_clean(self):
         self.assertEqual(self.found(mockup(body=BODY_OK + "\n<p>Don't</p>")), [])
+
+
+class DuoIds(ModuleCase):
+    def setUp(self):
+        import layout
+        for name, value in (("DUO_FOLDED", "pose-a"), ("DUO_UNFOLDED", "pose-b")):
+            patch = mock.patch.object(layout, name, value, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        super().setUp()  # loads the script after the patch, so an id it binds at load is the patched one
+
+    def test_the_duo_pose_ids_come_from_the_layout(self):
+        body = '<div data-device="pose-a">A</div>\n<div data-device="pose-b">B</div>'
+        self.assertEqual(self.found(mockup(body=body)), [])
 
 
 class Cli(unittest.TestCase):

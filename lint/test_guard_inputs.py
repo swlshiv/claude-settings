@@ -192,7 +192,7 @@ TRACED_READS = (
     "tests/guard/s15866-sendmessage-session-id.py",
     "tests/guard/s15918-cite.py",
     "tests/guard/s16334-scratchpad-message.py",
-    "tests/guard/s16449-records-page-ready.py",
+    "tests/guard/s16449-ready-mark-fixture.py",
     "tests/guard/s16689-records-page.py",
     "tests/guard/s17500-conflict-markers.py",
     "tests/guard/s17973-octopus-push.py",
@@ -272,6 +272,7 @@ TRACED_READS = (
 # an entry the suite stops naming fails too. A new name here needs its reason, checked against the code line it cites.
 FIXTURE_NAMES = {
     ".claude/CLAUDE.md": "a constant naming where a grant may land, compared by equality and never opened (hooks/feedback_guard.py:497)",
+    ".claude/settings.json": "a Write target resolved against a temp project's folder, never the repo's own file (tests/guard/s18211-frozen.py:364)",
     "CLAUDE.md": "a fixture file written into a temp config or repo",
     "README.md": "a fixture repo file and a command string",
     ".gitignore": "a fixture .gitignore written into temp lanes, read as the command repo's copy (hooks/guard_merge.py:1176)",

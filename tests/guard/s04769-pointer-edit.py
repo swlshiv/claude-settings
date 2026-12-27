@@ -79,7 +79,8 @@ add("pointer-edit: Grep under the pointer checkout is never judged", "allow", to
 add("pointer-edit: Artifact with a pointer file as file_path is not a write and is allowed", "allow",
     tool="Artifact", cwd=PTRMAIN, config=PTRCFG, file_path=PE_TARGET)
 add("pointer-edit: ArtifactData with a pointer file as file_path is not a write and is allowed", "allow",
-    tool="ArtifactData", cwd=PTRMAIN, config=PTRCFG, file_path=PE_TARGET)
+    tool="ArtifactData", cwd=PTRMAIN, config=PTRCFG, url="https://claude.ai/artifact/not-a-waiting-page",
+    action="set", collection="notes", doc_id="a", file_path=PE_TARGET)
 
 TEMP_DIR = None   # back to the system temp for the sections below
 

@@ -2,7 +2,44 @@
 Standard library only. It holds no case and runs nothing: a test file imports it.
 
 It is not a test_*.py file because it has no suite of its own, so it has no CI step.
+
+It is also the one home of the MUTATE_ONLY filter (named_cases) for the suites that name their cases by function:
+those two, hooks/test_handoff_wave2.py and hooks/test_call_judge.py.
 """
+import ast
+import inspect
+import os
+import re
+import textwrap
+
+# A field of a % template or of str.format: the text between two fields is what a case prints word for word.
+_FIELD = re.compile(r"%(?:\([^)]*\))?[-#0 +]*\d*(?:\.\d+)?[sdrifx]|\{[^{}]*\}")
+_PIECE = 12  # a shorter literal piece sits in too many case names to pick one
+
+
+def may_hold(fn, only):
+    """True when the case function `fn` may print a case name that holds `only`: its name or a string constant of its
+    source holds `only`, or `only` holds a long literal piece of a constant. A source that cannot be read counts."""
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    except (OSError, TypeError, SyntaxError):
+        return True
+    if only in fn.__name__:
+        return True
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if only in node.value or any(len(p) >= _PIECE and p in only for p in _FIELD.split(node.value)):
+                return True
+    return False
+
+
+def named_cases(cases):
+    """The cases that may hold the case MUTATE_ONLY names: all of them when it is unset, or when none fits. Too many is
+    only slow. Too few is caught: mutate_shared.staged_suite runs the whole suite when no line names the case."""
+    only = os.environ.get("MUTATE_ONLY")
+    if not only:
+        return list(cases)
+    return [fn for fn in cases if may_hold(fn, only)] or list(cases)
 
 
 class Skip(Exception):
@@ -29,6 +66,7 @@ def run_cases(cases, failures=None, echo_pass=True):
     echo_pass: False prints no PASS line for a passing case; FAIL lines and the summary still print."""
     if no_cases_exit(cases, "run_cases"):
         return 1
+    cases = named_cases(cases)
     failed = skipped = 0
     for fn in cases:
         name = (fn.__doc__ or fn.__name__).strip()

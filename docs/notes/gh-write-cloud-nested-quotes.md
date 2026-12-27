@@ -1,0 +1,1 @@
+- gh-write-cloud-nested-quotes: gh-write-cloud: a `gh api` draft create is refused when its draft value, body value or `--input` path holds a substitution or a variable, even one the same call sets. This is left strict on purpose: write the value out or pass `-F body=@<file>`; no parser was built to follow variables. Seen: 2026-12-23 x1

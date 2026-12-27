@@ -21,6 +21,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 WAIT_NAME = "wait_for_cpu"
 
+# The variables of the caller's environment that `compile-queue run` reads: a suite that runs the queue strips each one, so no case
+# takes this session's cloud, CI, slot or load setting.
+QUEUE_VARS = ("CI", "GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_CPUS",
+              "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU",
+              "COMPILE_QUEUE_PLATFORM", "COMPILE_QUEUE_MEMORY_CRITICAL", "COMPILE_QUEUE_SIM_BOOTED")
+
 
 class Recorder:
     """Stands in for the wait. Each call appends ("wait", caller) to `events` and returns at once; `callers` holds the caller
@@ -49,10 +55,13 @@ def patched(recorder):
 
 
 def start_quiet():
-    """For a module's setUpModule, or a child process before merge.main: the wait is a quiet Recorder until the module's cleanup.
-    -> that Recorder."""
+    """For a module's setUpModule, or a child process before merge.main: the wait is a quiet Recorder until the module's cleanup,
+    and the brake's critical memory pressure reads False, so no case judges this Mac's own memory. -> that Recorder."""
     recorder = Recorder()
     patch = unittest.mock.patch.object(_home(), WAIT_NAME, recorder, create=True)
     patch.start()
     unittest.addModuleCleanup(patch.stop)
+    memory = unittest.mock.patch.object(_home(), "_read_memory_critical", lambda: False, create=True)
+    memory.start()
+    unittest.addModuleCleanup(memory.stop)
     return recorder

@@ -13,7 +13,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { stamp, claim, check, loadConfig, currentBranch, onDefaultBranch } from "./stamp.mjs";
 import { CHILD, HANG, START, leftoverExit, sweepAllowed, waitForGo, watchdog } from "./suite_watchdog.mjs";
@@ -1400,12 +1400,14 @@ const GRACE_LEFT = "STAMP_SUITE_GRACE_LEFT"; // the grace sleeper writes "gone" 
 // writes its own pid twice. Both command lines carry pidFile raw, in a comment, so a check can tell
 // them from a reused pid. JSON.stringify doubles a Windows backslash, so a quoted copy alone would not
 // match.
-// The grace sleeper starts its 1 s only once the suite child has recorded its exit, so it cannot end
-// before that exit. It writes GRACE_LEFT in its exit handler, so a marker it never wrote means it did not exit on its own.
+// The grace sleeper starts its delay only once the suite child has recorded its exit, so it cannot end
+// before that exit. The delay simulates a loaded runner: GRACE_TAKES_MS is past the watchdog's default
+// grace, so the case sets SUITE_GRACE_MS far above it, and no runner speed decides its verdict. It writes GRACE_LEFT in its exit handler, so a marker it never wrote means it did not exit on its own.
+const GRACE_TAKES_MS = 4500;
 function graceSleeper(pidFile) {
   return `const fs = require("fs"), env = process.env;
 process.on("exit", () => fs.writeFileSync(env[${JSON.stringify(GRACE_LEFT)}], "gone"));
-const t = setInterval(() => { if (fs.existsSync(env[${JSON.stringify(GRACE_EXIT)}])) { clearInterval(t); setTimeout(() => {}, 1000); } }, 20); // ${pidFile}`;
+const t = setInterval(() => { if (fs.existsSync(env[${JSON.stringify(GRACE_EXIT)}])) { clearInterval(t); setTimeout(() => {}, ${GRACE_TAKES_MS}); } }, 20); // ${pidFile}`;
 }
 
 function hangCommand(pidFile, kind) {
@@ -1565,16 +1567,19 @@ test("watchdog: a detached process the suite started, holding no pipe, is named,
 // A run that leaves nothing, and a process that exits inside the grace, both end green: they guard
 // against a false alarm, a leftover that is not one. Both read the hang fixture's pid file, so the
 // watchdog arms on it as it does for the other fixtures. A file, not a pipe, takes the output.
-function watchdogRun(env, dir) {
+// A run still going at guardMs is killed and reads status null, with the output it had.
+function watchdogRun(env, dir, guardMs = 120_000) {
   const outFile = join(dir, "out.txt");
   const fd = openSync(outFile, "w");
-  let r;
+  let status = null;
   try {
-    r = shSync(process.execPath, [SELF], { env, stdio: ["ignore", fd, fd], timeout: 120_000 });
+    status = shSync(process.execPath, [SELF], { env, stdio: ["ignore", fd, fd], timeout: guardMs }).status;
+  } catch (e) {
+    if (!e.message.startsWith("timed out after ")) throw e;
   } finally {
     closeSync(fd);
   }
-  return { status: r.status, out: readFileSync(outFile, "utf8") };
+  return { status, out: readFileSync(outFile, "utf8") };
 }
 
 test("watchdog: a command that exits fast and leaves nothing exits 0 and names no leftover", () =>
@@ -1595,12 +1600,12 @@ test("watchdog: a command that exits fast and leaves nothing exits 0 and names n
     assert.deepEqual(found.left, [], `still running: ${found.left}\n${r.out}`);
   }));
 
-test("watchdog: a detached child that exits inside the 3 s grace is no leftover, so the run exits 0", () =>
+test("watchdog: a detached child that exits slowly, as on a loaded runner, but inside the grace is no leftover, so the run exits 0", () =>
   withTempDir((dir) => {
     const pidFile = join(dir, "pids");
     const suiteExit = join(dir, "suite-exit"), sleeperExit = join(dir, "sleeper-exit");
     const env = { ...process.env, STAMP_SUITE_CAP_S: "20", STAMP_SUITE_SWEEP: "1", [HANG]: pidFile, [HANG_KIND]: "grace",
-      [GRACE_EXIT]: suiteExit, [GRACE_LEFT]: sleeperExit };
+      [GRACE_EXIT]: suiteExit, [GRACE_LEFT]: sleeperExit, SUITE_GRACE_MS: "60000" };
     delete env[CHILD];
     let r, found;
     try {
@@ -1638,6 +1643,246 @@ test("watchdog, CI on Windows: no Job Object fails the run with a line starting 
     }
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /^FAIL - no job object/m, r.out);
+  });
+});
+
+// The Windows job path, run on Linux and macOS. A preload, carried by NODE_OPTIONS, tells the watchdog
+// process it runs on win32, and fake powershell and taskkill programs come first on PATH. It also runs the
+// clocks of the watchdog and of its suite child FAKE_SPEED times fast: the watchdog's timers of 1 s and
+// more, and Date.now() in both. So a wait of minutes, in either one, passes in seconds. In the child it
+// records the pid and the go wait the watchdog gave it, before the suite reads them.
+// Each case returns early on Windows, which cannot start a script as powershell.
+const JOB_SPEED = 20; // 60 s passes in 3 s, so a fake helper's start stays well inside it
+const JOB_PRELOAD = `
+import { writeFileSync } from "node:fs";
+if ((process.argv[1] || "").endsWith("test_stamp.mjs")) {
+  const speed = Number(process.env.FAKE_SPEED);
+  const real = Date.now, t0 = real();
+  Date.now = () => t0 + (real() - t0) * speed;
+  if (process.env.${CHILD} === "1") {
+    writeFileSync(process.env.FAKE_CHILD, JSON.stringify({ pid: process.pid, goWait: process.env.STAMP_SUITE_GO_WAIT_MS }));
+  } else {
+    Object.defineProperty(process, "platform", { value: "win32" });
+    for (const name of ["setTimeout", "setInterval"]) {
+      const timer = globalThis[name];
+      globalThis[name] = (fn, ms, ...rest) => timer(fn, ms >= 1000 ? ms / speed : ms, ...rest);
+    }
+  }
+}
+`;
+// FAKE_HELPERS says how each helper behaves, in the order they start: "ok" answers assign at once,
+// "silent" never answers, "refuses" replies ERR, "dead" exits at once. "late-ok", "late-refuses" and
+// "late-dead" do so 4.5 s after the request, which is 90 s on the fast clock. Each helper appends
+// "asked <n>", "sweep <n>" and "stopped <n>" (its stdin closed, or SIGTERM) to FAKE_LOG.
+const FAKE_POWERSHELL = `
+const env = process.env, fs = require("fs");
+if (!process.argv.includes("-EncodedCommand")) process.exit(0); // the tree walk: nothing left
+let n = 1;
+for (;; n++) { try { fs.writeFileSync(env.FAKE_LOG + ".helper" + n, "", { flag: "wx" }); break; } catch {} }
+const log = (what) => fs.appendFileSync(env.FAKE_LOG, what + " " + n + "\\n");
+const kind = env.FAKE_HELPERS.split(",")[n - 1] || "silent";
+const stopped = () => { log("stopped"); process.exit(0); };
+process.on("SIGTERM", stopped);
+const die = () => { process.stderr.write("fake helper died"); process.exit(1); };
+if (kind === "dead") die();
+const answer = {
+  ok: () => process.stdout.write("OK\\nEND\\n"),
+  refuses: () => process.stdout.write("ERR access denied\\nEND\\n"),
+  dead: die,
+};
+require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  if (line.startsWith("sweep ")) log("sweep");
+  if (!line.startsWith("assign ")) return process.stdout.write("END\\n");
+  log("asked");
+  const late = kind.startsWith("late-");
+  const act = answer[late ? kind.slice(5) : kind];
+  if (act) setTimeout(act, late ? 4500 : 0);
+}).on("close", stopped);
+`;
+const FAKE_TASKKILL = `
+const args = process.argv.slice(2);
+args.forEach((a, i) => { if (a === "/PID") { try { process.kill(Number(args[i + 1]), "SIGKILL"); } catch {} } });
+`;
+const JOB_HANG_GUARD_MS = 60_000; // no run here takes near it: the longest bound is 600 s at 20x or faster
+
+// The files and env of one faked run. helpers: the FAKE_HELPERS list, or "missing" for a PATH with no
+// powershell at all.
+function fakeJob(dir, helpers, ci, speed = JOB_SPEED) {
+  const run = mkdtempSync(join(dir, "job-"));
+  const bin = join(run, "bin"), pidFile = join(run, "pids"), log = join(run, "helpers"), childFile = join(run, "child");
+  const program = (name, code) => writeFileSync(join(bin, name), `#!${process.execPath}\n${code}`, { mode: 0o755 });
+  mkdirSync(bin);
+  program("taskkill", FAKE_TASKKILL);
+  if (helpers !== "missing") program("powershell", FAKE_POWERSHELL);
+  const preload = join(run, "preload.mjs");
+  writeFileSync(preload, JOB_PRELOAD);
+  const env = { ...process.env, GITHUB_ACTIONS: ci ? "true" : "", NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+    PATH: helpers === "missing" ? bin : `${bin}:${process.env.PATH}`, FAKE_HELPERS: helpers, FAKE_LOG: log,
+    FAKE_CHILD: childFile, FAKE_SPEED: String(speed), [HANG]: pidFile, [HANG_KIND]: "clean" };
+  for (const k of [CHILD, "STAMP_SUITE_NO_JOB", "STAMP_SUITE_GO_FAIL", "STAMP_SUITE_GO_WAIT_MS", "STAMP_SUITE_SWEEP_FAULT", "SUITE_GRACE_MS"]) delete env[k];
+  const events = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+  const started = () => [1, 2, 3, 4].filter((n) => existsSync(`${log}.helper${n}`)).length;
+  const child = () => (existsSync(childFile) ? JSON.parse(readFileSync(childFile, "utf8")) : null);
+  // Reaps anything the run left, a child still in its go wait included, so nothing outlives the test.
+  const reap = () => {
+    const c = child();
+    if (c && ours(c.pid, "test_stamp.mjs")) { try { process.kill(c.pid, "SIGKILL"); } catch {} }
+    leftovers(pidFile);
+  };
+  return { run, env, events, started, child, reap };
+}
+
+// status is null when the run was still going at the hang guard.
+function fakeJobRun(dir, helpers, ci, speed) {
+  const job = fakeJob(dir, helpers, ci, speed);
+  let r;
+  const t0 = performance.now();
+  try {
+    r = watchdogRun(job.env, job.run, JOB_HANG_GUARD_MS);
+  } finally {
+    job.reap();
+  }
+  return { ...r, ms: performance.now() - t0, events: job.events(), started: job.started(), child: job.child() };
+}
+
+// The number every CI step's hang stop uses, read from its home.
+function hangSeconds() {
+  const m = /^HANG_SECONDS_DEFAULT = (\d+)/m.exec(readFileSync(join(HERE, "../../hooks/_nowindow.py"), "utf8"));
+  assert.ok(m, "scope: hooks/_nowindow.py holds no HANG_SECONDS_DEFAULT");
+  return Number(m[1]);
+}
+
+function assertSuiteRan(r, label) {
+  assert.notEqual(r.status, null, `${label}: the run was still going after ${JOB_HANG_GUARD_MS / 1000} s\n${r.out}`);
+  assert.doesNotMatch(r.out, /^FAIL - no job object/m, `${label}: the watchdog gave up although a helper answered in time\n${r.out}`);
+  assert.doesNotMatch(r.out, /^FAIL - no go file/m, `${label}: the child's go wait ended before the watchdog's wait\n${r.out}`);
+  assert.match(r.out, /ok - hang fixture \(clean\)/, `${label}\n${r.out}`);
+  assert.equal(r.status, 0, `${label}\n${r.out}`);
+}
+
+// The winner's sweep comes before the loser's stop: a loser stopped earlier may close a job that holds
+// the child too.
+function assertLoserKept(r, winner, loser) {
+  const sweepAt = r.events.indexOf(`sweep ${winner}`), stopAt = r.events.indexOf(`stopped ${loser}`);
+  assert.notEqual(sweepAt, -1, `helper ${winner}, which answered, was not asked to sweep: ${r.events}\n${r.out}`);
+  assert.ok(stopAt === -1 || stopAt > sweepAt, `helper ${loser} was stopped before the suite ended: ${r.events}\n${r.out}`);
+}
+
+test("watchdog, job path, CI: a silent first helper gets a second beside it, whose OK releases the suite, and the first is not stopped before the suite ends", () => {
+  if (!POSIX) return;
+  withTempDir((dir) => {
+    const r = fakeJobRun(dir, "silent,ok", true);
+    assertSuiteRan(r, "silent,ok");
+    assert.equal(r.started, 2, `no second helper was started\n${r.out}`);
+    assertLoserKept(r, 2, 1);
+  });
+});
+
+test("watchdog, job path, CI: a first helper that answers late but in time keeps the run green, and the child's go wait is finite and outlasts the watchdog's bound", () => {
+  if (!POSIX) return;
+  withTempDir((dir) => {
+    for (const [helpers, winner, loser] of [["late-ok,silent", 1, 2], ["late-ok,refuses", 1, 2], ["late-dead,late-ok", 2, 1]]) {
+      const r = fakeJobRun(dir, helpers, true);
+      assert.ok(r.events.includes("asked 1"), `scope: ${helpers}: no helper was asked to assign, so the job path did not run\n${r.out}`);
+      assertSuiteRan(r, helpers);
+      assertLoserKept(r, winner, loser);
+      const goWait = Number(r.child?.goWait);
+      assert.ok(Number.isFinite(goWait), `${helpers}: the child's go wait is ${r.child?.goWait}, so a child whose watchdog died never ends itself`);
+      assert.ok(goWait > hangSeconds() * 1000, `${helpers}: the child's go wait, ${goWait} ms, does not outlast the watchdog's ${hangSeconds()} s`);
+    }
+  });
+});
+
+test("watchdog, job path, CI: two helpers that never answer fail the run by name at the hang bound, before any test", () => {
+  if (!POSIX) return;
+  withTempDir((dir) => {
+    const speed = 100, bound = hangSeconds();
+    const r = fakeJobRun(dir, "silent,silent", true, speed);
+    assert.notEqual(r.status, null, `the run was still going after ${JOB_HANG_GUARD_MS / 1000} s: nothing ends a stuck helper\n${r.out}`);
+    assert.match(r.out, new RegExp(`^FAIL - no job object: .*no answer in ${bound} s`, "m"), r.out);
+    assert.equal(r.status, 1, r.out);
+    assert.equal(r.started, 2, `the run did not try two helpers\n${r.out}`);
+    assert.doesNotMatch(r.out, /^ok - /m, `a test ran with no job\n${r.out}`);
+    // A lower limit only: a slow machine makes the run longer, never shorter.
+    assert.ok(r.ms >= (bound / speed) * 900, `the run failed after ${Math.round(r.ms)} ms, before ${bound} s on a clock ${speed}x fast\n${r.out}`);
+  });
+});
+
+test("watchdog, job path, CI: a dead helper, a refusing helper and a missing powershell each fail the run by name, before any test", () => {
+  if (!POSIX) return;
+  withTempDir((dir) => {
+    // At speed 1 the 60 s before a second helper is real time, so a slow helper start cannot pass it.
+    const cases = [
+      ["dead", 1, 1, /^FAIL - no job object: the PowerShell helper did not run: fake helper died/m],
+      ["refuses", 1, 1, /^FAIL - no job object: the job helper said: ERR access denied/m],
+      ["missing", 1, 0, /^FAIL - no job object: the PowerShell helper did not run: .*ENOENT/m],
+      // Both started helpers end late, so the run fails then, not at the hang bound.
+      ["late-refuses,refuses", JOB_SPEED, 2, /^FAIL - no job object: .*ERR access denied/m],
+    ];
+    for (const [helpers, speed, started, named] of cases) {
+      const r = fakeJobRun(dir, helpers, true, speed);
+      assert.match(r.out, named, `${helpers}: the run did not fail by this name\n${r.out}`);
+      assert.doesNotMatch(r.out, new RegExp(`no answer in ${hangSeconds()} s`), `${helpers}: the run waited for the bound\n${r.out}`);
+      assert.equal(r.started, started, `${helpers}: helpers started\n${r.out}`);
+      assert.doesNotMatch(r.out, /^ok - /m, `${helpers}: a test ran with no job\n${r.out}`);
+      assert.equal(r.status, 1, `${helpers}\n${r.out}`);
+    }
+  });
+});
+
+// Runs the watchdog, sends it SIGTERM once FAKE_LOG holds SIGNAL_AFTER, and reports its exit.
+const SIGNAL_HELPER = `
+const { spawn } = require("child_process");
+const fs = require("fs"), env = process.env;
+const c = spawn(process.execPath, [env.HELPER_SELF], { env, stdio: ["ignore", "pipe", "pipe"] });
+let out = "", sent = false;
+c.stdout.on("data", (d) => { out += d; });
+c.stderr.on("data", (d) => { out += d; });
+const poll = setInterval(() => {
+  if (sent || !fs.existsSync(env.FAKE_LOG) || !fs.readFileSync(env.FAKE_LOG, "utf8").includes(env.SIGNAL_AFTER)) return;
+  sent = true;
+  c.kill("SIGTERM");
+}, 20);
+const report = (code, signal) => {
+  clearInterval(poll);
+  clearTimeout(guard);
+  process.stdout.write(JSON.stringify({ code, signal, sent, out }) + "\\n", () => process.exit(0));
+};
+const guard = setTimeout(() => { c.kill("SIGKILL"); report(null, null); }, Number(env.HELPER_DEADLINE_MS));
+c.on("close", report);
+`;
+
+test("watchdog, job path, CI: a SIGTERM while the assign is pending, on one helper or two, ends the run with exit 1", () => {
+  if (!POSIX) return;
+  withTempDir((dir) => {
+    for (const after of ["asked 1", "asked 2"]) {
+      const job = fakeJob(dir, "silent,silent", true);
+      const env = { ...job.env, HELPER_SELF: SELF, SIGNAL_AFTER: after, HELPER_DEADLINE_MS: "20000" };
+      let run;
+      try {
+        run = shSync(process.execPath, ["-e", SIGNAL_HELPER], { env, encoding: "utf8" });
+      } finally {
+        job.reap();
+      }
+      const { code, signal, sent, out } = JSON.parse(run.stdout);
+      assert.equal(sent, true, `scope: "${after}" never came, so no SIGTERM was sent while that assign was pending\n${out}`);
+      assert.match(out, /^Stopped by SIGTERM/m, `${after}\n${out}`);
+      assert.equal(code, 1, `${after}: the watchdog exited ${code ?? signal}, or still ran after 20 s\n${out}`);
+      assert.doesNotMatch(out, /^ok - /m, `${after}: a test ran with no job\n${out}`);
+    }
+  });
+});
+
+test("watchdog, job path, off CI: a helper that never answers ends the bounded wait, and the child is still there to be released", () => {
+  if (!POSIX) return;
+  withTempDir((dir) => {
+    const r = fakeJobRun(dir, "silent", false);
+    assert.ok(r.events.includes("asked 1"), `scope: the helper was never asked to assign, so the job path did not run\n${r.out}`);
+    assert.match(r.out, /^\(no job object: the job helper gave no answer in 25 s/m, `no fallback note\n${r.out}`);
+    assert.equal(r.started, 1, `off CI no second helper is started\n${r.out}`);
+    assert.doesNotMatch(r.out, /^FAIL - no go file/m, `the child's go wait ended before the watchdog's wait\n${r.out}`);
+    assert.match(r.out, /ok - hang fixture \(clean\)/, r.out);
+    assert.equal(r.status, 0, r.out);
   });
 });
 

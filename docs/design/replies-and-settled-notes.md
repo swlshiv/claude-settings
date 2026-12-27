@@ -60,7 +60,9 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
 2. A row opens in place, inside the strip: his pick in words, then the reply. Gain: he reads
    without losing his place. Loss: the strip grows while a row is open. Pick: keep.
 3. Read on open. Opening a row marks it read (the mark turns hollow); the row stays until he
-   presses Close or reloads; Mark unread puts it back. Options: (a) as drawn; (b) the row leaves at
+   presses Close or reloads; Mark unread puts it back. A row with words he typed in it and has not
+   sent stays through both, until he sends or clears them (`strip-reply-notes.md` choice 7; owner,
+   13:46 CST Dec 24, 2026, page card 1249). Options: (a) as drawn; (b) the row leaves at
    open, which loses it mid-read; (c) read only on a Mark read press, which costs one press per
    reply. Opening writes the same read mark Mark read writes today (`dismissed`, or the ask's
    `dismissed`). Owner grant: yes. Pick: (a).
@@ -142,8 +144,11 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
 19. Empty (`#s=empty`). Nothing waits, nothing unread, nothing settled: no strip and no Answered.
     One sentence, "All is well. Nothing waits on you.", and one control, the Ask button. The Ask
     area says "No ask is open." Pick: keep.
-20. Read failed (`#s=unknown`). When the replies read fails, the strip does not vanish: it says
-    "Replies could not be read" in the due colour, with Try again. Unknown is not empty. Pick: keep.
+20. Read failed (`#s=unknown`). When a read of the store fails, one strip in the due colour says
+    "Part of this page could not be read", with one sentence per part and Try again. With the questions
+    unread and none drawn it says only that they are missing. With some drawn it says that a newer one
+    may be missing. Unknown is not empty. Pick: keep. The mockup still draws
+    the words of the replies read alone.
 
 ## Critique pass
 

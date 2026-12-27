@@ -1,0 +1,1 @@
+- start-check-idle-default: the session-start check in `hooks/swlshiv_precompaction.py` could not read `idle_compaction_default` from the Claude Code binary of a cloud session. The value was `true` in 2.1.316 (`hooks/cc_compaction_baseline.json`). The check printed unknown, as it should. Whether the setting moved or went is not known. Seen: 2026-12-24 x1

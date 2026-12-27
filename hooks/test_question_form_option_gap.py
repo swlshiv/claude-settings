@@ -60,9 +60,9 @@ def none_item(**over):
     """A waiting-page decision that passes the form, with its first option keyed none: the shape of the Nov 2
     incident items. `over` replaces fields."""
     options = [{"key": "none", "label": "Ship it", "gain": "The change lands today.",
-                "lose": "Nobody reads it first."},
+                "lose": "Nobody reads it first.", "source": tcj.LOSS_SOURCE},
                {"key": "b", "label": "Hold it", "gain": "A reviewer reads it first.",
-                "lose": "The change lands a day later."}]
+                "lose": "The change lands a day later.", "source": tcj.LOSS_SOURCE}]
     return tcj.good_page_item(options=options, **dict({"recommended": "b"}, **over))
 
 
@@ -188,7 +188,7 @@ def narrowed_item(*keys):
     text names no key, so the none check is the only one that reads it."""
     labels = ("Ship it", "Hold it", "Wait a day")
     options = [{"key": k, "label": labels[i], "gain": "The change lands on a plain day.",
-                "lose": "Nobody reads it first."} for i, k in enumerate(keys)]
+                "lose": "Nobody reads it first.", "source": tcj.LOSS_SOURCE} for i, k in enumerate(keys)]
     return tcj.good_page_item(options=options, recommended=keys[1])  # the second key: a key the options hold
 
 

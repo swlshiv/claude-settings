@@ -9,7 +9,7 @@
 # An --add or --replace at or under a --link exits 2 and names the path: it would write through the link. A test that writes through the link writes the caller's folder. The test command's program is looked up as a bare name by _nowindow.resolve_program (a .cmd shim, Git's bash). The test command runs in the copy's root, or in --cwd, a folder of the copy (given once,
 # read from the repo root, not the cwd, `.` for the root; a folder the copy lacks after --add and --replace is a bad call: exit 2). Its output is printed as it stands, then one line
 # names the class of the run: pass, assert (a FAIL line, the red that counts), crash (red with no FAIL line) or timeout (hooks/mutate_shared.py
-# classify_run). The copy goes at the end of the run, whichever way it ends, and on TERM, HUP or INT, which stop the test command and the
+# classify_run). A `node --test` command with no --test-reporter of its own gets the tap one and is classed by classify_node_tap. The copy goes at the end of the run, whichever way it ends, and on TERM, HUP or INT, which stop the test command and the
 # processes below it first. A run folder that a live process holds is kept by the sweep (lint/_test_temp.py), so a long run keeps its copy.
 # Exit: 0 for a pass; 1 for any other end of the test command; 2 for a bad call, an unknown commit, a stale --replace or a test command that cannot start.
 import atexit
@@ -166,6 +166,10 @@ def main(argv, state):
                 raise BadCall(str(exc))
     if not os.path.isdir(cwd):
         raise BadCall("--cwd: %s is not a folder of the copy of %s" % (os.path.relpath(cwd, folder), sha[:7]))
+    classify = CLASSIFIERS["fail_line"]
+    if cmd[:2] == ["node", "--test"] and not any(word.startswith("--test-reporter") for word in cmd):
+        # node's own reporter prints no FAIL line, so its tap output is what tells a failed assertion from a throw
+        cmd, classify = cmd[:2] + ["--test-reporter=tap"] + cmd[2:], CLASSIFIERS["node_tap"]
     with tempfile.TemporaryFile() as out:  # outside the copy, so the copy holds the commit's tree and what was added
         try:
             if not any(sep in cmd[0] for sep in {os.sep, "/"}):  # a bare name only: a path is the copy's own file, read from cwd
@@ -179,7 +183,7 @@ def main(argv, state):
         out.seek(0)
         text = out.read().decode("utf-8", "replace")
     sys.stdout.write(text if text.endswith("\n") or not text else text + "\n")
-    print("red-run %s: %s" % (sha[:7], CLASSIFIERS["fail_line"](code, text, False)))
+    print("red-run %s: %s" % (sha[:7], classify(code, text, False)))
     return 0 if code == 0 else 1
 
 

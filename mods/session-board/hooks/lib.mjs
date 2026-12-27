@@ -2,6 +2,10 @@
 
 export const STALE_MS = 120_000
 export const HEARTBEAT_MS = 30_000
+export const MAIL_TIP_KEY = 'mailtip' // { tip, at }: the mailbox's tip as last read by any session
+export const MAIL_FRESH_MS = 20_000 // under one beat, so a lone session checks on each beat
+export const MAIL_TIMEOUT_MS = 30_000
+export const mailText = lines => ['session-board: new git mail for this session. Run its read command, and take it before you act on it.', ...lines].join('\n')
 export const ENTRY_MAX_BYTES = 1024
 export const DETAIL_MAX_BYTES = 3072
 export const MAX_KEYS = 200 // entries read per refresh, newest key first
@@ -532,7 +536,7 @@ export function modeInForce(text, now) {
     return end > now ? { mode, until: end } : normal
   } catch { return normal }
 }
-// The Mac CPU rows of hooks/limits.json under `mode`, the only platform with any: { busy, full } in load per CPU, or null when
+// The Mac CPU rows of hooks/limits.json under `mode`, the only ones a mode moves: { busy, full } in load per CPU, or null when
 // the text does not hold them.
 export function cpuLimits(text, mode) {
   try {

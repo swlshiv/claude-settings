@@ -16,11 +16,15 @@ stop with no SendMessage since the first moves the close to the later stop. A Se
 the close opens a new span. Spans are clipped to the window. A file it cannot read or decode, an empty file,
 or a window holding no record prints one `unknown: <reason>` line and exits 0.
 
+An agent a Workflow call started has no launch record. Its span runs from the first to the last timestamp of its own
+transcript (hooks/own_session.py workflow_agent_transcripts); one that cannot be read gives one `unknown:` line.
+
 The covered span runs from the transcript's first to its last timestamped record. Window minutes outside it are
 not idle: the idle line then ends with a note that says how many minutes were left out. A window with no
 minute inside the span prints one `unknown:` line.
 """
 import argparse
+import json
 import os
 import re
 import sys
@@ -28,6 +32,8 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _transcript  # noqa: E402  the shared readers: one home
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+import own_session  # noqa: E402  hooks/own_session.py: the one home of where agent transcripts are
 
 SPAWN_TOOLS = ("Agent", "Task")
 # A task that ended its work, whatever the cause. The notice carries no other ending status.
@@ -131,7 +137,51 @@ def spans_of(start, events):
     return spans
 
 
-def numbers(records, begin, finish):
+def line_time(line):
+    """The record time of one raw transcript line, or None."""
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return None
+    return record_time(rec) if isinstance(rec, dict) else None
+
+
+def file_span(path):
+    """(first, last) record time of an agent's transcript, or None when no line has one. Only the lines from each end
+    up to the first timestamped one are parsed: the file can be megabytes. A running agent's half-written last line
+    is skipped. A finished line read from the start that is not UTF-8 raises UnicodeDecodeError."""
+    with open(path, "rb") as f:
+        first = None
+        for line in f:
+            if line.endswith(b"\n"):
+                line.decode("utf-8")
+            first = line_time(line)
+            if first is not None:
+                break
+        if first is None:
+            return None
+        for line in _transcript.lines_backwards_of(f):
+            last = line_time(line)
+            if last is not None:
+                return first, last
+    return None
+
+
+def raise_error(error):
+    raise error
+
+
+def workflow_spans(transcript):
+    """{agent file path: [[first, last]]} for the Workflow agents of the session at `transcript`."""
+    spans = {}
+    for path in own_session.workflow_agent_transcripts(transcript, onerror=raise_error):
+        span = file_span(path)
+        if span:
+            spans[path] = [list(span)]
+    return spans
+
+
+def numbers(records, begin, finish, workflow):
     spawned, agent_of, returned = launches(records)
     starts = {}
     for use_id, agent in agent_of.items():
@@ -139,8 +189,10 @@ def numbers(records, begin, finish):
             starts.setdefault(agent, spawned[use_id])
     events = agent_events(records, starts, returned)
     clipped, counted, still = [], set(), set()
-    for agent, start in starts.items():
-        for opened, closed in spans_of(start, events[agent]):
+    spans = {agent: spans_of(start, events[agent]) for agent, start in starts.items()}
+    spans.update(workflow)
+    for agent, agent_spans in spans.items():
+        for opened, closed in agent_spans:
             lo, hi = max(opened, begin), min(finish if closed is None else closed, finish)
             if lo < hi:
                 clipped.append((lo, hi))
@@ -180,7 +232,8 @@ def edge_text(moment, zone):
     return datetime.fromtimestamp(moment, zone).isoformat(timespec="seconds")
 
 
-def main(argv):
+def main(argv, out=None):
+    """Print the reader's lines to `out`, or to stdout when it is None. A caller that reads them passes its own stream."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--transcript", required=True)
     ap.add_argument("--between", nargs=2, metavar=("START", "END"), required=True)
@@ -193,22 +246,22 @@ def main(argv):
     try:
         records = _transcript.read_transcript(args.transcript)
     except OSError as err:
-        print("unknown: cannot read the transcript (%s)" % err.strerror)
+        print("unknown: cannot read the transcript (%s)" % err.strerror, file=out)
         return 0
     except UnicodeDecodeError:
-        print("unknown: the transcript is not valid UTF-8")
+        print("unknown: the transcript is not valid UTF-8", file=out)
         return 0
     if not records:
-        print("unknown: the transcript holds no record")
+        print("unknown: the transcript holds no record", file=out)
         return 0
     if not any(begin <= (record_time(r) or float("-inf")) <= finish for r in records):
-        print("unknown: the transcript holds no record in the window")
+        print("unknown: the transcript holds no record in the window", file=out)
         return 0
     # Only the part of the window inside the transcript's span can be judged idle; the rest is reported, not counted.
     cover_from, cover_to = covered_span(records)
     lo, hi = max(begin, cover_from), min(finish, cover_to)
     if lo >= hi:
-        print("unknown: the window has no minute inside the transcript's span")
+        print("unknown: the window has no minute inside the transcript's span", file=out)
         return 0
     notes = []
     if cover_from - begin >= 60:
@@ -217,14 +270,21 @@ def main(argv):
     if finish - cover_to >= 60:
         notes.append("transcript covers until %s; %d min after it not counted"
                      % (edge_text(cover_to, first.tzinfo), (finish - cover_to) // 60))
-    agents, most, still, idle = numbers(records, lo, hi)
-    print("agents run: %d, most at once: %d%s" % (agents, most, " (%d still running)" % still if still else ""))
-    print("minutes with no agent running: %d%s" % (idle, "".join(" (%s)" % n for n in notes)))
+    try:
+        workflow = workflow_spans(args.transcript)
+    except OSError as err:
+        print("unknown: cannot read a Workflow agent's transcript (%s)" % err.strerror, file=out)
+        return 0
+    except UnicodeDecodeError:
+        print("unknown: a Workflow agent's transcript is not valid UTF-8", file=out)
+        return 0
+    agents, most, still, idle = numbers(records, lo, hi, workflow)
+    print("agents run: %d, most at once: %d%s" % (agents, most, " (%d still running)" % still if still else ""), file=out)
+    print("minutes with no agent running: %d%s" % (idle, "".join(" (%s)" % n for n in notes)), file=out)
     return 0
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
     import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
     utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

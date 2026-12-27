@@ -27,6 +27,7 @@ import _nowindow
 import file_lock
 import git_reads
 import utf8_streams
+from shared_names import WORKTREE_BRANCH_PREFIX
 
 PREFIX = "session-setup: "
 STEPS_FILE = ".session-setup.json"
@@ -61,7 +62,7 @@ class Tree:
         if os.path.normcase(git_dir) != os.path.normcase(common):
             self.kind = "worktree"
         else:
-            from guard_core import is_cloud  # loaded only for a checkout that is no worktree: it is a large module
+            from shared_names import is_cloud  # loaded only for a checkout that is no worktree
             self.kind = "cloud-clone" if is_cloud() else "main"
         # The main checkout that a worktree belongs to; None where the common git dir is not a checkout's `.git`.
         self.main = os.path.dirname(common) if os.path.basename(common) == ".git" else None
@@ -625,7 +626,7 @@ def create(payload, flag):
     if not (known and os.path.isdir(path)):
         if known:  # deleted by hand: drop git's record of it
             git_reads._git(main, "worktree", "prune")
-        add_worktree(tree, path, "worktree-" + name, fetched_base(main))
+        add_worktree(tree, path, WORKTREE_BRANCH_PREFIX + name, fetched_base(main))
         if not (os.path.isdir(path) and registered(main, path)):
             say("git did not make the worktree at %s" % path, sys.stderr)
             return 1

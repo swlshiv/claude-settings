@@ -1,0 +1,1 @@
+- folded-home-cut-no-ellipsis: On the waiting page, a folded row cuts a long home label with no ellipsis, so the cut does not show. `text-overflow` does nothing on the label, because it is a flex box. The opened row shows the home whole. Source: fix check of #5676, the small page faults. Seen: 2026-12-24 x1

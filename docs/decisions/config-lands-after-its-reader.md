@@ -50,6 +50,6 @@
 
 Kind: process
 Home: merge/merge.py
-Done check: `merge/test_lane_lint.py`: `ConfigAtPrHead` (lane lint) and the `test_pre_ready_` cases of `ReadyChecks` (ready path). `merge/test_merge.py`: `HeadConfigOnConfirm` (confirm) and `ConfigFile` (the base's stamp, read by the same `parse_config`).
+Done check: `merge/test_lane_lint.py`: `ConfigAtPrHead` (lane lint). `merge/test_merge_lane_ready_checks.py`: the `test_pre_ready_` cases of `ReadyChecks` (ready path). `merge/test_merge_config.py`: `HeadConfigOnConfirm` (confirm) and `ConfigFile` (the base's stamp, read by the same `parse_config`).
 Source: the consultant's own mistake, 2026-11-25 11:13 CST. No owner ruling.
 Recorded: 2026-11-25 11:49 CST.

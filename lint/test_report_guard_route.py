@@ -57,6 +57,7 @@ class RouteFixture(trg.SameTurnWriter):
     lane_record = trg.QuestionReachesPageTests.lane_record
     stop = trg.QuestionReachesPageTests.stop
     lane = trg.QuestionReachesPageTests.lane
+    lane_repo = trg.QuestionReachesPageTests.lane_repo
     assert_blocked = trg.QuestionReachesPageTests.assert_blocked
 
 

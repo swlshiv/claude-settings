@@ -82,7 +82,7 @@ def run_in_copy(edit=None):
     try:
         for rel in FILES:
             shutil.copy(os.path.join(ROOT, rel), os.path.join(tree, rel))
-        shutil.copytree(os.path.join(ROOT, "skills"), os.path.join(tree, "skills"))
+        shutil.copytree(os.path.join(ROOT, "skills"), os.path.join(tree, "skills"), ignore=shutil.ignore_patterns("__pycache__"))
         tracked_tree.copy_tracked(tree, "lint", "hooks")  # the check, its imports, and every hooks/guard*.py
         if edit:
             edit(tree)

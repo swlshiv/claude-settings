@@ -1,0 +1,1 @@
+- on-colon-space-hides-queue: A space before the colon in `on :` reads as no trigger. `ci_block` in `lint/compliance_probes.py` matches `on:` only, so `triggers_on` in `lint/all_jobs_passed_rules.py` returns None, and `child_problems` skips the merge_group check for that child. A child's queue skip may then read as green. Seen: 2026-12-23 x1

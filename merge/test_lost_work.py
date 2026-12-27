@@ -953,7 +953,7 @@ class LostWorkHelp(unittest.TestCase):
 class LostWorkOwners(unittest.TestCase):
     def test_owner_map_names_one_owner_per_state(self):
         self.assertEqual(getattr(merge, "LOST_WORK_OWNER", None),
-                         {"a": "batch runner", "b": "the lane's own session", "b-archived": "coordinator", "c": "coordinator",
+                         {"a": "lane", "b": "the lane's own session", "b-archived": "coordinator", "c": "coordinator",
                           "d": "coordinator", "e": "triage", "f": "coordinator"},
                          "merge.LOST_WORK_OWNER does not name the owner of each state")
 

@@ -305,6 +305,38 @@ check("the browser cache key holds no literal version (no \\d+\\.\\d+)",
 check("the cache step has no restore-keys (a prefix restore would bring back a browser for another OS)",
       not has_restore_keys(), "steps: %r" % steps().get(CACHE_STEP, ""))
 
+# Where Playwright keeps its browsers on each runner.os. A cache of any other folder holds nothing.
+BROWSER_PATHS = {"Linux": "~/.cache/ms-playwright", "macOS": "~/Library/Caches/ms-playwright",
+                 "Windows": "~/AppData/Local/ms-playwright"}
+EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
+
+
+def cache_path(runner_os):
+    """The cache step's `path:` as a runner of `runner_os` reads it, or None when it cannot be read. An expression may
+    use runner.os, `==`, `!=`, `&&`, `||`, string literals and an output of the pin step, run here for that OS."""
+    paths = [v for k, v in fields(steps().get(CACHE_STEP, "")) if k == "path"]
+    if len(paths) != 1:
+        return None
+    outputs = {}
+    if "steps.pin.outputs." in paths[0] and BASH is not None:
+        outputs = dict(l.split("=", 1) for l in pin_run('ID=ubuntu\nVERSION_ID="24.04"\n', runner_os=runner_os)[2] if "=" in l)
+
+    def value(found):
+        code = found.group(1).replace("&&", " and ").replace("||", " or ").replace("runner.os", repr(runner_os))
+        code = re.sub(r"steps\.pin\.outputs\.([\w-]+)", lambda m: repr(outputs.get(m.group(1), "")), code)
+        return str(eval(code.strip(), {"__builtins__": {}}))
+
+    try:
+        return EXPRESSION.sub(value, paths[0]).strip("\"'").replace("\\", "/")
+    except Exception:  # an expression this reader does not know is no readable path
+        return None
+
+
+for runner_os, want in BROWSER_PATHS.items():
+    got = cache_path(runner_os)
+    check("on %s the cache step caches %s, where Playwright keeps its browsers" % (runner_os, want), got == want,
+          "path: %r" % got)
+
 # Self-checks: the scanner and each check go red on the defect they guard, using fixtures.
 check("the fixture with the intended key passes every cache check", cache_problems(cache_action(GOOD_KEY)) == [],
       repr(cache_problems(cache_action(GOOD_KEY))))

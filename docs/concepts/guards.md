@@ -5,7 +5,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Members
 
 - record: a-kill-by-pid-needs-an-owned-pid
-- record: an-agent-outside-its-home-tree-must-stop
+- record: agent-outside-home-tree-stops
 - record: archive-then-delete-join
 - record: builders-cannot-edit-tests
 - record: ci-wait-cap-guard
@@ -31,6 +31,8 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: playwright-browsers-path
 - record: playwright-install-once
 - record: pointer-edit
+- record: pr-close-needs-reason
+- record: amend-pushed-head
 - record: predicate-is-the-act
 - record: process-args-guard
 - record: protected-path
@@ -134,12 +136,14 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: agent-tree-scratch
 - record: blank-pr-body-refused
 - record: dispatch-not-on-pr-head
+- record: gh-write-cloud
 - record: inline-code-guard
 - record: pr-create-session-link
 - record: readonly-agent-moves-no-checkout
 - record: rerun-after-body-edit-guard
 - record: run-cancel
 - record: waiting-raw-commit
+- record: zsh-var-modifier
 
 ## Rulings
 

@@ -64,7 +64,7 @@ Recovery after the harm: a new commit on the PR head moves the head, and the blo
 
 - The read runs only on a `gh workflow run` whose ref is not `main` or `master`, in a repo with the merge tool and CI, or in the repo `-R` names. Other calls cost nothing.
 - A matched call makes at most two `gh` calls: the open PR list (one call per 100 open PRs) and the head's run list. It also makes local `git` reads, which are no `gh` call and are not counted: the current branch (for the two substitution refs), the default-branch lookup (`resolve_default_base`: one `symbolic-ref` and up to five `rev-parse`), and the ref's tracking commit (one `rev-parse`).
-- Each `gh` read has its own 10 s deadline. They do not share one.
+- Each `gh` read stops only on the hook's silence window (decision `hang-stop`, a hook read stops on silence). They share no deadline.
 - No timer, and no process left running.
 
 ## Limits

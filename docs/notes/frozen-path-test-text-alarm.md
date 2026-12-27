@@ -1,0 +1,1 @@
+- frozen-path-test-text-alarm: a reviewer reported that `frozen-path` and `readonly-shell-write` refused a command that only wrote test text holding a config path, in quotes or a heredoc. Not reproduced yet, so no `guard-outcome` was recorded. The way round was to write the file in a call of its own. Seen: 2026-12-24 x1

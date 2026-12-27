@@ -35,12 +35,6 @@ HOOKS_HOME = (lambda own: os.path.dirname(os.path.dirname(own)) if os.path.basen
               else own)(os.path.dirname(os.path.realpath(__file__)))
 
 
-def is_cloud() -> bool:
-    """True in a Claude Code cloud session: CLAUDE_CODE_REMOTE is exactly "true". Read at each call. The one home of the
-    cloud check; the load brake and its report read it. What the brake reads there is in guard_load_brake.py."""
-    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
-
-
 # ------------------------------------------------------------------ the stream encoding
 #
 # The one home is hooks/utf8_streams.py. The guard keeps its old private name for it.
@@ -49,7 +43,7 @@ def is_cloud() -> bool:
 from utf8_streams import force_utf8_streams as _force_utf8_streams  # noqa: E402,F401  re-exported: guard.py and tests read it
 
 
-SHELL_TOOLS = ("Bash", "PowerShell")
+from shared_names import SHELL_TOOLS, is_cloud  # noqa: E402,F401  re-exported: the guard families and their callers read them here
 READ_ONLY_TOOLS = ("Read", "Grep")
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 
@@ -348,6 +342,87 @@ def _split_reading(cmd: str, ends, contractions_are_text: bool):
     return segments, ("" if quote == BLIND else quote), shaped
 
 
+# `case WORD in` at command position. A pattern may follow on the same line. No two alternatives of the word can
+# take the same text, so a failed match never backtracks exponentially.
+CASE_OPEN = re.compile(
+    r"""^\s*(?:(?:then|do|else|\{|\(|!)\s+)*case\s+"""
+    r"""(?:\$\{\{(?:[^}]|\}[^}])*\}\}|\$\([^()]*\)|\$\{[^{\s"']|\$[^\s"'$({]|"[^"]*"|'[^']*'|[^\s"'$])+"""
+    r"""\s+in(?=\s|$)""")
+CASE_CLOSE = re.compile(r"^\s*esac(?![\w-])")
+
+
+def case_pattern_end(segment: str) -> int:
+    """The index just past the unquoted `)` that closes a `case` pattern in `segment`, else 0. An opening
+    bracket before the pattern, and brackets inside it (`@(a)`), are no close."""
+    index = len(segment) - len(segment.lstrip())
+    index += segment[index:index + 1] == "("
+    quote, depth = "", 0
+    while index < len(segment):
+        char = segment[index]
+        if quote or char in "'\"\\":
+            width, quote = quote_advance(segment, index, quote)
+            index += width
+            continue
+        if char == ")" and not depth:
+            return index + 1
+        depth += (char == "(") - (char == ")")
+        index += 1
+    return 0
+
+
+def cut_case_patterns(segments, ends, stack):
+    """One text per segment, with each `case` header and pattern cut out, since neither runs a command; what
+    follows a pattern's `)` stays. `stack` holds one entry per open `case` (True while a pattern is due, False
+    in an arm's body), and a caller that reads line by line passes the same list again. None when a pattern
+    cannot be followed."""
+    kept, before = [], ""
+    for segment, end in zip(segments, ends):
+        text = segment
+        while True:
+            if stack and stack[-1] and not CASE_CLOSE.match(text):
+                if text.strip() in ("", "&", "\\"):  # `&` is the rest of `;;&`
+                    break
+                close = case_pattern_end(text)
+                if not close and end != "|" and not text.rstrip().endswith("\\"):
+                    return None
+                if not close:
+                    text = ""
+                    break
+                text, stack[-1] = text[close:], False
+                continue
+            opened = CASE_OPEN.match(text)
+            if not opened:
+                break
+            text = text[opened.end():]
+            stack.append(True)
+        if stack and CASE_CLOSE.match(text):
+            stack.pop()
+        elif stack and not stack[-1] and before == ";":
+            # `;;` leaves an empty segment between two `;`; `;&` and `;;&` leave one that starts with `&`.
+            stack[-1] = (not segment.strip() and end == ";") or re.match(r"\s*&(?![&>])", segment) is not None
+        kept.append(text)
+        before = end
+    return kept
+
+
+def command_segments(text: str, ends=None):
+    """`split_segments` with each `case` header and pattern blanked, so an arm's command is the command word of
+    its segment. Same count and same `ends`. The plain split for PowerShell text, for a pattern that cannot be
+    followed, and for a text that holds a heredoc body no shell reads (`shell_script_text`): a line of such a
+    body is data, and a cut would read it as a command."""
+    found = []
+    segments = split_segments(text, found)
+    if ends is not None:
+        ends.extend(found)
+    if ("case" not in text or is_powershell(text) or len(found) != len(segments)
+            or shell_script_text(text) != text):
+        return segments
+    cut = cut_case_patterns(segments, found, [])
+    if cut is None:
+        return segments
+    return [type(segment)(kept) for segment, kept in zip(segments, cut)]
+
+
 # A leading `VAR=value` assignment, which is not a segment's command. Shared with the
 # environment layer below, so the two never drift into judging an assignment two different ways.
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -362,7 +437,7 @@ POWERSHELL_ASSIGNMENT = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
 # command word, not the wrapper. `xargs pkill foo` runs pkill, so `xargs` unwraps the same as
 # the rest: the token after it, once its own flags are skipped, is what actually runs.
 COMMAND_WRAPPERS = {"sudo", "env", "command", "nohup", "nice", "time", "doas", "xargs",
-                    "timeout", "verdict", "python", "python3", "exec", "builtin", "!", "&"}
+                    "timeout", "verdict", "verdict.cmd", "python", "python3", "exec", "builtin", "!", "&"}
 # The flags of a wrapper that take the NEXT word as their value: `nice -n 5 git` runs git, not `5`.
 # Long flags are listed too: `sudo --user root git ...` runs git. A `--flag=value` is one token and
 # needs no entry.
@@ -1253,6 +1328,28 @@ def strip_heredoc_bodies(cmd: str, shells_only: bool = False, per_body: bool = F
     return "\n".join([_drop_heredoc_bodies(cmd, keep, walks)] + runs)
 
 
+def shell_script_text(cmd: str) -> str:
+    """`cmd` without each closed heredoc body that no shell reads: the command that owns the header is no shell,
+    pipes into none, and no shell runs a file it writes. A message body (`git commit -F - <<E`) drops also when
+    a shell runs elsewhere on the header line. A body with no closer stays, and so does one whose owner cannot
+    be told."""
+    if "<<" not in cmd:
+        return cmd
+    kept_at, spans, owners = [], [], []
+    _walk_heredocs(cmd, kept_at=kept_at, spans=spans, own_heads=owners)
+    lines = cmd.split("\n")
+    text = _without_message_values("\n".join(lines[at] for at in kept_at))
+    if _FED_SHELL(text):
+        return cmd
+    data = set()
+    for span, owner in zip(spans, owners):
+        owner = _without_message_values(owner)
+        if (owner and span[1] < len(lines) and not _SHELL_FIRST(owner) and not _PIPED_SHELL(owner)
+                and not _runs_written_file(text, [owner], _SHELL_RUNNER)):
+            data.update(range(*span))
+    return "\n".join(line for at, line in enumerate(lines) if at not in data) if data else cmd
+
+
 # The language a header names, by the header's own word.
 SCRIPT_HEADERS = {
     "py": re.compile(r"(?<![\w.-])python[\d.]*(?:\.exe)?(?![\w.-])"),
@@ -1285,6 +1382,44 @@ def interpreter_bodies(cmd: str):
         if lang or runs:
             out.append((lang, body, quote))
     return out
+
+
+def drop_data_scripts(cmd: str) -> str:
+    """The command without each body that is only data to its reader: a quoted delimiter, so bash expands nothing in it,
+    fed to python or node, whose script hands no string to a shell (`guard_env.script_spots`). A backtick or `$(` there
+    runs nothing. A body a shell may run stays, and so does a script whose shell spots are any or cannot be told. The
+    spans are the lane walk's alone, which reads `\\EOF`; main's walk finds no header there. A body this cannot read
+    stays: the merge role checks fail closed, and a crash of the guard would let the call through. It does not see a
+    shell that runs a script file the body writes, or one on another line that reads the body's output."""
+    if "<<" not in cmd:
+        return cmd
+    try:
+        return _without_data_scripts(cmd)
+    except Exception:
+        return cmd
+
+
+def _without_data_scripts(cmd: str) -> str:
+    kept_at, spans, owners = [], [], []
+    _, bodies, unclosed = _walk_heredocs(cmd, kept_at=kept_at, spans=spans, own_heads=owners)
+    lines = cmd.split("\n")
+    text = _without_message_values("\n".join(lines[at] for at in kept_at))
+    if unclosed or _FED_SHELL(text):
+        return cmd
+    from guard_env import script_spots   # imported late: guard_env imports this file
+    data = set()
+    for (quote, body, header), span, owner in zip(bodies, spans, owners):
+        header = _without_message_values(header)
+        # The command word of the owner alone: another command on the header line, or an argument, may name
+        # another language. An owner that cannot be told names none, so its body stays.
+        tokens = segment_tokens(owner)
+        at = resolve_command(tokens) if tokens else None
+        lang = script_language(basename(tokens[at])) if at is not None else ""
+        if (quote and lang in ("py", "js") and _feeds_data(header, True) and not _SHELL_FIRST(header)
+                and not _PIPED_SHELL(header) and not _runs_written_file(text, [header], _SHELL_RUNNER)
+                and not script_spots(body, lang, files=False)):
+            data.update(range(*span))
+    return "\n".join(line for at, line in enumerate(lines) if at not in data) if data else cmd
 
 
 # BANDAID (owner rule hold-unsafe-after-round-3: no safety hole that main lacks). This is main's header
@@ -1395,6 +1530,11 @@ def strip_redirections(segment: str) -> str:
 # Group 1 is what follows the operator: empty for a bare operator (`>`, `2>`, `>>`, `>|`, `&>>`, `>&`), whose target is the next word.
 # Tokens come from segment_tokens, which unquotes, so a quoted target (`>"run log.txt"`) is one word with its operator.
 REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>|<<<|<<|>&|<&|>\||>|<|&>>|&>)(.*)$")
+
+
+# The `&` or `|` inside a redirect operator (`2>&1`, `>&2`, `<&3`, `&>log`, `>|log`): it separates no command, so a reader that
+# splits on a lone `&` hides or drops these first. After an escaped `\>` or `\<` the `&` is bash's own separator.
+REDIRECT_JOINT = re.compile(r"(?<![\\&])&(?=>)|(?<=(?<!\\)[<>])&|(?<=(?<!\\)>)\|")
 
 
 def redirect_width(tokens, at: int) -> int:
@@ -1560,6 +1700,14 @@ def _segment_cd_target(tokens, words=("cd", "set-location")):
     return move if isinstance(move, str) and move not in ("", "-") else None
 
 
+def drive_form(path: str) -> str:
+    """A Git Bash `/c/x` path as `C:/x`, on Windows only. Elsewhere `/c/x` or `/w/x` names a real
+    folder, and the path is returned as given."""
+    if os.name == "nt" and re.match(r"^/[a-zA-Z]/", path):
+        return path[1].upper() + ":" + path[2:]
+    return path
+
+
 def shell_abs(path: str, base):
     """A path a command names, made absolute against `base` (the directory the shell is in, or
     None when that is not known). Git Bash's `/tmp` is the Windows temp folder. No variable is
@@ -1567,9 +1715,7 @@ def shell_abs(path: str, base):
     if os.name == "nt" and (path == "/tmp" or path.startswith("/tmp/")):
         import tempfile   # lazy: only a path under /tmp needs it
         path = tempfile.gettempdir() + path[4:]
-    path = os.path.expanduser(path)
-    if re.match(r"^/[a-zA-Z]/", path):
-        path = path[1].upper() + ":" + path[2:]
+    path = drive_form(os.path.expanduser(path))
     if not os.path.isabs(path):
         return os.path.join(base, path) if base else None
     return path
@@ -1706,7 +1852,7 @@ def _read_cd_variable(known, segment: str, move: str, ran: bool) -> str:
 
 
 def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd_stays=False, made=frozenset(),
-                       uncertain=None):
+                       uncertain=None, by_name: bool = False):
     """The directory the shell is in when `segments[number]` runs, or None when it cannot be told.
 
     Walks the segments ahead of it in order, the way `_run_dir` reads them, but keeps the state a
@@ -1726,13 +1872,16 @@ def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd
     ends the shell: every later segment gets None. A `return` does not: outside a function bash reports an error and
     the next command runs. A brace group after the `||` is not read. Off by
     default, so a rule that fails closed on an untrusted `cd` keeps doing so.
+    `by_name` reads a variable assigned earlier even when the `cd` follows an `&&`, and trusts a `cd` into a folder
+    of `made` only when `&&` or `|` alone joins it to `segments[number]`: after `;`, a newline or `||` the segment
+    can run though the `cd` failed.
     `made` holds normalized folders an earlier segment of the same call makes (a mkdir, a clone): a `cd`
     into one is read as one that works, though the folder is missing at check time. Empty by default.
     `uncertain`, a list, gets one bool when the walk reaches `segments[number]`: True when a `cd` ahead of it
     may not have run (after `||`, after an `&&` whose left side may fail, or inside a `then`, `else`, `elif` or
     `do` body, however many lines it spans, up to its `fi` or `done`), so the folder it returns is one of two
     the shell may be in. A `cd` in a pipe is not counted: it moves nothing."""
-    walk = _walk_dirs(segments[:number + 1], shell_cwd, ends, failed_cd_stays, made)
+    walk = _walk_dirs(segments[:number + 1], shell_cwd, ends, failed_cd_stays, made, by_name)
     at = 0
     while True:
         try:
@@ -1769,7 +1918,7 @@ def dirs_before_segments(segments, shell_cwd: str, ends=(), failed_cd_stays=Fals
     return list(walk)
 
 
-def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
+def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made, by_name=False):
     """The one walk behind `dir_before_segment` and `dirs_before_segments`. Yields `(folder, may_skip)` as the walk
     reaches each segment, before it reads that segment, and returns the folder the shell ends in."""
     where = shell_cwd if isinstance(shell_cwd, str) and shell_cwd and os.path.isabs(shell_cwd) else None
@@ -1836,7 +1985,7 @@ def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
         elif move is not None:
             old = where
             if move is not CD_UNKNOWN and "$" in move:
-                move = _read_cd_variable(known, segment, move, sure)
+                move = _read_cd_variable(known, segment, move, ran if by_name else sure)
             if move is CD_UNKNOWN:
                 where = None
             elif move == "-":
@@ -1845,7 +1994,9 @@ def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
                 where = None
             else:
                 target = shell_abs(move or "~", where)
-                if target and (os.path.isdir(target) or os.path.normpath(target) in made):
+                if target and (os.path.isdir(target) or (os.path.normpath(target) in made and (not by_name or all(
+                        (ends[i] if i < len(ends) else "") in ("&&", "|")
+                        for i in range(at, len(segments) - 1) if segments[i].strip())))):
                     where = target
                 elif target and failed_cd_stays:
                     skipping = end == "&&"   # the cd failed: the shell stays, and an `&&` chain stops
@@ -1944,9 +2095,7 @@ def _segment_git_c_target(tokens):
 
 def _absolute(where: str, shell_cwd: str) -> str:
     """Expand and absolutize one directory taken from a command."""
-    where = os.path.expandvars(os.path.expanduser(where))
-    if re.match(r"^/[a-zA-Z]/", where):  # Git Bash `/c/Users/...` to `C:/Users/...`
-        where = where[1].upper() + ":" + where[2:]
+    where = drive_form(os.path.expandvars(os.path.expanduser(where)))
     # Python 3.13 and later on Windows: a bare `/x` is not absolute, so test the converted
     # form, and only then join a relative path onto the cwd.
     if not os.path.isabs(where) and shell_cwd:
@@ -2153,9 +2302,7 @@ def _expanded(path: str, cwd: str) -> str:
     """`~`, env vars, a Git-Bash drive spelling and a relative path resolved against `cwd`. No
     symlink is followed here, and nothing is realpath'd: see `_resolved` and `_literal_resolved`.
     """
-    target = os.path.expandvars(os.path.expanduser(path.strip("'\"")))
-    if re.match(r"^/[a-zA-Z]/", target):  # Git Bash `/c/Users/...` to `C:/Users/...`
-        target = target[1].upper() + ":" + target[2:]
+    target = drive_form(os.path.expandvars(os.path.expanduser(path.strip("'\""))))
     if not os.path.isabs(target) and cwd:
         target = os.path.join(cwd, target)
     return target
@@ -2398,19 +2545,22 @@ def set_override_context(session_id, agent_id, cwd=None, transcript=None, hook=N
     _override_hook = hook if isinstance(hook, str) else None
 
 
-def set_override_veto(veto) -> None:
+def set_override_veto(veto, by_rule=None) -> None:
     """Register the test judge() builds for this call: veto() is true when the call holds an act no
-    override lifts. Until it is set, no refusal is liftable."""
-    global _override_veto
+    override lifts. Until it is set, no refusal is liftable. `by_rule` maps a rule id to the test its own
+    refusals read in place of `veto`."""
+    global _override_veto, _override_veto_by_rule
     _override_veto = veto
+    _override_veto_by_rule = by_rule or {}
 
 
 _override_veto = lambda: True  # noqa: E731 - fail closed until judge() registers its own
+_override_veto_by_rule: dict = {}
 
 
-def _vetoed() -> bool:
+def _vetoed(rule=None) -> bool:
     try:
-        return bool(_override_veto())
+        return bool(_override_veto_by_rule.get(rule, _override_veto)())
     except Exception:
         return True  # a veto that cannot be read is a veto: the refusal stands
 
@@ -2466,11 +2616,11 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     spawn_model is the model of the spawn the refusal is about. Only the Opus spawn refusal passes it (rule 9d); the model
     floor and the role row pass none, so a held model lifts neither (the guard judges the hold itself).
     on_lift, when set, runs once when an override lifts the act, so a rule may keep state only for an act that lands.
-    continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the next rule of a
-    group (the lane start's rules); any other outcome exits as before.
+    continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the later rules (the lane
+    start's rules, the load brake's); any other outcome exits as before. The caller then prints the lift notice.
     context is the caller's own additionalContext line: it rides the deny, or the lift line. It never changes the decision.
     A reason that ends with COMPLY_TAIL has it read last, after the override line."""
-    vetoed = _vetoed()
+    vetoed = _vetoed(rule)
     if not vetoed:
         try:  # an import or read failure is no override: the refusal stands
             import override
@@ -2806,6 +2956,15 @@ def _pwsh_script(tokens) -> str:
 CMD_EXE_NAMES = {"cmd", "cmd.exe"}
 
 
+def plain_cmd_flag(args) -> list:
+    """`args`, the words given to cmd, with the first run flag written `/c` or `/k`: the one reader of that flag.
+    Quirk: Git Bash needs its slash doubled (`cmd //c`), and cmd takes either case."""
+    for at, arg in enumerate(args):
+        if arg.lower() in ("/c", "/k", "//c", "//k"):
+            return [*args[:at], arg.lower()[-2:], *args[at + 1:]]
+    return list(args)
+
+
 def _env_split_string(tokens) -> str:
     """The command string `env -S STRING` (or `--split-string`, `-iS STRING`) runs, else ''. Only
     an `env` the segment runs as a wrapper counts, at its start or after a `(` or `$(`:
@@ -2827,7 +2986,8 @@ def nested_script(tokens) -> str:
         return script
     word, rest = basename(tokens[at]), tokens[at + 1:]
     if word in CMD_EXE_NAMES:
-        flag = next((i for i, t in enumerate(rest) if t.lower() in ("/c", "/k")), None)
+        rest = plain_cmd_flag(rest)
+        flag = next((i for i, t in enumerate(rest) if t in ("/c", "/k")), None)
         return "" if flag is None else PowerShellScript(" ".join(rest[flag + 1:]))
     if word in ("iex", "invoke-expression"):   # PowerShell text, whatever shell holds the call
         spent = _spent_by_bash(tokens)
@@ -2835,6 +2995,29 @@ def nested_script(tokens) -> str:
     if word == "eval":
         return " ".join(rest)
     return _pwsh_script(tokens) if word in PLAYWRIGHT_PS_SHELLS else ""
+
+
+def trap_script(tokens) -> str:
+    """The command string `trap [--] 'CMD' SIGNAL...` leaves for the shell to run later, else ''. A reset, a
+    listing and an empty string run nothing. Not part of `nested_script`: its callers read no heredoc owner
+    (`handed_trap`)."""
+    at = resolve_command(tokens)
+    if at is None or basename(tokens[at]) != "trap":
+        return ""
+    rest = tokens[at + 1:]
+    rest = rest[1:] if rest[:1] == ["--"] else rest
+    if len(rest) < 2 or not rest[0] or rest[0].startswith("-"):
+        return ""
+    return PosixScript(rest[0])
+
+
+def handed_trap(segment: str, tokens, command: str) -> str:
+    """`trap_script` of one segment of `command`, else ''. A segment of a heredoc body that no shell reads is
+    data (`shell_script_text`)."""
+    script = "" if is_powershell(segment) else trap_script(tokens)
+    if script and "<<" in command and segment not in split_segments(shell_script_text(command)):
+        return ""
+    return script
 
 
 # The ssh options that take a value: `-p 22`, `-i key`, `-o X=y`. The value is never the host.
@@ -2861,20 +3044,89 @@ def ssh_remote_script(tokens) -> str:
 FIND_EXEC_ACTIONS = ("-exec", "-execdir", "-ok", "-okdir")
 
 
+# The `uv` and `uv run` flags that take the next word as their value (`uv run --help`, uv 0.11), so
+# `uv run -w pytest python x.py` skips `pytest`. The global flags that sit before `run` are in this list too.
+UV_VALUE_FLAGS = frozenset((
+    "--allow-insecure-host", "--cache-dir", "--color", "--config-file", "--config-setting",
+    "--config-settings-package", "--default-index", "--directory", "--env-file", "--exclude-newer",
+    "--exclude-newer-package", "--extra", "--extra-index-url", "--find-links", "--fork-strategy",
+    "--group", "--index", "--index-strategy", "--index-url", "--keyring-provider", "--link-mode",
+    "--no-binary-package", "--no-build-isolation-package", "--no-build-package",
+    "--no-editable-package", "--no-extra", "--no-group", "--no-sources-package", "--only-group",
+    "--package", "--prerelease", "--project", "--python", "--python-platform",
+    "--refresh-package", "--reinstall-package", "--resolution", "--upgrade-group",
+    "--upgrade-package", "--with", "--with-editable", "--with-requirements",
+    "-C", "-P", "-f", "-i", "-p", "-w",
+))
+
+
+def uv_run_start(tokens, index: int):
+    """The index of the first word after `uv [flags] run [flags]` at `index`, else None."""
+    if _runner_word(tokens[index]) != "uv":
+        return None
+    run = index + 1
+    while run < len(tokens) and tokens[run].startswith("-"):
+        run += 2 if tokens[run] in UV_VALUE_FLAGS else 1
+    if tokens[run:run + 1] != ["run"]:
+        return None
+    start = run + 1
+    while start < len(tokens) and tokens[start].startswith("-"):
+        start += 2 if tokens[start] in UV_VALUE_FLAGS else 1
+    return start
+
+
+SCRIPT_INTERPRETER = re.compile(r"(?:python[\d.]*w?|py)$")
+# A runner that runs the command after its own `--`: `red-run <commit> ... -- <cmd>` and `compile-queue run [flags] -- <cmd>` (it waits for the CPU, then
+# runs <cmd>). The run is the run of <cmd>, as it is through `verdict` (a COMMAND_WRAPPERS entry, which `resolve_command` already steps past).
+THROUGH_RUNNERS = ("red-run", "compile-queue")
+
+
+def _runner_word(token: str) -> str:
+    """The command word of `token`, with a runner's Windows extension dropped: `red-run.cmd` is `red-run`."""
+    name = basename(token)
+    stem = name.removesuffix(".cmd").removesuffix(".exe")
+    return stem if stem in THROUGH_RUNNERS + ("sim-test", "uv") else name
+
+
+def runner_at(tokens, at: int):
+    """(word, rest) of the runner at `tokens[at]`: its command word and the words after it. A script runner is named
+    through its interpreter: a `THROUGH_RUNNERS` script run by `python`, and `sim-test` run by a shell. A shell's
+    `-c` word is inline code, never a script."""
+    word, rest = _runner_word(tokens[at]), tokens[at + 1:]
+    if SCRIPT_INTERPRETER.match(word.removesuffix(".exe")):
+        scripts = THROUGH_RUNNERS
+    elif word in INLINE_SCRIPT_SHELLS:
+        scripts = ("sim-test",)
+    else:
+        return word, rest
+    index, flags = _wrapper_flags(word, rest, 0)
+    if rest[index:] and "-c" not in dict(flags) and _runner_word(rest[index]) in scripts:
+        return _runner_word(rest[index]), rest[index + 1:]
+    return word, rest
+
+
 def wrapped_commands(tokens, at: int, strict: bool = False):
     """The command texts the runner at `tokens[at]` starts, else []. Read: `docker|podman exec`,
     `kubectl exec ... --`, `find -exec ... ;`, `su -c`, `flock FILE`, `stdbuf`, `ionice`, `unbuffer`,
-    `caffeinate`, `watch`, `red-run`. A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
+    `caffeinate`, `watch`, `red-run`, `compile-queue run`, `sim-test --hold`, `uv run`. `red-run` and `compile-queue`
+    are read by `python` too, and by their `.cmd` launcher, and `sim-test` is read through a shell too (`runner_at`). A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
     `sh -c`. `watch` joins its words with spaces and hands the line to `sh -c`, so its text is that
     line.
     With `strict`, a `docker|podman exec` that has a flag before the container the tables do not list reads
     as no child: the flag may take a value, and the container is then misplaced."""
-    word, rest = basename(tokens[at]), tokens[at + 1:]
-    if word == "red-run":
-        # `red-run COMMIT [--add P]... [--replace P OLD NEW]... -- CMD` (bin/red-run `parse`): the first `--` ends the
-        # head, so a --replace value is never read as the command. A call with no commit before it runs nothing.
+    word, rest = runner_at(tokens, at)
+    if word in ("red-run", "compile-queue", "sim-test"):
+        # `red-run COMMIT [--add P]... [--replace P OLD NEW]... -- CMD` (bin/red-run `parse`), `compile-queue run
+        # [flags] -- CMD`, `sim-test [flags] --hold [flags] -- CMD`: the first `--` ends the head, so a --replace
+        # value is never read as the command. A head that is not of that shape runs no CMD.
         cut = rest.index("--") if "--" in rest else 0
-        return [shlex.join(rest[cut + 1:])] if cut and not rest[0].startswith("-") and rest[cut + 1:] else []
+        head = rest[:cut]
+        runs = bool(head) and {"red-run": not head[0].startswith("-"), "compile-queue": head[0] == "run",
+                               "sim-test": "--hold" in head}[word]
+        return [shlex.join(rest[cut + 1:])] if runs and rest[cut + 1:] else []
+    if word == "uv":
+        start = uv_run_start(tokens, at)
+        return [shlex.join(tokens[start:])] if start is not None and tokens[start:] else []
     if word == "watch":
         index, _ = _wrapper_flags(word, rest, 0)
         return [" ".join(rest[index:])] if rest[index:] else []
@@ -2912,7 +3164,7 @@ def wrapped_commands(tokens, at: int, strict: bool = False):
 def bare_words(segment: str):
     """(words, bare): one segment's shell words, dequoted, and the indexes of the words that hold
     no quote at all. A rule that reads a danger word at ANY bare position keeps main's breadth, so
-    a runner no reader names (`docker run`, `uv run`) still shows its inner command, and
+    a runner no reader names (`docker run`) still shows its inner command, and
     quoted text (`echo 'tail -f x'`, a commit message) still reads as text. A search command's
     words are patterns and paths, never a command (ENV_PATTERN_COMMANDS): `grep -rn tail -F x`
     has no bare word."""
@@ -2991,9 +3243,9 @@ def inner_commands(tokens, local: bool = False):
 
 def nested_shell_texts(command: str) -> list:
     """The script text each segment of `command` hands to a shell or `eval` (`nested_script`: `bash -c`, `pwsh -Command`,
-    `eval`, `env -S`, `cmd /c`, `iex`), each read once. `judge_shell` judges every such text as a command of its own, so a
+    `eval`, `env -S`, `cmd /c`, `iex`) or keeps for later (`trap`: `handed_trap`), each read once. `judge_shell` judges every such text as a command of its own, so a
     rule that reads the typed command needs no reader of these wrappers (`inner_commands` stays for a rule that reads one itself).
-    The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: it runs another program or host.
+    The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: `inner_commands` reads those.
     A text keeps what the shell holds when it runs: the `VAR=value` words before the shell and each earlier `cd`, `pushd`,
     `export` or plain assignment of the call lead it, so a rule that reads the folder or a narrowing env word reads them."""
     found, context = [], []
@@ -3008,6 +3260,8 @@ def nested_shell_texts(command: str) -> list:
         at = resolve_command(tokens)
         if at is not None and basename(tokens[at]) in CMD_EXE_NAMES:
             text = ""   # cmd's `&` joins two commands, and no rule reads cmd's own grammar: a bash or PowerShell reading would call it a background job
+        else:
+            text = text or handed_trap(segment, tokens, command)
         if text and text.strip():
             # Each word is re-quoted: a value such as `hi; rm -rf /` or `R&D` stays one word, as the user typed it.
             lead = [shlex.quote(word) for word in tokens[:at] if ASSIGNMENT.match(word)] if at is not None else []

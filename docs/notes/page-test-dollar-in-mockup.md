@@ -1,0 +1,1 @@
+- page-test-dollar-in-mockup: a mockup that holds a `$` pattern corrupts the test page. `open()` in `skills/waiting-page/tests/page.test.mjs` puts designData in with a string as the replacement, and `replace` reads `$&` in it. A function as the replacement fixes it. Found in rounds 2 and 3 of #5665 (D5). Seen: 2026-12-24 x1

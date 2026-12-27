@@ -18,6 +18,13 @@ CNS_NOROOT = os.path.join(CNS_DIR, "no-root.jsonl")  # a 0-hit search of an unre
 CNS_HITS = os.path.join(CNS_DIR, "hits.jsonl")  # an item-search over tests/guard of "new case", with hits
 CNS_AGENT = os.path.join(CNS_DIR, "agent-session.jsonl")  # no search of its own; the agent beside it holds the hits search
 CNS_AGENT_FILE = os.path.join(CNS_DIR, "agent-session", "subagents", "agent-a1.jsonl")
+# Agents a Workflow call started keep their transcripts one level down: <session>/subagents/workflows/<run id>/.
+CNS_WF = os.path.join(CNS_DIR, "workflow-session.jsonl")  # no search of its own; an agent of its second run searched
+CNS_WF_QUIET = os.path.join(CNS_DIR, "workflow-session", "subagents", "workflows", "wf_a", "agent-a1.jsonl")
+CNS_WF_UNREADABLE = os.path.join(CNS_DIR, "workflow-session", "subagents", "workflows", "wf_b", "agent-a0.jsonl")  # a folder
+CNS_WF_SEARCH = os.path.join(CNS_DIR, "workflow-session", "subagents", "workflows", "wf_b", "agent-a2.jsonl")
+CNS_WFQ = os.path.join(CNS_DIR, "workflow-quiet.jsonl")  # no search of its own, and none by its workflow agent
+CNS_WFQ_AGENT = os.path.join(CNS_DIR, "workflow-quiet", "subagents", "workflows", "wf_a", "agent-a1.jsonl")
 CNS_TESTS_CMD = 'bin/item-search --in tests/guard "new case"'
 CNS_DOCS_CMD = 'bin/item-search "search the suite before a new case"'
 CNS_NOROOT_CMD = "bin/item-search --in tests/guard zzqxw"
@@ -79,7 +86,12 @@ def write_cns_transcripts():
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text)
     unsearched = [role_said("Commit the new case."), role_use("u1", "Bash", {"command": "git status"}), role_result("u1", "")]
+    for path in (CNS_WF_QUIET, CNS_WF_SEARCH, CNS_WFQ_AGENT):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(CNS_WF_UNREADABLE, exist_ok=True)
     for path, lines in ((CNS_UNSEARCHED, unsearched), (CNS_AGENT, unsearched),
+                        (CNS_WF, unsearched), (CNS_WF_QUIET, unsearched), (CNS_WFQ, unsearched), (CNS_WFQ_AGENT, unsearched),
+                        (CNS_WF_SEARCH, cns_searched("w1", CNS_TESTS_CMD, CNS_TESTS_OUT)),
                         (CNS_DOCS, cns_searched("d1", CNS_DOCS_CMD, CNS_DOCS_OUT)),
                         (CNS_NOROOT, cns_searched("z1", CNS_NOROOT_CMD, CNS_NOROOT_OUT)),
                         (CNS_HITS, cns_searched("h1", CNS_TESTS_CMD, CNS_TESTS_OUT)),
@@ -97,7 +109,8 @@ def write_cns_transcripts():
 
 
 lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST, CNS_LINT_TEST_CRLF,
-              CNS_CAP_LINT, CNS_CAP_LINT_CRLF, CNS_CAP_DOCS, CNS_TWO, CNS_ABS_LINT, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
+              CNS_CAP_LINT, CNS_CAP_LINT_CRLF, CNS_CAP_DOCS, CNS_TWO, CNS_ABS_LINT, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC,
+              CNS_WF, CNS_WF_QUIET, CNS_WF_UNREADABLE, CNS_WF_SEARCH, CNS_WFQ, CNS_WFQ_AGENT],
              write_cns_transcripts)
 
 
@@ -145,6 +158,9 @@ cns_refuse("an item-search over lint whose hit lines name no test file is refuse
 
 cns_allow("an item-search over tests/guard with the behaviour's words and hits is allowed", CNS_HITS, CNS_NEW_LINE)
 cns_allow("an item-search that ran in an agent the session spawned is allowed", CNS_AGENT, CNS_NEW_LINE)
+# The first run's agent searched nothing and one file of the second run cannot be read: the search beside them still counts.
+cns_allow("an item-search that ran in an agent of a Workflow run is allowed", CNS_WF, CNS_NEW_LINE)
+cns_refuse("a Workflow agent that ran no item-search backs nothing", CNS_WFQ, CNS_NEW_LINE)
 cns_allow("a Case: extended commit with no search is allowed", CNS_UNSEARCHED, CNS_EXT_LINE)
 cns_allow("a Case: new line in a heredoc given as -F - is allowed with a backed item-search", CNS_HITS, CNS_NEW_LINE,
           command=CNS_HEREDOC_F)

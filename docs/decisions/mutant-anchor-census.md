@@ -15,7 +15,7 @@ A mutant names an anchor: the exact text it replaces. Two tables hold mutants: `
 - A sweep row names one file in `SOURCES`. Its anchor is matched in that file by `find_anchor`. A row whose target is not in `SOURCES` is unknown.
 - It prints one `FAIL` line for each bad mutant. The line names the label and the target, and the file or folder searched, when it searched one. A sweep line also names `janitor/mutate_sweep.py`. A row with too few fields prints `FAIL malformed row`, naming it `label (row N)` when it has a label, or `row N` (0-based) when it has none, and its table; any failing run ends with the closing line `mutant anchor census failed: N of M mutants have a bad row or anchor`. The run then exits 1. With no bad mutant it prints `PASS mutant anchor census: N mutants` and exits 0.
 - It does not check the required-case name or the mutant file names. The mutation runs do.
-- CI runs it as step "Mutant anchor census" of the checks job. The step runs on a pull request that changes code, and on every run that is not a pull request. The step is also in `merge.readyChecks` of `.github/stamp.json`, so a lane runs it before it goes ready.
+- CI runs it as step "Mutant anchor census" of job `checks-9`. The step runs on a pull request that changes code, and on every run that is not a pull request. The step is also in `merge.readyChecks` of `.github/stamp.json`, so a lane runs it before it goes ready.
 - The fixture suite `lint/test_check_mutant_anchors.py` runs as the step "Mutant anchor census fixture suite". Each case builds its own guard folder, target file and `janitor/sweep.py` in a run folder, and sets its own tables. Each fail case holds a clean mutant in the same table and checks that the clean one is not reported.
 
 ## Why and harm

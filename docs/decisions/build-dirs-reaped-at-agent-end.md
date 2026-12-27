@@ -12,7 +12,7 @@ Build folders follow the worktree's 30-minute idle clock. The ending agent's own
 its own end, because a finished agent is often resumed there and would rebuild from nothing. A later agent end reaps them. The reap
 deletes a folder only when each check gives a confirmed yes. Any read that cannot tell means keep.
 
-1. The tree is another `<primary>/.claude/worktrees/agent-*` tree, not the ending agent's own tree and not a primary checkout.
+1. The tree is another agent's worktree (`agent-*` or `wf_<run>-<n>`, decision `when-a-worktree-may-be-removed`), not the ending agent's own tree and not a primary checkout.
 2. The tree is idle 30 minutes or more (`sweep.worktree_idle_seconds`, read before any `git status`). So is its newest dirty or
    untracked file (`edit_idle`): the admin-file clock misses edits not yet staged or committed. A deleted file counts by the own
    mtime of its nearest existing parent folder. `git status -z --untracked-files=normal` lists the paths, so a repository's
@@ -43,9 +43,9 @@ deletes a folder only when each check gives a confirmed yes. Any read that canno
 - The sweep deletes leftover trash only in registered, non-primary worktrees directly under `.claude/worktrees`.
 
 Reason: native agents built the iOS app in their own worktrees. The disk filled and `native-check` failed with ENOSPC. The daily
-janitor skips registered worktrees, so this reap is the only tier that frees their build folders. Governing records: `agent-end-reap-stops-what-a-finished-agent-left` (the process reap; its checks apply here, and the app's own limit for SubagentStop applies),
-`the-janitor-is-one-machine-wide-sweep` (its `huskNames` key covers unregistered folders only, so it is not reused),
-`unattended-sweep-stops-proven-orphans`.
+janitor skips registered worktrees, so this reap is the only tier that frees their build folders. Governing records: `agent-end-reap-stops-leftovers` (the process reap; its checks apply here, and the app's own limit for SubagentStop applies),
+`janitor-one-machine-wide-sweep` (its `huskNames` key covers unregistered folders only, so it is not reused),
+`sweep-stops-proven-orphans`.
 
 Kind: process
 Home: janitor/agent_end_reap.py

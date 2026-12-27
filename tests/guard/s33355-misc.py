@@ -34,6 +34,8 @@ LOG_CHECKS = (
     ("stack: the refusal never names the action it refused", stack_reason_hygiene_case),
     ("remedy: an installed tool's path is not the forbidden target, another .claude path is",
      installed_tool_path_case),
+    ("remedy: a waiter reason may name one short pause, never a long or looped one",
+     waiter_pause_reason_case),
     ("playwright: the refusal names the stale __dirlock and pgrep, and no other path",
      playwright_remedy_case),
     ("hand-made worktree: the refusal text points to isolation and EnterWorktree, names no target",
@@ -173,6 +175,9 @@ LOG_CHECKS = (
      "off Windows", worktree_home_cwd_builder_src_case),
     ("worktree-home: a builder write to a path in no repository from a /c/ cwd is allowed "
      "off Windows", worktree_home_cwd_builder_scratch_case),
+    ("drive-path: off Windows a /<letter>/ path is a real folder and stays itself",
+     drive_path_off_windows_case),
+    ("drive-path: on Windows a /c/ path reads as drive C:", drive_path_on_windows_case),
 )
 for _label, _check in LOG_CHECKS:  # the literal above is not appended: tag it here
     LOG_FAMILY.setdefault(_label, _family(_label))

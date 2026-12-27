@@ -9,9 +9,11 @@
 # Temp files live in one run folder from lint/_test_temp.py (decision test-temp-standard). Its sweep is proved once, in
 # lint/test_check_agent_models.py.
 # The tool's contract, as these cases hold it:
-#  - `duo-fold <udid> <folded|open>`: folded runs hinge close (target 0), open runs hinge open (target 180). Then hinge get
-#    reads the angle back. A reading within 0.5 of the target passes. Exit 0 passes, 1 refuses, 64 is wrong arguments.
-#  - A refusal writes a line that starts `duo-fold:` on stderr. The usage line names `duo-fold <udid> <folded|open>`.
+#  - `duo-fold <udid> <folded|half|open>`: folded runs hinge close (target 0), half runs hinge half (target 90), open runs
+#    hinge open (target 180). Then hinge get
+#    reads the angle back. A reading within the posture's tolerance of the target passes, inclusive: 0.5 for folded and
+#    open, 10 for half, whose pose settles anywhere from 85 to 95. Exit 0 passes, 1 refuses, 64 is wrong arguments.
+#  - A refusal writes a line that starts `duo-fold:` on stderr. The usage line names `duo-fold <udid>` and all three postures.
 #  - A move that exits non-zero is noted on stderr, the angle is read anyway, and nothing is retried.
 #  - A Mac that is not arm64 is refused before hinge is fetched or run.
 #  - With HINGE unset, the tool clones hinge at DUO_FOLD_HINGE_SHA into DUO_FOLD_WORK, checks that sha out, and uses
@@ -71,7 +73,7 @@ case "$3" in
     if [ -n "${STUB_GET_ERR:-}" ]; then echo "$STUB_GET_ERR" >&2; fi
     if [ -n "${STUB_ANGLE:-}" ]; then printf '%b\n' "$STUB_ANGLE"; fi
     exit "${STUB_GET_EXIT:-0}" ;;
-  close|open)
+  close|half|open)
     if [ -n "${STUB_MOVE_OUT:-}" ]; then echo "$STUB_MOVE_OUT"; fi
     exit "${STUB_MOVE_EXIT:-0}" ;;
 esac
@@ -143,10 +145,12 @@ second_git_is_checkout() {
   return 1
 }
 
+# move_for POSTURE: the hinge move that sets it.
+move_for() { case $1 in folded) echo close ;; *) echo "$1" ;; esac; }
 # pass_case NAME POSTURE ANGLE: the fold moves, reads ANGLE back and passes, with the hinge calls it makes.
 pass_case() {
-  local move=open
-  if [ "$2" = folded ]; then move=close; fi
+  local move
+  move=$(move_for "$2")
   setup; tool_present
   export STUB_ANGLE="$3"
   run_tool "$UDID" "$2"
@@ -157,8 +161,8 @@ pass_case() {
 # refuse_case NAME POSTURE ANGLE TEXT: the fold moves, reads ANGLE back and is refused. The refusal names the udid and
 # TEXT. An empty TEXT names no reading.
 refuse_case() {
-  local move=open
-  if [ "$2" = folded ]; then move=close; fi
+  local move
+  move=$(move_for "$2")
   setup; tool_present
   export STUB_ANGLE="$3"
   run_tool "$UDID" "$2"
@@ -185,7 +189,7 @@ setup; tool_present
 need "the tool is not executable" test -x "$DUO_FOLD"
 end_case "the tool is executable as a command"
 
-# ---- angle: a reading within 0.5 of the target passes ----
+# ---- angle: a reading within the posture's tolerance of the target passes ----
 pass_case "folded reads 0.0 and passes" folded 0.0
 pass_case "folded reads 0 and passes" folded 0
 pass_case "folded reads -0.0 and passes" folded -0.0
@@ -195,6 +199,12 @@ pass_case "open reads 180.0 and passes" open 180.0
 pass_case "open reads 179.6 and passes" open 179.6
 pass_case "open reads 179.5 and passes at the tolerance" open 179.5
 pass_case "open reads a blank-padded 180.0 and passes" open '  180.0  '
+
+pass_case "half reads 90.0 and passes" half 90.0
+pass_case "half reads 80 and passes at the tolerance" half 80
+pass_case "half reads 85 and passes" half 85
+pass_case "half reads 95 and passes" half 95
+pass_case "half reads 100 and passes at the tolerance" half 100
 
 # ---- angle: a reading off the target, or not one number, is refused ----
 refuse_case "folded reads 180.0 and is refused" folded 180.0 180.0
@@ -206,6 +216,11 @@ refuse_case "folded reads text and is refused" folded udid-0 udid-0
 refuse_case "folded reads nothing and is refused" folded '' ''
 refuse_case "open reads 0.0 and is refused" open 0.0 0.0
 refuse_case "open reads 179.4 and is refused" open 179.4 179.4
+
+refuse_case "half reads 0.0 and is refused" half 0.0 0.0
+refuse_case "half reads 180.0 and is refused" half 180.0 180.0
+refuse_case "half reads 79.9 and is refused" half 79.9 79.9
+refuse_case "half reads 100.1 and is refused" half 100.1 100.1
 
 # ---- get and move faults: a get that fails is refused; a move that fails is noted, read back, and not retried ----
 setup; tool_present
@@ -254,13 +269,14 @@ end_case "a Mac that is not arm64 is refused before hinge is fetched or run"
 # ---- wrong arguments exit 64 before hinge runs ----
 args_case "no arguments exit 64"
 args_case "one argument exits 64" "$UDID"
-args_case "a posture that is not folded or open exits 64" "$UDID" half
+args_case "a posture that is not folded, half or open exits 64" "$UDID" tilted
 args_case "three arguments exit 64" "$UDID" folded extra
 
 setup; tool_present
 run_tool
 need "exit is $rc, not 64" test "$rc" -eq 64
-need "the usage line does not name duo-fold <udid> <folded|open>" grep -Fq 'usage: duo-fold <udid> <folded|open>' "$err"
+need "the usage line does not name duo-fold <udid>" grep -Fq 'usage: duo-fold <udid> <' "$err"
+for posture in folded half open; do need "the usage line does not name $posture" grep -q "usage:.*$posture" "$err"; done
 end_case "the usage line names duo-fold <udid> <folded|open>"
 
 # ---- sourcing: the tool defines its functions and constants and runs nothing ----

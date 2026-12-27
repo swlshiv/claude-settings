@@ -1,0 +1,1 @@
+- pr-lease-no-draft-claim: no draft takes `lease/pr-<N>` by itself (decision `lease`), so a pull request nobody passed has no holder and any session may mark it ready or merge it. Seen: 2026-12-24 x1

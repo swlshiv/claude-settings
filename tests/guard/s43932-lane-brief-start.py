@@ -1,15 +1,11 @@
 # section 43932
-# Slice 2 of the step-lease reader plan: a lane start is also known by its brief line. The start's prompt holds
-# `Lane brief: <step>. Topic: <topic>.` on the first non-blank line after its Grant line, with or without a lane tag.
-# Four readers take the brief line where they took only the tag: lane_repo_tag_hit reads the repo of a start with no tags
-# from its source_url; _step_call and _step_subject read the step of a start with no step tag; created_sessions records the
-# step of each start a transcript made. Each case calls its reader straight, as lane_settings_direct_case does (section
-# 30130). Each case asserts the brief-line reading first. The controls after it are the readings of the tag, which
-# must hold beside the new key.
-FAMILY = "rule9"  # the lane_repo_tag_hit case; the step cases below set lane-step-dup
+# A lane start is a create_session whose prompt has a `Lane brief: <step>. Topic: <topic>.` marker line. Its step and
+# topic come from that line and its repo from source_url; its tags are never read (step
+# session-tags-retired-readers-rest). The first cases run the guard; the rest call a reader straight, as
+# lane_settings_direct_case does (section 30130), with leftover tags that differ from the brief line.
+FAMILY = "rule9"  # the end-to-end start cases; the reader cases below set lane-step-dup
 
 LBS_TOKEN = "lane-brief-start"  # every label carries it, so MUTATE_ONLY=lane-brief-start runs these cases alone
-LBS_OTHER_REPO = "someoneelse/other-repo"  # a repo that is not the checkout LANE_REPO names
 
 
 def lbs_module(name):
@@ -21,90 +17,58 @@ def lbs_module(name):
     return importlib.import_module(name)
 
 
-def lbs_repo_case():
-    """lane_repo_tag_hit judges a brief-line start with no tags by the repo its source_url names, against the calling
-    checkout (LANE_REPO, origin swlshiv/claude-settings). A source_url for another repo is a hit. The matching repo
-    passes. A tagged start is judged by its tags, as before, whatever its source_url says."""
-    rule9 = lbs_module("guard_rule9")
-    shared = lbs_module("shared_names")
-    materialize(LANE_REPO)
-    create = shared.CREATE_SESSION_TOOL
-    base = {"title": LANE_TITLE, "prompt": LANE_GRANT + "\n" + shared.lane_brief_line("lane-x", "alpha"),
-            "effort": LANE_EFFORT_FIELD, "model": "sonnet"}
-    other_url = shared.LANE_SOURCE_HOST + LBS_OTHER_REPO
-    this_url = shared.LANE_SOURCE_HOST + "swlshiv/claude-settings"
+LBS_LEFTOVER = ("cs-build:lane", "cs-step:other-step", "cs-topic:other-topic", "cs-repo:other/repo")
+LBS_START = dict(tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, effort=LANE_EFFORT_FIELD, model="sonnet",
+                 source_url=LANE_SOURCE_URL)
 
-    def hit(tool_input):
-        return rule9.lane_repo_tag_hit(create, tool_input, LANE_REPO)[1] is not None
-
-    if not hit(dict(base, source_url=other_url)):
-        return False, "lane_repo_tag_hit reads no hit for a brief-line start with no tags and a source_url of another repo"
-    controls = (
-        ("the matching repo passes", dict(base, source_url=this_url), False),
-        ("a tagged start with another repo's tag is a hit, whatever its source_url",
-         dict(base, tags=[shared.LANE_TAG, shared.REPO_TAG + LBS_OTHER_REPO], source_url=this_url), True),
-        ("a tagged start with this repo's tag passes, whatever its source_url",
-         dict(base, tags=[shared.LANE_TAG, shared.REPO_TAG + "swlshiv/claude-settings"], source_url=other_url), False),
-    )
-    for why, tool_input, want in controls:
-        if hit(tool_input) != want:
-            return False, "%s: lane_repo_tag_hit hit is %r, want %r" % (why, not want, want)
-    return True, "a brief-line start with no tags is judged by its source_url; the tag read holds beside it"
+lane_add(LBS_TOKEN + ": a start with a brief line and no tags is allowed", "allow", prompt=LANE_PROMPT, **LBS_START)
+add(LBS_TOKEN + ": a start with a brief line and leftover tags that differ from it is allowed", "allow",
+    tags=list(LBS_LEFTOVER), prompt=lane_start_prompt(LANE_PROMPT), transcript=role_path("lane-start-listed"),
+    env_path=LANE_START_PATH, **LBS_START)
+add(LBS_TOKEN + ": a call with a lane tag and no brief line is no lane start, so it is allowed", "allow",
+    tool=LANE_TOOL, cwd=LANE_REPO, tags=["cs-build:lane"], prompt="do the task")
 
 
 def lbs_step_fields():
-    """A start with a cs-topic and a cs-repo tag and no step tag, whose brief line names the step dup-step-a."""
+    """A start whose brief line names the step dup-step-a on dup-topic in o/r, with leftover tags that each differ."""
     shared = lbs_module("shared_names")
-    tags = [shared.LANE_TAG, shared.TOPIC_TAG + "dup-topic", shared.REPO_TAG + "o/r"]
-    if any(str(tag).startswith(shared.STEP_TAG) for tag in tags):
-        raise AssertionError("scope: the start carries a step tag, so its brief line is not its only step")
-    return {"tags": tags, "prompt": LANE_GRANT + "\n" + shared.lane_brief_line("dup-step-a", "dup-topic")}
+    return {"tags": list(LBS_LEFTOVER), "source_url": shared.LANE_SOURCE_HOST + "o/r",
+            "prompt": LANE_GRANT + "\n" + shared.lane_brief_line("dup-step-a", "dup-topic")}
 
 
 def lbs_step_call_case():
-    """_step_call reads the step of a create_session from its brief line when the start has no step tag. The read is
-    the brief line's step, `dup-step-a`."""
+    """_step_call reads the step of a create_session from its brief line, whatever its cs-step tag says."""
     merge = lbs_module("guard_merge")
     shared = lbs_module("shared_names")
     got = merge._step_call(shared.CREATE_SESSION_TOOL, lbs_step_fields())
     if got is None or tuple(got[0]) != ("dup-step-a",):
-        return False, "_step_call reads %r from a start with a brief line for dup-step-a and no step tag, want ['dup-step-a']" % (
-            got,)
-    return True, "_step_call reads the step from the brief line of a start with no step tag"
+        return False, "_step_call reads %r from a start whose brief line names dup-step-a, want ['dup-step-a']" % (got,)
+    return True, "_step_call reads the step from the brief line, not the tag"
 
 
 def lbs_step_subject_case():
-    """_step_subject returns the steps of a create_session subject. A start with no step tag takes its step from its brief
-    line, `dup-step-a`."""
+    """_step_subject returns the repo of source_url and the step of the brief line, whatever the tags say."""
     merge = lbs_module("guard_merge")
-    tags, steps = merge._step_subject(lbs_step_fields(), "", None)
-    if tuple(steps) != ("dup-step-a",):
-        return False, "_step_subject reads steps %r for a start with a brief line for dup-step-a and no step tag, want ['dup-step-a']" % (
-            steps,)
-    return True, "_step_subject reads the step from the brief line of a start with no step tag"
+    repos, steps = merge._step_subject(lbs_step_fields(), "", None)
+    if (tuple(repos), tuple(steps)) != (("o/r",), ("dup-step-a",)):
+        return False, "_step_subject reads repos %r and steps %r, want ['o/r'] and ['dup-step-a']" % (repos, steps)
+    return True, "_step_subject reads the repo from source_url and the step from the brief line"
 
 
 def lbs_created_case():
-    """created_sessions records a create_session that carries a brief line and no tags under the step its brief line
-    names. The value is the tag list of that session, as the callers read it (step_dup_hit reads the step tags from it),
-    so it holds the step tag cs-step:<step>."""
+    """created_sessions gives (step, repo, topic) of a start from its brief line and source_url, never from its tags."""
     own = lbs_module("own_session")
-    shared = lbs_module("shared_names")
     os.makedirs(ROLE_DIR, exist_ok=True)
     path = os.path.join(ROLE_DIR, "lbs-brief-made.jsonl")
     made_id = "session_LBSMADE01"
-    lines = [role_use("c1", CREATE_SESSION, {"title": "a lane session",
-                                             "prompt": LANE_GRANT + "\n" + shared.lane_brief_line("dup-step-a", "dup-topic")}),
-             role_result("c1", json.dumps({"id": made_id}))]
+    call = dict(lbs_step_fields(), title="a lane session")
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
+        handle.write(role_use("c1", CREATE_SESSION, call) + "\n" + role_result("c1", json.dumps({"id": made_id})) + "\n")
     made = own.created_sessions(path)
-    if made_id not in made:
-        return False, "created_sessions holds no entry for a create with a brief line and no tags, want %s" % made_id
-    if (shared.STEP_TAG + "dup-step-a") not in list(made[made_id] or ()):
-        return False, "created_sessions entry for the brief-line start holds %r, want the step tag cs-step:dup-step-a" % (
-            made[made_id],)
-    return True, "created_sessions records a brief-line start with no tags under its step"
+    got = made.get(made_id)
+    if not isinstance(got, (tuple, list)) or tuple(got) != ("dup-step-a", "o/r", "dup-topic"):
+        return False, "created_sessions holds %r for the start, want ('dup-step-a', 'o/r', 'dup-topic')" % (got,)
+    return True, "created_sessions gives the step, repo and topic of the brief line and source_url"
 
 
 def _lbs_log(label, check):
@@ -115,9 +79,7 @@ def _lbs_log(label, check):
     LOG_CHECKS = LOG_CHECKS + ((label, check),)
 
 
-_lbs_log(LBS_TOKEN + ": lane-repo-tag reads a brief-line start's repo from its source_url, judged against the checkout",
-         lbs_repo_case)
 FAMILY = "lane-step-dup"
-_lbs_log(LBS_TOKEN + ": _step_call reads the step of a brief-line start with no step tag", lbs_step_call_case)
-_lbs_log(LBS_TOKEN + ": _step_subject reads the step of a brief-line start with no step tag", lbs_step_subject_case)
-_lbs_log(LBS_TOKEN + ": created_sessions records a brief-line start with no tags under its step", lbs_created_case)
+_lbs_log(LBS_TOKEN + ": _step_call reads the brief line's step over a leftover step tag", lbs_step_call_case)
+_lbs_log(LBS_TOKEN + ": _step_subject reads source_url and the brief line over leftover tags", lbs_step_subject_case)
+_lbs_log(LBS_TOKEN + ": created_sessions gives step, repo and topic from the brief line and source_url", lbs_created_case)

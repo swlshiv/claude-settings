@@ -323,7 +323,8 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                                          tcj.make_repo("remedy-no-page", page=None)),
             # Lane: the lane's own get_session record, then a question with no send to the parent or the writer.
             "lane": lambda: case([*trg.QuestionReachesPageTests.lane_record(self), trg.human("decide"),
-                                  trg.assistant_text(trg.RELAY)], "lane", bare, env=lane_env),
+                                  trg.assistant_text(trg.RELAY)], "lane",
+                                 trg.checkout_on(tcj.make_repo("remedy-lane")), env=lane_env),
             # Pick with a known writer: the writer read names it, and nothing is sent to it.
             "pick_known_writer": lambda: case([trg.human("decide"), *self.writer_read(self.WRITER),
                                                trg.assistant_text(trg.RELAY)], "pick", bare),

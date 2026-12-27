@@ -21,6 +21,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  the one home of the run folder and its sweep (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 from shared_names import SETTINGS_REPO  # noqa: E402  the settings repo's one home (hooks/shared_names.py)
+import git_reads  # noqa: E402  the one home of the fetch retry on a lost ref lock (hooks/git_reads.py)
+import lock_fetch  # noqa: E402  scripted answers for a fetch child (testing/lock_fetch.py)
 URL = "https://github.com/" + SETTINGS_REPO
 
 def put(path, text):
@@ -599,6 +601,21 @@ class RunCommand(unittest.TestCase):
         self.assertEqual(r.returncode, 0, "the tree's merge.py must run to the end:\n" + r.stderr)
         self.assertIn("PATH0 ", r.stdout, "scope: the tree's merge.py did not reach its main:\n" + r.stderr)
         self.assertEqual(r.stdout, "PATH0 %s\n" % os.path.join(tree, "merge"), "the tree's merge folder must be sys.path[0] in the child:\n" + r.stderr)
+
+
+class FetchLockLoss(unittest.TestCase):
+    """launch.git's fetch loses a ref lock to another session's fetch: one retry, and no other."""
+
+    def test_a_fetch_retries_one_lost_ref_lock_and_no_other_failure(self):
+        launch = load_launch()
+        for name, replies, code, tries in (("lock then pass", ("lock", "ok"), 0, 2), ("two lost locks", ("lock", "lock"), 1, 2),
+                                           ("another failure", ("other",), 128, 1)):
+            with self.subTest(name):
+                fetches, stub = lock_fetch.scripted(replies, launch._nowindow.run)
+                with mock.patch.object(launch._nowindow, "run", stub), mock.patch.object(git_reads, "FETCH_LOCK_PAUSE", 0):
+                    answer = launch.git(ROOT, "fetch", "-q", "origin")
+                self.assertEqual((answer[0], len(fetches)), (code, tries), "%s: (exit code, fetches)" % name)
+                self.assertEqual(answer[1], lock_fetch.ANSWERS[replies[-1]][1].strip(), "%s: not git's last answer" % name)
 
 
 if __name__ == "__main__":

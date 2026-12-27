@@ -805,8 +805,8 @@ case17() {
 # Run A is held inside its move: the smudge filter pauses A's checkout of the new pinned tree for
 # PAUSE_SECS. Run B starts during that pause. Under the install lock, B waits until A ends, so A ends
 # first, and the install log reads start, end, start, end (as install.sh logs them, start after the
-# lock is held). Without the lock, B moves the pin while A holds it. Waits are fixed sleeps, not a
-# loop; a precondition fails the case when A has not reached its pause.
+# lock is held). Without the lock, B moves the pin while A holds it. The case waits for A's pause,
+# with a cap; a precondition fails the case when A never reaches it.
 case18() {
   name="case18: two racing runs: run B waits for run A to end, the install-log pairs never interleave, the pin ends at main"
   if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here; the race needs the links that the move makes"; return; fi
@@ -841,11 +841,13 @@ EOF
         PAUSE_FLAG="$PAUSE_FLAG" PAUSE_LOG="$PAUSE_LOG" PAUSE_SECS=8 CLAUDE_SETTINGS_LOCK_WAIT=30 \
         bash "$SCRIPT" ) > "$d/A.out" 2>&1; printf 'A %s\n' "$?" >> "$ORDER" ) &
   ap=$!
-  sleep 3
-  pre=$(cat "$PAUSE_LOG" | grep -c .)
-  if [ "$pre" -lt 1 ]; then
+  i=0
+  while [ ! -s "$PAUSE_LOG" ] && [ "$i" -lt 600 ] && kill -0 "$ap" 2>/dev/null; do
+    sleep 0.1; i=$((i + 1))
+  done
+  if [ ! -s "$PAUSE_LOG" ]; then
     rm -f "$PAUSE_FLAG"; wait "$ap"
-    bad "$name" "precondition: run A had not reached its move within 3 s, so run B did not race it"; return
+    bad "$name" "precondition: run A never reached its move, so run B did not race it: $(cat "$d/A.out")"; return
   fi
   ( ( cd "$d/linked" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" PATH="$SHIM:$PATH" \
         PAUSE_FLAG="$PAUSE_FLAG" PAUSE_LOG="$PAUSE_LOG" PAUSE_SECS=8 CLAUDE_SETTINGS_LOCK_WAIT=30 \
@@ -900,13 +902,19 @@ case19() {
   git -C "$d/clone" worktree add -q -b caller "$d/linked"
   lock="$cfg/.claude-settings-install.lock"
   printf '4242\n' > "$lock"
+  # B's first sleep is its wait on the held lock. This stand-in marks it, then runs the real sleep.
+  printf '#!/bin/sh\n: > "%s"\nexec "%s" "$@"\n' "$d/waiting" "$(command -v sleep)" > "$SHIM/sleep"
+  chmod +x "$SHIM/sleep"
   ( cd "$d/linked" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" MSYS=winsymlinks:nativestrict \
       PATH="$SHIM:$PATH" CLAUDE_SETTINGS_LOCK_WAIT=30 bash "$SCRIPT" ) > "$d/B.out" 2>&1 &
   bp=$!
-  sleep 3   # fixed wait: run B reads main (X) and then blocks on the fake lock
-  if ! kill -0 "$bp" 2>/dev/null; then
+  i=0
+  while [ ! -e "$d/waiting" ] && [ "$i" -lt 600 ] && kill -0 "$bp" 2>/dev/null; do
+    sleep 0.1; i=$((i + 1))
+  done
+  if [ ! -e "$d/waiting" ] || ! kill -0 "$bp" 2>/dev/null; then
     rm -f "$lock"; wait "$bp"
-    bad "$name" "precondition: run B ended while the fake lock was held: $(cat "$d/B.out")"; return
+    bad "$name" "precondition: run B never waited on the held fake lock: $(cat "$d/B.out")"; return
   fi
   git -C "$d/clone" commit -q --allow-empty -m Y
   Y=$(git -C "$d/clone" rev-parse main)
@@ -1057,34 +1065,38 @@ EOF
 # Runs the hook command as the harness does: sh -c, in cwd $1, with HOME and CLAUDE_CONFIG_DIR in
 # the fixture and its Linux uname first on PATH. $2 = remote sets CLAUDE_CODE_REMOTE. Sets cmd, hrc
 # and hout. Returns 1 when settings.json has no such command.
-# Clock in seconds with a fraction, from python. Times one hook run.
-clock() { python3 -c 'import time; print("%.3f" % time.time())'; }
-
 # The install-log lines a hook run wrote, without the helper's own start and end lines.
 hook_log_lines() { grep -v 'install_from_main.sh:' "$1" 2>/dev/null; }
 
-# Waits for detached work a hook may leave running: returns once the install log has stopped
-# growing for 3 s, or after 30 s. A hook that writes nothing returns after about 3 s.
+# Waits for the detached work of each hook run so far. run_hook gives each hook fd 3 on a pipe, which the detached
+# child inherits (it redirects only 0-2), so the pipe's reader ends, and writes hook-N.done, when that child exits.
+HOOK_RUNS=0
+HOOK_SETTLED=0
+
+# Polls until the file $1 exists. The 120 s cap is a hang guard only.
+wait_file() {
+  n=0
+  while [ ! -e "$1" ] && [ "$n" -lt 2400 ]; do sleep 0.05; n=$((n + 1)); done
+  [ -e "$1" ]
+}
+
 settle() {
-  last=""; quiet=0; i=0
-  while [ "$i" -lt 60 ]; do
-    cur=$(cat "$1" 2>/dev/null | wc -c | tr -d ' ')
-    if [ "$cur" = "$last" ]; then quiet=$((quiet + 1)); else quiet=0; last="$cur"; fi
-    [ "$quiet" -lt 6 ] || break
-    sleep 0.5; i=$((i + 1))
+  while [ "$HOOK_SETTLED" -lt "$HOOK_RUNS" ]; do
+    HOOK_SETTLED=$((HOOK_SETTLED + 1))
+    wait_file "$work/hook-$HOOK_SETTLED.done" || bad "settle" "the detached work of hook run $HOOK_SETTLED never ended"
   done
 }
 
 # Runs the hook command as the harness does: sh -c, in cwd $1, with HOME and CLAUDE_CONFIG_DIR in
 # the fixture and its Linux uname first on PATH. $2 = remote sets CLAUDE_CODE_REMOTE. Sets cmd, hrc,
-# hout and hook_secs (the hook's own wall-clock time, before any detached work is waited for).
+# hout.
 # Returns 1 when settings.json has no such command. $3 = nowait skips the settle wait, so a second
 # run can start while the first is still detached. HOOK_SHELL names the shell that runs it (default sh).
 run_hook() {
   cmd=$(hook_command) || cmd=""
   [ -n "$cmd" ] || return 1
-  t0=$(clock)
-  (
+  HOOK_RUNS=$((HOOK_RUNS + 1)); run="$work/hook-$HOOK_RUNS"; rm -f "$run.rc" "$run.done"
+  { { (
     cd "$1" || exit 1
     unset CLAUDE_CODE_REMOTE
     if [ "${2:-}" = remote ]; then CLAUDE_CODE_REMOTE=1; export CLAUDE_CODE_REMOTE; fi
@@ -1092,11 +1104,12 @@ run_hook() {
     export HOME CLAUDE_CONFIG_DIR PATH
     "${HOOK_SHELL:-sh}" -c "$cmd"
   ) > "$work/hook.out" 2> "$work/hook.err"
-  hrc=$?
-  t1=$(clock)
-  hook_secs=$(python3 -c 'import sys; print("%.3f" % (float(sys.argv[2]) - float(sys.argv[1])))' "$t0" "$t1")
+    echo "$?" > "$run.rc.tmp"; mv "$run.rc.tmp" "$run.rc"
+  } 3>&1 | { cat > /dev/null; : > "$run.done"; }; } &
+  wait_file "$run.rc" || { bad "run_hook" "the hook never returned"; return 1; }
+  hrc=$(cat "$run.rc")
   hout=$(cat "$work/hook.out" "$work/hook.err")
-  [ "${3:-}" = nowait ] || settle "$1/home/.claude-cfg/claude-settings-install.log"
+  [ "${3:-}" = nowait ] || settle
   return 0
 }
 
@@ -1104,7 +1117,7 @@ run_hook() {
 # child exits. pull_lock prints its path for the fixture DIR $1.
 pull_lock() { printf '%s' "$1/home/.claude-cfg/.claude-settings-pull.lock"; }
 
-# Polls, up to 10 s, until the pull lock at $1 is gone. The child removes it at exit, which can come after settle returns.
+# Polls, up to 10 s, until the pull lock at $1 is gone. The child removes it at exit.
 wait_pull_lock_gone() {
   i=0
   while [ -e "$1" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
@@ -1282,16 +1295,23 @@ case28() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 29: origin unreachable -> the hook returns within 2 s; the detached work logs git's fetch reason ----
+# ---- Case 29: origin unreachable -> the hook returns before its detached work ends; the detached work logs git's fetch reason ----
 case29() {
-  name="case29: SessionStart hook with an unreachable origin returns within 2 s, and the detached work logs one line with git's fetch reason"
+  name="case29: SessionStart hook with an unreachable origin returns before its detached work ends, and the detached work logs one line with git's fetch reason"
   d="$work/case29"; hook_fixture "$d" trunk
   git -C "$d/clone" remote set-url origin "$d/no-such.git"
-  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  # git's ls-remote waits for home/release; a wait that gives up leaves a file that fails the case.
+  mkdir -p "$d/shim"
+  printf '#!/bin/sh\ncase " $* " in *" ls-remote "*) : > "$HOME/gated"; n=0; while [ ! -e "$HOME/release" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; [ -e "$HOME/release" ] || : > "$HOME/gate-expired" ;; esac\nexec "%s" "$@"\n' \
+    "$(command -v git)" > "$d/shim/git"
+  chmod +x "$d/shim/git"
+  run_hook "$d" "" nowait || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
   why=""
+  [ ! -e "$d/home/gate-expired" ] || why="$why; the hook waited for its detached work"
+  : > "$d/home/release"
+  settle
+  [ -e "$d/home/gated" ] || why="$why; the hook never reached the gate, so the case proves nothing about its return"
   [ "$hrc" -eq 0 ] || why="$why; hook exited $hrc: $hout"
-  [ "$(python3 -c 'import sys; print(float(sys.argv[1]) <= 2.0)' "$hook_secs")" = True ] \
-    || why="$why; the hook took $hook_secs s, want 2 s or less"
   skip=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
   n=$(printf '%s\n' "$skip" | grep -c .)
   if [ "$n" -ne 1 ]; then
@@ -1355,18 +1375,23 @@ waitfor_head() {
 case32() {
   name="case32: two hook runs back to back, the second losing the ref-lock race, log no fetch failure, and the pin ends at origin/stable and main at origin/main, with one install"
   d="$work/case32"; hook_fixture "$d" trunk ahead
-  # The first fetch to reach its ref update holds the ref lock for 4 s (a reference-transaction hook).
-  printf '#!/bin/sh\n[ "$1" = prepared ] || exit 0\ncat > /dev/null\n[ -f "$HOME/slow-refs" ] || exit 0\nrm -f "$HOME/slow-refs"\nsleep 4\n' \
+  # The first fetch to reach its ref update holds the ref lock until home/release (a reference-transaction hook).
+  printf '#!/bin/sh\n[ "$1" = prepared ] || exit 0\ncat > /dev/null\n[ -f "$HOME/slow-refs" ] || exit 0\nrm -f "$HOME/slow-refs"\n: > "$HOME/holding"\nn=0; while [ ! -e "$HOME/release" ] && [ "$n" -lt 2400 ]; do sleep 0.05; n=$((n + 1)); done\nexit 0\n' \
     > "$d/clone/.git/hooks/reference-transaction"
   chmod +x "$d/clone/.git/hooks/reference-transaction"
   : > "$d/home/slow-refs"
   run_hook "$d" "" nowait || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
   first_hrc=$hrc
+  wait_file "$d/home/holding" || { bad "$name" "scope: the first run's fetch never took the ref lock"; : > "$d/home/release"; settle; return; }
   run_hook "$d" "" nowait || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  second_done=yes
+  wait_file "$work/hook-$HOOK_RUNS.done" || second_done=no
+  : > "$d/home/release"
   waitfor_head "$d/clone-live" "$c1"
-  settle "$d/home/.claude-cfg/claude-settings-install.log"
+  settle
   why=""
   [ "$first_hrc" -eq 0 ] && [ "$hrc" -eq 0 ] || why="$why; a hook exited non-zero: $first_hrc, $hrc"
+  [ "$second_done" = yes ] || why="$why; the second run did not end while the first held the ref lock"
   [ "$(git -C "$d/clone" rev-parse main)" = "$m1" ] || why="$why; local main is $(git -C "$d/clone" rev-parse main), want origin/main $m1"
   [ "$(git -C "$d/clone-live" rev-parse HEAD)" = "$c1" ] || why="$why; the pinned checkout is at $(git -C "$d/clone-live" rev-parse HEAD), want $c1"
   skip=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
@@ -1389,7 +1414,7 @@ case33() {
   rm -f "$d/clone-live-$short/install.sh"
   run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
   waitfor_head "$d/clone-live" "$c1"
-  settle "$d/home/.claude-cfg/claude-settings-install.log"
+  settle
   why=""
   [ "$hrc" -eq 0 ] || why="$why; hook exited $hrc: $hout"
   [ "$(git -C "$d/clone-live" rev-parse HEAD)" = "$c1" ] || why="$why; the pinned checkout is at $(git -C "$d/clone-live" rev-parse HEAD), want $c1"

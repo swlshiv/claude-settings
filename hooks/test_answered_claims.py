@@ -44,6 +44,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 import cost_probe  # noqa: E402  the shared child-start counter (testing/cost_probe.py)
 import layout  # noqa: E402  the one home of the registry read (lint/layout.py), for the fixture's scope check
 import lease_fixture  # noqa: E402  the lease record fixtures (testing/lease_fixture.py), for the store's lease
+import silent_child  # noqa: E402  a git that is silent or slow (testing/silent_child.py)
 import own_session  # noqa: E402  the roster reader the guard's target check reads (hooks/own_session.py)
 
 RUN_FOLDER = _test_temp.run_folder()
@@ -649,6 +650,28 @@ class CostTests(unittest.TestCase):
             result = module.answered_claim_hit("Bash", {"command": "echo 'item 874 is already answered'"}, repo)
         assert_allowed(self, result, "echo 'item 874 is already answered'")
         self.assertEqual(log.argvs, [], "a tool that is not judged started %d child process(es)" % len(log.argvs))
+
+
+class SlowReadTests(unittest.TestCase):
+    """Each page read stops on the hook's silence window, not on a total for the read (decision hang-stop)."""
+
+    def slow_grep(self, **options):
+        module = load_helper(self)
+        repo = refusing()  # built before the block: its git starts are not the check's
+        buffer = io.StringIO()
+        with silent_child.silent_child(module._nowindow, lambda argv: "grep" in argv, then_run=True,
+                                       **options) as reached, contextlib.redirect_stderr(buffer):
+            result = module.answered_claim_hit(TOOL, {"session_id": SESSION, "message": CLAIM}, repo)
+        self.assertEqual(len(reached), 1, "scope: the grep was started %d times, not once" % len(reached))
+        return result, [line for line in buffer.getvalue().splitlines() if line.strip()]
+
+    def test_a_grep_slower_than_the_old_total_still_refuses(self):
+        result, _lines = self.slow_grep(delay=7, window=None)  # past the old 5 s total, far under the window
+        assert_refused(self, result, "874", CLAIM)
+
+    def test_a_silent_grep_allows_and_says_so(self):
+        result, lines = self.slow_grep()  # silent well past the short window, then the real answer
+        assert_fail_open(self, result, lines, CLAIM)
 
 
 class GuardTests(unittest.TestCase):

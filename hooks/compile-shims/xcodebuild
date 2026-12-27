@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+# compile-queue-shim: this line marks every copy of this program, so that none takes another for the real tool.
+"""`xcodebuild` and `swift` (the same file, by a link) inside a queued run on a Mac: compile-queue puts this folder first on PATH
+(decision machine-load-brake, Modes). It reads the brake mode at each start. On light or normal a build starts behind `taskpolicy`,
+and a test run that also compiles builds first, slowed, then runs as given at full speed. A compile that fails as a compile, or
+that a signal ends, ends the run there. Everything else, turbo, and any fault of the brake execs the real tool as given: a fault
+of the brake never stops a build. COMPILE_QUEUE_TASKPOLICY stands in for taskpolicy."""
+# utf8-home: it writes to stderr alone, where Python escapes what the stream cannot hold, and the real tool takes the streams as they are.
+import os
+import signal
+import sys
+
+SHIMS = os.path.dirname(os.path.realpath(__file__))
+HOOKS = os.path.dirname(SHIMS)
+MARK = b"# compile-queue-shim:"
+
+# xcodebuild: the actions, the switches with no value that both halves of a test run take, and those of the test half alone.
+BUILDS = ("build", "build-for-testing", "archive", "analyze", "install", "docbuild")
+ACTIONS = BUILDS + ("clean", "test")
+XC_SWITCHES = ("-quiet", "-verbose", "-alltargets", "-parallelizeTargets", "-hideShellScriptEnvironment", "-showBuildTimingSummary",
+               "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration", "-skipPackagePluginValidation",
+               "-skipMacroValidation", "-disableAutomaticPackageResolution", "-onlyUsePackageVersionsFromResolvedFile",
+               "-skipPackageUpdates", "-skipPackageSignatureValidation", "-skipUnavailableActions")
+XC_TEST_SWITCHES = ("-retry-tests-on-failure", "-run-tests-until-failure", "-disable-concurrent-destination-testing")
+XC_SHARED = ("-project", "-workspace", "-scheme", "-target", "-configuration", "-xcconfig", "-destination", "-destination-timeout",
+             "-derivedDataPath", "-sdk", "-arch", "-toolchain", "-jobs", "-testPlan", "-architectureVariant",
+             "-clonedSourcePackagesDirPath", "-packageCachePath", "-scmProvider", "-defaultPackageRegistryURL",
+             "-packageAuthorizationProvider", "-authenticationKeyPath", "-authenticationKeyID", "-authenticationKeyIssuerID",
+             "-enableCodeCoverage", "-enableAddressSanitizer", "-enableThreadSanitizer", "-enableUndefinedBehaviorSanitizer")
+XC_OTHER_WORK = ("-xctestrun", "-downloadPlatform", "-importPlatform", "-exportPlatform", "-find-executable", "-find-library")
+
+# swift: what `swift build --build-tests` takes from a `swift test` line, from SwiftPM's CoreCommands/Options.swift (GlobalOptions)
+# and, for coverage, Commands/SwiftBuildCommand.swift. A `swift test` flag on none of the four lists here runs the line as given.
+SWIFT_VALUES = ("--package-path", "--scratch-path", "--build-path", "--cache-path", "--config-path", "--security-path", "-c",
+                "--configuration", "-Xswiftc", "-Xcc", "-Xlinker", "-Xcxx", "--triple", "--sdk", "--swift-sdk", "--swift-sdks-path",
+                "--toolchain", "--arch", "--jobs", "-j", "--sanitize", "--build-system", "--netrc-file", "--traits",
+                "-debug-info-format", "--explicit-target-dependency-import-check", "--pkg-config-path", "-Xmanifest")
+SWIFT_SWITCHES = ("-v", "--verbose", "--very-verbose", "--vv", "-q", "--quiet", "--disable-sandbox", "--enable-index-store",
+                  "--disable-index-store", "--enable-test-discovery", "--enable-xctest", "--disable-xctest",
+                  "--enable-swift-testing", "--disable-swift-testing", "--enable-code-coverage", "--disable-code-coverage",
+                  "--enable-coverage", "--disable-coverage", "--disable-automatic-resolution", "--force-resolved-versions",
+                  "--only-use-versions-from-resolved-file", "--skip-update", "--static-swift-stdlib", "--enable-all-traits",
+                  "--disable-default-traits", "--enable-parseable-module-interfaces")
+# What only chooses or reports tests, from SwiftPM's Commands/SwiftTestCommand.swift and Commands/Coverage/CoverageOptions.swift.
+# Left off, so that they run as given: what builds nothing or lists, --debugger, and the testable-imports pair, which changes the build.
+SWIFT_TEST_VALUES = ("--filter", "--skip", "--num-workers", "--xunit-output", "-s", "--specifier", "--test-product",
+                     "--maximum-repetitions", "--repeat-until", "--experimental-maximum-parallelization-width", "--test-output",
+                     "--configuration-path", "--experimental-configuration-path", "--event-stream-output-path",
+                     "--experimental-event-stream-output", "--event-stream-version", "--experimental-event-stream-version",
+                     "--attachments-path", "--experimental-attachments-path", "--coverage-format", "-Xcov")
+SWIFT_TEST_SWITCHES = ("--parallel", "--no-parallel", "--experimental-xunit-message-failure")
+
+# The exit code of a compile that failed as a compile, per tool. xcodebuild: EX_DATAERR, a failed build. swift: swift-argument-parser's
+# general failure, which a package that does not resolve shares. A usage error or a wrong project (64, 66, 70, 74) is another code.
+COMPILE_FAILED = {"xcodebuild": 65, "swift": 1}
+
+
+def is_shim(path):
+    """True when `path`, links followed, is this program or a copy of it. A file that cannot be read is not."""
+    try:
+        with open(path, "rb") as handle:
+            return MARK in handle.read(200)
+    except OSError:
+        return False
+
+
+def real_tool(name):
+    """The first `name` on PATH after this folder that is no shim of any checkout, else None."""
+    entries = [entry or "." for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)]
+    mine = [at for at, entry in enumerate(entries) if os.path.realpath(entry) == SHIMS]
+    for entry in entries[mine[0] + 1 if mine else 0:]:
+        path = os.path.join(entry, name)
+        if os.path.isfile(path) and os.access(path, os.X_OK) and not is_shim(path):
+            return path
+    return None
+
+
+def xcodebuild_compile(args):
+    """None: run as given. "build": the whole command compiles and runs nothing. A list: the compile alone of a test run."""
+    import guard_simulator  # the one list of the flags that take a value
+    actions, shared, at = [], [], 0
+    while at < len(args):
+        word = args[at]
+        at += 1
+        if not word.startswith("-"):
+            if "=" in word:
+                shared.append(word)  # a build setting
+            elif word in ACTIONS:
+                actions.append(word)
+            else:
+                return None
+            continue
+        flag = word.split(":", 1)[0].split("=", 1)[0]
+        if flag in XC_OTHER_WORK:
+            return None
+        if flag in guard_simulator.SIM_ROUTE_VALUE_FLAGS:
+            words = [word]
+            if flag == word:
+                if at == len(args):
+                    return None
+                words.append(args[at])
+                at += 1
+            if flag in XC_SHARED:
+                shared += words
+        elif flag in XC_SWITCHES or flag.startswith("-IDE"):
+            shared.append(word)
+        elif flag not in XC_TEST_SWITCHES:
+            return None  # a flag not known here may name another mode
+    if "test" in actions:
+        # `clean test` cleans again as given, which would throw the first compile away, so it gets none.
+        return None if "clean" in actions else ["build-for-testing", *shared]
+    return "build" if not actions or set(actions) & set(BUILDS) else None
+
+
+def swift_compile(args):
+    """As xcodebuild_compile, for `swift build` and `swift test`."""
+    command, rest = args[:1], args[1:]
+    if command not in (["build"], ["test"]) or set(rest) & {"-h", "--help", "--version"}:
+        return None
+    if command == ["build"]:
+        return None if "--show-bin-path" in rest else "build"
+    shared, at = [], 0
+    while at < len(rest):
+        word = rest[at]
+        at += 1
+        flag, joined, value = word.partition("=")
+        if flag in SWIFT_VALUES or flag in SWIFT_TEST_VALUES:
+            words = [word]
+            if not joined:
+                if at == len(rest):
+                    return None
+                value = rest[at]
+                words.append(value)
+                at += 1
+            # `swift test` keeps testability on in release and `swift build --build-tests` does not, so `@testable import` would fail.
+            if flag in ("-c", "--configuration") and value != "debug":
+                return None
+            if flag in SWIFT_VALUES:
+                shared += words
+        elif flag in SWIFT_SWITCHES:
+            shared.append(word)
+        elif flag not in SWIFT_TEST_SWITCHES:
+            return None
+    return ["build", "--build-tests", *shared]
+
+
+def compile_first(words, tool, first):
+    """Run the compile half of a test run and return its exit code, negative for a signal. A stop signal ends it, and then this
+    process by the same signal."""
+    import subprocess
+    got, child, old = [], None, {}
+
+    def stop(signum, _frame):
+        got.append(signum)
+        if child:
+            child.send_signal(signum)
+
+    try:
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(signum) != signal.SIG_IGN:
+                old[signum] = signal.signal(signum, stop)
+        # nowindow: the caller's own compile, in its terminal; stdin stays for the test run
+        child = subprocess.Popen([*words, tool, *first], stdin=subprocess.DEVNULL, stdout=2)
+        if got:
+            child.send_signal(got[0])
+        child.wait()
+    finally:
+        for signum, handler in old.items():
+            signal.signal(signum, handler)
+        if got:
+            signal.signal(got[0], signal.SIG_DFL)
+            os.kill(os.getpid(), got[0])
+            os._exit(128 + got[0])
+    return child.returncode
+
+
+def become(argv):
+    """exec argv, with the signals Python ignores put back."""
+    for name in ("SIGPIPE", "SIGXFSZ"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.SIG_DFL)
+    os.execv(argv[0], argv)
+
+
+def slow_down(name, args, tool):
+    """Exec a build behind taskpolicy, or compile a test run's build first. Returns None when the command runs as given, else the
+    exit code that ends the run."""
+    sys.path.insert(0, HOOKS)
+    plan = swift_compile(args) if name == "swift" else xcodebuild_compile(args)
+    if plan is None:
+        return
+    import compile_queue
+    import guard_load_brake
+    policy = compile_queue.gentle_tool()
+    mode = guard_load_brake.brake_mode()
+    priority = compile_queue.BUILD_PRIORITY.get(mode)
+    if not policy or not priority:
+        return
+    sys.stderr.write("compile-queue: compiling at %s: the brake is on %s%s\n" % (
+        "low priority on a few cores" if mode == "light" else "lower priority", mode,
+        ". It takes longer, so run it in the background" if mode == "light" else ""))
+    sys.stderr.flush()
+    words = [policy, *priority]
+    if plan == "build":
+        become([*words, tool, *args])
+    else:
+        code = compile_first(words, tool, plan)
+        if code < 0 or code == COMPILE_FAILED[name]:
+            sys.stderr.write("compile-queue: the compile failed, so no test ran\n")
+            return 128 - code if code < 0 else code
+
+
+def main():
+    name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+    tool = real_tool(name)
+    if tool is None:
+        sys.stderr.write("compile-queue: cannot start %s: it is not on PATH\n" % name)
+        return 127
+    try:
+        code = slow_down(name, args, tool)
+    except Exception:  # a fault of the brake never stops a build
+        code = None
+    if code is not None:
+        return code
+    try:
+        become([tool, *args])
+    except OSError as err:
+        sys.stderr.write("compile-queue: cannot start %s: %s\n" % (tool, err.strerror))
+        return 126
+
+
+if __name__ == "__main__":
+    sys.exit(main())

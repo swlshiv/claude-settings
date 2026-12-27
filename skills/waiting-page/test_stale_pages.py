@@ -133,6 +133,7 @@ def git(cwd, *args):
                           capture_output=True, text=True, timeout=30, check=True)
 
 
+MAIL_MSG = "0a1b2c3d4e5f"  # an id of the form `mail send` prints
 class Stale(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
@@ -992,7 +993,7 @@ class Stale(unittest.TestCase):
                 write_text(os.path.join(self.fetched, "behind.html"), set_body(with_block(ALTERED, NULL_BODY), STALE_BODY)))
 
     def items_run(self, page, items, env, answers=None):
-        extra = [] if answers is None else ["--answers", answers]
+        extra = [] if answers is None else ["--answers", answers, "--asks", self.list_file([], "asks")]  # no ask: no ask line
         return self.page_run(page, "--main", TEMPLATE, "--items", items, *extra, env=env)
 
     def page_line(self, r):
@@ -1636,6 +1637,36 @@ class Stale(unittest.TestCase):
         r = self.items_run(current, self.items_file([INCIDENT]), {})
         self.assert_page_word(r, "current", 0)
         self.assertEqual(r.stdout.splitlines(), [self.page_line(r)], "a run without --answers printed lines past the verdict:\n" + r.stdout)
+
+    def test_asks_given_with_items_print_after_the_other_lines_and_keep_the_page_exit_code(self):
+        current, behind = self.current_and_behind()
+        rows = [{"id": k, "data": v} for k, v in ASKS.items()]
+        for label, asks in (("list file", self.list_file(rows, "asks")), ("folder of <id>.json files", self.docs_folder(ASKS, "asks"))):
+            for page, word, code in ((current, "current", 0), (behind, "behind", 1)):
+                with self.subTest(label, page=word):
+                    r = self.page_run(page, "--main", TEMPLATE, "--items", self.items_file([INCIDENT]),
+                                      "--answers", self.list_file([INCIDENT_ANSWER], "answers"), "--asks", asks)
+                    self.assert_page_word(r, word, code)
+                    lines = r.stdout.splitlines()
+                    self.assertEqual(lines[2:], ASK_LINES, "the ask lines are not the last lines:\n" + r.stdout + r.stderr)
+                    self.assert_kept_line(r, INCIDENT_N, INCIDENT_ID)
+
+    def test_an_ask_list_that_was_not_read_is_ask_unknown(self):
+        current, _ = self.current_and_behind()
+        items = self.items_file([INCIDENT])
+        bad = write_text(os.path.join(tempfile.mkdtemp(dir=self.tmp.name, prefix="asks-"), "asks.json"), "[{")
+        answers = ["--answers", self.list_file([], "answers")]
+        cases = (("malformed list file", ["--items", items, "--asks", bad], "ask: unknown ("),
+                 ("folder with no .complete marker", ["--items", items, "--asks", self.docs_folder(ASKS, "asks", complete=False)], "ask: unknown ("),
+                 ("--answers with no --asks", ["--items", items, *answers], "ask: unknown (--asks not given, so no ask was checked)"),
+                 ("--asks with no --items", ["--asks", self.list_file([], "asks")], "ask: unknown"))
+        for label, args, want in cases:
+            with self.subTest(label):
+                r = self.page_run(current, "--main", TEMPLATE, *args)
+                self.assertEqual(len([line for line in r.stdout.splitlines() if line.startswith(want)]), 1,
+                                 "want one line starting %r:\n%s" % (want, r.stdout + r.stderr))
+                self.assertEqual([line for line in r.stdout.splitlines() if line.startswith("ask-")], [], "an unread list named an ask: " + r.stdout)
+                self.assert_page_word(r, "current", 0)
 
     def test_full_size_kept_answers_name_only_the_closed_items_in_order(self):
         current, _ = self.current_and_behind()
@@ -2351,6 +2382,26 @@ INCIDENT = decision_item(INCIDENT_N, INCIDENT_ID)
 INCIDENT_ANSWER = answer_for(INCIDENT_ID, INCIDENT_N)
 
 
+def ask_doc(n, at, **extra):
+    """An ask as the page holds it; the session's fields come as `extra`. The text must never reach the output."""
+    return dict({"id": "ask-%s" % n, "text": "ASK-TEXT-NEVER-PRINTED", "at": at}, **extra)
+
+
+# Asks by doc id, out of `at` order, and with ids whose order is not the `at` order. ASK_LINES names what is left, oldest first.
+ASKS = {
+    "ask-a": ask_doc("a", "2026-11-05T05:00:00Z", owner="triage", home="step x", filed="2026-11-05T06:00:00Z", dismissed=True,
+                     re="1", about="2", answered="2026-11-05T06:00:00Z"),
+    "ask-b": ask_doc("b", "2026-11-05T04:00:00Z", read="2026-11-05T04:30:00Z", reply="  "),
+    "ask-c": ask_doc("c", "2026-11-05T01:00:00Z", reply="Done."),
+    "ask-d": ask_doc("d", "2026-11-05T03:00:00Z", reply=True),
+    "ask-e": ask_doc("e", "2026-11-05T02:00:00Z", read="2026-11-05T02:30:00Z", dismissed=True),
+}
+ASK_LINES = ["ask-unanswered ask-e (read 2026-11-05T02:30:00Z, asked 2026-11-05T02:00:00Z)",
+             "ask-unread ask-d (asked 2026-11-05T03:00:00Z)",
+             "ask-unanswered ask-b (read 2026-11-05T04:30:00Z, asked 2026-11-05T04:00:00Z)",
+             "ask-unread ask-a (asked 2026-11-05T05:00:00Z)"]
+
+
 def load_stale_pages():
     """stale_pages.py as a module, loaded from CMD, so the unit checks run the function the script runs."""
     if HERE not in sys.path:
@@ -2765,8 +2816,8 @@ UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-m
 
 
 def good_files(meta=None):
-    """The four files of a store with nothing to list and the wake WOKE. A shape case changes one of them."""
-    return {"meta": {"writer": "triage", "woke": WOKE} if meta is None else meta, "items": [], "answers": [], "receipts": []}
+    """The five files of a store with nothing to list and the wake WOKE. A shape case changes one of them."""
+    return {"meta": {"writer": "triage", "woke": WOKE} if meta is None else meta, "items": [], "answers": [], "receipts": [], "asks": []}
 
 
 def unread_line(item_id, n, owner, at, woke=WOKE):
@@ -2856,11 +2907,11 @@ def closed_routed_item(item_id, n, home):
 
 
 class UnreadStale(FolderCase):
-    """The --unread mode. Each case writes its own four files, then runs the script on them."""
+    """The --unread mode. Each case writes its own five files, then runs the script on them."""
     FOLDER = "unread"
 
     def store(self, meta=None, items=(), answers=(), receipts=()):
-        """Writes the four files the mode reads. The meta carries the wake WOKE unless `meta` is given."""
+        """Writes the five files the mode reads. The meta carries the wake WOKE unless `meta` is given."""
         files = good_files(meta)
         files.update(items=list(items), answers=list(answers), receipts=list(receipts))
         self.write_store(files)
@@ -2985,6 +3036,24 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread()
         self.assertEqual((rc, output_lines(out)), (1, [unread_line("colour-pick", "?", "?", EARLY)]), "a missing n or owner did not print ?: " + out)
 
+    def test_each_ask_with_no_reply_is_listed_oldest_first_and_a_replied_one_is_not(self):
+        files = good_files()
+        files["asks"] = [{"id": "ask-c", "data": ASKS["ask-c"]}]
+        self.write_store(files)
+        r = Stale.run_script(self, "--unread", self.folder)
+        self.assertEqual((r.returncode, output_lines(r.stdout)), (0, ["unread: clean"]), "a replied ask was listed: " + r.stdout + r.stderr)
+        files["asks"] = [{"id": k, "data": v} for k, v in ASKS.items()]
+        self.write_store(files)
+        r = Stale.run_script(self, "--unread", self.folder)
+        self.assertEqual((r.returncode, output_lines(r.stdout)), (1, ASK_LINES), "the asks with no reply are not listed: " + r.stdout + r.stderr)
+
+    def test_an_ask_that_is_not_an_object_is_unknown_and_names_it(self):
+        files = good_files()
+        files["asks"] = [{"id": "ask-garbled", "data": "text"}]
+        self.write_store(files)
+        r = Stale.run_script(self, "--unread", self.folder)
+        self.assert_unknown(r.returncode, r.stdout, "ask-garbled")
+
     def test_listed_answers_print_in_answers_order(self):
         self.store(items=[item_entry("bee", "open", n=2, owner="ops"), item_entry("ay", "open", n=1, owner="ops")],
                    answers=[pick_answer_entry("bee", EARLY), pick_answer_entry("ay", EARLY)])
@@ -3049,7 +3118,7 @@ class UnreadStale(FolderCase):
         self.assert_no_listed_line(out, "an answer was listed against an unreadable woke")
 
     def test_a_missing_file_is_unknown_and_exits_2(self):
-        for name in ("meta", "items", "answers", "receipts"):
+        for name in ("meta", "items", "answers", "receipts", "asks"):
             with self.subTest(missing=name):
                 self.clear_store()
                 files = good_files()
@@ -3059,7 +3128,7 @@ class UnreadStale(FolderCase):
                 self.assert_unknown(rc, out, name + ".json")
 
     def test_a_file_that_is_not_json_is_unknown_and_exits_2(self):
-        for name in ("meta", "items", "answers", "receipts"):
+        for name in ("meta", "items", "answers", "receipts", "asks"):
             with self.subTest(unreadable=name):
                 self.clear_store()
                 self.write_store(good_files())
@@ -3068,7 +3137,7 @@ class UnreadStale(FolderCase):
                 self.assert_unknown(rc, out, name + ".json")
 
     def test_a_file_of_the_wrong_shape_is_unknown_and_exits_2(self):
-        wrong = {"meta": ["woke", WOKE], "items": {}, "answers": {}, "receipts": {}}
+        wrong = {"meta": ["woke", WOKE], "items": {}, "answers": {}, "receipts": {}, "asks": {}}
         for name, value in wrong.items():
             with self.subTest(shape=name):
                 self.clear_store()
@@ -4325,6 +4394,34 @@ class CloseBatch(FolderCase):
         with self.subTest(case="a receipt whose delivered is not a list, with a send"):
             self.assert_refused(self.close("--receipt", bad, "--delivered-to", LANE_B, "--msg", "m-1"), "delivered")
 
+    def mailbox(self, folder):
+        """A bare mail store whose one message, MAIL_MSG, sits in `folder` (mail: open, done: taken). Returns the run env."""
+        store = os.path.join(self.folder, "store-%s.git" % folder)
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def git(*args, text=""):
+            return subprocess.run(["git", "--git-dir", store, *args], input=text, capture_output=True, text=True, check=True,
+                                  env=env).stdout.strip()
+
+        subprocess.run(["git", "init", "--bare", "-q", store], check=True)
+        body = "Msg x\n\nb\nTaken-by: cloud/session_b 2026-12-26T19:00:00Z 0a0b0c0d\n"
+        tree = "100644 blob %s\t%s.md\n" % (git("hash-object", "-w", "--stdin", text=body), MAIL_MSG)
+        for name in ("session_b", "cloud", folder):
+            tree = "040000 tree %s\t%s\n" % (git("mktree", text=tree), name)
+        commit = git("commit-tree", git("mktree", text=tree), "-m", "m")
+        git("update-ref", "refs/heads/mail", commit)
+        return {"MAILBOX_REPO": store, "MAILBOX_CACHE": os.path.join(self.folder, "cache-%s.git" % folder)}
+
+    def test_a_mail_send_is_recorded_as_delivered_only_once_it_is_taken(self):
+        """A `sent` line proves a push only, so a mail id as --msg is recorded only when the mailbox shows the take."""
+        self.store()
+        close = ("--close-batch", "--item", os.path.join(self.folder, "item.json"), "--answer",
+                 os.path.join(self.folder, "answer.json"), "--now", CLOSE_NOW, "--delivered-to", LANE_B, "--msg", MAIL_MSG)
+        for folder, code in (("mail", 2), ("done", 0)):
+            with self.subTest(folder=folder):
+                r = Stale.run_script(self, *close, extra_env=self.mailbox(folder))
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+
     # The reply mode, --reply-batch (SKILL.md, "Route and close", step 4): a written reply that leaves the item open. It is shaped like
     # the close batch: a receipt set, the item update and the answer delete, each pinned to the version read. The item stays open, so the
     # update has no status and no closed. It copies the answer into lastAnswer, writes the reply and its time, and keeps the answer it overwrites
@@ -5134,6 +5231,86 @@ class AwaitingStale(FolderCase):
                          "the omitted thread was not flagged from report.md alone (the mode read a decoy?): " + out)
 
 
+class PageBuiltWrite(unittest.TestCase):
+    """hooks/page_built_write.py, the PostToolUse writer of roadmap/data/meta/page-built.json (decision page-stale-publish).
+    Each case runs the hook from a copied checkout whose origin/main holds this repo's page.html, against a repo whose
+    origin holds a `roadmap` branch."""
+
+    RECORD = "roadmap/data/meta/page-built.json"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
+        self.addCleanup(self.tmp.cleanup)
+        repo = os.path.dirname(os.path.dirname(HERE))
+        self.checkout = os.path.join(self.tmp.name, "checkout")
+        for part in ("bin", "hooks", "lint", os.path.join("skills", "waiting-page")):
+            shutil.copytree(os.path.join(repo, part), os.path.join(self.checkout, part),
+                            ignore=shutil.ignore_patterns("__pycache__", "test_*", "tests"))
+        git(self.checkout, "init", "-q")
+        git(self.checkout, "add", "-A")
+        git(self.checkout, "commit", "-q", "-m", "main")
+        git(self.checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.blob = git(self.checkout, "rev-parse", "origin/main:skills/waiting-page/page.html").stdout.strip()
+        with open(os.path.join(self.checkout, "skills", "waiting-page", "page.html"), encoding="utf-8", newline="") as f:
+            template = f.read()
+        self.page = write_text(os.path.join(self.tmp.name, "index.html"), with_title(template, "CNS: fixture"))
+        self.origin = os.path.join(self.tmp.name, "origin.git")
+        self.root = os.path.join(self.tmp.name, "root")
+        os.makedirs(self.root)
+        git(self.tmp.name, "init", "-q", "--bare", self.origin)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.name", "test")
+        git(self.root, "config", "user.email", "test@example.invalid")
+        write_text(os.path.join(self.root, ".claude", "layout-extras.json"),
+                   json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "main")
+        git(self.root, "remote", "add", "origin", self.origin)
+        git(self.root, "push", "-q", "origin", "HEAD:refs/heads/roadmap")
+
+    def publish(self, path, url=URL % "sspage", cloud=False):
+        home = os.path.join(self.tmp.name, "home")
+        os.makedirs(home, exist_ok=True)
+        env = dict(os.environ, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"))
+        payload = {"tool_name": "Artifact", "cwd": self.root, "tool_input": {"url": url, "file_path": path}}
+        if cloud:
+            payload = {"tool_name": "mcp__claude-artifacts__publish_files", "cwd": self.root,
+                       "tool_input": {"slug": url, "files": [{"as": "index.html", "path": path}]}}
+        r = subprocess.run([sys.executable, os.path.join(self.checkout, "hooks", "page_built_write.py")],
+                           input=json.dumps(payload), capture_output=True, text=True, timeout=120, env=env)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout + r.stderr)
+        return r.stdout
+
+    def tip(self):
+        return git(self.origin, "rev-parse", "roadmap").stdout.strip()
+
+    def test_a_republish_of_main_s_page_pushes_the_file_and_a_second_adds_no_commit(self):
+        self.assertEqual(self.publish(self.page), "")
+        held = json.loads(git(self.origin, "show", "roadmap:" + self.RECORD).stdout)
+        self.assertEqual(held["blob"], self.blob)
+        self.assertRegex(held["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d-0[56]:00$")
+        first = self.tip()
+        self.assertEqual(self.publish(self.page), "")
+        self.assertEqual(self.tip(), first, "a file that already names this page was committed again")
+
+    def test_a_cloud_publish_files_republish_pushes_the_file(self):
+        self.assertEqual(self.publish(self.page, cloud=True), "")
+        self.assertEqual(json.loads(git(self.origin, "show", "roadmap:" + self.RECORD).stdout)["blob"], self.blob)
+
+    def test_a_page_behind_main_and_another_artifact_write_nothing(self):
+        first = self.tip()
+        behind = write_text(os.path.join(self.tmp.name, "behind.html"), "<!doctype html>\n<title>old</title>\n")
+        self.assertEqual(self.publish(behind), "")
+        self.assertEqual(self.publish(self.page, url=URL % "other"), "")
+        self.assertEqual(self.tip(), first)
+
+    def test_a_push_that_fails_tells_the_session_to_write_it(self):
+        shutil.rmtree(self.origin)
+        out = json.loads(self.publish(self.page))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("page-built.json NOT written", out)
+        self.assertIn(self.blob, out)
+
+
 class SessionLine(unittest.TestCase):
     """`--session-line <root> --main-checkout <dir>` (rule page-stale, decision page-stale-publish). The stamps are the record file
     roadmap/data/meta/page-built.json on origin/roadmap and the local stamp <git common dir>/waiting-page-built. While the record
@@ -5200,8 +5377,11 @@ class SessionLine(unittest.TestCase):
         moved = git(root, "commit-tree", tree, "-p", "refs/remotes/origin/main", "-m", "moved").stdout.strip()
         git(root, "update-ref", "refs/remotes/origin/main", moved)
 
-    def roadmap(self, root, record, branch="roadmap"):
-        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
+    def roadmap(self, root, record, branch="roadmap", hosted=None):
+        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None.
+        `hosted`, when not None, is the page mark's value in waiting/meta/page.json."""
+        if hosted is not None:
+            write_text(os.path.join(root, "waiting", "meta", "page.json"), json.dumps({"hosted": hosted}))
         if record is not None:
             write_text(os.path.join(root, self.RECORD), record)
         git(root, "add", "-A")
@@ -5335,6 +5515,61 @@ class SessionLine(unittest.TestCase):
                 lines = r.stdout.splitlines()
                 self.assertEqual(len(lines), 1, "want one behind line from the local stamp when the record has no usable blob:\n" + r.stdout)
                 self.assertIn(self.BEHIND, lines[0], "the fallback line does not say behind: " + lines[0])
+
+    def test_a_hosted_repo_gets_no_behind_line_at_session_start_or_turn_start(self):
+        """A marked repo gets no behind line. The page mark costs one `git show`, so it is read only when a behind line is
+        about to print: not for extras that name no page, a current page, or a turn whose watched state did not change."""
+        log, path = self.git_shim()
+
+        def mark_reads():
+            found = [call for call in self.git_calls(log) if "waiting/meta/page.json" in call]
+            write_text(log, "")
+            return len(found)
+
+        def start(root):
+            proc = self.run_script("--session-line", root, "--main-checkout", self.main, extra_env={"PATH": path})
+            self.assert_clean(proc)
+            return proc
+
+        def turn(root, session):
+            proc = self.turn(root, session, path=path)
+            self.assert_turn_ran(proc)
+            return proc
+
+        def repo(name, stamp, hosted, extras=True):
+            root = self.root(name, extras=extras)
+            git(root, "remote", "add", "origin", "https://github.com/swlshiv/%s.git" % name)
+            if not extras:
+                write_text(os.path.join(root, *layout.layout()["extras"].split("/")), json.dumps({"kinds": {}}))
+            self.roadmap(root, self.record(stamp), hosted=hosted)
+            self.local_stamp(root, stamp)  # glossary-ok: the fixture of the page file in .git
+            return root
+
+        for name, hosted in (("hosted", True), ("nothosted", False)):
+            root = repo(name, self.other_blob, hosted)  # only the mark can silence a behind page
+            with self.subTest(row="behind", hosted=hosted):
+                begun = start(root)
+                self.assertEqual(mark_reads(), 1, "session start on a behind page did not read the mark once")
+                turned = turn(root, "turn-" + name)
+                self.assertEqual(mark_reads(), 1, "turn start on a behind page did not read the mark once")
+                if hosted:
+                    self.assertNotIn(self.BEHIND, begun.stdout, "session start asks a hosted repo to republish")
+                    self.assertEqual(self.behind_lines(turned), [], "turn start asks a hosted repo to republish")
+                    self.assertNotIn("republish", turned.stdout.lower(), "turn start asks for a republish")
+                else:
+                    self.assertIn(self.BEHIND, begun.stdout, "a repo that is not hosted lost its session line")
+                    self.assertEqual(len(self.behind_lines(turned)), 1, "a repo that is not hosted lost its turn line")
+            with self.subTest(row="unchanged state", hosted=hosted):
+                turn(root, "turn-" + name)
+                self.assertEqual(mark_reads(), 0, "a turn with no change to a watched file read the mark")
+        for name, stamp, extras in (("current", self.main_blob, True), ("nopage", self.other_blob, False)):
+            root = repo(name, stamp, False, extras=extras)
+            with self.subTest(row=name, at="session start"):
+                self.assertNotIn(self.BEHIND, start(root).stdout, "scope: this repo has no behind line to print")
+                self.assertEqual(mark_reads(), 0, "session start read the mark with no behind line to print")
+            with self.subTest(row=name, at="turn start"):
+                self.assertEqual(self.behind_lines(turn(root, "turn-" + name)), [], "scope: no behind line to print")
+                self.assertEqual(mark_reads(), 0, "turn start read the mark with no behind line to print")
 
     def test_6_a_repo_without_the_page_prints_nothing(self):
         root = self.root("nopage", extras=False)
@@ -5717,7 +5952,7 @@ class LintlessInstall(FolderCase):
         self.write_store({"meta": {"writer": "triage", "parked": [PARKED_GONE]}, "items": [], "answers": []})
         unread = os.path.join(self.tmp.name, "unread")
         os.mkdir(unread)
-        for name, value in (("meta", {"writer": "triage"}), ("items", []), ("answers", []), ("receipts", [])):
+        for name, value in (("meta", {"writer": "triage"}), ("items", []), ("answers", []), ("receipts", []), ("asks", [])):
             write_text(os.path.join(unread, name + ".json"), json.dumps(value))
         runs = (("--parked", self.folder, "--now", NOW), ("--unread", unread))
         for argv in runs:
@@ -5741,6 +5976,175 @@ class LintlessInstall(FolderCase):
         self.assertNotIn("found-false:", lintless.stdout, "a copy with no lint/ and the step folder unset printed a found-false line: " + lintless.stdout)
         self.assertEqual((lintless.returncode, lintless.stdout), (full.returncode, full.stdout),
                          "a copy with no lint/ and the step folder unset printed other than the full install: " + lintless.stdout + lintless.stderr)
+
+
+# --store <waiting folder>: the store of a page that moved to the hosted page, on the record branch. Bare docs at
+# <collection>/<doc id>.json, no .complete marker. One run prints the lines of --items, --answers, --unread and --parked.
+STORE_WAKE_AFTER = "2026-11-05T13:10:00Z"  # a meta/page `woke` later than the answer of the woke case
+
+
+def store_data():
+    """({collection: {doc id: data}}, the meta/page data) of one store that makes every kind of line."""
+    def item(n, **extra):
+        fields = dict({"home": "step plain-step", "added": HOME_ADDED, "owner": "triage"}, **extra)
+        return home_item(n, "item-%d" % n, **fields)
+
+    items = {
+        "wait-pr": item(1, kind="task", waits=WAITS),
+        "on-lane": item(2, lane=LANE, lastAnswer={"choice": "a", "note": "", "at": ANSWERED}),
+        "kept": item(3, status="closed"),
+        "moot": item(4, home="step done-step"),
+        "no-home": item(5, home=""),
+        "asks": item(6),
+        "needs-lane": item(7, holdsLane=True),
+        "tell-lane": item(8, home="step live-lane"),
+        "undelivered": item(9, status="closed", home="step live-lane", lastAnswer={"choice": "a", "note": "", "at": LATE}),
+        "highest": item(41, status="closed"),
+    }
+    answers = {
+        "kept": {"item": "kept", "n": 3, "choice": "a", "at": EARLY, "note": ""},
+        "asks": {"item": "asks", "n": 6, "choice": "none", "at": EARLY, "note": "why?"},
+        "tell-lane": {"item": "tell-lane", "n": 8, "choice": "a", "at": LATE, "note": ""},
+        "park.sync-step": {"parked": True, "id": "sync-step", "act": "unpark", "note": "Wait.", "at": EARLY},
+    }
+    meta = {"writer": "triage", "parked": [
+        {"id": "asks", "ref": "A line whose item is open", "note": "n", "at": EARLY},
+        {"id": "gone-line", "ref": "A line whose step is done", "note": "n", "at": EARLY, "step": "done-step"},
+        {"id": "old-line", "ref": "A line with no date", "note": "n"},
+    ]}
+    asks = {"ask-d": ASKS["ask-d"], "ask-e": ASKS["ask-e"]}  # one unread, one unanswered
+    return {"items": items, "answers": answers, "receipts": {}, "asks": asks}, meta
+
+
+class StoreRun(FolderCase):
+    """The --store mode. The list-file modes on the same data are the oracle for its words."""
+    FOLDER = "waiting"
+    run_script = Stale.run_script
+    gh_env = Stale.gh_env
+    executable = Stale.executable
+    gh_calls = Stale.gh_calls
+    list_file = Stale.list_file
+
+    def put(self, collection, doc_id, text):
+        write_text(os.path.join(self.folder, collection, doc_id + ".json"), text)
+
+    def write_waiting(self, docs, meta=None):
+        for collection, entries in docs.items():
+            for doc_id, data in entries.items():
+                self.put(collection, doc_id, json.dumps(data))
+        self.put("meta", "page", json.dumps(meta or {}))  # the file every store folder holds
+
+    def store_run(self, env=None, folder=None):
+        r = self.run_script("--store", folder or self.folder, home=self.tmp.name, extra_env=env)
+        self.assertNotIn("waiting pages:", r.stdout, "the --store mode did not run: the batch mode ran: " + r.stdout + r.stderr)
+        return r
+
+    def findings(self, text):
+        return [line for line in output_lines(text) if not line.endswith(": clean") and not line.startswith("note: ")]
+
+    def next_lines(self, out):
+        return [line for line in output_lines(out) if re.search(r"(?i)\bnext\b", line)]
+
+    def test_one_store_run_prints_the_lines_of_the_list_forms(self):
+        docs, meta = store_data()
+        self.write_waiting(docs, meta)
+        steps = self.steps_checkout(ON_PAGE_ORIGIN, {"plain-step": found_step("open"), "done-step": found_step("done"),
+                                                     "live-lane": lane_step(LANE_B)})
+        env, gh = self.gh_env({PR_ARGV: PR_MERGED})
+        env[FOUND_ENV] = steps
+        lists = os.path.join(self.tmp.name, "lists")
+        for name, rows in docs.items():
+            write_text(os.path.join(lists, name + ".json"), json.dumps([{"id": k, "data": v} for k, v in rows.items()]))
+        write_text(os.path.join(lists, "meta.json"), json.dumps(meta))
+        page = write_text(os.path.join(self.tmp.name, "current.html"), NULLED_PAGE)
+        items = self.docs_folder(docs["items"], "items")
+        answers = self.docs_folder(docs["answers"], "answers")
+        old = []
+        for skip, args in ((1, ("--page", page, "--main", TEMPLATE, "--items", items, "--answers", answers,
+                                "--asks", self.list_file([], "asks"))),  # --unread below prints the ask lines
+                           (0, ("--unread", lists)), (0, ("--parked", lists))):
+            r = self.run_script(*args, home=self.tmp.name, extra_env=env)
+            old += self.findings(r.stdout)[skip:]
+        for prefix in ("wait:", "kept-answer:", "found-false:", "home-not-step", "answer-unread", "answer-needs-reply",
+                       "lane-missing", "notify-step-lane", "answer-undelivered", "parked-open", "parked-swallowed",
+                       "parked-undated", "park-answer-old", "ask-unread", "ask-unanswered"):
+            self.assertTrue(any(line.startswith(prefix) for line in old), "scope: the list forms print no %s line: %s" % (prefix, old))
+        os.remove(os.path.join(gh, "calls.txt"))
+        r = self.store_run(env)
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        number = self.next_lines(r.stdout)
+        self.assertEqual(len(number), 1, "want one next-number line: " + r.stdout + r.stderr)
+        self.assertRegex(number[0], r"(?<!\d)42(?!\d)", "the next number is not one above the highest n")
+        self.assertCountEqual([line for line in self.findings(r.stdout) if line != number[0]], old,
+                              "the store run's lines differ from the list forms' lines")
+        self.assertEqual(self.gh_calls(gh), [PR_ARGV], "the run reached gh for more than the wait")
+
+    def test_a_missing_collection_folder_is_empty_and_no_marker_is_needed(self):
+        self.write_waiting({"items": {"only": {"n": 7, "kind": "task", "status": "closed", "title": "t"}}})
+        r = self.store_run()
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        self.assertEqual([line for line in output_lines(r.stdout) if "unknown" in line], [], "a missing folder reads unknown")
+        self.assertRegex(" ".join(self.next_lines(r.stdout)), r"(?<!\d)8(?!\d)", "no next number 8: " + r.stdout + r.stderr)
+        with mock.patch.dict(os.environ):
+            os.environ.pop(FOUND_ENV, None)
+            _code, _out, starts, error = self.run_main("--store", self.folder)
+        self.assertEqual((starts, error), ([], ""), "a store run with no wait and no step folder started a process")
+
+    def test_a_woke_in_meta_page_hides_no_answer(self):
+        docs = {"items": {"q": {"n": 3, "kind": "decision", "status": "open", "owner": "triage"}},
+                "answers": {"q": {"item": "q", "n": 3, "choice": "a", "at": EARLY, "note": ""}}}
+        for woke in (STORE_WAKE_AFTER, "not a time"):
+            with self.subTest(woke=woke):
+                self.clear_store()
+                self.write_waiting(docs, {"writer": "triage", "woke": woke})
+                r = self.store_run()
+                self.assertIn(unread_line("q", 3, "triage", EARLY, woke=None), output_lines(r.stdout),
+                              "the woke in the store hid or changed the answer's line: " + r.stdout + r.stderr)
+                self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+
+    def test_a_store_that_cannot_be_read_is_unknown_and_exits_2(self):
+        good = {"items": {"q": {"n": 3, "kind": "decision", "status": "closed"}}}
+        for collection in ("items", "answers", "receipts", "meta", "asks", "a file for a folder", "no store folder"):
+            with self.subTest(bad=collection):
+                self.clear_store()
+                folder = self.folder
+                if collection == "a file for a folder":
+                    self.write_waiting({})
+                    write_text(os.path.join(self.folder, "items"), "not a folder")
+                elif collection == "no store folder":
+                    folder = os.path.join(self.tmp.name, "absent")
+                else:
+                    self.write_waiting(good)
+                    self.put(collection, "page" if collection == "meta" else "bad", "{not json")
+                r = self.store_run(folder=folder)
+                self.assert_unknown(r.returncode, r.stdout)
+                self.assertEqual([line for line in output_lines(r.stdout) if line.endswith(": clean")], [],
+                                 "an unread store reads clean: " + r.stdout)
+
+    def test_a_folder_with_no_meta_page_is_unknown(self):
+        record = os.path.join(self.tmp.name, "record")  # the record root: the store is one level below it
+        write_text(os.path.join(record, "waiting", "meta", "page.json"), "{}")
+        write_text(os.path.join(record, "waiting", "items", "q.json"), json.dumps({"n": 3, "status": "closed"}))
+        empty = os.path.join(self.tmp.name, "empty")
+        os.mkdir(empty)
+        for shape, folder in (("the record root", record), ("an empty folder", empty)):
+            with self.subTest(shape=shape):
+                r = self.store_run(folder=folder)
+                self.assertEqual((r.returncode, self.next_lines(r.stdout)), (2, []),
+                                 "a folder with no meta/page.json reads as an empty store: " + r.stdout + r.stderr)
+                lines = output_lines(r.stdout)
+                self.assertEqual(len(lines), 1, "want one line: " + r.stdout)
+                self.assertRegex(lines[0], r"^unknown: .*meta[/\\]page\.json")
+
+    def test_an_item_number_that_is_not_a_whole_number_is_unknown(self):
+        self.write_waiting({"items": {"five": {"n": 5, "kind": "task", "status": "closed"},
+                                      "text-nine": {"n": "9", "kind": "task", "status": "closed"}}})
+        r = self.store_run()
+        self.assertEqual((r.returncode, self.next_lines(r.stdout)), (2, []),
+                         "an item with a text n is skipped: " + r.stdout + r.stderr)
+        unknown = [line for line in output_lines(r.stdout) if line.startswith("unknown:")]
+        self.assertEqual(len(unknown), 1, "want one unknown line: " + r.stdout)
+        self.assertIn("text-nine", unknown[0], "the line does not name the item")
 
 
 if __name__ == "__main__":

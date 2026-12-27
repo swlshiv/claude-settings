@@ -6,7 +6,6 @@ Handoff-compaction covers handoffs, compaction, and what a session keeps across 
 
 - record: precompact-handoff
 - record: idle-resume-compacts
-- record: runner-state-on-record
 - record: safe-stop-queues-one-prompt
 - record: hook-inputs-carry-token-counts
 - record: premise-format

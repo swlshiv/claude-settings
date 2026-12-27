@@ -1,0 +1,1 @@
+- pr-lease-close-replaced: `merge --ready` closes each open pull request that a `Replaces #N` or `Carries #N` line names (`close_replaced` in `merge/merge_ready_pass.py`) and does not read its `lease/pr-<N>` (decision `lease`), so it can close one that another session holds. The branch stays and the pull request reopens by hand. Seen: 2026-12-24 x1

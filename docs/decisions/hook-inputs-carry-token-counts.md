@@ -50,7 +50,7 @@ Method: read the transcript JSONL. Take each `assistant` entry's `message.usage`
 
 - `PreCompact` and `Stop` inputs hold no token count. Those hooks must open `transcript_path`. Only `statusLine` holds counts, and it was seen only in an interactive session.
 - A "messages only" number is not readable from the transcript. Usage sums the whole request.
-- A messages-only number can be derived. Proxy: last assistant usage sum minus the first assistant usage sum, since the first turn is mostly overhead. This is untested against a long session. It also breaks when the first turn is large or the overhead changes mid-session (a tool set change, a memory file edit). Mark it a proxy.
+- A messages-only number can be derived. Proxy: last assistant usage sum minus the smallest assistant usage sum, since the first turn is mostly overhead. The first entry in the file may be older than a compaction, so it is not read as the first turn. This is untested against a long session. It also breaks when the first turn is large or the overhead changes mid-session (a tool set change, a memory file edit). Mark it a proxy.
 
 ## Unknown
 
@@ -68,7 +68,7 @@ Method: read the transcript JSONL. Take each `assistant` entry's `message.usage`
 
 - A guard hook that already runs may read the last `assistant` usage from `transcript_path` on demand. It starts no process and writes no file (rule `outcomes-mechanize-rules`, the CLAUDE.md rule that tracking reads on demand inside a process already running).
 - Total context is exact: the usage sum. Message tokens are a proxy only. Step 2 should say which one it uses.
-- Step 2 uses the proxy in the Stop nudge: messages = last usage sum minus first usage sum, read from the transcript the hook already opens.
+- Step 2 uses the proxy in the Stop nudge: messages = last usage sum minus the smallest usage sum, read from the transcript the hook already opens. The first sum is not used: a transcript can start with an entry from before a compaction (decision `precompact-handoff`, item 2).
 - `statusLine` gave total context with no transcript read in interactive runs. The transcript gave the same numbers in every run made. Whether a guard hook can get the `statusLine` fields is unknown.
 
 Raw captures: the scratch folder `c151` under the session scratchpad. Not tracked.

@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__terminal__read_terminal",
+      "Bash(~/.claude/bin/now-central --iso)",
+      "Bash(~/.claude/bin/now-central)",
+      "Bash(~/.claude/bin/mail read *)",
+      "Bash(~/.claude/bin/now-central --full)",
+      "mcp__ccd_pr__get_status",
+      "mcp__ccd_session_mgmt__list_sessions",
+      "Bash(sysctl -n vm.loadavg)",
+      "Bash(sysctl -n vm.swapusage)",
+      "mcp__ccd_session_mgmt__list_events",
+      "Bash(memory_pressure -Q)",
+      "mcp__ccd_session_mgmt__get_session",
+      "mcp__ccd_session_mgmt__get_usage",
+      "Bash(~/.claude/bin/lease show triage)",
+      "Bash(defaults read /Applications/Claude.app/Contents/Info.plist *)",
+      "mcp__ccd_session_mgmt__search_session_transcripts",
+      "Bash(vm_stat)",
+      "Bash(sysctl -n kern.memorystatus_vm_pressure_level)",
+      "Bash(sysctl -n hw.ncpu)",
+      "mcp__claude-artifacts__list_files"
+    ]
+  }
+}

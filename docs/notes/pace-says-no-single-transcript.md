@@ -1,0 +1,1 @@
+- pace-says-no-single-transcript: merge/merge_pace.py (near line 71) says "no single transcript file", but since PR 5555 `find_transcript` returns the latest of several copies, so only "no file" is left. merge/test_merge_pace.py `test_missing_transcript_says_why` pins the old text. Seen: 2026-12-23 x1

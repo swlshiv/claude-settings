@@ -8,6 +8,7 @@ import re
 import tempfile
 
 import guard_core
+from git_reads import CONFLICT_STATE_REFS, REBASE_STATE_DIRS  # the one home of the markers
 from guard_core import (
     GIT_CHECKOUT_TAKES_NAME, PATH_EXTENSION, PATH_PREFIX, REDIRECTION, _git, _inside_work_tree,
     _segment_git_c_target, basename, git_calls, long_flag_abbrev, pathspec_from_file_flag, porcelain,
@@ -674,7 +675,8 @@ def scratchpad_record_writer(where: str, session_id: str, agent_id: str) -> None
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as out:
                 out.write(agent_id)
-            os.replace(temp, record)   # one step: a reader never sees half an id
+            import file_lock   # lazy: only a write reaches here
+            file_lock.replace_file(temp, record)   # one step: a reader never sees half an id
         except BaseException:
             try:
                 os.remove(temp)
@@ -975,8 +977,6 @@ PUSH_DENY_REASON = (
 # repository", a timeout) when the tree cannot be read at all. Only the last one is UNKNOWN, and
 # an unknown state keeps today's decision rather than assuming either answer.
 CHECKOUT_CONFLICT_FLAGS = {"--ours", "--theirs", "--merge"}
-CONFLICT_STATE_REFS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD")
-REBASE_STATE_DIRS = ("rebase-merge", "rebase-apply")
 
 
 def conflict_in_progress(where: str):

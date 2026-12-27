@@ -4,19 +4,22 @@ a listed module is red, a shrunk mypy list is red against the base ref, a missin
 a listed module renamed off the list is red, a shrink against --main (current main) is red,
 Swift, .entitlements and zsh files have rows and zsh skips ShellCheck, an Xcode .xcconfig file needs no row, web app data and image files have rows, archive, sheet, model and node config files have rows, an excluded folder is not scanned, an .astro type error is red and a clean Astro project green, and the
 standard's table is whole (every layer runs or has a one-line reason). The comment check reads only added
-lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown, never red.
+lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown: red with env CI
+set (class UnknownIsRedInCI, decision ci-unknown-is-red), and a printed line with exit 0 without it. The runs
+take no CI or GITHUB_EVENT_NAME from the caller: a case that needs one passes it.
 Every package.json and package-lock.json in the repo states the typescript version lint/code_check_standard.json pins, exactly, and no overrides or resolutions entry names typescript at another version.
-A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
+A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .jsx file's broken import is red, and its markup, extensionless and JSON imports are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
 The tools run from PATH (CODE_CHECK_TOOLS=path), so ruff, mypy, shellcheck (the --pins specs, via pipx) and
 astro-check (the tools/ lockfile, via npm ci, bin on PATH) must be installed. Without astro-check the Astro tests
 skip and say so, except under CI, where they fail.
 The P7 scope-before-subject cases (class ScopeBeforeSubjectCheck) run the check behind the .code-check.json key
 scope_before_subject, which is off by default; each case first asserts the Code check reached the JS file."""
-import functools, importlib.util, json, os, shlex, shutil, subprocess, sys, tempfile, unittest
+import functools, importlib.util, json, os, pathlib, shlex, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
+import _test_blobless  # noqa: E402  the one home of a `filter: blob:none` clone
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
@@ -112,6 +115,10 @@ def put(root, files):
             os.remove(path)
             continue
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(content, bytes):
+            with open(path, "wb") as f:
+                f.write(content)
+            continue
         with open(path, "w", newline="\n") as f:
             f.write(content)
 
@@ -124,13 +131,18 @@ def head(d):
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
 
 
-def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), repo=True, **env):
+def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), repo=True, blobless=False, reachable=True, fetched=(), shallow=False, orphan=False, **env):
     """Commit base_files (when given) as the base, then files on top (None deletes); run the runner.
     main_files (when given) are a commit on top of the base that the PR does not hold, passed as --main;
     the PR's files then go on the base. `base` and `main` name a ref outright; send_base=False omits --base.
     extra is more argv for the runner, such as a flag. unset names are dropped from the run env; env adds or
     replaces variables there. repo=False makes the root no repo at all (no init, no head commit),
-    so git ls-files fails there. Pass no base_files or main_files with it: their git add raises there. Returns (exit, output)."""
+    so git ls-files fails there. Pass no base_files or main_files with it: their git add raises there.
+    blobless=True runs on a `filter: blob:none` clone of the repo, checked out at the head. The clone first fetches main's copy (the base's, with no main_files) of
+    each path of `fetched`; reachable=False then cuts its origin, so no other old file can be read. shallow=True runs on a
+    `--depth 1` clone, which holds the head commit alone. orphan=True puts main's commit on a history of its own, or with no
+    main_files the head's, so it shares no merge-base. The run env takes CI and GITHUB_EVENT_NAME from env alone, never
+    from the caller. Returns (exit, output)."""
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
         if repo:
             git(d, "init", "-q", "-b", "main")
@@ -139,15 +151,31 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
             git(d, "add", "-A"); git(d, "commit", "-qm", "base")
             base = head(d)
         if main_files is not None:
+            if orphan:
+                git(d, "checkout", "-q", "--orphan", "unrelated")
             put(d, main_files)
             git(d, "add", "-A"); git(d, "commit", "-qm", "main moved on")
             main = head(d)
             git(d, "checkout", "-q", base)
+        if orphan and main_files is None:
+            git(d, "checkout", "-q", "--orphan", "unrelated")
         put(d, files)
         if repo:
             git(d, "add", "-A"); git(d, "commit", "-qm", "head", "--allow-empty")
-        args = [sys.executable, RUNNER, "--root", d] + (["--base", base] if base and send_base else []) + (["--main", main] if main else []) + list(extra)
-        run_env = dict(os.environ, **env)
+        root = d
+        if blobless:
+            root = d + "-clone"
+            _test_blobless.blobless_clone(d, root)
+            for path in fetched:
+                git(root, "cat-file", "blob", "%s:%s" % (main or base, path))
+            if not reachable:
+                _test_blobless.cut_origin(root)
+        if shallow:
+            root = d + "-shallow"
+            git(RUN_FOLDER, "clone", "-q", "--depth", "1", pathlib.Path(d).as_uri(), root)
+        args = [sys.executable, RUNNER, "--root", root] + (["--base", base] if base and send_base else []) + (["--main", main] if main else []) + list(extra)
+        run_env = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_EVENT_NAME")}
+        run_env.update(env)
         for name in unset:
             run_env.pop(name, None)
         run_env.pop("CODE_CHECK_TOOLS", None)
@@ -172,10 +200,11 @@ class CodeCheck(unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_language_with_no_row_is_red(self):
-        rc, out = check({".code-check.json": config([]), "main.rs": "fn main() {}\n"})
+        rc, out = check({".code-check.json": config([]), "main.rs": "fn main() {}\n", "infra/main.tf": "locals {}\n"})
         self.assertNotEqual(rc, 0, out)
-        self.assertIn("no row", out)
-        self.assertIn("main.rs", out)
+        for name in ("main.rs", "infra/main.tf"):
+            with self.subTest(file=name):
+                self.assertTrue(one_line_with(out, name, "no row"), "%s does not read as a gap:\n%s" % (name, out))
 
     def test_web_app_data_and_image_files_have_rows(self):
         # A web app repo's own non-code files: env template, worktree list, web manifest, CSV fixture, images.
@@ -187,10 +216,23 @@ class CodeCheck(unittest.TestCase):
 
     def test_archive_sheet_model_and_node_config_files_have_rows(self):
         # A data app repo's binary and dotfile kinds; .nvmrc and .npmrc match by whole name, as .gitignore does.
-        rc, out = check({".code-check.json": config([]), "data/a.csv.gz": "x", "reports/r.xlsx": "x",
-                         "models/m.onnx": "x", "data/w.npz": "x", ".nvmrc": "20\n", ".npmrc": "save-exact=true\n"})
+        # .gitkeep and .keep are a whole dotfile name or an extension, and both forms have a row.
+        files = {"data/a.csv.gz": "x", "reports/r.xlsx": "x", "models/m.onnx": "x", "data/w.npz": "x", ".nvmrc": "20\n",
+                 ".npmrc": "save-exact=true\n", "App/Info.plist": "<plist/>\n", "logs/.gitkeep": "", "tmp/.keep": "",
+                 "tmp/dir.keep": "", "data/rows.tsv": "a\tb\n", "rules/names.regex": "^a$\n",
+                 "App/Package.resolved": "{}\n", "deploy/app.service": "[Unit]\n"}
+        rc, out = check({".code-check.json": config([]), **files})
+        for name in files:
+            with self.subTest(file=name):
+                self.assertFalse(one_line_with(out, name, "no row"), "%s reads as a gap:\n%s" % (name, out))
         self.assertEqual(rc, 0, out)
-        self.assertNotIn("no row", out)
+
+    def test_jinja_template_reads_as_skipped_with_its_reason(self):
+        rc, out = check({".code-check.json": config([]), "deploy/a.conf.j2": "{% if a %}b{% endif %}\n"})
+        for layer in ("typecheck", "lint", "format"):
+            with self.subTest(layer=layer):
+                self.assertIn("jinja %s: skipped, no template linter adopted" % layer, out)
+        self.assertEqual(rc, 0, out)
 
     def test_unknown_shebang_with_no_row_is_red(self):
         rc, out = check({".code-check.json": config([]), "bin/tool": "#!/usr/bin/env ruby\nputs 1\n"})
@@ -244,6 +286,33 @@ class CodeCheck(unittest.TestCase):
         self.assertNotEqual(rc, 0, out)
         self.assertIn("b.py", out)
         self.assertIn("shrank", out)
+
+    def test_shrunk_list_whose_base_file_cannot_be_fetched_is_red(self):
+        base = {".code-check.json": config(["a.py", "b.py"]), "a.py": GOOD_PY, "b.py": GOOD_PY}
+        shrunk = {".code-check.json": config(["a.py"])}
+        rc, out = check(shrunk, base_files=base, blobless=True)
+        self.assertIn("shrank", out, "the control, a blobless clone whose origin answers, did not judge the list:\n" + out)
+        rc, out = check(shrunk, base_files=base, blobless=True, reachable=False)
+        self.assertNotEqual(rc, 0, "the base's list could not be read, and the check passed as if the base had none:\n" + out)
+        self.assertIn("unknown", out)
+        # The merge-base's copy alone cannot be read: main's was fetched before the origin was cut.
+        moved = {".code-check.json": config(["a.py", "b.py"], note="main moved")}
+        rc, out = check(shrunk, base_files=base, main_files=moved, send_base=False, blobless=True, reachable=False,
+                        fetched=(".code-check.json",))
+        self.assertNotEqual(rc, 0, "the merge-base's list could not be read, and the shrink against main passed:\n" + out)
+        self.assertIn("unknown", out)
+        # A base that lacks the file is a first adoption, not a failed read, even with no origin.
+        rc, out = check({".code-check.json": config(["a.py"])}, base_files={"a.py": GOOD_PY}, blobless=True, reachable=False)
+        self.assertEqual(rc, 0, "a base with no list file is a first adoption:\n" + out)
+        # Both lists read, but rename detection cannot fetch the old module: no answer is not "no renames".
+        only_base = GOOD_PY + "y: int = 2\n"  # its own blob: the head's checkout holds none of it
+        base = {**base, "b.py": only_base}
+        renamed = {".code-check.json": config(["a.py"]), "b.py": None, "c.py": only_base + "x: int = 1\n"}
+        rc, out = check(renamed, base_files=base, blobless=True, fetched=(".code-check.json",))
+        self.assertIn("renamed to c.py", out, "the control, a blobless clone whose origin answers, did not see the rename:\n" + out)
+        rc, out = check(renamed, base_files=base, blobless=True, reachable=False, fetched=(".code-check.json",))
+        self.assertNotEqual(rc, 0, "renames could not be read, and the check passed as if there were none:\n" + out)
+        self.assertIn("renames since", out)
 
     def test_grown_list_is_green(self):
         base = {".code-check.json": config(["a.py"]), "a.py": GOOD_PY}
@@ -377,9 +446,11 @@ class CodeCheck(unittest.TestCase):
                 self.assertIn(layer, row, name)
                 self.assertTrue(row["gold"][layer], name)
                 cell = row[layer]
-                self.assertEqual(len(cell), 1, name)
+                self.assertEqual(len({"run", "skip"} & set(cell)), 1, name)
+                self.assertLessEqual(set(cell), {"run", "skip"} | ({"select"} if "run" in cell else set()), name)
                 if "skip" in cell:
                     self.assertTrue(cell["skip"].strip() and "\n" not in cell["skip"], name)
+        self.assertEqual(std["languages"]["python"]["lint"].get("select"), ["F", "E9"])
         self.assertEqual(std["languages"]["astro"]["typecheck"], {"run": "astro-check"})
         for tool in ("ruff", "mypy", "shellcheck-py", "typescript", "@astrojs/check"):
             self.assertRegex(std["tools"][tool], r"^\d+\.\d+\.\d+(\.\d+)?$")
@@ -462,14 +533,24 @@ class CodeCheck(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("app.mjs", out)
         self.assertIn("gone.mjs", out)
+        # A .jsx file alone, with no .mjs beside it: it must be read, not passed over as having nothing to run.
+        rc, out = check({".code-check.json": config([]),
+                         "page.jsx": 'import App from "./gone.jsx";\nexport default () => <App />;\n'})
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(one_line_with(out, "page.jsx", "gone.jsx"), "the broken .jsx import is not named:\n" + out)
 
     @NEEDS_TSC
     def test_mjs_named_import_the_sibling_does_not_export_is_red(self):
         rc, out = check({".code-check.json": config([]), "lib.mjs": "export const a = 1;\n",
-                         "app.mjs": 'import { b } from "./lib.mjs";\nexport default b;\n'})
+                         "app.mjs": 'import { b } from "./lib.mjs";\nexport default b;\n',
+                         "page.jsx": 'import { c } from "./lib.mjs";\nexport default () => <p>{c}</p>;\n',
+                         "index.jsx": "export const a = 1;\n",
+                         "sub/p.jsx": 'import { nope } from "..";\nexport default () => <p>{nope}</p>;\n'})
         self.assertEqual(rc, 1, out)
         self.assertIn("app.mjs", out)
         self.assertIn("lib.mjs", out)
+        self.assertTrue(one_line_with(out, "page.jsx", "lib.mjs"), "the missing export in the .jsx file is not named:\n" + out)
+        self.assertTrue(one_line_with(out, "sub/p.jsx", "nope"), 'the missing export of ".." is not named:\n' + out)
 
     @NEEDS_TSC
     def test_mjs_side_effect_import_of_missing_file_is_red(self):
@@ -482,7 +563,19 @@ class CodeCheck(unittest.TestCase):
     def test_mjs_imports_that_resolve_or_are_out_of_scope_are_green(self):
         # Node builtins, a bare package that is not installed, a JSON file with an import attribute, a .cjs file by
         # default import, and a type error (checkJs reports it; the import check drops it): none is a broken import.
+        # A .jsx file is bundled, not run by Node: markup, a JSON import with no attribute, an extensionless import and an
+        # import of a stylesheet or image that exists pass.
+        view = ('import React from "react";\n'
+                'import data from "./d.json";\n'
+                'import View from "./view";\n'
+                'import "./page.css";\n'
+                'import logo from "./logo.svg";\n'
+                'import raw from "./logo.svg?raw";\n'
+                'const n = 1;\nn.foo;\n'
+                'export default () => <View data={data} react={React}><p>Don\'t {n}{logo}{raw}</p></View>;\n')
         rc, out = check({".code-check.json": config([]), "d.json": '{"a": 1}\n',
+                         "view.jsx": "export default ({ children }) => <div>{children}</div>;\n", "page.jsx": view,
+                         "page.css": "p {}\n", "logo.svg": "<svg/>\n",
                          "c.cjs": "module.exports = { a: 1 };\n",
                          "app.mjs": ('import fs from "node:fs";\n'
                                      'import x from "somepkg";\n'
@@ -498,7 +591,8 @@ class CodeCheck(unittest.TestCase):
         rc, out = check({".code-check.json": config([]),
                          "app.js": 'import { x } from "./gone.js";\nexport default x;\n',
                          "app.cjs": 'const { y } = require("./gone.cjs");\nmodule.exports = y;\n'})
-        self.assertIn("javascript typecheck", out, out)
+        self.assertTrue(one_line_with(out, "javascript typecheck: skipped", ".js"),
+                        "no line says that .js and .cjs are not read:\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_mjs_import_check_fails_closed_when_tsc_cannot_start(self):
@@ -566,7 +660,11 @@ class CodeCheck(unittest.TestCase):
         forms = {"sat.mjs": ("const c = {} satisfies object;\nexport default c;\n", "TS8037"),
                  "en.mjs": ("enum E {}\n", "TS8006"),
                  "ifc.mjs": ("interface I {}\n", "TS8006"),
-                 "it.mjs": ('import type { X } from "./x.mjs";\n', "TS8006")}
+                 "it.mjs": ('import type { X } from "./x.mjs";\n', "TS8006"),
+                 # JSX no bundler can build. An unclosed fragment also prints TS1005.
+                 "tag.jsx": ("export default () => <div></span>;\n", "TS17002"),
+                 "two.jsx": ("export default () => {\n  return <a/><b/>;\n};\n", "TS2657"),
+                 "frag.jsx": ("export default () => <>\n", "TS1005")}
         _, out = check({".code-check.json": config([]), "x.mjs": "export class X {}\n",
                         **{name: text for name, (text, _) in forms.items()}})
         for name, (_, code) in forms.items():
@@ -809,6 +907,87 @@ class CodeCheckCouldNotStart(unittest.TestCase):
         self.assertIn("mypy==", asked(calls), out)
         self.assertEqual(rc, 1, out)
         self.assertIn("mypy found problems", out, out)
+
+
+# A bare except (E722) is in ruff's default set and in neither F nor E9, so it shows which set ran.
+STYLE_PY = "def f():\n    try:\n        pass\n    except:\n        pass\n"
+UNDEFINED_PY = "print(nope)\n"
+
+
+class RuffRuleSet(unittest.TestCase):
+    """The shared set F, E9 runs only where no tracked ruff config names select, extend-select, ignore or extend-ignore."""
+
+    def ran(self, files, rc_want):
+        rc, out = check({".code-check.json": config([]), **files})
+        self.assertEqual(rc, rc_want, out)
+        return out
+
+    def said(self, out):
+        """The runner's own lines, without ruff's output or the ::error copies of it."""
+        return "\n".join(row for row in out.splitlines() if row.startswith("code-check:"))
+
+    def shared_line(self, out):
+        self.assertTrue(one_line_with(self.said(out), "ruff", "F", "E9"), "no line says the shared set ran:\n" + out)
+
+    def own_line(self, out, name):
+        self.assertTrue(one_line_with(self.said(out), "ruff", name), "no line says %s chose the set:\n%s" % (name, out))
+        self.assertFalse(one_line_with(self.said(out), "E9"), "a line says the shared set ran:\n" + out)
+
+    def test_no_config_runs_the_shared_set_and_passes_a_style_matter(self):
+        self.shared_line(self.ran({"a.py": STYLE_PY}, 0))
+
+    def test_no_config_still_fails_an_undefined_name(self):
+        out = self.ran({"a.py": UNDEFINED_PY}, 1)
+        self.assertIn("F821", out)
+        self.shared_line(out)
+
+    def test_configs_that_name_no_set_run_the_shared_set(self):
+        unused = "import os\n" + STYLE_PY  # F401 is in the shared set, so only the per-file line lets this pass.
+        for name, text, source in (("pyproject.toml", '[project]\nname = "x"\nversion = "1"\n', STYLE_PY),
+                                   ("ruff.toml", "line-length = 120\n", STYLE_PY),
+                                   ("ruff.toml", '[lint.per-file-ignores]\n"a.py" = ["F401"]\n', unused),
+                                   ("docs/pyproject.toml", "[project\n", STYLE_PY)):  # does not parse, names no ruff
+            with self.subTest(config=name, text=text):
+                self.shared_line(self.ran({name: text, "a.py": source}, 0))
+
+    def test_own_ignore_is_kept(self):
+        for name, text, key in (("ruff.toml", '[lint]\nignore = ["F401"]\n', "lint.ignore"),
+                                ("pyproject.toml", '[tool.ruff]\nextend-ignore = ["F401"]\n', "extend-ignore")):
+            with self.subTest(key=key):
+                out = self.ran({name: text, "a.py": "import os\n"}, 0)
+                self.own_line(out, name)
+                self.assertTrue(one_line_with(self.said(out), name, key), "no line names %s:\n%s" % (key, out))
+
+    def test_own_wider_select_is_kept(self):
+        out = self.ran({"ruff.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "ruff.toml")
+
+    def test_own_narrower_select_is_kept(self):
+        out = self.ran({"pyproject.toml": '[tool.ruff.lint]\nselect = ["E9"]\n', "a.py": UNDEFINED_PY}, 0)
+        self.own_line(out, "pyproject.toml")
+
+    def test_own_extend_select_alone_is_left_untouched(self):
+        out = self.ran({".ruff.toml": '[lint]\nextend-select = ["B"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, ".ruff.toml")
+
+    def test_nested_config_with_a_select_is_left_untouched(self):
+        out = self.ran({"sub/pyproject.toml": '[tool.ruff]\nselect = ["E", "F"]\n', "sub/b.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "sub/pyproject.toml")
+
+    def test_select_in_an_extended_file_is_kept(self):
+        out = self.ran({"ruff.toml": 'extend = "base.toml"\n', "base.toml": 'select = ["E", "F"]\n', "a.py": STYLE_PY}, 1)
+        self.assertIn("E722", out)
+        self.own_line(out, "base.toml")
+
+    def test_config_that_does_not_parse_fails_and_is_named(self):
+        # No Python sits under docs/, so ruff itself never reads these files.
+        for name, text in (("docs/ruff.toml", "select = [\n"), ("docs/pyproject.toml", "[tool.ruff\n")):
+            with self.subTest(config=name):
+                out = self.ran({name: text, "a.py": GOOD_PY}, 1)
+                self.assertTrue(one_line_with(out, name), out)
 
 
 class CodeCheckCommandLineLength(unittest.TestCase):
@@ -1344,6 +1523,156 @@ class ScopeBeforeSubjectCheck(unittest.TestCase):
             ("a // in a string, before the probe on the same line", RED_SLASHSLASH_IN_STRING, 2),
             ("a /* in a string, before the probe on the same line", RED_SLASHSTAR_IN_STRING, 2),
         ])
+
+
+# The edit each red row ends with, after ". To clear it: ".
+HISTORY_EDIT = ("set fetch-depth: 0 on this job's checkout step (in a public repo, add filter: blob:none to keep it quick). "
+                "After a force push the old commit is gone: the next push clears it")
+REFETCH_EDIT = "rerun this job; if it fails again, remove filter: blob:none from its checkout step"
+FILE_EDIT = ("mend the named file so that it parses and is UTF-8; if the file is right, the reader in claude-settings "
+             "lint/check_comment_narration.py is wrong, so report it there")
+COPY_EDIT = "use the whole action: swlshiv/claude-settings/actions/code-check@stable"
+ERROR = "::error title=code-check::"
+BASE_UNKNOWN = "code-check: base unknown: "
+# Swift needs no tool on PATH, and the comment check reads it, so these cases run with no ruff, mypy or tsc.
+SWIFT_NEXT = "let a = 1\nlet b = 2\n"
+SWIFT_REPO = {".code-check.json": config([]), "a.swift": SWIFT_BASE}
+NOT_UTF8 = b"// \xff\n"
+
+
+class UnknownIsRedInCI(unittest.TestCase):
+    """Decision ci-unknown-is-red: with env CI set, each read the Code check could not make ends the run red, on a row that
+    says what could not be read and the edit that clears it. Without CI the same read prints unknown and fails nothing.
+    An event with nothing to judge says `skipped` and stays green."""
+
+    def assert_red(self, rc, out, start, edit, says=""):
+        rows = [r for r in out.splitlines() if r.startswith(ERROR + start)]
+        self.assertTrue(rows, "no red row starts %r, so an unknown read ends green:\n%s" % (start, out))
+        self.assertIn(says, rows[0], out)
+        self.assertTrue(rows[0].endswith(". To clear it: " + edit), "the row names another edit, or none:\n" + rows[0])
+        self.assertNotEqual(rc, 0, out)
+
+    def assert_printed_only(self, rc, out, *needles):
+        self.assertTrue(one_line_with(out, *needles), "no line holds %r:\n%s" % (needles, out))
+        self.assertNotIn(ERROR, out, out)
+        self.assertEqual(rc, 0, out)
+
+    def test_base_missing_from_a_shallow_clone(self):
+        files = {"a.swift": SWIFT_NEXT}
+        rc, out = check(files, base_files={".code-check.json": SCOPE_ON, "a.swift": SWIFT_BASE}, shallow=True, CI="true")
+        for start, says in (("comment check: unknown, ", ""),
+                            ("code-check: list shrink check unknown: base ", "is not in this clone"),
+                            ("scope-before-subject check: unknown, ", "")):
+            with self.subTest(row=start):
+                self.assert_red(rc, out, start, HISTORY_EDIT, says)
+        rc, out = check(files, base_files={".code-check.json": SCOPE_ON, "a.swift": SWIFT_BASE}, shallow=True)
+        for needles in (("comment check: unknown",), ("list shrink check unknown: base", "is not in this clone"),
+                        ("scope-before-subject check: unknown",)):
+            with self.subTest(without_ci=needles[0]):
+                self.assert_printed_only(rc, out, *needles)
+
+    def test_main_missing_from_the_clone(self):
+        base = {".code-check.json": config([])}
+        rc, out = check({"b.swift": SWIFT_BASE}, base_files=base, main="1" * 40, CI="true")
+        self.assert_red(rc, out, "code-check: list shrink check unknown: main ", HISTORY_EDIT, "is not in this clone")
+        rc, out = check({"b.swift": SWIFT_BASE}, base_files=base, main="1" * 40)
+        self.assert_printed_only(rc, out, "list shrink check unknown: main", "is not in this clone")
+
+    def test_main_with_no_merge_base(self):
+        rc, out = check({"b.swift": SWIFT_BASE}, base_files=SWIFT_REPO, main_files={"c.swift": SWIFT_BASE},
+                        orphan=True, CI="true")
+        self.assert_red(rc, out, "code-check: list shrink check unknown: main ", HISTORY_EDIT, "shares no merge-base with HEAD")
+
+    def test_comment_check_on_a_base_with_no_merge_base(self):
+        rc, out = check({"a.swift": SWIFT_NEXT}, base_files=SWIFT_REPO, orphan=True, CI="true")
+        self.assert_red(rc, out, "comment check: unknown, ", HISTORY_EDIT)
+
+    def test_added_file_that_is_not_utf8_reds_the_comment_check(self):
+        rc, out = check({"bad.swift": NOT_UTF8}, base_files=SWIFT_REPO, CI="true")
+        self.assert_red(rc, out, "comment check: unknown, ", FILE_EDIT, "bad.swift: cannot read")
+
+    def test_added_test_file_that_is_not_utf8_reds_the_scope_check(self):
+        rc, out = check({MARK: b"// \xff\nconst a = 1;\n"}, base_files={".code-check.json": SCOPE_ON}, CI="true")
+        self.assert_red(rc, out, "scope-before-subject check: unknown, ", FILE_EDIT, MARK)
+
+    def test_helper_missing_from_the_copy_of_the_action(self):
+        gone = os.path.join(RUN_FOLDER, "no-such-copy", "gone_check.py")
+        base = "1" * 40
+        calls = (("comment check: unknown, ", "COMMENT_CHECK", gone, code_check.comment_check),
+                 ("list-lines check: unknown, ", "LIST_LINES_CHECK", gone, code_check.list_lines_check),
+                 ("scope-before-subject check: unknown, ", "lint_homes", lambda: None, code_check.scope_before_subject_check))
+        for start, name, stand_in, call in calls:
+            with self.subTest(row=start), mock.patch.dict(os.environ, {"CI": "true"}), \
+                    mock.patch.object(code_check, name, stand_in):
+                rows = call(RUN_FOLDER, base, [])
+                self.assertEqual(len(rows), 1, "a helper the copy lacks returns no failure: %r" % rows)
+                self.assertTrue(rows[0].startswith(start), rows[0])
+                self.assertIn("is not in this copy of the action. To clear it: ", rows[0])
+                self.assertTrue(rows[0].endswith(". To clear it: " + COPY_EDIT), rows[0])
+
+    def test_the_actions_own_unread_standard_names_the_copy_edit(self):
+        standard = os.path.normpath(STANDARD)
+        helper = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "standin_check.py")
+        with open(helper, "w", encoding="utf-8") as f:
+            f.write("import sys\nprint(%r, file=sys.stderr)\nsys.exit(2)\n"
+                    % ("UNKNOWN: %s: cannot read: no such file (base HEAD)" % standard))
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            git(d, "init", "-q", "-b", "main")
+            git(d, "commit", "-qm", "base", "--allow-empty")
+            with mock.patch.dict(os.environ, {"CI": "true"}), mock.patch.object(code_check, "COMMENT_CHECK", helper):
+                rows = code_check.comment_check(d, head(d), [])
+        self.assertEqual(len(rows), 1, "an unread standard returns no failure: %r" % rows)
+        self.assertTrue(rows[0].endswith(". To clear it: " + COPY_EDIT), rows[0])
+
+    def test_old_file_that_cannot_be_fetched_names_the_refetch_edit(self):
+        base = {".code-check.json": config(["a.py", "b.py"]), "a.swift": SWIFT_BASE}
+        files = {".code-check.json": config(["a.py"]), "a.swift": SWIFT_NEXT}
+        rc, out = check(files, base_files=base, blobless=True, reachable=False, CI="true")
+        for start in ("comment check: unknown, ", "list shrink check unknown: base "):
+            with self.subTest(row=start):
+                self.assert_red(rc, out, start, REFETCH_EDIT)
+
+    def test_empty_base_on_a_pull_request_or_queue_run_is_red_once(self):
+        # compliance_probes holds the one value that gives the action its base on each event.
+        import compliance_probes
+        for event in ("pull_request", "merge_group"):
+            with self.subTest(event=event):
+                rc, out = check({"a.swift": SWIFT_BASE}, send_base=False, CI="true", GITHUB_EVENT_NAME=event)
+                self.assert_red(rc, out, BASE_UNKNOWN, "under this step's with:, set base: " + compliance_probes.CI_BASE_VALUE,
+                                "a %s run has a base commit, and this call passed none" % event)
+                self.assertEqual(len([r for r in out.splitlines() if r.startswith(BASE_UNKNOWN)]), 1, out)
+
+    def test_list_lines_with_a_missing_base_names_the_check_and_the_edit(self):
+        rc, out = check({"a.swift": SWIFT_BASE}, base="1" * 40, extra=("--list-lines",), CI="true")
+        self.assert_red(rc, out, "list-lines check: unknown, ", HISTORY_EDIT, "not in this clone")
+
+    def assert_skipped(self, rc, out):
+        for row in ("comment check: skipped, no base commit, so there is no added line to judge",
+                    "scope-before-subject check: skipped, no base commit, so there is no added line to judge",
+                    "list-lines check: skipped, no base commit, so there is no added line to judge",
+                    "code-check: list shrink check against base: skipped, no base commit to compare with",
+                    "code-check: list shrink check against main: skipped, no main commit to compare with"):
+            with self.subTest(row=row):
+                self.assertIn(row, out.splitlines(), out)
+        self.assertNotIn("unknown", out, out)
+        self.assertEqual(rc, 0, out)
+
+    def test_event_with_no_base_says_skipped_and_stays_green(self):
+        files = {".code-check.json": SCOPE_ON, "a.swift": SWIFT_BASE}
+        # main as the action sends it when the event names no default branch.
+        for event, base, main in (("schedule", None, "origin/"), ("workflow_dispatch", None, None), ("push", "0" * 40, None),
+                                  ("push", None, None)):
+            with self.subTest(event=event, base=base, main=main):
+                rc, out = check(files, base=base, main=main, send_base=base is not None, extra=("--list-lines",),
+                                CI="true", GITHUB_EVENT_NAME=event)
+                self.assert_skipped(rc, out)
+
+    def test_full_read_passes(self):
+        rc, out = check({"a.swift": SWIFT_NEXT}, base_files=SWIFT_REPO, main="HEAD~1", CI="true",
+                        GITHUB_EVENT_NAME="pull_request")
+        self.assertIn("comment check: pass", out.splitlines(), out)
+        self.assertNotIn("unknown", out, out)
+        self.assertEqual(rc, 0, out)
 
 
 def tearDownModule():

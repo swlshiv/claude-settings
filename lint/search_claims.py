@@ -284,12 +284,23 @@ def _pr_all_listing(tokens):
     if rest[:2] == ["search", "prs"]:
         return not re.search(r"(?:--state[= ]|is:)(?:open|closed)\b", joined)
     if rest[:1] == ["api"]:
+        if _rest_search_states(joined) == []:
+            return True
         return bool(re.search(r"pulls\S*[?&]state=all\b|state=all\S*pulls", joined))
     return False
 
 
+def _rest_search_states(joined):
+    """The state terms of a `gh api` REST search of pull requests (`search/issues` with is:pr), each as (negation,
+    state), or None when `joined` is no such search. No term means every state."""
+    if "search/issues" not in joined or not re.search(r"(?:is|type):pr(?![\w-])", joined):
+        return None
+    return re.findall(r"(-?)\b(?:is|state):(open|closed|merged|unmerged)\b", joined)
+
+
 def _pr_state_listing(tokens):
-    """"open" or "closed" when the call is a `gh pr list` or `gh search prs` of that one state, else None. A `merged` state
+    """"open" or "closed" when the call is a `gh pr list`, a `gh search prs` or a REST pull-request search of that one
+    state, else None. A `merged` state
     (`--state merged`, `is:merged`) gives None, so it counts toward neither half of an open and closed pair; _pr_all_listing
     still reads a `gh search prs` with no open or closed term, `is:merged` included, as every state."""
     if os.path.basename(tokens[0]).lower() not in ("gh", "gh.exe"):
@@ -300,6 +311,10 @@ def _pr_state_listing(tokens):
         found = re.search(r"(?:--state[= ]|-s[= ]?)(open|closed)(?!\w)", joined)
     elif rest[:2] == ["search", "prs"]:
         found = re.search(r"(?:--state[= ]|is:)(open|closed)(?!\w)", joined)
+    elif rest[:1] == ["api"]:
+        states = set(_rest_search_states(joined) or ())
+        negation, state = states.pop() if len(states) == 1 else ("-", "")
+        return state if not negation and state in ("open", "closed") else None
     else:
         return None
     return found.group(1) if found else None
@@ -436,6 +451,13 @@ def _mcp_pr_search(name, data):
     return [Search(words_of(text), False, True, False)] if every else []
 
 
+def _is_shell(name):
+    """True for a tool that runs a shell command. The table loads here and not at the top of this file: lint/report_guard.py
+    imports this module before it picks the hooks folder, and an early load would fix that pick on the flat folder."""
+    from shared_names import SHELL_TOOLS
+    return name in SHELL_TOOLS
+
+
 def _calls(use):
     """The Search of one tool_use block: a Grep call, a whole Read, or each search segment of a shell command."""
     name = use.get("name")
@@ -449,7 +471,7 @@ def _calls(use):
         if data.get("offset") or data.get("limit"):
             return []
         return [Search(None, _names_sheet([str(data.get("file_path") or "")], directory=False), False, True)]
-    if name in ("Bash", "PowerShell") and isinstance(data.get("command"), str):
+    if _is_shell(name) and isinstance(data.get("command"), str):
         return _shell_searches(data["command"])
     if isinstance(name, str) and name.startswith(MCP_GITHUB_PREFIXES):
         return _mcp_pr_search(name, data)
@@ -686,7 +708,7 @@ def searches(records):
                 if not _failed(is_error, text, search.lenient):
                     found.append(search)
             data = use.get("input")
-            if (use.get("name") in ("Bash", "PowerShell") and isinstance(data, dict)
+            if (_is_shell(use.get("name")) and isinstance(data, dict)
                     and isinstance(data.get("command"), str) and ITEM_TOOL in data["command"]
                     and not _failed(is_error, text, True)):
                 # A filter that keeps no line exits 1: that call backs nothing, and its cut mark still names the pipe.
@@ -696,20 +718,15 @@ def searches(records):
 
 
 def agent_searches(path):
-    """The searches in the agent transcripts beside the session transcript `path` (own_session.agent_transcript_dir, the
-    one home of that folder). A folder or a file that cannot be read adds nothing. The caller reads it only for a claim
+    """The searches in the agent transcripts beside the session transcript `path` (own_session.agent_transcripts, the
+    one home of where they are). A folder or a file that cannot be read adds nothing. The caller reads it only for a claim
     that the session's own searches leave unbacked."""
     import own_session  # hooks/own_session.py: the one home of the agent transcript folder
     from _transcript import read_transcript
-    folder = own_session.agent_transcript_dir(path)
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".jsonl"))
-    except OSError:
-        return []
     found = []
-    for name in names:
+    for agent_path in own_session.agent_transcripts(path):
         try:
-            found += searches(read_transcript(os.path.join(folder, name)))
+            found += searches(read_transcript(agent_path))
         except Exception:
             continue
     return found
@@ -779,7 +796,7 @@ def prior_run_searches(path, session=""):
             fresh = []
             for use in tool_uses(rec):
                 data = use.get("input")
-                if (use.get("name") in ("Bash", "PowerShell") and isinstance(data, dict) and isinstance(data.get("command"), str)
+                if (_is_shell(use.get("name")) and isinstance(data, dict) and isinstance(data.get("command"), str)
                         and ITEM_TOOL in data["command"] and PRIOR_FLAG in data["command"] and isinstance(use.get("id"), str)):
                     uses[use["id"]] = rec
                     fresh.append(use["id"])
@@ -1256,7 +1273,7 @@ HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a h
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
 # The stores a --prior-work run adds to the repo's own: the concept pages, the glossary and the child list, each read when it exists.
 PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
-PR_LIMIT = 1000  # GitHub search returns at most this many results, whatever --limit says (measured Dec 11, 2026: `gh pr list --state all --search a --limit 5000` printed 1000 of 4657); a search that returns this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
+PR_LIMIT = 1000  # GitHub search returns at most this many results (measured Dec 11, 2026: a search that 4657 matched returned 1000); a search that matches this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
 INDEX_FILE = "prior-work-index.json.gz"  # the saved prior-work index, one per repo, in its git folder (never tracked, so never pushed)
 INDEX_VERSION = 1
 # hits: the lines to print; why: None, or what stopped the read; closest: [(id, text)] of the roadmap steps nearest the words (the
@@ -1439,19 +1456,36 @@ def _shown(lines):
 
 
 def _prior_pull_requests(words, repo):
-    """Every pull request, in every state, that gh's search of `words` returns (pull requests, a read of GitHub)."""
-    done = _child(["gh", "pr", "list", "--state", "all", "--search", " ".join(words), "--limit", str(PR_LIMIT),
-                   "--json", "number,title,state,headRefName"], repo)
+    """Every pull request, in every state, that GitHub's REST search finds for `words` in the repo of the origin: one gh
+    call. REST, since a cloud session is refused GraphQL. `words` are query_words runs, so none reads as a qualifier."""
+    def unknown(why):
+        return PriorSource(SRC_PULL_REQUESTS, [], 0, why)
+
+    slug = layout.repo_name(repo)  # the git config's origin, with no process
+    if not slug:
+        return unknown("no GitHub repo to search: the checkout has no origin remote, or one that is not GitHub")
+    done = _child(["gh", "api", "-X", "GET", "search/issues", "-f", "q=repo:%s is:pr %s" % (slug, " ".join(words)),
+                   "-f", "per_page=100", "--paginate"], repo)
     if isinstance(done, str):
-        return PriorSource(SRC_PULL_REQUESTS, [], 0, done)
+        return unknown(done)
+    text, at, pages, rows = done.stdout.strip(), 0, [], []
     try:
-        rows = json.loads(done.stdout or "[]")
-        if len(rows) >= PR_LIMIT:
-            return PriorSource(SRC_PULL_REQUESTS, [], 0, "capped at %d rows" % PR_LIMIT)
-        lines = ["pull request #%s (%s): %s [%s]" % (row["number"], str(row["state"]).lower(), row["title"], row["headRefName"])
+        while at < len(text):  # --paginate prints one JSON object a page, end to end
+            page, at = json.JSONDecoder().raw_decode(text, re.compile(r"\s*").match(text, at).end())
+            pages.append(page)
+            rows += page["items"]
+        total_count = max(page["total_count"] for page in pages)
+        if total_count >= PR_LIMIT:
+            return unknown("capped: %d match, and GitHub returns at most %d" % (total_count, PR_LIMIT))
+        if any(page["incomplete_results"] for page in pages):
+            return unknown("GitHub marked the results incomplete")
+        if len(rows) < total_count:  # the pages stopped early
+            return unknown("short: %d of %d matches were read" % (len(rows), total_count))
+        lines = ["pull request #%s (%s): %s" % (row["number"],
+                                                "merged" if row["pull_request"]["merged_at"] else row["state"], row["title"])
                  for row in rows]
     except (ValueError, KeyError, TypeError):
-        return PriorSource(SRC_PULL_REQUESTS, [], 0, "gh printed rows that could not be read")
+        return unknown("gh printed rows that could not be read")
     shown, total = _shown(lines)
     return PriorSource(SRC_PULL_REQUESTS, shown, total, None)
 

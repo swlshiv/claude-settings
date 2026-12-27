@@ -1,0 +1,1 @@
+- pin-record-hung-head-silent: in `hooks/stale_install.py`, `pin_record` returns no record when git gives no answer for the pin's `HEAD`, so the stale-install hook prints nothing on that prompt. `is_pin` reads the file instead (`head_sha_by_file`), and the same fallback would fit here. Read from code, not run. Seen: 2026-12-23 x1

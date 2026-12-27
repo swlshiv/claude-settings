@@ -1,6 +1,7 @@
 {
-  "about": "Where each kind of file lives in every repo. Every shared tool reads its paths from this file through lint/layout.py. A repo adds its own kinds in its extras file, and the extras file also marks the repo as rolled out to this layout. \"legacy-repos\" keeps a kind where one repo holds it now, keyed by the repo's GitHub name, until that repo moves it. Decision one-layout-every-repo. The same file holds the owner's devices, the default device order for each app kind, and the caution levels. A repo names its \"kind\", \"caution\" and \"visibility\" in its extras file, and lists \"devices\" only where it differs. A repo whose visibility is missing or unreadable gets the \"unknown\" level, never \"public\". Decision repo-kind-and-caution.",
+  "about": "Where each kind of file lives in every repo. Every shared tool reads its paths from this file through lint/layout.py. A repo adds its own kinds in its extras file, and the extras file also marks the repo as rolled out to this layout. \"legacy-repos\" keeps a kind where one repo holds it now, keyed by the repo's GitHub name, until that repo moves it. Decision one-layout-every-repo. The same file holds the owner's devices, the default device order for each app kind, and the caution levels. A repo names its \"kind\", \"caution\" and \"visibility\" in its extras file, and lists \"devices\" only where it differs. A repo whose visibility is missing or unreadable gets the \"unknown\" level, never \"public\". Decision repo-kind-and-caution. \"hosted-origin\" is the one origin that serves the hosted page (lint/layout.py hosted_page).",
   "extras": ".claude/layout-extras.json",
+  "hosted-origin": "https://waiting-page.shivamsemwal01.workers.dev",
   "kinds": {
     "claude-md": {
       "path": "CLAUDE.md",
@@ -46,7 +47,7 @@
     },
     "debt-notes": {
       "path": "docs/debts/notes.md",
-      "set": "core"
+      "set": "optional"
     },
     "notes": {
       "path": "docs/notes",
@@ -150,6 +151,7 @@
     "private": "private-solo",
     "default": "unknown"
   },
+  "privacy-stance": "Only secrets are private: keep tokens, keys, passwords and certificates out. Names, private repo names, local paths, work tool and work item names, and lessons or examples from private repos are fine in any repo, a public one too: never call them private or hold work back for them (decision public-paths-no-scrub).",
   "cautions": {
     "unknown": {
       "facts": [
@@ -157,18 +159,20 @@
       ],
       "acts": [
         "Read each file before you commit it or publish it.",
-        "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts. A local folder path or a machine user name is not personal data here (decision public-paths-no-scrub).",
+        "{privacy-stance}",
+        "Warn the owner before a client's personal data or an email address lands there.",
         "Ask the owner for the repo's visibility and never guess it, then name \"visibility\" in .claude/layout-extras.json to set the level."
       ]
     },
     "public": {
       "facts": [
         "Other people can read this repo's commits, pull requests and artifacts.",
-        "A secret or a personal datum that lands there is out for good."
+        "A secret that lands there is out for good."
       ],
       "acts": [
         "Read each file before you commit it or publish it.",
-        "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts. A local folder path or a machine user name is not personal data here (decision public-paths-no-scrub)."
+        "{privacy-stance}",
+        "Warn the owner before a client's personal data or an email address lands there."
       ]
     },
     "private-solo": {
@@ -179,6 +183,7 @@
       "acts": [
         "Change the repo's own data and the owner's own systems directly.",
         "Log in to the owner's own low-stakes devices and services every time, with the credential that a tool path reads for you, and report a login that fails with the tool's error.",
+        "{privacy-stance}",
         "Never print a real secret, never commit one, and never let one leave the machine.",
         "Ask before anything leaves the machine."
       ]

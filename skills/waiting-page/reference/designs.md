@@ -15,7 +15,7 @@ A picture keeps its drawn colours in the page's dark theme.
 
 Each option gets its own mockup, drawn in that option's state. Two options never show the same picture with the same `focus`.
 The page refuses an item where they do, or where a `focus` finds nothing.
-The guard runs `check_designs.mjs` on the published page at each item write that carries a design, and refuses a write the page would refuse or draw as a strip (rule `page-item-design`, decision `page-item-design`). Republish the design first: the check reads the page you last published.
+The guard runs `check_designs.mjs` on the published page at each item write that carries a design, and refuses a write the page would refuse or draw as a strip (rule `page-item-design`, decision `page-item-design`). Republish the design first: the check reads the page you last published. On a moved repo, the check reads a copy of the skill's `page.html` with the item's designs spliced in (the picture check of `store_write.py`), so no republish comes first.
 
 1. Draw each option on the first device of the repo's app kind: the Duo folded for an iOS app, a
    phone width for a web app. Draw it at the width of the first device that
@@ -32,20 +32,35 @@ The guard runs `check_designs.mjs` on the published page at each item write that
    `<out>` keeps the live roadmap block with the live designs. In `<out>`, add `"slug": "<html string>"` to the JSON in
    `<script type="application/json" id="designData">`, and change nothing else. Never edit the live
    page's own code.
-4. Add `designs: [{slug, label, file}]` to the item, one per option, and set `design: "<slug>"` on each option.
+4. Add `designs: [{slug, label, file, commit}]` to the item, one per option, and set `design: "<slug>"` on each option.
+   - `commit` is the full 40-hex id of a pushed commit that holds `file`. The page then shows the mockup as it was
+     when you asked.
+   - A store write (`store_write.py`) that sets an item's `designs` or `options` refuses an entry whose `commit`
+     origin does not hold with that `file` in it (`design-commit`). It runs the picture check on the mockup at that
+     commit, not on the published page (`page-item-design`). With no Chromium it writes and prints a note.
    - Every design carries `file`, the path of its mockup file, in the repo's design folder (`docs/design/<item folder>/<file>`). Write the mockup there
      first, then commit and push it: git is its home. A machine-home path (`~/Developer/<repo name>-imports`), a path in a Claude app folder,
      such as `side-session-notes`, or a link is refused: an account switch loses it (guard rule `mockup-home`, decision `mockup-home`).
    - A design may carry `focus`, a selector of an element inside the mockup. The option card then
      shows that element, scaled to fit the card, so the part being decided is in frame.
-     Without `focus` the card shows the whole mockup. Either way the picture is scaled to fit the card, at most 480px high and never narrower than 120px. A picture more than 1px over that stays 480px high and scrolls in its box, and opens at the top of what the card shows. It draws as wide as a 390 × 844 phone picture (221.8px), or as the card's column less its border and scrollbar if that is less. A picture 1px over draws 480px high, and up to 3px of its bottom edge is hidden. Set `focus` on each design to the element
+     Without `focus` the card shows the whole mockup. Either way the picture is scaled to fit the card (a wide one on a phone: see `drawn`), at most 480px high and never narrower than 120px. A picture more than 1px over that stays 480px high and scrolls in its box, and opens at the top of what the card shows. It draws as wide as a 390 × 844 phone picture (221.8px), or as the card's column less its border and scrollbar if that is less. A wide picture that slides (see `drawn`) keeps reading size instead. A picture 1px over draws 480px high, and up to 3px of its bottom edge is hidden. Set `focus` on each design to the element
      being decided, such as the late-package row with its buttons.
    - A design may carry `size` (`{w, h}`, the size in mockup pixels of what the card shows: the
      focused element, else the whole mockup). The card reserves that height before the mockup loads,
      so the first paint does not jump.
    - A design may carry `drawn` (a number, the width in mockup pixels it is laid out at; default `FIT_W` in `page.html`).
-     The page draws the mockup that wide and scales it to the width it has, so a 1200 wide design
-     shows whole. Set it on any design wider than a phone.
+     The page draws the mockup that wide and scales it to the width it has. Set it on any design wider
+     than a phone. On a phone, where its width alone would take such a picture under reading size, its card
+     and its full-screen view keep reading size and slide sideways, with a fade at the right edge until slid
+     to the end. In the view, "Whole screen" fits it, and the same button goes back ("Reading size", or
+     "Back to the part" for a design with a `focus`). The
+     card's 480px height limit can still scale a tall part under reading size. On a wider screen it shows
+     whole. The one exception is a two-screen shot that says to open it (see `device`): its card draws it
+     whole, fitted.
+   - A design may carry `device`, the name of the device it is drawn on. A two-screen device (an open
+     Duo) has its fold at half of `drawn`. Write "Duo" before "open" or "unfolded": "Duo, open" matches, "Open Duo" does not. On a phone card, a part that fits one half shows as usual.
+     Else the card draws the whole shot and says "Open to read across the fold". Its full-screen view
+     slides as `drawn` says.
    - A design may carry `option` (an option's `key`) and `width` (a name such as `Wide`). Each extra
      width of an option is one more design with that `option`. The first design of an option is its
      picture on the card.
@@ -60,6 +75,7 @@ The guard runs `check_designs.mjs` on the published page at each item write that
    A republish replaces the whole page, so run this step in one session at a time. A second session
    that read the page earlier would overwrite the first one's mockups. A lane never does this step:
    triage does (see "Add an item").
+   On a moved repo, skip step 5. Push the design file to origin before the write: `store_write.py` checks the design's `commit` on origin (`design-commit`).
 
 The mockup leaves the page when its question closes and the page is next republished. The page
 holds 16 MB, so about 300 mockups of 50 KB fit. A frame cannot show another artifact.

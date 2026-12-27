@@ -19,7 +19,7 @@ Rule index, in check order:
                        A Write or Edit strictly inside the caller's own `agent-<id>-<suffix>`
                        red-run folder passes.
                        No record (a non-isolated agent, or the orchestrator) allows everything.
-                       No override lifts it. (an-agent-outside-its-home-tree-must-stop)
+                       No override lifts it. (agent-outside-home-tree-stops)
 
   other-checkout       deny. Any session's write whose target sits in a checkout of this clone
                        other than the one holding its cwd. A nested worktree owns its own files.
@@ -43,7 +43,7 @@ Rule index, in check order:
                        `git -C <another checkout of this clone>` by the same exemptions as the
                        `cd` form, while `git log`, `git show` and `git status` pass; the
                        temp folder, other repos, an unreadable origin and the home clone pass.
-                       (an-agent-outside-its-home-tree-must-stop)
+                       (agent-outside-home-tree-stops)
 
   session-home         deny. A session whose recorded worktree folder is gone, with its cwd in the primary
                        checkout, and a write (Write family or shell) that lands in the primary's own
@@ -65,10 +65,11 @@ from guard_core import (
     _segment_git_c_target, _strip_heredoc_bodies_unconditionally, basename, clone_checkouts,
     dir_before_segment, git_calls, git_common_dir, is_move_into, path_is_inside, primary_checkout,
     resolve_command, segment_tokens, segment_with_vars as _segment_with_vars, shell_abs, split_segments,
-    strip_heredoc_bodies,
+    strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
-from guard_frozen import MUTATING_COMMAND, _shell_write_hit, interpreter_may_write, interpreter_write_hit
-from guard_merge import CREATE_SESSION_TOOL
+from guard_frozen import MUTATING_COMMAND, _shell_write_hit, frozen_write_hit, interpreter_may_write, interpreter_write_hit, left_to_frozen
+from guard_merge import CREATE_SESSION_TOOL, dir_the_call_names
+from guard_rm_var import unrolled_loops
 from guard_shared_tree import (
     SESSION_ID_RE, STASH_READ_ACTIONS, clean_deletes_files, in_any_session_scratchpad, stash_action,
     under_session_scratchpad,
@@ -184,7 +185,7 @@ WORKTREE_HAND_MADE_REASON = (
 #
 # An agent resumed after the harness auto-removed its worktree loses BOTH the folder and the
 # branch, so git alone cannot tell "never had a worktree" from "worktree was removed". A RECORD
-# is needed: docs/decisions/an-agent-outside-its-home-tree-must-stop.md.
+# is needed: docs/decisions/agent-outside-home-tree-stops.md.
 #
 # The record lives under the CLONE's git common directory, not inside any one worktree, so it
 # survives that worktree's removal (`git_common_dir` above). Unmeasured: Windows, and the
@@ -309,42 +310,83 @@ OTHER_CHECKOUT_CD_REASON = (
 # first call is the refused one has no recorded home yet, so its refusal names none.
 PRIOR_SESSION_HOME = {"home": ""}
 
-# The command words a `cd`-chained call may use and still be told that `git -C`, a path, Read and Grep
-# already read another checkout. Any other command word is treated as a write.
+# The read forms of a shell command. A `cd`-chained call of these words may be told that `git -C`, a path, Read and
+# Grep already read another checkout, and the compaction-audit hold passes them (guard_handoff.audit_read_hit). Any
+# other command word is treated as a write.
 READ_ONLY_GIT_WORDS = ("status", "log", "diff", "show", "ls-files", "rev-parse")
-READ_ONLY_COMMAND_WORDS = ("ls", "cat", "head", "tail", "grep", "rg")
+READ_ONLY_COMMAND_WORDS = ("ls", "cat", "head", "tail", "grep", "rg", "wc")
 FIND_WRITE_FLAGS = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
+# The git options that write a file or run a program. Git takes each in any unambiguous short form.
+GIT_ACTING_OPTIONS = ("--output", "--ext-diff", "--textconv")
+RG_PROGRAM_FLAGS = ("--pre", "--hostname-bin")   # each names a program that rg runs
+# The one redirect a read may hold: a stream copy, or output thrown away, as a whole word.
+READ_QUIET_REDIRECT = re.compile(r"(?:2>&1|[12]?>/dev/null)(?=[ \t\n;|&]|$)")
+
+
+def _shell_text_is_plain(raw: str) -> bool:
+    """True when the command text holds no shell syntax that could write, run a second program or hide text from
+    `split_segments`: outside quotes only `&&`, `|`, `;`, a newline and a quiet redirect act, and no `$` or backtick
+    stands outside single quotes. It reads the raw text, since the splitter drops a `#` that bash may read as part
+    of a word, and `strip_redirections` drops an output redirect glued to an input one."""
+    if "\\\n" in raw or "\r" in raw:
+        return False
+    end = 0
+    for index, char, quote in walk_quotes(raw):
+        if index < end:
+            continue
+        if char in "$`" and quote != "'":
+            return False
+        if quote:
+            continue
+        if raw.startswith("&&", index):
+            end = index + 2
+            continue
+        quiet = READ_QUIET_REDIRECT.match(raw, index)
+        if quiet:
+            end = quiet.end()
+        elif char in "&<>(){}#\\":
+            return False
+    return True
 
 
 def _segment_reads_only(tokens) -> bool:
-    """True when the tokens of one shell segment are a known read form: `git` (with `-C <dir>` or
-    `--no-pager`) then a word of READ_ONLY_GIT_WORDS, a word of READ_ONLY_COMMAND_WORDS, or `find` with no
-    flag of FIND_WRITE_FLAGS."""
-    if not tokens or any(token == "&" or "`" in token or "$(" in token for token in tokens):
-        return False
-    word = os.path.basename(tokens[0])
-    rest = list(tokens[1:])
+    """True when the tokens of one shell segment are a known read form, its command word bare (no path, assignment or
+    wrapper): `git` (with `-C <dir>` or `--no-pager`) then a word of READ_ONLY_GIT_WORDS and no option of
+    GIT_ACTING_OPTIONS, a word of READ_ONLY_COMMAND_WORDS (`rg` with no flag of RG_PROGRAM_FLAGS), `find` with no
+    flag of FIND_WRITE_FLAGS, or `gh api` that reads as GET with no token gh_api_parts does not know."""
+    word, rest = tokens[0], list(tokens[1:])
     if word == "git":
         while rest and (rest[0] == "--no-pager" or rest[0] == "-C"):
             rest = rest[2:] if rest[0] == "-C" else rest[1:]
-        if any(token == "--output" or token.startswith("--output=") for token in rest):
+        if any(len(token) > 2 and token.startswith("--") and option.startswith(token.split("=", 1)[0])
+               for token in rest for option in GIT_ACTING_OPTIONS):
             return False
         return bool(rest) and rest[0] in READ_ONLY_GIT_WORDS
     if word == "find":
         return not any(token in FIND_WRITE_FLAGS for token in rest)
+    if word == "rg" and any(token.split("=", 1)[0] in RG_PROGRAM_FLAGS for token in rest):
+        return False
+    if word == "gh" and rest[:1] == ["api"]:
+        from guard_merge import gh_api_parts  # a later family, read at call time
+        values = []
+        parts = gh_api_parts(rest[1:], values)
+        if parts is None or any(kind == "odd" for kind, _value in values):
+            return False
+        return (parts[0] or ("POST" if parts[1] else "GET")) == "GET"
     return word in READ_ONLY_COMMAND_WORDS
 
 
 def shell_reads_only(raw: str) -> bool:
-    """True when every command part of the shell command RAW is a known read form. A `cd` part is skipped;
-    a part that cannot be parsed, or any other command, is not a read."""
-    for segment in split_segments(strip_heredoc_bodies(raw), []):
-        words = segment_tokens(segment)
+    """True when the shell command RAW is known to only read: its text is plain (_shell_text_is_plain) and every
+    command part is a known read form. A `cd` part is skipped; a part that cannot be parsed, or any other command,
+    is not a read."""
+    if not _shell_text_is_plain(raw):
+        return False
+    for segment in split_segments(raw, []):
+        words = segment_tokens(strip_redirections(segment))
         if words is None:
             return False
-        if not words or _segment_cd_target(words, ("cd", "set-location", "pushd")) is not None:
-            continue
-        if not _segment_reads_only(words):
+        if words and words[0] not in ("cd", "pushd", "set-location") and not _segment_reads_only(words):
             return False
     return True
 
@@ -404,9 +446,9 @@ def worktree_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
     unreadable state is never a hit); "no-record" for a non-isolated agent, which allows everything;
     "home" once the agent's worktree is known, from this call or an earlier one. Read/Grep are never
     checked here: the agent must still be able to read and report
-    (decision an-agent-outside-its-home-tree-must-stop)."""
+    (decision agent-outside-home-tree-stops)."""
     # Rule 0 alone reads a Git Bash `/c/Users/...` cwd in the form the home record is written in. Off
-    # Windows `/c/` is a real folder. One reader of the drive spelling: `_expanded`. Every other
+    # Windows `/c/` is a real folder. One reader of the drive spelling: `drive_form`. Every other
     # rule sees `cwd` as main does.
     home_cwd = drive_form_cwd(cwd)
     home_status, home, home_primary = agent_worktree_home(payload, home_cwd)
@@ -627,7 +669,7 @@ def _cd_home_exempt(payload, cwd: str, target: str) -> bool:
 
 
 # The shell verbs that may name the red-run folder's own root: `cp x <red>/` writes inside it. No
-# other verb may, so `rm -rf <red>` stays refused (an-agent-outside-its-home-tree-must-stop).
+# other verb may, so `rm -rf <red>` stays refused (agent-outside-home-tree-stops).
 RED_RUN_ROOT_VERBS = ("cp",)
 
 
@@ -673,8 +715,8 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
     separate clone is refused by that same `elsewhere()` test, and the red-run exemption reads the
     resolved folder, as the `cd` form reads its target;
     `git -C <primary> status` passes and spends no git. Liftable by an owner override, unlike `worktree_home_hit`
-    (decision an-agent-outside-its-home-tree-must-stop)."""
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
+    (decision agent-outside-home-tree-stops)."""
+    where = drive_form_cwd(cwd)
     moves = []
     if tool in WRITE_TOOLS:
         targets = write_targets(tool_input)
@@ -732,13 +774,55 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
                 and path_is_inside(resolved, os.path.join(owner, ".git")) is not True
                 and not _own_red_run(payload, roots[0], resolved, verb in RED_RUN_ROOT_VERBS))
 
+    def written(target, at, *verb):
+        # On a computer the installed links lead into the live pin, another checkout. A file there that the owner's override
+        # opens is left to frozen-path, which refuses it and takes the override. A `cd` or a git verb there is still judged.
+        if not elsewhere(target, at, *verb):
+            return False
+        if left_to_frozen(target, at):
+            left.append(target)
+            return False
+        return True
+    left = []
+
     for move in moves:
         if elsewhere(move, where) and not _own_red_run(payload, roots[0], move):
             return (OTHER_CLONE_CD_DETAIL if clone_hit.get(move) else OTHER_CHECKOUT_CD_DETAIL) + move
-    if targets is None:
-        hit = _shell_write_hit(command, where, elsewhere, follow_cd=True, predicate_command=True) if writes else ""
+    # The write scan reads a `for` loop over literal words as its passes; the `cd`, git and script reads take `raw`.
+    looped = ""
+    if targets is None and writes:
+        passes = unrolled_loops(raw)
+        looped = command if passes == raw else strip_heredoc_bodies(passes)
+
+    def destination(hit, judge):
+        """`hit`, or the destination of the `cp` or `mv` that reads it, where that destination is judged too."""
+        from guard_frozen import _resolve_vars
+        from guard_handoff import scratchpad_copies   # imported late: guard_handoff's imports reach this file
+        try:
+            copies = scratchpad_copies(_resolve_vars(looped), where)
+            sources = {os.path.normcase(source) for _verb, source, _dest, _into in copies}
+            if os.path.normcase(shell_abs(hit, where) or "") not in sources:
+                return hit
+
+            def no_source(target, at, *verb):
+                full = shell_abs(target, at)
+                return bool(full) and os.path.normcase(full) not in sources and judge(target, at, *verb)
+            return _shell_write_hit(looped, where, no_source, follow_cd=True, predicate_command=True) or hit
+        except Exception:
+            return hit
+
+    def scan(judge, command=looped):   # the write scan's own text: the loops read as their passes
+        hit = _shell_write_hit(command, where, judge, follow_cd=True, predicate_command=True) if writes else ""
+        hit = destination(hit, judge) if hit else hit
         if not hit and interpreter_may_write(raw):
-            hit = interpreter_write_hit(raw, where, elsewhere)
+            hit = interpreter_write_hit(raw, where, judge)
+        return hit
+    if targets is None:
+        hit = scan(written)
+        if not hit and left and not frozen_write_hit(raw, where):
+            # A write form that frozen-path does not read stays with this rule. `left` also holds words the command only
+            # reads, so the scan runs again to tell a write.
+            hit = scan(elsewhere)
         if not hit:
             # A git verb that changes files, run in another checkout or a separate clone of this one,
             # or from a stranded cwd. The one reader of such verbs is session_home_git_hit; only the
@@ -761,7 +845,7 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
         return ("shell write into another clone: " if clone_hit.get(hit) else
                 "shell write into another checkout: ") + hit
     for target in targets:
-        if elsewhere(target, where):
+        if written(target, where):
             return (OTHER_CLONE_DETAIL if clone_hit.get(target) else "write target in another checkout: ") + target
     return ""
 
@@ -840,7 +924,7 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
     if not isinstance(payload, dict) or payload.get("agent_id") or tool == CREATE_SESSION_TOOL:
         # create_session reaches the guard for rules lane-effort-pin and agent-model-floor; it keeps no record
         return
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
+    where = drive_form_cwd(cwd)
     primary, lane = session_home_place(where)
     record = session_home_record(payload, primary) if primary else ""
     if not record:
@@ -867,7 +951,8 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as out:
                 out.write(lane)
-            os.replace(temp, record)  # one step: a reader never sees a half-written path
+            import file_lock  # lazy: as tempfile
+            file_lock.replace_file(temp, record)  # one step: a reader never sees a half-written path
         except BaseException:
             try:
                 os.remove(temp)
@@ -878,11 +963,13 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
         pass  # an unwritable record means no refusal later, never a failed call
 
 
-def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None) -> str:
+def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None, unknown_hits: bool = False,
+                         by_name: bool = False) -> str:
     """The verb of a git call in COMMAND that changes files or a branch and runs in a folder that
     IN_PRIMARY accepts, else ''. GIT_VERBS names the verbs; none means SESSION_HOME_GIT_VERBS. A
-    leading `cd` and `git -C <path>` name the folder it runs in; a folder that holds a variable is
-    unknown and passes."""
+    leading `cd` and `git -C <path>` name the folder it runs in. A folder that holds a variable is
+    unknown: it passes, unless UNKNOWN_HITS counts it as a hit. BY_NAME, which UNKNOWN_HITS implies, reads a `cd`
+    as the call shows it (`dir_the_call_names`), so a folder the call makes and enters by `&&` is not unknown."""
     ends = []
     segments = split_segments(command, ends)
     for number, segment in enumerate(segments):
@@ -893,16 +980,22 @@ def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None) -
         folder = dir_before_segment(segments, number, where, ends)
         tokens = segment_tokens(segment)
         named = _segment_git_c_target(tokens) if tokens else None
+        if by_name or unknown_hits:
+            folder = dir_the_call_names(segments, number, where, ends)
+        if unknown_hits and not (folder if named is None else not _unexpanded(named) and shell_abs(named, folder)):
+            named, folder = None, "?"   # no real folder is relative, so "?" marks the unknown one
         if named is not None:
             folder = None if _unexpanded(named) else shell_abs(named, folder)
         if not folder:
             continue
         for verb, args in verbs:
+            if args in (["-h"], ["--help"]):
+                continue   # git prints the verb's help and changes nothing
             if verb == "stash" and stash_action(args) in STASH_READ_ACTIONS:
                 continue
             if verb == "clean" and not clean_deletes_files(args):
                 continue
-            if in_primary(folder, folder):
+            if folder == "?" or in_primary(folder, folder):
                 return verb
     return ""
 
@@ -925,7 +1018,7 @@ def session_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
             return ""
     else:
         return ""
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
+    where = drive_form_cwd(cwd)
     primary, lane = session_home_place(where)
     record = session_home_record(payload, primary) if primary and not lane else ""
     if not record:
@@ -964,7 +1057,7 @@ def session_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
 
 def drive_form_cwd(cwd: str) -> str:
     """A Git Bash `/c/Users/...` cwd in drive form (`C:/Users/...`) on Windows, else `cwd` as given.
-    Off Windows `/c/` is a real folder. `_expanded` is the one reader of the drive spelling."""
+    Off Windows `/c/` is a real folder. `drive_form` is the one reader of the drive spelling."""
     return _expanded(cwd, "") if cwd and os.name == "nt" else cwd
 
 

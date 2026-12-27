@@ -1055,6 +1055,51 @@ class FindCopiesTest(unittest.TestCase):
         self.assertEqual(f["kind"], "near-equal")
         self.assertGreaterEqual(f["score"], 0.8)
 
+    def test_the_helper_that_is_meant_to_be_copied_is_no_copy(self):
+        # skill ci-hygiene tells a child to copy this file, so a child that does is right.
+        write(self.parent, "testing/skip-locally-fail-in-ci.mjs", Z_TEXT)
+        for case, rel, text in (
+                ("byte-equal at its own path", "testing/skip-locally-fail-in-ci.mjs", Z_TEXT),
+                ("byte-equal elsewhere", "test/helpers/skip-locally-fail-in-ci.mjs", Z_TEXT),
+                ("with a header that says so", "testing/skip-locally-fail-in-ci.mjs",
+                 "// Copied from claude-settings.\n" + Z_TEXT)):
+            with self.subTest(case=case):
+                write(self.child, rel, text)
+                write(self.child, CONTROL, TEST)  # control: a copy of another parent file is still reported
+                try:
+                    code, out = self.findings()
+                    self.assertEqual((code, [f["child"] for f in out["files"]]), (1, [CONTROL]), out)
+                finally:
+                    os.remove(os.path.join(self.child, rel))
+
+    def test_a_file_that_says_it_is_copied_from_claude_settings_is_a_copy_when_it_drifted(self):
+        # q_max's `.claude/hooks/reference-transaction`: the header on line 2, the body far from the parent's.
+        source = "githooks/main-ref/reference-transaction"
+        write(self.parent, source, "#!/usr/bin/env bash\n" + Z_TEXT)
+        drifted = "".join("own_line_%d() { echo drifted-%d; }\n" % (i, i) for i in range(20))
+        rel = ".claude/hooks/reference-transaction"
+        for case, header in (
+                ("vendored", "# Vendored from claude-settings (the owner's settings repo), path\n# %s.\n" % source),
+                ("copied", "# Copied from claude-settings, %s.\n" % source)):
+            with self.subTest(case=case):
+                write(self.child, rel, "#!/usr/bin/env bash\n" + header + drifted)
+                code, out = self.findings()
+                self.assertEqual((code, [f["child"] for f in out["files"]]), (1, [rel]), out)
+
+    def test_a_file_that_only_names_claude_settings_is_no_copy(self):
+        own = "".join("own_line_%d() { echo ours-%d; }\n" % (i, i) for i in range(20))
+        for case, text in (
+                ("a mention", "# Reads its rules from claude-settings.\n" + own),
+                ("copied from elsewhere", "# Copied from the vendor's repo.\n" + own),
+                ("no longer copied", "# No longer copied from claude-settings.\n" + own),
+                ("only the idea", "# The idea is copied from claude-settings; the code is ours.\n" + own),
+                ("the words past line ten", "".join("# note %d\n" % i for i in range(10))
+                 + "# Vendored from claude-settings.\n" + own)):
+            with self.subTest(case=case):
+                write(self.child, "tools/run.sh", text)
+                code, out = self.findings()
+                self.assertEqual((code, out["files"]), (0, []), out)
+
     def test_byte_equal_file_under_another_name(self):
         write(self.child, "vendor/whatever.mjs", TEST)
         code, out = self.findings()

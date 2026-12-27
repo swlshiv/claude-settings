@@ -1,0 +1,1 @@
+- prose-retire-red-only-in-queue: a PR that deletes a debt with a prose Retire and no `Retire-run:` line is green as a draft, and the debt-close check first runs on the ready pull request and in the merge queue. PR 5578 went red there. Seen: 2026-12-23 x1

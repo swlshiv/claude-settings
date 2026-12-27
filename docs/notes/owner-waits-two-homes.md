@@ -1,0 +1,1 @@
+- owner-waits-two-homes: `_OWNER_HEAD` (hooks/swlshiv_precompaction.py) is a second heading matcher beside the shared one of decision precompact-handoff item 14. A `###` heading or a trailing colon reads as no section, and the block prints the exact heading. Fix: one heading matcher, called from both places. Found in PR 2685. Seen: 2026-12-24 x1

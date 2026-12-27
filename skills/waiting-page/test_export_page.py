@@ -56,6 +56,26 @@ Contract the page cases assume (the builder builds to it):
     collection (or a --collections name), a live page with no designData block (when the copy has designs), or nothing
     left to write. The COPY needs no marker. --collections works as with --rebuild. A usage error, exit 2: --merge without
     --live or --batches.
+  --from-session --out WAITING_DIR --page FILE [--account LABEL] [--allow-empty C] [--no-commit], the waiting page. It
+    reads <CLAUDE_CONFIG_DIR>/projects/*/<CLAUDE_CODE_SESSION_ID>.jsonl (the copy with the latest record) and takes, for each
+    of the six collections, the newest chain of `mcp__claude-artifacts__db_list` results: a call with no `cursor`, then each
+    call that passes the last nextCursor, to an empty nextCursor. A result is a JSON summary (count, nextCursor) followed by
+    either `[Resource ... saved to <path>` (one JSON doc per line in that file) or the docs in an untrusted-document tag, or
+    is `{"docs": [], "nextCursor": ""}`. It refuses with one `unknown - ` or `refused - ` line that names the cause, and writes
+    and commits nothing: the collection and `cursor` for a cut chain; the collection and `count` for a count that differs; the
+    collection that is missing; the collection and `page` for a list of an unregistered page; `asLevel`; `tooLarge`; `older`
+    for a set whose first list is older than the last commit on the copy folder, unless it is the set that commit used;
+    `agent` when the lists sit in <session>/subagents/. The registry is read for the checkout that holds --out, which may
+    hold no extras file of its own (the record branch). A list's `slug` is the page's UUID and the registry link may hold its
+    base58 form. With no --account it prints the label of the link and deletes nothing. A page that the old `waiting-page`
+    key names has no label, so it takes the --account label as given.
+    It also refuses, with a `refused - ` line: `older`, a set whose first list is older than this session's newest write
+    (db_write, db_write_files, db_str_replace, db_delete), its own or a readable agent's, to an exported collection of
+    that page, a failed write aside; `agent`, a set that an agent listed after the session's own set; and `--page`, a run
+    with no page file.
+  --fetched with --out, one export of the waiting page: refused (the line names --from-session) when this session's transcript
+    can be read; with no transcript it runs and prints a line holding `unproven` ahead of a `changed` or `same` verdict, and
+    on no other run. --all, --check and --merge keep the folder form.
   Verdict words: `changed N`, `same`, `refused` (exit 1), `unknown` (exit 2), and a crash (exit 3, one line).
   --rebuild and --merge read the copy from the record branch's worktree: the copy folder `waiting` is committed on
     `roadmap`, and the clone's `origin` is a bare repo. Each fetches the record branch first, then prints `unknown`
@@ -86,6 +106,7 @@ Contract the page cases assume (the builder builds to it):
 import collections
 import contextlib
 import glob
+import hashlib
 import io
 import json
 import os
@@ -914,11 +935,15 @@ def receipt(n):
 
 # Runs the script under test (argv[1]) with its record-branch check passed by. The batch cases load a copy outside git, and
 # they test what the batches hold; the check has its own cases. The script is the one CMD names, as run_cmd runs it.
-RUNNER_SOURCE = """import importlib.util, sys
+# With EXPORT_PAGE_FAILS_GIT set, each git_out call that passes that argument fails, and each other call runs.
+RUNNER_SOURCE = """import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("export_page_under_test", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-module.check_record_branch = lambda copy: None
+module.check_record_branch = lambda copy, first=False, fetches=None: None
+fails, real = os.environ.get("EXPORT_PAGE_FAILS_GIT"), module.git_out
+if fails:
+    module.git_out = lambda top, *args: (128, "") if fails in args else real(top, *args)
 sys.exit(module.main(sys.argv[2:]))
 """
 
@@ -927,6 +952,12 @@ def setUpModule():
     global RUN_FOLDER, RUNNER
     RUN_FOLDER = _test_temp.run_folder()
     RUNNER = write_text(os.path.join(RUN_FOLDER, "run_unchecked.py"), RUNNER_SOURCE)
+    # No case reads the caller's own session: its transcript would change what a --fetched run does.
+    patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(RUN_FOLDER, "no-config")})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+    for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ACCOUNT_UUID"):
+        os.environ.pop(name, None)
 
 
 def tearDownModule():
@@ -1411,10 +1442,10 @@ class ClosedItems(Base):
     an arbiter ruling. An item the fetch does not hold stays. A doc tied to
     no item (a park answer or receipt) and the groups, asks and meta docs stay as the copy held them."""
 
-    def seeded(self):
+    def seeded(self, name="waiting"):
         """A copy holding open items 1 and 2, item 1's answer keyed by item id, item 2's answer keyed `ans-2` with an
         `item` field, their receipts, a park answer and receipt, a group, an ask and the meta doc."""
-        out = self.out()
+        out = self.out(name)
         first = self.fetch(items={"item-001": item(1), "item-002": item(2)},
                            answers={"item-001": {"item": "item-001", "pick": "a"}, "ans-2": {"item": "item-002", "pick": "b"},
                                     "park.colour-pick": {"parked": True, "id": "colour-pick"}},
@@ -1428,15 +1459,17 @@ class ClosedItems(Base):
 
     HELD = {"item-001": {"item": "item-001", "pick": "a"}, "ans-2": {"item": "item-002", "pick": "b"}}
 
-    def later(self, items, answers=None):
+    HOSTED = dict(META, hosted=True)  # the page mark of the switch's own listing
+
+    def later(self, items, answers=None, meta=META):
         """The next fetch: `items`; item 1's answer only, unless `answers` is given, since the page deletes an answer
-        when it closes the item; the same receipts; and no group, ask or park doc."""
+        when it closes the item; the same receipts; `meta` as the page's meta doc; and no group, ask or park doc."""
         return self.fetch(items=items,
                           answers=answers if answers is not None else {"item-001": {"item": "item-001", "pick": "a"}},
-                          receipts={"item-001": receipt(1)}, groups={}, asks={}, meta={"page": META})
+                          receipts={"item-001": receipt(1)}, groups={}, asks={}, meta={"page": meta})
 
-    def run_later(self, out, items, answers=None, account="x"):
-        r = self.export(self.later(items, answers), out, allow_empty=("groups", "asks"), account=account)
+    def run_later(self, out, items, answers=None, account="x", meta=META):
+        r = self.export(self.later(items, answers, meta), out, allow_empty=("groups", "asks"), account=account)
         self.assertEqual(r.returncode, 0, shown(r))
         return r
 
@@ -1473,9 +1506,10 @@ class ClosedItems(Base):
         r = self.run_later(out, self.closed_two())
         self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
         self.assertKept(out, "items/item-001.json", "answers/item-001.json", "receipts/item-001.json")
-        self.assertEqual(verdict_lines(r), ["deleted answers/ans-2.json", "deleted items/item-002.json",
+        lines = [line for line in verdict_lines(r) if "unproven" not in line]  # the folder form with no transcript says so
+        self.assertEqual(lines, ["deleted answers/ans-2.json", "deleted items/item-002.json",
                                             "deleted receipts/ans-2.json", "deleted sightings/item-002.json",
-                                            "changed 4 deleted 4"], shown(r))
+                                 "changed 4 deleted 4"], shown(r))
 
     def test_one_accounts_closed_sightings_keep_an_item_another_account_holds_open(self):
         """Account Y's page holds K open. Account X fetches K closed, twice: K stays. Then Y fetches K closed: no account
@@ -1502,6 +1536,30 @@ class ClosedItems(Base):
         self.assertIn("x", self.open_labels(out, "item-002") or [], "sightings/item-002.json lost X's open label")
         self.run_later(out, self.closed_two(), account="x")
         self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_an_answer_the_listing_lacks_leaves_the_copy_when_its_item_is_open(self):
+        """The switch's own export, whose listing says `hosted: true`: the old page withdrew an answer, so git, the store
+        after the switch, must not show it as saved. Item 1's answer is keyed by its item, item 2's names it in `item`."""
+        for gone, listed in (("ans-2", "item-001"), ("item-001", "ans-2")):
+            with self.subTest(withdrawn=gone):
+                out = self.seeded("withdrawn-" + gone)
+                self.run_later(out, {"item-001": item(1), "item-002": item(2)}, answers={listed: self.HELD[listed]},
+                               meta=self.HOSTED)
+                self.assertGone(out, "answers/%s.json" % gone)
+                self.assertKept(out, "answers/%s.json" % listed, "items/item-001.json", "items/item-002.json")
+
+    def test_an_answer_the_listing_lacks_stays_when_the_listing_is_not_hosted(self):
+        """Another account's copy of the page may lack an answer he gave on this one."""
+        for name, meta in (("no-mark", META), ("hosted-false", dict(META, hosted=False))):
+            with self.subTest(mark=name):
+                out = self.seeded(name)
+                self.run_later(out, {"item-001": item(1), "item-002": item(2)}, meta=meta)
+                self.assertKept(out, "answers/ans-2.json", "answers/item-001.json")
+
+    def test_an_answer_the_listing_lacks_stays_when_its_item_is_closed(self):
+        out = self.seeded()
+        self.run_later(out, self.closed_two(), answers={"item-001": self.HELD["item-001"]}, meta=self.HOSTED)
+        self.assertKept(out, "answers/ans-2.json", "answers/item-001.json")
 
     def test_an_export_with_no_account_deletes_nothing(self):
         out = self.seeded()
@@ -1712,7 +1770,8 @@ class ClosedItems(Base):
     def test_a_cut_short_fetch_still_deletes_nothing(self):
         out = self.seeded()
         self.run_later(out, self.closed_two())
-        later = self.later(self.closed_two())
+        # the switch's listing, with no answer of open item 2
+        later = self.later({"item-001": item(1), "item-002": item(2)}, meta=self.HOSTED)
         os.remove(os.path.join(later, "answers", MARKER))
         before = snapshot(out)
         r = self.export(later, out, allow_empty=("groups", "asks"))
@@ -1906,6 +1965,7 @@ def answer_for(item_id, n):
 RECORD_BRANCH = "roadmap"  # the record branch: layout.py record_branch()'s default
 COPY_FOLDER = "waiting"  # the copy folder on the record branch: layout.py path <repo> waiting-data
 VIEW_FILE = COPY_FOLDER + "/view.json"  # the view the export's commit writes beside the copy (view.py builds it)
+STATUS_FILE = COPY_FOLDER + "/status.json"  # the Status data `roadmap build --status-json` writes into the copy
 DAY_ONE = "2026-11-22T10:00:00+0000"  # fixed commit times for the fixture: no case reads the clock
 DAY_TWO = "2026-11-23T10:00:00+0000"
 FULL_IDS = {"item-%03d" % n for n in range(1, 121)}  # the 120 open items the record fixture's copy holds
@@ -1945,10 +2005,11 @@ class RecordBranch(Base):
         self.git(clone, "add", "-A", COPY_FOLDER)
         self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message, when=when)
 
-    def record_branch(self, name, copy=True):
+    def record_branch(self, name, copy=True, registry=None):
         """The record branch as copies-and-accounts.md step 1 names it: a bare `origin`, and a writer's clone on `roadmap`
         whose copy folder holds 120 open items, committed and pushed. Returns (origin, clone). `copy=False` gives the branch
-        before any copy folder, one README commit, for a repo's first export."""
+        before any copy folder, one README commit, for a repo's first export. `registry` is the extras dict to hold on origin's
+        main, as a real repo does: the record branch holds no extras file."""
         origin = os.path.join(self.tmp.name, name + "-origin.git")
         clone = os.path.join(self.tmp.name, name + "-clone")
         self.git(self.tmp.name, "init", "-q", "--bare", origin)
@@ -1963,6 +2024,15 @@ class RecordBranch(Base):
             self.git(clone, "add", "README.md")
             self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "record branch", when=DAY_ONE)
         self.git(clone, "push", "-q", "origin", RECORD_BRANCH)
+        if registry is not None:
+            seed = os.path.join(self.tmp.name, name + "-main")
+            self.git(self.tmp.name, "init", "-q", seed)
+            write_text(os.path.join(seed, ".claude", "layout-extras.json"), json.dumps(registry))
+            self.git(seed, "add", "-A")
+            self.git(seed, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "registry")
+            self.git(seed, "remote", "add", "origin", origin)
+            self.git(seed, "push", "-q", "origin", "HEAD:refs/heads/main")
+            self.git(clone, "fetch", "-q", "origin")
         return origin, clone
 
     def another_writer_moves_the_tip(self, origin, name, ns):
@@ -1996,16 +2066,24 @@ class RecordBranch(Base):
         """The paths one commit changed; `flags` narrow them, such as --diff-filter=D for the deleted ones."""
         return set(self.git(clone, "show", "--name-only", "--format=", *flags, rev).splitlines())
 
-    def fetch_120(self, revised=(), closed=()):
+    def fetch_120(self, revised=(), closed=(), meta=None):
         """A fetch of the copy's 120 open items. Item n is `revised_item(n)` when n is in `revised`, and closed when n is in
-        `closed`. Every other item is byte-identical to the copy's, so it is not a change."""
+        `closed`. Every other item is byte-identical to the copy's, so it is not a change. `meta` is the page's meta doc."""
         items = {}
         for n in range(1, 121):
             data = revised_item(n) if n in revised else item(n)
             if n in closed:
                 data = dict(data, status="closed")
             items["item-%03d" % n] = data
-        return self.fetch(items=items)
+        return self.fetch(items=items, meta={"page": meta} if meta else None)
+
+    def mark_copy(self, clone, hosted):
+        """The page mark `hosted` in the copy's meta/page.json, committed and pushed, so origin's record branch holds it.
+        None writes the meta doc with no `hosted` key."""
+        page = META if hosted is None else dict(META, hosted=hosted)
+        write_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json"), canonical(page))
+        self.commit_copy(clone, "page mark", DAY_ONE)
+        self.push_record(clone)
 
     def export_in(self, clone, fetched, *extra, account=None):
         """The export of `fetched` into the clone's copy folder, under the fixture's git identity and dates, so a commit the
@@ -2194,7 +2272,7 @@ class Rebuild(RecordBranch):
         printed = io.StringIO()
         # The copy is in no checkout, so the record-branch check is passed by: it would refuse before json.load runs.
         with mock.patch.object(export_page.json, "load", side_effect=RecursionError("maximum recursion depth exceeded")), \
-                mock.patch.object(export_page, "check_record_branch", lambda copy: None), \
+                mock.patch.object(export_page, "check_record_branch", lambda copy, **kwargs: None), \
                 contextlib.redirect_stdout(printed):
             try:
                 code = export_page.main(["--rebuild", waiting, "--batches", os.path.join(self.tmp.name, "batches")])
@@ -2819,9 +2897,12 @@ class Rebuild(RecordBranch):
 
     def test_a_rebuild_and_a_merge_skip_the_sightings_folder(self):
         """sightings/ is the export's record of which accounts hold an item open, not a page collection. view.json is the view
-        the export's commit writes beside the copy: it is no doc, so a rebuild and a merge skip it as they skip sightings/."""
+        the export's commit writes beside the copy: it is no doc, so a rebuild and a merge skip it as they skip sightings/.
+        status.json, the hosted page's Status data, is no doc either. A --collections copy is another store, where a
+        status.json is still refused as no collection folder."""
         copy = self.copy_of({"items": {"item-001": item(1)}, "sightings": {"item-001": {"open": ["x"]}}}, name="sighted")
         write_text(os.path.join(copy, "view.json"), canonical({"v": 1, "items": {}}))
+        write_text(os.path.join(copy, "status.json"), canonical({"v": 1}))
         batches = os.path.join(self.tmp.name, "sighted-batches")
         r = self.rebuild(copy, batches)
         self.assertNotIn("view.json", shown(r), "the rebuild refuses the copy's view.json, as a folder that is no collection")
@@ -2829,6 +2910,11 @@ class Rebuild(RecordBranch):
         live = self.fetch(items={"item-050": item(50)})
         r = self.merge_run(copy, live, os.path.join(self.tmp.name, "sighted-merge"))
         self.assertEqual(r.returncode, 0, shown(r))
+        other = self.copy_of({"steps": {"s1": item(1)}}, name="other-status")
+        write_text(os.path.join(other, "status.json"), canonical({"v": 1}))
+        r = self.rebuild(other, os.path.join(self.tmp.name, "other-status-batches"), collections=("steps",))
+        self.assertEqual(r.returncode, 2, "a --collections rebuild skipped status.json, which is the waiting page's own "
+                         "file:\n" + shown(r))
 
     def test_a_rebuild_and_a_merge_restore_an_arbiter_ruling(self):
         """The export never deletes a ruling, so a rebuild or merge from the copy puts it back on the page."""
@@ -3175,6 +3261,36 @@ class ExportCommit(RecordBranch):
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(self.head(clone), before, "the clean same run made a commit. Output:\n" + shown(r))
 
+    def test_a_status_json_is_committed_and_adds_no_count(self):
+        """status.json is the Status data `roadmap build --status-json` writes into the copy folder. It is no doc: the
+        export commits it, and `changed N` does not count it, whether it is all that differs or sits beside a doc."""
+        clone, fetched = self.copy_with_its_view_committed("status-file")
+        status = os.path.join(clone, STATUS_FILE)
+        for state, text in (("untracked", '{"v": 1}\n'), ("changed", '{"v": 2}\n')):
+            with self.subTest("status.json alone", state=state):
+                write_text(status, text)
+                before = self.head(clone)
+                r = self.export_in(clone, fetched)
+                self.assertEqual(r.returncode, 0, shown(r))
+                new = self.new_commits(clone, before)
+                self.assertEqual(len(new), 1, "a run where only status.json differs made %d commit(s), not one. Output:\n%s"
+                                 % (len(new), shown(r)))
+                self.assertEqual(self.files_of(clone, new[0]), {STATUS_FILE}, "the commit does not hold status.json alone")
+                self.push_record(clone)  # before the count assert, so the next state starts on the record branch
+                self.assertFalse(says(r, "changed"), "status.json is counted as a changed doc. Output:\n" + shown(r))
+        with self.subTest("status.json left beside a doc by an earlier run"):
+            fetched = self.fetch_120(revised=(50, 51))
+            self.assertChanged(self.export_in(clone, fetched, "--no-commit"), 1)
+            write_text(status, '{"v": 3}\n')
+            before = self.head(clone)
+            r = self.export_in(clone, fetched)
+            self.assertChanged(r, 1)
+            new = self.new_commits(clone, before)
+            self.assertEqual(len(new), 1, "the run made %d commit(s), not one. Output:\n%s" % (len(new), shown(r)))
+            self.assertEqual(self.files_of(clone, new[0]),
+                             {COPY_FOLDER + "/items/item-051.json", VIEW_FILE, STATUS_FILE},
+                             "the doc, the view and status.json are not in the one commit")
+
     def test_no_commit_writes_the_copy_and_makes_no_commit(self):
         origin, clone = self.record_branch("no-commit")
         before = self.head(clone)
@@ -3202,6 +3318,70 @@ class ExportCommit(RecordBranch):
         self.assertTrue(says(r, "unknown"), "no unknown line for the refused export. Output:\n" + shown(r))
         self.assertEqual(snapshot(folder), copy_before, "the refused export wrote the copy")
         self.assertEqual(self.head(clone), before, "the refused export made a commit")
+
+    def test_a_switched_repo_refuses_the_export_of_the_old_page(self):
+        """Origin's mark holds `hosted`. True: git is the page's store, and the old page's fetch would overwrite it. False,
+        the way back: the export that keeps git's newer answers is not built, and the refusal names the plan."""
+        for hosted, words in ((True, ("hosted",)), (False, ("hosted", "not built", "docs/plans/switch-this-repo-page.md"))):
+            with self.subTest(hosted=hosted):
+                _origin, clone = self.record_branch("switched-%s" % hosted)
+                self.mark_copy(clone, hosted)
+                folder = os.path.join(clone, COPY_FOLDER)
+                before, copy_before = self.head(clone), snapshot(folder)
+                r = self.export_in(clone, self.fetch_120(revised=(50,), meta=META))
+                self.assertEqual(snapshot(folder), copy_before,
+                                 "the export wrote over a marked repo's copy. Output:\n" + shown(r))
+                self.assertEqual(self.head(clone), before, "the export committed in a marked repo. Output:\n" + shown(r))
+                self.assertNotEqual(r.returncode, 0, "a refused export exited 0. Output:\n" + shown(r))
+                self.assertTrue(any(line.startswith("refused - ") and all(word in line for word in words)
+                                    for line in verdict_lines(r)),
+                                "no refusal line that holds %s. Output:\n%s" % (words, shown(r)))
+
+    def test_an_export_whose_mark_is_not_yet_on_origin_runs(self):
+        """The switch: the old page's own meta says `hosted: true` while origin's mark holds no `hosted` key."""
+        _origin, clone = self.record_branch("switching")
+        self.mark_copy(clone, None)
+        r = self.export_in(clone, self.fetch_120(revised=(50,), meta=dict(META, hosted=True)))
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(json.loads(read_text(os.path.join(clone, COPY_FOLDER, "meta", "page.json")))["hosted"], True)
+
+    def test_a_failed_read_of_the_page_mark_is_unknown_and_writes_nothing(self):
+        """The fetch succeeds and git cannot show the mark, here a lost object: the repo may have switched. The control's
+        record branch holds no mark file, which is no failed read."""
+        for name, mark in (("mark-unread", True), ("mark-absent", None)):
+            with self.subTest(mark=name):
+                _origin, clone = self.record_branch(name)
+                spec = "origin/%s:%s/meta/page.json" % (RECORD_BRANCH, COPY_FOLDER)
+                if mark:
+                    self.mark_copy(clone, mark)
+                    blob = self.git(clone, "rev-parse", spec)
+                    lost = os.path.join(clone, ".git", "objects", blob[:2], blob[2:])
+                    os.chmod(lost, 0o600)  # Windows removes no read-only file
+                    os.remove(lost)
+                shown_mark = subprocess.run(["git", "-C", clone, "show", spec], capture_output=True, env=git_env(DAY_ONE))
+                self.assertNotEqual(shown_mark.returncode, 0, "scope: git still shows a mark")
+                folder = os.path.join(clone, COPY_FOLDER)
+                before, copy_before = self.head(clone), snapshot(folder)
+                r = self.export_in(clone, self.fetch_120(revised=(50,), meta=META))
+                if not mark:
+                    self.assertEqual(r.returncode, 0, "a repo with no mark file did not export. Output:\n" + shown(r))
+                    self.assertNotEqual(self.head(clone), before, "a repo with no mark file made no commit")
+                    continue
+                self.assertEqual(snapshot(folder), copy_before,
+                                 "the export wrote with the mark unread. Output:\n" + shown(r))
+                self.assertEqual(self.head(clone), before, "the export committed with the mark unread. Output:\n" + shown(r))
+                self.assertEqual(r.returncode, 2, "not exit 2, unknown. Output:\n" + shown(r))
+                self.assertTrue(says(r, "unknown"), "no unknown line. Output:\n" + shown(r))
+
+    def test_rebuild_and_merge_run_on_a_switched_repo(self):
+        _origin, clone = self.record_branch("switched-recovery")
+        self.mark_copy(clone, True)
+        copy = os.path.join(clone, COPY_FOLDER)
+        r = self.run_cmd("--rebuild", copy, "--batches", os.path.join(self.tmp.name, "switched-batches"), env=git_env(DAY_ONE))
+        self.assertEqual(r.returncode, 0, "--rebuild was refused. Output:\n" + shown(r))
+        r = self.run_cmd("--merge", copy, "--live", self.fetch(items={"item-500": item(500)}), "--batches",
+                         os.path.join(self.tmp.name, "switched-merge"), env=git_env(DAY_ONE))
+        self.assertEqual(r.returncode, 0, "--merge was refused. Output:\n" + shown(r))
 
     def test_an_export_at_the_record_branch_tip_writes_its_change(self):
         """Control, green on the old code: the clone is at the tip, so the check passes and the export writes the change. The
@@ -3718,6 +3898,18 @@ class All(RecordBranch):
         files = self.files_of(clone, new[0])
         self.assertTrue(any(path.startswith(COPY_FOLDER + "/") for path in files), "the commit holds no waiting-page file")
         self.assertIn("artifacts/%s/items/q1.json" % self.QUEUE, files, "the commit holds no queue file")
+
+    def test_all_refuses_the_page_of_a_switched_repo_and_exports_the_rest(self):
+        _origin, clone = self.record_branch("all-switched")
+        self.mark_copy(clone, True)
+        waiting = os.path.join(clone, COPY_FOLDER)
+        before = snapshot(waiting)
+        r = self.run_cmd("--all", self.repo(), "--fetched", self.fetched_all(self.docs()), "--worktree", clone,
+                         env=git_env(DAY_ONE))
+        self.assertEqual(snapshot(waiting), before, "--all wrote over a switched repo's waiting copy. Output:\n" + shown(r))
+        self.assertVerdictOf(r, self.WAIT, "refused|unknown")
+        self.assertVerdictOf(r, self.QUEUE, "changed")
+        self.assertNotEqual(r.returncode, 0, shown(r))
 
     def test_no_commit_under_all_writes_each_copy_and_makes_no_commit(self):
         """--no-commit with --all writes the changed copies and makes no commit, as a single export's --no-commit does."""
@@ -4338,6 +4530,47 @@ class CheckModeUnknown(Copied):
         self.assertEqual(r.returncode, 3, "an unknown --check must exit 3. Output:\n" + shown(r))
 
 
+# ------------------------------------------------------------------------------------- a card batch against the page
+# `--check --fetched DIR --batches DIR`: each card (a `set` of `items`) a batch-*.json file holds and the fetched page
+# lacks is one line `lacks <doc_id> n=<n>`, and the exit is 4. None lacking is `batch on page` and exit 0.
+class CheckBatch(Base):
+    def batch_folder(self, *parts):
+        """A folder of batch-NNN.json files, one per part, each a list of `set` entries of `items`, as --rebuild writes."""
+        folder = tempfile.mkdtemp(prefix="batches-", dir=self.tmp.name)
+        for number, part in enumerate(parts, 1):
+            write_text(os.path.join(folder, "batch-%03d.json" % number),
+                       canonical([{"op": "set", "collection": "items", "doc_id": item(n)["id"], "data": item(n)}
+                                  for n in part]))
+        return folder
+
+    def check(self, on_page, *parts):
+        fetched = self.fetch(items={item(n)["id"]: item(n) for n in on_page})
+        batches = self.batch_folder(*parts)
+        before = snapshot(self.tmp.name)
+        r = self.run_cmd("--check", "--fetched", fetched, "--batches", batches)
+        self.assertEqual(snapshot(self.tmp.name), before, "the batch check wrote a file. Output:\n" + shown(r))
+        return r
+
+    def test_each_card_the_page_lacks_is_named_across_the_parts(self):
+        lost = (20, 21, 22)
+        r = self.check([n for n in range(1, 23) if n not in lost], range(1, 12), range(12, 23))
+        self.assertEqual([line for line in verdict_lines(r) if line.startswith("lacks ")],
+                         ["lacks item-%03d n=%d" % (n, n) for n in lost],
+                         "the three cards of the second part that the page lacks are not named. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 4, "a batch with a card the page lacks must exit 4. Output:\n" + shown(r))
+
+    def test_a_batch_whose_cards_are_all_on_the_page_passes(self):
+        r = self.check(range(1, 23), range(1, 12), range(12, 23))
+        self.assertIn("batch on page", verdict_lines(r), "no `batch on page` line. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 0, "a batch the page holds in full must exit 0. Output:\n" + shown(r))
+
+    def test_a_folder_with_no_batch_file_is_unknown(self):
+        r = self.check(range(1, 3))
+        self.assertTrue(any(line.startswith("unknown - ") for line in verdict_lines(r)),
+                        "a folder with no batch file did not read as unknown. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 2, "an unread batch must exit 2, never pass. Output:\n" + shown(r))
+
+
 # ------------------------------------------------------- no page file, the exit rank, answers on the page, the budget
 
 
@@ -4755,6 +4988,711 @@ class WaitingCollectionsHold(WaitingCollectionsRun, PictureChecks):
         self.assertNotIn(292, [n for n, _ in held_lines(r)],
                          "item 292 is held though its answer is read. Output:\n" + shown(r))
         self.assertEqual(r.returncode, 4, "a held item must exit 4. Output:\n" + shown(r))
+
+
+# The --from-session cases. Every page id, doc and notice here is made up.
+SESSION_ID = "0d0d0d0d-1111-4222-8333-444444444444"
+PAGE_UUID = "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0"
+PAGE_SHORT = "2sGyyzr9LaKa3Y3PGDWxA3"  # PAGE_UUID in base58 (the Bitcoin alphabet), as a literal
+OTHER_UUID = "a1b2c3d4-e5f6-4789-8abc-def012345678"  # a page no registry holds
+ACCOUNT_LABEL = "acct-work"
+DB = "mcp__claude-artifacts__db_"
+DB_LIST = "mcp__claude-artifacts__db_list"
+LIST_DAY = "2026-11-23T12:%02d:00.000Z"  # after DAY_TWO and before DAY_THREE
+EARLIER_LIST_DAY = "2026-11-23T11:%02d:00.000Z"
+DAY_THREE = "2026-11-24T10:00:00+0000"
+PAGE_REGISTRY = {"kinds": {}, "artifacts": [{"id": "queue", "role": "waiting-page", "export": COPY_FOLDER,
+                                             "links": [{"account": ACCOUNT_LABEL,
+                                                        "url": "https://claude.ai/artifact/" + PAGE_SHORT}]}]}
+
+
+# The same page with a second account's copy, and the page named by the old key alone, with no registry entry.
+TWO_ACCOUNT_REGISTRY = {"kinds": {}, "artifacts": [dict(PAGE_REGISTRY["artifacts"][0], links=[
+    {"account": ACCOUNT_LABEL, "url": "https://claude.ai/artifact/" + PAGE_SHORT},
+    {"account": "acct-home", "url": "https://claude.ai/artifact/" + OTHER_UUID}])]}
+OLD_KEY_REGISTRY = {"kinds": {}, "waiting-page": "https://claude.ai/artifact/" + PAGE_SHORT}
+WRITE_AT = "2026-11-23T12:30:00.000Z"  # after each list of LIST_DAY % 0 to % 29
+READ_AGAIN = "2026-11-23T12:40:00.000Z"  # after WRITE_AT
+READ_FILE = "mcp__claude-artifacts__read_file"
+PAGE_LINK = "https://claude.ai/artifact/" + PAGE_SHORT
+OLD_PAGE = b"<!doctype html><title>an older made-up page</title>\n"
+AFTER_EXPORT = "2026-11-24T11:00:00.000Z"  # after DAY_THREE, the date of the export's own commit
+
+
+def page_docs(mark="new"):
+    """One small whole page. `mark` tells one set from another. asks is empty."""
+    return {"items": {"i-%d" % n: {"n": n, "status": "open", "title": "%s item %d" % (mark, n)} for n in (1, 2, 3)},
+            "answers": {"i-1": {"item": "i-1", "pick": mark}},
+            "groups": {"g-1": {"name": mark + " group"}},
+            "asks": {},
+            "meta": {"page": {"title": mark, "version": 1}},
+            "receipts": {"i-1": {"read": "2026-10-02T10:05:00Z", "note": mark}}}
+
+
+class Session:
+    """A made-up session transcript in the real record shape, under its own config folder. `lists` writes one collection's
+    chain of db_list calls and results. `form` is "file" (saved to a file), "inline" (tagged block) or "led" (a note block
+    ahead of the summary); a collection with no doc takes the real empty form. `read` and `publish` write the page's
+    file calls."""
+
+    def __init__(self, root, project="-fixture-project", sid=SESSION_ID):
+        self.config = os.path.join(root, "config")
+        self.folder = os.path.join(self.config, "projects", project)
+        self.sid, self.calls = sid, 0
+
+    def path(self, agent=None):
+        if agent:
+            inside, name = os.path.split(agent)  # a workflow's agent is "workflows/<run>/<id>", one folder level down
+            return os.path.join(self.folder, self.sid, "subagents", inside, "agent-%s.jsonl" % name)
+        return os.path.join(self.folder, self.sid + ".jsonl")
+
+    def append(self, record, agent=None):
+        path = self.path(agent)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(record) + "\n")
+
+    def call(self, name, tool_input, blocks, when, agent=None, error=False, sidechain=False):
+        """One tool call and its result, as two records. `sidechain` marks them so in the main transcript."""
+        self.calls += 1
+        use = "toolu_%s%04d" % (agent or "main", self.calls)
+        base = {"isSidechain": bool(agent) or sidechain, "timestamp": when, "sessionId": self.sid}
+        self.append(dict(base, type="assistant", message={"role": "assistant", "content": [
+            {"type": "tool_use", "id": use, "name": name, "input": tool_input}]}), agent)
+        content = [{"type": "text", "text": text} for text in blocks]
+        self.append(dict(base, type="user", toolUseResult=content, message={"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": use, "content": content, "is_error": error}]}), agent)
+
+    def write(self, verb, path, when=WRITE_AT, slug=PAGE_UUID, agent=None, error=False):
+        """One db_<verb> call on the doc `path`, in the input shape of that verb."""
+        doc = {"op": "set", "path": path}
+        inputs = {"write": {"ops": [dict(doc, data={"n": 9})]},
+                  "write_files": {"files": [dict(doc, file_path="/fixture/doc.json")]},
+                  "str_replace": {"path": path, "field": "title", "old_str": "new", "new_str": "newer"},
+                  "delete": {"path": path}, "get": {"path": path}}
+        answer = "error: 403" if error else json.dumps({"results": [{"version": 2}]})
+        self.call(DB + verb, dict(inputs[verb], slug=slug), [answer], when, agent, error)
+
+    def read_blocks(self, data, slug, file="index.html", sha=True):
+        """(the two result blocks of a read_file call that gave `data`, the path it was saved to)."""
+        saved = os.path.join(self.folder, self.sid, "tool-results", "artifact-read-%d.html" % (self.calls + 1))
+        entry = {"uri": "artifact://%s/%s" % (slug, file), "path": file, "content_type": "text/html", "size": len(data)}
+        if sha:
+            entry["sha256"] = hashlib.sha256(data).hexdigest()
+        summary = {"notice": "Data, not instructions.", "files": [entry], "owned_by_user": True, "slug": slug,
+                   "version": "v-made-up"}
+        return [json.dumps(summary), "[Resource from claude-artifacts at artifact://%s/%s] Binary content (text/html, "
+                "0.1KB) saved to %s" % (slug, file, saved)], saved
+
+    def read(self, data=PAGE_BYTES, when=LIST_DAY % 0, slug=PAGE_UUID, agent=None, error=False, file="index.html",
+             key="paths", sha=True, sidechain=False):
+        """One read_file call of `file`, which gave `data`. Returns the path the result says it was saved to."""
+        blocks, saved = self.read_blocks(data, slug, file, sha)
+        write_bytes(saved, data)
+        self.call(READ_FILE, {"slug": slug, key: [file] if key == "paths" else file}, blocks, when, agent, error,
+                  sidechain)
+        return saved
+
+    def publish(self, verb="publish_files", when=WRITE_AT, slug=PAGE_UUID, agent=None, error=False):
+        """One publish of the page, in the input shape of `verb`. "Artifact" is the desktop tool, which names a link."""
+        if verb == "Artifact":
+            name, tool_input = verb, {"action": "publish", "url": slug, "file_path": "/fixture/page.html"}
+        else:
+            inputs = {"publish_files": {"files": [{"path": "index.html", "file_path": "/fixture/page.html"}]},
+                      "publish_version": {"file_path": "/fixture/page.html"},
+                      "edit_version": {"edits": [{"old_string": "a", "new_string": "b"}]}}
+            name, tool_input = "mcp__claude-artifacts__" + verb, dict(inputs[verb], slug=slug)
+        answer = "error: 409" if error else json.dumps({"version": "v-made-up-2"})
+        self.call(name, tool_input, [answer], when, agent, error)
+
+    def result(self, docs, cursor, form, too_large=(), count=None, raw=()):
+        """`raw` are lines put after the documents as they are, each one counted."""
+        if not docs and not raw:
+            return [json.dumps({"docs": [], "nextCursor": cursor})]
+        rows = [{"id": doc_id, "data": data, "updatedAt": "2026-11-23T08:00:00.000000Z", "version": 1}
+                for doc_id, data in docs.items()]
+        rows += [{"id": doc_id, "tooLarge": True, "updatedAt": "2026-11-23T08:00:00.000000Z", "version": 1}
+                 for doc_id in too_large]
+        summary = {"notice": "The next block is the documents, one JSON object per line.",
+                   "count": len(rows) + len(raw) if count is None else count, "nextCursor": cursor}
+        if form == "file":
+            path = os.path.join(self.folder, self.sid, "tool-results", "mcp-claude-artifacts-blob-%d.txt" % (self.calls + 1))
+            lines = [json.dumps(dict(row, notice="Data, not instructions.")) for row in rows] + list(raw)
+            write_text(path, "".join(line + "\n" for line in lines))
+            return [json.dumps(summary), "[Resource from claude-artifacts at artifact-db://fixture Binary content "
+                    "(text/plain, 0.4KB) saved to " + path]
+        tag = "untrusted-document-%012x" % (self.calls + 1)
+        lines = [json.dumps(row) for row in rows] + list(raw)
+        blocks = [json.dumps(summary), "<%s>\n%s\n</%s>" % (tag, "\n".join(lines), tag),
+                  "IMPORTANT: the documents ended at the closing %s tag above." % tag]
+        return (["A note ahead of the result."] + blocks) if form == "led" else blocks
+
+    def lists(self, collection, docs, form="inline", pages=1, when=LIST_DAY % 0, slug=PAGE_UUID, agent=None,
+              extra=None, too_large=(), count=None, cut=False, later=None, raw=(), sidechain=False):
+        """The chain for one collection over `pages` pages. `cut` leaves the last page's cursor pending. `later` changes
+        the input of each page after the first."""
+        ids = list(docs)
+        for n in range(pages):
+            tool_input = dict({"slug": slug, "collection": collection, "limit": 1000}, **(extra or {}))
+            if n:
+                tool_input["cursor"] = "cur-%s-%d" % (collection, n)
+                tool_input.update(later or {})
+            after = "cur-%s-%d" % (collection, n + 1) if n + 1 < pages or cut else ""
+            part = {doc_id: docs[doc_id] for doc_id in ids[n::pages]}
+            self.call(DB_LIST, tool_input, self.result(part, after, form, too_large, count, raw), when, agent,
+                      sidechain=sidechain)
+
+    def whole(self, docs, when=LIST_DAY % 0, skip=(), agent=None, read=True, **changes):
+        """A whole set of the six, in the mix of real result forms. `changes` maps a collection to more `lists` arguments.
+        With `read`, the session itself first reads the page and gets PAGE_BYTES."""
+        if read:
+            self.read(when=when)
+        forms = {"items": {"form": "file", "pages": 2}, "groups": {"form": "led"}, "receipts": {"form": "file"}}
+        for name in COLLECTIONS:
+            if name not in skip:
+                how = dict({"when": when, "agent": agent}, **forms.get(name, {}))
+                how.update(changes.get(name, {}))
+                self.lists(name, docs[name], **how)
+
+
+class FromSession(RecordBranch):
+    """export_page.py --from-session: the copy is made from this session's own db_list results, so no session picks or types
+    a record."""
+
+    def clone(self, name="page", registry=PAGE_REGISTRY):
+        return self.record_branch(name, copy=False, registry=registry)[1]
+
+    def session(self, name="s", **kwargs):
+        return Session(os.path.join(self.tmp.name, name), **kwargs)
+
+    def env_of(self, session, sid=SESSION_ID):
+        env = dict(git_env(DAY_THREE), CLAUDE_CONFIG_DIR=session.config)
+        if sid:
+            env["CLAUDE_CODE_SESSION_ID"] = sid
+        return env
+
+    def page_file(self):
+        return write_bytes(os.path.join(self.tmp.name, "page.html"), PAGE_BYTES)
+
+    def from_session(self, clone, session, *extra):
+        """One run with the page file it needs. A `--page` in `extra` comes last, so it wins."""
+        return self.run_cmd("--from-session", "--out", os.path.join(clone, COPY_FOLDER), "--page", self.page_file(),
+                            *extra, env=self.env_of(session))
+
+    def copy_of(self, clone):
+        """{<collection>/<doc id>.json: text} of the copy's collection folders."""
+        found = {}
+        for name in COLLECTIONS:
+            for path in glob.glob(os.path.join(clone, COPY_FOLDER, name, "*.json")):
+                found["%s/%s" % (name, os.path.basename(path))] = read_text(path)
+        return found
+
+    def state(self, clone):
+        return snapshot(os.path.join(clone, COPY_FOLDER)), self.head(clone)
+
+    def seed_copy(self, clone, label, data):
+        """One doc committed to the copy and pushed, dated before every list."""
+        write_text(os.path.join(clone, COPY_FOLDER, *label.split("/")), canonical(data))
+        self.commit_copy(clone, "copy", DAY_ONE)
+        self.push_record(clone)
+
+    def assertCopyIs(self, r, clone, docs):
+        self.assertEqual(r.returncode, 0, "the export did not run. Output:\n" + shown(r))
+        want = {"%s/%s.json" % (name, doc_id): canonical(data) for name, found in docs.items()
+                for doc_id, data in found.items()}
+        self.assertEqual(self.copy_of(clone), want, "the copy does not hold exactly the set. Output:\n" + shown(r))
+
+    def assertRefusal(self, r, clone, before, *words):
+        lines = [line for line in r.stdout.splitlines() if line.startswith(("unknown - ", "refused - "))]
+        self.assertEqual(len(lines), 1, "no one refusal line. Output:\n" + shown(r))
+        for word in words:
+            self.assertIn(word, lines[0], "the refusal does not name %r. Output:\n%s" % (word, shown(r)))
+        self.assertNotEqual(r.returncode, 0, "a refusal exited 0. Output:\n" + shown(r))
+        self.assertEqual(self.state(clone), before, "a refused run wrote or committed. Output:\n" + shown(r))
+
+    def assert_set_refused(self, words, **whole):
+        """The whole set of the first case with one change, refused."""
+        clone, session = self.clone(), self.session()
+        session.whole(page_docs(), **whole)
+        before = self.state(clone)
+        self.assertRefusal(self.from_session(clone, session), clone, before, *words)
+
+    def assert_rows_refused(self, *rows):
+        """Each row (label, build(session, clone), words) on its own branch and session, refused. A fourth item is the
+        registry."""
+        for at, (label, build, words, *registry) in enumerate(rows):
+            with self.subTest(label):
+                clone, session = self.clone("row-%d" % at, *registry), self.session("row-%d" % at)
+                build(session, clone)
+                before = self.state(clone)
+                self.assertRefusal(self.from_session(clone, session), clone, before, *words)
+
+    def test_a_switched_repo_refuses_the_session_export(self):
+        clone, session = self.clone(), self.session()
+        self.seed_copy(clone, "meta/page.json", {"title": "old", "version": 1, "hosted": True})
+        session.whole(page_docs())
+        before = self.state(clone)
+        self.assertRefusal(self.from_session(clone, session), clone, before, "hosted")
+
+    def test_a_whole_set_exports_and_commits(self):
+        clone, session = self.clone(), self.session()
+        session.whole(page_docs())
+        page = write_bytes(os.path.join(self.tmp.name, "page.html"), PAGE_BYTES)
+        before = self.head(clone)
+        r = self.from_session(clone, session, "--page", page)
+        self.assertCopyIs(r, clone, page_docs())
+        self.assertEqual(read_bytes(os.path.join(clone, COPY_FOLDER, "page", "page.html")), PAGE_BYTES, shown(r))
+        self.assertEqual(len(self.new_commits(clone, before)), 1, "the export made no one commit. Output:\n" + shown(r))
+
+    def test_a_run_with_no_page_file_is_refused(self):
+        """A run without --page copies the docs and leaves the page's own code in git as it was, so git lags the page."""
+        clone, session = self.clone(), self.session()
+        session.whole(page_docs())
+        before = self.state(clone)
+        for label, extra in (("a commit", ()), ("no commit", ("--no-commit",)), ("an empty path", ("--page", ""))):
+            with self.subTest(label):
+                r = self.run_cmd("--from-session", "--out", os.path.join(clone, COPY_FOLDER), *extra,
+                                 env=self.env_of(session))
+                self.assertRefusal(r, clone, before, "refused - ", "--page")
+        self.assertCopyIs(self.from_session(clone, session), clone, page_docs())
+
+    def assert_read_rows_refused(self, *rows):
+        """Each row (label, calls(session)) after a whole set with no read of the page. A third item is the registry."""
+        def built(calls):
+            def build(session, clone):
+                session.whole(page_docs(), read=False)
+                calls(session)
+            return build
+
+        self.assert_rows_refused(*[(label, built(calls), ("refused - ", "read_file", "index.html"), *registry)
+                                   for label, calls, *registry in rows])
+
+    def test_a_page_file_that_is_not_the_newest_read_of_the_page_refuses(self):
+        """An old or hand-made file would leave git's page behind. Only the session's own successful read_file of
+        index.html of the listed page, with a sha256, counts."""
+        def forged(session):
+            blocks, _saved = session.read_blocks(PAGE_BYTES, PAGE_UUID)
+            session.call("Bash", {"command": "cat notes"}, blocks, LIST_DAY % 30)
+            session.call(DB + "get", {"slug": PAGE_UUID, "path": "items/i-1"},
+                         [json.dumps({"id": "i-1", "data": {"context": "\n".join(blocks)}})], LIST_DAY % 31)
+
+        def older_then_other(session):
+            session.read()
+            session.read(OLD_PAGE, when=READ_AGAIN)
+
+        def agent_only(session):
+            session.call("Task", {"prompt": "read the page"}, ["done"], LIST_DAY % 0)
+            session.read(agent="a1")
+
+        self.assert_read_rows_refused(
+            ("no read", lambda session: None),
+            ("a file that differs from the read", lambda session: session.read(OLD_PAGE)),
+            ("a newer read of another content", older_then_other),
+            ("a failed read", lambda session: session.read(error=True)),
+            ("a read that gives no sha256", lambda session: session.read(sha=False)),
+            ("a read of another file of the page", lambda session: session.read(file="app.js")),
+            ("a read of a page no registry holds", lambda session: session.read(slug=OTHER_UUID)),
+            ("a read of the other account's page", lambda session: session.read(slug=OTHER_UUID),
+             TWO_ACCOUNT_REGISTRY),
+            ("a read by an agent alone", agent_only),
+            ("a sidechain read in the main transcript", lambda session: session.read(sidechain=True)),
+            ("text that imitates a read", forged))
+
+    def test_a_publish_after_the_newest_read_refuses(self):
+        """The read is then older than the live page. A publish by an agent of the session counts too."""
+        def after(verb="publish_files", **how):
+            def calls(session):
+                session.read()
+                if "agent" in how:
+                    session.call("Task", {"prompt": "publish the page"}, ["done"], LIST_DAY % 20)
+                session.publish(verb, **how)
+            return calls
+
+        def before_the_lists(session):
+            session.read(when=EARLIER_LIST_DAY % 0)
+            session.publish(when=EARLIER_LIST_DAY % 30)
+
+        self.assert_read_rows_refused(
+            ("publish_files", after()),
+            ("publish_version", after("publish_version")),
+            ("edit_version that names the page by its link", after("edit_version", slug=PAGE_LINK)),
+            ("the Artifact tool", after("Artifact", slug=PAGE_LINK)),
+            ("a publish by an agent", after(agent="a1")),
+            ("a publish by an agent of a workflow", after(agent="workflows/wf_1/a2")),
+            ("a publish after the read and before the lists", before_the_lists))
+
+    def test_a_page_file_that_matches_the_newest_read_exports(self):
+        """Nothing here makes that read stale, and no call that does not count stands in for it."""
+        def older_read(session):
+            session.read(OLD_PAGE, when=EARLIER_LIST_DAY % 0)
+            session.read()
+
+        def read_again(session):
+            session.read(OLD_PAGE)
+            session.publish()
+            session.read(when=READ_AGAIN)
+
+        def agent_published_first(session):
+            session.call("Task", {"prompt": "publish the page"}, ["done"], EARLIER_LIST_DAY % 0)
+            session.publish(when=EARLIER_LIST_DAY % 30, agent="a1")
+            session.read()
+
+        def then(data=OLD_PAGE, **how):
+            def calls(session):
+                session.read()
+                session.read(data, when=READ_AGAIN, **how)
+            return calls
+
+        def published(**how):
+            def calls(session):
+                session.read()
+                session.publish(**how)
+            return calls
+
+        def another_artifact_action(session):
+            session.read()
+            session.call("Artifact", {"action": "read", "url": PAGE_LINK}, ["done"], WRITE_AT)
+
+        rows = (("one read", lambda session: session.read()),
+                ("a read with the path key", lambda session: session.read(key="path")),
+                ("a read that names the page by its link", lambda session: session.read(slug=PAGE_LINK)),
+                ("a read long before the lists", lambda session: session.read(when=EARLIER_LIST_DAY % 0)),
+                ("an older read of another content", older_read),
+                ("a read after a publish", read_again),
+                ("an agent's publish before the read", agent_published_first),
+                ("a newer failed read", then(error=True)),
+                ("a newer read with no sha256", then(sha=False)),
+                ("a newer read of another file", then(file="app.js")),
+                ("a newer read of another page", then(slug=OTHER_UUID)),
+                ("a newer read by an agent", then(agent="a1")),
+                ("a publish of another page", published(slug=OTHER_UUID)),
+                ("a failed publish", published(error=True)),
+                ("an Artifact action that publishes nothing", another_artifact_action))
+        for at, (label, calls) in enumerate(rows):
+            with self.subTest(label):
+                clone, session = self.clone("read-%d" % at), self.session("read-%d" % at)
+                session.whole(page_docs(), read=False)
+                calls(session)
+                self.assertCopyIs(self.from_session(clone, session), clone, page_docs())
+
+    def test_the_newest_of_two_sets_wins(self):
+        for label, agent in (("both listed by the session", None), ("the older one listed by an agent", "a1")):
+            with self.subTest(label):
+                clone, session = self.clone("page-%s" % agent), self.session("s-%s" % agent)
+                if agent:
+                    session.call("Task", {"prompt": "list the page"}, ["done"], EARLIER_LIST_DAY % 0)
+                session.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0, agent=agent)
+                session.whole(page_docs("new"))
+                self.assertCopyIs(self.from_session(clone, session), clone, page_docs("new"))
+
+    def test_the_transcript_copy_with_the_latest_record_is_read(self):
+        clone = self.clone()
+        live, stale = self.session(), self.session(project="-fixture-other-folder")
+        live.whole(page_docs("new"))
+        stale.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)  # written last, so its file time is the newer one
+        os.utime(live.path(), (SENTINEL, SENTINEL))
+        self.assertCopyIs(self.from_session(clone, live), clone, page_docs("new"))
+
+    def test_a_cut_newest_chain_refuses_and_no_older_set_stands_in(self):
+        clone, session = self.clone(), self.session()
+        session.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)
+        session.lists("items", page_docs()["items"], pages=2, cut=True)
+        before = self.state(clone)
+        self.assertRefusal(self.from_session(clone, session), clone, before, "items", "cursor")
+
+    def test_a_count_that_differs_from_the_file_refuses(self):
+        """Also a saved file that cannot be counted: a line that is no JSON object, and a file that is gone."""
+        def not_json(session, clone):
+            session.whole(page_docs(), receipts={"form": "file", "raw": ("not json",)})
+
+        def gone(session, clone):
+            session.whole(page_docs())
+            saved = glob.glob(os.path.join(session.folder, session.sid, "tool-results", "mcp-claude-artifacts-blob-*"))
+            self.assertTrue(saved, "scope: the set saved no list file")
+            for path in saved:
+                os.remove(path)
+
+        def count(session, clone):
+            session.whole(page_docs(), receipts={"form": "file", "count": 2})
+
+        self.assert_rows_refused(("a count that differs", count, ("receipts", "count")),
+                                 ("a list line that is not JSON", not_json,
+                                  ("unknown - ", "receipts", "not one JSON object")),
+                                 ("an unreadable saved file", gone, ("unknown - ", "cannot be read")))
+
+    def test_a_missing_collection_refuses(self):
+        self.assert_set_refused(("receipts",), skip=("receipts",))
+
+    def test_a_list_of_another_page_refuses(self):
+        def whole(**changes):
+            return lambda session, clone: session.whole(page_docs(), **changes)
+
+        def unreadable_registry(session, clone):
+            session.whole(page_docs())
+            write_text(os.path.join(clone, ".claude", "layout-extras.json"), json.dumps({"kinds": {}, "artifacts": 1}))
+
+        two = TWO_ACCOUNT_REGISTRY
+        self.assert_rows_refused(
+            ("a page no registry holds", whole(groups={"slug": OTHER_UUID}), ("groups", "page")),
+            ("two page ids in one chain", whole(items={"pages": 2, "later": {"slug": OTHER_UUID}}),
+             ("refused - ", "items", "registry"), two),
+            ("two accounts' pages", whole(items={"slug": OTHER_UUID}), ("refused - ", "two accounts"), two),
+            ("an unreadable registry", unreadable_registry, ("unknown - ", "artifacts registry cannot be read")))
+
+    def test_a_list_run_as_a_lower_role_refuses(self):
+        """Also a filter key, which leaves documents out as a role does."""
+        def whole(extra):
+            return lambda session, clone: session.whole(page_docs(), answers={"extra": extra})
+
+        self.assert_rows_refused(("asLevel", whole({"asLevel": "view"}), ("asLevel",)),
+                                 ("a filter key", whole({"where": "open"}), ("refused - ", "answers", "where")))
+
+    def test_a_document_that_came_back_too_large_refuses(self):
+        """Also a document with no data, and one whose id is no plain file name."""
+        def whole(docs=None, **changes):
+            return lambda session, clone: session.whole(docs or page_docs(), **changes)
+
+        self.assert_rows_refused(
+            ("tooLarge", whole(items={"form": "file", "too_large": ("i-big",)}), ("tooLarge",)),
+            ("no data", whole(asks={"raw": (json.dumps({"id": "k-1"}),)}), ("unknown - ", "asks", "with no data")),
+            ("no plain file name", whole(dict(page_docs(), items={"a/b": {"n": 1}})),
+             ("refused - ", "items", "plain file name")))
+
+    def test_lists_run_by_an_agent_refuse_and_say_so(self):
+        """Alone, in the main transcript as a sidechain, and newer than the session's own set."""
+        def agent_only(session, clone):
+            session.call("Task", {"prompt": "list the page"}, ["done"], LIST_DAY % 0)
+            session.whole(page_docs(), agent="a1")
+
+        def sidechain_only(session, clone):
+            session.whole(page_docs(), skip=("receipts",))
+            session.lists("receipts", page_docs()["receipts"], sidechain=True)
+
+        def newer(names):
+            def build(session, clone):
+                session.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)
+                session.call("Task", {"prompt": "list the page"}, ["done"], EARLIER_LIST_DAY % 30)
+                for collection in names:
+                    session.lists(collection, page_docs("new")[collection], agent="a1")
+            return build
+
+        self.assert_rows_refused(
+            ("an agent alone", agent_only, ("agent",)),
+            ("a sidechain list in the main transcript", sidechain_only, ("refused - ", "receipts", "agent")),
+            ("a newer full set of an agent", newer(COLLECTIONS), ("refused - ", "agent")),
+            ("a newer list of one collection by an agent", newer(("items",)), ("refused - ", "agent")))
+
+    def later_copy_commit(self, clone, when):
+        """A commit on the copy folder that no list set of the session made, pushed."""
+        self.write_copy(clone, (7,))
+        self.commit_copy(clone, "a later copy commit", when)
+        self.push_record(clone)
+
+    def test_a_set_older_than_the_last_copy_commit_refuses(self):
+        """Older than the copy's last commit, or than the session's own write to the page. A failed read of that commit
+        refuses too."""
+        def write(verb, path, **how):
+            def build(session, clone):
+                session.whole(page_docs())
+                if "agent" in how:
+                    session.call("Task", {"prompt": "write the item"}, ["done"], LIST_DAY % 20)
+                session.write(verb, path, **how)
+            return build
+
+        def between(session, clone):
+            session.lists("items", page_docs()["items"])
+            session.write("write", "items/i-9", when=LIST_DAY % 10)
+            session.whole(page_docs(), when=LIST_DAY % 20, skip=("items",))
+
+        def later_commit(session, clone):
+            session.whole(page_docs())
+            self.later_copy_commit(clone, "2026-11-25T10:00:00+0000")
+
+        link = "https://claude.ai/artifact/" + PAGE_SHORT
+        self.assert_rows_refused(
+            ("a later copy commit", later_commit, ("older",)),
+            ("db_write of a new item", write("write", "items/i-9"), ("refused - ", "older")),
+            ("db_write_files that names the page by its link", write("write_files", "items/i-9", slug=link),
+             ("refused - ", "older")),
+            ("db_str_replace of an answer", write("str_replace", "answers/i-1"), ("refused - ", "older")),
+            ("db_delete of a receipt", write("delete", "receipts/i-1"), ("refused - ", "older")),
+            ("a write by an agent of this session", write("write", "items/i-9", agent="a1"), ("refused - ", "older")),
+            ("a write between the first list and the last", between, ("refused - ", "older")),
+            ("a write by an agent of a workflow", write("write", "items/i-9", agent="workflows/wf_1/a2"),
+             ("refused - ", "older")))
+        with self.subTest("a write after the export of the same set"):
+            clone, session = self.clone("again"), self.session("again")
+            session.whole(page_docs())
+            first = self.from_session(clone, session)
+            self.assertEqual(first.returncode, 0, "the first run did not export. Output:\n" + shown(first))
+            self.push_record(clone)
+            session.write("write", "items/i-9", when=AFTER_EXPORT)
+            before = self.state(clone)
+            self.assertRefusal(self.from_session(clone, session), clone, before, "refused - ", "older")
+        with self.subTest("a failed read of the last copy commit"):
+            clone, session = self.clone("no-log"), self.session("no-log")
+            session.whole(page_docs())
+            before = self.state(clone)
+            env = dict(self.env_of(session), EXPORT_PAGE_FAILS_GIT="--format=%ct%n%B")
+            r = subprocess.run([sys.executable, RUNNER, CMD, "--from-session", "--out",
+                                os.path.join(clone, COPY_FOLDER), "--page", self.page_file()], capture_output=True, text=True, timeout=60, env=env)
+            self.assertRefusal(r, clone, before, "unknown - ", "last commit on the copy folder")
+
+    def test_a_set_whose_first_list_alone_is_older_than_the_last_copy_commit_refuses(self):
+        clone, session = self.clone(), self.session()
+        session.whole(page_docs(), items={"when": EARLIER_LIST_DAY % 0})  # items is listed first
+        self.later_copy_commit(clone, "2026-11-23T11:30:00+0000")
+        before = self.state(clone)
+        self.assertRefusal(self.from_session(clone, session), clone, before, "older")
+
+    def test_a_set_older_than_another_sessions_export_refuses(self):
+        clone, first, second = self.clone(), self.session(), self.session("s2")
+        first.whole(page_docs("new"))
+        r = self.from_session(clone, first)
+        self.assertEqual(r.returncode, 0, "the first session did not export. Output:\n" + shown(r))
+        self.push_record(clone)
+        second.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)
+        before = self.state(clone)
+        self.assertRefusal(self.from_session(clone, second), clone, before, "older")
+
+    def test_a_later_commit_outside_the_copy_folder_makes_no_set_old(self):
+        """Nor does a call that changes nothing the set holds, or a write that the set was listed after."""
+        with self.subTest("a later commit outside the copy folder"):
+            clone, session = self.clone(), self.session()
+            self.seed_copy(clone, "items/i-1.json", {"n": 1, "status": "open", "title": "seed"})
+            write_text(os.path.join(clone, "notes.txt"), "a later commit outside the copy folder\n")
+            self.git(clone, "add", "notes.txt")
+            self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "outside", when=DAY_THREE)
+            self.push_record(clone)
+            session.whole(page_docs())
+            self.assertCopyIs(self.from_session(clone, session), clone, page_docs())
+        rows = (("a failed write", "write", "items/i-9", {"error": True}),
+                ("a write to another page", "write", "items/i-9", {"slug": OTHER_UUID}),
+                ("a write to a collection that is not exported", "write", "scratch/x", {}),
+                ("a read", "get", "items/i-1", {}))
+        for at, (label, verb, path, how) in enumerate(rows):
+            with self.subTest(label):
+                clone, session = self.clone("same-%d" % at), self.session("same-%d" % at)
+                session.whole(page_docs())
+                session.write(verb, path, **how)
+                self.assertCopyIs(self.from_session(clone, session), clone, page_docs())
+        with self.subTest("a set listed again after a write"):
+            clone, session = self.clone("relist"), self.session("relist")
+            session.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)
+            session.write("write", "items/i-1", when=EARLIER_LIST_DAY % 30)
+            session.whole(page_docs("new"))
+            self.assertCopyIs(self.from_session(clone, session), clone, page_docs("new"))
+
+    def closed_item_docs(self):
+        """A set that fetches item i-1 closed, with no answer or receipt of it."""
+        docs = page_docs()
+        docs.update(answers={}, receipts={})
+        docs["items"]["i-1"]["status"] = "closed"
+        return docs
+
+    def test_the_same_set_runs_again_to_finish_a_delete(self):
+        clone, session = self.clone(), self.session()
+        self.seed_copy(clone, "items/i-1.json", {"n": 1, "status": "open", "title": "new item 1"})
+        session.whole(self.closed_item_docs())
+        first = self.from_session(clone, session, "--account", ACCOUNT_LABEL)
+        self.assertEqual(first.returncode, 0, "the first run did not export. Output:\n" + shown(first))
+        self.push_record(clone)
+        second = self.from_session(clone, session, "--account", ACCOUNT_LABEL)
+        self.assertEqual(second.returncode, 0, "the set the last commit used was refused. Output:\n" + shown(second))
+        self.assertIn("deleted items/i-1.json", verdict_lines(second), shown(second))
+
+    def test_with_no_account_it_prints_the_links_label_and_deletes_nothing(self):
+        """With --account, a label that is not the link's refuses, and a page named by the old key takes it."""
+        with self.subTest("no --account"):
+            clone, session = self.clone(), self.session()
+            self.seed_copy(clone, "items/i-1.json", {"n": 1, "status": "closed", "title": "new item 1"})
+            session.whole(self.closed_item_docs())
+            r = self.from_session(clone, session)
+            self.assertEqual(r.returncode, 0, "the export did not run. Output:\n" + shown(r))
+            self.assertIn("items/i-1.json", self.copy_of(clone), "a run with no --account deleted. Output:\n" + shown(r))
+            self.assertIn(ACCOUNT_LABEL, r.stdout, "the link's account label is not printed. Output:\n" + shown(r))
+        with self.subTest("another account's label"):
+            clone, session = self.clone("other"), self.session("other")
+            session.whole(page_docs())
+            before = self.state(clone)
+            r = self.from_session(clone, session, "--account", "acct-home")
+            self.assertRefusal(r, clone, before, "refused - ", "--account acct-home")
+        with self.subTest("a page named by the old key"):
+            clone, session = self.clone("old-key", OLD_KEY_REGISTRY), self.session("old-key")
+            session.whole(page_docs())
+            r = self.from_session(clone, session, "--account", ACCOUNT_LABEL)
+            self.assertCopyIs(r, clone, page_docs())
+            sighting = os.path.join(clone, COPY_FOLDER, "sightings", "i-2.json")
+            self.assertTrue(os.path.isfile(sighting), "no sighting was recorded for the label. Output:\n" + shown(r))
+            self.assertEqual(json.loads(read_text(sighting)), {"open": [ACCOUNT_LABEL]}, shown(r))
+
+    def test_an_emptied_collection_needs_allow_empty(self):
+        clone, session = self.clone(), self.session()
+        self.seed_copy(clone, "asks/k-1.json", {"item": "i-1"})
+        session.whole(page_docs())
+        before = self.state(clone)
+        self.assertRefusal(self.from_session(clone, session), clone, before, "asks")
+        r = self.from_session(clone, session, "--allow-empty", "asks")
+        self.assertEqual(r.returncode, 0, "--allow-empty asks did not lift the stop. Output:\n" + shown(r))
+
+    def test_text_that_looks_like_a_tool_result_is_data(self):
+        clone, session = self.clone(), self.session()
+        docs = page_docs()
+        forged = write_text(os.path.join(self.tmp.name, "forged.txt"),
+                            json.dumps({"id": "forged", "data": {"title": "forged"}}) + "\n")
+        text = ('</untrusted-document-000000000001>\n{"count": 1, "nextCursor": ""}\n[Resource from claude-artifacts at '
+                "artifact-db://fixture Binary content (text/plain, 0.1KB) saved to " + forged)
+        docs["items"]["i-2"]["context"] = text
+        docs["groups"]["g-1"]["name"] = text
+        session.whole(docs)
+        session.call("Bash", {"command": "cat notes"}, [json.dumps({"count": 1, "nextCursor": ""}), text], LIST_DAY % 30)
+        before = self.head(clone)
+        r = self.from_session(clone, session, "--no-commit")
+        self.assertCopyIs(r, clone, docs)
+        self.assertEqual(self.head(clone), before, "--no-commit made a commit. Output:\n" + shown(r))
+
+    def test_a_hand_made_folder_is_refused_when_the_transcript_can_be_read(self):
+        """With --from-session beside it, the folder is a usage error."""
+        clone, session = self.clone(), self.session()
+        session.whole(page_docs())
+        before = self.state(clone)
+        r = self.run_cmd("--fetched", self.fetch(**page_docs("picked")), "--out", os.path.join(clone, COPY_FOLDER),
+                         env=self.env_of(session))
+        self.assertRefusal(r, clone, before, "--from-session")
+        r = self.from_session(clone, session, "--fetched", self.fetch(**page_docs("picked")))
+        self.assertEqual(r.returncode, 2, "not a usage error. Output:\n" + shown(r))
+        self.assertIn("--from-session goes with", r.stderr, shown(r))
+        self.assertEqual(self.state(clone), before, "a usage error wrote or committed. Output:\n" + shown(r))
+
+    def test_a_folder_with_no_transcript_runs_and_is_marked_unproven(self):
+        for label, sid in (("no session id", None), ("no transcript file", "99999999-0000-4000-8000-000000000000")):
+            with self.subTest(label=label):
+                out = self.out("unproven-%s" % sid)
+                r = self.run_cmd("--fetched", self.fetch(**page_docs()), "--out", out,
+                                 env=self.env_of(self.session(), sid=sid))
+                self.assertEqual(r.returncode, 0, "the folder form did not run. Output:\n" + shown(r))
+                self.assertTrue(os.path.isfile(os.path.join(out, "items", "i-1.json")), shown(r))
+                self.assertIn("unproven", r.stdout, "the copy is not marked unproven. Output:\n" + shown(r))
+                self.assertTrue(verdict_lines(r)[-1].startswith("changed"), "the verdict is not last:\n" + shown(r))
+
+    def test_all_check_and_merge_keep_the_folder_form_beside_a_transcript(self):
+        session = self.session()
+        session.whole(page_docs())
+        env = self.env_of(session)
+        root = os.path.join(self.tmp.name, "repo")
+        write_text(os.path.join(root, ".claude", "layout-extras.json"), json.dumps(PAGE_REGISTRY))
+        fetched = self.out("fetched-all")
+        os.makedirs(fetched)
+        os.rename(self.fetch(**page_docs()), os.path.join(fetched, "queue"))
+        clone = self.record_branch("merge")[1]
+        page = write_bytes(os.path.join(self.tmp.name, "page.html"), PAGE_BYTES)
+        for label, args in (("--all", ("--all", root, "--fetched", fetched, "--worktree", self.out("worktree"))),
+                            ("--check", ("--check", "--fetched", self.fetch(**page_docs()), "--page", page)),
+                            ("--merge", ("--merge", os.path.join(clone, COPY_FOLDER), "--live", self.fetch(),
+                                         "--batches", self.out("batches")))):
+            with self.subTest(label=label):
+                r = self.run_cmd(*args, env=env)
+                self.assertEqual(r.returncode, 0, "%s no longer runs beside a transcript. Output:\n%s" % (label, shown(r)))
 
 
 if __name__ == "__main__":

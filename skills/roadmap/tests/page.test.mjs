@@ -113,7 +113,7 @@ const HOLD_SEVEN = { number: 7, act: "lane round 1", owner: "lane", ageHours: 2,
 const draftLive = (sessions) => ({ readAt: new Date().toISOString(), threads: [], pulls: [DRAFT_SEVEN], branches: [], sessions, ledger: { readAt: new Date().toISOString(), rows: [HOLD_SEVEN] } });
 // The two places a lane unknown row gives its reason, both inside the Live work panel: the title of its span, and the Lane holds line.
 async function laneReasons(page) {
-  const row = page.locator("#live li", { hasText: "Draft seven" });
+  const row = page.locator("#live li:not(:has(li))", { hasText: "Draft seven" });
   assert.equal(await row.count(), 1, "scope: the live panel draws no row for draft #7");
   const span = row.locator("span.unk[title]").filter({ hasText: "lane unknown" });
   assert.equal(await span.count(), 1, "the row of #7 has no lane unknown span with a reason");
@@ -145,14 +145,14 @@ const ageLive = (literal) => JSON.stringify({ readAt: new Date().toISOString(), 
   pulls: [{ number: 7, title: "Pull seven", branch: "feat-seven" }, { number: 8, title: "Pull eight", branch: "feat-eight" }],
   ledger: { readAt: new Date().toISOString(), rows: [
     { number: 7, act: "lane round 2", owner: "lane", ageHours: 3, red: false, blockedOn: null },
-    { number: 8, act: "batch", owner: "batch runner", ageHours: "@AGE@", red: true, blockedOn: null }] } }).replace('"@AGE@"', literal);
+    { number: 8, act: "batch", owner: "lane", ageHours: "@AGE@", red: true, blockedOn: null }] } }).replace('"@AGE@"', literal);
 for (const [name, literal] of [["NaN", "NaN"], ["Infinity", "Infinity"], ["minus Infinity", "-Infinity"], ["minus 3 hours", "-3"]]) {
   test(`an ageHours of ${name} reads act unknown on its row, and the live panel never prints NaN or Infinity`, async (t) => {
     const page = await open(t, builtPage({ liveText: ageLive(literal) })); if (!page) return;
-    assert.equal(await page.locator("#live li", { hasText: "Pull eight" }).count(), 1, "scope: the live panel draws no row for open pull request #8");
-    const seven = (await page.locator("#live li", { hasText: "Pull seven" }).textContent()).replace(/\s+/g, " ");
+    assert.equal(await page.locator("#live li:not(:has(li))", { hasText: "Pull eight" }).count(), 1, "scope: the live panel draws no row for open pull request #8");
+    const seven = (await page.locator("#live li:not(:has(li))", { hasText: "Pull seven" }).textContent()).replace(/\s+/g, " ");
     assert.match(seven, /waited 3 hours/, "control: #7 has a finite age and does not read 'waited 3 hours': " + seven);
-    const eight = (await page.locator("#live li", { hasText: "Pull eight" }).textContent()).replace(/\s+/g, " ");
+    const eight = (await page.locator("#live li:not(:has(li))", { hasText: "Pull eight" }).textContent()).replace(/\s+/g, " ");
     assert.match(eight, /act unknown/, `the row of #8 has ageHours ${name} and does not read 'act unknown': ${eight}`);
     assert.doesNotMatch(eight, /waited/, `the row of #8 has ageHours ${name} and prints a wait: ${eight}`);
     const live = (await page.locator("#live").textContent()).replace(/\s+/g, " ");
@@ -163,10 +163,10 @@ for (const [name, literal] of [["NaN", "NaN"], ["Infinity", "Infinity"], ["minus
 // Item 2: a ledger row of the wrong shape (here a NaN age) reads act unknown with its reason on its row. The finite row beside it reads its act and no reason.
 test("an ageHours of NaN reads act unknown with the wrong-shape reason on its row, and the finite row reads no reason", async (t) => {
   const page = await open(t, builtPage({ liveText: ageLive("NaN") })); if (!page) return;
-  const seven = (await page.locator("#live li", { hasText: "Pull seven" }).textContent()).replace(/\s+/g, " ");
+  const seven = (await page.locator("#live li:not(:has(li))", { hasText: "Pull seven" }).textContent()).replace(/\s+/g, " ");
   assert.match(seven, /lane round 2/, "control: #7 has a finite row and does not read its act 'lane round 2': " + seven);
   assert.doesNotMatch(seven, /wrong shape/, "control: #7 has a finite row and carries the wrong-shape reason: " + seven);
-  const eight = (await page.locator("#live li", { hasText: "Pull eight" }).textContent()).replace(/\s+/g, " ");
+  const eight = (await page.locator("#live li:not(:has(li))", { hasText: "Pull eight" }).textContent()).replace(/\s+/g, " ");
   assert.match(eight, /act unknown: its ledger row has the wrong shape/,
     `the row of #8 has ageHours NaN and does not read 'act unknown: its ledger row has the wrong shape': ${eight}`);
 });
@@ -186,7 +186,7 @@ test("a live file with no threads list shows its open pull request, and the thre
 });
 
 // The live panel is folded at first load, so its summary is what a reader sees: the thread count must read unknown there too.
-const summaryText = async (page) => (await page.locator("#live summary").textContent()).replace(/\s+/g, " ");
+const summaryText = async (page) => (await page.locator("#live > summary").textContent()).replace(/\s+/g, " ");
 test("a live file with no threads list: the folded summary itself reads the thread count unknown", async (t) => {
   const steps = { a: stepOf("Step a", "doing", 2) };
   const live = { readAt: new Date().toISOString(), pulls: [{ number: 7, title: "Step a pull", branch: "a" }], branches: [], sessions: [] };

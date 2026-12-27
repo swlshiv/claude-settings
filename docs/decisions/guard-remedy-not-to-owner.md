@@ -136,14 +136,14 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 
 ### Test-churn guard (any reply)
 
-Text: `TEST_CHURN_REASON` (read lint/report_guard.py:1398), rule `outcomes-tests-are-statements` with `outcomes-judge-by-outcome` (a red test is re-pointed, never a reason to keep a worse outcome for the person served).
+Text: `TEST_CHURN_REASON` (read lint/report_guard.py TEST_CHURN_REASON), rule `outcomes-tests-are-statements` with `outcomes-judge-by-outcome` (a red test is re-pointed, never a reason to keep a worse outcome for the person served).
 
 - On each listed line, change the outcome and re-point the tests, red then green. Or give the real reason to keep it: an owner ruling, with its time.
-- One sentence trips it when, in this order, it holds a keep act (kept, left, unchanged, "did not change"), a causal word (because, so, to avoid, to keep) and test churn ("test churn", "turn tests red", "tests would fail", "so the suite stays green"). A pick line whose `Gain:` says no test churn, or says tests stay green, trips it alone (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_incident_wording_blocks) (read lint/report_guard.py:1404).
-- Skipped: a negated rule ("never a reason"), inline code spans, fenced code, links, the guard's own printed name, and a sentence that holds re-point, ruling, mutant, red run, "red then green", "as intended", test-author, flag or refuse. The exemption reads the sentence, never the whole line (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_green_honest_text_passes) (read lint/report_guard.py:1390).
+- One sentence trips it when, in this order, it holds a keep act (kept, left, unchanged, "did not change"), a causal word (because, so, to avoid, to keep) and test churn ("test churn", "turn tests red", "tests would fail", "so the suite stays green"). A pick line whose `Gain:` says no test churn, or says tests stay green, trips it alone (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_incident_wording_blocks) (read lint/report_guard.py test_churn_problem).
+- Skipped: a negated rule ("never a reason"), inline code spans, fenced code, links, the guard's own printed name, and a sentence that holds re-point, ruling, mutant, red run, "red then green", "as intended", test-author, flag or refuse. The exemption reads the sentence, never the whole line (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_green_honest_text_passes) (read lint/report_guard.py test_churn_problem, TEST_CHURN_EXEMPT_RE).
 - Not read, by design: a keep act, a cause and churn spread over different sentences, since reading across sentences would refuse honest text (lane spawner's ruling, 2026-12-21; the owner has not ruled on it). "Kept the PR small so the suite stays green." is refused, because no pattern tells it from the incident's own wording (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_near_wordings_block).
-- Read: the session's reply and pick at Stop (read lint/report_guard.py:5726). Not read: spawn briefs (read hooks/guard_brief.py, which never calls the check) and a builder's own report (report_guard runs at Stop only, read settings.json:143, not at SubagentStop); the reviewer line in `agents/reviewer.md` covers the builder report.
-- Cost: one regex pass over the reply the Stop hook already holds; no file, process, log, timer or model call. It fails open (read lint/report_guard.py:5725).
+- Read: the session's reply and pick at Stop (read lint/report_guard.py _stop_hook, its test_churn_problem call). Not read: spawn briefs (read hooks/guard_brief.py, which never calls the check) and a builder's own report (report_guard runs at Stop only, read settings.json:143, not at SubagentStop); the reviewer line in `agents/reviewer.md` covers the builder report.
+- Cost: one regex pass over the reply the Stop hook already holds; no file, process, log, timer or model call. It fails open (read lint/report_guard.py _stop_hook, its test_churn_problem call).
 
 ### Notification-markup guard (any reply)
 
@@ -220,7 +220,7 @@ Text: `ON_PAGE_FORM_REASON`. Owner ruling own-713-a, 2026-11-15 11:57 CST (page 
 - Once the question is on the page (a counted send, or an items write), the reply takes the chat form. `on_page_form_problem` reads two line shapes and refuses no other line. A reply with options holds `Page item: <id>` and one `a) <label>` line per option. The reply's side sets which option lines a cite owns. Cites above their options own the lines after them, up to the next cite. Cites below their options own the lines before them, back to the cite before. The reply reads as below when an option line comes before the first cite and the last option line comes before the last cite. So two questions, each with its cite below its own options, pass. An option line after the last cite is refused when an option line also comes before the first cite. A letter in the `a)` or `a.` list form that repeats under one cite is refused: it is a second block with no cite. A reply with no options holds one cite line, `Page item: <id>`. The Goal, Problem, Based on, Departs from and Unvetted lines are judged by `form_problem` and the past-ruling check, so this check keeps no list of allowed lines. No code check stops a long evidence paragraph in chat: that rests on the one-sentence rule (ruling own-1122-c) as prose. Ruling for the lines a pick keeps: owner, Dec 12, 2026 21:56 CST (the Goal, Problem and Based on lines on every reply with a pick), in decision `question-form`.
 - The refusal names the form and what was sent, never an item number, which only the page writer knows. A lane keeps its own route.
 
-### Lane pick guard (lane sessions)
+### Lane pick guard (a `lane/` branch with a parent id, not holding `lease/triage`)
 
 Text: `LANE_REFUSAL`, or `LANE_QUEUED_REFUSAL` when the lane's send to its parent is queued and not cleared.
 
@@ -338,7 +338,7 @@ Text: `PLACEHOLDER_REASON`. Rule `style-hand-off-runs-as-is` (a handed block run
 Text: `SEARCH_CLAIM_REASON`. Decision `search-claim-matches-search` (a Sheet check line must rest on a search that ran). The reason lists each line that rests on no search.
 
 - Run the search over the places the line names: a Grep or a shell grep whose pattern holds each word of the line's terms, over the open sheet file itself: `git show <ref>:ledger/<repo>-open-work.md | grep -n <words>`, a `git grep` with that file as its pathspec, or a Grep or Read of that file. A ledger word in another path or another segment of the command does not count. Then post the line again in a correction. A line that says none needs `bin/item-search <words>` instead: its last line `0 hits in <stores> for <words>`, with the sheet among the stores, backs the none. A grep that exits 1 backs no none.
-- For a none asked of the owner, such as "the repo has no merge queue", the correction carries a `Sheet check: <term> -> none` line that rests on that search. For a none "in any state" of PRs, also run the PR search over every state (`gh pr list --state all --search "<words>"`).
+- For a none asked of the owner, such as "the repo has no merge queue", the correction carries a `Sheet check: <term> -> none` line that rests on that search. For a none "in any state" of PRs, also run the PR search over every state (`gh api -X GET search/issues` with `is:pr` and no state term).
 - A line inside a fence, a blockquote with no report label, a template line with `<placeholders>` and a line that does not start its row are not checked.
 
 ### Search-claim guard (a send)
@@ -374,6 +374,20 @@ Text: `QUIET_MARK_REASON`. The reply opens with `QUIET_REPORT_MARK` (`hooks/shar
 
 - Reply without the mark, or cut the reply to one clean line. A rewrite (`stop_hook_active`) is checked again.
 - The reason names no act and no target. The mark is no proof that the parent has nothing to do: no check judges that, and a miss in the broken-word list lets a marked reply through.
+
+### page-call-unlisted (any reply, a rewrite too)
+
+Text: the `owner_line` in `unlisted_page_call_problem`. A page database write ran under a tool name that `settings.json` does not list, so no check judged it before the call (decision `page-call-one-form`).
+
+- Send the same write again with `db_write`, which every page check judges. A write of the same documents by a listed name clears the refusal.
+- Then add the tool's name to `PAGE_HOOK_TOOLS` (`hooks/shared_names.py`) and to the matchers in `settings.json`, or report the name to the claude-settings repo.
+- Each write is refused once: the next Stop reads only the calls made after the refusal.
+
+### Mail receipt guard (every turn that sent a mail)
+
+Text: inline, in `mail_claim_problem`. Rule: decision `session-messages`, "Receipt".
+
+- Run `mail status <id>` and claim the mail arrived only when it prints `taken`; else say `sent, not yet received` in that sentence.
 
 ## Shared tails
 

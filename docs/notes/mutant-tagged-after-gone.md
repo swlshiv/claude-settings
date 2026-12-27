@@ -1,1 +1,0 @@
-- mutant-tagged-after-gone: main's mutant "roadmap-one-writer: a set_session_tags call after a lane's record is ignored" in `hooks/mutate_guard.py` was removed with the lane-tag handoff arms. Its anchor `_own_proved_tags` in `hooks/guard_merge.py` is still called by `lint/report_guard.py` for the page right, and no mutant anchors on it now. Seen: 2026-12-17 x1

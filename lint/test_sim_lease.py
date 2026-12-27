@@ -41,11 +41,13 @@ TWIN = "5E7A0004-0000-4000-8000-0000000000A4"  # a second device named iPhone Du
 
 UNAME_SH = '#!/bin/sh\necho "${SIM_LEASE_TEST_UNAME:-Darwin}"\n'
 # `sysctl -n hw.ncpu` answers the case's CPU count (SIM_LEASE_TEST_NCPU), fixed per case, so the per-CPU load never reads the host.
-# Only the load read is logged: the count is not a load read.
+# Only the load read is logged, with its names: the count is not a load read. A call that also names the memory pressure level
+# prints that level (SIM_LEASE_TEST_PRESSURE, 1 normal when a case sets none) on its own line, as sysctl does.
 SYSCTL_SH = ('#!/bin/sh\n'
              'case "$*" in *hw.ncpu*) cat "$SIM_LEASE_TEST_NCPU"; exit 0;; esac\n'
-             'echo read >> "$SIM_LEASE_TEST_LOADLOG"\n'
-             'cat "$SIM_LEASE_TEST_LOAD"\n')
+             'echo "$*" >> "$SIM_LEASE_TEST_LOADLOG"\n'
+             'case "$*" in *vm.loadavg*) cat "$SIM_LEASE_TEST_LOAD";; esac\n'
+             'case "$*" in *memorystatus_vm_pressure_level*) cat "$SIM_LEASE_TEST_PRESSURE" 2>/dev/null || echo 1;; esac\n')
 # Every call is logged. A case that writes SIM_LEASE_TEST_XCRUN_RC makes the call exit with that code; the list is printed
 # from SIM_LEASE_TEST_DEVICES either way.
 XCRUN_SH = ('#!/bin/sh\necho "$*" >> "$SIM_LEASE_TEST_XCRUN_LOG"\n'
@@ -133,6 +135,7 @@ class LeaseCase(unittest.TestCase):
         self.load_file = os.path.join(base, "loadavg")
         self.load_log = os.path.join(base, "load_reads")
         self.ncpu_file = os.path.join(base, "ncpu")
+        self.pressure_file = os.path.join(base, "pressure")
         self.devices = os.path.join(base, "devices.json")
         self.xcrun_log = os.path.join(base, "xcrun_calls")
         self.xcrun_rc = os.path.join(base, "xcrun_rc")
@@ -150,6 +153,11 @@ class LeaseCase(unittest.TestCase):
     def set_load(self, one, five, fifteen):
         with open(self.load_file, "w") as f:
             f.write("{ %s %s %s }\n" % (one, five, fifteen))
+
+    def set_pressure(self, level):
+        """The level `sysctl -n kern.memorystatus_vm_pressure_level` answers: 1 normal, 2 warning, 4 critical."""
+        with open(self.pressure_file, "w") as f:
+            f.write("%d\n" % level)
 
     def set_ncpu(self, count):
         """The CPU count `sysctl -n hw.ncpu` answers. Each case sets its own; the setUp default is 15."""
@@ -197,7 +205,7 @@ class LeaseCase(unittest.TestCase):
         env.update(HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg,
                    PATH=self.shims + os.pathsep + os.environ.get("PATH", ""), SIM_LEASE_POLL="1",
                    SIM_LEASE_TEST_LOAD=self.load_file, SIM_LEASE_TEST_LOADLOG=self.load_log,
-                   SIM_LEASE_TEST_NCPU=self.ncpu_file,
+                   SIM_LEASE_TEST_NCPU=self.ncpu_file, SIM_LEASE_TEST_PRESSURE=self.pressure_file,
                    SIM_LEASE_TEST_PS=self.ps_dir, SIM_LEASE_TEST_REAL_PS=REAL_PS,
                    SIM_LEASE_TEST_DEVICES=self.devices, SIM_LEASE_TEST_XCRUN_LOG=self.xcrun_log,
                    SIM_LEASE_TEST_XCRUN_RC=self.xcrun_rc)
@@ -727,6 +735,27 @@ class Concurrency(LeaseCase):
                              "two concurrent duo takes are not granted slots 1 and 2 (round %d)" % n)
             self.give(a.pid)
             self.give(b.pid)
+
+
+class MemoryPressureTest(LeaseCase):
+    """A grant also reads macOS's memory pressure level, in the same `sysctl` call as the load (decision machine-load-brake)."""
+
+    def test_critical_pressure_grants_nothing_names_it_and_reads_once_per_poll(self):
+        self.set_pressure(4)
+        r = self.take("duo", os.getpid(), wait=2)
+        self.assertEqual(grant(r), (1, ""), "a take is granted at critical memory pressure (level 4)")
+        self.assertIn("memory pressure", r.stderr, "the refusal does not name the memory pressure: %s" % r.stderr)
+        with open(self.load_log) as f:
+            calls = f.read().splitlines()
+        self.assertGreaterEqual(len(calls), 2, "scope: the take did not poll twice, so no cost is judged: %s" % calls)
+        for call in calls:
+            self.assertTrue("vm.loadavg" in call and "memorystatus_vm_pressure_level" in call,
+                            "a poll starts sysctl for one name only, so the take starts more than one per poll: %s" % calls)
+
+    def test_control_warning_pressure_grants(self):
+        self.set_pressure(2)
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"), "a take is refused at warning pressure (level 2)")
 
 
 class PerCpuLoadTest(LeaseCase):

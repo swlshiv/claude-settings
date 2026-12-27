@@ -68,7 +68,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
   `test_cost_one_thread_and_one_append_per_beat` (one thread, one append per line) and
   `test_the_beat_interval_defaults_to_120_seconds` (the 120 s wait when the variable is unset, empty, not a number or not positive). Limit: the thread beats while the main thread waits, so a
   merge run hung in a `gh` or `git` call shows life and draws no STALL. Those calls have no timeout in a real run
-  (`SH_TIMEOUT` is set only by the guard's preview reads), so nothing bounds it (note `merge-beat-masks-hung-call`;
+  (`merge/merge.py` `sh` sets no time limit outside a hook unless its caller passes `hang`), so nothing bounds it (note `merge-beat-masks-hung-call`;
   how often it happens is unmeasured). The merge tool's own 60 s scan line goes to stdout, the beat to
   the beat file, so a redirect of stdout hides only the first. The merge
   tool also prints `merge: waiting on ...` while it waits on checks, and while GitHub still shows the head before
@@ -175,9 +175,10 @@ never reported (the watcher counts CPU as life). A builtin spin in the job's she
 watcher only: in a hook-wrapped job `tree_cpu` (home `hooks/_nowindow.py`) counts the job subshell, so Stop does not list it. Limit: a job
 dropped as busy at its crossing Stop has used up its one listing, so a job busy and then hung is never listed by
 Stop (the watcher still catches a hook-wrapped one). Limit (partial fix): one 1.5 s sample at whole-second `ps` resolution
-reliably spares only CPU-bound jobs; a job at about 25% CPU can still be listed as quiet. Time bound: one
-deadline of 6 s (`BUSY_BUDGET`) covers `lsof`, both `ps` reads and the wait. Each call's timeout is the time left.
-Past the deadline the check returns none, and every job is listed as before. The Stop entry sets no `timeout`, so the app cuts it only at its command-hook limit (`hooks/limits.json`, row `command-hook-timeout`), far above that 6 s deadline. Cost: no process
+reliably spares only CPU-bound jobs; a job at about 25% CPU can still be listed as quiet. No total time
+(decision `hang-stop`): `lsof` stops on silence (`hooks/limits.json`, row `hook-read-silence-seconds`). Each `ps` call keeps
+`TOOL_TIMEOUT` (5 s), because the hang stop itself reads `ps`, and the first `ps` with no answer ends the check.
+A check that ends early returns none, and every job is listed as before. The Stop entry sets no `timeout`, so the app cuts it only at its command-hook limit (`hooks/limits.json`, row `command-hook-timeout`). Cost: no process
 that lives on, no file, no timer. A quiet shell job whose output file a process holds costs at most one `lsof`,
 two `ps` reads and a 1.5 s wait at that Stop. The `ps` reads run only when a process holds the file. A Stop that lists no shell job costs none.
 
@@ -202,7 +203,7 @@ An agent with no readable launch time does not block, and its row says so (`laun
 `Agent "<description>" (<id>) has run <N> min and has not finished.`, and adds `; it is waiting on its own background work`
 when its summary ends with the waiting text. It then gives `AGENT_CHECKIN_REMEDY`: set one one-time check-in, at most 30 minutes
 ahead, whose text names the id, then stop. In a desktop session (its records say `"entrypoint": "claude-desktop"`) it gives `AGENT_CHECKIN_REMEDY_DESKTOP` instead, which names no `send_later`: the timer is CronCreate with `recurring` false, or ScheduleWakeup where CronCreate is not there (`DESKTOP_CHECKIN_TOOLS` in `hooks/shared_names.py`, built into `DESKTOP_TIMER`). A check-in clears the agent when it fires at or after the crossing (its age's start, the launch or the latest resume, plus
-`AGENT_LONG`), its text names the id as a whole token (`checked_in`), its result was not an error, and it is set at most `AGENT_CHECKIN_AHEAD` (30 minutes, the remedy's limit) ahead of its call (A13c to A13f). Its fire time is its call time plus that lead, so a check-in set before the crossing counts when it fires after it, and one that fires before it does not. This fire-time rule is a consultant's pick (05:50 CST Nov 25, 2026), undoable by the owner's one-letter reverse. `delay_minutes`, `delaySeconds` (divided by 60) and `at` each set how far ahead, read on any check-in tool (`checkin_minutes_ahead`); the largest reading counts. A value that does not read is no reading: an unreadable `at` keeps the other readings, so a `delay_minutes` of 180 with an unreadable `at` does not count (A18h). `delaySeconds` 3600 does not count, and 1500 counts (A18i, A18j). A check-in with none of these counts, and a CronCreate check-in with no delay field counts whatever its cron schedule (A18g, A18k). Any check-in tool in
+`AGENT_LONG`), its text names the id as a whole token (`checked_in`), its result was not an error, and it is set at most `AGENT_CHECKIN_AHEAD` (30 minutes, the remedy's limit) ahead of its call (A13c to A13f). Its fire time is its call time plus that lead, so a check-in set before the crossing counts when it fires after it, and one that fires before it does not. This fire-time rule is a consultant's pick (05:50 CST Nov 25, 2026), undoable by the owner's one-letter reverse. `delay_minutes`, `delaySeconds` (divided by 60) and `at` each set how far ahead, read on any check-in tool (`checkin_minutes_ahead`); the largest reading counts. A value that does not read is no reading: an unreadable `at` keeps the other readings, so a `delay_minutes` of 180 with an unreadable `at` does not count (A18h). `delaySeconds` 3600 does not count, and 1500 counts (A18i, A18j). A check-in with none of these counts, and a CronCreate check-in is read by the fire time its result gives, rounded to whole minutes (A13c, A18k). With no fire time in the result it counts whatever its cron schedule (A18g). Any check-in tool in
 `CI_CHECKIN_TOOLS` counts, bare or on the claude-code-remote server (`checkin_tool`; another server's same-named tool does not). The remedy names `send_later`, or the desktop timer above. An error result voids the check-in it answers. The block is set at
 each Stop until a check-in clears the agent. But `stop()` returns at once when `stop_hook_active` is true, and the run after
 a block carries that flag. So one block is not repeated within the same run of Stops. The next Stop that is not such a run checks again.
@@ -282,7 +283,7 @@ The harness refuses every wrapped background Bash call from an isolated worktree
 
 - For a background call whose payload has an `agent_id` and whose `cwd` is `.claude/worktrees/agent-<agent_id>` or a folder below it (`in_agent_worktree`), the hook emits `export CLAUDE_AGENT_ID=<id>; <original command>`. The id passes the same 17-hex check as the full wrapper (`agent_export`); an id that fails gets no rewrite. No wrapper, log file, beat file or watcher.
 - The check is a path read of the payload. It reads and writes no file, because the hook runs on every Bash call. An `agent-<id>0` folder is not a match, and a `cwd` with no `agent_id` is not a match.
-- Lost for those calls: the 300 s stall report. The marker holds, so `agent_end_reap` (decision `agent-end-reap-stops-what-a-finished-agent-left`) and the sweep can clean up the leftovers of such a call.
+- Lost for those calls: the 300 s stall report. The marker holds, so `agent_end_reap` (decision `agent-end-reap-stops-leftovers`) and the sweep can clean up the leftovers of such a call.
 - Debt: `worktree-bg-unwatched` (the lost stall report).
 
 Kind: process

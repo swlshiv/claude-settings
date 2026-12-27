@@ -4,8 +4,8 @@
 A full run of test_guard.py can print nothing for minutes, and the stall watch then reports a stall on a
 healthy run. The runner owes a line at least every GUARD_HEARTBEAT seconds of quiet (default 60). The line
 goes to stderr, flushed, and is appended to STALL_WATCH_BEAT when that is set. Each run class runs test_guard.py
-on one family (GUARD_FAMILY=branch-worktree: 64 cases and one log check, 16-18 s per family run) and reads what it
-printed. The watch classes run that family under hooks/stall_watch.py with a short limit. The defs classes run
+on one family (FAMILY: cases and no log check of its own, so a family run does not build every fixture; the class
+FamilyBuildsNoFixture holds it to that) and reads what it printed. The watch classes run that family under hooks/stall_watch.py with a short limit. The defs classes run
 the beat's own defs with a fake clock, so no suite runs. Two cases judge by a count, not by wall time, so machine
 load cannot move them: DefaultIntervalOnFakeClock counts checkpoints on a fake clock, with the suite's own default
 line, and WatcherOnFakeClock runs stall_watch.watch() in this process on a fake clock, where each sleep is one tick
@@ -16,6 +16,8 @@ kill cases started.
 This file also holds the runner's own proofs of its crash scan and its registration hygiene (classes CrashScan and
 RegistrationHygiene). Each runs the runner on a section set of its own, so no suite case is in them.
 
+The GuardShardParts classes pin GUARD_JOBS: a shard run as several processes.
+
 The GuardLoader classes pin how a guard start is loaded. Every guard start runs through hooks/launch_guard.py beside
 the guard, as settings.json does (test_guard.py guard_start). GuardLoaderCount counts the compiles of the guard and of
 each of its modules in those starts: one from a cold cache, none from a warm one, also under PYTHONDONTWRITEBYTECODE=1.
@@ -24,7 +26,7 @@ verdicts. GuardLoaderLocation pins where the cache lives and that a read-only or
 verdict. GuardLoaderCachePath pins that the longest guard cache path keeps its margin under Windows's path limit.
 GuardLauncher pins that the settings.json guard command names the launcher, and that without the launcher
 the same command falls back to the guard with the same verdict. Each runs test_guard.py as a child on one existing
-family of the real suite (LOADER_FAMILY), so a case costs one child run and no clock is read.
+family of the real suite (LOADER_FAMILY, the same family as FAMILY), so a case costs one child run and no clock is read.
 
     python3 hooks/test_guard_beat.py
 """
@@ -64,17 +66,17 @@ os.makedirs(CONFIG_DIR)
 SUITE = os.path.join(HERE, "test_guard.py")
 SUITE_CMD = [sys.executable, SUITE]
 WATCHER = os.path.join(HERE, "stall_watch.py")
-FAMILY = "branch-worktree"
+FAMILY = "sendmessage-session-id"  # builds no full fixture set, and holds both allow and deny cases
 TINY = "0.001"  # a quiet stretch of a millisecond: every checkpoint that finds one beats
 OFF = "100000"  # a quiet stretch no run reaches: the beat never fires
 WATCH_QUIET = "8"  # the watcher's limit in seconds: above the ~2 s import and registration, far below 300 s
-TIMEOUT = 2400 if os.name == "nt" else 900  # a bound against a hang, never an assert. On this PC alone one child run of hooks/test_guard.py on the branch-worktree family took 731 s, so Windows gets 2400 s; POSIX keeps 900 s
+TIMEOUT = 2400 if os.name == "nt" else 900  # a bound against a hang, never an assert. On this PC alone one child run of hooks/test_guard.py, on a family that built every fixture, took 731 s, so Windows gets 2400 s; POSIX keeps 900 s
 CLEAN_WAIT = 10.0  # seconds for a run's holders to end once the run is down: a hang cap, never a pause
 REAL_SECTIONS = os.path.normpath(os.path.join(HERE, "..", "tests", "guard"))  # the section files the runner loads
 PY_SLEEP = [sys.executable, "-c", "import time; time.sleep(300)"]  # a holder: it ends when the test ends it
 PY_IGNORES_TERM = [sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
                                          "print('ready', flush=True); time.sleep(300)"]
-DEFAULT_RUN_SECONDS = 32  # a short quiet stretch: 64 cases, a checkpoint before and after each, 0.25 s of quiet apart
+DEFAULT_RUN_SECONDS = 32  # a short quiet stretch: 128 checkpoints, 0.25 s of quiet apart
 FAKE_JOB_TICKS = 150  # the fake job ends at this watcher sleep: 30 fake seconds at 0.2 s a sleep
 FAKE_BEAT_TICKS = 35  # with beats on, the fake job writes one beat line every 35 sleeps: one each 7 fake seconds
 FAKE_PID = 0  # the fake watch's job pid; the faked job state ignores it
@@ -87,7 +89,7 @@ SUMMARY = "test_guard PASS:"  # the last line of a family run that passed
 # make stdout unbuffered whatever the runner flushes, so a missing flush could not show.
 INHERITED = ("STALL_WATCH_BEAT", "GUARD_HEARTBEAT", "GUARD_FAMILY", "GUARD_SHARD", "GUARD_TESTS",
              "MUTATE_ONLY", "GUARD_TIMING", "PYTHONUNBUFFERED", "GUARD_SECTION_DIR", "GUARD_HOLDER_RECORD",
-             "VERDICT_HANG_SECONDS", "VERDICT_FULL_LOG")
+             "VERDICT_HANG_SECONDS", "VERDICT_FULL_LOG", "GUARD_JOBS", "GUARD_PART", "FIXTURELESS_SHARD")
 
 Run = namedtuple("Run", "rc out err")
 Watched = namedtuple("Watched", "watch_rc watch_out job_rc job_out")
@@ -574,8 +576,8 @@ class BetweenCases(unittest.TestCase):
 class DefaultIntervalOnFakeClock(unittest.TestCase):
     """Control: with GUARD_HEARTBEAT unset, a short quiet stretch prints no beat at the suite's default interval. No
     suite runs. The defs are the suite's parse_heartbeat and beat, and the interval is the suite's own default line,
-    run with an empty environment, not a copy of it here. The stretch is counted on a fake clock: a checkpoint before
-    and after each of the family's 64 cases, 0.25 s of fake quiet apart, DEFAULT_RUN_SECONDS in all."""
+    run with an empty environment, not a copy of it here. The stretch is counted on a fake clock: a checkpoint every
+    0.25 s of fake quiet, DEFAULT_RUN_SECONDS in all."""
 
     def test_no_beat_in_a_short_quiet_stretch_at_the_default_interval(self):
         beat_file = os.path.join(RUN_FOLDER, "default-run-beat.txt")
@@ -1163,7 +1165,7 @@ class SuiteEnvDropsTheCallersKnobs(unittest.TestCase):
 # The child runs one existing family of the real suite: its allow and deny cases carry the expected verdicts, which
 # main gives uncached, so a family that passes under the loader gives the uncached verdicts. The family is small and
 # holds both kinds. A section folder of its own cannot run: the sections depend on one another (LOG_CHECKS_EXTRA).
-LOADER_FAMILY = "sendmessage-session-id"
+LOADER_FAMILY = FAMILY
 GUARD = os.path.join(HERE, "guard.py")
 LAUNCHER = os.path.join(HERE, "launch_guard.py")
 SETTINGS = os.path.join(REPO, "settings.json")
@@ -1718,14 +1720,18 @@ def section_set(name, body):
     return folder
 
 
-def suite_run(folder, only, guard=None):
-    """One run of the runner on the section set of `folder`, with MUTATE_ONLY=`only`, judged by `guard` when given, else
-    by this repository's guard. stdout goes to a file: a `sleep` the suite leaves behind holds a pipe open, and the run
+def suite_run(folder, only=None, guard=None, knobs=None):
+    """One run of the runner on the section set of `folder` (None is the repository's own), with MUTATE_ONLY=`only` when
+    given, judged by `guard` when given, else by this repository's guard, with `knobs` set last. stdout goes to a file: a `sleep` the suite leaves behind holds a pipe open, and the run
     would wait."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GUARD_", "MUTATE_ONLY"))}
-    env.update(GUARD_SECTION_DIR=folder, MUTATE_ONLY=only)
+    if folder:
+        env["GUARD_SECTION_DIR"] = folder
+    if only:
+        env["MUTATE_ONLY"] = only
     if guard:
         env["GUARD_UNDER_TEST"] = guard
+    env.update(knobs or {})
     fd, out_path = tempfile.mkstemp(dir=RUN_FOLDER, suffix=".txt")
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         done = subprocess.run(SUITE_CMD, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=TIMEOUT)
@@ -1910,6 +1916,335 @@ class AllSkippedRunReadsAsCannotRun(unittest.TestCase):
         # No family is set, so the opt-in family's skip row is printed: a skip count above 0 must not turn this into 77.
         got = exit_of(MUTATE_ONLY="no-such-case-name-in-any-family")
         self.assertEqual(got, 1, "a run that matched no case exited %r, not 1" % got)
+
+
+# A section folder of the run-in-parts cases, in place of the real sections: its own stand-ins for what the runner
+# takes from a section, so no guard starts. The runner's own log checks are left out of LOG_CHECKS (_Own), since they copy
+# the real sections. `decide` allows every command but the three the failure cases name.
+TINY_SECTION = """# section 1
+ROOT = os.path.join(RUNNER_RUN, "tiny-root")
+os.makedirs(ROOT, exist_ok=True)
+WINDOWS_CHECKERS = set()
+
+
+def materialize_all():
+    pass
+
+
+def slash(path):
+    return path.replace(os.sep, "/")
+
+
+def carried(fragment, reason):
+    return fragment in reason
+
+
+def names_the_target(reason, rule=None):
+    return None
+
+
+def decide(case):
+    command = case["tool_input"]["command"]
+    if command == "die":
+        os._exit(0)
+    if command.startswith("hang "):
+        with open(command[5:], "w") as marker:
+            marker.write(str(os.getpid()))
+        time.sleep(600)
+    return "allow", ""
+
+
+class _Own(tuple):
+    def __add__(self, more):
+        return _Own(tuple(self) + tuple(m for m in more if not m[0].startswith(("sections:", "ready-budget:"))))
+
+
+LOG_CHECKS_EXTRA = _TaggedLogs()
+FAMILY = "misc"
+"""
+TINY_TAIL = """for number in range(1, 8):
+    add("tiny case %d" % number, "allow", command="echo %d" % number)
+LOG_CHECKS_EXTRA.append(("tiny log check", lambda: (True, "ok")))
+skip_case("tiny skipped case", "no system runs it")
+FAMILY = "fixtureless"
+LOG_CHECKS_EXTRA.append(("tiny opt-in check", lambda: (True, "ok")))
+LOG_CHECKS = _Own() + tuple(LOG_CHECKS_EXTRA)
+"""
+PART_LINE = re.compile(r"^GUARD_SHARD=(\d+/\d+): \d+ of those cases run in this shard$", re.M)
+PAST_END = 999999  # a shard number past the end of any selection of the real sections, so no case runs
+THREE_CPUS = ("import os\nos.cpu_count = lambda: 3\nos.process_cpu_count = lambda: 3\n"
+              "os.sched_getaffinity = lambda pid: {0, 1, 2}\n")
+
+
+def tiny_folder(name, head=""):
+    """A section folder in the run folder named `name`: the stand-ins, then `head` (cases that come first), then
+    seven cases, one log check, one skip row and one opt-in check."""
+    folder = os.path.join(RUN_FOLDER, "tiny-" + name)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "s00001-tiny.py"), "w", encoding="utf-8") as handle:
+        handle.write(TINY_SECTION + head + TINY_TAIL)
+    return folder
+
+
+def local_run(folder, **knobs):
+    """One run of the runner as a local run, or as `knobs` make it."""
+    return suite_run(folder, knobs={"GITHUB_ACTIONS": "", **knobs})
+
+
+def parts_of(run):
+    """The GUARD_SHARD values of the shard lines a run printed, sorted."""
+    return sorted(PART_LINE.findall(run.out))
+
+
+def last_line(run):
+    lines = [line for line in run.out.splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+class GuardShardParts(unittest.TestCase):
+    """GUARD_JOBS=<k> runs a shard as k processes, labelled (i + j*n)/(n*k), and the parent is red when a part is.
+    A part takes the plain cut of its label, except where FULL_BUILD_COST divides the shard (split_over)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tiny_folder("plain")
+
+    def assert_same_case_lines(self, split, single):
+        self.assertTrue(case_lines(single.out), "the one-process run printed no case line (rc %d)" % single.rc)
+        self.assertEqual(sorted(case_lines(split.out)), sorted(case_lines(single.out)),
+                         "the parts did not print each case line exactly once, unchanged")
+
+    def test_every_case_line_prints_once_and_the_sums_match_one_process(self):
+        single = local_run(self.folder)
+        split = local_run(self.folder, GUARD_JOBS="4")
+        self.assertEqual(parts_of(split), ["1/4", "2/4", "3/4", "4/4"], "GUARD_JOBS=4 did not run four parts")
+        self.assert_same_case_lines(split, single)
+        self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
+                         "the parent's summary is not the one-process summary")
+
+    def test_the_full_build_runs_in_one_part_only_where_it_is_weighed(self):
+        # Four log checks in a row that need the full build, the first one red: a plain cut gives one to each of the
+        # four parts. FULL_BUILD_COST is weighed on Windows only, and a section can weigh it anywhere.
+        head = 'def materialize_all():\n    say("tiny full build")\n' + "".join(
+            'LOG_CHECKS_EXTRA.append(("tiny build check %d", lambda: (%r, "ok")))\n' % (n, n > 0) for n in range(4))
+        for name, weigh, builds in (("this system", "", 1 if os.name == "nt" else 4),
+                                    ("weighed", "FULL_BUILD_COST = 188\n", 1)):
+            with self.subTest(name):
+                folder = tiny_folder("builder " + name, weigh + head)
+                single = local_run(folder)
+                split = local_run(folder, GUARD_JOBS="4")
+                self.assertEqual(parts_of(split), ["1/4", "2/4", "3/4", "4/4"], "GUARD_JOBS=4 did not run four parts")
+                self.assert_same_case_lines(split, single)
+                self.assertEqual(split.out.splitlines().count("tiny full build"), builds,
+                                 "the full fixture build did not run in %d parts" % builds)
+                self.assertEqual((split.rc, last_line(split)), (1, last_line(single)),
+                                 "the parent's summary is not the one-process summary")
+        # The rerun that a red part's line prints runs that part's cases, which here its GUARD_SHARD alone does not.
+        printed = re.search(r"(?m)^test_guard FAIL: part GUARD_SHARD=1/4 exited 1; rerun it with (GUARD_.*)$", split.out)
+        self.assertIsNotNone(printed, "the red part's line prints no rerun: %s" % split.out[-600:])
+        rerun = local_run(folder, **dict(knob.split("=", 1) for knob in printed.group(1).split()))
+        share = re.compile(r"(?m)^GUARD_SHARD=1/4: \d+ of those cases run in this shard$")
+        self.assertEqual(share.findall(rerun.out), share.findall(split.out), "the rerun picked another share")
+        self.assertEqual([n for n in range(4) if "tiny build check %d " % n in rerun.out], [0, 1, 2, 3],
+                         "the rerun did not run the red part's log checks")
+        self.assertEqual(rerun.rc, 1, "the rerun of the red part is not red")
+
+    def test_each_log_check_starts_the_hook_clock_anew(self):
+        # A stand-in guard_merge holds a load start an hour old, and each check puts it back there.
+        head = ('import types\n'
+                'clock = sys.modules["guard_merge"] = types.ModuleType("guard_merge")\n'
+                'clock.HOOK_START = time.monotonic() - 3600\n'
+                'def clock_check():\n'
+                '    age, clock.HOOK_START = time.monotonic() - clock.HOOK_START, time.monotonic() - 3600\n'
+                '    return age < 1800, "the hook clock is %d s old" % age\n'
+                'LOG_CHECKS_EXTRA.append(("tiny first clock check", clock_check))\n'
+                'LOG_CHECKS_EXTRA.append(("tiny second clock check", clock_check))\n')
+        run = local_run(tiny_folder("clock", head))
+        for label in ("tiny first clock check", "tiny second clock check"):
+            self.assertRegex(run.out, r"(?m)^PASS .*\] %s\b" % label,
+                             "%r read a hook clock that did not start with it" % label)
+
+    def test_parts_of_a_shard_hold_the_cases_of_that_shard(self):
+        single = local_run(self.folder, GUARD_SHARD="2/3")
+        split = local_run(self.folder, GUARD_SHARD="2/3", GUARD_JOBS="2")
+        self.assertEqual(parts_of(split), ["2/6", "5/6"], "GUARD_SHARD=2/3 with two jobs did not run shards 2 and 5 of 6")
+        self.assert_same_case_lines(split, single)
+        self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
+                         "the parent's summary is not the one-process summary of the shard")
+
+    def test_a_part_with_an_empty_share_is_no_failure(self):
+        single = local_run(self.folder)
+        split = local_run(self.folder, GUARD_JOBS="12")
+        self.assertEqual(len(parts_of(split)), 12, "GUARD_JOBS=12 did not run twelve parts")
+        self.assert_same_case_lines(split, single)
+        self.assertEqual((split.rc, last_line(split)), (0, last_line(single)), "an empty share made the run red")
+
+    def test_a_red_case_makes_the_parent_red(self):
+        folder = tiny_folder("red", 'add("tiny red case", "deny", rule="x", command="echo red")\n')
+        single = local_run(folder)
+        split = local_run(folder, GUARD_JOBS="2")
+        self.assertEqual(parts_of(split), ["1/2", "2/2"], "GUARD_JOBS=2 did not run two parts")
+        self.assertEqual(split.rc, 1, "a red case left the parent's exit code at %d" % split.rc)
+        self.assert_same_case_lines(split, single)
+        self.assertEqual(last_line(split), last_line(single), "the parent's summary does not count the red case")
+        self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*1/2", "no line names the part that was red")
+
+    def test_a_part_that_dies_makes_the_parent_red_and_is_named(self):
+        head = 'add("tiny first", "allow", command="echo")\nadd("tiny dies", "allow", command="die")\n'
+        split = local_run(tiny_folder("die", head), GUARD_JOBS="2")
+        self.assertEqual(split.rc, 1, "a part that died with no summary left the exit code at %d" % split.rc)
+        self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*2/2", "no line names the part that died")
+
+    def test_parts_that_select_different_counts_make_the_parent_red(self):
+        head = 'if os.environ.get("GUARD_SHARD") == "2/2":\n    add("tiny extra", "allow", command="echo")\n'
+        split = local_run(tiny_folder("disagree", head), GUARD_JOBS="2")
+        self.assertEqual(split.rc, 1, "parts that selected different counts left the exit code at %d" % split.rc)
+        self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*selected", "no line names the disagreement")
+
+    def test_parts_whose_shares_do_not_add_up_make_the_parent_red(self):
+        # Part 2/2 takes a smaller share of the same selection, so only the sum of the shares is wrong.
+        head = 'if os.environ.get("GUARD_SHARD") == "2/2":\n    GUARD_SHARD = (2, 3)\n'
+        split = local_run(tiny_folder("short", head), GUARD_JOBS="2")
+        self.assertEqual(split.rc, 1, "parts that ran fewer cases than the shard left the exit code at %d" % split.rc)
+        self.assertRegex(split.out, r"(?m)^test_guard FAIL: the parts ran \d+ cases of this shard's \d+$",
+                         "no line says the shares do not add up")
+
+    def test_a_malformed_jobs_value_stops_before_any_case(self):
+        bad = [("0", {}), ("two", {}), ("-1", {}), ("1.5", {}), ("2", {"MUTATE_ONLY": "tiny case"})]
+        for value, extra in bad:
+            with self.subTest(value=value, **extra):
+                run = local_run(self.folder, GUARD_JOBS=value, **extra)
+                self.assertEqual((run.rc != 0, case_lines(run.out)), (True, []), "GUARD_JOBS=%r ran cases" % value)
+                self.assertIn("GUARD_JOBS", run.out, "the stop does not name GUARD_JOBS")
+
+    @unittest.skipIf(os.name == "nt", "Windows delivers no SIGTERM to a handler")
+    def test_a_signal_to_the_parent_ends_the_parts(self):
+        markers = [os.path.join(RUN_FOLDER, "tiny-hang-%d" % n) for n in (1, 2)]
+        head = "".join('add("tiny hang %d", "allow", command=%r)\n' % (n, "hang " + path)
+                       for n, path in enumerate(markers, 1))
+        folder = tiny_folder("hang", head)
+        env = {k: v for k, v in os.environ.items() if k not in INHERITED}
+        env.update(GUARD_SECTION_DIR=folder, GUARD_JOBS="2", CLAUDE_CONFIG_DIR=CONFIG_DIR)
+        pids = []
+        with tempfile.TemporaryFile(dir=RUN_FOLDER) as out:
+            job = subprocess.Popen(SUITE_CMD, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+            try:
+                deadline = time.monotonic() + 60  # a hang cap, never a pause
+                while len(pids) < 2 and job.poll() is None and time.monotonic() < deadline:
+                    pids = [pid for path in markers for pid in read_pids(path)]
+                    time.sleep(0.05)
+                self.assertEqual(len(set(pids)), 2, "two parts did not run their first case at once")
+                job.send_signal(signal.SIGTERM)
+                job.wait(timeout=CLEAN_WAIT * 3)
+                deadline = time.monotonic() + CLEAN_WAIT
+                while still_alive(pids) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertEqual(still_alive(pids), [], "a part outlived the signalled parent")
+            finally:
+                kill_job(job)
+                for pid in still_alive(pids):
+                    os.kill(pid, signal.SIGKILL)
+
+
+class GuardShardPartsByDefault(unittest.TestCase):
+    """With no GUARD_JOBS, a CI shard runs one process per CPU, and every other run runs one. The runs load the real
+    sections, in a shard past the end, so no case runs. A sitecustomize on PYTHONPATH gives each run three CPUs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpus = os.path.join(RUN_FOLDER, "three-cpus")
+        os.makedirs(cls.cpus, exist_ok=True)
+        with open(os.path.join(cls.cpus, "sitecustomize.py"), "w", encoding="utf-8") as handle:
+            handle.write(THREE_CPUS)
+
+    def parts(self, ci="true", **knobs):
+        """The shard values the parts printed, the parent's own left out."""
+        run = local_run(None, GITHUB_ACTIONS=ci, PYTHONPATH=self.cpus,
+                        GUARD_SHARD="%d/%d" % (PAST_END, PAST_END), **knobs)
+        found = parts_of(run)
+        self.assertTrue(found, "the run printed no shard line (rc %d): %s" % (run.rc, last_line(run)))
+        return found
+
+    def test_a_ci_shard_runs_one_process_per_cpu(self):
+        want = sorted("%d/%d" % (PAST_END * j, PAST_END * 3) for j in (1, 2, 3))
+        self.assertEqual(self.parts(), want, "a CI shard on three CPUs did not run its three parts")
+
+    def test_control_a_local_run_or_a_narrowed_run_is_one_process(self):
+        """A control: today's runner starts one process too."""
+        one = ["%d/%d" % (PAST_END, PAST_END)]
+        section = os.path.join(REAL_SECTIONS, "s02747-shared-tree.py")
+        runs = [{"ci": ""}, {"MUTATE_ONLY": "no-such-case"}, {"GUARD_FAMILY": "misc"}, {"GUARD_TESTS": "windows-slice"},
+                {"GUARD_SECTION_DIR": tiny_folder("default")}, {"GUARD_SECTIONS": section}]
+        for knobs in runs:
+            with self.subTest(**knobs):
+                self.assertEqual(self.parts(**knobs), one, "the run started parts")
+
+
+class FamilyBuildsNoFixture(unittest.TestCase):
+    """A run of FAMILY does not build every fixture. A child loads test_guard.py, puts a marker and an exit in place of
+    the full build (materialize_all), and runs it on FAMILY. With the argument "plant" it first adds one log check to
+    FAMILY that is not fixtureless, which shows the marker does fire. With "skip" it adds one skip row, which reads no
+    fixture, so it builds none."""
+
+    DRIVER = ("import sys; sys.path.insert(0, %r); import test_guard\n"
+              "def built():\n"
+              "    print('FULL FIXTURE BUILD')\n"
+              "    sys.exit(3)\n"
+              "test_guard.materialize_all = built\n"
+              "if sys.argv[1:] == ['skip']:\n"
+              "    test_guard.skip_case('planted: a skip row', 'no system runs it')\n"
+              "    test_guard.LOG_FAMILY['planted: a skip row'] = test_guard.GUARD_FAMILY\n"
+              "    test_guard.LOG_CHECKS += (test_guard.SKIP_ROWS[-1],)\n"
+              "if sys.argv[1:] == ['plant']:\n"
+              "    test_guard.LOG_CHECKS += (('planted: not fixtureless', lambda: (True, '')),)\n"
+              "    test_guard.LOG_FAMILY['planted: not fixtureless'] = test_guard.GUARD_FAMILY\n"
+              "sys.exit(test_guard.main())\n" % HERE)
+
+    def run_driver(self, *args):
+        return subprocess.run([sys.executable, "-c", self.DRIVER, *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=suite_env(), timeout=TIMEOUT)
+
+    def test_a_family_run_builds_no_full_fixture_set(self):
+        done = self.run_driver()
+        self.assertNotIn("FULL FIXTURE BUILD", done.stdout, "a run of the %s family builds every fixture: the beat "
+                         "suite would pay for it in each child run" % FAMILY)
+        self.assertIn(SUMMARY, done.stdout, done.stdout[-800:] + done.stderr[-800:])
+        skip = self.run_driver("skip")
+        self.assertNotIn("FULL FIXTURE BUILD", skip.stdout, "a skip row counts as a check that builds every fixture")
+        self.assertIn("SKIP  planted: a skip row", skip.stdout, skip.stdout[-800:] + skip.stderr[-800:])
+
+    def test_control_a_log_check_that_is_not_fixtureless_builds_it(self):
+        done = self.run_driver("plant")
+        self.assertIn("FULL FIXTURE BUILD", done.stdout, "the marker did not fire for a log check that is not "
+                      "fixtureless, so the case above proves nothing: %s" % done.stderr[-500:])
+
+
+class OneCaseRunLeavesTheArmCheckOut(unittest.TestCase):
+    """macos_arm_problems() walks the syntax tree of every guard module, and a run of one named case (MUTATE_ONLY) does
+    not need it. A child loads test_guard.py, puts a problem in place of the arm check, and runs it on FAMILY: a run
+    that does the check prints the problem and stops."""
+
+    DRIVER = ("import sys; sys.path.insert(0, %r); import test_guard\n"
+              "test_guard.macos_arm_problems = lambda: ['stand-in arm problem']\n"
+              "sys.exit(test_guard.main())\n" % HERE)
+    ONE_NAME = "sendmessage-session-id: to a session_ id is refused"  # a case of FAMILY
+
+    def run_driver(self, only=None):
+        env = suite_env()
+        if only:
+            env["MUTATE_ONLY"] = only
+        return subprocess.run([sys.executable, "-c", self.DRIVER], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=env, timeout=TIMEOUT)
+
+    def test_a_family_run_does_the_arm_check(self):
+        """Control: with no case filter the check runs."""
+        done = self.run_driver()
+        self.assertIn("macos arm check FAIL: stand-in arm problem", done.stdout, done.stderr[-500:])
+
+    def test_a_one_case_run_leaves_the_arm_check_out(self):
+        done = self.run_driver(self.ONE_NAME)
+        self.assertNotIn("macos arm check FAIL", done.stdout, "a run of one named case still ran the arm check")
+        self.assertEqual(done.returncode, 0, done.stdout[-800:] + done.stderr[-800:])
 
 
 if __name__ == "__main__":

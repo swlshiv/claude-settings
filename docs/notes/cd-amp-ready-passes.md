@@ -1,0 +1,1 @@
+- cd-amp-ready-passes: `cd <dir> & merge N --ready` passes both ready guards, `lane_ready_hit` and `repo_proof_hit` in `hooks/guard_merge.py`. Claude is unlikely to write that form. The cause is not read. Found by the round 1 review of PR 5761, on main too. Seen: 2026-12-24 x1

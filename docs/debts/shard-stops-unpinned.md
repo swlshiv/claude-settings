@@ -6,4 +6,4 @@
 
 **Decision.** lanes-run-no-full-ci-job (a lane runs no full CI job, and the lint runs the mutation test shards on a touched head).
 
-**Retire.** Closed by a test-author who pins each of the three stops with a case in `merge/test_lane_lint.py`. Each case goes red on a mutant that removes its stop.
+**Retire.** Closed by a test-author who pins each of the three stops with a case in `merge/test_merge_lane_mutate.py`. Each case goes red on a mutant that removes its stop.

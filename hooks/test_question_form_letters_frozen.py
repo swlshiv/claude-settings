@@ -62,6 +62,7 @@ def opt(key, label, option_id, **extra):
     """An option as a session writes it: key, id and label, with the gain and lose lines a decision needs."""
     found = {"key": key, "id": option_id, "label": label, "gain": "The change lands today.",
              "lose": "Nobody reads it first."}
+    found["source"] = tcj.LOSS_SOURCE
     found.update(extra)
     return found
 

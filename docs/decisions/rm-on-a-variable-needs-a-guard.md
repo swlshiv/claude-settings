@@ -9,14 +9,14 @@ Bypass-mode sessions must not wait on the owner for Claude Code's critical-path 
    - Otherwise: name the one directory as a literal path. This covers inherited names such as `$OLDPWD`, positionals, `read` loops, and every other binding. The remedy never computes a path, because a computed path such as `/Users/<you>/*` could wipe the home folder.
 
    If the guard cannot read a target, the refusal gives the literal-path reason. A read error never lets a command through unjudged. The agent retries, and the owner sees no prompt. This is an allow-list, because a deny-list of unsafe sources missed classes through many review rounds.
-2. `hooks/rm_prompt_answer.py`, a `PermissionRequest` hook on Bash, answers the prompt that remains. It answers allow only when all of these hold:
+2. `hooks/rm_prompt_answer.py`, a `PermissionRequest` hook, answers the prompt that remains. It answers allow only when all of these hold:
    - The session is in bypass mode: `permission_mode` is `bypassPermissions`.
    - The command is only assignments and `rm` calls.
    - Each `rm` target is one `${NAME:?}` expansion followed only by plain folder names. No `..`, glob, brace, `~`, `$HOME`, `$PWD`, second expansion or substitution.
    - Each NAME is assigned once, in the same command, to a literal. `_rm_target_bad` in `hooks/guard.py` says the literal is not a critical path. That function is the one home.
    - The command binds no other name. `IFS` and `PATH` are refused outright, bound or expanded: a bound `IFS` splits an unquoted expansion into two targets, and a bound `PATH` picks the `rm` that runs.
 
-   Every other request prints nothing. The prompt reaches the owner unchanged. These still prompt, on purpose:
+   Outside auto mode, every other request prints nothing and the prompt reaches the owner unchanged (auto mode: decision `auto-mode-owner-acts`, "No prompt in auto mode"). These still prompt, on purpose:
    - the `for d in …; do rm -rf "${S:?}/${d:?}"; done` form;
    - `export S=`, a value set twice, `/bin/rm`, `command rm`, `rm --recursive`;
    - a redirect, `|| true`, `&`, a trailing slash on the target, and a prefix assignment `S=x rm`.

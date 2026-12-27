@@ -1,1 +1,0 @@
-- suite-stage-whole-runs-pass: Whole runs by directory (pytest lint/, unittest discover, node --test dir/) and caffeinate pass the suite-stage check (#4732 review). Seen: 2026-12-12 x1

@@ -80,7 +80,8 @@ owner never gave. Risk kind: incident.
 - A call with no claim sentence starts no process. The text is first tested for the claim word and an item
   reference. Those tests are regex tests in the running hook.
 - A claim sentence starts at most two processes. Both are `git`: `git for-each-ref`, then one `git grep`. The
-  second runs only when a ref exists. One 5 second deadline covers both. The layout and folder reads open files
+  second runs only when a ref exists. Each stops only on the hook's silence
+  window, with no total time (decision `hang-stop`). The layout and folder reads open files
   only.
 - Files written: none. A refusal appends to guard.log, as every refusal does.
 - Runs on each call to one of the three judged tools.

@@ -1,0 +1,1 @@
+- missing-gitdir-test-cloud-red: `test_a_rebuild_refuses_a_copy_whose_git_file_points_at_a_missing_gitdir` in skills/waiting-page/test_export_page.py fails in the cloud container, because git there words the error differently. Whether GitHub runs the case was not checked. Source: fix check of #5664, 257 cases run, 1 failed. Seen: 2026-12-24 x1

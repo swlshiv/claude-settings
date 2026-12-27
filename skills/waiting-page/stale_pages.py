@@ -38,7 +38,7 @@ beside this script, and needs no hooks/ folder.
 
 Single-page mode (the writer, at each wake and before each republish):
 
-    python3 ~/.claude/skills/waiting-page/stale_pages.py --page <fetched.html> [--write <out.html>] [--main <page.html>] [--items <file|folder>] [--answers <file|folder>]
+    python3 ~/.claude/skills/waiting-page/stale_pages.py --page <fetched.html> [--write <out.html>] [--main <page.html>] [--items <file|folder>] [--answers <file|folder>] [--asks <file|folder>]
 
 One verdict line names the template source: `origin/main <short sha>` or the --main path. Exit 0
 current, 1 behind, 2 unknown. Unknown: the file is missing or empty, it holds no designData block
@@ -68,6 +68,14 @@ answers/<id> is kept`, then the remedy: when its wait has ended, drop `waits` an
 a closed item with a `lane` and a `lastAnswer` (routed: its answer stays until the done report), an item with `arbiter` true, a park answer (`park.<id>`, `parked: true` or `act: "park"`), an answer with no item. An unreadable file, a folder without the marker,
 unreadable items, an items folder without the marker, or --answers without --items print one `kept-answer: unknown (...)` line, with no other kept-answer line.
 The folder loader is export_page.docs_in, the one home of reading that folder.
+Ask lines, one judge (ask_lines) for --asks, --unread and --store: one line per ask with no `reply` (a string with a
+non-blank character), whatever else it holds, oldest `at` first: `ask-unread <id> (asked <at>)`, or
+`ask-unanswered <id> (read <read>, asked <at>)` when it has a `read`. `?` stands for a missing `at`. The `text` is never
+printed.
+--asks, with --items, names the asks the session saved with `ArtifactData list asks`, in the same two shapes, read as
+--answers is. Its ask lines come last and leave the exit code. An unreadable file, a folder without the marker or an ask
+that is not an object prints an `ask: unknown (...)` line, as does --asks without --items. --answers with no --asks
+prints `ask: unknown (--asks not given, so no ask was checked)`.
 With --items and the env ROADMAP_STEPS_FOLDER naming the record's roadmap/data/steps folder (no CLI flag), an open item whose `home` reads `step <id>` (the keyword in any case) or is a bare <id>
 names a step whose status is done, dropped or done-obsolete prints `found-false: item <n> (<id>): ...` after the other lines. A folded step waits on purpose, so it is never flagged.
 A bare id may also be a decision or debt id, so its line adds "if <id> is a decision or debt id, leave it open". The line names the home, its
@@ -111,6 +119,19 @@ the env ROADMAP_STEPS_FOLDER. When it is unset, or the folder holds no step file
 `unknown:` line. So does a step folder reader (lint/ruled_store.py) that cannot be loaded, here and in --unread; --items says so on stderr.
 Cost: one python process, reads 3 files (plus the step files with ROADMAP_STEPS_FOLDER), writes none, starts no git, no timer.
 
+Store mode, for a repo whose page moved to the hosted page: its store is the folder waiting/ on the record branch.
+
+    python3 ~/.claude/skills/waiting-page/stale_pages.py --store <waiting folder>
+
+The folder holds bare docs at <collection>/<doc id>.json, with no .complete marker. One run prints the lines of --items
+with --answers, of --unread (the ask lines included) and of --parked (the same judges, the same words, the env ROADMAP_STEPS_FOLDER included), with
+no page verdict, then `next item number: <n>`, one above the highest `n` of items/. An item whose `n` is not a whole number
+prints one `unknown:` line naming it, and no next number is printed. A `woke` in meta/page is ignored, so
+it hides no answer: an answer is unread until a receipt reads it. A missing collection folder is empty. A missing store
+folder, a folder with no meta/page.json, or a doc that is not one JSON object prints one `unknown:` line and exits 2, with no other line. Else exit 2 with any
+`unknown:` line, 1 with any other line to act on, 0 with none. No git start and no network beyond the gh calls of `waits`,
+except the origin read of a set step folder, as --items.
+
 Unread mode, run by the writer at a comment wake, never at turn start (SKILL.md, "Read the answers").
 The writer writes `woke` at the end of each turn start and each comment wake, as one `ArtifactData update meta/page`
 per wake that carries only `woke` (ISO UTC with a trailing Z). It writes none while the stale-pages check prints
@@ -118,8 +139,8 @@ per wake that carries only `woke` (ISO UTC with a trailing Z). It writes none wh
 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --unread <dir>
 
-<dir> holds four files the session saved from the store: meta.json (the data of meta/page, an object), items.json,
-answers.json and receipts.json (a list of {"id", "data"} entries each). One line per item answer the writer has not
+<dir> holds five files the session saved from the store: meta.json (the data of meta/page, an object), items.json,
+answers.json, receipts.json and asks.json (a list of {"id", "data"} entries each). One line per item answer the writer has not
 read back, in answers.json order, then exit 1:
 `answer-unread <id> (item <n>, owner <owner>, answered <at>, before wake <woke>)`
 (`?` for a missing n or owner). An answer is listed when it is an item answer (not `park.<id>`, `parked: true` or
@@ -152,11 +173,13 @@ to <addr>, whatever the wake.
 `answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item whose `lastAnswer` (not a park) is after DELIVERY_CUTOFF,
 compared as instants (an unreadable `at` is judged), is not routed (routed_answer) and has no recorded send to <addr>.
 A recorded send is a receipt `delivered` entry {addr, msg, at} with that `addr` and an `at` at or after the answer's.
-Neither line prints answer text. Both come after the other lines and before any unknown line, and each makes the exit 1. A step file that
+Neither line prints answer text. Both come after the other lines and before any unknown line, and each makes the exit 1.
+The ask lines come after them, before any unknown line, and each makes the exit 1. An ask that is not an object prints an
+`unknown:` line naming it. A step file that
 cannot be read, or a folder that cannot be listed, prints an `unknown:` line and exits 2.
 With the folder unset, an answer either line would judge, whose home has a step form (`step <id>`, or a bare id), adds one last line
 `note: ROADMAP_STEPS_FOLDER is unset, so no step lane was checked`, once per run. It leaves the exit code as it is.
-Cost: one python process, reads 4 files, and with the folder set lists it once, reads each step file and the checkout's git config;
+Cost: one python process, reads 5 files, and with the folder set lists it once, reads each step file and the checkout's git config;
 writes none, starts no git, no timer.
 
 Close-batch mode, run by the item's owner at step 1 and 2 of "Route and close" (SKILL.md):
@@ -222,7 +245,7 @@ reply.
 Cost: one python process, reads 2 files, writes none, starts no git, no timer.
 
 Cost: one python process, at most one read-only git process (no fetch, no network, stopped only on a hang; --session-line at most two, see its mode), no
-extra process for --answers (it reads one more file, a folder one per answer), no
+extra process for --answers or --asks (each reads one more file, a folder one per doc), no
 file written without --write but the hang stop's temp files, no timer, thread or child left running. Single-page mode never imports `layout`; batch and session-line modes do.
 Without --items: 0 gh processes. With it: one gh process per open item with a `waits` field, at most WAIT_CAP, each
 run to its end, stopped only on a hang (its temp files are removed), before the next (a lane line starts none); no timer,
@@ -572,8 +595,8 @@ def read_published(root):
         return None
 
 
-# The page-built stamp: triage writes it on the record branch at each republish of the live page, after the publish
-# succeeds, so a fresh cloud container (no local stamp) can read it. JSON {"blob": ..., "at": ...}.
+# The page-built stamp: hooks/page_built_write.py writes it on the record branch after each successful republish of the
+# live page, so a fresh cloud container (no local stamp) can read it. JSON {"blob": ..., "at": ...}.
 #   blob: the 40-hex git blob sha of skills/waiting-page/page.html at origin/main at the republish (what read_origin_main
 #         returns as its sha; `git rev-parse origin/main:skills/waiting-page/page.html`). Written only from a real
 #         republish: a stamp for a build that did not happen would hide a stale page.
@@ -615,21 +638,26 @@ def read_record_stamp(root):
 
 
 def session_line(root, main_checkout=None, blob=None, url=None):
-    """One line about the repo's page, or "". A repo with no page in its extras gives "". No stamp at all gives the freshness-unknown
+    """One line about the repo's page, or "". A repo with no page in its extras gives "", and so does a hosted one
+    (lint/layout.py hosted_page): its frozen claude.ai page is never republished. The page mark is read only when a line is
+    about to print. No stamp at all gives the freshness-unknown
     line (FRESHNESS_UNKNOWN_LINE): an unread state is named, never reported as behind and never silent. Either stamp (the page-built stamp on the record branch, the local stamp) equal to main's blob gives
     "". Otherwise the behind line. A missing or unreadable page-built stamp leaves the local stamp alone (decision
     page-stale-publish). With stamps but main unreadable, "" too. `blob` is main's blob sha when the caller already read it
-    ("" for unreadable); None reads it here. `url` is layout.waiting_page(root) when the caller already read it."""
+    ("" for unreadable); None reads it here. `url` is layout.waiting_page(root, hosted=False) when the caller already
+    read it."""
     import layout
-    url = url or layout.waiting_page(root)
+    url = url or layout.waiting_page(root, hosted=False)
     if url == "unknown":
         return ""
     stamps = [x for x in (read_record_stamp(root), read_stamp(root)) if x]
     if not stamps:
-        return FRESHNESS_UNKNOWN_LINE % url
+        return "" if layout.hosted_page(root) else FRESHNESS_UNKNOWN_LINE % url
     if blob is None:
         blob = main_blob(main_checkout)
     if not blob or blob in stamps:
+        return ""
+    if layout.hosted_page(root):
         return ""
     return ("waiting page %s is behind main's page.html: it was last published from another version. "
             "The writer runs stale_pages.py --page <file> --write <out> and publishes <out> "
@@ -641,12 +669,18 @@ TURN_ORDER = " The page writer republishes this page first, before other work. A
 
 
 def turn_line(root, url, base):
-    """session_line plus TURN_ORDER, once per session per version of main's page.html, else "". `url` is the page the
-    root's own extras file names, or None for a root with no extras file, whose default branch's file then names it. `base`
-    is the session's file stem. git runs only when `url` or a file in `watched` changed since this session's last check,
+    """session_line plus TURN_ORDER, once per session per version of main's page.html, else "". `url` is the page's
+    claude.ai link, or None to read it here: from the root's own extras file on each call, and a root whose file names no
+    page gets ""; a root with no extras file reads the default branch's, after the cache check. `base` is the session's
+    file stem. git runs only when `url` or a file in `watched` changed since this session's last check,
     which <base>.pagecheck records. <base>.pageshown is the mark: one line per version already printed. packed-refs is
     watched because a packed ref has no file of its own. Each prompt, before the cache check, it reads the extras file and imports
     ruled_store (record_ref) to name the record branch's ref file; with no lint/ or an unreadable key that ref is left out."""
+    if url is None and os.path.isfile(os.path.join(root, ".claude", "layout-extras.json")):
+        import layout
+        url = layout.waiting_page(root, hosted=False)
+        if url == "unknown":
+            return ""
     checkout = checkout_of(HERE) or pointer_checkout()
     watched = [url]
     record = record_ref(root)
@@ -669,21 +703,23 @@ def turn_line(root, url, base):
         pass
     if url is None:
         import layout
-        url = layout.waiting_page(root)
-    line = ""
+        url = layout.waiting_page(root, hosted=False)
+    line = version = ""
     if url != "unknown":
         blob = main_blob(checkout) or ""
-        line = session_line(root, checkout, blob=blob, url=url)
-    os.makedirs(os.path.dirname(base), exist_ok=True)
-    if line:
         version = "%s %s" % (url, blob)
         try:
-            with open(base + ".pageshown", "a+", encoding="utf-8") as f:
-                f.seek(0)
-                if version in f.read().splitlines():
-                    line = ""
-                else:
-                    f.write(version + "\n")
+            with open(base + ".pageshown", encoding="utf-8") as f:
+                shown = version in f.read().splitlines()
+        except OSError:
+            shown = False  # an unread mark file: the line is judged again
+        if not shown:  # a shown version prints nothing more, so it reads no stamp and no page mark
+            line = session_line(root, checkout, blob=blob, url=url)
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    if line:
+        try:
+            with open(base + ".pageshown", "a", encoding="utf-8") as f:
+                f.write(version + "\n")
         except OSError:
             return line + TURN_ORDER  # no mark, so no check file either: the next turn reads again
     try:
@@ -695,12 +731,12 @@ def turn_line(root, url, base):
 
 
 def load_docs(path, what="items", keyed=False):
-    """(docs, complete): the saved `what` ("items" or "answers") as a list from a JSON list file, or the folder `ArtifactData list` saves. `complete` is False
+    """(docs, complete): the saved `what` ("items", "answers" or "asks") as a list from a JSON list file, or the folder `ArtifactData list` saves. `complete` is False
     for a folder without the marker the session leaves after the last list page, since a stopped fetch may lack docs. With `keyed`, each doc is
     (doc id, data): the file name of a folder doc, None for a bare list entry, whose data alone says which item it answers. A list entry shaped
     {"id": str, "data": dict} (what `ArtifactData list` returns) unwraps to (id, data), as a folder doc does, with or without `keyed`; so `--items`
     reads that shape's data, where it once read the wrapper. Raises ValueError with the cause."""
-    from export_page import MARKER, Stop, docs_in, load_json  # lazy: only --items and --answers read a folder
+    from export_page import MARKER, Stop, docs_in, load_json  # lazy: only --items, --answers and --asks read a folder
     try:
         if os.path.isdir(path):
             found = docs_in(path, path)
@@ -1004,12 +1040,32 @@ def found_false_lines(items, steps, page_repo=None):
     return lines
 
 
+def step_folder_lines(items):
+    """The found-false and home-not-step lines of `items` against the env's step folder; [] with no folder set."""
+    # Only the home names the step folder's variable, so with no reader a set folder cannot be told from an unset one: stdout stays
+    # that of an unset run, and stderr says no folder was checked.
+    try:
+        reader = step_reader()
+    except ValueError as err:
+        print("stale_pages: no step folder was checked: %s" % err, file=sys.stderr)
+        return []
+    folder = reader.step_folder()
+    if not folder:
+        return []
+    try:
+        from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
+        return found_false_lines(items, statuses_of_files(listed_step_files(folder)), _page_repo(folder))
+    except ValueError as err:
+        return ["found-false: unknown (%s)" % err]
+
+
 def single_page(argv):
     """Exit 0 current, 1 behind, 2 unknown for one fetched page. Writes a file only with --write, never on unknown.
     With --items, prints after the verdict line one wait line per open item with a `waits` field, and one lane line per open
     item with a `lane` and a `lastAnswer` and no `waits`. With --answers too, one kept-answer line per closed item whose answer is kept, and per open item whose answer is older than its `added`.
     With --items and the env ROADMAP_STEPS_FOLDER (the record's roadmap/data/steps), one found-false line per open item whose home (`step <id>` or a bare id) is done, dropped
     or done-obsolete, and one home-not-step line per open decision or task whose home names no step of that folder; unset, none of either.
+    With --asks too, the ask lines come last (ask_lines).
     The exit code stays the verdict's."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--page", required=True)
@@ -1017,6 +1073,7 @@ def single_page(argv):
     ap.add_argument("--main")
     ap.add_argument("--items")
     ap.add_argument("--answers")
+    ap.add_argument("--asks")
     args = ap.parse_args(argv)
     code = page_verdict(args)
     if args.items is not None:
@@ -1034,25 +1091,44 @@ def single_page(argv):
                 lines += kept_answer_lines(items, answers, complete, answers_complete)
             except ValueError as err:
                 lines.append("kept-answer: unknown (%s)" % err)
-        # Only the home names the step folder's variable, so with no reader a set folder cannot be told from an unset one: stdout stays
-        # that of an unset run, and stderr says no folder was checked.
-        try:
-            reader = step_reader()
-        except ValueError as err:
-            print("stale_pages: no step folder was checked: %s" % err, file=sys.stderr)
-        else:
-            folder = reader.step_folder()
-            if folder:
-                try:
-                    from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
-                    lines += found_false_lines(named, statuses_of_files(listed_step_files(folder)), _page_repo(folder))
-                except ValueError as err:
-                    lines.append("found-false: unknown (%s)" % err)
+        lines += step_folder_lines(named)
+        if args.asks is not None:
+            try:
+                asks, asks_complete = load_docs(args.asks, "asks", keyed=True)
+                if not asks_complete:
+                    raise ValueError("the asks folder may be cut short: it has no .complete marker")
+                found, bad = ask_lines(asks)
+                lines += found + ["ask: unknown (ask %s is not an object)" % k for k in bad]
+            except ValueError as err:
+                lines.append("ask: unknown (%s)" % err)
+        elif args.answers is not None:
+            lines.append("ask: unknown (--asks not given, so no ask was checked)")
         for line in lines:
             print(line)
-    elif args.answers is not None:
-        print("kept-answer: unknown (--answers needs --items)")
+    else:
+        if args.answers is not None:
+            print("kept-answer: unknown (--answers needs --items)")
+        if args.asks is not None:
+            print("ask: unknown (--asks needs --items)")
     return code
+
+
+def ask_lines(asks):
+    """(the ask-unread and ask-unanswered lines, oldest first, the ids of asks that are not objects) for (doc id, data)
+    pairs: the one judge of an ask. A None id is a bare list entry, named by its own `id`."""
+    found, bad = [], []
+    for doc_id, ask in asks:
+        name = doc_id if doc_id is not None else ask.get("id", "?") if isinstance(ask, dict) else "?"
+        if not isinstance(ask, dict) or "data" in ask:  # "data": a wrapper load_docs could not open
+            bad.append(name)
+            continue
+        if has_text(ask.get("reply")):
+            continue
+        at, read = ask.get("at", "?"), ask.get("read")
+        line = ("ask-unanswered %s (read %s, asked %s)" % (name, read, at) if has_text(read)
+                else "ask-unread %s (asked %s)" % (name, at))
+        found.append((parse_utc(at) or 0, str(name), line))
+    return [line for _, _, line in sorted(found)], bad
 
 
 def page_verdict(args):
@@ -1176,6 +1252,15 @@ def parked_mode(argv):
         if not ok:  # a file of the wrong shape is never read as clean or stale
             print("unknown: %s.json is not %s" % (name, "an object" if name == "meta" else "a list"))
             return 2
+    lines, unknown = judge_parked(meta, items, answers, now)
+    out = lines + unknown
+    print("\n".join(out) if out else "parked: clean")
+    return 2 if unknown else 1 if lines else 0
+
+
+def judge_parked(meta, items, answers, now):
+    """(the parked and park-answer lines, the `unknown:` lines) for docs in memory: the one judge of --parked and --store.
+    `meta` is meta/page's data, `items` and `answers` lists of {"id", "data"}, `now` epoch seconds."""
     entries = lambda rows: [r for r in rows if isinstance(r, dict)]
     data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
     open_ids = {r.get("id") for r in entries(items) if data(r).get("status") != "closed"}
@@ -1206,38 +1291,128 @@ def parked_mode(argv):
             unknown.append("unknown: the park answer %s has no readable at" % key)
         elif now - at > PARK_ANSWER_MAX_AGE:
             lines.append("park-answer-old %s" % key)
-    out = lines + unknown
-    print("\n".join(out) if out else "parked: clean")
-    return 2 if unknown else 1 if lines else 0
+    return lines, unknown
 
 
 def unread_mode(argv):
     """`--unread <dir>`: name each item answer the writer has not read back, and with the step folder set, each lane to tell of an answer
-    and each answered item whose step's lane has no recorded send. Four saved files, the step files and no clock."""
+    and each answered item whose step's lane has no recorded send. Five saved files, the step files and no clock."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--unread", required=True)
     args = ap.parse_args(argv)
     try:
         loaded = {}
-        for name in ("meta", "items", "answers", "receipts"):
+        for name in ("meta", "items", "answers", "receipts", "asks"):
             with open(os.path.join(args.unread, name + ".json"), encoding="utf-8") as f:
                 loaded[name] = json.load(f)
     except (OSError, ValueError) as err:
         print("unknown: cannot read %s.json in %s (%s)" % (name, args.unread, err))
         return 2
-    meta, items, answers, receipts = loaded["meta"], loaded["items"], loaded["answers"], loaded["receipts"]
+    meta, items, answers, receipts, asks = (loaded[k] for k in ("meta", "items", "answers", "receipts", "asks"))
     for name, ok in (("meta", isinstance(meta, dict)), ("items", isinstance(items, list)),
-                     ("answers", isinstance(answers, list)), ("receipts", isinstance(receipts, list))):
+                     ("answers", isinstance(answers, list)), ("receipts", isinstance(receipts, list)),
+                     ("asks", isinstance(asks, list))):
         if not ok:  # a file of the wrong shape is never read as clean or listed
             print("unknown: %s.json is not %s" % (name, "an object" if name == "meta" else "a list"))
             return 2
-    entries = lambda rows: [r for r in rows if isinstance(r, dict)]
-    data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
     woke_text = meta.get("woke")
     woke = parse_utc(woke_text) if woke_text is not None else None
     if woke_text is not None and woke is None:  # an unreadable wake is never read as "no wake"
         print("unknown: meta woke is not an ISO time (%s)" % woke_text)
         return 2
+    lines, unknown, note = pass_on_lines(items, answers, receipts, asks, woke, woke_text)
+    out = lines + unknown
+    print("\n".join(out) if out else "unread: clean")
+    if note:
+        print(note)
+    return 2 if unknown else 1 if lines else 0
+
+
+def pass_on_lines(items, answers, receipts, asks, woke, woke_text):
+    """(the lines of what is left to pass on, the `unknown:` lines, the unchecked-lane note or "") for docs in memory, with
+    the env's step folder: what --unread and --store print. `asks` is a list of {"id", "data"}; the other arguments are
+    judge_answers' own."""
+    entries = lambda rows: [r for r in rows if isinstance(r, dict)]
+    data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
+    unknown = []
+    reader, files, page_repo = None, None, None
+    try:
+        reader = step_reader()
+        folder = reader.step_folder()
+    except ValueError as err:
+        folder = None
+        unknown.append("unknown: %s" % err)
+    if folder:
+        from question_form import _page_repo  # the one reader of a checkout's origin, as --items uses it
+        files = {}
+        try:
+            files = {slug: (value, error) for slug, value, error in listed_step_files(folder)}
+        except ValueError as err:
+            unknown.append("unknown: %s" % err)
+        page_repo = _page_repo(folder)
+    lines, notify, undelivered, unchecked = judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown)
+    # An open item whose lane wait is flagged (`holdsLane` true) names its lane, whatever its `waits`. `holds` alone is a merge or PR wait: no lane to name.
+    for r in entries(items):
+        item = data(r)
+        if item.get("status") != "closed" and item.get("holdsLane") is True and not has_text(item.get("lane")):
+            lines.append("lane-missing %s (item %s, owner %s)" % (r.get("id"), item.get("n", "?"), item.get("owner", "?")))
+    found, bad = ask_lines([(r.get("id"), r.get("data")) if isinstance(r, dict) else (None, r) for r in asks])
+    lines += notify + undelivered + found
+    unknown += ["unknown: ask %s is not an object" % k for k in bad]
+    note = ""
+    if unchecked and reader:  # with no reader, the unknown line above says why nothing was checked
+        note = "note: %s is unset, so no step lane was checked" % reader.STEP_FOLDER_ENV
+    return lines, unknown, note
+
+
+def store_mode(argv):
+    """`--store <waiting folder>`: every line of --items, --answers, --unread and --parked, from the store on the record
+    branch, then the next free item number. Exit 2 unknown, else 1 with a line to act on, else 0."""
+    ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
+    ap.add_argument("--store", required=True, metavar="FOLDER",
+                    help="the `waiting` folder of the record branch (<collection>/<id>.json): print its wait, kept-answer, "
+                         "found-false, home-not-step, unread, delivery and parked lines and the next free item number. A folder "
+                         "with no meta/page.json, or an item whose `n` is not a whole number, is unknown (exit 2)")
+    args = ap.parse_args(argv)
+    from export_page import Stop, store_docs  # lazy, as load_docs: only a folder read needs it
+    try:
+        docs = {name: store_docs(args.store, name) for name in ("items", "answers", "receipts", "meta", "asks")}
+    except Stop as err:
+        print("unknown: %s" % str(err).replace("unknown - ", "", 1))
+        return 2
+    items, answers, receipts, asks = ([{"id": k, "data": v} for k, v in docs[name].items()]
+                                      for name in ("items", "answers", "receipts", "asks"))
+    named = [dict(v, id=k) for k, v in docs["items"].items()]
+    lines = wait_lines(named) + kept_answer_lines(list(docs["items"].items()), list(docs["answers"].items()))
+    lines += step_folder_lines(named)
+    # No `woke`: a store answer is unread until a receipt reads it, so a wake written there hides none.
+    passed, unknown, note = pass_on_lines(items, answers, receipts, asks, None, None)
+    parked, parked_unknown = judge_parked(docs["meta"].get("page", {}), items, answers,
+                                          datetime.datetime.now(datetime.timezone.utc).timestamp())
+    lines += passed + parked
+    unknown += [line for line in parked_unknown if line not in unknown]
+    for line in lines + unknown:
+        print(line)
+    if note:
+        print(note)
+    unnumbered = ["unknown: the n of item %s is not a whole number" % k for k, v in docs["items"].items() if type(v.get("n")) is not int]
+    for line in unnumbered:
+        print(line)
+    if not unnumbered:  # a number skipped over could be handed out again, so none is named
+        print("next item number: %d" % (max((v["n"] for v in docs["items"].values()), default=0) + 1))
+    if unknown or unnumbered or any(line.startswith(("found-false: unknown", "kept-answer: unknown")) for line in lines):
+        return 2
+    return 1 if lines else 0
+
+
+def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown):
+    """What is left to pass on, for docs in memory: the one judge of --unread and of the store writer (store_write.pass_on).
+    `items`, `answers` and `receipts` are lists of {"id", "data"}. `woke` is the parsed time of `woke_text`, or None.
+    `files` is {step id: (parsed value, error text)}, or None when no step folder can be read. `page_repo` is the repo of
+    those steps. -> (the answer-unread and answer-needs-reply lines, the notify-step-lane lines, the answer-undelivered
+    lines, the homes whose step lane went unchecked). Each thing that cannot be read adds an `unknown:` line to `unknown`."""
+    entries = lambda rows: [r for r in rows if isinstance(r, dict)]
+    data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
     item_data = {}
     for r in entries(items):
         item_data.setdefault(r.get("id"), data(r))
@@ -1245,30 +1420,17 @@ def unread_mode(argv):
     for r in entries(receipts):
         reads.setdefault(r.get("id"), []).append(data(r).get("read"))
         receipt_docs.setdefault(r.get("id"), []).append(data(r))
-    lines, notify, undelivered, unknown = [], [], [], []
-    reader, folder, files, page_repo = None, None, {}, None
-    try:
-        reader = step_reader()
-        folder = reader.step_folder()
-    except ValueError as err:
-        unknown.append("unknown: %s" % err)
-    if folder:
-        from question_form import _page_repo, off_page_repo  # the one reader of a checkout's origin and the one repo compare, as --items uses them
-        try:
-            files = {slug: (value, error) for slug, value, error in listed_step_files(folder)}
-        except ValueError as err:
-            unknown.append("unknown: %s" % err)
-        page_repo = _page_repo(folder)
-
+    lines, notify, undelivered = [], [], []
     unchecked = []  # the homes a run with no step folder could not check, so its silence is not read as delivered
 
     def lanes_of(item):
-        """The (step, lane) pairs of the item's home. None with the folder unset, or for another repo's item, whose step is on that roadmap."""
-        if not folder:
+        """The (step, lane) pairs of the item's home. None with no step folder, or for another repo's item, whose step is on that roadmap."""
+        if files is None:
             # With no folder a step cannot be looked up, so any one-word name counts as one; `decision <slug>` and prose do not.
             if any(name and not any(c.isspace() for c in name) for name in home_step_names(item.get("home"))):
                 unchecked.append(item.get("home"))
             return []
+        from question_form import off_page_repo  # the one repo compare, as --items uses it; here, so no step folder needs no hooks/
         if off_page_repo(item.get("repo"), page_repo):
             return []
         return home_lanes(item.get("home"), files, unknown)
@@ -1314,11 +1476,6 @@ def unread_mode(argv):
                     "waits" not in item and not (has_text(item.get("reply")) and reply_at is not None and reply_at > asked_at(data(r)))):
                 lines.append("answer-needs-reply %s (item %s, owner %s, answered %s)" % (
                     key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"]))
-    # An open item whose lane wait is flagged (`holdsLane` true) names its lane, whatever its `waits`. `holds` alone is a merge or PR wait: no lane to name.
-    for r in entries(items):
-        item = data(r)
-        if item.get("status") != "closed" and item.get("holdsLane") is True and not has_text(item.get("lane")):
-            lines.append("lane-missing %s (item %s, owner %s)" % (r.get("id"), item.get("n", "?"), item.get("owner", "?")))
     # A closed item's answer has left answers/, so it is read from `lastAnswer`. An unreadable `at` is judged as new, as home_judged does.
     cutoff = parse_utc(DELIVERY_CUTOFF)
     for r in entries(items):
@@ -1331,12 +1488,7 @@ def unread_mode(argv):
             continue
         undelivered += ["answer-undelivered %s (item %s, step %s, lane %s)" % (r.get("id"), item.get("n", "?"), step, lane)
                         for step, lane in lanes_of(item) if not delivered_to(receipt_docs.get(r.get("id"), []), lane, at)]
-    lines += notify + undelivered
-    out = lines + unknown
-    print("\n".join(out) if out else "unread: clean")
-    if unchecked and reader:  # with no reader, the unknown line above says why nothing was checked
-        print("note: %s is unset, so no step lane was checked" % reader.STEP_FOLDER_ENV)
-    return 2 if unknown else 1 if lines else 0
+    return lines, notify, undelivered, unchecked
 
 
 def routed_answer(item, at):
@@ -1478,6 +1630,20 @@ def overwritten_round(item, answer, reply):
     return fields
 
 
+MAIL_ID = re.compile(r"[0-9a-f]{12}")  # the id `mail send` prints; a desktop message_id is longer
+
+
+def mail_state(mid):
+    """The mailbox's word on one sent message: open, taken or unknown, and "unknown: <reason>" when it cannot be read."""
+    import mail  # hooks/mail.py; loaded only for a mail id, the one read that starts git
+    if not os.environ.get("MAILBOX_REPO"):
+        return "unknown: MAILBOX_REPO is not set"
+    try:
+        return mail.message_status(dict(os.environ), mid)[0]
+    except mail.MailError as error:
+        return "unknown: %s" % error
+
+
 def close_batch_mode(argv):
     """`--close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>]
     [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}: the receipt set, the item
@@ -1585,6 +1751,13 @@ def close_batch_mode(argv):
     if not isinstance(sends, list):  # the receipt write is a set, so a record it cannot carry would be lost
         print("unknown: close of %s refused: the receipt's delivered is not a list" % doc_id)
         return 2
+    if sending and MAIL_ID.fullmatch(args.msg.strip()):
+        state = mail_state(args.msg.strip())
+        if state != "taken":  # a `sent` line proves a push only (decision session-messages, "Receipt")
+            print("unknown: close of %s refused: mail %s is not taken (%s), so it is not recorded as delivered. Close with no "
+                  "--delivered-to, and record the send once `mail status %s` prints taken"
+                  % (doc_id, args.msg.strip(), state, args.msg.strip()))
+            return 2
     if sending:
         sends = sends + [{"addr": args.delivered_to.strip(), "msg": args.msg.strip(), "at": now}]
     last = {k: answer[k] for k in ("choice", "done", "note", "at", "commentOnly", "messages", "followup") if k in answer}
@@ -1750,6 +1923,8 @@ def awaiting_mode(argv):
 def main(argv):
     if "--close-batch" in argv or "--reply-batch" in argv:
         return close_batch_mode(argv)
+    if "--store" in argv:
+        return store_mode(argv)
     if "--unread" in argv:
         return unread_mode(argv)
     if "--awaiting" in argv:
@@ -1765,6 +1940,7 @@ def main(argv):
                  "       stale_pages.py --page <fetched.html> [--write <out.html>] [--main <page.html>]\n"
                  "       stale_pages.py --parked <dir> [--now <iso>]\n"
                  "       stale_pages.py --unread <dir>\n"
+                 "       stale_pages.py --store <waiting folder>  (every line of the store, and the next free item number)\n"
                  "       stale_pages.py --close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done]\n"
                  "                      [--delivered-to <addr> --msg <id>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]\n"
                  "       stale_pages.py --awaiting <dir>")

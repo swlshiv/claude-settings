@@ -1,0 +1,1 @@
+- sheet-head-note-cut-360x480: On the waiting page at 360 by 480, the sent note in the Ask sheet head is cut while "Undo send" shows. It gets 58 of 65 px in the default font, and 41 of 71 px in a wide font, where it reads "No....". Source: design read a5df2c2fae795e6a5, measured again on main 25016106e1. Seen: 2026-12-24 x1

@@ -1,0 +1,1 @@
+- main-run-ignored-retry-unpinned: no case pins `patient_reads()` in `main_run_ignored` (merge/merge_main_run.py), which keeps the network retries of the CI watch's config read. The one test that names the function replaces it (hooks/test_ci_wake.py), so removing the line would stay green. Read from code, not run. Seen: 2026-12-23 x1

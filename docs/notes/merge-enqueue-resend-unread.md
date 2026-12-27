@@ -1,0 +1,1 @@
+- merge-enqueue-resend-unread: the merge tool's enqueue (`Host.queue_write`) is sent again after a rate limit with no fresh read of the pull request. `expectedHeadOid` guards the head only, so a base change or a close during the wait is not checked. Seen: 2026-12-24 x1

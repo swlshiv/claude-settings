@@ -59,7 +59,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 from test_windows_split import ALL_JOBS_PASSED_JOB, CHECKS, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_SHARDS, PUSH_SKIP_JOB, all_jobs, check_row_name, eval_if, eval_value, job_outputs_of  # noqa: E402  the one home of the checks.yml reader, of the job id to check name map, and of the shard list
 from all_jobs_passed_rules import FAN_IN, QUEUE_DEFERRED_JOB, needs_of, split_jobs  # noqa: E402  the one home of the needs reader
-from workflow_steps import job_block, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the job parser
+from workflow_steps import job_block, job_ids, step_blocks, step_env, step_inputs, step_key, step_with  # noqa: E402  the one home of the job parser
 import test_all_jobs_passed as all_jobs_home  # noqa: E402  the one home of the child workflow fixtures (CHILD_GOOD)
 from test_no_nightly_schedule import read_on  # noqa: E402  the one home of the reader of a workflow's on: block
 
@@ -1867,6 +1867,76 @@ class ProvenBaseWiring(unittest.TestCase):
         self.assertEqual(len(checkouts), 1, f"the scope job has {len(checkouts)} checkout steps, want 1")
         self.assertEqual(step_with(checkouts[0]).get("fetch-depth"), "0",
                          "the scope checkout is not fetch-depth 0, so the proven base is not in the clone and the range does not read")
+        self.assertEqual(step_with(checkouts[0]).get("filter"), "blob:none",
+                         "the scope checkout filter is not blob:none: with none it fetches every old file, and tree:0 fetches old trees one by one")
+
+
+BLOB_EXCUSE = re.compile(r"no blob filter:[ \t]*\S")
+
+
+def depth_zero_checkouts(text):
+    """(job, excused, step inputs) of each actions/checkout step of a workflow's text that takes fetch-depth 0. `excused` is True when
+    the comment lines directly above the step hold `no blob filter: <reason>`."""
+    top = re.search(r"^jobs:", text, re.M)
+    found = []
+    for job in job_ids(text[top.end():] if top else ""):
+        block = job_block(text, job)
+        for step in step_blocks(block):
+            inputs = step_inputs(step) or {}
+            if not (step_key(step, "uses") or "").startswith("actions/checkout@") or inputs.get("fetch-depth") != "0":
+                continue
+            above = []
+            for line in reversed(block[:block.index(step)].split("\n")[:-1]):
+                if not line.lstrip().startswith("#"):
+                    break
+                above.append(line)
+            found.append((job, any(BLOB_EXCUSE.search(line) for line in above), inputs))
+    return found
+
+
+def unfiltered_checkouts(path, text):
+    """One failure line per depth-0 checkout of `text` that neither filters old files nor says why."""
+    return ['%s job %s: the checkout takes fetch-depth 0 with no "filter: blob:none", so it downloads every old file. Add the filter, '
+            'or say why in the comment above it: "no blob filter: <reason>"' % (path, job)
+            for job, excused, inputs in depth_zero_checkouts(text) if not excused and inputs.get("filter") != "blob:none"]
+
+
+class BlobFilter(unittest.TestCase):
+    """A checkout with full history does not download every old file (decision ci-checkout-cut)."""
+
+    def test_each_full_history_checkout_filters_old_files_or_says_why(self):
+        def workflow(comment="", inputs="        with:\n          fetch-depth: 0\n", other=""):
+            return "jobs:\n%s  a:\n    steps:\n%s      - uses: actions/checkout@abc\n%s" % (other, comment, inputs)
+
+        above_another = "  b:\n    steps:\n      # no blob filter: this job clones the checkout\n      - run: true\n"
+        block = "        with:\n          fetch-depth: %s\n%s"
+        for label, text, flagged in (
+                ("no filter", workflow(), 1),
+                ("an empty reason", workflow("      # no blob filter:\n"), 1),
+                ("the filter in a comment only", workflow("      # filter: blob:none\n"), 1),
+                ("filter tree:0", workflow(inputs=block % ("0", "          filter: tree:0\n")), 1),
+                ("a reason above another job", workflow(other=above_another), 1),
+                ("the filter", workflow(inputs=block % ("0", "          filter: blob:none\n")), 0),
+                ("quoted values", workflow(inputs=block % ('"0"', '          filter: "blob:none"\n')), 0),
+                ("a flow map", workflow(inputs="        with: {fetch-depth: 0, filter: blob:none}\n"), 0),
+                ("a reason", workflow("      # history\n      # no blob filter: it is cloned\n"), 0),
+                ("depth 1", workflow(inputs=block % ("1", "")), 0),
+                ("depth 50", workflow(inputs=block % ("50", "")), 0)):
+            with self.subTest(fixture=label):
+                self.assertEqual(len(unfiltered_checkouts("f.yml", text)), flagged, unfiltered_checkouts("f.yml", text))
+        folder = os.path.dirname(CHECKS)
+        failures = []
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith((".yml", ".yaml")):
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                text = f.read()
+            lines = re.findall(r"""^[ \t]+fetch-depth:[ \t]*["']?0["']?[ \t]*(?:#.*)?$""", text, re.M)
+            self.assertGreaterEqual(len(depth_zero_checkouts(text)), len(lines),
+                                    "%s has a fetch-depth 0 line on a checkout that the read did not find" % name)
+            failures += unfiltered_checkouts(name, text)
+        self.assertTrue(depth_zero_checkouts(CHECKS_TEXT), "no depth-0 checkout was found in checks.yml, so nothing was judged")
+        self.assertEqual(failures, [], "\n".join(failures))
 
 
 PROOF_CONSTANT = "PROOF_EVENTS"  # the one list, in push-skip.py, of the events whose full run proves a push; its run reads use it too

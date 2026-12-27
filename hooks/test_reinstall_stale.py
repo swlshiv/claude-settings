@@ -2260,6 +2260,105 @@ class InstallBound(unittest.TestCase):
                                  % (OVERRIDE_ENV, value, got, INSTALL_ROW, want))
 
 
+class HungReads(unittest.TestCase):
+    """The hook's local git reads stop on the hook's silence window, not on a total for each read, and the first hung
+    read ends them (decision hang-stop). Each case runs the reads in its own process, so no state carries over."""
+
+    CHILD = """import json, os, sys
+sys.path.insert(0, %r)
+import silent_child
+import stale_install
+options = json.loads(sys.argv[2])
+with silent_child.silent_child(stale_install._nowindow, lambda argv: argv[0] == "git", then_run=True,
+                               **options) as reached:
+    reads = [stale_install.git_out(sys.argv[1], "rev-parse", "--git-dir") for _ in range(int(sys.argv[3]))]
+print(json.dumps([reads, len(reached)]))
+"""
+
+    # An install that lacks _nowindow: with "silent", each git start says nothing for 3 s, and a time cap on it is cut to 1 s.
+    NO_HELPER_CHILD = """import json, subprocess, sys
+sys.modules["_nowindow"] = None
+import stale_install
+options = json.loads(sys.argv[2])
+real, caps = subprocess.run, []
+def run(argv, *args, **kwargs):
+    if argv[0] != "git":
+        return real(argv, *args, **kwargs)
+    caps.append(kwargs.get("timeout"))
+    if options["silent"]:
+        argv = [sys.executable, "-c", "import time; time.sleep(3)"]
+        if kwargs.get("timeout") is not None:
+            kwargs["timeout"] = 1
+    return real(argv, *args, **kwargs)
+subprocess.run = run
+reads = [stale_install.git_out(sys.argv[1], "rev-parse", "--git-dir") for _ in range(int(sys.argv[3]))]
+print(json.dumps([reads, caps, stale_install._nowindow is subprocess]))
+"""
+
+    def reads(self, count, child=None, **options):
+        """What `child` prints for `count` reads. By default: (what each read returned, the number of git starts) with git held by
+        testing/silent_child.py."""
+        repo = os.path.join(ROOT, "hung-reads-" + self._testMethodName)
+        subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True, timeout=60)
+        script = child or self.CHILD % os.path.join(REPO, "testing")
+        done = subprocess.run([sys.executable, "-c", script, repo,
+                               json.dumps(options), str(count)], cwd=HERE, capture_output=True, text=True,
+                              timeout=HOOK_GUARD)
+        self.assertEqual(done.returncode, 0, "the reads raised: %s" % done.stderr.strip()[-300:])
+        return json.loads(done.stdout)
+
+    def test_a_read_slower_than_the_old_total_still_answers(self):
+        reads, starts = self.reads(1, delay=11, window=None)  # past the old 10 s total, far under the window
+        self.assertEqual((reads, starts), ([".git\n"], 1), "a read that was slow but answered was cut on total time")
+
+    def test_the_first_hung_read_ends_the_reads(self):
+        reads, starts = self.reads(2)  # each git is silent well past the short window, then answers
+        self.assertEqual(reads, [None, None], "a silent git was not stopped at the hang window: %r" % (reads,))
+        self.assertEqual(starts, 1, "%d git starts, though the first one hung" % starts)
+
+    def test_with_no_helper_a_silent_read_is_capped_and_ends_the_reads(self):
+        reads, caps, lacks = self.reads(1, child=self.NO_HELPER_CHILD, silent=False)
+        self.assertTrue(lacks, "scope: the hook still holds the helper")
+        self.assertEqual(reads, [".git\n"], "control: with no helper a git that answers was not read")
+        reads, caps, lacks = self.reads(2, child=self.NO_HELPER_CHILD, silent=True)
+        self.assertTrue(lacks and caps, "scope: no git read started on an install with no helper")
+        self.assertIsNotNone(caps[0], "the read on an install with no helper has no time cap")
+        self.assertEqual(reads, [None, None], "a silent git was not stopped at the cap")
+        self.assertEqual(len(caps), 1, "a second read started after the first one hit the cap")
+
+
+class HungAncestry(unittest.TestCase):
+    """A hung ancestry read ends the git reads of the prompt, and the prompt still refreshes the pin or says so (decision hang-stop)."""
+
+    CHILD = """import json, sys
+sys.path[:0] = [%r, %r]
+import silent_child
+import stale_install
+seen = []
+def picks(argv):
+    if argv[0] != "git" or not (seen or "merge-base" in argv):
+        return False
+    seen.append(True)  # this read and every later git stay silent, so a second start shows
+    return True
+with silent_child.silent_child(stale_install._nowindow, picks) as reached:
+    lines = stale_install.check()
+print(json.dumps([lines, len(reached)]))
+"""
+
+    def test_a_hung_ancestry_read_is_not_silent_about_a_stale_pin(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        done = subprocess.run([sys.executable, "-c", self.CHILD % (HERE, os.path.join(REPO, "testing"))], cwd=fx.home,
+                              env=fx.hook_env(cloud=False), capture_output=True, text=True, timeout=HOOK_GUARD)
+        self.assertEqual(done.returncode, 0, "the check raised: %s" % done.stderr.strip()[-300:])
+        lines, starts = json.loads(done.stdout.splitlines()[-1])
+        self.assertGreaterEqual(starts, 1, "scope: no ancestry read started, so none hung")
+        self.assertEqual(starts, 1, "%d git reads started on the silent git, though the first one hung" % starts)
+        self.assertTrue(lines or refresh_runs(fx), "a stale pin at %s behind %s got no refresh and no line" % (old[:SHORT], new[:SHORT]))
+
+
 class HookFile(unittest.TestCase):
     """Static reads of the hook source and of settings.json. The behaviour cases above prove the rest."""
 

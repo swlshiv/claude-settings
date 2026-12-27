@@ -37,7 +37,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
-from shared_names import PRE_MOVE_SETTINGS_REPOS, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the settings org
+from shared_names import OWN_OUTSIDE_ORG, PRE_MOVE_SETTINGS_REPOS, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the settings org and the owner's repos outside it
 
 DEFAULT_FILE = os.path.join(os.path.dirname(HERE), "docs", "children.txt")
 SELF = SETTINGS_REPO
@@ -92,6 +92,23 @@ def parse(path, lines):
             raise Refused("%s line %d: %s" % (path, number, e))
         rows.append(found.groups())
     return rows
+
+
+def merge_repos(path=DEFAULT_FILE):
+    """The owner's repos a cloud lane merges its own pull request in, casefolded (decision merge-confirm-repo): claude-settings, and each
+    listed repo that is the owner's. A list that cannot be read leaves claude-settings alone, so every failure fails closed."""
+    floor = frozenset({SELF.casefold()})
+    try:
+        names = [name.casefold() for name, _ in parse(path, read_lines(path))]
+    except Exception:
+        return floor
+    return floor | {name for name in names if is_owners(name)}
+
+
+def is_owners(name):
+    """True when `name`, owner/name, is one of the owner's repos: of SETTINGS_ORG, or listed in OWN_OUTSIDE_ORG."""
+    name = name.casefold()
+    return name.startswith(SETTINGS_ORG.casefold() + "/") or name in {other.casefold() for other in OWN_OUTSIDE_ORG}
 
 
 class OneLineParser(argparse.ArgumentParser):

@@ -1388,6 +1388,20 @@ class UncommittedTests(Fixture):
         self.assertEqual(code, 1, "a UTF-8 untracked file with a NUL passed unread\n" + out)
         self.assertIn("docs/debts/nul.md:1", out, "the NUL file's line was not read\n" + out)
 
+    def test_binary_reads_the_file_under_the_root_it_gets(self):
+        """A probe asks about a file of a child repo, so the same path in this repo must not answer."""
+        child = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, child, ignore_errors=True)
+        for name, data in (("pic.png", b"\x89PNG\x00\x1a"), ("plain.md", b"plain\n")):
+            with open(os.path.join(child, name), "wb") as f:
+                f.write(data)
+        check = load_check()
+        try:
+            found = check.binary("pic.png", child), check.binary("plain.md", child), check.binary("pic.png")
+        except TypeError as err:
+            self.fail("binary() takes no root: %s" % err)
+        self.assertEqual(found, (True, False, False), "a picture and a text of the child, and a path this repo lacks")
+
 
 def load_check():
     """The check module, loaded from MODULE, so a case reads the real table through the check's own rows()."""

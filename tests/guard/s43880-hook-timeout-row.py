@@ -7,8 +7,8 @@
 #
 # The stale-install hook (hooks/stale_install.py) has no row in the model table, so the judge scope does not reach it. It
 # has its own check, stale_install_timeout_case, below: its timeout takes the command-hook-timeout row, and that value
-# exceeds the hook's budget: the stale-install-run-seconds row (300 s), up to 9 local git reads of 10 s each (decision
-# stale-install-cost, a pin with no origin ref), and TERM_GRACE (5 s): 395 s in all, read from the module and the limits file.
+# exceeds the hook's budget: the stale-install-run-seconds row (300 s), one silence window (the hook-read-silence-seconds
+# row, 60 s: the first hung git read ends them), and TERM_GRACE (5 s): 365 s in all, read from the module and the limits file.
 #
 # Ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): every judge hook goes to the app's 600 s.
 # The judge scope is every settings.json command hook whose (script, event) has a row in the model table, read through
@@ -128,12 +128,12 @@ FIXTURELESS_CHECKS.add(timeout_row_case)
 
 
 # The stale-install hook's budget, the cost its timeout must cover: the installer bound (row stale-install-run-seconds), then
-# up to STALE_GIT_READS local git reads of GIT_TIMEOUT each, then TERM_GRACE. The bound comes from the limits file and the
-# two times from the module's assignments. The read count is no module constant: it is the count decision stale-install-cost
-# gives for one turn, which is 8 on a trigger prompt and 9 with a pin that has no origin ref.
+# one hung git read at the silence window (row hook-read-silence-seconds), which ends the reads (decision hang-stop;
+# hooks/test_reinstall_stale.py HungReads), then TERM_GRACE. The rows come from the limits file and TERM_GRACE from the
+# module's assignment.
 STALE_INSTALL_HOOK = os.path.join(REPO, "hooks", "stale_install.py")
 STALE_INSTALL_ROW = "stale-install-run-seconds"
-STALE_GIT_READS = 9  # decision stale-install-cost: 8 reads on a trigger prompt, plus 1 for a pin with no origin ref
+STALE_SILENCE_ROW = "hook-read-silence-seconds"
 
 
 def stale_install_constant(path, name):
@@ -182,20 +182,19 @@ def stale_install_timeout_case():
         bound = limits.limit(STALE_INSTALL_ROW)
     except (KeyError, limits.LimitsError):
         return False, "hooks/limits.json has no %s row, so the stale_install budget has no installer bound" % STALE_INSTALL_ROW
-    git_timeout = stale_install_constant(STALE_INSTALL_HOOK, "GIT_TIMEOUT")
+    silence = limits.limit(STALE_SILENCE_ROW)
     grace = stale_install_constant(STALE_INSTALL_HOOK, "TERM_GRACE")
-    if git_timeout is None or grace is None:
-        return False, "the scope: hooks/stale_install.py assigns no GIT_TIMEOUT or no TERM_GRACE constant"
-    budget = bound + STALE_GIT_READS * git_timeout + grace
+    if grace is None:
+        return False, "the scope: hooks/stale_install.py assigns no TERM_GRACE constant"
+    budget = bound + silence + grace
     if not timeout > budget:
-        return False, ("the stale_install hook's timeout %r s does not exceed its budget %r s: the %s row's %r s, %d git reads "
-                       "of %r s each, and TERM_GRACE %r s" % (timeout, budget, STALE_INSTALL_ROW, bound, STALE_GIT_READS,
-                                                              git_timeout, grace))
+        return False, ("the stale_install hook's timeout %r s does not exceed its budget %r s: the %s row's %r s, one hung "
+                       "read of %r s, and TERM_GRACE %r s" % (timeout, budget, STALE_INSTALL_ROW, bound, silence, grace))
     return True, ("the stale_install hook takes the %s row, %r s, above its %r s budget" % (TIMEOUT_ROW, want, budget))
 
 
 STALE_TIMEOUT_LABEL = ("hook-timeout: the stale_install hook takes the command-hook-timeout row, above its installer bound, "
-                       "git reads and TERM_GRACE")
+                       "one hung git read and TERM_GRACE")
 LOG_FAMILY[STALE_TIMEOUT_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((STALE_TIMEOUT_LABEL, stale_install_timeout_case),)
 FIXTURELESS_CHECKS.add(stale_install_timeout_case)

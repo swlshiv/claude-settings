@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """At Stop, refuses once when this session wrote a memory file whose section has no valid `home:` line. A valid line is `process-only` or the path of a tracked file. Without it, a ruling kept only in memory would be lost.
 
-Decision `memory-is-never-a-rulings-only-home` (`docs/decisions/memory-is-never-a-rulings-only-home.md`),
+Decision `memory-never-rulings-only-home` (`docs/decisions/memory-never-rulings-only-home.md`),
 "The ruling", names the defect this closes: an orchestrator's auto-memory can hold a ruling the owner gave that
 reaches no tracked file in the repo. This hook is the Stop hook that record's line "`hooks/ruling_home.py`,
 a Stop hook, enforces it" names, and its bullets are the rules the hook reads. The "(item N)" marks below
@@ -81,6 +81,10 @@ import subprocess
 import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
+    from shared_names import SHELL_TOOLS  # the one home of the shell tool names
+except ImportError:  # the hook never dies for a missing helper
+    SHELL_TOOLS = ("Bash", "PowerShell")
+try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
@@ -90,7 +94,7 @@ INDEX_FILE = "MEMORY.md"
 FILE_TOOLS = ("Write", "Edit", "MultiEdit")
 GIT_TIMEOUT = 10
 # Worst case per root: fast read 10 s + for-each-ref 10 s + slow read min(10 s x misses, this cap) = at most 50 s.
-# The judge-margin-repeat-check row covers one root's prefetch; a second root adds its own reads, which the row does not cover. A timeout ends that root's prefetch.
+# The room after the repeat check's call (limits.judge_seconds_left) covers one root's prefetch; a second root adds its own reads, which it does not cover. A timeout ends that root's prefetch.
 SLOW_BATCH_TIMEOUT_CAP = 3 * GIT_TIMEOUT
 FENCE_MARKERS = ("```", "~~~")
 WRAP_CHARS = ("`", '"', "'")
@@ -234,7 +238,7 @@ def _written_names(after_records, baseline, memory_dir, candidate_names):
     session's own tool uses wrote since the last human message.
 
     A Write/Edit/MultiEdit naming a file directly in `memory_dir` writes that one name,
-    regardless of mtime. A Bash tool use whose command text names `memory_dir` (item 3) marks
+    regardless of mtime. A shell tool use whose command text names `memory_dir` (item 3) marks
     every candidate name its command text also names as a whole path component, or, when it
     names only the folder, every candidate name -- but a Bash-marked name counts only when its
     own mtime is after `baseline` (item 2): with no baseline at all, no Bash-marked name counts,
@@ -258,7 +262,7 @@ def _written_names(after_records, baseline, memory_dir, candidate_names):
                 base = os.path.basename(target)
                 if base in candidate_names:
                     written.add(base)
-            elif name == "Bash":
+            elif name in SHELL_TOOLS:
                 cmd = inp.get("command")
                 if not isinstance(cmd, str) or not cmd:
                     continue
@@ -624,7 +628,7 @@ def run(hook):
 
     named = "; ".join("%s (%s)" % (name, label) for name, label in findings)
     return ("Ruling home: this turn's memory names no tracked home for %s. %s "
-            "(decision memory-is-never-a-rulings-only-home)" % (named, REMEDY))
+            "(decision memory-never-rulings-only-home)" % (named, REMEDY))
 
 
 def main():

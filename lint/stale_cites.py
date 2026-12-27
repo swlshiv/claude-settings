@@ -111,7 +111,7 @@ a gap in the history (a shallow clone, a base with no merge base with the head, 
 checks out shallow is not red at its pin move. A touched .py that does not parse at base or head is unknown
 the same way: `stale-cites: unknown, <file> ...`, and it alone never makes the exit non-zero.
 
-The report prints after the findings and never changes the exit code (decision claude-md-change-is-flagged). Each
+The report prints after the findings and never changes the exit code (decision stale-cites-at-merge). Each
 line starts `stale-cites: report, `. It has two halves, and STALE005 lines first.
   Anchors   for each `<!-- rule:id -->` anchor whose sentence changed in a RULE_FILES file (a real anchor; one in a
             code span is a mention): the row in lint/rule_mechanisms.json (kind, ref, test), then the files this range

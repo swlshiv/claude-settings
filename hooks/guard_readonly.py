@@ -7,12 +7,17 @@ through `guard`. The rule index, in check order:
                        deny. A shell call by an agent of a read-only role (`READ_ONLY` in agent_brief.py) that
                        writes a file outside its own session's scratchpad: a redirect to a target that is no null
                        device, `tee`, `touch`, or `mktemp` without `-u`. The same forms in an ssh remote command,
-                       where no scratchpad path is exempt. A `>` in quotes, a comment or a heredoc body is text.
+                       where no scratchpad path is exempt. A relative write inside the copy a `red-run` with no
+                       `--link` runs passes. A `>` in quotes, a comment or a heredoc body is text.
                        The reason gives the scratchpad remedy. An override lifts it. (guard-guards-mistakes-only)
+                       The same rule also refuses a git option that writes a file outside the scratchpad or runs a
+                       program (`_git_option_hit`): --output, format-patch without --stdout, archive -o, bundle
+                       create, grep -O, --ext-diff and `-c diff.external=` on diff.
                        The same rule also refuses, from `shell_hit`, a git verb of SESSION_HOME_GIT_VERBS that
-                       changes files or a branch, run by such an agent in a folder that is not its own recorded
-                       home, its own red-run folder, the temp folder or its own session's scratchpad. The stash
-                       reads and the git reads pass. (decision readonly-agent-moves-no-checkout)
+                       changes files or a branch, or `gh pr checkout`, run by such an agent in a folder that is not
+                       its own recorded home, its own red-run folder, the temp folder or its own session's
+                       scratchpad, or in a folder the call does not name (a variable). The stash reads and the git
+                       reads pass. (decision readonly-agent-moves-no-checkout)
 """
 import os
 import re
@@ -20,9 +25,10 @@ import shlex
 
 import guard_core
 from guard_core import (
-    POWERSHELL_CALL, REDIRECTION, SILENT_WRITE_REDIRECT, _REDIRECT_OPERATOR, basename, command_indexes,
-    dir_before_segment, inner_commands, path_is_inside, primary_checkout, segment_tokens, shell_abs, split_segments,
-    ssh_remote_script, strip_heredoc_bodies, strip_redirections, walk_quotes,
+    GIT_OPT_WITH_VALUE, POWERSHELL_CALL, REDIRECTION, SILENT_WRITE_REDIRECT, _REDIRECT_OPERATOR,
+    _segment_git_c_target, basename, command_indexes, dir_before_segment, inner_commands, long_flag_abbrev,
+    path_is_inside, primary_checkout, resolve_command, runner_at, segment_tokens, shell_abs, split_segments,
+    ssh_remote_script, strip_heredoc_bodies, strip_redirections, walk_quotes, without_closers, wrapped_commands,
 )
 from guard_frozen import _resolve_vars
 from guard_shared_tree import under_session_scratchpad
@@ -35,9 +41,25 @@ from guard_write import unquoted_at
 # exemption never applies: that path sits on the other machine. Quotes, comments and heredoc bodies are read as
 # the other shell rules read them (`split_segments`, `strip_heredoc_bodies`, `strip_redirections`). Cost: pure
 # text work inside the guard call already running; no process, no file.
+# A step that can move a `red-run` command out of its copy: `eval`, a sourced file, `env -C`.
+_LEAVES_COPY = re.compile(r"(?:^|[;&|({'\"\n]|\b(?:then|do|builtin|command)\s)\s*(?:eval|source|\.)\s|"
+                          r"\benv\s[^;&|\n]*?(?<!\S)(?:-\w*C|--chdir)")
 READONLY_WRITE_DEPTH = 4          # nested shells, ssh commands and substitutions read; text nested deeper is not judged
 READONLY_STREAMS = ("/dev/stdout", "/dev/stderr", "/dev/tty")   # open descriptors and the terminal: no file is written
 READONLY_TOUCH_VALUE_FLAGS = ("-d", "-t", "-r", "--date", "--reference")   # `touch` flags that take the next word
+RED_RUN_COPY = os.path.abspath(os.path.join(os.sep, "red-run-copy"))   # stands for the folder `red-run` makes
+
+
+def _red_run_texts(tokens) -> list:
+    """The command texts a `red-run` in this segment runs in its copy. With `--link`, which puts a link to a folder of
+    the caller's checkout in the copy, there are none: a relative write could go through it. A text that may leave the
+    copy (`_LEAVES_COPY`) is left out too."""
+    found = []
+    for at in command_indexes(tokens):
+        word, rest = runner_at(tokens, at)
+        if word == "red-run" and "--link" not in rest[:rest.index("--") if "--" in rest else 0]:
+            found.extend(text for text in wrapped_commands(tokens, at) if not _LEAVES_COPY.search(text))
+    return found
 
 
 def _null_device(path: str) -> bool:
@@ -131,7 +153,7 @@ def _redirect_writes(segment: str):
             continue
         start = found.start() + operator
         target = segment[start:found.end()]
-        if re.fullmatch(r"&(?:\d+|-)", target):
+        if re.fullmatch(r"&(?:\d+|-)[)`]*", target):   # `)` closes a subshell or `$(`, it names no file
             continue
         target = target.lstrip("&|")   # `>&FILE` sends both streams, `>|FILE` overrides noclobber
         if not target:                 # a space after the operator: the next word is the file
@@ -191,11 +213,136 @@ def _verb_written_paths(verb: str, args):
     return [path for path in paths if not _null_device(path)]
 
 
-def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = False, depth: int = 0) -> str:
+# Rule readonly-shell-write, the git options that write a file or run a program. The verbs that take git's diff
+# options, so `--output` and `--ext-diff`; `archive` and `format-patch` take `--output` too.
+GIT_DIFF_OPTION_VERBS = ("show", "diff", "log", "diff-tree", "diff-index", "diff-files", "stash", "whatchanged",
+                         "range-diff", "reflog", "shortlog", "rev-list", "blame",
+                         "annotate", "format-patch", "archive")
+GIT_TEXT_VALUE_FLAGS = ("--grep", "-S", "-G", "--author", "--committer")   # the next word is text to search
+GREP_VALUE_LETTERS = "efABCm"   # a short `git grep` flag whose value is the rest of the word, or the next word
+# The short `-o` of each verb, alone or after flags that take no value, its file joined or the next word.
+GIT_SHORT_OUTPUT = {"archive": re.compile(r"-[v0-9]*o(.*)"), "format-patch": re.compile(r"-[knspq]*o(.*)")}
+
+
+class _GitHit(str):
+    """What a git option writes or runs, with the words that name the option in its refusal."""
+
+    def __new__(cls, matched: str, does: str, remedy: str):
+        hit = super().__new__(cls, matched)
+        hit.detail = (does, remedy)   # fills READONLY_GIT_OPTION_REASON
+        return hit
+
+
+def _grep_runs_pager(args) -> bool:
+    """True when `git grep` args hold `-O`, alone or in a flag cluster, or `--open-files-in-pager`."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg.startswith("--"):
+            if long_flag_abbrev(arg, "--open-files-in-pager", "--op"):
+                return True
+        elif arg.startswith("-"):
+            for at, letter in enumerate(arg[1:], 1):
+                if letter == "O":
+                    return True
+                if letter in GREP_VALUE_LETTERS:
+                    skip = at == len(arg) - 1
+                    break
+    return False
+
+
+def _git_options(verb: str, args):
+    """(flags, outputs) of one git call: `flags` is the name of each long option, `outputs` the (spelling, path) of
+    each option that names an output. Text after `--` and the value of a GIT_TEXT_VALUE_FLAGS word are skipped."""
+    from guard_checkout import GIT_ACTING_OPTIONS   # loads after this family
+    output = GIT_ACTING_OPTIONS[0]
+    flags, outputs, index = [], [], 0
+    while index < len(args) and args[index] != "--":
+        arg, index = args[index], index + 1
+        if arg in GIT_TEXT_VALUE_FLAGS:
+            index += 1
+            continue
+        name, joined, value = arg.partition("=")
+        short = GIT_SHORT_OUTPUT[verb].fullmatch(arg) if verb in GIT_SHORT_OUTPUT else None
+        directory = verb == "format-patch" and long_flag_abbrev(name, "--output-directory", "--output-")
+        if short:
+            spelled, joined, value = "-o", short.group(1), short.group(1)
+        elif directory or long_flag_abbrev(name, output, "--ou"):
+            spelled = "--output-directory" if directory else output
+        else:
+            if name.startswith("--"):
+                flags.append(name)
+            continue
+        if not joined and index < len(args):
+            value, index = args[index], index + 1
+        outputs.append((spelled, value))
+    return flags, outputs
+
+
+def _git_option_hit(words, folder, outside):
+    """The _GitHit of one git call, `words` being those after `git`, that writes a file `outside` accepts or runs a
+    program, else ''. `folder` is where git runs, None when the call does not name it."""
+    from guard_checkout import GIT_ACTING_OPTIONS
+    ext_diff = GIT_ACTING_OPTIONS[1]
+    words, configs, index = without_closers(words), [], 0
+    while index < len(words) and words[index].startswith("-"):
+        if words[index] == "-c" and index + 1 < len(words):
+            configs.append(words[index + 1])
+        index += 2 if words[index] in GIT_OPT_WITH_VALUE else 1
+    if index >= len(words):
+        return ""
+    verb, args = words[index], words[index + 1:]
+    if args in (["-h"], ["--help"]):
+        return ""
+
+    def writes(path: str) -> bool:
+        return not _null_device(path) and outside(path, folder)
+
+    if verb == "grep" and _grep_runs_pager(args):
+        return _GitHit("git grep -O", "runs a pager program through -O (--open-files-in-pager)",
+                       "drop the option and read the matches git prints")
+    if verb == "bundle":
+        named = [arg for arg in args if arg == "-" or not arg.startswith("-")]
+        if named[:1] == ["create"] and named[1:2] and named[1] != "-" and writes(named[1]):
+            return _GitHit(named[1], "writes a file through `bundle create`",
+                           "name `-` to print the bundle, or a file under your session's scratchpad folder")
+        return ""
+    if verb not in GIT_DIFF_OPTION_VERBS:
+        return ""
+    flags, outputs = _git_options(verb, args)
+    if any(long_flag_abbrev(flag, ext_diff, "--ext") for flag in flags):
+        return _GitHit("git %s %s" % (verb, ext_diff), "runs a program through --ext-diff",
+                       "drop --ext-diff, or pass --no-ext-diff")
+    external = any(key.lower() == "diff.external" and value
+                   for key, _, value in (config.partition("=") for config in configs))
+    if verb == "diff" and external and "--no-ext-diff" not in flags:
+        return _GitHit("git -c diff.external", "runs a program through `-c diff.external=`, the --ext-diff program",
+                       "drop the -c setting, or pass --no-ext-diff")
+    if verb == "format-patch":
+        remedy = "print with format-patch --stdout, or give -o a folder under your session's scratchpad folder"
+        # With no output option and no --stdout, the patches land in the folder git runs in.
+        landed = outputs or ([] if "--stdout" in flags else [("", "0001.patch")])
+    else:
+        remedy = "drop the option and read what git prints, or name a file under your session's scratchpad folder"
+        landed = outputs
+    for spelled, path in landed:
+        if writes(path):
+            through = "through " + spelled if spelled else "as patch files (format-patch without --stdout)"
+            return _GitHit("git %s %s %s" % (verb, spelled, path), "writes a file " + through, remedy)
+    return ""
+
+
+def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = False, depth: int = 0,
+                       copy: bool = False) -> str:
     """The path (or the verb) a read-only agent's shell command writes outside its own scratchpad, else ''.
-    `remote` reads `command` as the text an ssh call runs on the far side: every write counts there."""
+    `remote` reads `command` as the text an ssh call runs on the far side: every write counts there.
+    `copy` reads it as the text `red-run` runs in its own copy: a relative path that stays inside it passes."""
     if depth > READONLY_WRITE_DEPTH:
         return ""
+    from guard_merge import dir_the_call_names   # loads after this family
     ends = []
     masked = _mask_comparisons(_resolve_vars(strip_heredoc_bodies(command, shells_only=True, per_body=True)))
     segments = split_segments(masked, ends)
@@ -204,12 +351,20 @@ def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = Fals
         if remote or not path:
             return True
         full = shell_abs(path, where)
-        return not full or not under_session_scratchpad(full, session)
+        if not full:
+            return True
+        # An unread variable may hold an absolute path, so it never counts as a path inside the copy.
+        if copy and "$" not in path and "`" not in path and os.path.normpath(full).startswith(RED_RUN_COPY + os.sep):
+            return False
+        return not under_session_scratchpad(full, session)
 
     for number, segment in enumerate(segments):
         if not segment.strip():
             continue
-        where = dir_before_segment(segments, number, cwd, ends) or cwd
+        # A folder this call makes counts when `&&` joins the `cd` to the write. In the copy an unknown folder
+        # has no fallback: the shell may have left the copy.
+        where = (dir_before_segment(segments, number, cwd, ends) or dir_the_call_names(segments, number, cwd, ends)
+                 or (None if copy else cwd))
         for target in _redirect_targets(segment):
             if outside(target, where):
                 return target
@@ -221,9 +376,20 @@ def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = Fals
             for path in _verb_written_paths(verb, tokens[at + 1:]):
                 if outside(path, where):
                     return path or verb
+            if verb not in ("git", "git.exe"):
+                continue
+            # `-C`, and an `env -C` ahead of the segment's own command, name where git runs.
+            named = _segment_git_c_target(tokens if at == resolve_command(tokens) else tokens[at:])
+            folder = where if named is None else None if "$" in named else shell_abs(named, where)
+            hit = _git_option_hit(tokens[at + 1:], folder, outside)
+            if hit:
+                return hit
         remote_text = ssh_remote_script(tokens)
+        copied = _red_run_texts(tokens)
         for text in inner_commands(tokens):
-            hit = readonly_write_hit(text, where, session, remote or text == remote_text, depth + 1)
+            fresh = text in copied
+            hit = readonly_write_hit(text, RED_RUN_COPY if fresh else where, session,
+                                     remote or text == remote_text, depth + 1, copy or fresh)
             if hit:
                 return hit
     return ""
@@ -238,13 +404,23 @@ READONLY_SHELL_WRITE_REASON = (
 )
 
 
+READONLY_GIT_OPTION_REASON = (
+    "Rule (readonly-shell-write): a read-only agent changes no file outside its own session's scratchpad folder and "
+    "runs no program through a git option, and this git call %s. "
+    "Remedy: %s. "
+    "(decision readonly-agent-moves-no-checkout, a read-only agent writes no file in a checkout through git)"
+)
+
+
 # Rule readonly-shell-write, git arm (decision readonly-agent-moves-no-checkout). A read-only agent moves no checkout it
 # does not own: a git verb that changes files or a branch (SESSION_HOME_GIT_VERBS, the one list, read from
 # guard_checkout and never copied) is refused when it runs in a folder that is none of the agent's own recorded home,
 # its own red-run folder, a repo under the temp folder, or its own session's scratchpad. The stash reads
-# (STASH_READ_ACTIONS) pass, and so does every git read. The families this reads load after this one, so they are
-# imported when the call runs (as guard_merge does). Cost: text work inside the guard call; one git read (the primary
-# checkout) only when a git write verb of a read-only agent is found outside the temp folder and its scratchpad.
+# (STASH_READ_ACTIONS) pass, and so does every git read. `gh pr checkout` switches a branch too, so it is judged the
+# same way. A folder named by a variable or a substitution is not shown to be the agent's own, so it is refused. The
+# families this reads load after this one, so they are imported when the call runs (as guard_merge does). Cost: text
+# work inside the guard call; one git read (the primary checkout) only when such a write of a read-only agent is found
+# outside the temp folder and its scratchpad.
 def _read_only_agent(payload) -> bool:
     """True when the call is an agent's and its type is a read-only role (READ_ONLY in agent_brief.py), the plugin
     prefix dropped. With no read-only list (the import failed) every agent is judged: fail closed. A duplicate of
@@ -284,54 +460,75 @@ def _foreign_checkout_test(payload, cwd: str, session: str):
 
 
 def _git_move_hit(command: str, where: str, foreign, depth: int = 0) -> str:
-    """The git verb in COMMAND, or in a shell, `eval` or `ssh` text it hands on, that changes files or a branch and
-    runs in a folder `foreign` accepts, else ''."""
+    """The git or gh command in COMMAND, or in a shell, `eval` or `ssh` text it hands on, that changes files or a
+    branch and runs in a folder `foreign` accepts or one the text does not name, else ''."""
     if depth > READONLY_WRITE_DEPTH:
         return ""
     from guard_checkout import session_home_git_hit
+    from guard_merge import dir_the_call_names, gh_switches_branch
     command = strip_heredoc_bodies(command, shells_only=True, per_body=True)
-    verb = session_home_git_hit(command, where, foreign)
+    verb = session_home_git_hit(command, where, foreign, by_name=True)
     if verb:
-        return verb
+        return "git " + verb
+    # No named folder is foreign, so a hit here is a verb in a folder the text does not name.
+    verb = session_home_git_hit(command, where, lambda _folder, _at: False, unknown_hits=True)
+    if verb:
+        return "git " + verb + READONLY_UNKNOWN_FOLDER
     ends = []
     segments = split_segments(command, ends)
     for number, segment in enumerate(segments):
-        tokens = segment_tokens(strip_redirections(segment))
+        bare = strip_redirections(segment)
+        if gh_switches_branch(bare):
+            folder = dir_the_call_names(segments, number, where, ends)
+            if not folder:
+                return "gh pr checkout" + READONLY_UNKNOWN_FOLDER
+            if foreign(folder, folder):
+                return "gh pr checkout"
+        tokens = segment_tokens(bare)
         wrapped = inner_commands(tokens) if tokens else []
         if not wrapped:
             continue
-        here = dir_before_segment(segments, number, where, ends) or where
+        here = dir_the_call_names(segments, number, where, ends) or ""   # "": a git move there is in no named folder
         for text in wrapped:
-            verb = _git_move_hit(text, here, foreign, depth + 1)
-            if verb:
-                return verb
+            hit = _git_move_hit(text, here, foreign, depth + 1)
+            if hit:
+                return hit
     return ""
 
 
 def shell_hit(call) -> None:
-    """Refuse (rule readonly-shell-write) a read-only agent's git verb that moves a checkout it does not own, here
-    or in a substitution. A call with no `agent_id`, and an agent of another role, are never judged."""
+    """Refuse (rule readonly-shell-write) a read-only agent's git verb or `gh pr checkout` that moves a checkout it
+    does not own, here or in a substitution. A call with no `agent_id`, and an agent of another role, are never
+    judged."""
     raw = getattr(call, "raw", None) or ""
-    if "git" not in raw.lower() or not _read_only_agent(call.payload):
+    lowered = raw.lower()
+    # A cheap first test only: the parsed tokens decide.
+    if ("git" not in lowered and "gh" not in lowered) or not _read_only_agent(call.payload):
         return
     from guard_checkout import drive_form_cwd
     from guard_env import substitution_commands
     where = drive_form_cwd(call.cwd)
     foreign = _foreign_checkout_test(call.payload, call.cwd, call.session_id)
     # `$(( ))` arithmetic runs no command, so its text is left out.
-    for text in [raw, *substitution_commands(raw, call.stripped, arithmetic=False)]:
-        verb = _git_move_hit(text, where, foreign)
-        if verb:
-            guard_core.refuse(call.tool, "deny", "readonly-shell-write", READONLY_GIT_REASON, "git " + verb)
+    data = strip_heredoc_bodies(raw, shells_only=True, per_body=True)
+    for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
+        hit = _git_move_hit(text, where, foreign)
+        if hit:
+            guard_core.refuse(call.tool, "deny", "readonly-shell-write", READONLY_GIT_REASON, hit)
+
+
+READONLY_UNKNOWN_FOLDER = " in a folder the call does not name"
 
 
 READONLY_GIT_REASON = (
     "Rule (readonly-shell-write): a read-only agent moves no checkout it does not own, and this shell call runs a git "
-    "verb that changes the files or the branch of one, in a folder that is not your own worktree, your own red-run "
-    "folder, the temp folder or your session's scratchpad. A switch under another session's test run changes the "
-    "code that run reads. "
-    "Remedy: read with `git show <rev>:<path>`, `git diff <a> <b>` or `git log`; for code at another revision, put "
-    "the request in your report, and the orchestrator assigns it to a reviewer, who works in its own worktree. "
+    "verb or `gh pr checkout`, which changes the files or the branch of one, in a folder that is not your own "
+    "worktree, your own red-run folder, the temp folder or your session's scratchpad, or in a folder named by a "
+    "variable or a substitution. A switch under another session's test run changes the code that run reads. "
+    "Remedy: no switch is needed. Read a file with `git show <rev>:<path>`, a change with "
+    "`git diff origin/<base>...origin/<head>`, and history with `git log`. Read a pull request with `gh pr view` or "
+    "`gh pr diff`. In a folder of your own, name it literally, not by a variable. A reviewer runs a check on another revision "
+    "with `~/.claude/bin/red-run <rev> -- <command>`; any other agent puts the need in its report. "
     "(decision readonly-agent-moves-no-checkout, a read-only agent moves no other session's checkout)"
 )
 

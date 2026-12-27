@@ -174,12 +174,16 @@ add("owner-model-word: control, an Agent spawn on opus is refused when the owner
 
 # ---- A lane start takes the same word. Its floor is judged with the lane-start rules; every other lane rule still holds.
 # _lsp_fields (section 43500) is the one home of a passing lane start: the Grant line, the title and the effort are set.
+# TITLE_START's stand-in answers the open-pull-request read that a start with a brief step makes (lane-step-dup).
 add("owner-model-word: a lane start on haiku is allowed when the owner's latest turn names haiku", "allow",
-    tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_OWNER_HAIKU, **_lsp_fields(model="haiku"))
+    tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_OWNER_HAIKU, env_path=TITLE_START["env_path"],
+    **_lsp_fields(model="haiku"))
 add("owner-model-word: twin, a lane start on sonnet is allowed with the same owner turn", "allow",
-    tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_OWNER_HAIKU, **_lsp_fields(model="sonnet"))
+    tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_OWNER_HAIKU, env_path=TITLE_START["env_path"],
+    **_lsp_fields(model="sonnet"))
 add("owner-model-word: control, a lane start on haiku is refused when the owner's turns name no model", "deny",
-    "agent-model-floor", tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_PLAIN, **_lsp_fields(model="haiku"))
+    "agent-model-floor", tool=LANE_TOOL, cwd=LANE_REPO, transcript=OMW_PLAIN, env_path=TITLE_START["env_path"],
+    **_lsp_fields(model="haiku"))
 
 # ---- The owner's latest typed turn counts however far back it sits. More than one megabyte of Claude's reply after it
 # does not hide it.

@@ -1,0 +1,1 @@
+- find-matched-row-top-text: On the waiting page at 1000 wide on a touch screen, a matched row of one line in the side rail is 44 px tall with its text at the top, not in the middle. Source: design review of #5633, the Find box. Seen: 2026-12-24 x1

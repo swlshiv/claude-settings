@@ -46,7 +46,7 @@ PICK_BODY_FILE = os.path.join(ROOT, "pick-body.txt")  # the --body-file form's m
 def build_pick_fixtures():
     roster_repo(PICK_LOCAL_ROSTER, "# Claude settings fixture\n\nThe roster is the lease records, not this file.\n")
     roster_leases(PICK_LOCAL_ROSTER, (("coordinator", PICK_LOCAL_HOLDER, "coordinator", PICK_LOCAL_COORD),
-                                      ("batch-runner", ROSTER_RUNNER, "batch runner 10")))  # the runner is the peer's lease
+                                      ("consultant", ROSTER_RUNNER, "consultant")))  # the consultant is the peer's lease
     text = roster_reads(PICK_LOCAL_ROSTER)
     if text is None or PICK_LOCAL_COORD not in text or ROSTER_RUNNER not in text:
         sys.exit("fixture setup failed in build_pick_fixtures: %r does not hold its local coordinator row" % PICK_LOCAL_ROSTER)

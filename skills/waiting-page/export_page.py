@@ -1,12 +1,27 @@
 #!/usr/bin/env python3
 """Copy an artifact's page, its files and its database into the repo, build the database back, and merge a copy into a live page (skill waiting-page, decision waiting-data-in-repo).
 
-Four modes: export (--fetched, --out), rebuild (--rebuild, --batches), merge (--merge, --live, --batches) and --all.
+Four modes: export (--from-session or --fetched, --out), rebuild (--rebuild, --batches), merge (--merge, --live, --batches) and --all.
 
 Export, the writer's step at each wake and before each republish:
 
-    python3 ~/.claude/skills/waiting-page/export_page.py --fetched DIR --out WAITING_DIR [--page FETCHED.html]
-        [--allow-empty COLLECTION] [--no-commit]
+    python3 ~/.claude/skills/waiting-page/export_page.py --from-session --out WAITING_DIR --page FETCHED.html
+        [--account LABEL] [--allow-empty COLLECTION] [--no-commit]
+
+The docs are those of the newest `db_list` chain of each collection in this session's transcript (session_lists.py), so
+no session picks or types a record. One `unknown` or `refused` line, with nothing written, when a collection has no list,
+a chain did not end, a count differs, a doc is `tooLarge`, a list is of another page or ran with `asLevel` or a filter,
+only an agent listed, --account is not the label of the listed page's link (a link with no label takes any), the set's
+first list is older than a write to the page by this session or an agent of it, or than an agent's list of the page, or it
+is older than the last commit on the copy folder and that commit did not use this set. The commit names its set in a
+`Page-set:` line.
+With no --account it prints the label of the listed page's link. With no --page it is `refused`: the docs alone would
+leave the copy's `page/page.html` old. It is `refused` too unless FILE's sha256 is that of `index.html` in the newest
+successful `read_file` of the listed page in this session's own transcript, one that gives a sha256, and no publish of
+the page by this session or an agent of it came after that read.
+
+The folder form, `--fetched DIR` in place of `--from-session`, is refused when this session's transcript can be read.
+With none (the cloud is unread) it runs and prints that the copy is unproven. --all, --check and --merge keep it.
 
 DIR holds `<collection>/<doc_id>.json` for each of the six collections, as `ArtifactData list ... out_dir=DIR`
 saves them; an empty collection is an empty folder. A script cannot call that tool, so the session fetches first.
@@ -20,7 +35,12 @@ in `item`), that answer's receipt and its sightings file only when an export wit
 item is already marked closed by an earlier export, and no account's latest export holds it open. An item waits while
 the page holds an answer tied to it. An arbiter ruling is never deleted, and a new one is copied; a fetched row with
 `arbiter: false` is no ruling. An export with no --account deletes nothing. The match is the doc key, never `n`.
-Another closed item the copy does not hold is copied only while the page holds its answer. A doc the fetch no longer lists stays (decision waiting-data-in-repo). Each delete prints
+Another closed item the copy does not hold is copied only while the page holds its answer. A doc the fetch no longer lists
+stays (decision waiting-data-in-repo), but for one, in an export whose fetched `meta/page` holds `hosted: true` (the
+switch's own export): an answer the copy holds for an item (keyed by its id, or naming it in `item`) that the fetch lists
+as open, and lists no more itself, leaves the copy, with or without --account, so git, the store after the switch, never
+shows a withdrawn answer as saved. In every other export that answer stays: another account's copy of the page may lack
+it. An item the fetch does not list keeps its answer. Each delete prints
 `deleted <path>` before the verdict, the path relative to WAITING_DIR. A sightings file that cannot be read prints
 `sightings unknown: <path> ...`; its item is not deleted and the file is left as it was. These rules are the waiting
 page's: another role's `items` collection, and --rebuild or --merge with --collections, keep a closed doc.
@@ -29,6 +49,7 @@ the page's bytes land in `page/page.html`, and its designData block in `page/des
 only when its bytes differ.
 The commit step also writes `view.json` beside the copy (view.py: the open items and rulings the phone page
 reads), in the same commit. It is derived: `changed N` does not count it, and a copy that did not change makes no diff.
+`status.json`, the hosted page's Status data (`roadmap build --status-json`), is no doc: committed, not counted.
 
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
 `unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
@@ -86,12 +107,20 @@ The same item checks. A miss prints its `held item` line, exit 4. Else `checks p
 exit 3, which includes `checks unknown: time budget spent, <k> item(s) not checked`; a held item (4) wins over it. The writer
 holds the republish on any exit but 0: a check that cannot read its input fails, never passes.
 
+Check, after a batch write, writes nothing:
+
+    python3 ~/.claude/skills/waiting-page/export_page.py --check --fetched DIR --batches BATCH_DIR
+
+A card is a `set` entry of `items` in BATCH_DIR/batch-*.json. Each card the fetched `items` folder lacks prints
+`lacks <doc_id> n=<n>`, exit 4. Else `batch on page`, exit 0. Unknown, exit 2: no batch folder, no card in it, a batch
+file that is not a list of entries, or a fetch with no `items` marker.
+
 Rebuild, the recovery path. It reads only the repo copy, never the live page:
 
     python3 ~/.claude/skills/waiting-page/export_page.py --rebuild WAITING_DIR --batches OUT_DIR [--collections NAME ...]
 
 Writes OUT_DIR/batch-NNN.json, each a JSON list of at most 50 `{op: "set", collection, doc_id, data}` entries and
-under 900,000 bytes, one entry per doc in WAITING_DIR except `page/`, `sightings/` and `view.json`, and prints `batches K docs N`.
+under 900,000 bytes, one entry per doc in WAITING_DIR except `page/`, `sightings/`, `view.json` and `status.json`, and prints `batches K docs N`.
 A closed item the owner marked read (`dismissed`, with no later `replied`) that is no arbiter ruling, its answer and its
 receipt get no entry, in --merge too. A closed item that is not marked read is kept with both. With --collections, `sightings/` is a folder like any other and no closed item is special. The session
 sends each list as an `ArtifactData batch`. Unknown, exit 2: a missing or empty WAITING_DIR, a folder in it that is
@@ -141,6 +170,12 @@ a live collection with no marker, a folder that is no collection in either, a do
 --live-page or a live page with no designData block, or nothing left to write.
 `--merge` without `--live` or `--batches` is a usage error, exit 2. `--collections` works as with --rebuild.
 
+A moved repo: while the page mark (waiting/meta/page.json) on origin's record branch holds `hosted`, an export of the
+waiting page into a checkout is `refused`, with nothing written. `true`: git is the waiting page's store. `false`, the way
+back: the export that keeps git's newer answers is not built (docs/plans/switch-this-repo-page.md). --rebuild, --merge,
+--check and every other artifact still run. No `hosted` key, or no mark file, exports as above. A mark that git cannot
+read, or that is not JSON, is `unknown`, with nothing written.
+
 Record branch check, --rebuild, --merge and an export into a checkout. A copy folder in a git checkout: each run fetches the record branch
 from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
 commit that changed the copy folder) is not the branch tip or an ancestor of it, or when the tip changed the copy folder
@@ -150,12 +185,15 @@ branch in its own worktree, and needs no git. It also prints `unknown` when lint
 record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
-calls, one of them a fetch from origin. An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
+calls, one of them a fetch from origin. An export of the waiting page
+into a checkout adds one `git show` of the page mark. A --from-session export reads the transcript twice from its end and each agent
+transcript twice, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
 with one fetch for the run, and commits once. No timer.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -171,13 +209,15 @@ import page_check  # noqa: E402  the one home that runs the page's picture check
 COLLECTIONS = ("items", "answers", "groups", "asks", "meta", "receipts")
 ITEMS, ANSWERS, RECEIPTS = "items", "answers", "receipts"
 SIGHTINGS = "sightings"  # sightings/<item id>.json: {"open": [account labels whose latest export held the item open]}
-# A doc the fetch no longer lists stays: another account's page may still hold it open. Only an item whose own data says
+# A doc the fetch no longer lists stays: another account's page may still hold it open. An item whose own data says
 # closed leaves the copy, matched by its key, never its `n`, with its answer and receipt (decision
-# waiting-data-in-repo).
+# waiting-data-in-repo). An answer alone leaves only in the
+# switch's own export (withdrawn_labels).
 KEEP_UNFETCHED = COLLECTIONS
 COLLECTION_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # copy of lint/layout.py COLLECTION, for the same reason
 PAGE_FOLDER, DESIGN_FILE, PAGE_FILE, FILES_FOLDER = "page", "designData.json", "page.html", "files"
 VIEW_FILE = "view.json"  # the waiting copy's view (view.py): derived from the copy, written in the commit step, no doc
+STATUS_FILE = "status.json"  # the hosted page's Status data (`roadmap build --status-json`), no doc
 MARKER = ".complete"  # the session touches it in a collection folder after the last list page
 BATCH_SIZE = 50
 BATCH_BYTES = 900000  # one ArtifactData batch call stays under about 1 MB
@@ -572,6 +612,29 @@ def docs_in(folder, label):
     return found
 
 
+def store_docs(folder, collection):
+    """{doc_id: data} of one collection of a `waiting` folder on the record branch: bare docs at
+    <collection>/<doc id>.json, with no marker. The one loader of stale_pages --store and roadmap build --items-from. git
+    keeps no empty folder, so a missing collection is empty. A store folder always holds meta/page.json, so a folder
+    without it is not a store: that, a missing folder, or a doc that is not one JSON object is unknown."""
+    if not os.path.isdir(folder):
+        raise Stop("unknown - %s is not a folder" % folder, UNKNOWN)
+    mark = os.path.join(folder, "meta", "page.json")
+    if not os.path.isfile(mark):
+        raise Stop("unknown - %s is missing, so %s is not a `waiting` folder" % (mark, folder), UNKNOWN)
+    path = os.path.join(folder, collection)
+    if not os.path.lexists(path):
+        return {}
+    try:
+        found = docs_in(path, collection)
+    except OSError as err:
+        raise Stop("unknown - %s cannot be read (%s)" % (collection, type(err).__name__), UNKNOWN)
+    for doc_id, data in found.items():
+        if not isinstance(data, dict):
+            raise Stop("unknown - %s/%s.json is not a JSON object" % (collection, doc_id), UNKNOWN)
+    return found
+
+
 def read_page(page_path):
     """(bytes, text) of the page at `page_path`. The bytes are what lands in the copy; the text is what is scanned."""
     try:
@@ -778,6 +841,22 @@ def copy_answers(have):
     return {label[len(ANSWERS) + 1:-len(".json")]: parsed(raw) for label, raw in have.items() if label.startswith(ANSWERS + "/")}
 
 
+def withdrawn_labels(docs, have):
+    """The labels of the answers the copy holds that the fetch lists no more while it lists their item open, and only
+    when the fetched `meta/page` holds `hosted: true`: two accounts each hold a copy of the page, so a missing answer is
+    otherwise no proof that he took it back. An answer names its item by its `item` field, else by its doc id."""
+    found = set()
+    page = docs.get("meta", {}).get("page")
+    if not isinstance(page, dict) or page.get("hosted") is not True:
+        return found
+    for doc_id, data in copy_answers(have).items():
+        named = data.get("item") if isinstance(data, dict) else None
+        item = docs[ITEMS].get(named if isinstance(named, str) else doc_id)
+        if doc_id not in docs[ANSWERS] and item is not None and not is_closed(item):
+            found.add("%s/%s.json" % (ANSWERS, doc_id))
+    return found
+
+
 def check_lacks(collections):
     """The collections of `collections` that the picture check needs and that are missing (items, answers), in that order."""
     return [name for name in CHECK_COLLECTIONS if name not in collections]
@@ -788,10 +867,13 @@ def node_missing(unknown):
     return bool(unknown) and unknown.startswith("checks unknown: " + page_check.NODE_MISSING)
 
 
-def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", design=True, files=None, account=None):
+def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", design=True, files=None, account=None,
+           docs=None):
     """(verdict, `checks unknown` line or None, held item lines). The picture check runs after the copy is written, on the
-    waiting page's own export only (`design`), and never on a refused or unknown run."""
-    docs = fetched_docs(fetched, collections)
+    waiting page's own export only (`design`), and never on a refused or unknown run. `docs`, as fetched_docs returns
+    them, replaces the read of the `fetched` folder."""
+    if docs is None:
+        docs = fetched_docs(fetched, collections)
 
     have = existing(out, collections)
     for name in collections:
@@ -809,6 +891,8 @@ def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", 
         if labels is None:
             print("%ssightings unknown: %s/%s.json is not readable; its item is not deleted" % (prefix, SIGHTINGS, doc_id))
     drop = gone_labels(collections, gone, dict(copy_answers(have), **docs.get(ANSWERS, {})))
+    if design and ITEMS in collections and ANSWERS in collections:
+        drop |= withdrawn_labels(docs, have)
     skip = gone_labels(collections, unseen, docs.get(ANSWERS, {}))  # closed and never copied: write none of it
 
     want = {}
@@ -921,6 +1005,8 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
             out = os.path.join(worktree, *entry["export"].split("/"))
             if in_checkout(out):
                 check_record_branch(out, first=True, fetches=fetches)  # before any write
+                if entry["role"] == layout.WAITING_ROLE:
+                    refuse_switched(out)
             verdict, unknown, held = export(folder, out,
                              page if os.path.isfile(page) else None, allow_empty, tuple(entry["collections"]), "%s: " % name,
                              entry["role"] == layout.WAITING_ROLE, supporting_files(files) if os.path.isdir(files) else None,
@@ -965,6 +1051,35 @@ def check_only(fetched, page):
     return 0
 
 
+def check_batch(fetched, batches):
+    """--check --batches: each card of the batch files that the fetched items folder lacks; writes nothing. The exit code."""
+    if not os.path.isdir(batches):
+        raise Stop("unknown - the batch folder %s is missing" % batches, UNKNOWN)
+    cards = {}
+    for name in sorted(os.listdir(batches)):
+        if not (name.startswith("batch-") and name.endswith(".json")):
+            continue
+        entries = load_json(os.path.join(batches, name), name)
+        if not (isinstance(entries, list) and all(isinstance(e, dict) for e in entries)):
+            raise Stop("unknown - %s is not a list of entries" % name, UNKNOWN)
+        for entry in entries:
+            if entry.get("op") == "set" and entry.get("collection") == ITEMS:
+                doc_id, data = entry.get("doc_id"), entry.get("data")
+                if not (isinstance(doc_id, str) and isinstance(data, dict)):
+                    raise Stop("unknown - %s holds a card with no doc_id or data" % name, UNKNOWN)
+                cards[doc_id] = data.get("n", "?")
+    if not cards:
+        raise Stop("unknown - %s holds no card in a batch-*.json file" % batches, UNKNOWN)
+    on_page = fetched_docs(fetched, (ITEMS,))[ITEMS]
+    lacking = [doc_id for doc_id in cards if doc_id not in on_page]
+    for doc_id in lacking:
+        print("lacks %s n=%s" % (doc_id, cards[doc_id]))
+    if lacking:
+        return HELD
+    print("batch on page")
+    return 0
+
+
 def entry_bytes(entry):
     """The bytes `entry` takes inside a batch file, which is `canonical` of a list: two-space indent on each line."""
     text = json.dumps(entry, sort_keys=True, indent=2)
@@ -978,13 +1093,13 @@ def batch_bytes(count, entries_total):
 
 def read_copy(waiting, collections, page_rules=True):
     """The `set` entries of each doc in the copy `waiting`, in sorted folder then doc_id order. `page/` is no doc. With
-    `page_rules` (the waiting page's copy, no --collections), `sightings/` and `view.json` are no docs either, and a closed
+    `page_rules` (the waiting page's copy, no --collections), `sightings/`, `view.json` and `status.json` are no docs either, and a closed
     item the owner read that is no arbiter ruling is left out with its answer and receipt."""
     entries = []
     if os.path.isdir(waiting):
         for name in sorted(os.listdir(waiting)):
             folder = os.path.join(waiting, name)
-            if name == PAGE_FOLDER or (name in (SIGHTINGS, VIEW_FILE) and page_rules):
+            if name == PAGE_FOLDER or (name in (SIGHTINGS, VIEW_FILE, STATUS_FILE) and page_rules):
                 continue
             if name not in collections or not os.path.isdir(folder):
                 raise Stop("unknown - %s/%s is neither a collection folder nor %s/" % (waiting, name, PAGE_FOLDER), UNKNOWN)
@@ -1023,17 +1138,22 @@ def write_batches(entries, batches):
     return len(pieces)
 
 
-def in_checkout(folder):
-    """True when `folder` or a parent holds a `.git` entry, a folder or a file. The file system decides, never git's own
-    error text: a checkout whose git data is damaged is still a checkout."""
+def checkout_root(folder):
+    """The nearest of `folder` and its parents that holds a `.git` entry, a folder or a file, else None. The file system
+    decides, never git's own error text: a checkout whose git data is damaged is still a checkout."""
     here = os.path.abspath(folder)
     while True:
         if os.path.lexists(os.path.join(here, ".git")):
-            return True
+            return here
         parent = os.path.dirname(here)
         if parent == here:
-            return False
+            return None
         here = parent
+
+
+def in_checkout(folder):
+    """True when `folder` or a parent holds a `.git` entry (checkout_root)."""
+    return checkout_root(folder) is not None
 
 
 def git_run(top, *args):
@@ -1140,6 +1260,27 @@ def check_record_branch(copy, first=False, fetches=None):
                                                                    newer.splitlines()[0]), UNKNOWN)
 
 
+def refuse_switched(copy):
+    """Stop (refused) when the waiting copy `copy` sits in a checkout of a repo whose origin page mark, which the record
+    branch check just fetched, holds a boolean `hosted`. Only the default record branch can hold it. A mark that cannot
+    be read is unknown: the repo may have switched."""
+    top = checkout_root(copy)
+    if top is None:
+        return
+    branch = record_branch_of(top)
+    import layout  # record_branch_of loaded it
+    try:
+        mark = layout.read_mark(top) if branch == layout.DEFAULT_RECORD_BRANCH else None
+    except layout.UnreadMark as err:
+        raise Stop("unknown - the page mark on origin's %s %s" % (branch, err), UNKNOWN)
+    if mark is True:
+        raise Stop("refused - the page mark on origin's %s says hosted: git is this page's store now, so no export of the "
+                   "old claude.ai page may write over it. Write the store with store_write.py" % branch, REFUSED)
+    if mark is False:
+        raise Stop("refused - the page mark on origin's %s holds `hosted: false`, the way back: the export that keeps git's "
+                   "newer answers is not built, so nothing is written (docs/plans/switch-this-repo-page.md)" % branch, REFUSED)
+
+
 def uncommitted(top, where):
     """The `git status` lines of the files under `where` that no commit holds. A failed read is unknown."""
     # git_out strips its text, which would eat the leading space of a first line such as ` M path`: read the raw text
@@ -1159,8 +1300,8 @@ def leftover_verdict(verdict, folder):
     if verdict != "same" or not in_checkout(folder):
         return verdict
     top, where = place_in_checkout(folder)
-    derived = "%s/%s" % (where, VIEW_FILE)  # the view is derived from the copy, so it adds no count
-    found = [line for line in uncommitted(top, where) if line[3:] != derived]
+    no_docs = {"%s/%s" % (where, name) for name in (VIEW_FILE, STATUS_FILE)}  # committed, but they add no count
+    found = [line for line in uncommitted(top, where) if line[3:] not in no_docs]
     if not found:
         return verdict
     return changed_verdict(len(found), sum("D" in line.split()[0] for line in found))
@@ -1183,7 +1324,44 @@ def view_change(folder):
     return path, data
 
 
-def commit_copies(folders, unchecked=False, viewed=()):
+def session_transcript():
+    """This session's transcript file, "" when none can be read, as with no hooks/ beside this script."""
+    try:
+        import session_lists  # lazy: only an export reads a transcript
+        return session_lists.transcript_path()
+    except ImportError:
+        return ""
+
+
+def session_set(out, page):
+    """(session_lists.ListSet, commit note) for a --from-session export into `out`, whose checkout passed the record
+    branch check. Stop when the session's lists are no whole, current set of the registered page, or when the file
+    `page` is not that page as the session last read it."""
+    top, where = place_in_checkout(out)
+    try:
+        import session_lists
+        found = session_lists.read_set(top, COLLECTIONS)
+        if hashlib.sha256(read_page(page)[0]).hexdigest() != session_lists.page_read(found.page):
+            raise Stop("refused - --page is not the file of this session's newest read of the page: %s"
+                       % session_lists.READ_AGAIN, REFUSED)
+    except ImportError as err:
+        raise Stop("unknown - the session's lists cannot be read (%s): run the script from a full checkout of "
+                   "claude-settings or an installed ~/.claude" % err, UNKNOWN)
+    except session_lists.NoSet as err:
+        raise Stop(str(err), REFUSED if str(err).startswith("refused") else UNKNOWN)
+    note = "Page-set: " + found.digest
+    code, last = git_out(top, "log", "-1", "--format=%ct%n%B", "HEAD", "--", where)
+    if code != 0:
+        raise Stop("unknown - git could not read the last commit on the copy folder", UNKNOWN)
+    if last:
+        when, _, message = last.partition("\n")
+        if found.first < int(when) and note not in message.splitlines():
+            raise Stop("refused - this set of lists is older than the last commit on the copy folder: list all six "
+                       "collections again, then run again", REFUSED)
+    return found, note
+
+
+def commit_copies(folders, unchecked=False, viewed=(), note=None):
     """One commit of what is uncommitted under the copy `folders` of one checkout, and of no other path. It never
     pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. A folder in no checkout is
     skipped, and clean folders are True with no commit and no line, except a viewed folder whose `view.json` is missing or
@@ -1191,7 +1369,8 @@ def commit_copies(folders, unchecked=False, viewed=()):
     when nothing may be committed (`unchecked`, a folder that is the checkout root, HEAD neither on the record branch nor
     detached at its tip) or git refused: the copy is written either way. A folder in `viewed` (a waiting page copy) also
     gets its `view.json` (view.py) written, in the same commit; a view that is already what the file holds makes no diff.
-    An `unchecked` run (no node) builds no view, so a clean copy stays True with no line."""
+    An `unchecked` run (no node) builds no view, so a clean copy stays True with no line. `note` is a last paragraph of
+    the commit message."""
     folders = [folder for folder in folders if in_checkout(folder)]
     if not folders:
         return True
@@ -1235,6 +1414,8 @@ def commit_copies(folders, unchecked=False, viewed=()):
             if deleted:
                 message = ["-m", "DELETE: %d file(s) from the page copy, %d changed in all" % (len(deleted), len(staged)),
                            "-m", "\n".join(deleted)]
+            if note:
+                message += ["-m", note]
             held = [w for w in wheres if any(path.startswith(w + "/") for path in staged)]
             run = git_run(top, "commit", "-q", *message, "--", *held)  # naming paths leaves other staged files staged
         if run.returncode == 0:
@@ -1349,14 +1530,17 @@ def merge(copy, live, batches, collections=COLLECTIONS, live_page=None, page_rul
 def main(argv):
     ap = argparse.ArgumentParser(description="Copy the waiting page's database into the repo, or build batches back from it.")
     ap.add_argument("--fetched", help="the folder `ArtifactData list` saved, one folder per collection")
+    ap.add_argument("--from-session", action="store_true",
+                    help="with --out: export the newest db_list chain of each collection in this session's transcript")
     ap.add_argument("--out", help="the waiting-data folder to copy into")
-    ap.add_argument("--page", help="the fetched page.html, for its designData block")
+    ap.add_argument("--page", help="the fetched page.html, copied with its designData block; --from-session needs it")
     ap.add_argument("--allow-empty", action="append", default=[], metavar="COLLECTION",
                     help="a collection that really emptied: lifts the unknown stop; deletes no waiting doc")
     ap.add_argument("--all", help="the repo root whose artifacts registry lists each artifact to export")
     ap.add_argument("--worktree", help="with --all: the record branch worktree each artifact's export path is under")
     ap.add_argument("--no-commit", action="store_true", help="with --all or an export: write the copy and make no commit")
-    ap.add_argument("--check", action="store_true", help="with --fetched and --page: run the picture checks only, write nothing")
+    ap.add_argument("--check", action="store_true", help="with --fetched: --page runs the picture checks, --batches names the batch cards "
+                                                        "the fetch lacks; writes nothing")
     ap.add_argument("--account", help="with --all: export only the entries of this account label; with --all or an export: "
                                       "record this account's open sightings, which a delete needs")
     ap.add_argument("--rebuild", help="the waiting-data folder to read batches from")
@@ -1376,24 +1560,26 @@ def main(argv):
             ap.error("--collections cannot name %r: that folder holds the page and its files" % PAGE_FOLDER)
     all_mode = bool(args.all or args.worktree)
     merge_mode = bool(args.merge or args.live)
-    export_mode = bool(args.out or args.page or (args.fetched and not all_mode and not merge_mode))
-    rebuild_mode = bool(args.rebuild or (args.batches and not merge_mode))
+    export_mode = bool(args.from_session or args.out or args.page or (args.fetched and not all_mode and not merge_mode))
+    rebuild_mode = bool(args.rebuild or (args.batches and not merge_mode and not args.check))
     if args.live_page and not args.merge:
         ap.error("--live-page goes with --merge")
     if merge_mode and not (args.merge and args.live and args.batches):
         ap.error("--merge needs --live DIR and --batches DIR: --merge DIR --live DIR --batches DIR")
     if [all_mode, export_mode, rebuild_mode, merge_mode].count(True) != 1 or (all_mode and not (args.all and args.fetched and args.worktree)) \
-            or (export_mode and not (args.fetched and args.out) and not args.check) or (rebuild_mode and not (args.rebuild and args.batches)):
-        ap.error("use --fetched DIR --out DIR [--page FILE], or --all ROOT --fetched DIR --worktree DIR, or --rebuild DIR --batches DIR, or --merge DIR --live DIR --batches DIR")
+            or (export_mode and not ((args.fetched or args.from_session) and args.out) and not args.check) or (rebuild_mode and not (args.rebuild and args.batches)):
+        ap.error("use --from-session --out DIR --page FILE, or --fetched DIR --out DIR [--page FILE], or --all ROOT --fetched DIR --worktree DIR, or --rebuild DIR --batches DIR, or --merge DIR --live DIR --batches DIR")
+    if args.from_session and (args.fetched or args.check or not export_mode):
+        ap.error("--from-session goes with --out DIR, never with --fetched or another mode")
     if args.account is not None and (args.check or not (all_mode or export_mode)):
         ap.error("--account goes with --all")
     if args.no_commit and (args.check or not (all_mode or export_mode)):
         ap.error("--no-commit goes with --all or an export")
     if args.check:  # after the --account usage error, so a misused --account fails as it does without --check
-        if all_mode or rebuild_mode or args.out or not (args.fetched and args.page):
-            ap.error("--check takes --fetched DIR --page FILE and nothing else")
+        if all_mode or rebuild_mode or merge_mode or args.out or not args.fetched or bool(args.page) == bool(args.batches):
+            ap.error("--check takes --fetched DIR and one of --page FILE or --batches DIR, and nothing else")
         try:
-            return check_only(args.fetched, args.page)
+            return check_batch(args.fetched, args.batches) if args.batches else check_only(args.fetched, args.page)
         except Stop as stop:
             print(str(stop))
             return stop.code
@@ -1406,14 +1592,35 @@ def main(argv):
         if all_mode:
             return export_all(os.path.abspath(args.all), args.fetched, args.worktree, args.allow_empty, args.account,
                               not args.no_commit)
-        unknown, held, committed = None, [], True
+        unknown, held, committed, proof = None, [], True, None
         if export_mode:
-            if in_checkout(args.out):
+            if not args.from_session and session_transcript():
+                raise Stop("refused - this session's transcript can be read, so no folder made by hand is exported: list "
+                           "the six collections with db_list, then run with --from-session in place of --fetched", REFUSED)
+            if args.from_session and not args.page:  # without it the docs are copied and the page's own code in git goes stale
+                raise Stop("refused - no page file: --from-session needs --page FILE, a fresh read of the live page, or "
+                           "the copy keeps old page code", REFUSED)
+            if args.from_session or in_checkout(args.out):
                 check_record_branch(args.out, first=True)  # before any write
-            verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account)
+                refuse_switched(args.out)
+            docs, note = None, None
+            if args.from_session:
+                found, note = session_set(args.out, args.page)
+                docs = found.docs
+                if args.account is not None and any(found.accounts) and args.account not in found.accounts:
+                    raise Stop("refused - --account %s is not the label of the listed page's link (%s)"
+                               % (args.account, ", ".join(found.accounts)), REFUSED)
+                if args.account is None and any(found.accounts):
+                    proof = ("account: the listed page's link is labelled %s; pass --account to record sightings and "
+                             "delete closed items" % ", ".join(found.accounts))
+            else:
+                proof = ("copy unproven: no transcript of this session can be read, so nothing shows the folder holds "
+                         "the page's own lists")
+            verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account,
+                                            docs=docs)
             if not args.no_commit:
                 verdict = leftover_verdict(verdict, args.out)
-                committed = commit_copies([args.out], node_missing(unknown), [args.out])
+                committed = commit_copies([args.out], node_missing(unknown), [args.out], note)
         elif merge_mode:
             if os.path.isdir(args.merge):
                 check_record_branch(args.merge)
@@ -1431,6 +1638,8 @@ def main(argv):
         return CRASH
     if unknown:  # before the verdict, so the verdict stays the last line (hooks/feedback_guard.py reads `same` on any line)
         print(unknown)
+    if proof:
+        print(proof)
     print(verdict)
     for line in held:
         print(line)

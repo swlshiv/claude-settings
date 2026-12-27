@@ -7,8 +7,8 @@ block, a table or a lambda. A load with a computed target (a name or a built pat
 selected for each one. A module that no check's closure holds still makes the run whole.
 
 Each fixture case builds a hooks folder of fx_* modules and asks `select_checks` which checks a named module selects. The
-real cases read hooks/ as the run does. The cases call only names the suite had before the reach change, so they also run
-against main's suite, and fail there by assert.
+real cases read hooks/ as the run does. The reach cases call only names the suite had before the reach change, so they also run
+against main's suite, and fail there by assert. The shard cases pin the suite's NEVER_RAISE_SHARD switch.
 
 Run from the repository root:
 
@@ -16,6 +16,7 @@ Run from the repository root:
 """
 
 import contextlib
+import io
 import os
 import shutil
 import sys
@@ -201,6 +202,81 @@ def case_readonly_agent_selects_for_agent_brief():
     return real_problems("hooks/agent_brief.py", ("guard", "readonly_agent"))
 
 
+@contextlib.contextmanager
+def shard_env(value):
+    """Set NEVER_RAISE_SHARD to `value` ("" unsets it) for the body of the with."""
+    before = os.environ.pop("NEVER_RAISE_SHARD", None)
+    if value:
+        os.environ["NEVER_RAISE_SHARD"] = value
+    try:
+        yield
+    finally:
+        os.environ.pop("NEVER_RAISE_SHARD", None)
+        if before is not None:
+            os.environ["NEVER_RAISE_SHARD"] = before
+
+
+def called_inputs(value, names, count):
+    """{check name: the texts run_checks calls it with, in order} under the shard `value`, for one recording check per name."""
+    seen = {name: [] for name in names}
+
+    def recorder(name):
+        def record(text):
+            seen[name].append(text)
+        return record
+
+    with shard_env(value):
+        suite.run_checks([(name, recorder(name), "direct") for name in names], count, ["Bash", "Agent"])
+    return seen
+
+
+def case_two_shards_split_every_input():
+    """Shards 1/2 and 2/2 are disjoint, together hold every input of every check, and each holds some. A shard calls a check with
+    the inputs the full run draws at its indexes, whichever checks ran before it."""
+    names, count = ("fx first", "fx second"), 41
+    full = called_inputs("", names, count)
+    if any(len(full[name]) != count + len(suite.EDGE) for name in names):
+        return ["scope: the unsharded run does not call each check with every input"]
+    problems = []
+    for at, value in enumerate(("1/2", "2/2")):
+        for order in (names, names[::-1]):
+            got = called_inputs(value, order, count)
+            problems += ["shard %s, checks %s: %s is not called with every 2nd input from index %d (%d inputs, want %d)"
+                         % (value, ", ".join(order), name, at, len(got[name]), len(full[name][at::2]))
+                         for name in names if not got[name] or got[name] != full[name][at::2]]
+    return problems
+
+
+def main_under(value):
+    """(what suite.main() did, its stderr) under the shard `value`. The self-test is stubbed to fail, so main stops after its
+    first step and fuzzes nothing."""
+    saved = suite.self_test
+    suite.self_test = lambda: False
+    err = io.StringIO()
+    try:
+        with shard_env(value), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            try:
+                did = "ran, exit %r" % suite.main()
+            except SystemExit as exc:
+                did = "stopped: %s" % exc
+    finally:
+        suite.self_test = saved
+    return did, err.getvalue()
+
+
+def case_main_counts_its_shard_and_stops_on_a_bad_value():
+    """main() says on stderr how many inputs its shard runs, and a value that names no shard stops it, naming the variable."""
+    problems = []
+    did, err = main_under("2/2")
+    total = suite.COUNT + len(suite.EDGE)
+    if "NEVER_RAISE_SHARD=2/2: %d of %d inputs" % (total // 2, total) not in err:
+        problems.append("main() under NEVER_RAISE_SHARD=2/2 prints no count of its inputs on stderr: %r" % err[-200:])
+    did, _ = main_under("3/2")
+    if not (did.startswith("stopped: ") and "NEVER_RAISE_SHARD" in did):
+        problems.append("main() under NEVER_RAISE_SHARD=3/2 did not stop and name the variable: it %s" % did)
+    return problems
+
+
 CASES = (
     case_call_selects_check_and_its_chain,
     case_constant_use_selects_check,
@@ -216,6 +292,8 @@ CASES = (
     case_shared_names_selects_subject_state,
     case_background_work_selects_through_literal_load,
     case_readonly_agent_selects_for_agent_brief,
+    case_two_shards_split_every_input,
+    case_main_counts_its_shard_and_stops_on_a_bad_value,   # last: main() removes the run folder when it ends
 )
 
 

@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Not built. Not checked. No probe, check or merge queue for these exists yet. None of these lines is a grant.
+No check proves that every one of these holds. None of these lines is a grant.
 
 Each line is the owner's words in plain form, with his hedges kept.
 
@@ -11,7 +11,9 @@ Each line is the owner's words in plain form, with his hedges kept.
 - owner, 2026-12-21 19:46 CST: asks why draft rules would differ, and whether child repos should copy the structure claude-settings has built. A question, not a rule.
 - owner, 2026-12-21 19:46 CST: unsure whether a child that switches a hook off is a problem, or a matter of awareness of it.
 
-Source: the 19:46 feedback in the compliance-check session chat (four items, feedback ids fb-1946-*).
+- owner, 2026-12-24 17:04 CST: what reaches a child repo "instantaneously/naturally" is "by far the best way to have child repos invoke us". A run of the compliance check is for the "remnants that must be done at a per repo level by hand and is unable to be mechanized". The page `skills/compliance-check/arrives.md` holds what arrives each way.
+
+Source: the 2026-12-24 line is typed in the CI speed lane's chat. The others are the 19:46 feedback in the compliance-check session chat (four items, feedback ids fb-1946-*).
 
 Unmeasured: how far each child repo follows the shared processes today.
 
