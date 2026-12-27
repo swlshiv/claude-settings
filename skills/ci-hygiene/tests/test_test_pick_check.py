@@ -875,6 +875,46 @@ class AlsoPaths(ReportCase):
         self.assertEqual(lines(done, "also"), [], "an unread path is neither wide, narrow nor gone")
 
 
+class EveryCodeFile(ReportCase):
+    """`--every-code-file`: each code file that HEAD holds is judged, whether or not a change holds it."""
+
+    def test_each_code_file_is_asked_once_and_a_narrow_one_adds_no_line(self):
+        fixture = Fixture("every", {"src/one.py": [TESTS[0]], "src/old.py": [TESTS[1]]})
+        fixture.commit(["src/old.py", "docs/design/sketch.py", "data/rows.json"], "old files")
+        fixture.squash("src/one.py")  # the one change judged
+        profile = fixture.profile()
+        plain = self.report(fixture, 1, "--profile-file", profile)
+        os.remove(fixture.log)
+        done = self.report(fixture, 1, "--profile-file", profile, "--every-code-file")
+        self.assertEqual(fixture.asked(), ["src/old.py", "src/one.py"],
+                         "a test, a design sketch or a data file was asked, or a path was not asked once")
+        self.assertEqual(lines(done, "every-code-file"),
+                         ["2 asked; not asked: 4 tests, 2 other paths (data, SQL, templates, the design folder)"],
+                         done.stdout)
+        self.assertEqual([line for line in done.stdout.splitlines() if not line.startswith("every-code-file: ")],
+                         plain.stdout.splitlines(), "the flag changed another line of the report")
+
+    def test_a_failed_select_of_an_unchanged_code_file_keeps_the_skip_score(self):
+        fixture = Fixture("every-fails", {"src/old.py": 37, "src/one.py": [TESTS[0]]})
+        fixture.commit(["src/old.py"], "an old file")
+        fixture.squash("src/one.py")
+        fixture.publish()
+        done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile(), "--every-code-file")
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, said)
+        self.assertEqual([line.split(" ")[0] for line in lines(done, "select-failed")], ["src/old.py"], said)
+        self.assertEqual(lines(done, "skip-any"), ["1 of 1"], "a file that no change holds dropped the score:\n" + said)
+        self.assertNotIn("ERROR", done.stdout, "a file that no change holds gave the history's error:\n" + said)
+
+    def test_replay_only_takes_no_every_code_file(self):
+        fixture = Fixture("every-replay", {})
+        fixture.publish()
+        done = run(fixture.root, "--profile-file", fixture.profile(), "--replay-only", "--every-code-file")
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 2, "--replay-only took --every-code-file:\n" + said)
+        self.assertIn("--replay-only asks about no code file", done.stderr, said)
+
+
 class WhichRoot(ReportCase):
     def test_a_subfolder_as_root_is_not_a_different_report(self):
         fixture = Fixture("below", {"src/one.py": [TESTS[0]], "src/bare.py": []})
