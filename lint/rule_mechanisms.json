@@ -1,5 +1,5 @@
 {
-  "_note": "Checked-in map for lint/rule_audit.py. Each key is a `<!-- rule:<slug> -->` anchor in a file that lint/rule_audit.py RULE_FILES names. `mechanism.kind` is one of guard, check, ci, unmechanized, judgment. guard.ref must name a rule string passed to refuse()/record() in hooks/guard.py. check.ref must be a file path, relative to the repo root, that exists; a check row cites `test` (path::name, resolved by AST) and/or `setting` (a JSON value in settings.json), never a `needle`. ci.ref must name a `- name:` step in .github/workflows/checks.yml. unmechanized.reason must say what a hook or check would have to see. judgment.reason must say why only judgment can apply the rule. A `child` answer says how a source reaches a child repo (child_problems in lint/rule_audit.py): `rows` are strict rows that read it, `open` are debts, and `none` gives a reason. A check judges that an answer resolves, not that it is true. Other lanes build rows for some debts (fixed-wait, secrets, scripts, markers, map, lifts, slugs, layout, design, ios, words, stale-cites, artifacts, lists): leave those `open`, and each lane moves its own entry when it lands. No row grades the caution listing of a child, because the listing is for the owner to prune (skills/compliance-check/SKILL.md, the line `Caution`).",
+  "_note": "Checked-in map for lint/rule_audit.py. Each key is a `<!-- rule:<slug> -->` anchor in a file that lint/rule_audit.py RULE_FILES names. `mechanism.kind` is one of guard, check, ci, unmechanized, judgment. guard.ref must name a rule string passed to refuse()/record() in hooks/guard.py. check.ref must be a file path, relative to the repo root, that exists; a check row cites `test` (path::name, resolved by AST) and/or `setting` (a JSON value in settings.json), never a `needle`. ci.ref must name a `- name:` step in .github/workflows/checks.yml. unmechanized.reason must say what a hook or check would have to see. judgment.reason must say why only judgment can apply the rule. A `child` answer says how a source reaches a child repo (child_problems in lint/rule_audit.py): `rows` are strict rows that read it, `open` are debts, and `none` gives a reason. A check judges that an answer resolves, not that it is true. Other lanes build rows for some debts (fixed-wait, lifts): leave those `open`, and each lane moves its own entry when it lands. No row grades the caution listing of a child, because the listing is for the owner to prune (skills/compliance-check/SKILL.md, the line `Caution`).",
   "rules": {
     "outcomes-judge-by-outcome": {
       "mechanism": {
@@ -857,8 +857,8 @@
     },
     "check_artifact_cites": {
       "child": {
-        "open": [
-          "child-artifact-cites"
+        "rows": [
+          "artifacts"
         ]
       }
     },
@@ -874,6 +874,9 @@
     },
     "check_copied_lists": {
       "child": {
+        "rows": [
+          "lists"
+        ],
         "open": [
           "child-copied-lists"
         ]
@@ -1029,7 +1032,6 @@
         ],
         "open": [
           "child-long-slugs",
-          "child-old-notes-file",
           "child-feel-fix-close"
         ]
       }
@@ -1046,6 +1048,9 @@
     },
     "check_retired_names": {
       "child": {
+        "rows": [
+          "words"
+        ],
         "open": [
           "child-old-names"
         ]
@@ -1060,8 +1065,8 @@
     },
     "check_shared_resources": {
       "child": {
-        "open": [
-          "child-shared-resources"
+        "rows": [
+          "layout"
         ]
       }
     },
@@ -1133,7 +1138,8 @@
     "find_copies": {
       "child": {
         "rows": [
-          "copies"
+          "copies",
+          "design: own shared tool"
         ],
         "open": [
           "child-own-tool-copies",
@@ -1313,11 +1319,11 @@
         "rows": [
           "ci: shared-checks",
           "hand:child-prose-ste",
-          "design: ui copy"
+          "design: ui copy",
+          "stale-cites"
         ],
         "open": [
           "child-prose-ste",
-          "child-screen-copy",
           "child-stale-cites",
           "child-exempts-itself"
         ]
@@ -1354,13 +1360,6 @@
       "child": {
         "open": [
           "child-ci-time-caps"
-        ]
-      }
-    },
-    "design: screenshot command": {
-      "child": {
-        "open": [
-          "child-own-shoot-script"
         ]
       }
     },
@@ -1441,13 +1440,6 @@
         ]
       }
     },
-    "hand:record-files": {
-      "child": {
-        "open": [
-          "child-record-files"
-        ]
-      }
-    },
     "hand:screen-checks": {
       "child": {
         "open": [
@@ -1466,13 +1458,6 @@
       "child": {
         "open": [
           "child-apple-ids"
-        ]
-      }
-    },
-    "ios: test diagnostics": {
-      "child": {
-        "open": [
-          "child-xcode-diagnostics"
         ]
       }
     },
@@ -1508,41 +1493,50 @@
   "decisions": {
     "a-kill-by-pid-needs-an-owned-pid": {
       "child": {
-        "open": [
-          "child-kill-by-name"
+        "rows": [
+          "scripts"
         ]
       }
     },
     "commit-refuses-conflict-markers": {
       "child": {
-        "open": [
-          "child-conflict-markers"
+        "rows": [
+          "markers"
         ]
       }
     },
     "map-facts-are-checked": {
       "child": {
-        "open": [
-          "child-map-check"
+        "rows": [
+          "map"
         ]
       }
     },
     "public-paths-no-scrub": {
       "child": {
+        "rows": [
+          "secrets"
+        ],
         "open": [
-          "child-secrets"
+          "child-secret-values"
         ]
       }
     },
     "render-browser-no-keychain": {
       "child": {
+        "rows": [
+          "scripts"
+        ],
         "open": [
-          "child-browser-keychain"
+          "child-shell-browser-launch"
         ]
       }
     },
     "rm-after-cd-names-absolute-path": {
       "child": {
+        "rows": [
+          "scripts"
+        ],
         "open": [
           "child-rm-after-cd"
         ]
