@@ -888,9 +888,9 @@
     },
     "check_cut_lists": {
       "child": {
-        "open": [
-          "child-cut-lists"
-        ]
+        "none": "parent-only",
+        "names": "hooks/cut_list.py",
+        "why": "The rule sends a cut list to one helper of this repo, and binds no child."
       }
     },
     "check_debt_retire": {
@@ -933,9 +933,9 @@
     },
     "check_hook_stubs": {
       "child": {
-        "none": "parent-only",
-        "names": "settings.json",
-        "why": "It reads the hook list that this repo installs into each session on the machine."
+        "open": [
+          "child-hook-stubs"
+        ]
       }
     },
     "check_ios_mockup": {
@@ -1004,7 +1004,7 @@
     "check_project_ops_roles": {
       "child": {
         "none": "parent-only",
-        "names": "lint/layout.json",
+        "names": "skills/project-ops/templates/operating-model.md",
         "why": "It compares the role texts of the project-ops skill, which only this repo holds."
       }
     },
@@ -1038,14 +1038,14 @@
       "child": {
         "rows": [
           "hand:tests-first"
+        ],
+        "open": [
+          "child-red-run-trailer"
         ]
       }
     },
     "check_retired_names": {
       "child": {
-        "rows": [
-          "words"
-        ],
         "open": [
           "child-old-names"
         ]
@@ -1088,9 +1088,9 @@
     },
     "check_standin_signatures": {
       "child": {
-        "open": [
-          "child-standin-args"
-        ]
+        "none": "parent-only",
+        "names": "merge/merge.py",
+        "why": "It guards this repo against an incident of its merge tool, and no rule binds a child."
       }
     },
     "check_suites_have_main": {
@@ -1168,9 +1168,9 @@
     },
     "ci-alarm": {
       "child": {
-        "none": "no-file",
-        "names": "",
-        "why": "A red main that nobody saw is a state of live runs, which no file holds."
+        "open": [
+          "child-ci-alarm"
+        ]
       }
     },
     "ci-done-comment": {
@@ -1236,9 +1236,9 @@
     },
     "phone-install": {
       "child": {
-        "none": "no-file",
-        "names": "",
-        "why": "The action puts a build on a real phone, a live act that no file records."
+        "open": [
+          "child-phone-install"
+        ]
       }
     },
     "playwright-setup": {
@@ -1253,9 +1253,9 @@
     },
     "push-skip": {
       "child": {
-        "none": "no-file",
-        "names": "",
-        "why": "A push that reruns a proven tree shows only in live runs, and no rule asks a child to skip it."
+        "open": [
+          "child-push-skip"
+        ]
       }
     },
     "queue-scope": {

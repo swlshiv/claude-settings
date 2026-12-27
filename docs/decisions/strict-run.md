@@ -123,6 +123,14 @@ The audit items in `skills/ci-hygiene/SKILL.md`, section "Audit a repo", each an
 - The `pick_check` row and the audit items do not both count ci-hygiene: audit item 17 is read by the `test-pick` probe.
 - Audit item 3 is a hand row. The session that reads it asks GitHub; the strict command does not.
 
+## Which shared rules a strict run reads: the table
+
+Owner, 14:57 CST Dec 26, 2026, relayed by the Mac session: "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance".
+
+`lint/rule_mechanisms.json` holds a `child` answer for each lint, each shared action, each strict row with a known gap and each record that an open gap names: the strict rows that read it, the debts it leaves open, or `none` with a reason. `child_problems` in `lint/rule_audit.py` fails a missing entry, an answer that does not resolve and a gap debt that no entry names. It cannot judge that a row reads its whole rule, or that a reason is true. A reviewer does.
+
+It runs inside the rule audit, on the plain path and on `--base`, in this repo only. Cost: no new process and no file written. Measured Dec 26, 2026: 0.6 s of CPU on a 4-CPU cloud container at a 1-minute load of 15.
+
 ## Red cases
 
 Strict must fail on each of these. Follow decision `test-practices` P2, P3, P8 and P12. Each case gets a mutant after the build.
