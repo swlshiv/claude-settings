@@ -56,6 +56,7 @@ const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 // noStore: the page gets no database (a view that cannot reach the store), so use("db") gives null.
 // failSetText: a write to asks whose text holds it is refused with code denied, so one ask of a batch fails and the rest save.
 // hold: { set: n } or { delete: n }. An asks write or delete after the first n waits at the hold until window.__release() runs; window.__held counts the calls waiting.
+// hold: { update: n } does the same for an asks update, such as the write of a read mark.
 // hold: { answer: n } does the same for a write of an answer, and hold: { answerDelete: n } for a delete of one.
 // window.__failAnswers = true, set by a case after load: every write of an answer is refused with denied, so the Send's write fails.
 // window.__failAnswerIds = [id, ...], set by a case after load: only the answers of those ids are refused, so a Send of two answers saves one and refuses the other.
@@ -69,7 +70,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
   window.__reads = []; window.__uses = [];
   window.__hold = hold; window.__held = 0;
   let openLatch; const latch = new Promise((r) => { openLatch = r; }); window.__release = () => openLatch();
-  const seen = { set: 0, delete: 0, answer: 0, answerDelete: 0 };
+  const seen = { set: 0, delete: 0, answer: 0, answerDelete: 0, update: 0 };
   const holdFor = async (op) => { const h = window.__hold; if (!h || h[op] === undefined || ++seen[op] <= h[op]) return; window.__held++; await latch; };
   // The asks are kept in the page's localStorage, so a reload finds them as the store held them.
   try { const kept = JSON.parse(localStorage.getItem("__stub.asks")); if (kept) data.asks = kept; } catch (e) {}
@@ -113,7 +114,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
         set: async (body) => { if (name === "asks") await holdFor("set"); if (name === "answers" && window.__hold && window.__hold.answer !== undefined) await holdFor("answer"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
-        update: async (body) => { if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
+        update: async (body) => { if (name === "asks") await holdFor("update"); if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
         delete: async () => { if (name === "asks") await holdFor("delete"); if (name === "answers" && window.__hold && window.__hold.answerDelete !== undefined) await holdFor("answerDelete"); if (failDelete || failDeleteIn === name) throw { code: "denied" }; window.__log.push(["delete", name, id]); delete (data[name] || {})[id]; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         onSnapshot: (cb, eb) => { window.__reads.push([name, id]); (docSubs[name + "/" + id] = docSubs[name + "/" + id] || []).push(cb); if (down.has(name)) tell(name, eb); else setTimeout(() => cb(dsnap(name, id)), 0); return () => {}; },
       }),
@@ -9232,7 +9233,7 @@ async function openAsk(page, root) {
   assert.ok((await dismissWrites(page)).length > before, "opening the answered ask wrote no update on asks: it does not mark read");
 }
 
-test("dismiss: an open ask card has no Mark read: Reply is its last control, at the thread's end", async (t) => {
+test("dismiss: an open ask card has no Mark read, and Reply is at the thread's end", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
   // A routed ask is one line until it is opened: its card, with Reply at the end, is what this case reads.
@@ -9373,6 +9374,271 @@ test("dismiss: with no store, the list says it cannot be read and no Mark read i
   const page = await open(t, { noStore: true }); if (!page) return;
   await shownBox(page, "Your asks cannot be read in this view.");
   assert.equal(await page.locator('[id^="dis-"], .dismiss').count(), 0, "a Mark read is drawn with no store");
+});
+
+// ---------------------------------------------------------------- "That answers it" on every ask (step asks-can-be-closed)
+// Contract: docs/design/asks-can-be-closed-notes.md. Owner, 14:34 CST Dec 26, 2026: an ask needs a "that answers it" press, not only Fold.
+// The press writes `dismissed` on the thread's root ask with update, and nothing else: his words and every reply stay. On a thread that waits it
+// writes the thread's newest time, and the thread is closed only while `dismissed` equals it, so an answer never lands hidden.
+const TAI_NOW = "2026-12-01T12:00:00.000Z";
+const TAI_HOMELESS = ASK_ANSWERED;
+const TAI_BARE = { id: "ask-tai-bare", text: "Who owns the queue page now?", at: "2026-10-31T08:00:30Z", owner: "triage" };
+const TAI_WAIT = { id: "ask-tai-w", text: "Is the queue still right after the fix?", at: "2026-10-31T09:00:00Z", re: TAI_HOMELESS.id };
+const TAI_AP_WAIT = { ...TAI_WAIT, id: "ask-tai-apw", re: AP_ASK.id, at: "2026-11-11T09:00:00Z" };
+const taiOpen = (t, asks, o = {}) => open(t, { dbExtra: { asks: Object.fromEntries(asks.map((a) => [a.id, a])) }, clock: TAI_NOW, keepStorage: true, ...o });
+const taiRow = (page, id) => page.locator(`li#row-${id}`);
+// Waits for the press on the row the page has drawn, so a press that is absent fails by name.
+async function taiPress(page, id) {
+  await mustHave(page, `li#row-${id}`, `the row of ask ${id}`);
+  await mustHave(page, `li#row-${id} #close-${id}`, `That answers it press on ask ${id}`);
+  const before = (await dismissWrites(page)).length;
+  await page.click(`#close-${id}`);
+  await waitUpdates(page, before + 1);
+}
+const taiClosed = (page, id) => mustHave(page, `li#row-${id}.askc.dropped`, `Marked read line in the place of ask ${id}`);
+const taiBack = async (page, root, why) => {
+  const back = await page.locator(`li#row-${root}:not(.dropped) #close-${root}`).waitFor({ timeout: 3000 }).then(() => true, () => false);
+  assert.equal(back, true, `${why}: ask ${root} is not back on the list with its press`);
+};
+const newest = (asks) => asks.flatMap((a) => [a.at, a.answered]).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+
+// [name, asks (root first), viewed storage, presses that open the card first, the thread waits]
+const TAI_KINDS = [
+  ["an open answer with no home", [TAI_HOMELESS], RPL_NEW, false, false],
+  ["an ask with no reply", [TAI_BARE], RPL_NEW, false, true],
+  ["a folded routed line", [AP_ASK], RPL_NEW, false, false],
+  ["a folded seen answer with no home", [TAI_HOMELESS], RPL_SEEN, false, false],
+  ["a folded ask with a waiting reply", [TAI_HOMELESS, TAI_WAIT], RPL_NEW, false, true],
+  ["an open card with a waiting reply", [AP_ASK, TAI_AP_WAIT], RPL_NEW, true, true],
+  ["a card opening marked read", [AP_ASK], RPL_NEW, true, false],
+];
+for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
+  test(`thats-it: on ${kind}, That answers it writes only dismissed on the root, keeps every word, and the ask leaves`, async (t) => {
+    const root = asks[0].id;
+    const page = await taiOpen(t, asks, { storage }); if (!page) return;
+    if (opens) {
+      await mustHave(page, `button.frow[data-ask="${root}"]`, "the folded row to open");
+      await page.click(`button.frow[data-ask="${root}"]`);
+      await mustHave(page, `#reply-${root}`, "Reply on the open card");
+      if (!waits) await waitUpdates(page, 1);
+    }
+    await mustHave(page, `li#row-${root} #close-${root}`, "That answers it press");
+    const press = page.locator(`#close-${root}`);
+    assert.equal((await press.innerText()).trim(), "That answers it", "the press does not read That answers it");
+    assert.ok(((await press.getAttribute("aria-label")) || "").includes(asks[0].text.slice(0, 20)), "the press's name for a screen reader does not add the ask's words");
+    assert.equal(await press.evaluate((b) => !!b.closest("button.frow")), false, "the press is inside the row button, not beside it");
+    const before = (await dismissWrites(page)).length;
+    await taiPress(page, root);
+    const ups = (await dismissWrites(page)).slice(before);
+    assert.equal(ups.length, 1, `the press made ${ups.length} update writes, not one`);
+    assert.equal(ups[0].id, root, `the press updated ${ups[0].id}, not the root ${root}`);
+    assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], "the press writes more than dismissed");
+    assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time");
+    if (waits) assert.equal(Date.parse(ups[0].body.dismissed), Date.parse(newest(asks)), "a waiting thread's dismissed is not its newest time");
+    else assert.ok(Date.parse(ups[0].body.dismissed) >= Date.parse(newest(asks)), "dismissed is earlier than a record of the thread");
+    const bad = await page.evaluate(() => window.__log.filter((l) => (l[0] === "set" || l[0] === "delete") && l[1] === "asks").map((l) => l[0] + " " + l[2]));
+    assert.deepEqual(bad, [], "the press made set or delete writes");
+    for (const a of asks) {
+      const kept = await storedAsk(page, a.id) || a;
+      assert.deepEqual([kept.text, kept.reply], [a.text, a.reply], `the press changed the words of ${a.id}`);
+    }
+    await taiClosed(page, root);
+    const line = await taiRow(page, root).innerText();
+    assert.ok(line.includes("Marked read") && line.includes(asks[0].text), `the line reads ${JSON.stringify(line)}, not Marked read and the ask`);
+    assert.equal(line.includes("It comes back if a reply lands."), waits, "the line's come-back sentence does not follow whether the ask waits");
+    await mustHave(page, `#res-${root}`, "Mark unread on the line");
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `row-${root}`, "focus did not go to the Marked read line");
+    await page.reload();
+    await mustHave(page, "#askList .empty", "the empty Ask list after the next load");
+    assert.equal(await taiRow(page, root).count(), 0, "the closed ask is still on the page after the next load");
+  });
+}
+
+test("thats-it: the Ask count and the line on the item's card leave out a closed waiting ask, at once and after a load", async (t) => {
+  const about = mk("tai-item", 1140);
+  const a = { ...TAI_BARE, about: about.n }, b = { ...TAI_BARE, id: "ask-tai-bare2", text: "Does the second ask wait?" };
+  const page = await taiOpen(t, [a, b], { items: [about], storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `#item-${about.id} .askline`, "the ask line on the item's card");
+  assert.equal((await page.textContent("#askCount")).trim(), "2", "setup: the Ask count is not 2");
+  await taiPress(page, a.id);
+  await taiClosed(page, a.id);
+  assert.equal((await page.textContent("#askCount")).trim(), "1", "the Ask count still counts the closed ask");
+  assert.equal(await page.locator(`#item-${about.id} .askline`).count(), 0, "the item card still shows the closed ask");
+  await page.reload();
+  await mustHave(page, `li#row-${b.id}`, "the other ask after the load");
+  assert.equal((await page.textContent("#askCount")).trim(), "1", "the closed ask is counted again after the load");
+});
+
+// A reply that lands after the press brings the thread back: [name, root, the record that lands]. Each case also loads a page seeded with the
+// stored mark and the record, so an answer never lands hidden on a later load.
+const TAI_RETURNS = [
+  ["an answer stamped before the press", TAI_BARE, { ...TAI_BARE, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }],
+  ["an answer with no answered time", TAI_BARE, { ...TAI_BARE, reply: "Triage does." }],
+  ["an answer stamped below the ask's own time", TAI_BARE, { ...TAI_BARE, answered: "2026-10-31T08:00:00Z", reply: "Triage does." }],
+  ["his own later reply", TAI_BARE, { id: "ask-tai-mine", text: "Please answer this one.", at: "2026-12-01T13:00:00Z", re: TAI_BARE.id }],
+];
+for (const [name, root, lands] of TAI_RETURNS) {
+  test(`thats-it: a closed waiting ask comes back after ${name}`, async (t) => {
+    const page = await taiOpen(t, [root], { storage: RPL_NEW }); if (!page) return;
+    await taiPress(page, root.id);
+    await taiClosed(page, root.id);
+    const mark = (await storedAsk(page, root.id)).dismissed;
+    await page.evaluate((r) => window.__putDoc("asks", r.id, r), lands.id === root.id ? { ...lands, dismissed: mark } : lands);
+    await taiBack(page, root.id, "on the open page");
+    const seeded = lands.id === root.id ? [{ ...lands, dismissed: mark }] : [{ ...root, dismissed: mark }, lands];
+    const next = await taiOpen(t, seeded, { storage: RPL_NEW }); if (!next) return;
+    await taiBack(next, root.id, "at the next load");
+  });
+}
+
+test("thats-it: a thread a later dismissed marks, with an older waiting reply, still shows", async (t) => {
+  const root = { ...TAI_HOMELESS, dismissed: "2026-11-20T00:00:00Z" };
+  const page = await taiOpen(t, [root, TAI_WAIT, DIS_KEEP], { storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `li#row-${DIS_KEEP.id}`, "the control ask");
+  assert.equal(await taiRow(page, root.id).count(), 1, "an ordinary later mark hid a thread whose older reply still waits");
+});
+
+test("thats-it: an answer that lands after he marked it says so, and his own later reply does not", async (t) => {
+  const root = { ...TAI_HOMELESS, dismissed: "2026-10-30T12:00:00Z" };
+  const later = { ...RPL_DEEP };
+  const page = await taiOpen(t, [root, later], { storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `li#row-${root.id}`, "the returned thread");
+  if (await page.locator(`button.frow[data-ask="${root.id}"]`).count()) await page.click(`button.frow[data-ask="${root.id}"]`);
+  await mustHave(page, `#reply-${root.id}`, "Reply on the returned card");
+  assert.ok((await taiRow(page, root.id).innerText()).includes("This reply landed after."), "the returned card does not say This reply landed after.");
+  const mine = { ...TAI_WAIT, at: "2026-10-30T13:00:00Z" };
+  const own = await taiOpen(t, [root, mine], { storage: RPL_NEW }); if (!own) return;
+  await mustHave(own, `li#row-${root.id} #close-${root.id}`, "the press on the thread back by his reply");
+  assert.ok(!(await taiRow(own, root.id).innerText()).includes("This reply landed after."), "his own later reply draws This reply landed after.");
+  // Opening a folded or routed returned ask marks it read, and the card still says why it came back.
+  for (const [kind, ask] of [["folded", { ...TAI_HOMELESS, dismissed: "2026-10-30T09:30:00Z" }], ["routed", { ...AP_ASK, dismissed: "2026-10-30T12:00:00Z" }]]) {
+    const shut = await taiOpen(t, [ask], { storage: RPL_SEEN }); if (!shut) return;
+    await mustHave(shut, `button.frow[data-ask="${ask.id}"]`, `the ${kind} row to open`);
+    await shut.click(`button.frow[data-ask="${ask.id}"]`);
+    await waitUpdates(shut, 1);
+    assert.equal((await dismissWrites(shut)).length, 1, `setup: opening the ${kind} ask did not mark it read`);
+    await mustHave(shut, `#reply-${ask.id}`, `Reply on the opened ${kind} card`);
+    assert.ok((await taiRow(shut, ask.id).innerText()).includes("This reply landed after."), `after it is opened, the returned ${kind} card does not say This reply landed after.`);
+  }
+});
+
+test("thats-it: the press while the read-on-open write is still busy closes the ask", async (t) => {
+  const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, hold: { update: 0 } }); if (!page) return;
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the folded row to open");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  await page.waitForFunction(() => window.__held === 1, null, { timeout: 3000 });
+  await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press on the opened card");
+  await page.click(`#close-${AP_ASK.id}`);
+  await page.evaluate(() => window.__release());
+  const closed = await page.locator(`li#row-${AP_ASK.id}.askc.dropped`).waitFor({ timeout: 3000 }).then(() => true, () => false);
+  assert.equal(closed, true, "the press during the read-on-open write did not close the ask");
+});
+
+test("thats-it: a refused save keeps the ask, says why, and leaves focus on the press", async (t) => {
+  for (const ask of [TAI_BARE, TAI_HOMELESS]) {
+    const page = await taiOpen(t, [ask], { storage: RPL_NEW, failUpdate: true }); if (!page) return;
+    await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
+    await page.click(`#close-${ask.id}`);
+    const said = await page.waitForFunction((id) => document.getElementById("row-" + id).textContent.includes("Not marked read (permission-denied). It stays on the list."), ask.id, { timeout: 3000 }).then(() => true, () => false);
+    assert.equal(said, true, `the refused press on ${ask.id} does not say it was not marked read`);
+    assert.equal(await page.locator(`li#row-${ask.id}.dropped`).count(), 0, "the refused press removed the card");
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${ask.id}`, "focus did not stay on the press");
+  }
+});
+
+test("thats-it: Mark unread on the closed line writes dismissed null and brings the ask back", async (t) => {
+  const page = await taiOpen(t, [TAI_BARE], { storage: RPL_NEW }); if (!page) return;
+  await taiPress(page, TAI_BARE.id);
+  await mustHave(page, `#res-${TAI_BARE.id}`, "Mark unread on the line");
+  const before = (await dismissWrites(page)).length;
+  await page.click(`#res-${TAI_BARE.id}`);
+  await waitUpdates(page, before + 1);
+  assert.deepEqual((await dismissWrites(page)).slice(before).map((u) => u.body), [{ dismissed: null }], "Mark unread did not write dismissed: null once");
+  await taiBack(page, TAI_BARE.id, "after Mark unread");
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${TAI_BARE.id}`, "focus did not go to the press");
+  await page.reload();
+  await taiBack(page, TAI_BARE.id, "at the next load after Mark unread");
+});
+
+test("thats-it: reply words typed and not sent stay on the closed line at the next load, and Reply opens them", async (t) => {
+  const page = await taiOpen(t, [TAI_HOMELESS], { storage: RPL_NEW }); if (!page) return;
+  await openReply(page, RPL_ROOT);
+  await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
+  await page.locator(`li#row-${RPL_ROOT}`).getByRole("button", { name: /^Close/ }).click();
+  await taiPress(page, RPL_ROOT);
+  await taiClosed(page, RPL_ROOT);
+  const words = `Not sent: ${RPL_TEXT}`;
+  assert.ok((await taiRow(page, RPL_ROOT).innerText()).includes(words), "the closed line does not keep the unsent words");
+  await page.reload();
+  await taiClosed(page, RPL_ROOT);
+  assert.ok((await taiRow(page, RPL_ROOT).innerText()).includes(words), "the unsent words are gone at the next load");
+  await mustHave(page, `#res-${RPL_ROOT}`, "Mark unread");
+  await page.click(`#res-${RPL_ROOT}`);
+  await openReply(page, RPL_ROOT);
+  assert.equal(await page.inputValue(`#rt-${RPL_ROOT}`), RPL_TEXT, "Reply did not open his words");
+});
+
+test("thats-it: the press is off while a reply's Undo counts in the thread", async (t) => {
+  const page = await taiOpen(t, [TAI_HOMELESS], { storage: RPL_NEW, timers: true }); if (!page) return;
+  await mustHave(page, `#close-${RPL_ROOT}`, "That answers it press");
+  // The words a screen reader reads as the press's description: the text of each node aria-describedby names, hidden ones too.
+  const description = () => page.locator(`#close-${RPL_ROOT}`).evaluate((b) => (b.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map((id) => (document.getElementById(id) || {}).textContent || "").join(" "));
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), false, "setup: the press is off before any reply");
+  assert.equal(await description(), "", "an enabled press has a description before any reply");
+  await openReply(page, RPL_ROOT);
+  await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
+  await page.click(`#rs-${RPL_ROOT}`);
+  await mustHave(page, `li#row-${RPL_ROOT} .replyend #askUndo`, "the reply's Undo on the card");
+  await mustHave(page, `li#row-${RPL_ROOT} #close-${RPL_ROOT}`, "That answers it press beside the Undo");
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), true, "the press is on while the reply's Undo counts");
+  assert.equal(await description(), "Off until Undo ends.", "the held press does not say why it is off");
+  await page.clock.runFor(9000); // the count runs out, with the page's timers on a fake clock
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), false, "setup: the press is still off after the count");
+  assert.equal(await description(), "", "the press keeps the description after the count ends");
+});
+
+for (const width of [390, 1280]) {
+  test(`thats-it: at ${width} px the press on a folded ask sits ${width === 390 ? "under the row" : "beside Show answer"}`, async (t) => {
+    const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, viewport: { width, height: 800 } }); if (!page) return;
+    await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press");
+    const row = await page.locator(`button.frow[data-ask="${AP_ASK.id}"]`).boundingBox();
+    const go = await page.locator(`li#row-${AP_ASK.id} .fgo`).boundingBox();
+    const press = await page.locator(`#close-${AP_ASK.id}`).boundingBox();
+    if (width === 390) assert.ok(press.y >= row.y + row.height - 1, `the press starts at ${press.y}, inside the row that ends at ${row.y + row.height}`);
+    else assert.ok(press.x >= go.x + go.width - 1 && press.y < row.y + row.height && press.y + press.height > row.y, `the press is not beside Show answer: ${JSON.stringify({ press, go, row })}`);
+  });
+}
+
+// The press takes no width from a folded ask's words, at every width the press shares the card with the row. Each row is
+// compared with itself without the press, so no number depends on the fonts.
+test("thats-it: a folded ask's words are no narrower for the press, at phone and mid widths", async (t) => {
+  const narrow = [];
+  for (const [kind, ask, storage] of [["routed", AP_ASK, RPL_NEW], ["seen", TAI_HOMELESS, RPL_SEEN]]) for (const width of [390, 521, 600, 961]) {
+    const page = await taiOpen(t, [ask], { storage, viewport: { width, height: 800 } }); if (!page) return;
+    await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
+    const words = await page.locator(`li#row-${ask.id}`).evaluate((li) => {
+      const read = () => Math.round(li.querySelector(".frow .ftext").getBoundingClientRect().width);
+      const withPress = read();
+      li.querySelectorAll(".closeask, .closewhy").forEach((e) => e.remove());
+      [li, ...li.querySelectorAll(".askd")].forEach((e) => e.classList.remove("askd"));
+      return { withPress, without: read() };
+    });
+    if (words.withPress < words.without) narrow.push(`${kind} at ${width} px: ${words.withPress} px, ${words.without} px without the press`);
+  }
+  assert.deepEqual(narrow, [], "the press narrows the folded ask's words");
+});
+
+test("thats-it: the press keeps its width while its save is under way", async (t) => {
+  const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, hold: { update: 0 } }); if (!page) return;
+  await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press");
+  const press = page.locator(`#close-${AP_ASK.id}`);
+  const width = () => press.evaluate((b) => b.getBoundingClientRect().width);
+  const before = await width();
+  await press.click();
+  await page.waitForFunction(() => window.__held === 1, null, { timeout: 3000 });
+  assert.equal((await press.innerText()).trim(), "Marking…", "setup: the press does not read Marking…");
+  const during = await width();
+  assert.ok(Math.abs(during - before) < 1, `the press is ${before} px at rest and ${during} px while saving`);
 });
 
 // Owner pick 480 a (09:14 CST Nov 10): Mark read follows the reply's home. An answered ask with no home draws no Mark read. The routed
@@ -20469,7 +20735,7 @@ for (const viewport of SIZES_REPO) {
   };
   const MOVED = { hosted: true };
   const MOVED_LINE = /This page has moved\. You can only read it\./;
-  const WRITERS = [...Object.values(SEND_CONTROLS), "#send", "#askFab", "#askNew", "#askSend", ".csend", ".undo", "#askUndo", "[id^='rsundo-']", "#askSentUndoBtn", "[id^='undo-']", "[id^='keptclose-']", ".donebtn"];
+  const WRITERS = [...Object.values(SEND_CONTROLS), "#send", "#askFab", "#askNew", "#askSend", ".csend", ".undo", "#askUndo", "[id^='rsundo-']", "#askSentUndoBtn", "[id^='undo-']", "[id^='keptclose-']", "[id^='close-']", ".donebtn"];
   const seenWriters = async (page) => {
     const found = [];
     for (const sel of WRITERS) if (await page.locator(sel + " >> visible=true").count()) found.push(sel);
