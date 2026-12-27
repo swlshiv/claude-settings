@@ -17,11 +17,11 @@ path `path`:
            registers nothing.
   plain    False when the file can run or register something that no used name shows. What is plain: an import; a
            constant or an assignment to names; an `if __name__ == "__main__":` block; a function or a class, whose
-           class body holds only these; no annotation that calls; no name bound by both an import and something else;
-           no function that rebinds a `global` or changes a module value; no `metaclass=` and no `__init_subclass__`.
-  marks    the decorators, at any depth, that are not on the list PLAIN_MARKS, `skips` aside, as written.
-  registers  True when a class has `metaclass=` or defines `__init_subclass__`.
-  bases    the base classes of every class, as written.
+           class body holds only these; a class with no keyword and no base but `object`, `unittest.TestCase` or a
+           built-in exception; no `__subclasses__`; no annotation that calls; no name bound by both an import and
+           something else; no function that rebinds a `global` or changes a module value.
+  marks    the decorators, at any depth, that are not on the list PLAIN_MARKS, `skips` aside, as written. A
+           `.setter`, `.getter` or `.deleter` of a property of the same class is on it.
   parts    the file cut by top-level statement, so that a test helper is read by the names used from it. Each is
            {"defines": the names it binds but by an import, "base": runs when the file is imported, "top_import": is
            an import statement, "strings", "paths", "imports" (dynamic ones), "binds": (level, module, name or None,
@@ -31,6 +31,7 @@ path `path`:
   broken   True when the file does not parse.
 """
 import ast
+import builtins
 import io
 import posixpath
 import tokenize
@@ -221,8 +222,23 @@ def changes(function, values, classes):
     return False
 
 
+def property_marks(classes):
+    """The ids of the decorators that only extend a property which the same class defines."""
+    found = set()
+    for node in classes:
+        properties = set()
+        for method in (n for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+            for mark in method.decorator_list:
+                head, _, rest = dotted(mark).partition(".")
+                if head in properties and rest in ("setter", "getter", "deleter"):
+                    found.add(id(mark))
+            if "property" in map(dotted, method.decorator_list):
+                properties.add(method.name)
+    return found
+
+
 def plainness(tree, nodes, skips):
-    """(plain, marks, registers, bases) of a file, as `read` gives them."""
+    """(plain, marks) of a file, as `read` gives them."""
     origins, imported, defined, values, classes = {}, set(), set(), {}, set()
     for node in nodes:
         if isinstance(node, ast.Import):
@@ -244,7 +260,17 @@ def plainness(tree, nodes, skips):
         elif isinstance(top, (ast.Assign, ast.AnnAssign)):
             for name in stored(top):
                 values[name] = values.get(name, False) or not (top.value and constant(top.value))
-    marks, bases, registers = [], [], False
+    def full(written):
+        """`written` with its first name replaced by where it comes from, or "" when the file itself binds it."""
+        head, dot, rest = written.partition(".")
+        return "" if head in defined else origins.get(head, head) + dot + rest
+
+    def plain_base(written):
+        name = full(written)
+        found = getattr(builtins, name, None)
+        return name in ("object", "unittest.TestCase") or (isinstance(found, type) and issubclass(found, BaseException))
+
+    marks, extends = [], property_marks(n for n in nodes if isinstance(n, ast.ClassDef))
     plain = all(plain_statement(node) for node in tree.body) and not imported & defined
     for node in nodes:
         annotation = getattr(node, "annotation", None) or getattr(node, "returns", None)
@@ -253,20 +279,16 @@ def plainness(tree, nodes, skips):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             plain = plain and not changes(node, values, classes)
         if isinstance(node, ast.ClassDef):
-            registers |= any(k.arg == "metaclass" for k in node.keywords)
-            registers |= any("__init_subclass__" in stored(n) for n in node.body)
-            bases += [dotted(b) for b in node.bases if dotted(b)]
+            plain = plain and not node.keywords and all(plain_base(dotted(b)) for b in node.bases)
+        if "__subclasses__" in (getattr(node, "attr", None), getattr(node, "value", None)):
+            plain = False
         for mark in getattr(node, "decorator_list", ()):
             written = dotted(mark.func if isinstance(mark, ast.Call) else mark)
-            head, dot, rest = written.partition(".")
-            full = origins.get(head, head) + dot + rest
-            if written in skips or (head and head not in defined and (
-                    full in PLAIN_MARKS or full.startswith("unittest.mock.patch"))):
-                continue
-            if rest in ("setter", "getter", "deleter") and head not in origins and head not in values:
-                continue
-            marks.append(written)
-    return plain and not registers, marks, registers, bases
+            name = full(written)
+            if not (written in skips or id(mark) in extends or name in PLAIN_MARKS
+                    or name.startswith("unittest.mock.patch")):
+                marks.append(written)
+    return plain, marks
 
 
 def runs_on_import(node):
@@ -346,8 +368,7 @@ def declared(src):
 
 def read(src, path):
     found = {"strings": [], "paths": [], "imports": [], "folders": [], "reads": [], "setup": [], "loaders": {},
-             "skips": set(), "plain": True, "marks": [], "registers": False,
-             "bases": [], "parts": [], "broken": False}
+             "skips": set(), "plain": True, "marks": [], "parts": [], "broken": False}
     src = src.lstrip("\ufeff")
     try:
         with warnings.catch_warnings():
@@ -359,7 +380,7 @@ def read(src, path):
         return found
     found["skips"] = skip_names(tree.body)
     nodes = list(ast.walk(tree))  # outermost first
-    found["plain"], found["marks"], found["registers"], found["bases"] = plainness(tree, nodes, found["skips"])
+    found["plain"], found["marks"] = plainness(tree, nodes, found["skips"])
     paths = Paths(path)
     bindings = [n for n in nodes if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value]
     for node in sorted(bindings, key=lambda n: (n.lineno, n.col_offset)):
