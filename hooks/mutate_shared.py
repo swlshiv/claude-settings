@@ -34,6 +34,7 @@ import hashlib
 import itertools
 import json
 import os
+import pathlib
 import queue
 import random
 import re
@@ -1307,11 +1308,16 @@ SUITE_FILTERS = {"defines_checks": defines_checks}
 
 
 def _is_suite(repo: str, sha: str, profile: dict, path: str) -> bool:
+    return _passes_filter(profile, path, lambda: _file_at(repo, sha, path))
+
+
+def _passes_filter(profile: dict, path: str, read) -> bool:
+    """Whether `profile`'s `suite_filter` reads `path` as a suite. `read()` gives the file's bytes."""
     rule = profile.get("suite_filter")
     if not rule or not re.search(rule["paths"], path):
         return True
     try:
-        text = _file_at(repo, sha, path).decode("utf-8")
+        text = read().decode("utf-8")
     except UnicodeDecodeError:
         return True
     return SUITE_FILTERS[rule["keep"]](text)
@@ -1533,9 +1539,9 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
     `all: <reason>` and named no suite beside it (it cannot tell). An `all:` line beside named suites leaves the list
     standing. The note says why for a failure and for each `all:` line. An `all:` that gives no list adds `path` to
     `said_all`.
-    With `suites` None, no `all:` line and no suite named, a listed file that `dest` holds and another part's tests
-    match (the profile's `others`: (tests regex, is pick_only) of each) puts `path` in `elsewhere` with the why:
-    PICK_ONLY_WHY when a pick_only part matches every such name, else OTHER_PART_WHY.
+    With `suites` None, no `all:` line and no suite named, a listed file that `dest` holds and that is a suite of
+    another part (the profile's `others`, those parts: its `tests` match, and its `suite_filter` keeps it) puts `path`
+    in `elsewhere` with the why: PICK_ONLY_WHY when a pick_only part holds every such name, else OTHER_PART_WHY.
     A suite name is a line of the output; any other line is ignored. A line may be `file::family`
     (`split_suite`): the regex and the file check read its file part. With `suites` None, every listed line that the
     profile's `tests` regex matches and `dest` holds is a suite, changed or not. Otherwise a changed file is chosen by
@@ -1572,11 +1578,15 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
     if suites is None:
         others = profile.get("others", ())
         if not named and elsewhere is not None:
-            held = [suite for suite in (split_suite(name)[0] for name in listed if name)
-                    if os.path.isfile(os.path.join(dest, suite))
-                    and any(re.search(tests, suite) for tests, _pick in others)]
+            def holders(suite):
+                file = os.path.join(dest, suite)
+                return [other for other in others if os.path.isfile(file) and re.search(other["tests"], suite)
+                        and _passes_filter(other, suite, lambda: pathlib.Path(file).read_bytes())]
+
+            held = [holders(split_suite(name)[0]) for name in listed if name]
+            held = [parts for parts in held if parts]
             if held:
-                pick = all(any(pick and re.search(tests, suite) for tests, pick in others) for suite in held)
+                pick = all(any(other.get("pick_only") for other in parts) for parts in held)
                 elsewhere[path] = PICK_ONLY_WHY if pick else OTHER_PART_WHY
         return named, note
     chosen = []
@@ -1846,8 +1856,7 @@ def replay_profile(repo: str, sha: str, profile: dict, **options) -> list:
             if options.get("progress"):
                 options["progress"]("part %s skipped: it is pick_only, so no mutant of it is made or counted" % name)
             continue
-        others = [(other["tests"], bool(other.get("pick_only")))
-                  for other_name, other in profile["parts"].items() if other_name != name]
+        others = [other for other_name, other in profile["parts"].items() if other_name != name]
         row = safely(dict(part, others=others))
         row["part"] = name
         rows.append(row)

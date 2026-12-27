@@ -2760,11 +2760,13 @@ def unscored_report(picks, extra=()):
     """`--changed` on a change that adds each file of `picks` ({product path: the picker's lines}) under a profile of
     parts shaped like banchi's: `py` scores app/ and scripts/ with the harness/ suites, `scripts` is pick_only and
     holds scripts/check_*.py, and two more scored parts hold no product file: `selftest` holds those same files, and
-    `other` holds other/check_*.py. harness/check_green.py asserts nothing and harness/check_red.py is red. Returns
+    `other` holds other/check_*.py, of which only one that defines CHECKS is a suite (other/check_help.py defines
+    none). harness/check_green.py asserts nothing and harness/check_red.py is red. Returns
     (exit code, output, log)."""
     repo = new_repo("unscored")
     files = {suite: "" for suite in ("scripts/check_one.py", "scripts/check_two.py", "other/check_bg.py",
-                                     "harness/check_green.py")}
+                                     "harness/check_green.py", "other/check_help.py")}
+    files["other/check_bg.py"] = "CHECKS = ()\n"
     files["harness/check_red.py"] = "import sys\nprint('FAIL red on the clean source')\nsys.exit(1)\n"
     put(repo, files)
     commit(repo, "suites")
@@ -2776,7 +2778,8 @@ def unscored_report(picks, extra=()):
              "scripts": dict(code="(?!)", tests=r"^scripts/check_\w+\.py$", select=select, sparse_skip=[],
                              pick_only=True),
              "selftest": dict(runs, code="(?!)", tests=r"^scripts/check_\w+\.py$"),
-             "other": dict(runs, code="(?!)", tests=r"^other/check_\w+\.py$")}
+             "other": dict(runs, code="(?!)", tests=r"^other/check_\w+\.py$",
+                           suite_filter={"paths": r"^other/", "keep": "defines_checks"})}
     folder = fresh()
     profile, log = os.path.join(folder, "profile.json"), os.path.join(folder, "log.json")
     with open(profile, "w", encoding="utf-8") as handle:
@@ -2858,11 +2861,13 @@ class PickOnlyPartTests(unittest.TestCase):
         self.assertEqual((log["not_run"], log["not_scored"], log["untested"]), (made, wheres, []), said)
 
     def test_a_suite_of_another_scored_part_reads_as_its_own_why(self):
-        code, said, log = unscored_report({"app/bg.py": "other/check_bg.py", "scripts/one.py": "scripts/check_one.py"})
+        # app/mix.py lists a pick_only suite and another scored part's: not every one is pick_only.
+        code, said, log = unscored_report({"app/bg.py": "other/check_bg.py", "scripts/one.py": "scripts/check_one.py",
+                                           "app/mix.py": "scripts/check_one.py\nother/check_bg.py"})
         why = "its suites are in parts that do not score it"
         self.assertIn("app/bg.py: %s, not scored" % why, said)
         self.assertEqual(report_lines(said, "not scored: "),
-                         ["not scored: app/bg.py:2 (%s)" % why,
+                         ["not scored: app/bg.py:2 (%s)" % why, "not scored: app/mix.py:2 (%s)" % why,
                           "not scored: scripts/one.py:2 (its suites are pick_only)"], said)
         self.assertIn("no mutant ran (%d not run): the suites that reach them are not scored" % log["made"], said)
         self.assertEqual((code, report_lines(said, "untested: ")), (1, []), said)
@@ -2885,7 +2890,8 @@ class PickOnlyPartTests(unittest.TestCase):
                 self.assertEqual(code, 1, said)
 
     def test_a_name_that_no_part_or_no_checkout_holds_reads_as_no_suite(self):
-        picks = {"app/silent.py": "", "app/stray.py": "docs/check_stray.py", "app/gone.py": "scripts/check_gone.py"}
+        picks = {"app/silent.py": "", "app/stray.py": "docs/check_stray.py", "app/gone.py": "scripts/check_gone.py",
+                 "app/helper.py": "other/check_help.py"}  # its part's suite_filter reads the helper as no suite
         code, said, log = unscored_report(picks)
         for path in picks:
             self.assertIn("%s: no suite reaches it" % path, said)
