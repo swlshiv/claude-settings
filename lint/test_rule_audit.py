@@ -4477,7 +4477,7 @@ class ChildTableTests(unittest.TestCase):
             "lint/check_e.py": "",
             "lint/test_check_a.py": "",
             # `a` and `def` stand in this text by chance: no group prints either as an item
-            "lint/compliance_probes.py": 'SHARED_ROW = "test-pick: shared"\ndef probe():\n    return "a def"\n',
+            "lint/compliance_probes.py": 'SHARED_ROW = "test-pick: shared"\ndef probe():\n    return "a def"\nH = "hooks: shared"\n',
             "skills/compliance-check/probes.md":
                 "## Probes per group\n\n| Roles | read the log | a test first <!-- hand:tests-first --> |\n",
             "actions/probe/action.yml": "name: probe\n",
@@ -4526,7 +4526,7 @@ class ChildTableTests(unittest.TestCase):
                 self.assert_one_problem(section, name, **{section: {name: entry}})
 
     def test_a_row_that_does_not_resolve_fails_and_names_it(self):
-        for row in ("nogroup", "words: text the probes file never holds", "words: ", "words: a", "ci: def",
+        for row in ("nogroup", "words: text the probes file never holds", "words: ", "words: a", "ci: def", "hooks: shared",
                     "hand:no-such-id", "scorecard", "hooks"):
             with self.subTest(row):
                 self.assert_new_check_refused(rows(row), row)
@@ -4576,9 +4576,25 @@ class ChildTableTests(unittest.TestCase):
         self.assert_new_check_refused(no_row("no-file"), "no-file")
 
     def test_same_as_names_an_entry_that_is_no_same_as(self):
-        for what, names in (("nothing", "check_nowhere"), ("another same-as", "check_d")):
+        for what, names in (("nothing", "check_nowhere"), ("another same-as", "check_d"),
+                            ("an entry with no answer", "a-rule")):
             with self.subTest(what):
                 self.assert_new_check_refused(no_row("same-as", names), "same-as", names)
+
+    def test_same_as_may_name_the_entry_of_that_name_in_another_section(self):
+        root = self.tree(checks={"find_c": no_row("same-as", "find_c")}, actions={"find_c": rows("words")},
+                         files={"actions/find_c/action.yml": "name: find_c\n", "docs/debts/hole-check.md": "What: a gap.\n"})
+        self.assertEqual(child_problems(root), [])
+
+    def test_an_answer_of_the_wrong_shape_fails(self):
+        for what, child, word in (("an unknown part", {"rows": ["words"], "note": "x"}, "note"),
+                                  ("rows that are no list", {"rows": "words"}, "lists"),
+                                  ("open that is no list", {"open": "hole-rule"}, "lists")):
+            with self.subTest(what):
+                self.assert_new_check_refused({"child": child}, word)
+
+    def test_a_table_that_cannot_be_read_fails(self):
+        self.assert_one_problem("cannot be read", files={"lint/rule_mechanisms.json": "{"})
 
     def test_an_owner_answer_needs_a_dated_quote(self):
         self.assert_new_check_refused(no_row("owner", "the owner said to leave it"), "owner")
