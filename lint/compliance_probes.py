@@ -6992,6 +6992,7 @@ PARENT_SKIPS = {
                  "which the step `Scope detector fixture suite` holds.",
     "lists": "our old copies are a known gap (debt `parent-copied-lists`), and the checks.yml step `Copied lists check` "
              "fails a pull request that adds a copy or changes the strings of a copied list.",
+    "map": "the checks.yml step `Map check` runs the same check on this tree, and installs the typescript that it needs.",
 }
 
 _NO_SHOTS = "our own pages have no screenshot config and no token file (debt `own-pages-have-no-shots`), and no suite holds this."

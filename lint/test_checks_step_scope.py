@@ -191,6 +191,7 @@ NO_MD = [
     'Merge config layout fixture suite',  # reads .github/stamp.json and its own file only: no .md at run time
     'Tests set config check',  # walks the repo and parses test_*.py files only (no .md read). It names no file, so not NAMES_ONLY
     'Plan refuter fixture suite',
+    'Added files fixture suite',
     'Copy finder fixture suite',
     'Time-pinned finder fixture suite',
     'Hook dup-name check',
@@ -573,6 +574,7 @@ MAIN_STEPS = [
     'Red-run trailer fixture suite',
     'Branch sweep fixture suite',
     'Plan refuter fixture suite',
+    'Added files fixture suite',
     'Copy finder fixture suite',
     'Time-pinned finder fixture suite',
     'Time-pinned new-finding check',
