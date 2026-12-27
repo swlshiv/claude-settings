@@ -2,7 +2,7 @@
 
 ## The rulings
 
-The janitor reaps a folder that a killed test or mutation run left in the temp folder (`tempfile.gettempdir()`). The reap is one step of the machine-wide sweep (`the-janitor-is-one-machine-wide-sweep`). The code is `find_leftover_temp` and `leftover_temp_tier` in `janitor/sweep.py`. Source: PR 3696, the change that adds the step.
+The janitor reaps a folder that a killed test or mutation run left in the temp folder (`tempfile.gettempdir()`). The reap is one step of the machine-wide sweep (`janitor-one-machine-wide-sweep`). The code is `find_leftover_temp` and `leftover_temp_tier` in `janitor/sweep.py`. Source: PR 3696, the change that adds the step.
 
 A folder is reaped only when all five checks hold. Any other result keeps the folder.
 

@@ -34,6 +34,7 @@ import hashlib
 import itertools
 import json
 import os
+import pathlib
 import queue
 import random
 import re
@@ -1184,6 +1185,10 @@ def format_report(rows, gold=None) -> str:
 # and "paths" matches is a suite only when the filter reads its text as one,
 # "sparse_skip": top folders left out of each checkout}. A profile of {"parts": {name: profile}} runs
 # each part and keeps the rows that hold something. A part with "pick_only": True is skipped, and named on `progress`.
+# Its `tests` still tells `--changed` why a file that only its suites reach is not scored.
+
+PICK_ONLY_WHY = "its suites are pick_only"
+OTHER_PART_WHY = "its suites are in parts that do not score it"
 
 _MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from ")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -1303,11 +1308,16 @@ SUITE_FILTERS = {"defines_checks": defines_checks}
 
 
 def _is_suite(repo: str, sha: str, profile: dict, path: str) -> bool:
+    return _passes_filter(profile, path, lambda: _file_at(repo, sha, path))
+
+
+def _passes_filter(profile: dict, path: str, read) -> bool:
+    """Whether `profile`'s `suite_filter` reads `path` as a suite. `read()` gives the file's bytes."""
     rule = profile.get("suite_filter")
     if not rule or not re.search(rule["paths"], path):
         return True
     try:
-        text = _file_at(repo, sha, path).decode("utf-8")
+        text = read().decode("utf-8")
     except UnicodeDecodeError:
         return True
     return SUITE_FILTERS[rule["keep"]](text)
@@ -1425,7 +1435,7 @@ def _replay_row(repo: str, sha: str) -> dict:
     number, title = _pr_of(repo, sha)
     return {"pr": number, "sha": sha, "title": title, "status": "UNKNOWN", "reason": "", "made": 0,
             "killed": 0, "crashed": 0, "timeout": 0, "survived": 0, "not_run": 0, "survivors": [], "not_run_at": [],
-            "unusable": {}, "skipped": {}, "notes": []}
+            "not_scored_at": [], "unusable": {}, "skipped": {}, "notes": []}
 
 
 def edited_suites(repo: str, sha: str, profile: dict, files: dict) -> list:
@@ -1466,7 +1476,9 @@ def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, sui
     change that is no merge commit can be scored from its merge base. `select_all` (the `--changed` mode)
     runs, on the mutants of each file, every suite the profile's `select` lists for it, changed or not;
     a change with no suite is then no NO_TESTS row, and a mutant no suite reaches is not_run, with its
-    line in `not_run_at`. Without `select_all`, only changed suites run.
+    line in `not_run_at`. A file whose listed suites are all in other parts (the profile's `others`, which
+    `replay_profile` sets) is not scored: its mutants are not_run, and each is in `not_scored_at` as (path,
+    line, label, why), not in `not_run_at`. Without `select_all`, only changed suites run.
     `wall_deadline` makes `pr_budget` a wall deadline: when it passes, the suites still running are killed
     (`request_stop`), and each mutant they ran is not_run, never crashed or survived. A note counts the
     mutants the budget cut. The stop is cleared on the way out. Without it, a running mutant is let finish."""
@@ -1521,12 +1533,15 @@ def _head_copy(repo: str, rel: str, own: str):
 
 
 def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float = None, head=None,
-                   said_all: set = None):
+                   said_all: set = None, elsewhere: dict = None):
     """The changed `suites` that the profile's `select` lists for product file `path`, run in checkout `dest`:
     (suites or None, note). None means no list: select is missing from the profile, failed, or printed a line
     `all: <reason>` and named no suite beside it (it cannot tell). An `all:` line beside named suites leaves the list
     standing. The note says why for a failure and for each `all:` line. An `all:` that gives no list adds `path` to
     `said_all`.
+    With `suites` None, no `all:` line and no suite named, a listed file that `dest` holds and that is a suite of
+    another part (the profile's `others`, those parts: its `tests` match, and its `suite_filter` keeps it) puts `path`
+    in `elsewhere` with the why: PICK_ONLY_WHY when a pick_only part holds every such name, else OTHER_PART_WHY.
     A suite name is a line of the output; any other line is ignored. A line may be `file::family`
     (`split_suite`): the regex and the file check read its file part. With `suites` None, every listed line that the
     profile's `tests` regex matches and `dest` holds is a suite, changed or not. Otherwise a changed file is chosen by
@@ -1561,6 +1576,18 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
             return None, "%s, every %s runs" % (said, "test" if suites is None else "changed suite")
         note = "%s, the suites it lists stand" % said  # a list beside it is the answer
     if suites is None:
+        others = profile.get("others", ())
+        if not named and elsewhere is not None:
+            def holders(suite):
+                file = os.path.join(dest, suite)
+                return [other for other in others if os.path.isfile(file) and re.search(other["tests"], suite)
+                        and _passes_filter(other, suite, lambda: pathlib.Path(file).read_bytes())]
+
+            held = [holders(split_suite(name)[0]) for name in listed if name]
+            held = [parts for parts in held if parts]
+            if held:
+                pick = all(any(other.get("pick_only") for other in parts) for parts in held)
+                elsewhere[path] = PICK_ONLY_WHY if pick else OTHER_PART_WHY
         return named, note
     chosen = []
     for suite in suites:
@@ -1654,10 +1681,10 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                     row["notes"].append("%s: missing at the commit, read from HEAD" % part)
             return head_copies[part]
 
-        listed_by, said_all = {}, set()
+        listed_by, said_all, elsewhere = {}, set(), {}
         for path in paths:
             listed, note = borrow(lambda dest: _select_suites(profile, dest, path, None if select_all else changed,
-                                                              suite_timeout, head, said_all))
+                                                              suite_timeout, head, said_all, elsewhere))
             if note:
                 row["notes"].append(note)
             listed_by[path] = listed
@@ -1700,7 +1727,9 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 allowed[path] = [suite for suite in usable if suite in changed]
                 continue
             allowed[path] = [suite for suite in usable if suite in listed]
-            if not allowed[path]:
+            if path in elsewhere:
+                row["notes"].append("%s: %s, not scored" % (path, elsewhere[path]))
+            elif not allowed[path]:
                 who = "suite" if select_all else "changed suite"
                 row["notes"].append("%s: %s" % (path, "no %s reaches it" % who if not listed else
                                                 "the %ss that reach it are unusable" % who))
@@ -1765,7 +1794,10 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
     for (path, label, _text), kinds in zip(mutants, outcomes):
         if kinds is None or kinds is CUT:
             row["not_run"] += 1
-            row["not_run_at"].append((path, _line_of(label), label))
+            if path in elsewhere:
+                row["not_scored_at"].append((path, _line_of(label), label, elsewhere[path]))
+            else:
+                row["not_run_at"].append((path, _line_of(label), label))
             cut += kinds is CUT
         elif "assert" in kinds:
             row["killed"] += 1
@@ -1781,6 +1813,10 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
         row["notes"].append("the budget cut %d of %d mutants: not_run" % (cut, len(mutants)))
     if row["not_run"] == row["made"]:
         row["reason"] = "no mutant ran (%d not run)" % row["not_run"]
+        if len(row["not_scored_at"]) == row["made"]:  # every mutant is not scored: the reason says why
+            whys = sorted({why for _path, _line, _label, why in row["not_scored_at"]})
+            row["reason"] += (": %s, not scored" % whys[0] if len(whys) == 1
+                              else ": the suites that reach them are not scored")
         return row
     if parse_errors:
         # a rate over the files that parsed would read as the whole pull request's
@@ -1820,7 +1856,8 @@ def replay_profile(repo: str, sha: str, profile: dict, **options) -> list:
             if options.get("progress"):
                 options["progress"]("part %s skipped: it is pick_only, so no mutant of it is made or counted" % name)
             continue
-        row = safely(part)
+        others = [other for other_name, other in profile["parts"].items() if other_name != name]
+        row = safely(dict(part, others=others))
         row["part"] = name
         rows.append(row)
     if not rows:  # every part is pick_only
@@ -1879,24 +1916,29 @@ def format_replay(rows) -> str:
 def changed_summary(rows) -> dict:
     """The totals of the rows that `--changed` scored: made, killed, crashed, survived, not_run, and `untested`, the
     sorted unique `path:line` of each line with a mutant that survived or was not run. A line with one killed and one
-    surviving mutant is untested: the share counts mutants, and the list names the lines where a wrong edit got through."""
+    surviving mutant is untested: the share counts mutants, and the list names the lines where a wrong edit got through.
+    A mutant that is not scored is counted in not_run, and its line is in `not_scored` (`path:line (why)`), not in
+    `untested`."""
     total = {key: sum(row.get(key, 0) for row in rows)
              for key in ("made", "killed", "crashed", "timeout", "survived", "not_run")}
     lines = {(path, line) for row in rows for path, line, _label in row.get("survivors", []) + row.get("not_run_at", [])}
     total["untested"] = ["%s:%d" % pair for pair in sorted(lines)]
+    unscored = {(path, line, why) for row in rows for path, line, _label, why in row.get("not_scored_at", [])}
+    total["not_scored"] = ["%s:%d (%s)" % where for where in sorted(unscored)]
     return total
 
 
 def format_changed(rows) -> str:
     """The `--changed` report: each row as `format_replay_row` writes it, then one `catch share: K/R` line (K killed over R
     mutants that ran, a crash is no kill; a percentage only when R is above 0, so UNKNOWN never reads as a rate), then one
-    `untested: path:line` line for each untested line."""
+    `untested: path:line` line for each untested line, then one `not scored: path:line (why)` line for each not scored."""
     total = changed_summary(rows)
     ran = total["made"] - total["not_run"]
     lines = [format_replay_row(row) for row in rows]
     share = "%.1f%%" % (100.0 * total["killed"] / ran) if ran else ""
     lines.append("catch share: %d/%d%s" % (total["killed"], ran, " (%s)" % share if share else ""))
     lines.extend("untested: %s" % where for where in total["untested"])
+    lines.extend("not scored: %s" % where for where in total["not_scored"])
     return "\n".join(lines)
 
 

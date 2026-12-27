@@ -12,7 +12,12 @@ A checkout with depth 0 also takes `filter: blob:none`, or its comment says `no 
 
 Checkout step, 30 merge queue runs, read 2026-12-26: depth 0 with no filter, median 54 s, 90th percentile 64 s, longest 772 s; depth 1, median 4 s; `scope` with the filter, 9 to 10 s.
 
-After the filter reached the other jobs: unmeasured until a PR run and a merge queue run report it.
+With the filter, draft run 52049370444 against the median of 12 draft and ready runs, 20:09 to 21:28 CST 2026-12-26:
+
+- Checkout step of each filtered job: 9 to 11 s, before 50 to 62 s. All checkouts of one run in sum: 237 s, before 695 s.
+- The logs show no fetch fault. No suite skipped a test that queue run 52047598850 ran, save the four `RealRecords` cases of `lint/test_hook_catalog.py`, which skip on every PR run by design.
+- One step got slower: "Hook stub check" (`lint/check_hook_stubs.py` reads old `settings.json` versions one by one with `git show`) took 25 s, before 1 s. Its job did not get longer by it, since the check runs beside longer suites. No job goes back to the full fetch.
+- A merge queue run is unmeasured.
 
 ## What keeps depth 0
 

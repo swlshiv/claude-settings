@@ -1,0 +1,1 @@
+- frozen-script-call-in-sed: guard frozen-path refuses `sed -i` whose text holds `$(~/.claude/bin/now-central)`: running that script reads as writing it (hooks/guard_frozen.py, `writes_to`). The same call set to a variable first passes. Possible false alarm. Guard: frozen-path. Seen: 2026-12-26 x1

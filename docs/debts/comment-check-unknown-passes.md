@@ -6,4 +6,4 @@
 
 **Decision.** `lanes-run-no-full-ci-job` (the Code check is a ready check; an unread check reads unknown, not pass).
 
-**Retire.** A red case shows that, in a local ready run with no env `CI`, a comment check that exits 2 makes the Code check read unknown or FAIL, never PASS.
+**Retire.** `actions/code-check/test_action.py` gets a red case: in a local ready run with no env `CI`, a comment check that exits 2 makes the Code check read unknown or FAIL, never PASS.
