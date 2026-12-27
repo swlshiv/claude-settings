@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """At SubagentStop, stops processes the finished agent left running in its worktree, and removes other idle agent worktrees. When a check cannot tell, it keeps.
 
-Design: docs/decisions/agent-end-reap-stops-what-a-finished-agent-left.md.
+Design: docs/decisions/agent-end-reap-stops-leftovers.md.
 
 Reads one hook payload on stdin. SubagentStop names the agent by `agent_id`. The harness names
 that agent's worktree `.claude/worktrees/agent-<agent_id>` under the primary checkout. A workflow
@@ -92,7 +92,7 @@ except ImportError:  # a hook never dies for a missing helper (it lands a moment
 
 AGENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_LOG_LINES = 200  # the payload log keeps the last 200 runs
-LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock, the read or the replace
+LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock or the read; file_lock.replace_file pauses on its own  # time-pinned-ok: the caller's deadline ends the wait
 CURSOR_MAX_CHARS = 4096  # the cursor file holds one path; a longer read is cut
 
 
@@ -259,7 +259,7 @@ def transcript_usage(path: str):
 
 def log_tokens(raw: str) -> None:
     """Append the token line of the ended agent: no brief text and no path. No transcript or no usage writes
-    nothing. Cost, record and reader: decision agent-end-reap-stops-what-a-finished-agent-left, The token log."""
+    nothing. Cost, record and reader: decision agent-end-reap-stops-leftovers, The token log."""
     payload = json.loads(raw)
     if payload.get("hook_event_name") != "SubagentStop":
         return
@@ -279,7 +279,7 @@ def log_tokens(raw: str) -> None:
 
 def log(record: dict, replace_run=None, give_up_at=None):
     """Append one line and keep only the last MAX_LOG_LINES. The log is the evidence for the hook
-    fields the docs leave open (docs/decisions/agent-end-reap-stops-what-a-finished-agent-left.md).
+    fields the docs leave open (docs/decisions/agent-end-reap-stops-leftovers.md).
     Parallel runs take turns on a lock file, because writers lost rows without it. The temp name
     carries the pid. The replace can raise PermissionError while the destination is held (seen on
     Windows), so it retries on every platform; a permanent refusal costs the whole wait.
@@ -295,8 +295,8 @@ def log(record: dict, replace_run=None, give_up_at=None):
     - a read of the log fails with any other OSError but a missing file; the row drops at once
     - the folder, the lock file or the temp file cannot be written
     - the replace is refused with an OSError other than PermissionError
-    A read refused with PermissionError is retried every LOG_RETRY_SECONDS until GIVE_UP_AT, as the
-    replace is, so a refusal that passes lets the row land.
+    A read refused with PermissionError is retried every LOG_RETRY_SECONDS until GIVE_UP_AT, and the
+    replace is retried until then too, so a refusal that passes lets the row land.
     A drop does not raise out of log(), so the hook's exit stays 0. A record that cannot be serialised
     raises before any write, and no drop row is written for it. A drop goes as one JSON line (`at`, `run`,
     `error`) to the drops file, drops_path(), and then to stderr. The append comes first, so a closed
@@ -335,14 +335,11 @@ def log(record: dict, replace_run=None, give_up_at=None):
             temp = "%s.%d.tmp" % (path, os.getpid())
             with open(temp, "w", encoding="utf-8") as handle:
                 handle.writelines(kept + [line])
-            while True:
-                try:
-                    os.replace(temp, path)  # a reader never sees an empty or half-written file
-                    break
-                except PermissionError as exc:  # Windows: the destination is held a moment
-                    if time.monotonic() >= deadline:
-                        raise LogWaitTimeout("payload log replace refused until the deadline: %r" % exc)
-                    time.sleep(LOG_RETRY_SECONDS)
+            import file_lock  # lazy: only a write reaches here
+            try:
+                file_lock.replace_file(temp, path, give_up_at=deadline)  # a reader never sees half a file
+            except PermissionError as exc:
+                raise LogWaitTimeout("payload log replace refused until the deadline: %r" % exc)
     except Exception as exc:
         try:
             run = record.get("run")

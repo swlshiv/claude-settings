@@ -8,7 +8,7 @@ import os
 import re
 import shlex
 import string
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 # The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
 # first nine characters of the merge commit), and the after-merge run on a pull request the queue merged. merge/merge.py
@@ -33,6 +33,13 @@ MERGE_CLAIM_PUSHED_READ = "^" + re.escape(MERGE_CLAIM_PUSHED_PREFIX) + r"(\d+) i
 # The head of an integration branch. CI reads a batch by the head ref `batch-*`: merge/merge_freeze.py names the branch with it, and
 # hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
 BATCH_PREFIX = "batch-"
+
+def is_cloud(env: Optional[Mapping[str, str]] = None) -> bool:
+    """True in a Claude Code cloud session: CLAUDE_CODE_REMOTE is exactly "true", in `env` or else in the environment, read
+    at each call. Shell and JavaScript cannot import this and read the variable themselves; `tier_line` in
+    hooks/session_start.sh also takes CLAUDE_CODE_REMOTE_SESSION_ID, to ask another question: can a parent record exist."""
+    return (os.environ if env is None else env).get("CLAUDE_CODE_REMOTE") == "true"
+
 
 # The tools that run a shell command line. A rule that reads a command reads it from each of them.
 SHELL_TOOLS = ("Bash", "PowerShell")
@@ -59,6 +66,8 @@ GREEN_UNQUEUED_RULE = "green-unqueued"
 # What hooks/ci_wake.py adds to the green line of a ready pull request (%s is its number): the next step.
 # hooks/stall_watch.py reads it back.
 NEXT_STEP_SUFFIX = "; run merge %s --confirm"
+# The head the CI ran on, which a lane's confirm needs (merge.py CONFIRM_NEEDS_HEAD): %s is the full sha, after the next step.
+NEXT_STEP_HEAD = " --head %s"
 # The owner's repos outside SETTINGS_ORG (decision standing-merge-grant): a repo of any other owner is not the owner's.
 # lint/children.py and hooks/stall_watch.py read it.
 OWN_OUTSIDE_ORG = ("compassdc/q_max",)
@@ -426,6 +435,12 @@ def step_lease_name(slug: str) -> str:
     """The name of the lease on roadmap step `slug`, the NAME that `lease take` is given (decision lease)."""
     return "step-" + slug
 
+
+# The branch a lane's worktree `<name>` is made on: `worktree-<name>` by session_setup.create (banchi's WorktreeCreate
+# hook calls it), `claude/<name>` by q_max's (harness/worktree-hook.mjs createWorktree). guard_merge's desktop archive
+# arm names a lane's branch by these.
+WORKTREE_BRANCH_PREFIX = "worktree-"
+WORKTREE_BRANCH_PREFIXES = (WORKTREE_BRANCH_PREFIX, "claude/")
 
 # The tool that reads and writes the waiting page's items (hooks/guard.py, hooks/call_judge.py).
 DATA_TOOL = "ArtifactData"

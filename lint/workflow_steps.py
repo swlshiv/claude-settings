@@ -136,6 +136,37 @@ def folder_job_names(folder):
     return found
 
 
+# One install command: a lockfile install, or a framework's type generation (bin/ci-job runs an install CI step under --lint).
+INSTALL_CMD = re.compile(r"(?:npm ci|(?:pnpm|yarn) install --(?:frozen-lockfile|immutable)|(?:python3 -m )?pip install(?: -[-\w]+)* -r [^\s|&;`<>$()]+"
+                         r"|npx(?: --no-install)? [\w@./-]+ (?:sync|generate))(?: [^|&;`<>$()]*)?")
+PIP_INSTALL = re.compile(r"(?:python3 -m )?pip ")  # writes to the active Python, not into the tree
+
+
+def run_lines(step):
+    """The step's run: lines, with no blank line and no comment."""
+    return [ln.strip() for ln in (run_body(step) or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+
+
+def is_install(step):
+    """True when the step's whole run: is install commands: a lockfile install or a framework's type generation."""
+    lines = run_lines(step)
+    return bool(lines) and all(INSTALL_CMD.fullmatch(ln) for ln in lines)
+
+
+def installs_before(block, step_name):
+    """The names of the install steps above the step `step_name` of the job `block` that write inside the tree, in workflow order: a pip-only step is left
+    out. Each name is the one bin/ci-job gives the step: its `name:` as written, else `step N`, counted with the wait steps removed. [] for no block and no such step."""
+    steps = [st for st in step_blocks(block) if not is_wait_step(st)]
+    above = []
+    for n, st in enumerate(steps, 1):
+        name = step_key(st, "name") or "step %d" % n
+        if name == step_name:
+            return above
+        if is_install(st) and not all(PIP_INSTALL.match(ln) for ln in run_lines(st)):
+            above.append(name)
+    return []
+
+
 READY_JOB_PREFIX = re.compile(r"^([a-z][a-z0-9_-]*):(.+)$")  # a `<job>:<step>` ready check; a step name that does not open this way is a step of job `checks`
 
 
@@ -335,6 +366,64 @@ def step_map(step, key):
         elif inside and line.strip() and not line.startswith("          "):
             inside = False
     return found
+
+
+FOLD_MARK = re.compile(r"^>[+-]?\d?[ \t]+")  # left in front of a folded value that `uncommented` joined
+
+
+def scalar_value(value):
+    """A one-line YAML value without its comment and quotes, the escapes read. ValueError on a double-quoted escape not read."""
+    text = drop_comment((value or "").strip())
+    if not QUOTED.fullmatch(text):
+        return text
+    return text[1:-1].replace("''", "'") if text.startswith("'") else json.loads(text)
+
+
+def step_inputs(step):
+    """The strict read of a step's `with:`, a block or a one-line flow map: {name, lowercased: its text, without quotes}.
+    A value that is not read is None. None when the `with:` itself is not read."""
+    def scalar(value):
+        try:
+            return scalar_value(value)
+        except ValueError:
+            return None
+
+    lines = step.split("\n")
+    at, found = next(((n, m) for n, line in enumerate(lines)
+                      for m in [re.match(r"(?:      - |        )with:(.*)$", line)] if m), (None, None))
+    if found is None:
+        return {}
+    inline = drop_comment(found.group(1).strip())
+    body = list(itertools.takewhile(lambda line: not line.strip() or line.startswith("         "), lines[at + 1:]))
+    inputs = {}
+    if inline:
+        if any(line.strip() for line in body) or not (inline.startswith("{") and inline.endswith("}")):
+            return None
+        pair = re.compile(r"""\s*["']?([\w-]+)["']?\s*:\s*('(?:[^']|'')*'|"(?:\\.|[^"\\])*"|[^,{}\[\]'"]*)\s*(?:,|$)""")
+        rest = inline[1:-1].strip()
+        while rest:
+            entry = pair.match(rest)
+            if not entry:
+                return None
+            inputs[entry.group(1).lower()] = scalar(entry.group(2).strip())
+            rest = rest[entry.end():].strip()
+        return inputs
+    pad = next((len(line) - len(line.lstrip(" ")) for line in body if line.strip()), 0)
+    for n, line in enumerate(body):
+        depth = len(line) - len(line.lstrip(" "))
+        if not line.strip() or depth > pad:
+            continue
+        entry = re.match(r" *([\w-]+):(.*)$", line)
+        if depth < pad or not entry:
+            return None
+        value = drop_comment(entry.group(2).strip())
+        under = list(itertools.takewhile(lambda later: not later.strip() or len(later) - len(later.lstrip(" ")) > pad,
+                                         body[n + 1:]))
+        block = block_scalar(value, under, pad + 1)
+        if block is None and not any(later.strip() for later in under):
+            block = scalar(FOLD_MARK.sub("", value))
+        inputs[entry.group(1).lower()] = block
+    return inputs
 
 
 def step_env(step):

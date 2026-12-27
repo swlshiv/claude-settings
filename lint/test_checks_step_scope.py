@@ -617,6 +617,7 @@ MAIN_STEPS = [
     'Compliance probes fixture suite (shard 2 of 4)',
     'Compliance probes fixture suite (shard 3 of 4)',
     'Compliance probes fixture suite (shard 4 of 4)',
+    'Record the tree the shards test',  # its if: is the shards' own; lint/test_windows_split.py PROBE_SCOPES pins what it proves
     'Glossary fixture suite',
     'Glossary homes and avoided names',
     'Retired names, one word per meaning',
@@ -673,7 +674,7 @@ MAIN_STEPS = [
 ALLOWED = {
     "hooks/test_agent_brief.py": (["debts/notes.md", "docs/debts/notes.md"], "the old notes file names the brief is compared against, in its text and in a temp cwd; neither file is opened"),
     "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md", "skills/waiting-page/SKILL.md"], "README.md and docs/todo.md are written into a temp repo; the other names are in comments"),
-    "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md", "docs/decisions/agent-model-cap.md"], "CLAUDE.md and the model record are written into temp repos; the reply-judge record name is in a comment"),
+    "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-never-refuses.md", "docs/decisions/agent-model-cap.md"], "CLAUDE.md and the model record are written into temp repos; the reply-judge record name is in a comment"),
     "hooks/test_feedback_inbox.py": ([".claude/CLAUDE.md", "CLAUDE.md", "README.md", "docs/debts/notes.md", "docs/notes/README.md", "docs/todo.md"], "fixture repos track or write these names in temp dirs; docs/notes/README.md is written into a temp repo, and the suite never reads the root copy; the frozen notes file is named by the case that checks the home judge refuses it"),
     "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md", "CLAUDE.md", "docs/decisions/agent-model-cap.md"], "a hook payload's file path and edit text; CLAUDE.md and the model record are written into temp folders only"),
     "hooks/test_question_form_letters_frozen.py": (["docs/decisions/option-keys-are-letters.md"], "named in the module docstring"),

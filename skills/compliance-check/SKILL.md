@@ -69,6 +69,15 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
   rule that blocks a login to the owner's own low-stakes device (Home Assistant, the speakers) with
   `blocks own login`. The owner decides which to prune. Change none of them. A file that cannot be read is
   `unknown`.
+- `System acts`: listing only, never graded: it goes in the report and never into `scorecard`. It finds an act that
+  differs per system and is written in more than one place. In the child, run this once for each name of `launchctl`,
+  `taskkill`, `Win32_Process` and `UIPasteboard`:
+  `git grep -lF -e <name> origin/main -- '*.py' '*.js' '*.mjs' '*.ts' '*.tsx' '*.swift' '*.sh' '*.ps1'`.
+  Drop test files by reading each path, never by a pattern: `*spec*` also drops `harness/specimen/`. For a name left
+  in two or more files, read each file and print `<name>: <file> - same act | different act | stated reason`. A stated
+  reason is a comment or a record in the child that says why the copy stays. Files with the same act become one lane:
+  one home that the others call (decision `tool-names-one-table`). The four names come from known children, so a
+  repeated act under another name is not listed.
 
 ## 3. Run the probes
 
@@ -132,7 +141,9 @@ Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict
 | `n/a: <reason>` | the row's marker ends in `n/a` |
 
 The `waiter-loops` reading cites every line with `sleep` in the child's files that `WAITER_FILES` names
-(`lint/compliance_probes.py`), tests and the scorecard aside.
+(`lint/compliance_probes.py`), tests and the scorecard aside. A loop that runs for the life of a service
+that the repo ships is no waiter: the reading also cites the file that starts it as a service. A loop that ends when an
+awaited condition holds is a waiter, in a service too. With no such file, the service exception does not apply.
 A reading is stale, and unknown, when the child changed any file but the scorecard since `child`, or the row's
 text changed since `parent`.
 

@@ -44,6 +44,13 @@ layout, so a checkout without it reads "empty".
 The page writer alone publishes the page (skill waiting-page, "Update the roadmap block").
 This skill never calls `Artifact` for a page.
 
+On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), the Status tab takes a file, not a page write:
+
+1. Build to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live <live file> --items-from <scratch>/waiting --status-json <scratch file>`. `<scratch>/waiting` is the `waiting` folder of `origin/roadmap`, from `git archive` (skill waiting-page, "On a moved repo: git in place of ArtifactData"). `--items-from` needs `--live`. `<live file>` is what `live_file.py` writes ("Live work"). Add `sessions` and `landedPulls` to it as "Live work" says, or the stalled steps and lane holds read unknown. It holds no `items`: the store's items take that place.
+2. The lease holder commits it: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --status <scratch file>`. It commits `waiting/status.json` only when a field other than `build.builtAt` changed.
+
+Neither step calls ArtifactData.
+
 ## Lane and grants
 
 Two step fields serve the guard, not the page:
@@ -77,16 +84,19 @@ home yet, and the session board's store lives on one machine, so both read "unkn
 The Status tab's Live work line, inside Work in progress, shows each open project thread's state (asking in its chat, working,
 ready for review, failed, stopped) and the open pull requests, folded to one line of counts. Its body
 lists the threads, the pull requests and the branches. The roadmap build script cannot reach project threads or
-GitHub, so the publisher reads them just before the build and passes one file:
+GitHub, so the publisher reads them just before the build and passes one file. `live_file.py` writes its
+`readAt`, `pulls` and `ledger`; add the other keys you read, and set `reviewLog` on each pull row that has a posted
+review log. Run in order, in `<checkout>`:
 
-    merge --reviewed --json     # one run before the build; its whole output goes under live.json's "ledger" key
+    merge --reviewed --json > ledger.json
+    python3 ~/.claude/skills/roadmap/live_file.py --repo <checkout> --ledger ledger.json --out live.json
     python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live live.json --block --out FILE
 
     {"readAt": "<ISO time of the reads>",
      "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
-     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?}],
+     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?, "session"?}],
      "branches": [{"name", "updatedAt"?}],
-     "sessions": [{"id", "session_status", "tags", "status_bucket"?}],
+     "sessions": [{"id", "session_status", "tags", "status_bucket"?, "title"?}],
      "items": [{"n", "status", "home", "lane"?}],
      "ledger"?: {"readAt": "<ISO time>", "rows": [{"number", "act", "owner", "ageHours", "red", "blockedOn"}]}}
 
@@ -106,13 +116,15 @@ GitHub, so the publisher reads them just before the build and passes one file:
   `title` and `mergedAt` (GitHub's `merged_at`, an ISO time with a zone), which the Recently landed list draws; a missing one reads "not read". Triage's live-file brief must fill it; see "A merge marks a step".
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
-  it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
+  it is optional, and a row without it reads as not completed. `title` is list_sessions' session title, copied as it comes; it
+  is optional. The open pull list heads a session's group with it, less its status code and repo mark. A missing or bad
+  `title` leaves the group named by a branch. The upkeep list reads the rows for steps
   in progress and for lanes to archive. The build also reads the live `step-<slug>` leases on origin (`read_step_leases`): each
   marks its step live in `liveSteps` and `sessionSteps`, never in `liveRows`. A failed lease read adds nothing and `leaseWhy`
   says why. Cost: the processes `lease.tips` starts and one `git remote get-url`, unmeasured, once per build run whose live file reads and
   holds a `sessions` list; any other live file starts none. A live file with no `sessions` list still renders Live work.
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
-  `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
+  `n`, `status`, `home`, `lane` and `owner`. On a moved repo the rows come from the store's `waiting/items` folder instead, read with `--items-from` (skill waiting-page, "On a moved repo: git in place of ArtifactData"); a missing `lane` counts as null. `lane` is where the item's answer went: the lane's slug, a tier name
   such as `arbiter`, or `null` for none. Copy it when the item has one; leave the key out when the
   page row has none. `owner` is a session id that only an older item carries, also optional: a new item's receiver is its `home`, a roadmap step. The build keeps each
   exactly when its key is present. The upkeep list reads the items for page rulings and for lanes to archive,
@@ -399,7 +411,7 @@ About six git processes, plus up to four when a step cites a mockup, and one fil
 one `list_threads` walk and one or two GitHub list calls, and one file it writes and the roadmap build script
 reads. The stale-step row adds one more `list_sessions` walk inside that publish, and three more
 fields per session in the file. The page-ruling row adds one `ArtifactData list items` read (every
-page) to the same publish. The roadmap build script adds no git process, file, timer or log for either row. The
+page) to the same publish. On a moved repo that read is the store's `waiting/items` folder, which `--items-from` takes; build.py adds no git process for it (its docstring says so). The roadmap build script adds no git process, file, timer or log for either row. The
 dated-claim row reads the notes already loaded and adds nothing.
 The red line, the stalled lines and the ready lines read the live file and steps build.py
 already reads. They add no process, file, timer or log. The publisher's `createdAt` per pull row comes from the

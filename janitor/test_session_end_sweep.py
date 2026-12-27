@@ -431,7 +431,7 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
 
         Two different states reach this point, and folding them together would hide one of
         them. An ABSENT `SessionEnd` key is the disarm recorded in
-        decisions/session-end-sweep-is-disarmed-until-liveness-is-proven.md. There is no
+        decisions/session-sweep-armed-on-liveness.md. There is no
         ceiling to check, so the three arms below have nothing to say, and they skip. The skip
         reads the config itself, so these arms come back on their own the day the hook returns.
         Nobody has to remember to remove a marker.
@@ -443,7 +443,7 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
         if timeout is None and "SessionEnd" not in self.settings.get("hooks", {}):
             raise unittest.SkipTest(
                 "the SessionEnd hook is disarmed, see "
-                "decisions/session-end-sweep-is-disarmed-until-liveness-is-proven.md"
+                "decisions/session-sweep-armed-on-liveness.md"
             )
         self.assertIsNotNone(timeout, "no SessionEnd entry in settings.json calls this hook")
         return timeout
@@ -457,16 +457,16 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
     def test_guard_git_call_timeout_constant_matches_the_real_guard_git(self):
         """session_end_sweep.GUARD_GIT_CALL_TIMEOUT_SECONDS is a plain, hand-typed constant, so
         nothing else stops `git_reads._git`'s real subprocess timeout drifting away from it. THIS
-        TEST reads the real number back out of `git_reads._git`'s own source and pins it against the
-        module's constant. The three arithmetic/settings.json arms around it never re-read
-        git_reads.py, so a bump of `git_reads._git`'s `timeout=` turns only this arm red."""
+        TEST reads the name the timeout takes out of `git_reads._git`'s own source and pins its value
+        against the module's constant. The three arithmetic/settings.json arms around it never re-read
+        git_reads.py, so a bump of `git_reads.READ_TOTAL_SECONDS` turns only this arm red."""
         import importlib
         import inspect
         import re
-        source = inspect.getsource(importlib.import_module("git_reads")._git)
-        match = re.search(r"timeout\s*=\s*(\d+)", source)
+        git_reads = importlib.import_module("git_reads")
+        match = re.search(r"timeout\s*=\s*([A-Z_]+)\b", inspect.getsource(git_reads._git))
         self.assertIsNotNone(match, "could not find git_reads._git's own timeout= in its source")
-        real_timeout = float(match.group(1))
+        real_timeout = float(getattr(git_reads, match.group(1)))
         self.assertEqual(
             real_timeout, self.mod.GUARD_GIT_CALL_TIMEOUT_SECONDS,
             "git_reads._git's real subprocess timeout (%r) no longer matches "
@@ -1310,7 +1310,7 @@ class HookLoadsNoGuardModule(unittest.TestCase):
         self.assertEqual(loaded, [], "one hook run loaded these guard modules")
 
 
-# THE SCRATCHPAD REAP (decision agent-end-reap-stops-what-a-finished-agent-left).
+# THE SCRATCHPAD REAP (decision agent-end-reap-stops-leftovers).
 # At SessionEnd the hook also stops each process whose PPID is 1,
 # whose environment holds exactly `CLAUDE_CODE_SESSION_ID=<payload session_id>`, and whose cwd sits
 # in the payload's `scratchpad_dir`. Both paths are realpath'd: macOS shows /var as /private/var, so

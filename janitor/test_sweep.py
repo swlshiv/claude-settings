@@ -57,6 +57,7 @@ import guard  # noqa: E402
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 from shards import shard_loader  # noqa: E402  SWEEP_SHARD=<i>/<n> runs every n-th test (testing/shards.py)
 EXPIRED_DAYS = sweep.TOMBSTONE_TTL_DAYS + 1  # one day past the tombstone's life: the ages of the purge cases follow the one constant
@@ -146,7 +147,7 @@ def make_blind_git(folder):
     consults `PATHEXT`. The `.cmd` sibling stays invisible to that call. The real `git.exe`
     further down PATH answers instead.
 
-    See decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md for the measurement.
+    See decisions/windows-list-argv-skips-shim.md for the measurement.
     The `.cmd` sibling stays only for parity with a shell-form caller. It proves nothing here.
     """
     os.makedirs(folder, exist_ok=True)
@@ -317,7 +318,7 @@ def spawn_plain_listener(cwd):
         port = sock.getsockname()[1]
         os.write(write_fd, str(port).encode())
         os.close(write_fd)
-        time.sleep(120)  # the listener must outlive the case; cleanup() kills it, so 120 s is only a ceiling
+        time.sleep(120)  # time-pinned-ok: cleanup() kills it; it must outlive the case, so 120 s is only a ceiling
         os._exit(0)
     os.close(write_fd)
     port = int(os.read(read_fd, 32).decode())
@@ -362,7 +363,7 @@ def spawn_orphaned_listener(cwd):
             port = sock.getsockname()[1]
             os.write(write_fd, ("%d,%d" % (os.getpid(), port)).encode())
             os.close(write_fd)
-            time.sleep(120)  # the orphan must outlive the case; the sweep or cleanup kills it, so 120 s is a ceiling
+            time.sleep(120)  # time-pinned-ok: the sweep or cleanup() kills it; it must outlive the case, so 120 s is a ceiling
             os._exit(0)
         os.close(write_fd)
         os._exit(0)  # the immediate child exits now; pid 1 adopts the grandchild
@@ -1261,7 +1262,7 @@ class BranchDecisionTests(unittest.TestCase):
         "Windows CreateProcess resolves a list-form subprocess call by appending only .exe, so "
         "this PATH-shadowing git.cmd stand-in is never reached, and the real git answers "
         "instead of blind git. See "
-        "decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md.",
+        "decisions/windows-list-argv-skips-shim.md.",
     )
     def test_refusal_unreadable_subject_is_kept(self):
         blind = os.path.join(ROOT, "blind-branch")
@@ -1393,7 +1394,7 @@ class WorktreeDecisionTests(unittest.TestCase):
         "Windows CreateProcess resolves a list-form subprocess call by appending only .exe, so "
         "this PATH-shadowing git.cmd stand-in is never reached, and the real git answers "
         "instead of blind git. See "
-        "decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md.",
+        "decisions/windows-list-argv-skips-shim.md.",
     )
     def test_refusal_unreadable_subject_worktree(self):
         blind = os.path.join(ROOT, "blind-worktree")
@@ -3102,7 +3103,7 @@ class SessionEndScopeTests(unittest.TestCase):
 
     def test_the_daily_run_still_signals_another_repos_orphan(self):
         """The daily job's pin for a proven orphan in another repository. The daily job is
-        machine-wide; the session-end run is not (decision `the-janitor-is-one-machine-wide-sweep`)."""
+        machine-wide; the session-end run is not (decision `janitor-one-machine-wide-sweep`)."""
         seen = sweep_over_fixture(self.fx, session_end=False)
         self.assertIn(SCOPE_PIDS["other"], seen["signals"])
 
@@ -4593,7 +4594,7 @@ def _typed_timeouts(fn):
 # a static sum a test pins.
 TIME_NAME_WORDS = ("SECOND", "MINUTE", "TIMEOUT", "BUDGET", "DEADLINE", "WAIT", "DONE_BY")
 NOT_A_TIME_LIMIT = {
-    "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock, read or replace",
+    "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock or read",
     "SETTLE_POLL_SECONDS": "a pause between two reads of the process table while a stopped process exits",
     "GUARD_GIT_CALL_TIMEOUT_SECONDS": "a copy of the guard's own git timeout, read only into the static "
     "worst-case sum that a test pins to the live guard value",
@@ -6627,7 +6628,7 @@ class AgentEndReapTests(unittest.TestCase):
         self.assertEqual(len(denied), 1, "the injected PermissionError was never reached")
         self.assertIn("payload 3", raws)
 
-    # The token log (decision agent-end-reap-stops-what-a-finished-agent-left, "The token log"). Each case runs one
+    # The token log (decision agent-end-reap-stops-leftovers, "The token log"). Each case runs one
     # SubagentStop payload through main(), as the hook does. The agent id names no worktree, so the reap stays out.
     USAGE_A = {"input_tokens": 10, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 7}
     USAGE_B = {"input_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 300, "output_tokens": 9}
@@ -11495,6 +11496,28 @@ def _aimed_at(path, argv, cwd):
     return bool(target) and _norm_path(target) == _norm_path(path)
 
 
+def _test_per_arm(stem, tail, arms):
+    """Class decorator: one test method `test_<stem>__<arm>__<tail>` for each arm of ARMS(cls), which calls
+    `check_<stem>(arm)`, so each arm has the repository of its own `setUp` and a planted fault runs one arm. TAIL
+    ends each name, so `-k` of one arm's name never also runs an arm whose name starts like it. Each part of a name is
+    a string of this file as it stands, so lint/check_mutant_anchors.py finds the name a mutation row requires."""
+    def add(cls):
+        for arm in arms(cls):
+            def test(self, arm=arm):  # bound here: a plain closure would give every method the loop's last arm
+                getattr(self, "check_" + stem)(arm)
+
+            test.__name__ = "test_%s__%s__%s" % (stem, arm, tail)
+            require(not hasattr(cls, test.__name__), "two arms make the method %s" % test.__name__)
+            setattr(cls, test.__name__, test)
+        return cls
+    return add
+
+
+@_test_per_arm("half_removed", "keeps_it_unwritten", lambda cls: cls.half_removed_arms())
+@_test_per_arm("failed_read", "is_named", lambda cls: [row[0] for row in cls.FAILED_READS])
+@_test_per_arm("stopped_clean", "keeps_the_tree", lambda cls: cls.stopped_work_arms())
+@_test_per_arm("stopped_dirty", "keeps_the_tree", lambda cls: cls.stopped_work_arms())
+@_test_per_arm("unarchivable_merge", "keeps_the_tree", lambda cls: cls.unarchivable_merges(None))
 class AgentWorktreeReapTests(_BareOriginReads, unittest.TestCase):
     """A tree under `.claude/worktrees/` with unpushed commits, clean or dirty, is, in this run, pushed to
     `archive/<branch>` (detached: `archive/<folder>`) and then removed with its local branch (rule
@@ -11811,10 +11834,10 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.refused_remove(tree, answer, deletes=(deletes,), unread=arm == "unread")
                 self.assertTrue(os.path.isfile(marker), "a remove that may have deleted files lost its marker")
 
-    def test_a_half_removed_tree_is_not_written_back_beside_other_work_a_lock_a_user_or_a_failed_read(self):
-        """A tree is written back only when it would go but for its dirty state. An untracked `secret.pem`
-        keeps each tree on disk without settling that: the write-back comes before the secret scan. The last
-        four arms have only the named keep, and each states its reason."""
+    @staticmethod
+    def half_removed_tables(case):
+        """(damage, reads, kept): what each arm of the case below does to its tree. CASE is None where only the
+        arm names are read."""
         def git(tree, *args):
             done = run_vcs(tree, *args)
             require(done.returncode == 0, "git %r failed: %s" % (args, done.stderr.strip()))
@@ -11843,7 +11866,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             require(done.returncode == 0, "update-index failed: %r" % done.stderr)
 
         def locked(tree):
-            git(self.repo, "worktree", "lock", "--reason", "held by a test", tree)
+            git(case.repo, "worktree", "lock", "--reason", "held by a test", tree)
 
         def broken(module, name, at, answer):
             """A patch of MODULE.NAME that answers ANSWER when argument AT is the tree."""
@@ -11863,45 +11886,55 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             write(os.path.join(tree, "g.txt"), "a hidden edit\n")
 
         def no_deletion(tree):
-            git(tree, "checkout", "--", *self.HALF_GONE)
+            git(tree, "checkout", "--", *case.HALF_GONE)
             git(tree, "update-index", "--assume-unchanged", "g.txt")
             os.remove(os.path.join(tree, "g.txt"))
 
-        damage = {"hidden-edit": (hidden, None), "no-deletion": (no_deletion, None),
+        damage = {"hidden_edit": (hidden, None), "no_deletion": (no_deletion, None),
                   "modified": (modified, " M g.txt"), "staged": (staged, "M  g.txt"), "added": (added, "A  n.txt"),
                   "renamed": (renamed, " R g.txt -> h.txt"), "conflicted": (conflicted, "UU g.txt"),
                   "locked": (locked, None)}
-        reads = {"live-session": broken(sweep.git_reads, "worktree_live_session", 0, True),
-                 "no-status": broken(sweep.git_reads, "porcelain", 0, None),
-                 "no-lock-read": broken(sweep.git_reads, "worktree_locked", 1, None),
-                 "no-session-read": broken(sweep.git_reads, "worktree_live_session", 0, None),
-                 "no-process-read": broken(sweep, "processes_in_before_removal", 0, (None, None))}
+        reads = {"live_session": broken(sweep.git_reads, "worktree_live_session", 0, True),
+                 "no_status": broken(sweep.git_reads, "porcelain", 0, None),
+                 "no_lock_read": broken(sweep.git_reads, "worktree_locked", 1, None),
+                 "no_session_read": broken(sweep.git_reads, "worktree_live_session", 0, None),
+                 "no_process_read": broken(sweep, "processes_in_before_removal", 0, (None, None))}
         # arm -> (state, hours ahead, untracked files added, the reason the report gives)
-        kept = {"recently-active": ("merged", 0, {}, "recently-active"),
-                "opted-out": ("pushed", 5, {".no-archive": ""}, ".no-archive file in the tree root"),
+        kept = {"recently_active": ("merged", 0, {}, "recently-active"),
+                "opted_out": ("pushed", 5, {".no-archive": ""}, ".no-archive file in the tree root"),
                 "unpushed": ("local", 3, {}, "unpushed: HEAD has a commit on no remote branch"),
-                "opted-out-rename": ("pushed", 5, {".no-archive": "", "f2.txt": "base\n"},
+                "opted_out_rename": ("pushed", 5, {".no-archive": "", "f2.txt": "base\n"},
                                      ".no-archive file in the tree root")}
-        for arm in ("no-marker", "process-inside", *damage, *reads, *kept):
-            with self.subTest(arm=arm):
-                state, hours, extra, reason = kept.get(arm, ("pushed", 5, {"secret.pem": "key\n"}, None))
-                tree = self.half_removed(arm, marker=arm != "no-marker", state=state)
-                for name, text in extra.items():
-                    write(os.path.join(tree, name), text)
-                if arm in damage:
-                    harm, code = damage[arm]
-                    harm(tree)
-                    lines = sweep.git_reads.porcelain(tree)
-                    require(code is None or code in lines, "%s: no %r line in %r" % (arm, code, lines))
-                rows = {4242: tree} if arm == "process-inside" else None
-                before = self.on_disk(tree)
-                with reads[arm](tree) if arm in reads else contextlib.nullcontext():
-                    out = self.run_sweep(hours, rows=rows)
-                why = self.lines_about(out, "agent-" + arm)
-                self.assertTrue(os.path.isdir(tree), "the tree was removed. Report: %s" % why)
-                if reason:
-                    self.assertIn(reason, why, "kept for another reason")
-                self.assertEqual(self.on_disk(tree), before, "the sweep changed a tree it kept. Report: %s" % why)
+        return damage, reads, kept
+
+    @classmethod
+    def half_removed_arms(cls):
+        damage, reads, kept = cls.half_removed_tables(None)
+        return ["no_marker", "process_inside", *damage, *reads, *kept]
+
+    def check_half_removed(self, arm):
+        """A tree is written back only when it would go but for its dirty state. An untracked `secret.pem`
+        keeps each tree on disk without settling that: the write-back comes before the secret scan. The last
+        four arms have only the named keep, and each states its reason."""
+        damage, reads, kept = self.half_removed_tables(self)
+        state, hours, extra, reason = kept.get(arm, ("pushed", 5, {"secret.pem": "key\n"}, None))
+        tree = self.half_removed(arm, marker=arm != "no_marker", state=state)
+        for name, text in extra.items():
+            write(os.path.join(tree, name), text)
+        if arm in damage:
+            harm, code = damage[arm]
+            harm(tree)
+            lines = sweep.git_reads.porcelain(tree)
+            require(code is None or code in lines, "%s: no %r line in %r" % (arm, code, lines))
+        rows = {4242: tree} if arm == "process_inside" else None
+        before = self.on_disk(tree)
+        with reads[arm](tree) if arm in reads else contextlib.nullcontext():
+            out = self.run_sweep(hours, rows=rows)
+        why = self.lines_about(out, "agent-" + arm)
+        self.assertTrue(os.path.isdir(tree), "the tree was removed. Report: %s" % why)
+        if reason:
+            self.assertIn(reason, why, "kept for another reason")
+        self.assertEqual(self.on_disk(tree), before, "the sweep changed a tree it kept. Report: %s" % why)
 
     def test_the_write_back_alone_stops_at_a_lock_a_live_session_and_a_process(self):
         """The agent-end route writes back before it judges, so no later check covers these three."""
@@ -13073,60 +13106,75 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                     self.assertKept(tree, out)
                     self.assertReason(tree, out, "dirty: origin does not hold the merge head")
 
-    def test_a_stopped_merge_that_cannot_be_archived_keeps_the_tree(self):
-        ctl = self.agent("ctl")  # removed in the same run, so a run that did nothing cannot pass
-        lines = "".join("line %d\n" % n for n in range(12))
-        self.on_main({"moved.txt": lines, "key.pem": "base\n"})
+    @staticmethod
+    def unarchivable_merges(case):
+        """{arm: builder}. Each builder leaves a stopped merge that no archive can hold, and returns its tree and
+        the report's reason. CASE is None where only the arm names are read."""
         sides = dict(ours={"f.txt": "ours\n"}, theirs={"f.txt": "theirs\n"}, pushed=True)
-        kept = {}
 
-        kept["unpushed"] = self.conflicted("unpushed"), "dirty: origin does not hold the merge head"
+        def unpushed(ctl):
+            return case.conflicted("unpushed"), "dirty: origin does not hold the merge head"
 
-        # content of its own: a rival commit with the files, parent and second of another tree's is that same commit
-        gone = self.conflicted("gone", **{**sides, "theirs": {"f.txt": "theirs, then gone\n"}})
-        self.vcs(self.bare(self.repo), "update-ref", "-d", "refs/heads/rival-gone")
-        kept["gone"] = gone, "dirty: origin does not hold the merge head"
+        def gone(ctl):
+            # content of its own: a rival commit with the files, parent and second of another tree's is that same commit
+            tree = case.conflicted("gone", **{**sides, "theirs": {"f.txt": "theirs, then gone\n"}})
+            case.vcs(case.bare(case.repo), "update-ref", "-d", "refs/heads/rival-gone")
+            return tree, "dirty: origin does not hold the merge head"
 
-        renamed = self.conflicted("renamed", ours={"moved.txt": None, "moved2.txt": "ours\n" + lines},
-                                  theirs={"moved.txt": "theirs\n" + lines}, pushed=True)
-        kept["renamed"] = renamed, "dirty: a conflict stage of moved2.txt is in neither parent"
+        def renamed(ctl):
+            lines = case.MOVED_LINES
+            tree = case.conflicted("renamed", ours={"moved.txt": None, "moved2.txt": "ours\n" + lines},
+                                   theirs={"moved.txt": "theirs\n" + lines}, pushed=True)
+            return tree, "dirty: a conflict stage of moved2.txt is in neither parent"
 
-        pem = self.conflicted("pem", ours={"key.pem": "ours\n"}, theirs={"key.pem": "theirs\n"}, pushed=True)
-        kept["pem"] = pem, "dirty: secret-named file key.pem"
+        def pem(ctl):
+            tree = case.conflicted("pem", ours={"key.pem": "ours\n"}, theirs={"key.pem": "theirs\n"}, pushed=True)
+            return tree, "dirty: secret-named file key.pem"
 
-        disk = self.conflicted("disk", **sides)
-        write(os.path.join(disk, "f.txt"), self.TOKEN_LINE)
-        kept["disk"] = disk, "dirty: a github-token shape in file f.txt"
+        def disk(ctl):
+            tree = case.conflicted("disk", **sides)
+            write(os.path.join(tree, "f.txt"), case.TOKEN_LINE)
+            return tree, "dirty: a github-token shape in file f.txt"
 
-        staged = self.conflicted("staged", **sides)
-        write(os.path.join(staged, "s.txt"), self.TOKEN_LINE)
-        self.vcs(staged, "add", "--", "s.txt")
-        write(os.path.join(staged, "s.txt"), "clean on disk\n")
-        kept["staged"] = staged, "dirty: a github-token shape in file s.txt"
+        def staged(ctl):
+            tree = case.conflicted("staged", **sides)
+            write(os.path.join(tree, "s.txt"), case.TOKEN_LINE)
+            case.vcs(tree, "add", "--", "s.txt")
+            write(os.path.join(tree, "s.txt"), "clean on disk\n")
+            return tree, "dirty: a github-token shape in file s.txt"
 
-        lone = self.conflicted("lone", **sides)  # unmerged paths, and no open merge to give them back
-        os.remove(os.path.join(self.vcs(lone, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))
-        kept["lone"] = lone, "dirty: the index holds an unmerged path"
+        def lone(ctl):
+            tree = case.conflicted("lone", **sides)  # unmerged paths, and no open merge to give them back
+            os.remove(os.path.join(case.vcs(tree, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))
+            return tree, "dirty: the index holds an unmerged path"
 
-        sub = self.conflicted("sub", **sides)
-        shas = (self.head(ctl), self.head(sub), self.head(self.repo))
-        entries = "".join("160000 %s %d\tsub\n" % (sha, stage) for stage, sha in enumerate(shas, 1))
-        fed = subprocess.run([VCS, "-C", sub, "update-index", "--index-info"], capture_output=True,
-                             input=entries.encode("ascii"))
-        require(fed.returncode == 0 and " 2\tsub" in self.vcs(sub, "ls-files", "-u"), "no submodule stages")
-        os.makedirs(os.path.join(sub, "sub"))
-        kept["sub"] = sub, "dirty: a submodule or a nested repository holds work the archive cannot copy"
+        def sub(ctl):
+            tree = case.conflicted("sub", **sides)
+            shas = (case.head(ctl), case.head(tree), case.head(case.repo))
+            entries = "".join("160000 %s %d\tsub\n" % (sha, stage) for stage, sha in enumerate(shas, 1))
+            fed = subprocess.run([VCS, "-C", tree, "update-index", "--index-info"], capture_output=True,
+                                 input=entries.encode("ascii"))
+            require(fed.returncode == 0 and " 2\tsub" in case.vcs(tree, "ls-files", "-u"), "no submodule stages")
+            os.makedirs(os.path.join(tree, "sub"))
+            return tree, "dirty: a submodule or a nested repository holds work the archive cannot copy"
 
-        octopus = self.conflicted("octopus", first={"octopus-first.txt": "1\n"}, **sides)
-        kept["octopus"] = octopus, "dirty: the index holds an unmerged path"
+        def octopus(ctl):
+            tree = case.conflicted("octopus", first={"octopus-first.txt": "1\n"}, **sides)
+            return tree, "dirty: the index holds an unmerged path"
 
+        return {build.__name__: build for build in (unpushed, gone, renamed, pem, disk, staged, lone, sub, octopus)}
+
+    MOVED_LINES = "".join("line %d\n" % n for n in range(12))
+
+    def check_unarchivable_merge(self, name):
+        ctl = self.agent("ctl")  # removed in the same run, so a run that did nothing cannot pass
+        self.on_main({"moved.txt": self.MOVED_LINES, "key.pem": "base\n"})
+        tree, reason = self.unarchivable_merges(self)[name](ctl)
         out = self.run_sweep(5)
         self.assertRemoved(ctl, out)
-        for name, (tree, reason) in kept.items():
-            with self.subTest(tree=name):
-                self.assertKept(tree, out)
-                self.assertReason(tree, out, reason)
-                self.assertIsNone(self.archive_sha(self.repo, "wt-" + name), "a push reached the archive")
+        self.assertKept(tree, out)
+        self.assertReason(tree, out, reason)
+        self.assertIsNone(self.archive_sha(self.repo, "wt-" + name), "a push reached the archive")
 
     def test_a_stopped_merge_is_kept_when_origin_cannot_be_read(self):
         """Only the first read of origin made once the dirty state is looked at fails, the merge check's own: every
@@ -13237,29 +13285,38 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         require(not self.vcs(tree, "status", "--porcelain"), "%s left the tree dirty" % operation)
         return tree
 
-    def test_stopped_work_keeps_the_tree_dirty_or_clean(self):
+    # (arm, reason) rows; the arm is the operation, and each is stopped once in a clean tree and once in a dirty one
+    STOPPED_WORK = (("rebase", "a rebase is in progress"), ("rebase_autostash", "a rebase is in progress"),
+                    ("cherry_pick", "a cherry-pick is in progress"), ("revert", "a revert is in progress"),
+                    ("am", "an am is in progress"), ("bisect", "a bisect is in progress"),
+                    ("merge_autostash", "a merge autostash is held"),
+                    ("series", "a cherry-pick or revert series is in progress"))
+
+    @classmethod
+    def stopped_work_arms(cls):
+        return [arm for arm, _reason in cls.STOPPED_WORK] + ["unreadable"]
+
+    def check_stopped_clean(self, arm):
+        self.stopped_work(arm, "clean")
+
+    def check_stopped_dirty(self, arm):
+        self.stopped_work(arm, "dirty")
+
+    def stopped_work(self, arm, state):
         ctl = self.agent("ctl")
-        rows = (("rebase", "a rebase is in progress"), ("rebase-autostash", "a rebase is in progress"),
-                ("cherry-pick", "a cherry-pick is in progress"), ("revert", "a revert is in progress"),
-                ("am", "an am is in progress"), ("bisect", "a bisect is in progress"),
-                ("merge-autostash", "a merge autostash is held"),
-                ("series", "a cherry-pick or revert series is in progress"))
-        kept = []
-        for operation, reason in rows:
-            for state in ("clean", "dirty"):
-                name = "%s-%s" % (operation, state)
-                tree = self.stopped(name, operation)
-                if state == "dirty":
-                    write(os.path.join(tree, "scratch.txt"), "new, not added\n")
-                kept.append((name, tree, reason))
-        unreadable = {}  # MERGE_HEAD of each of these trees refuses its read, on any OS and as any user
-        for state in ("clean", "dirty"):
-            name = "unreadable-" + state
+        operation = arm.replace("_", "-")
+        name = "%s-%s" % (operation, state)
+        unreadable = {}  # MERGE_HEAD of the tree refuses its read, on any OS and as any user
+        if operation == "unreadable":
             tree = self.stopped(name, "merge")
-            if state == "dirty":
-                write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+            reason = "unreadable-subject: " + sweep.NO_STOPPED
+        else:
+            tree = self.stopped(name, operation)
+            reason = dict(self.STOPPED_WORK)[arm]
+        if state == "dirty":
+            write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+        if operation == "unreadable":
             unreadable[_norm_path(os.path.join(self.vcs(tree, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))] = name
-            kept.append((name, tree, "unreadable-subject: " + sweep.NO_STOPPED))
         refused = set()
 
         def refuse(file, *args, **kwargs):
@@ -13272,10 +13329,8 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
             out = self.run_sweep(5)
         self.assertEqual(refused, set(unreadable.values()), "scope: a marker was never read")
         self.assertRemoved(ctl, out)
-        for name, tree, reason in kept:
-            with self.subTest(tree=name):
-                self.assertKept(tree, out)
-                self.assertReason(tree, out, reason)
+        self.assertKept(tree, out)
+        self.assertReason(tree, out, reason)
 
     def test_a_merge_that_changes_after_the_archive_keeps_the_tree(self):
         def resolve(tree):
@@ -13307,38 +13362,37 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.assertKept(tree, out)
                 self.assertIn("the tree changed after the archive", self.lines_about(out, os.path.basename(tree)))
 
-    def test_a_failed_read_keeps_the_tree_and_is_named(self):
-        """Each row fails one git read, for one tree. The tree stays, on the preview and on --confirm, and
-        its report line names that read."""
-        def status(argv):
-            return "status" in argv and "--ignored" not in argv
+    # (arm, the tree's state, the git read that fails, the name the report gives it)
+    FAILED_READS = (
+        ("status", "pushed", lambda argv: "status" in argv and "--ignored" not in argv, "git status could not be read"),
+        ("ignored", "pushed", lambda argv: "--ignored" in argv, "git status --ignored could not be read"),
+        ("idle", "pushed", lambda argv: "--absolute-git-dir" in argv, "the idle time could not be read"),
+        ("pushcheck", "pushed", lambda argv: _git_command(argv) == "ls-remote",
+         "the pushed check could not be read"),
+        ("merged", "pushed", lambda argv: _git_command(argv) == "cherry", "the merged check could not be read"),
+        ("tracking", "pushed", lambda argv: _git_command(argv) == "branch" and "--contains" in argv,
+         "the remote-tracking refs could not be read"),
+        ("dirtyread", "dirty", lambda argv: _git_command(argv) == "ls-files",
+         "the dirty files could not be read"),
+        ("unpushed", "local", lambda argv: _git_command(argv) == "log",
+         "the unpushed commits could not be read"),
+    )
 
-        rows = (
-            ("status", "pushed", status, "git status could not be read"),
-            ("ignored", "pushed", lambda argv: "--ignored" in argv, "git status --ignored could not be read"),
-            ("idle", "pushed", lambda argv: "--absolute-git-dir" in argv, "the idle time could not be read"),
-            ("pushcheck", "pushed", lambda argv: _git_command(argv) == "ls-remote",
-             "the pushed check could not be read"),
-            ("merged", "pushed", lambda argv: _git_command(argv) == "cherry", "the merged check could not be read"),
-            ("tracking", "pushed", lambda argv: _git_command(argv) == "branch" and "--contains" in argv,
-             "the remote-tracking refs could not be read"),
-            ("dirtyread", "dirty", lambda argv: _git_command(argv) == "ls-files",
-             "the dirty files could not be read"),
-            ("unpushed", "local", lambda argv: _git_command(argv) == "log",
-             "the unpushed commits could not be read"),
-        )
-        for name, state, breaks, what in rows:
-            tree = self.agent(name, "pushed" if state == "dirty" else state)
-            if state == "dirty":
-                write(os.path.join(tree, "scratch.txt"), "new, not added\n")
-            # ls-remote may run in the primary checkout, for every tree at once
-            fail = lambda argv, cwd: breaks(argv) and (name == "pushcheck" or _aimed_at(tree, argv, cwd))
-            for flags in ((), ("--confirm",)):
-                with self.subTest(read=name, flags=flags):
-                    out = self.run_sweep(5, flags=flags, fail=fail, watch=_git_children)
-                    self.assertTrue(any(breaks(call) for call in self.git_calls), "the read never ran")
-                    self.assertKept(tree, out)
-                    self.assertReason(tree, out, "unreadable-subject: " + what)
+    def check_failed_read(self, name):
+        """One git read fails, for one tree. The tree stays, on the preview and on --confirm, and its report
+        line names that read."""
+        state, breaks, what = {row[0]: row[1:] for row in self.FAILED_READS}[name]
+        tree = self.agent(name, "pushed" if state == "dirty" else state)
+        if state == "dirty":
+            write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+        # ls-remote may run in the primary checkout, for every tree at once
+        fail = lambda argv, cwd: breaks(argv) and (name == "pushcheck" or _aimed_at(tree, argv, cwd))
+        for flags in ((), ("--confirm",)):
+            with self.subTest(read=name, flags=flags):
+                out = self.run_sweep(5, flags=flags, fail=fail, watch=_git_children)
+                self.assertTrue(any(breaks(call) for call in self.git_calls), "the read never ran")
+                self.assertKept(tree, out)
+                self.assertReason(tree, out, "unreadable-subject: " + what)
 
     def test_a_read_that_fails_only_at_the_archive_is_named(self):
         """The judge's dirty read succeeds and the same read just before the act fails."""
@@ -17436,6 +17490,8 @@ class DirtyTreeArchiveAnyHostTests(_DirtyTreeFixture):
         self.assertIsNone(got, "a read stopped on a hang was taken as an answer")
 
 
+@_test_per_arm("changed_value", "under_a_matched_name",
+               lambda cls: [*cls.VALUE_BELOW_FORMS, "long_match_unchanged", "long_match_changed"])
 class DirtyTreeOldShapeTests(_DirtyTreeFixture):
     """A token shape that HEAD's version of the same file already holds, on the same whole lines, publishes
     nothing new. Every token text is built here from parts, so this file holds no shape."""
@@ -17620,23 +17676,25 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         self.assertTwinRemoved(twin)
         self.expect_unsent(repo, sha, tree, "lane-cap", "HEAD's version is over the size cap")
 
-    def test_a_changed_value_under_a_matched_name_line_keeps_the_tree(self):
+    # a value past the lines compared after its name line: form -> the file text, of the name and the value
+    VALUE_BELOW_PAD = "  same\n" * 6
+    VALUE_BELOW_FORMS = {"yml": "%s: |\n" + VALUE_BELOW_PAD + "  %s\n",
+                         "py": "%s = (  # note\n" + VALUE_BELOW_PAD + "    '%s'\n)\n",
+                         "triple": '%s = """start\n' + VALUE_BELOW_PAD + '%s\n"""\n'}
+
+    def check_changed_value(self, label):
         name = "pass" + "word"
-        pad = "  same\n" * 6  # the value sits past the lines compared after the name line
-        forms = (("yml", "%s: |\n" + pad + "  %s\n"),
-                 ("py", "%s = (  # note\n" + pad + "    '%s'\n)\n"),
-                 ("triple", '%s = """start\n' + pad + '%s\n"""\n'))
-        for label, form in forms:
-            with self.subTest(form=label):
-                old, new = (form % (name, value) for value in ("Zq7" * 4, "Wm8" * 4))
-                self.require_shape(old, "password")
-                self.require_shape(new, "password")
-                repo, tree, twin = self.holding("nxt-" + label, {"c.txt": old})
-                write(os.path.join(tree, "c.txt"), new)  # the matched line stays; only the value line changes
-                sha = self.blob_of(tree, "c.txt")
-                self.sweep([repo])
-                self.assertTwinRemoved(twin)
-                self.expect_unsent(repo, sha, tree, "lane-nxt-" + label, "changed value under the same name line")
+        if label in self.VALUE_BELOW_FORMS:
+            old, new = (self.VALUE_BELOW_FORMS[label] % (name, value) for value in ("Zq7" * 4, "Wm8" * 4))
+            self.require_shape(old, "password")
+            self.require_shape(new, "password")
+            repo, tree, twin = self.holding("nxt-" + label, {"c.txt": old})
+            write(os.path.join(tree, "c.txt"), new)  # the matched line stays; only the value line changes
+            sha = self.blob_of(tree, "c.txt")
+            self.sweep([repo])
+            self.assertTwinRemoved(twin)
+            self.expect_unsent(repo, sha, tree, "lane-nxt-" + label, "changed value under the same name line")
+            return
 
         # a match of more lines than a set of HEAD's runs holds: it is searched for in HEAD's whole text
         # `zz` is no well-known cookie name: with `sid`, a second shape reads the value line alone and keeps the tree
@@ -17645,7 +17703,7 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
         old, new = (head % value + below for value in ("Zq7" * 4, "Wm8" * 4))
         self.require_shape(old, "cookie-header")
         self.require_shape(new, "cookie-header")
-        with self.subTest(form="long match, unchanged"):
+        if label == "long_match_unchanged":
             repo, tree, twin = self.holding("long", {"c.txt": old})
             write(os.path.join(tree, "c.txt"), old + "edited\n")  # more than five lines under the match
             out = self.sweep([repo])
@@ -17653,7 +17711,8 @@ class DirtyTreeOldShapeTests(_DirtyTreeFixture):
             self.assertEqual(self.archived(repo, "lane-long", "c.txt"), old + "edited\n",
                              "a long match that HEAD holds was not archived: %r" % self.row(out, tree))
             self.expect_archived(tree, repo, "lane-long", "unchanged long match")
-        with self.subTest(form="long match, changed value"):
+        else:
+            require(label == "long_match_changed", "unknown arm %r" % label)
             repo, tree, twin = self.holding("longv", {"c.txt": old})
             write(os.path.join(tree, "c.txt"), new)
             sha = self.blob_of(tree, "c.txt")
@@ -18016,7 +18075,7 @@ class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
 @unittest.skipIf(
     os.name == "nt",
     "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
-    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
+    "(see decisions/windows-list-argv-skips-shim.md).",
 )
 class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases
@@ -19220,16 +19279,70 @@ class DerivedDataReapTests(unittest.TestCase):
 
 
 class SweepShardTests(unittest.TestCase):
-    """SWEEP_SHARD=<i>/<n> is read by this file's entry point, so each of the two Windows CI jobs runs half. testing/shards.py holds the split."""
+    """SWEEP_SHARD=<i>/<n> is read by this file's entry point, so each of the three Windows CI jobs runs a third. testing/shards.py holds the split."""
 
     def test_a_bad_shard_value_stops_the_file_and_names_the_variable(self):
-        # Named failure: the entry point ignores SWEEP_SHARD, so both CI jobs run every test and the split saves nothing.
+        # Named failure: the entry point ignores SWEEP_SHARD, so every CI job runs every test and the split saves nothing.
         # The child names a test that does not exist, so a file that ignores the variable runs no test and starts no further child.
         r = subprocess.run([sys.executable, os.path.abspath(__file__), "-k", "no_test_has_this_name"],
                            env={**os.environ, "SWEEP_SHARD": "2/1"}, capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0, "SWEEP_SHARD=2/1 exited 0: " + r.stderr[-400:])
         self.assertIn("SWEEP_SHARD", r.stderr, "the shard error does not name SWEEP_SHARD")
         self.assertNotIn("Ran ", r.stderr, "SWEEP_SHARD=2/1 ran tests")
+
+
+class SweepPidRead(unittest.TestCase):
+    """sweep's three readers of one pid answer: pid_alive (a report after a signal), _owner_dead (needs proof of death) and
+    _is_orphan_windows (keeps an unreadable parent as unknown)."""
+
+    PID, PARENT = 4242, 77
+
+    def on_windows(self, read, asked=None, **answer):
+        with fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(**answer)) as kernel:
+            got = read()
+        self.assertEqual(kernel.asked, [asked or self.PID], "scope: the faked OpenProcess was never asked for this pid")
+        return got
+
+    def test_on_windows_an_access_denied_process_reads_as_running(self):
+        self.assertIs(self.on_windows(lambda: sweep.pid_alive(self.PID), opened=False, error=5), True,
+                      "an access-denied OpenProcess reads as a process that is gone")
+
+    def test_control_windows_reads_that_keep_their_answer(self):
+        for label, answer, alive, dead in (("no such process", {"opened": False, "error": 87}, False, True),
+                                           ("access denied", {"opened": False, "error": 5}, None, False),
+                                           ("another open error", {"opened": False, "error": 31}, False, False),
+                                           ("a failed exit-code read", {"opened": True, "exit_read_fails": True}, False, False),
+                                           ("still active", {"opened": True, "exit_code": 259}, True, False),
+                                           ("exited", {"opened": True, "exit_code": 0}, False, True)):
+            with self.subTest(label):
+                if alive is not None:  # access denied is the changed pid_alive answer: the case above holds it
+                    self.assertIs(self.on_windows(lambda: sweep.pid_alive(self.PID), **answer), alive, "pid_alive: " + label)
+                self.assertIs(self.on_windows(lambda: sweep._owner_dead(self.PID), **answer), dead, "_owner_dead: " + label)
+
+    def test_control_an_unreadable_parent_leaves_the_orphan_question_open(self):
+        for label, answer, expected in (("parent access denied", {"opened": False, "error": 5}, None),
+                                        ("parent error that proves nothing", {"opened": False, "error": 31}, None),
+                                        ("parent exit read failed", {"opened": True, "exit_read_fails": True}, None),
+                                        ("no such parent", {"opened": False, "error": 87}, True),
+                                        ("parent exited", {"opened": True, "exit_code": 0}, True)):
+            with self.subTest(label), mock.patch.object(sweep, "_parent_pid_windows", lambda pid: self.PARENT):
+                got = self.on_windows(lambda: sweep._is_orphan_windows(self.PID), asked=self.PARENT, **answer)
+                self.assertIs(got, expected, "%s: is_orphan read %r, expected %r" % (label, got, expected))
+
+    def test_control_a_posix_read_needs_no_helper(self):
+        """The fallback when _nowindow does not load, and an older _nowindow with no pid_running."""
+        for label, helper in (("_nowindow did not load", subprocess), ("an older _nowindow", types.SimpleNamespace())):
+            for error, alive, dead in ((None, True, False), (ProcessLookupError(), False, True), (PermissionError(), True, False)):
+                with self.subTest(label, error=error), mock.patch.object(sweep, "_nowindow", helper), \
+                        fake_kernel32.faked_posix(mock.Mock(side_effect=error)):
+                    self.assertIs(sweep.pid_alive(self.PID), alive, "pid_alive with no helper, %s" % label)
+                    self.assertIs(sweep._owner_dead(self.PID), dead, "_owner_dead with no helper, %s" % label)
+
+    def test_control_a_pid_of_zero_or_less_is_never_proof_of_death(self):
+        kill = mock.Mock(side_effect=ProcessLookupError())
+        with fake_kernel32.faked_posix(kill):
+            self.assertEqual([sweep._owner_dead(pid) for pid in (0, -1)], [False, False], "_owner_dead read a group pid as dead")
+        self.assertEqual(kill.call_args_list, [], "a group pid was signalled")
 
 
 if __name__ == "__main__":

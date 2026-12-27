@@ -609,6 +609,103 @@ ro_refuse("readonly-shell-write: a redirect of red-run's own output into the che
 ro_refuse("readonly-shell-write: a relative write by bash -c with no red-run is refused",
           "bash -c 'echo x > probe.py'", cwd=RO_CHECKOUT, session=FAKE_SESSION)
 
+# ---- F5. A git option that writes a file or runs a program. A reviewer's `git show --output=<file>` left an empty file in
+# another session's checkout. git diff options write --output from each command below (tried on git 2.43).
+RO_OUT = "ro-git-out.txt"
+for _verb in ("show", "diff", "log -p", "diff-tree -p HEAD", "diff-index -p HEAD", "diff-files -p", "stash show",
+              "whatchanged", "range-diff main...topic", "reflog", "shortlog HEAD", "rev-list HEAD", "blame f.txt",
+              "annotate f.txt"):
+    ro_refuse("readonly-shell-write: git %s --output=<file> writes a file, so it is refused" % _verb,
+              "git %s --output=%s" % (_verb, RO_OUT))
+for _name, _command in (
+        ("--output and its file as two words", "git show --output %s HEAD" % RO_OUT),
+        ("--output after blame -e, show email, which takes no word", "git blame -e --output=%s f.txt" % RO_OUT),
+        ("--output after git -C and --no-pager", "git --no-pager -C . show --output=" + RO_OUT),
+        ("--output of a git named by its path", "/usr/bin/git show --output=" + RO_OUT),
+        ("--output inside bash -c", "bash -c 'git show --output=%s'" % RO_OUT),
+        ("--output inside a command substitution", "x=$(git show --output=%s)" % RO_OUT),
+        ("--output over ssh", "ssh host 'git show --output=/tmp/ro-git-out.txt'"),
+        ("--output after a quoted hash", 'git log --grep="# x" --output=' + RO_OUT),
+        ("--output after a lone apostrophe", 'git log --grep="don\'t" --output=' + RO_OUT),
+        ("--output after a multi-line string", 'git log --grep="one\n# two" --output=' + RO_OUT),
+        ("format-patch with no --stdout", "git format-patch -1"),
+        ("format-patch -o a folder", "git format-patch -o out -1"),
+        ("format-patch --output-directory", "git format-patch --output-directory=out -1"),
+        ("format-patch --stdout with -o", "git format-patch --stdout -o out -1"),
+        ("format-patch --stdout with --output, which git rejects after it makes the file",
+         "git format-patch -1 --stdout --output=" + RO_OUT),
+        ("archive -o", "git archive -o a.tar HEAD"),
+        ("archive -o with the file joined", "git archive -oa.tar HEAD"),
+        ("archive --output", "git archive --output=a.tar HEAD"),
+        ("bundle create of a file", "git bundle create a.bundle HEAD"),
+        ("bundle create -q of a file", "git bundle create -q a.bundle HEAD"),
+        ("grep -O with no program, which opens the pager", "git grep -O needle"),
+        ("grep -O with a program joined", "git grep -Oless needle"),
+        ("grep -O in a flag cluster", "git grep -nOless needle"),
+        ("grep --open-files-in-pager", "git grep --open-files-in-pager=less needle"),
+        ("grep --op=, a short spelling git accepts", "git grep --op=less needle"),
+        ("diff --ext-diff", "git diff --ext-diff"),
+        ("show --ext-diff", "git show --ext-diff HEAD"),
+        ("log -p --ext-diff", "git log -p --ext-diff"),
+        ("-c diff.external= before diff", "git -c diff.external=prog diff"),
+        ("-c DIFF.External= before diff, keys ignore case", "git -c DIFF.External=prog diff"),
+        ("-c diff.external= before show --ext-diff", "git -c diff.external=prog show --ext-diff HEAD")):
+    ro_refuse("readonly-shell-write: git %s is refused" % _name, _command)
+ro_refuse("readonly-shell-write: a PowerShell git show --output is refused", "git show --output=" + RO_OUT,
+          tool="PowerShell")
+sh("readonly-shell-write: git -C a checkout show --output is refused from a scratchpad cwd, the file lands in the checkout",
+   "git -C %s show --output=x.txt" % RO_CHECKOUT_CMD, "deny", RO_RULE, cwd=RO_SCRATCH, session=FAKE_SESSION,
+   agent_id=RO_AGENT, agent_type="reviewer")
+for _name, _command, _words in (
+        ("--output", "git diff --output=" + RO_OUT, ("--output", "scratchpad")),
+        ("format-patch", "git format-patch HEAD~1", ("format-patch", "--stdout")),
+        ("grep -O", "git grep -O x", ("-O",)),
+        ("--ext-diff", "git diff --ext-diff HEAD", ("--ext-diff",))):
+    sh("readonly-shell-write: the refusal of git %s names the option and the way out" % _name, _command, "deny",
+       RO_RULE, cwd=NOGIT, agent_id=RO_AGENT, agent_type="reviewer", carries=_words)
+
+# Look-alikes and reads that write nothing.
+for _name, _command in (
+        ("a path named --output after --", "git log -- '--output'"),
+        ("a path named --output=x after --", "git diff -- --output=x"),
+        ("a --grep pattern that holds --output=", "git log --grep='--output=x'"),
+        ("--output as the separate value of --grep", "git log --grep '--output=x'"),
+        ("--output as the string -S searches", "git log -S '--output'"),
+        ("a --grep pattern that holds --ext-diff", "git log --grep=--ext-diff"),
+        ("a read of a branch whose name holds output", "git show origin/lane/readonly-git-output:hooks/guard.py"),
+        ("a log of a branch whose name holds output", "git log origin/lane/readonly-git-output"),
+        ("--output-indicator-new, which changes a printed mark", "git diff --output-indicator-new=+"),
+        ("--output to /dev/null", "git diff --output=/dev/null"),
+        ("--output to /dev/stdout", "git show --output=/dev/stdout"),
+        ("the option as echoed text", "echo 'git show --output=x'"),
+        ("the option in a comment", "git log # --output=x"),
+        ("the option on a line of a multi-line string", 'echo "one # two\ngit show --output=x"'),
+        ("the option in a heredoc body", "cat <<'EOF'\ngit show --output=x\nEOF"),
+        ("format-patch --stdout", "git format-patch --stdout -1"),
+        ("format-patch -h", "git format-patch -h"),
+        ("archive printed into a pipe", "git archive HEAD | tar -t"),
+        ("archive --list", "git archive --list"),
+        ("bundle create to stdout", "git bundle create - HEAD | wc -c"),
+        ("bundle verify", "git bundle verify a.bundle"),
+        ("grep -o, only the match", "git grep -o needle"),
+        ("grep -e -O, a pattern", "git grep -e -O"),
+        ("grep -O after --, a path", "git grep needle -- -O"),
+        ("diff -O, an order file", "git diff -Oorder.txt"),
+        ("diff --no-ext-diff", "git -c diff.external=prog diff --no-ext-diff")):
+    ro_allow("readonly-shell-write: git look-alike, %s is allowed" % _name, _command)
+for _name, _command in (
+        ("--output into its scratchpad", "git show --output=%s/show.txt" % RO_SCRATCH_CMD),
+        ("--output after cd into its scratchpad", "cd %s && git -C %s show --output=%s/s.txt"
+         % (RO_SCRATCH_CMD, RO_CHECKOUT_CMD, RO_SCRATCH_CMD)),
+        ("format-patch -o its scratchpad", "git format-patch -o %s -1" % RO_SCRATCH_CMD),
+        ("archive -o its scratchpad", "git archive -o %s/a.tar HEAD" % RO_SCRATCH_CMD),
+        ("bundle create in its scratchpad", "git bundle create %s/a.bundle HEAD" % RO_SCRATCH_CMD)):
+    ro_allow("readonly-shell-write: git into the scratchpad, %s is allowed" % _name, _command, session=FAKE_SESSION)
+ro_allow("readonly-shell-write: a builder's git show --output is not judged", "git show --output=" + RO_OUT,
+         agent_type="builder")
+ro_allow("readonly-shell-write: a git show --output with no agent is not judged", "git show --output=" + RO_OUT,
+         agent_id=None, agent_type=None)
+
 # ---- G. The owner override: a timed override reaches a read-only agent until it ends, a one-act override does not.
 RO_ROLES_LABEL = "readonly-shell-write: agent_brief's READ_ONLY set loads and names its roles"
 RO_TIMED_LABEL = "readonly-shell-write: a timed override lifts a read-only agent's write until it ends"

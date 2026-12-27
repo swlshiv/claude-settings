@@ -13,7 +13,7 @@ Owner, 2026-10-21: refuse the hand-made worktree fully, and record which layer r
 - **The pointer remedy** (`pointer-head`) names the EnterWorktree tool, not a hand-made worktree, so the two rules never contradict.
 - **An owner override lifts it** (`owner-override`).
 
-Why: an agent spawned with no isolation starts in the main clone, and no hook payload field ties it to a hand-made tree, so `worktree-home` (`an-agent-outside-its-home-tree-must-stop`, an agent outside its home tree must stop) cannot fence it. Without the hand-made tree, the workaround has nothing to brief the agent into.
+Why: an agent spawned with no isolation starts in the main clone, and no hook payload field ties it to a hand-made tree, so `worktree-home` (`agent-outside-home-tree-stops`, an agent outside its home tree must stop) cannot fence it. Without the hand-made tree, the workaround has nothing to brief the agent into.
 
 Named limits, each a form Claude rarely writes:
 

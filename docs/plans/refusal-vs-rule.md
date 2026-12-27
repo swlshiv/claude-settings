@@ -88,9 +88,9 @@ Notes: create_session is not a start tool for load-brake, so a lane session star
 
 | Refusal | Rule it cites | Rule sentence | Verdict | Gold | Showing case | Proposed fix |
 |---|---|---|---|---|---|---|
-| `worktree-home` | an-agent-outside-its-home-tree-must-stop | "An agent whose worktree is gone must stop and report." | exact | exact | an agent's write outside its recorded worktree is denied | - |
-| `other-checkout` | an-agent-outside-its-home-tree-must-stop | "A write whose resolved target sits in a checkout of the clone other than the checkout that holds cwd." | exact | exact | `.git`, no-checkout targets and unread git pass, as the decision says | - |
-| `session-home` | an-agent-outside-its-home-tree-must-stop | "The owner's ask is 'refuse writes in the primary checkout', and these write it." | looser | exact | a session whose home is gone runs `git clean -fd` in the primary: clean is not in the write verb list | tool fix: add clean to SESSION_HOME_GIT_VERBS |
+| `worktree-home` | agent-outside-home-tree-stops | "An agent whose worktree is gone must stop and report." | exact | exact | an agent's write outside its recorded worktree is denied | - |
+| `other-checkout` | agent-outside-home-tree-stops | "A write whose resolved target sits in a checkout of the clone other than the checkout that holds cwd." | exact | exact | `.git`, no-checkout targets and unread git pass, as the decision says | - |
+| `session-home` | agent-outside-home-tree-stops | "The owner's ask is 'refuse writes in the primary checkout', and these write it." | looser | exact | a session whose home is gone runs `git clean -fd` in the primary: clean is not in the write verb list | tool fix: add clean to SESSION_HOME_GIT_VERBS |
 | `agent-role-model` | agent-model-cap | "A spawn that names a model above its role's row is denied." | exact | exact | a round-1 reviewer on sonnet is denied | - |
 | `agent-role-model-unread` | agent-model-cap | "A table or agents folder in the pointer checkout that cannot be read passes the spawn and logs one line." | exact | exact | an unread table passes and is noted | - |
 | `agent-model-floor` | agent-model-cap | "Guard rule `agent-model-floor` refuses an Agent, Task, Workflow agent() or create_session call whose model holds haiku. A start_session call is flagged after the call, by its PostToolUse audit (decision `start-session-not-pretooluse`)." | exact | exact | none: floor_hit reads create_session; start_session reaches no PreToolUse hook | - |

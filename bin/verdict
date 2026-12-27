@@ -6,7 +6,7 @@
 # On a FAIL the excerpt is the last 30 hot lines, plus every earlier line that starts with FAIL, FAILED or ERROR (a failing case's name; at most 300, each cut to 300 chars), in log order: a wrapped CI step shows only this excerpt (decision hang-stop).
 # $VERDICT_FULL_LOG=1 (exactly 1; any other value, set or not, keeps the excerpt): a FAIL and a HANG print the verdict line first, then this run's whole log from its `=== verdict run` header line, every line unchanged and in order, with no line, width or size limit (read in chunks). A HANG prints its process tree between the two, and no log tail, since the log follows whole. PASS and SKIP print one line, then each kept line (see below). Why: a wrapped CI step shows only verdict's output, and its full log stays on the runner (decision hang-stop). The verdict line stays first so bin/ci-job reads it.
 # Exit 0 is FAIL if the output holds a runner marker, or the last summary of any one kind (unittest, pytest, node) reports a failure (unittest: `FAILED (` on the result line after `Ran N tests in`; pytest: a summary line with `N failed`, N > 0; node: `# fail N` or `ℹ fail N`, N > 0, each at a line start, colour codes ignored; the FAIL line names that summary; a FAILED in a test name or log line is no summary), no test ran (an XCTest `Executed 0 tests` line beats a unittest `Ran N tests` line; a unittest `Ran 0 tests in` line at a line start counts only when an `OK`, `FAILED` or `NO TESTS RAN` line follows it with no skips, and no other count is read), or a test run read no test count (a test success marker at a line start, or `xcodebuild test` or `swift test` as typed), else SKIP (`SKIP <cmd>, N skipped (<secs>s)`, exit 0) if N > 0 tests skipped, else PASS.
-# N is the larger of two counts: the sum of the runner summaries in the run (`skipped=N`, `N skipped`, node's `# skipped N` and `ℹ skipped N`), and the lines that start `SKIP `, `SKIPPED` or `SKIP:`. A summary line `SKIP: N check` is not one of them, so it never counts on top of its cases. XCTest `Executed N tests, with M tests skipped` lines nest (class, bundle, All tests), so their max is one term of the sum. Colour codes (SGR) are ignored. A count of 10 or more digits reads as 10**9. A count of 0 is PASS. Why: a test that always skips must not read as a pass.
+# N is the larger of two counts: the sum of the runner summaries in the run (`skipped=N`, `N skipped`, node's `# skipped N` and `ℹ skipped N`; beside a unittest or node summary, an `N skipped` on a line that reads as no summary, such as an app's log line, is left out: stray_count), and the lines that start `SKIP `, `SKIPPED` or `SKIP:`. A summary line `SKIP: N check` is not one of them, so it never counts on top of its cases. XCTest `Executed N tests, with M tests skipped` lines nest (class, bundle, All tests), so their max is one term of the sum. Colour codes (SGR) are ignored. A count of 10 or more digits reads as 10**9. A count of 0 is PASS. Why: a test that always skips must not read as a pass.
 # Exit 0 is also FAIL (`cut`) for a pytest argv (`pytest`, `py.test`, `python -m pytest`, also through `env`, `uv run`, `uvx` and `bash -c`) with `-q` or a line-start session header, and no line-start summary: the run stopped early. A `-qq` run (no summary line) is complete when a line of progress chars ends `[100%]` (any padding, colour codes ignored), or, with `--co`, when it prints a `<file>: <count>` line. A `bash -c` script is read by its own scanner: a newline, `;`, `&`, `|` or `do`/`then`/`else`/`{`/`!` starts a command, a `#` starts a comment only at a word start, and heredoc text is no command.
 # A run with no $VERDICT_LOG deletes verdict-*.log files older than 1 day from the temp folder: regular files whose first line is our own header only; errors skipped.
 # $VERDICT_HANG_SECONDS=N (off when unset): a child with no new output byte and no CPU advance in any process under it for N s is stopped (where reaped children's CPU cannot be read, as on macOS, a process not seen at the first silent wake also counts as work, since a step that works through short children shows only as new pids): print its process tree and the log tail, end the tree (TERM, then KILL), print one `HANG ...` line, exit 124. The same stop ends a child whose completed lines keep arriving with none new for N s, from the first repeated line to the latest with no gap over N / 2 between two of them, whatever its CPU (class Repeats). It reads the process table (hooks/_nowindow.py) only on a silent wake or once a repeat span reaches N, never while new lines arrive (decision hang-stop).
@@ -66,6 +66,20 @@ def test_argv(argv):  # read from the argv as typed, before which() rewrites arg
     exe = re.split(r"[\\/]", argv[0])[-1].lower()
     if exe.endswith(".exe"): exe = exe[:-4]
     return (exe == "xcodebuild" and any(a in ("test", "test-without-building") for a in argv[1:])) or (exe == "swift" and argv[1:2] == ["test"] and not SWIFT_INFO.intersection(argv[2:]))
+# A test run's own output also holds an app's log lines. Beside a unittest or node summary, a loose `N skipped` counts only where its line reads as a summary: it holds only that count, is pytest's summary (PY_SUMMARY) or vitest's `Tests  N skipped (N)`, or holds a number before passed, failed, case(s), test(s), todo or total.
+ONLY_COUNT = re.compile(rb"[\s=]*\d{1,10} {1,64}skipped(?: in \d[\d.]{0,20}s)?[\s=]*")  # alone, with or without pytest's bars and time
+VITEST_COUNT = re.compile(rb"\s*(?:Test Files|Tests) {1,64}\d{1,9} {1,64}skipped {1,64}\(\d{1,9}\)\s*")
+BESIDE_COUNT = re.compile(rb"\b\d{1,9} {1,64}(?:passed|failed|cases?|tests?|todo|total)\b")
+SUMMARY_WIDTH = 4096  # a line with more than this on either side of the count is not judged, so its count stands and the scan stays linear
+def stray_count(blank, m, pos, first, last):  # True or False when this chunk holds the match's whole line, None when a chunk edge or the width cuts it: a cut line's count stands
+    lo = blank.rfind(b"\n", max(0, m.start() - SUMMARY_WIDTH), m.start()) + 1
+    if not lo and (pos != first or m.start() >= SUMMARY_WIDTH): return None
+    hi = blank.find(b"\n", m.end(), m.end() + SUMMARY_WIDTH)
+    if hi < 0:
+        if pos + len(blank) < last or len(blank) - m.end() >= SUMMARY_WIDTH: return None
+        hi = len(blank)
+    line = blank[lo:hi]
+    return not (ONLY_COUNT.fullmatch(line) or VITEST_COUNT.fullmatch(line) or BESIDE_COUNT.search(line) or PY_SUMMARY.match(line))
 HUGE = 10 ** 9  # the count for a run of 10 or more digits; any such count still means skips
 def count(digits): return int(digits) if len(digits) < 10 else HUGE
 SKIP_LINE = re.compile(rb"^(?:" + SGR + rb")*SKIP(?:" + SGR + rb")*(?: |PED|:(?! *\d+ check(?:s|\(s\))?(?![A-Za-z])))", re.M)  # a runner may print one such line per skip, with or without a summary; `SKIP: <case>` counts, a `SKIP: N check` summary does not
@@ -302,6 +316,7 @@ def alive(proc, reached):  # the pids of a TERMed tree still worth a KILL: not t
     out = []
     for pid in reached:
         if pid == proc.pid and proc.returncode is not None: continue
+        # system-home: a pid this user may not signal drops out of the KILL list here, and pid_running reads it as running
         try: os.kill(pid, 0); out.append(pid)
         except OSError: pass
     return out
@@ -519,6 +534,7 @@ def run_and_judge(argv, after):
     fail = zero = ran = marked = started = summed = done = False; lines = []
     ready = {}  # absolute byte offset of a kept line -> the line
     carry, carry_at, skip, scanned = b"", start, False, start  # the unfinished last line of the bytes scanned so far and where it starts; skip: the rest of a dropped line; scanned: the first byte not yet read for kept lines
+    stray = {}  # offset of a loose `N skipped` -> stray_count's judgement of its whole line
     summaries, xct, marks, ut, pysum, nodefail = {}, {}, {}, {}, {}, {}  # absolute byte offset of a match -> its count; a match in the chunk overlap is read twice, counted once
     try:
         with open(log, "rb") as f:
@@ -537,6 +553,9 @@ def run_and_judge(argv, after):
                     if pos == start or m.start():  # a later chunk overwrites a count cut at its edge
                         if m.group(1): xct[pos + m.start()] = count(m.group(1))
                         else: summaries[pos + m.start()] = count(m.group(2) or m.group(3) or m.group(4))
+                        if m.group(3):
+                            judged = stray_count(blank, m, pos, start, end)
+                            if judged is not None: stray[pos + m.start()] = judged
                 for m in SKIP_LINE.finditer(raw):
                     if pos == start or m.start(): marks[pos + m.start()] = 1
                 # Kept lines are read line by line over the bytes this chunk adds (it re-reads OVERLAP bytes), so a line that crosses a chunk edge is read whole from the carry.
@@ -578,6 +597,7 @@ def run_and_judge(argv, after):
         elif not (zero or ran) and (marked or by_argv): rc, note = 1, " no test count"
         elif is_pytest and (started or quiet) and not (summed or done): rc, note = 1, " cut before the pytest summary"
         else:
+            if ut or nodefail: summaries = {k: v for k, v in summaries.items() if not stray.get(k)}  # a node summary holds a `fail N` line, which NODE_FAIL read
             skips = max(sum(summaries.values()) + max(xct.values(), default=0), len(marks))
             if skips: print(f"SKIP {name}, {skips} skipped ({secs})")
             else: print(f"PASS {name} ({secs})")

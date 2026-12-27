@@ -123,7 +123,7 @@ class ShardTests(unittest.TestCase):
 
         def run_one(entry):
             if finish_in_reverse:  # the later the entry, the sooner it finishes
-                time.sleep(0.05 * (len(entries) - entries.index(entry)))
+                time.sleep(0.05 * (len(entries) - entries.index(entry)))  # time-pinned-ok: it ends by itself; a late wake only weakens the reversed order, and no assert reads the order
             ran.append(entry)
             return entry, 1, RED_RIGHT, REQUIRED, None
         env = dict(os.environ)
@@ -474,7 +474,7 @@ TEMP_STANDIN = 36  # len(tempfile.gettempdir()) on the Windows PC this was measu
 PID_STANDIN = 12345  # a 5-digit pid, the digits in a run folder's name and in main's work folder's name
 TEST_WORK_PREFIX = "w"  # the one-character prefix run_main_outcome_on gives main's work folder under the run folder
 PROD_WORK_PREFIX = "mutate_guard_%d-"  # main's work folder prefix, the mkdtemp call in mutate_guard.main: 19 characters at a 5-digit pid
-GUARD_ROOT_TARGETS = ("guard", "simlease", "audit")  # the targets lay_out builds a guard root for, with the read folders in it
+GUARD_ROOT_TARGETS = ("guard", "simlease", "audit") + mutate_guard.REPLACE_TARGETS  # the targets lay_out builds a guard root for, with the read folders in it
 
 
 def guard_root_stem_length():

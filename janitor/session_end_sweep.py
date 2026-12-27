@@ -62,8 +62,8 @@ SWEEP_PATH = os.environ.get("JANITOR_SWEEP_PATH") or os.path.join(HERE, "sweep.p
 
 
 # The total-time cap `hooks/git_reads.py._git` keeps for this hook's reads (`reads_bounded` with no argument). A plain constant, not a read of the
-# real file: IT MUST STAY IN SYNC BY HAND with `git_reads._git`'s `timeout=`. HookBudgetFitsUnderItsHostCeiling
-# reads `git_reads._git`'s own source and goes red when the two drift apart.
+# real file: IT MUST STAY IN SYNC BY HAND with `git_reads.READ_TOTAL_SECONDS`. HookBudgetFitsUnderItsHostCeiling
+# reads that number and goes red when the two drift apart.
 GUARD_GIT_CALL_TIMEOUT_SECONDS = 10.0
 
 
@@ -136,7 +136,7 @@ def remaining_sweep_timeout_seconds(elapsed_seconds):
     return remaining
 
 
-# THE SCRATCHPAD REAP (decision agent-end-reap-stops-what-a-finished-agent-left). A server a lane
+# THE SCRATCHPAD REAP (decision agent-end-reap-stops-leftovers). A server a lane
 # agent left behind sits in the session's scratchpad, parent init, holding the session's tag in its
 # exec environment. It is stopped here, at session end, and not at agent end: the session and its
 # agents share one scratchpad and no agent marker existed, so an agent-end reap would stop a live server
