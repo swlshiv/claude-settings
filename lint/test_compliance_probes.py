@@ -8,6 +8,7 @@ folder, a vendored screenshot script, a generated token file, a cited cap and an
 PROBES_UNDER_TEST names the script under test (default: the one beside this file).
 """
 import contextlib
+import glob
 import http.server
 import importlib.util
 import io
@@ -38,6 +39,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "tests"))
 import _test_install  # noqa: E402  the installed copy and its pointer clone
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
+import check_copied_lists  # noqa: E402  the program names a list-of-facts case reads
 import check_glossary  # noqa: E402  the glossary the words group reads; a case patches it in this process
 import check_retired_names  # noqa: E402  the retired-names table a case checks its own names against
 import layout  # noqa: E402
@@ -119,9 +121,9 @@ class Repo:
             self.write(path + "/a.md" if "." not in os.path.basename(path) else path)
         return self
 
-    def probe(self, group):
-        """(exit code, stdout, stderr) of the probes' `group` on this repo."""
-        done = subprocess.run([sys.executable, PROBES, group, self.root], capture_output=True, text=True)
+    def probe(self, group, env=None):
+        """(exit code, stdout, stderr) of the probes' `group` on this repo. `env` is the whole environment of the run."""
+        done = subprocess.run([sys.executable, PROBES, group, self.root], capture_output=True, text=True, env=env)
         return done.returncode, done.stdout, done.stderr
 
     def run(self, group):
@@ -147,10 +149,13 @@ class FixtureRepo(unittest.TestCase):
 
 class Layout(unittest.TestCase):
     def test_not_rolled_out_previews_and_passes(self):
-        code, out = Repo(self).write("src/a.py").run("layout")
+        repo = Repo(self).write("src/a.py")
+        many = layout.folders(repo.root, "record")[0] + "/many.md"  # this child's own record folder
+        code, out = repo.write(many, "# One\n\n# Two\n").run("layout")
         self.assertEqual(code, 0, out)
         self.assertIn("not rolled out", out)
         self.assertIn("preview folder src/", out)
+        self.assertIn("  preview %s: holds many records" % many, out.splitlines(), "no preview line for the file: " + out)
 
     def test_stray_folder_and_missing_core_kind_are_red(self):
         repo = Repo(self).write(EXTRAS, '{"kinds": {}, "rolled-out": true}').write("src/a.py").write("CLAUDE.md")
@@ -5911,19 +5916,20 @@ class WordsSpeed(unittest.TestCase):
 
 
 class Slugs(unittest.TestCase):
-    """The slugs group: the rule fails a slug over 32 characters that a change ADDS against origin/main, in the child's
-    own record folders. Old long slugs are a note, never a scored row. A file list given to check_record_slugs.py skips
-    git, so it would fail every old slug."""
+    """The slugs group: a slug over 32 characters in the child's own record folders or notes folder is one gap item,
+    whether a change adds it against origin/main or main already holds it. The run that judges one change (the child CI
+    step, `--report-only`) stays green on it."""
 
     OLD = ["b" * 33, "c" * 33, "d" * 33, "e" * 33]  # over 32 characters, in git's sort order
 
-    def child(self, rolled=False):
-        """(repo, record folders) of a child clone, its origin/main holding four old long slugs and a short one."""
+    def child(self, rolled=False, old=None):
+        """(repo, record folders) of a child clone, its origin/main holding the `old` long slugs (the four of OLD by
+        default) and a short one."""
         repo = Repo(self, origin=True)
         if rolled:
             repo.write(EXTRAS, '{"kinds": {}, "rolled-out": true}')
         folders = layout.folders(repo.root, "record")  # the child's own folders, never this repo's
-        for slug in self.OLD:
+        for slug in self.OLD if old is None else old:
             repo.write("%s/%s.md" % (folders[0], slug), "# Record\n")
         repo.write("%s/short.md" % folders[0])
         return repo.publish(), folders
@@ -5933,36 +5939,34 @@ class Slugs(unittest.TestCase):
         return [line for line in out.splitlines()[1:] if line[:1].isspace()]
 
     @staticmethod
-    def notes(out):
-        return [line for line in out.splitlines()[1:] if line.strip() and not line[:1].isspace()]
+    def gap(path):
+        return "  %s: gap - slug over 32 characters" % path
 
-    def test_old_long_slugs_alone_are_a_note_and_not_a_gap(self):
+    def test_old_long_slugs_alone_are_each_a_gap(self):
         repo, folders = self.child()
-        repo.branch("work").write("src/a.py").write("%s/%s.md" % (folders[0], self.OLD[0]), "# Record\nedited\n").commit()  # an edit is no add
+        note = "%s/%s.md" % (layout.path(repo.root, "notes"), "n" * 33)
+        repo.write(note).write("%s/%s.md" % (folders[0], "s" * 32)).publish()  # a note name too; 32 characters pass
         code, out = repo.run("slugs")
-        self.assertEqual(code, 0, out)
-        self.assertTrue(head(out).startswith("slugs: in shape"), out)
-        self.assertEqual(self.items(out), [], out)
-        notes = self.notes(out)
-        self.assertEqual(len(notes), 1, out)  # one line, as the words group's `unread:` line is one
-        self.assertRegex(notes[0], r"\b4\b")
-        self.assertTrue(all(slug in notes[0] for slug in self.OLD[:3]), notes)
-        self.assertNotIn(self.OLD[3], notes[0])  # the first three names only
+        self.assertEqual(code, 1, "an old long name is not a gap: " + out)
+        self.assertTrue(head(out).startswith("slugs: out"), out)
+        want = [self.gap("%s/%s.md" % (folders[0], slug)) for slug in self.OLD] + [self.gap(note)]
+        self.assertEqual(sorted(self.items(out)), sorted(want), out)
+        # The child CI step judges one change: it warns and never fails on a name main already holds.
+        done = subprocess.run([sys.executable, PROBES, "slugs", repo.root, "--report-only"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "the report-only run fails a change on an old long name: " + done.stdout)
 
-    def test_a_slug_added_against_origin_main_is_red_and_the_old_ones_are_no_item(self):
+    def test_an_added_long_slug_and_each_old_one_is_one_gap(self):
         repo, folders = self.child()
         new = "%s/%s.md" % (folders[0], "f" * 33)
         repo.branch("work").write(new).commit()
         code, out = repo.run("slugs")
         self.assertEqual(code, 1, out)
         self.assertTrue(head(out).startswith("slugs: out"), out)
-        items = self.items(out)
-        self.assertEqual(len(items), 1, out)
-        self.assertIn(new, items[0])
-        self.assertFalse(any(slug in line for slug in self.OLD for line in items), out)
+        want = [self.gap("%s/%s.md" % (folders[0], slug)) for slug in self.OLD] + [self.gap(new)]
+        self.assertEqual(sorted(self.items(out)), sorted(want), out)
 
     def test_a_short_slug_added_and_a_long_name_outside_a_record_folder_pass(self):
-        repo, folders = self.child()
+        repo, folders = self.child(old=())
         repo.branch("work").write("%s/%s.md" % (folders[0], "s" * 32))  # 32 characters pass
         repo.write("%s/%s.txt" % (folders[0], "t" * 40)).write("src/%s.md" % ("u" * 40)).commit()  # not a record: a .txt, another folder
         code, out = repo.run("slugs")
@@ -5993,28 +5997,23 @@ class Slugs(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertTrue(head(out).startswith("slugs: unknown"), out)
 
-    def test_probe_output_is_a_scorecard_group_and_old_slugs_land_in_the_notes(self):
+    def test_probe_output_is_a_scorecard_group_and_each_old_slug_is_a_row(self):
         repo, folders = self.child()
-        new = "%s/%s.md" % (folders[0], "f" * 33)
         out = repo.branch("work").write("src/a.py").commit().run("slugs")[1]
         group = load_probes().GROUP_LINE.match(head(out))  # the scorecard's one reader of a group line
         self.assertIsNotNone(group, out)
-        self.assertEqual(group.group(1, 2), ("slugs", "in shape"), out)
+        self.assertEqual(group.group(1, 2), ("slugs", "out"), "old long names leave the group in shape: " + out)
         _, body = Scorecard.run_card(self, Repo(self), out)
-        rows, _, notes = body.partition("## Notes")
-        self.assertIn("| slugs | in shape |", rows)
-        self.assertNotIn("| slugs: ", rows)  # no scored row for an old slug
-        self.assertTrue(all(slug in notes and slug not in rows for slug in self.OLD[:3]), body)
-        out = repo.write(new).commit().run("slugs")[1]  # a new long slug: a scored row, the old ones still notes
-        _, body = Scorecard.run_card(self, Repo(self), out)
-        rows, _, notes = body.partition("## Notes")
+        rows = body.partition("## Notes")[0]
         self.assertIn("| slugs | out |", rows)
-        self.assertEqual(len([r for r in rows.splitlines() if r.startswith("| slugs: ") and new in r]), 1, body)
-        self.assertTrue(all(slug in notes and slug not in rows for slug in self.OLD[:3]), body)
+        scored = [r for r in rows.splitlines() if r.startswith("| slugs: ")]
+        self.assertEqual(len(scored), len(self.OLD), body)
+        for slug in self.OLD:
+            self.assertEqual(len([r for r in scored if slug in r]), 1, body)
 
     def test_a_note_file_name_over_32_characters_is_out_of_shape(self):
         # A note file is a slug too: the notes folder is read with the record folders.
-        repo, _ = self.child()
+        repo, _ = self.child(old=())
         note = "%s/%s.md" % (layout.path(repo.root, "notes"), "n" * 33)
         repo.branch("work").write(note).commit()
         code, out = repo.run("slugs")
@@ -6025,7 +6024,7 @@ class Slugs(unittest.TestCase):
         self.assertIn(note, items[0])
 
     def test_a_valid_note_file_and_the_notes_readme_read_in_shape(self):
-        repo, _ = self.child()
+        repo, _ = self.child(old=())
         folder = layout.path(repo.root, "notes")
         repo.branch("work").write("%s/%s.md" % (folder, "v" * 32)).write("%s/README.md" % folder).commit()
         code, out = repo.run("slugs")
@@ -6034,6 +6033,255 @@ class Slugs(unittest.TestCase):
 
     def test_registered_in_groups(self):
         self.assertIn("slugs", load_probes().GROUPS)
+
+
+class RecordRows(unittest.TestCase):
+    """Four strict readings of a child's records. The item lines the builder prints:
+
+      `  <path>: gap - slug over 32 characters`  (slugs; the cases are in class Slugs)
+      `  <old notes file>:<n>: gap - added or edited after the notes folder came`  (slugs; <n> is the line at HEAD)
+      `  <path>: gap - holds many records`  (layout)
+      `  .claude/layout-extras.json: gap - <the LayoutError, on one line>`  (layout)
+      A missing `holds` path in the owner repo starts `  .claude/layout-extras.json: gap - ` and names the path.
+
+    A slugs run with no record file and no note file is `slugs: n/a`."""
+
+    LATE = "  %s:%d: gap - added or edited after the notes folder came"
+    MANY = "  %s: gap - holds many records"
+    EXTRAS_GAP = "  %s: gap - " % EXTRAS
+    ORIGIN = "https://github.com/me/child.git"
+
+    @staticmethod
+    def items(out):
+        return Slugs.items(out)
+
+    def noted(self, before=("- 1: one", "- 2: two"), note=True):
+        """(repo, old notes file): a child with the old notes file, then (with `note`) its first one-file note."""
+        repo = Repo(self, origin=True)
+        old = layout.path(repo.root, "debt-notes")
+        repo.write(old, "".join(line + "\n" for line in before)).commit("old notes")
+        if note:
+            repo.write("%s/first.md" % layout.path(repo.root, "notes"), "- first: a note\n").commit("first note")
+        return repo, old
+
+    @staticmethod
+    def lines(repo, old, *lines):
+        return repo.write(old, "".join(line + "\n" for line in lines)).publish()
+
+    def rolled_out(self, repo, old):
+        """The old notes file's new path, with the roll-out staged: the mark, and a `git mv` of the file."""
+        repo.write(EXTRAS, json.dumps({"kinds": {}, "rolled-out": True}))
+        new = layout.path(repo.root, "debt-notes")
+        self.assertNotEqual(new, old, "the roll-out moves the old notes file")
+        os.makedirs(os.path.join(repo.root, os.path.dirname(new)), exist_ok=True)
+        repo.git("mv", old, new)
+        return new
+
+    def test_a_line_added_or_edited_after_the_first_note_is_a_gap(self):
+        repo, old = self.noted()
+        self.lines(repo, old, "- 1: one", "- 2: two, edited", "- 3: late")
+        code, out = repo.run("slugs")
+        self.assertEqual(code, 1, "a late line of the old notes file is not a gap: " + out)
+        self.assertEqual(self.items(out), [self.LATE % (old, 2), self.LATE % (old, 3)], out)
+        for case, apart in (("added with the move", False), ("added after the move", True)):
+            with self.subTest(case=case):
+                repo, old = self.noted()
+                new = self.rolled_out(repo, old)
+                if apart:
+                    repo.commit("roll out")
+                self.lines(repo, new, "- 1: one", "- 2: two", "- 3: late")
+                code, out = repo.run("slugs")
+                self.assertEqual((code, self.items(out)), (1, [self.LATE % (new, 3)]), out)
+
+    def test_a_late_line_stays_a_gap_when_every_note_file_is_gone(self):
+        repo, old = self.noted()
+        repo.git("rm", "-q", "%s/first.md" % layout.path(repo.root, "notes")).commit("note done")
+        self.lines(repo, old, "- 1: one", "- 2: two", "- 3: late")
+        code, out = repo.run("slugs")
+        self.assertEqual(self.items(out), [self.LATE % (old, 3)], "the notes folder once came: " + out)
+
+    def test_a_deleted_or_moved_line_and_a_line_from_before_the_notes_are_no_gap(self):
+        for case, before, after, note in (("deleted", ("- 1: one", "- 2: two"), ("- 2: two",), True),
+                                          ("moved", ("- 1: one", "- 2: two"), ("- 2: two", "- 1: one"), True),
+                                          ("no note ever", ("- 1: one",), ("- 1: one", "- 2: two"), False)):
+            with self.subTest(case=case):
+                repo, old = self.noted(before, note)
+                self.lines(repo, old, *after)
+                code, out = repo.run("slugs")
+                self.assertEqual((code, self.items(out)), (0, []), out)
+        with self.subTest(case="added before the first note"):
+            repo, old = self.noted(note=False)
+            repo.write(old, "- 1: one\n- 2: two\n- 3: before\n").commit("more")
+            repo.write("%s/first.md" % layout.path(repo.root, "notes"), "- first: a note\n").publish()
+            code, out = repo.run("slugs")
+            self.assertEqual((code, self.items(out)), (0, []), out)
+        with self.subTest(case="the file moved by the roll-out"):
+            repo, old = self.noted()
+            self.rolled_out(repo, old)
+            repo.publish()
+            code, out = repo.run("slugs")
+            self.assertEqual((code, self.items(out)), (0, []), "a move with no change reads as late lines: " + out)
+
+    def test_a_child_with_no_record_and_no_note_file_is_na(self):
+        repo = Repo(self, origin=True).write("src/a.py").publish()
+        code, out = repo.run("slugs")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(head(out).startswith("slugs: n/a"), "no record and no note file is not n/a: " + out)
+
+    def test_a_shallow_clone_is_unknown_for_the_old_notes_file(self):
+        repo, old = self.noted()
+        self.lines(repo, old, "- 1: one", "- 2: two", "- 3: late")
+        bare = subprocess.run(["git", "-C", repo.root, "remote", "get-url", "origin"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        shallow = Repo(self)
+        shutil.rmtree(shallow.root)
+        url = "file:///" + os.path.abspath(bare).replace(os.sep, "/").lstrip("/")  # a path clone ignores --depth
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", "main", url, shallow.root],
+                       check=True, capture_output=True)
+        code, out = shallow.run("slugs")
+        self.assertEqual(code, 2, "a shallow clone's history reads as complete: " + out)
+        self.assertTrue(head(out).startswith("slugs: unknown"), out)
+
+    def test_a_git_read_of_the_history_that_fails_is_unknown(self):
+        repo, old = self.noted()
+        blob = subprocess.run(["git", "-C", repo.root, "rev-parse", "HEAD:" + old], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        self.lines(repo, old, "- 1: one", "- 2: two", "- 3: late")
+        lost = os.path.join(repo.root, ".git", "objects", blob[:2], blob[2:])  # the file as the first note saw it
+        os.chmod(lost, 0o600)  # git writes objects read-only, which Windows does not remove
+        os.remove(lost)
+        code, out = repo.run("slugs")
+        self.assertEqual(code, 2, "a history git cannot read is judged: " + out)
+        self.assertTrue(head(out).startswith("slugs: unknown"), out)
+
+    def shaped(self, extras=None, origin=None, clone=False):
+        """A rolled-out child that `layout` reads in shape: every core kind, and `extras` keys in its extras file.
+        `origin`: its origin's URL. `clone`: a clone of a bare origin instead, for a `strict` run."""
+        repo = Repo(self, origin=clone).core()
+        kinds = {name: {"path": name} for name in ("src", "scripts")}
+        repo.write(EXTRAS, json.dumps(dict({"kinds": kinds, "rolled-out": True}, **(extras or {}))))
+        return repo.git("remote", "add", "origin", origin) if origin else repo
+
+    @staticmethod
+    def records():
+        kinds = layout.layout()["kinds"]
+        return [kinds[name]["path"] for name in ("decisions", "debts")]
+
+    TWO = "# One\n\nDon't stop at `/*` or `<!--`, and a lone \" here.\n\n# Two\n"
+
+    @staticmethod
+    def crlf(text):
+        return text.replace("\n", "\r\n")
+
+    def recorded(self, texts):
+        """(exit code, out, items) of one `layout` run on a rolled-out child that holds `texts`, {path: text}."""
+        repo = self.shaped()
+        for rel, text in texts.items():
+            repo.write(rel, text)
+        code, out = repo.run("layout")
+        return code, out, self.items(out)
+
+    def test_one_file_that_holds_many_records_is_a_gap(self):
+        folder, debts = self.records()
+        # A `<!--` in mid-line is text, so it hides no heading, whatever `-->` follows.
+        mid = "# One\n\ntext <!--\n# Hidden\n-->\n"
+        shapes = {
+            "comment-mid-line": mid, "comment-mid-line-crlf": self.crlf(mid),
+            "comment-mid-line-and-a-later-arrow": "# One\n\nWrite <!-- first.\n\n# Two\n\n```mermaid\nA --> B\n```\n",
+            "tick-in-a-comment": "# One\n\n<!-- a ` --> b `\n\n# Two\n",
+            "setext": "One\n===\n\nTwo\n===\n",
+            "setext-crlf": self.crlf("One\n===\n\nTwo\n===\n"),
+            "crlf": self.crlf(self.TWO),
+            "bom": "\ufeff# One\n\n# Two\n",
+            "comments-closed": "# One\n\ntext <!-- a --> and <!-- b -->\n# Two\n",
+            "openers-in-inline-code": "# One\n\nWrite `<!--` or ``<pre>`` here.\n# Two\n",
+            "openers-in-a-fence": "# One\n\n```\ntext <!--\n<pre>\n```\n\n# Two\n",
+            "pre-in-a-comment": "# One\n\n<!--\n<pre>\n-->\n\n# Two\n",
+            "pre-closed-on-its-line": "# One\n\n<pre>x</pre>\n\n# Two\n",
+            "after-a-pre": "# One\n\n<pre>\n# no\n</pre>\n\n# Two\n",
+            "comment-after-the-heading": "# One\n\n# Two <!--\n# Hidden\n-->\n",
+        }
+        texts = {"%s/%s.md" % (folder, name): text for name, text in shapes.items()}
+        texts.update({folder + ".md": "# Records\n", debts.upper().replace("DOCS/", "docs/") + ".MD": "# Records\n",
+                      folder + "/many.md": self.TWO, folder + "/upper.MD": self.TWO})
+        code, out, items = self.recorded(texts)
+        self.assertEqual(code, 1, "many records in one file pass: " + out)
+        for rel in texts:
+            with self.subTest(rel=rel):
+                self.assertIn(self.MANY % rel, items, "%s holds many records and is no gap" % rel)
+        self.assertEqual(len(items), len(texts), out)
+
+    def test_fenced_headings_and_files_outside_the_record_folders_hold_one_record(self):
+        folder = self.records()[0]
+        fenced = ("# One\n\n## Part\n\n```sh\n# a comment\n```\n\n~~~\n# another\n~~~\n\n"
+                  "````md\n```\n# inside the longer fence\n```\n````\n\n#hashtag\n")
+        comment = "# One\n\n<!--\n# Hidden\n-->\n"
+        pre = '# One\n\n<pre lang="sh">\n# Hidden\n</pre>\n'
+        front = "---\n# a YAML comment\n---\n# One\n"
+        shapes = {
+            "fenced": fenced, "fenced-crlf": self.crlf(fenced),
+            "unclosed-fence": "# One\n\n```\n# Two\n",
+            "comment": comment, "comment-crlf": self.crlf(comment),
+            "comment-reopened": "# One\n\n<!-- a --> b <!--\n# Hidden\n-->\n",
+            "pre": pre, "pre-crlf": self.crlf(pre),
+            "front-matter": front, "front-matter-crlf": self.crlf(front),
+            "front-matter-bom": "\ufeff" + front,
+        }
+        texts = {"%s/%s.md" % (folder, name): text for name, text in shapes.items()}
+        texts.update({kind_path("todo"): self.TWO, "docs/index.md": self.TWO})
+        code, out, items = self.recorded(texts)
+        for rel in texts:
+            with self.subTest(rel=rel):
+                self.assertNotIn(self.MANY % rel, items, "%s holds one record and is a gap" % rel)
+        self.assertEqual((code, out.strip()), (0, "layout: in shape"))
+
+    ENTRY = {"name": "box", "owner": "me/child", "preflight": "scripts/preflight.sh"}
+
+    def shared(self, files=(), origin=ORIGIN, **entry):
+        item = {key: value for key, value in dict(self.ENTRY, **entry).items() if value is not None}
+        repo = self.shaped({"shared-resources": [item]}, origin)
+        for rel in files:
+            repo.write(rel)
+        return repo
+
+    def extras_gap(self, repo):
+        """The one item of a `layout` run that is out for the extras file alone."""
+        code, out = repo.run("layout")
+        self.assertEqual(code, 1, "a bad shared-resources entry passes: " + out)
+        items = self.items(out)
+        self.assertEqual(len(items), 1, out)
+        self.assertTrue(items[0].startswith(self.EXTRAS_GAP), out)
+        return items[0]
+
+    def test_a_shared_resources_entry_the_layout_refuses_is_a_gap(self):
+        for case, repo in (("no preflight", self.shared(preflight=None)),
+                           ("preflight file absent in the owner repo", self.shared()),
+                           ("preflight outside the repo", self.shared(preflight="../out.sh"))):
+            with self.subTest(case=case):
+                with self.assertRaises(layout.LayoutError) as refused:
+                    layout.shared_resources(repo.root)
+                line = self.extras_gap(repo)
+                reason = " ".join(str(refused.exception).split()).split(os.path.basename(EXTRAS) + ": ", 1)[1]
+                self.assertTrue(line.endswith(reason), "the item does not give the layout's reason: " + line)
+                self.assertNotIn(os.path.basename(repo.root), line, "the item prints the machine's path to the child")
+
+    def test_a_holds_path_the_owner_repo_lacks_is_a_gap(self):
+        line = self.extras_gap(self.shared(files=("scripts/preflight.sh",), holds="scripts/gone"))
+        self.assertIn("scripts/gone", line)
+
+    def test_a_good_entry_and_paths_of_another_repo_print_nothing(self):
+        both = ("scripts/preflight.sh", "scripts/held/a.sh")
+        for case, repo in (("owner with both paths", self.shared(files=both, holds="scripts/held")),
+                           ("holds written with a backslash", self.shared(files=both, holds="scripts\\held\\a.sh")),
+                           ("another repo owns them", self.shared(owner="me/other", holds="scripts/held"))):
+            with self.subTest(case=case):
+                code, out = repo.run("layout")
+                self.assertEqual((code, out.strip()), (0, "layout: in shape"))
+
+    def test_a_child_with_no_github_origin_cannot_judge_the_preflight(self):
+        code, out = self.shared(origin=None).run("layout")
+        self.assertEqual(code, 2, "an unjudged preflight reads as a verdict: " + out)
+        self.assertTrue(head(out).startswith("layout: unknown"), out)
 
 
 class LiveHooks(unittest.TestCase):
@@ -7030,6 +7278,19 @@ class ProbesText(unittest.TestCase):
         # A file list makes check_record_slugs.py skip git, so it fails every old slug.
         self.assertEqual(re.findall(r"check_record_slugs\.py[^\n|]*\*\.md", text), [])
 
+    def test_a_role_or_skill_that_judges_one_change_runs_slugs_and_layout_report_only(self):
+        root = os.path.dirname(os.path.dirname(PROBES_MD))  # skills/
+        paths = glob.glob(os.path.join(os.path.dirname(root), "agents", "*.md")) + glob.glob(os.path.join(root, "*", "SKILL.md"))
+        runs = []
+        for path in paths:
+            with open(path, encoding="utf-8") as handle:
+                # A command ends at its code span's backtick or at the end of its line.
+                runs += [(os.path.basename(path), found) for found in
+                         re.findall(r'compliance_probes\.py"? (?:slugs|layout)\b[^`\n]*', handle.read())]
+        self.assertIn("record-writer.md", [name for name, _ in runs], "the scan finds no run of slugs or layout")
+        bare = [run for run in runs if "--report-only" not in run[1]]
+        self.assertEqual(bare, [], "a run that judges one change fails on the child's old names without --report-only")
+
     def test_probes_fall_back_to_python(self):
         text = self.text()
         self.assertIn("PY=$(command -v python3 || command -v python)", text)
@@ -7074,6 +7335,11 @@ class ProbesRows(unittest.TestCase):
         self.assertEqual(sorted(ids), sorted(set(ids)), "one hand id marks two rows")
         groups = [found for found in ANY_MARK.findall(text) if found]
         self.assertEqual(sorted(set(groups) - set(load_probes().GROUPS)), [], "a probe: marker names no group")
+
+    def test_each_child_file_group_has_a_probe_row(self):
+        rows = self.section(SKILL_FILES[0], "Probes per group")
+        missing = [group for group in ("secrets", "scripts", "markers", "map") if "<!-- probe:%s -->" % group not in rows]
+        self.assertEqual(missing, [], "groups with no `probe` row in probes.md")
 
 
 class Scorecard(unittest.TestCase):
@@ -9421,6 +9687,11 @@ class StrictSteps:
             self.assertIn(word, lines[0], lines)
         self.assertTrue(lines[-1].startswith(self.FAIL), lines)
 
+    def counted(self, result, misses, unknown=0):
+        code, lines = result
+        self.assertEqual(code, 1, "want exit 1: %r" % (lines,))
+        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), %d unknown;" % (misses, unknown)), lines)
+
     def unread(self, result, *named):
         """Exit 2, one line that holds each of `named`, then the unknown line. No other line."""
         code, lines = result[0], result[1]
@@ -9449,10 +9720,27 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
     def lag_strict(self, repo, **stubs):
         return self.strict(repo, real=("lag",), **stubs)[:2]
 
-    def counted(self, result, misses, unknown=0):
-        code, lines = result
-        self.assertEqual(code, 1, "want exit 1: %r" % (lines,))
-        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), %d unknown;" % (misses, unknown)), lines)
+    def gaps_counted(self, repo, group, misses):
+        code, lines = self.strict(repo, real=(group,))[:2]
+        self.assertEqual(code, 1, "strict passes the gaps: %r" % (lines,))
+        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), 0 unknown;" % misses), lines)
+
+    def test_strict_counts_each_record_gap_as_its_own_miss(self):
+        with self.subTest(case="two long names"):
+            repo = Repo(self, origin=True)
+            folder = layout.folders(repo.root, "record")[0]
+            for slug in ("b" * 33, "c" * 33):
+                repo.write("%s/%s.md" % (folder, slug))
+            self.gaps_counted(self.child(repo=repo), "slugs", 2)
+        with self.subTest(case="two late lines"):
+            repo, old = RecordRows.noted(self)
+            repo.write(old, "- 1: one\n- 2: two\n- 3: late\n- 4: later\n")
+            self.gaps_counted(self.child(repo=repo), "slugs", 2)
+        with self.subTest(case="two files of many records"):
+            repo = RecordRows.shaped(self, clone=True)
+            for folder in RecordRows.records():
+                repo.write(folder + "/many.md", RecordRows.TWO)
+            self.gaps_counted(self.child(repo=repo), "layout", 2)
 
     def test_a_lag_item_is_a_miss_and_each_one_counts(self):
         code, lines = self.lag_strict(self.lagging())  # control: a child that lags in nothing passes
@@ -10724,6 +11012,413 @@ class InstalledCopy(unittest.TestCase):
                          done.stderr)
 
 
+class ChildFileSteps(StrictSteps):
+    """The steps of the four groups that read a child's tracked files. `group` is the class's own."""
+
+    def repo(self, files, blobs=()):
+        """A committed child that tracks `files` {path: text} and `blobs` {path: bytes}."""
+        repo = Repo(self)
+        for rel, text in files.items():
+            repo.write(rel, text)
+        for rel, data in dict(blobs).items():
+            os.makedirs(os.path.dirname(os.path.join(repo.root, rel)), exist_ok=True)
+            with open(os.path.join(repo.root, rel), "wb") as handle:
+                handle.write(data)
+            repo.git("add", "-f", rel)
+        return repo.commit("base")
+
+    def graded(self, repo, score, code, env=None):
+        """The output of the group on `repo`, after its exit code and its score are as named."""
+        got, out, err = repo.probe(self.group, env=env)
+        self.assertEqual(got, code, "want exit %d: %r %r" % (code, out, err))
+        self.assertRegex(out, r"(?m)^%s: %s\b" % (self.group, score))
+        return out
+
+    def gaps(self, out):
+        return "\n".join(line for line in out.splitlines() if re.match(r"\s+.*: gap - ", line))
+
+    def passes(self, repo, score="in shape"):
+        out = self.graded(repo, score, 0)
+        self.assertEqual(self.gaps(out), "", "an allowed file is named as a gap")
+
+    def shim(self, name, body):
+        """The environment of a run that finds the script `body` first on PATH under `name`, and the script's folder."""
+        folder = tempfile.mkdtemp(prefix="shim-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+            handle.write(body)
+        os.chmod(os.path.join(folder, name), 0o755)
+        return dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]), folder
+
+    def strict_counts(self, files, misses):
+        repo = Repo(self, origin=True)
+        for rel, text in files.items():
+            repo.write(rel, text)
+        self.counted(self.strict(self.child(repo=repo), real=(self.group,))[:2], misses)
+
+
+# Built from parts, so that no scanner reads this file as a secret or as a conflict.
+KEY_HEAD = "-----BEGIN " + "RSA PRIVATE" + " KEY-----"
+OPEN_HEAD = "-----BEGIN " + "OPENSSH PRIVATE" + " KEY-----"
+KEY_BODY = "MIIEowIBAAKCAQEA" * 4
+OURS, SPLIT, THEIRS = "<" * 7 + " ours\n", "=" * 7 + "\n", ">" * 7 + " theirs\n"
+TRIPLET = OURS + "a\n" + SPLIT + "b\n" + THEIRS
+
+
+class SecretsRows(ChildFileSteps, unittest.TestCase):
+    group = "secrets"
+    BREACHES = {".env": "A=1\n", "keys/AuthKey_ABC.p8": "stand-in\n", "deploy/server.pem": "stand-in\n",
+                "notes/deploy.txt": "host notes\n%s\n%s\n" % (KEY_HEAD, KEY_BODY),
+                "src/key.py": 'K = """\n%s\n%s\n"""\n' % (OPEN_HEAD, "A" * 60)}
+
+    def test_each_secret_name_and_key_body_is_named_without_its_text(self):
+        out = self.graded(self.repo(self.BREACHES), "out", 1)
+        for rel in self.BREACHES:
+            self.assertIn(rel, self.gaps(out), "no gap line names %s" % rel)
+        self.assertRegex(out, r"notes/deploy\.txt:[23]\b", "no line number for the key")
+        for text in (KEY_BODY[:16], "A" * 20):
+            self.assertNotIn(text, out, "the probe printed key text")
+
+    def test_a_secret_name_in_capitals_is_named(self):
+        out = self.graded(self.repo({".ENV": "A=1\n"}), "out", 1)
+        self.assertIn(".ENV: gap - a secret file name", self.gaps(out))
+
+    def test_a_key_in_json_with_escaped_slashes_is_named_without_its_text(self):
+        # No run of 60 base64 characters stands before the first `\/`.
+        body = ("MIIEvQIBADAN" + "\\/") * 10
+        head_line = "-----BEGIN " + "PRIVATE" + " KEY-----"
+        text = '{"type": "account",\n "private_key": "%s\\n%s\\n"}\n' % (head_line, body)
+        out = self.graded(self.repo({"conf/account.json": text}), "out", 1)
+        self.assertIn("a private key at conf/account.json:2", self.gaps(out))
+        self.assertNotIn("MIIEvQIBADAN", out, "the probe printed key text")
+
+    def test_stand_ins_public_blocks_and_binary_files_pass(self):
+        cert = "-----BEGIN CERTIFICATE-----\n%s\n" % KEY_BODY
+        self.passes(self.repo({
+            ".env.example": "A=\n", ".ENV.EXAMPLE": "A=\n", "docs/pem.txt": "about pem files\n", "tls/chain.txt": cert,
+            "tests/test_key.py": 'K = """%s\nstand-in\n"""\n' % KEY_HEAD,
+            "tests/short.txt": "%s\n%s\n" % (KEY_HEAD, "A" * 59),
+            "tests/scan.js": "const HEAD = '%s';\n// %s\n" % (KEY_HEAD, KEY_HEAD),
+        }, blobs={"icon.png": b"\x89PNG\r\n\x1a\n\x00\xff\xfe"}))
+
+    def test_a_file_that_cannot_be_read_is_unknown_unless_a_gap_stands(self):
+        repo = self.repo({"a.txt": "a\n"})
+        os.remove(os.path.join(repo.root, "a.txt"))
+        self.graded(repo, "unknown", 2)
+        with self.subTest(case="beside a gap"):
+            repo.write("server.pem")
+            self.graded(repo, "out", 1)
+
+    def test_strict_counts_each_secret_file(self):
+        self.strict_counts({"server.pem": "stand-in\n", "id_rsa": "stand-in\n"}, 2)
+
+
+BARE_LAUNCH = 'import { chromium } from "playwright";\nconst b = await chromium.launch();\n'
+SWITCHES = '"--use-mock-keychain", "--password-store=basic"'
+
+
+def crlf(text):
+    return text.replace("\n", "\r\n")
+
+
+def flow(script):
+    body = "".join("          %s\n" % line for line in script.splitlines())
+    return "on:\n  push:\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n" + body
+
+
+# A port check lists pids, so each later kill in the script must be of its own jobs.
+PORT_CHECK = "if lsof -t -i:3000 >/dev/null; then exit 1; fi\n"
+
+
+class ScriptsRows(ChildFileSteps, unittest.TestCase):
+    group = "scripts"
+    BREACHES = {
+        "tools/shot.mjs": BARE_LAUNCH,
+        "tools/shot.ts": BARE_LAUNCH,
+        "tools/shot.py": "from playwright.sync_api import sync_playwright\nwith sync_playwright() as p:\n"
+                         "    p.chromium.launch()\n",
+        "scripts/stop.sh": "# don't keep it\necho '# not a comment'; pkill -f node\n",
+        "Makefile": "stop:\n\t@killall node\n",
+        "package.json": '{"scripts": {"stop": "pgrep node | xargs kill"}}\n',
+        ".github/workflows/stop.yml": flow("lsof -t -i:3000 | xargs kill"),
+        "scripts/clean.sh": "cd build\nrm -rf out\n",
+        "web/Makefile": "clean:\n\tcd build; rm -rf out\n",
+    }
+
+    def test_each_breach_form_is_named(self):
+        out = self.graded(self.repo(self.BREACHES), "out", 1)
+        for rel in self.BREACHES:
+            self.assertRegex(self.gaps(out), r"(?<![\w/])%s\b" % re.escape(rel), "no gap line names %s" % rel)
+
+    def test_safe_forms_pass(self):
+        self.passes(self.repo({
+            "tools/inline.mjs": "const b = await chromium.launch({ args: [%s] });\n" % SWITCHES,
+            "tools/sw.mjs": "export const SW = [%s];\n" % SWITCHES,
+            "tools/imports.mjs": 'import { SW } from "./sw.mjs";\nconst b = await chromium.launch({ args: [...SW] });\n',
+            "tools/text.mjs": "// chromium.launch()\nconst help = `\n  chromium.launch()\n  pkill node\n`;\n"
+                              "const s = '/* not a comment'; // don't\n",
+            "tools/open.sh": "npx playwright screenshot http://localhost out.png\n",
+            "scripts/stop.sh": '# pkill node\necho "pkill -f node"\ngrep killall notes.txt\nkill "$PID"\n'
+                               "pkill -P $$\nlsof -i :3000\n",
+            "scripts/clean.sh": "set -euo pipefail\ncd build\nrm -rf out\n",
+            "scripts/abs.sh": 'cd build\nrm -rf /tmp/scratch\nrm -rf "$OUT"\n',
+            "scripts/write.sh": "cat > run.txt <<'EOF'\ncd build\nrm -rf out\npkill node\nEOF\n",
+            # each recipe line is its own shell, so the cd does not reach the delete
+            "Makefile": "clean:\n\tcd build\n\trm -rf out\n",
+            "package.json": '{"description": "pkill node", "scripts": {"stop": "kill $PID"}}\n',
+            ".github/workflows/stop.yml": flow('echo "killall node"  # pkill').replace(
+                "      - run: |", "      - name: pkill node\n        run: |"),
+            "docs/stop.md": "Run `pkill node`.\n",
+            "tools/split.mjs": "const b = await chromium /* the one */ .launch({ args: [%s] });\n" % SWITCHES,
+        }))
+
+    def launched(self, rel, text):
+        """The one file `rel` is graded a gap for a browser launch with no switches."""
+        out = self.graded(self.repo({rel: text}), "out", 1)
+        self.assertRegex(self.gaps(out), r"(?m)^\s+%s: gap - a browser launch" % re.escape(rel))
+
+    def test_a_launch_split_by_a_comment_is_named(self):
+        for rel, text in (
+                ("tools/block.mjs", "const b = await chromium /* the one */ .launch();\n"),
+                ("tools/lines.mjs", "const b = await chromium\n  // the one\n  .launch();\n"),
+                ("tools/note.py", "with sync_playwright() as p:\n    b = (p.chromium  # the one\n         .launch())\n")):
+            with self.subTest(file=rel):
+                self.launched(rel, text)
+
+    def test_a_spawn_of_a_chrome_with_no_switches_is_named(self):
+        # a spawn of a Chrome holds no launch call
+        for rel, text in (("tools/spawn.mjs", 'spawn("google-chrome", ["--headless", url]);\n'),
+                          ("tools/spawn.py", 'subprocess.run(["chromium", "--headless", url])\n')):
+            with self.subTest(file=rel):
+                self.launched(rel, text)
+
+    def killed(self, rel, text):
+        """The one file `rel` is graded a gap for a machine-wide kill."""
+        out = self.graded(self.repo({}, blobs={rel: text.encode()}), "out", 1)
+        self.assertRegex(self.gaps(out), r"(?m)^\s+%s: gap - .*a machine-wide kill" % re.escape(rel))
+
+    def test_a_kill_in_a_crlf_workflow_block_is_named(self):
+        self.killed(".github/workflows/stop.yml", crlf(flow("echo a\npkill node")))
+
+    def test_a_kill_in_a_crlf_action_block_is_named(self):
+        self.killed("act/action.yml", crlf("runs:\n  using: composite\n  steps:\n    - run: |\n        echo a\n"
+                                           "        pkill node\n      shell: bash\n"))
+
+    def test_a_kill_continued_over_crlf_lines_of_a_shell_script_is_named(self):
+        self.killed("stop.sh", crlf("pgrep node | \\\n  xargs kill\n"))
+
+    def test_a_kill_continued_over_crlf_lines_of_a_makefile_is_named(self):
+        self.killed("Makefile", crlf("stop:\n\tpgrep node | \\\n\txargs kill\n"))
+
+    def test_a_kill_word_continued_over_crlf_lines_as_data_passes(self):
+        self.passes(self.repo({}, blobs={"say.sh": crlf("echo \\\n  pkill node\n").encode(),
+                                         "Makefile": crlf("say:\n\techo a \\\n\t  pkill node\n").encode()}))
+
+    def test_a_kill_on_the_line_after_a_pipe_is_named(self):
+        self.killed("stop.sh", "pgrep node |\n  xargs kill\n")
+        self.passes(self.repo({"say.sh": "echo node |\n  cat\n"}))  # control: a harmless pipe over two lines
+
+    def test_a_kill_in_a_case_arm_on_its_own_line_is_named(self):
+        self.killed("ctl.sh", 'case "$1" in\n  stop) pkill node ;;\nesac\n')
+
+    def test_a_kill_in_a_case_on_one_line_is_named(self):
+        for text in ("case $1 in stop) pkill node ;; esac\n",
+                     "for x in a b; do case $x in stop) pkill node ;; esac; done\n",
+                     'if [ -n "$1" ]; then case $1 in stop) pkill node ;; esac; fi\n',
+                     "ctl() { case $1 in stop) pkill node ;; esac; }\n",
+                     "case $(uname -s) in Linux) pkill node ;; esac\n",
+                     "case $((i)) in 0) pkill node ;; esac\n"):
+            with self.subTest(script=text):
+                self.killed("ctl.sh", text)
+
+    def test_a_kill_in_a_case_arm_of_two_patterns_is_named(self):
+        self.killed("ctl.sh", 'case "$1" in\n  stop|halt) pkill node ;;\nesac\n')
+
+    def test_a_kill_that_a_single_quoted_trap_runs_is_named(self):
+        self.killed("run.sh", "trap 'pkill node' EXIT\n")
+
+    def test_a_kill_that_a_double_quoted_trap_runs_is_named(self):
+        self.killed("run.sh", 'trap "echo bye; pkill node" INT TERM\n')
+
+    def test_asking_whether_pkill_exists_with_command_v_passes(self):
+        self.passes(self.repo({"has.sh": "if command -v pkill >/dev/null; then echo yes; fi\n"}))
+
+    def test_asking_whether_pkill_exists_with_command_capital_v_passes(self):
+        self.passes(self.repo({"has.sh": "command -V pkill\n"}))
+
+    def test_a_port_check_beside_a_kill_of_the_last_job_passes(self):
+        for text in ('server &\nP=$!\nsleep 1\nkill "$P"\n',
+                     "trap 'kill $(jobs -p)' EXIT\nserver &\nwait\n",
+                     'server &\nP=$!\n(sleep 5; kill "$P") &\n',
+                     'PIDS=""\nserver &\nPIDS="$PIDS $!"\nworker &\nPIDS="$PIDS $!"\nkill $PIDS\n',
+                     'server &\nPID=$!\nstop() { kill "$PID"; }\n',
+                     # signal 0 sends nothing; group 0 and the job's own group are the script's
+                     'server &\nP=$!\nkill -0 "$PID"\n',
+                     'trap "kill 0" EXIT\nserver &\nwait\n',
+                     'server &\nP=$!\n(kill $P)\n',
+                     'server &\nP=$!\nkill -TERM -- "-$P"\n'):
+            with self.subTest(script=text):
+                self.passes(self.repo({"serve.sh": PORT_CHECK + text}))
+
+    def test_pkill_of_the_children_of_the_last_job_passes(self):
+        self.passes(self.repo({"serve.sh": 'server &\nSERVER_PID=$!\npkill -P "$SERVER_PID"\n'}))
+
+    def test_kills_near_the_allowed_forms_are_still_named(self):
+        for text in ("kill $(lsof -t -i:3000)\n", 'P=$(lsof -t -i:3000); kill "$P"\n',
+                     'server &\nP=$!\nQ=$(lsof -t -i:3000)\nkill "$P" "$Q"\n', 'pkill -P "$SERVER_PID"\n',
+                     "command pkill node\n", "kill $(pgrep node)\n",
+                     "ctl() { pkill node; }\n", "ctl () { killall node; }\n", "function ctl { pkill node; }\n",
+                     "trap 'kill $(jobs -p) $(lsof -t -i:3000)' EXIT\n",
+                     PORT_CHECK + '(sleep 5; kill $(lsof -t -i:3000)) &\n',
+                     PORT_CHECK + '(kill $(pgrep node))\n', PORT_CHECK + 'kill -TERM -- "-1"\n',
+                     PORT_CHECK + 'server &\nPIDS="$OTHER $!"\nkill $PIDS\n',
+                     PORT_CHECK + 'server &\nPIDS=$!\nPIDS="$PIDS 1234"\nkill $PIDS\n',
+                     # a second assignment of another form: the variable is no longer the job's pid alone
+                     'server &\nP=$!\nP+=0\npkill -P "$P"\n',
+                     "server &\nP=$!\nprintf -v P '%s' 1234\npkill -P \"$P\"\n"):
+            with self.subTest(script=text):
+                self.killed("stop.sh", text)
+
+    def test_pkill_of_the_children_of_init_is_named(self):
+        self.killed("stop.sh", "pkill -P 1\n")
+
+    def test_a_package_json_with_a_byte_order_mark_is_read(self):
+        self.killed("package.json", '\ufeff{"scripts": {"stop": "pkill node"}}\n')
+
+    def test_an_unparsable_package_json_under_a_test_path_is_skipped(self):
+        self.passes(self.repo({"tests/fixtures/bad/package.json": "{\n", "a.sh": "true\n"}))
+
+    def test_an_unparsable_package_json_elsewhere_is_unknown(self):  # control: green on the old code
+        self.graded(self.repo({"web/package.json": "{\n", "a.sh": "true\n"}), "unknown", 2)
+
+    def test_an_imported_launch_with_no_switches_names_its_module(self):
+        out = self.graded(self.repo({"tools/lib.mjs": "export const open = () => chromium.launch();\n",
+                                     "tools/run.mjs": 'import { open } from "./lib.mjs";\nawait open();\n'}), "out", 1)
+        self.assertIn("tools/lib.mjs", self.gaps(out))
+
+    def test_a_script_that_cannot_be_read_is_unknown_unless_a_gap_stands(self):
+        repo = self.repo({"a.sh": "true\n"})
+        os.remove(os.path.join(repo.root, "a.sh"))
+        self.graded(repo, "unknown", 2)
+        with self.subTest(case="beside a gap"):
+            repo.write("b.sh", "pkill node\n")
+            self.graded(repo, "out", 1)
+
+    def test_strict_counts_each_script_file(self):
+        self.strict_counts({"a.sh": "pkill node\nkillall node\n", "tools/shot.mjs": BARE_LAUNCH}, 2)
+
+
+# A `git` whose `cat-file` fails and whose every other command is the real one's.
+FAILING_CAT_FILE = """#!%s
+import os, sys
+if "cat-file" in sys.argv[1:]:
+    sys.exit(128)
+os.execv(%r, sys.argv)
+"""
+
+
+class MarkersRows(ChildFileSteps, unittest.TestCase):
+    group = "markers"
+
+    def test_a_full_triplet_in_one_file_is_named(self):
+        out = self.graded(self.repo({"docs/a b.md": TRIPLET, "src/x.py": "x = 1\n" + TRIPLET}), "out", 1)
+        for rel in ("docs/a b.md", "src/x.py"):
+            self.assertIn(rel, self.gaps(out), "no gap line names %s" % rel)
+
+    def test_partial_and_split_markers_pass(self):
+        self.passes(self.repo({"README.md": "Title\n" + SPLIT, "two.txt": OURS + SPLIT, "a.txt": OURS, "b.txt": SPLIT,
+                               "c.txt": THEIRS, "quote.py": "M = %r\n" % TRIPLET}))
+
+    def test_a_git_read_that_fails_is_unknown(self):
+        repo = self.repo({"a.txt": "a\n"})
+        sha = subprocess.run(["git", "-C", repo.root, "rev-parse", "HEAD:a.txt"], check=True, capture_output=True,
+                             text=True).stdout.strip()
+        path = os.path.join(repo.root, ".git", "objects", sha[:2], sha[2:])
+        os.chmod(path, 0o600)  # git writes objects read-only, which Windows will not remove
+        os.remove(path)
+        self.graded(repo, "unknown", 2)
+
+    @unittest.skipIf(os.name == "nt", "the fake git is a POSIX script")
+    def test_a_blob_read_that_fails_under_a_marker_finding_is_unknown(self):
+        repo = self.repo({"a.txt": TRIPLET})
+        env, _ = self.shim("git", FAILING_CAT_FILE % (sys.executable, shutil.which("git")))
+        self.graded(repo, "unknown", 2, env=env)
+
+    def test_strict_counts_each_marked_file(self):
+        self.strict_counts({"a.txt": TRIPLET, "b.txt": TRIPLET}, 2)
+
+
+# A `node` that stands for the real one, so a verdict never depends on the typescript of this machine. A run of
+# map-check.mjs writes its path and folder to NODE_LOG and exits NODE_EXIT, with a `[FAIL]` line on exit 1 as
+# map-check prints one. NODE_CRASH makes the run a crash of node instead: a stack trace and exit 1.
+FAKE_NODE = """#!%s
+import os, sys
+if os.environ.get("NODE_NO_TYPESCRIPT"):
+    sys.stderr.write("Error: The skill cannot load the typescript package from x. Cannot find module 'typescript'\\n")
+    sys.exit(1)
+script = next((a for a in sys.argv[1:] if a.endswith("map-check.mjs")), None)
+if script:
+    with open(os.environ["NODE_LOG"], "w") as handle:
+        handle.write(script + "\\n" + os.getcwd())
+    if os.environ.get("NODE_CRASH"):
+        sys.stderr.write("TypeError: x is not a function\\n    at map-check.mjs:1:1\\n")
+        sys.exit(1)
+    if os.environ["NODE_EXIT"] == "1":
+        print("[FAIL] MAP1 a code file is not in docs/map")
+    sys.exit(int(os.environ["NODE_EXIT"]))
+"""
+
+
+@unittest.skipIf(os.name == "nt", "the fake node is a POSIX script")
+class MapRows(ChildFileSteps, unittest.TestCase):
+    group = "map"
+
+    def node(self, code=0, **env):
+        """The environment of a run whose only `node` is the fake one, and the file that the fake writes."""
+        base, folder = self.shim("node", FAKE_NODE % sys.executable)
+        log = os.path.join(folder, "log")
+        return dict(base, NODE_LOG=log, NODE_EXIT=str(code), **env), log
+
+    def mapped(self):
+        return self.repo({"map.config.json": "{}\n"})
+
+    def test_no_tracked_map_config_is_not_applicable(self):
+        self.passes(self.repo({"a.py": "x = 1\n", "docs/map/a.md": "a\n"}), "n/a")
+
+    def test_the_exit_code_of_map_check_in_the_child_is_the_grade(self):
+        repo = self.mapped()
+        for code, score, got in ((1, "out", 1), (0, "in shape", 0)):
+            with self.subTest(exit=code):
+                env, log = self.node(code)
+                out = self.graded(repo, score, got, env=env)
+                self.assertEqual(bool(self.gaps(out)), bool(code), out)
+                if code:
+                    self.assertIn("map-check fails: MAP1", self.gaps(out))
+                with open(log, encoding="utf-8") as handle:
+                    script, cwd = handle.read().split("\n")
+                self.assertTrue(os.path.samefile(script, os.path.join(CHECKOUT, "skills", "plain-english-map", "scripts",
+                                                                      "map-check.mjs")), script)
+                self.assertTrue(os.path.samefile(cwd, repo.root), cwd)
+
+    def test_a_crash_of_node_with_no_fail_line_is_unknown(self):
+        self.graded(self.mapped(), "unknown", 2, env=self.node(1, NODE_CRASH="1")[0])
+
+    def test_missing_typescript_is_unknown(self):
+        self.graded(self.mapped(), "unknown", 2, env=self.node(NODE_NO_TYPESCRIPT="1")[0])
+
+    def test_missing_node_is_unknown(self):
+        only_git = tempfile.mkdtemp(prefix="path-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, only_git, True)
+        os.symlink(shutil.which("git"), os.path.join(only_git, "git"))
+        self.graded(self.mapped(), "unknown", 2, env=dict(os.environ, PATH=only_git))
+
+    def test_strict_counts_a_stale_map(self):
+        env = self.node(1)[0]
+        repo = Repo(self, origin=True).write("map.config.json", "{}\n")
+        self.counted(self.strict(self.child(repo=repo), real=("map",),
+                                 env={k: env[k] for k in ("PATH", "NODE_LOG", "NODE_EXIT")})[:2], 1)
+
+
 class ShardWiring(unittest.TestCase):
     """COMPLIANCE_SHARD=<i>/<n> is read by this file's entry point. A bad value fails loudly and runs nothing."""
 
@@ -10760,6 +11455,372 @@ class ShardWiring(unittest.TestCase):
         self.assertEqual(sorted(n for names, _ in runs for n in names), sorted(whole), "the four shards do not run each test exactly once")
         for i, (names, err) in enumerate(runs, 1):
             self.assertIn(f"COMPLIANCE_SHARD={i}/4: {len(names)} tests run in this shard", err, "the shard count is not printed")
+
+
+ARTIFACT_LINK = "https://claude" + ".ai/artifact/" + "page01"  # built from parts: our own check refuses the text
+ROW_NAMES = ["row-name-%02d" % n for n in range(1, 9)]
+ROW_LIST = "ROW_NAMES = [%s]\n" % ", ".join('"%s"' % name for name in ROW_NAMES)
+
+
+class ChildRows:
+    """The steps the cases of the three child rows share: a committed child, and what the command prints for one group."""
+
+    def repo(self, *commits, origin=False):
+        """A child with one commit per {path: text} of `commits`, so a later file is the newer one."""
+        repo = Repo(self, origin=origin)
+        for files in commits:
+            for rel, text in files.items():
+                repo.write(rel, text)
+            repo.commit()
+        return repo
+
+    def said(self, repo, group, code, head):
+        """The printed lines, after the group line starts `<group>: <head>` and the exit code is `code`."""
+        got, out, err = repo.probe(group)
+        lines = out.splitlines()
+        self.assertEqual((got, bool(lines) and lines[0].startswith("%s: %s" % (group, head))), (code, True),
+                         "want %s: %s, exit %d; got exit %d: %r %r" % (group, head, code, got, out, err[:300]))
+        return lines
+
+    def gaps(self, repo, group, *items):
+        """Exit 1, and the item lines are exactly `items`."""
+        got, out, err = repo.probe(group)
+        found = [line for line in out.splitlines() if ": gap - " in line]
+        self.assertEqual((got, out.startswith(group + ": "), sorted(found)), (1, True, sorted(items)),
+                         "%s: exit %d, %r %r" % (group, got, out, err[:300]))
+
+
+class ChildStaleCites(ChildRows, unittest.TestCase):
+    """`stale-cites <child>`: a cite whose line anchor is gone, and a dead path whose new place the checker names. It names one
+    only for one file of the same name that holds like content, or that git renamed it to."""
+
+    TREE = {"src/keep.py": "x = 1\n"}
+    BODY = "".join("def step_%d():\n    return %d\n" % (n, n) for n in range(12))  # enough lines to be like or unlike
+
+    def child(self, files, moves=(), removed=()):
+        """`moves`: (old, new, text at new) of a file that git history holds at `old`. `removed`: paths that history holds
+        and HEAD does not."""
+        first = {old: self.BODY for old, _, _ in moves}
+        first.update({rel: self.BODY for rel in removed})
+        repo = self.repo({**self.TREE, **first, **files})
+        for old, new, text in moves:
+            os.makedirs(os.path.dirname(os.path.join(repo.root, new)), exist_ok=True)
+            repo.git("mv", old, new).write(new, text)
+        for rel in removed:
+            repo.git("rm", "-q", rel)
+        return repo.commit() if moves or removed else repo
+
+    def test_a_cite_of_a_moved_file_is_a_gap_that_names_the_new_place(self):
+        line = "  README.md line 3: gap - STALE003 src/%s moved to lib/%s"
+        cite = {"README.md": "# Child\n\nSee `src/old.py`.\n"}
+        for name, kwargs, want in (
+                ("the same content", {"files": cite, "moves": [("src/old.py", "lib/old.py", self.BODY)]}, "old.py"),
+                ("one line changed", {"files": cite, "moves": [("src/old.py", "lib/old.py", self.BODY + "# more\n")]}, "old.py"),
+                ("copied in one commit and removed in a later one", {"files": cite, "copied": ("src/old.py", "lib/old.py")},
+                 "old.py")):
+            with self.subTest(name):
+                copied = kwargs.pop("copied", None)
+                if copied:
+                    repo = self.child(files={**kwargs["files"], copied[0]: self.BODY})
+                    repo.write(copied[1], self.BODY).commit()
+                    repo.git("rm", "-q", copied[0]).commit()
+                else:
+                    repo = self.child(**kwargs)
+                self.gaps(repo, "stale-cites", line % (want, want))
+
+    def test_a_file_that_only_shares_the_name_is_no_new_place(self):
+        cite = {"README.md": "See `src/specs/plan.md`.\n", "agents/plan.md": "# An agent\n\nIt reads a brief.\n"}
+        for name, kwargs in (("the old path never was", {"files": cite}),
+                             ("the old file was deleted", {"files": cite, "removed": ["src/specs/plan.md"]}),
+                             ("a parent folder of the same name", {
+                                 "files": {"README.md": "See `src/specs/plan.md`.\n", "agents/specs/plan.md": "# An agent\n"},
+                                 "removed": ["src/specs/plan.md"]})):
+            with self.subTest(name):
+                got, out, err = self.child(**kwargs).probe("stale-cites")
+                self.assertEqual((got in (0, 1), out.startswith("stale-cites: ")), (True, True), "%r %r" % (out, err[:300]))
+                named = [row for row in out.splitlines() if "agents/" in row]
+                self.assertEqual(named, [], "a new home is named for a file that only shares the name")
+                for row in out.splitlines():
+                    if "src/specs/plan.md" in row:
+                        self.assertIn("no such file", row)
+
+    def test_an_anchor_past_the_end_of_its_file_is_a_gap(self):
+        repo = self.child({"README.md": "# Child\n\nSee `src/keep.py:40`.\n"})
+        got, out, err = repo.probe("stale-cites")
+        found = [line for line in out.splitlines() if ": gap - " in line]
+        self.assertEqual((got, len(found)), (1, 1), "%r %r" % (out, err[:300]))
+        self.assertTrue(found[0].startswith("  README.md line 3: gap - STALE004 "), found)
+        self.assertIn("src/keep.py:40", found[0])
+
+    def test_each_moved_cite_of_one_line_is_its_own_gap_and_a_gone_one_beside_it_is_none(self):
+        repo = self.child({"README.md": "See `src/old.py`, `src/gone.py` and `src/two.py`.\n"},
+                          moves=[("src/old.py", "lib/old.py", self.BODY), ("src/two.py", "lib/two.py", self.BODY)])
+        self.gaps(repo, "stale-cites", "  README.md line 1: gap - STALE003 src/old.py moved to lib/old.py",
+                  "  README.md line 1: gap - STALE003 src/two.py moved to lib/two.py")
+
+    def test_what_is_no_move_is_in_shape(self):
+        # git renamed each file but the gone one, so only the named thing keeps its cite from a gap.
+        for name, cite, moves, removed in (
+                ("a file that is gone with no new place", "src/gone.py", [], ["src/gone.py"]),
+                ("an elided path", "src/.../old.py", [("src/tools/old.py", "lib/tools/old.py", self.BODY)], []),
+                ("a hint that names notes.md", "src/notes.md", [("src/notes.md", "lib/notes.md", self.BODY)], []),
+                ("a hint that names README.md", "src/README.md", [("src/README.md", "lib/README.md", self.BODY)], [])):
+            with self.subTest(name):
+                repo = self.child({"docs/a.md": "We had `%s`.\n" % cite}, moves=moves, removed=removed)
+                self.said(repo, "stale-cites", 0, "in shape")
+
+    MOVE = [("src/old.py", "lib/tools/old.py", BODY)]
+
+    def test_a_line_that_tells_of_the_move_is_no_gap(self):
+        for name, line in (("the new path", "`src/old.py` moved to `lib/tools/old.py` on main."),
+                           ("the new path, unquoted", "- `src/old.py`: moved to lib/tools/old.py on main."),
+                           ("the new folder", "| carries `src/old.py` (now at lib/tools/ after the layout move) | no |")):
+            with self.subTest(name):
+                self.said(self.child({"docs/a.md": line + "\n"}, moves=self.MOVE), "stale-cites", 0, "in shape")
+
+    def test_a_line_that_names_only_an_unrelated_living_path_stays_a_gap(self):
+        repo = self.child({"docs/a.md": "`src/old.py` reads `src/keep.py`, as docs/other/ says.\n",
+                           "docs/other/x.md": "plain\n"}, moves=self.MOVE)
+        self.gaps(repo, "stale-cites", "  docs/a.md line 1: gap - STALE003 src/old.py moved to lib/tools/old.py")
+
+    def test_a_cite_in_a_record_of_its_own_day_is_not_counted(self):
+        cite = "See `src/old.py`.\n"
+        repo = self.child({"CHANGELOG.md": cite, "docs/fenced.md": "```\n" + cite + "```\n",
+                           "docs/reports/2026-11-01/run.md": cite, "docs/now.md": cite}, moves=self.MOVE)
+        self.gaps(repo, "stale-cites", "  docs/now.md line 1: gap - STALE003 src/old.py moved to lib/tools/old.py")
+
+    def test_no_tracked_markdown_is_not_applicable(self):
+        self.said(self.child({}), "stale-cites", 0, "n/a")
+
+    def test_an_exclude_file_that_cannot_be_read_is_unknown(self):
+        repo = self.child({"README.md": "See `src/old.py`.\n"})
+        with open(os.path.join(repo.root, ".ste-lint-exclude"), "wb") as handle:
+            handle.write(b"\xff\xfe\n")
+        self.said(repo, "stale-cites", 2, "unknown")
+
+
+def write_ref(repo, text):
+    """Overwrite origin's record branch ref in the child's clone."""
+    with open(os.path.join(repo.root, ".git", "refs", "remotes", "origin", "roadmap"), "w", encoding="ascii") as handle:
+        handle.write(text + "\n")
+
+
+def lose_steps(repo):
+    done = subprocess.run(["git", "-C", repo.root, "rev-parse", "origin/roadmap:roadmap/data/steps"], capture_output=True,
+                          text=True, check=True)
+    lost = done.stdout.strip()
+    os.remove(os.path.join(repo.root, ".git", "objects", lost[:2], lost[2:]))
+
+
+class ChildArtifacts(ChildRows, unittest.TestCase):
+    """`artifacts <child>`: each FAIL of lint/check_artifact_cites.py is a gap; a find in a roadmap step is only shown."""
+
+    REGISTRY = json.dumps({"kinds": {}, "artifacts": [{"id": "page01", "role": "waiting-page", "export": "waiting",
+                                                       "links": [{"account": "work", "url": ARTIFACT_LINK}]}]})
+
+    def child(self, files, step=None, record=True):
+        """`record`: origin holds the record branch, whose one step holds the text `step`."""
+        repo = self.repo({EXTRAS: self.REGISTRY, **files}, origin=True)
+        repo.git("push", "-q", "origin", "main")
+        if record:
+            repo.branch("roadmap").write("roadmap/data/steps/c1.json", json.dumps({"note": step or "plain"})).commit()
+            repo.git("push", "-q", "origin", "roadmap").git("checkout", "-q", "main").git("branch", "-q", "-D", "roadmap")
+        return repo
+
+    def test_a_bare_link_in_a_decision_or_a_debt_is_a_gap(self):
+        repo = self.child({"docs/decisions/x.md": "# X\n\nSee %s\n" % ARTIFACT_LINK, "docs/debts/y.md": "%s\n" % ARTIFACT_LINK})
+        self.gaps(repo, "artifacts", "  bare link: gap - docs/decisions/x.md:3", "  bare link: gap - docs/debts/y.md:1")
+
+    def test_a_registered_cite_is_in_shape(self):
+        self.said(self.child({"docs/decisions/x.md": "See artifact:page01\n"}), "artifacts", 0, "in shape")
+
+    def test_a_link_in_a_roadmap_step_is_shown_and_not_counted(self):
+        repo = self.child({"docs/decisions/x.md": "plain\n"}, step="See " + ARTIFACT_LINK)
+        lines = self.said(repo, "artifacts", 0, "in shape")
+        self.assertIn("roadmap/data/steps/c1.json", "\n".join(lines))
+
+    def test_a_missing_record_branch_reads_the_steps_as_unknown_and_keeps_the_grade(self):
+        repo = self.child({"docs/decisions/x.md": "plain\n"}, record=False)
+        lines = self.said(repo, "artifacts", 0, "in shape")
+        self.assertTrue([line for line in lines if "unknown" in line and "step" in line], "no line reads the steps as unknown: %r" % lines)
+
+    def test_no_decision_debt_or_step_is_not_applicable(self):
+        self.said(self.child({"src/a.py": "x = 1\n"}, record=False), "artifacts", 0, "n/a")
+
+    def test_a_steps_read_that_git_fails_is_unknown(self):
+        for name, break_read in (("the branch is there, its steps are not", lose_steps),
+                                 ("the branch ref names a commit that is not there", lambda repo: write_ref(repo, "1" * 40)),
+                                 ("the branch ref holds no object name", lambda repo: write_ref(repo, "not a name"))):
+            with self.subTest(name):
+                repo = self.child({"docs/decisions/x.md": "plain\n"})
+                break_read(repo)
+                self.said(repo, "artifacts", 2, "unknown")
+
+    def test_a_layout_file_that_cannot_be_read_is_unknown(self):
+        self.said(self.child({EXTRAS: "{not json", "docs/decisions/x.md": "plain\n"}), "artifacts", 2, "unknown")
+
+
+class ChildCopiedLists(ChildRows, unittest.TestCase):
+    """`lists <child>`: a list or a value that two product files of the child each spell."""
+
+    def test_a_list_that_two_product_files_spell_is_a_gap(self):
+        repo = self.repo({"server/a.py": ROW_LIST}, {"server/b.py": ROW_LIST})
+        self.gaps(repo, "lists", "  server/b.py line 1: gap - held by server/a.py:1")
+
+    def test_a_value_that_two_product_files_spell_is_a_gap(self):
+        value = 'RECORD_TARGET = "native-record-row"\n'
+        repo = self.repo({"server/a.py": value}, {"server/b.py": value})
+        self.gaps(repo, "lists", "  server/b.py line 1: gap - held by server/a.py:1")
+
+    def test_what_is_no_copy_between_product_files_is_in_shape(self):
+        event = 'MILESTONE_EVENT = "workflow_dispatch"\n'
+        cases = [("a second file imports the list", {"server/a.py": ROW_LIST}, {"server/b.py": "from a import ROW_NAMES\n"}),
+                 ("a name of GitHub's workflow syntax", {"server/a.py": event}, {"server/b.py": event}),
+                 ("the home is a test", {"tests/test_a.py": ROW_LIST}, {"server/b.py": ROW_LIST})]
+        cases += [("the copy is in " + rel, {"server/a.py": ROW_LIST}, {rel: ROW_LIST})
+                  for rel in ("tests/test_b.py", "server/fixtures/b.py", "server/__snapshots__/b.py", "records/b.py")]
+        for name, first, second in cases:
+            with self.subTest(name):
+                self.said(self.repo(first, second), "lists", 0, "in shape")
+
+    ARGS = '"-v", "error", "-i", "in.mp4", "-frames:v", "1", "-f", "rawvideo", "pipe:1"'
+
+    def test_two_like_argument_lists_are_no_copied_list(self):
+        head = "import subprocess\n\n\n"
+        argv = '["ffmpeg", %s]' % self.ARGS
+        plain = '["row-tool", "row-one", "row-two", "row-three", "row-four", "row-five"]'  # no option word, no known program
+        cases = [("handed to subprocess." + call, head + "def go():\n    subprocess.%s(%s)\n" % (call, plain))
+                 for call in ("run", "Popen")]
+        cases += [
+            ("handed to a helper that hands it on", head + "def tool(args):\n    subprocess.run(args)\n\n\n"
+             "def go():\n    tool(%s)\n" % plain),
+            # the shape of a child's ffmpeg calls: a named list, a splat in it, and a second list added to it
+            ("built in a name and then run", head + 'def go(path, *seek):\n    cmd = ["ffmpeg", "-v", "error", *seek, "-i", path, '
+             '"-frames:v", "1"]\n    cmd += ["-pix_fmt", "gray", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "pipe:1"]\n'
+             "    subprocess.run(cmd)\n"),
+            ("a program name and option words, handed nowhere here", "def command():\n    return %s\n" % argv),
+            ("added to the vector by extend", head + 'def go():\n    cmd = ["row-tool"]\n    cmd.extend(%s)\n'
+             "    subprocess.run(cmd)\n" % plain)]
+        for name, text in cases:
+            with self.subTest(name):
+                self.said(self.repo({"server/a.py": text}, {"server/b.py": text}), "lists", 0, "in shape")
+
+    def test_a_list_of_facts_stays_a_list_beside_argument_lists(self):
+        run = "import subprocess\n\n\ndef go():\n    subprocess.run([\"ffmpeg\", %s])\n" % self.ARGS
+        for name, words in (("a word starts with a dash", ["row-one", "row-two", "-row-three", "row-four", "row-five", "row-six"]),
+                            ("file names", ["a.py", "b.py", "c.json", "-d.md", "e.txt", "f.yml"]),
+                            ("program names with no option word", sorted(check_copied_lists.PROGRAMS)[:6])):
+            with self.subTest(name):
+                text = "ROWS = [%s]\n" % ", ".join('"%s"' % word for word in words)
+                repo = self.repo({"server/a.py": text, "server/run_a.py": run}, {"server/b.py": text, "server/run_b.py": run})
+                self.gaps(repo, "lists", "  server/b.py line 1: gap - held by server/a.py:1")
+
+    def test_a_list_that_reaches_a_program_through_a_star_stays_a_list(self):
+        files = "[%s]" % ", ".join('"row-%d.py"' % n for n in range(8))
+        head = "import subprocess\n\n\n"
+        helper = 'def add(paths):\n    subprocess.run(["git", "add", *paths])\n\n\n'
+        named = "def go():\n    FILES = %s\n" % files
+        cases = (
+            ("starred into the vector", head + named + '    subprocess.run(["git", "add", *FILES])\n', 5),
+            ("handed to a helper that stars it", head + helper + named + "    add(FILES)\n", 9),
+            ("a literal handed to a helper that stars it", head + helper + "def go():\n    add(%s)\n" % files, 9))
+        for name, text, line in cases:
+            with self.subTest(name):
+                self.gaps(self.repo({"server/a.py": text}, {"server/b.py": text}), "lists",
+                          "  server/b.py line %d: gap - held by server/a.py:%d" % (line, line))
+
+    def test_a_generated_file_that_repeats_a_list_is_no_gap(self):
+        data = json.dumps({"names": ROW_NAMES}) + "\n"
+        said = json.dumps({"_comment": "Generated by tools/make.py. Do not edit.", "names": ROW_NAMES}) + "\n"
+        for name, copy in (("a JSON file that says it is generated", {"server/b.json": said}),
+                           ("a Python file that says it is generated", {"server/b.py": "# @generated\n" + ROW_LIST}),
+                           ("a file that .gitattributes marks", {".gitattributes": "server/b.json linguist-generated=true\n",
+                                                                 "server/b.json": data})):
+            with self.subTest(name):
+                self.said(self.repo({"server/a.py": ROW_LIST}, copy), "lists", 0, "in shape")
+        with self.subTest("a JSON file that nothing marks stays a gap"):
+            self.gaps(self.repo({"server/a.py": ROW_LIST}, {"server/b.json": data}), "lists",
+                      "  server/b.json line 1: gap - held by server/a.py:1")
+
+    def test_an_index_that_git_cannot_read_is_unknown(self):
+        repo = self.repo({"server/a.py": ROW_LIST})
+        with open(os.path.join(repo.root, ".git", "index"), "wb") as handle:
+            handle.write(b"not an index")
+        self.said(repo, "lists", 2, "unknown")
+
+    def test_a_layout_file_that_cannot_be_read_is_unknown(self):
+        self.said(self.repo({EXTRAS: "{not json", "server/a.py": "x = 1\n"}), "lists", 2, "unknown")
+
+    def test_the_ready_list_file_of_a_child_is_no_gap(self):
+        repo = self.repo({".github/stamp.json": '{"merge": {"readyChecks": ["Unit tests"]}}\n'})
+        self.said(repo, "lists", 0, "in shape")
+
+    def test_no_python_json_or_workflow_file_is_not_applicable(self):
+        self.said(self.repo({"README.md": "# Child\n"}), "lists", 0, "n/a")
+
+    def test_a_python_file_that_does_not_parse_is_unknown(self):
+        self.said(self.repo({"server/a.py": "def (\n"}), "lists", 2, "unknown")
+
+
+class ChildCiteRowsStrict(StrictSteps, unittest.TestCase):
+    """`strict <child>` with one of the three rows run for real: each gap is a miss of its own."""
+
+    def two_misses(self, group, files, newer=None, moved=None):
+        repo = Repo(self, origin=True)
+        if moved:  # (old, new): history holds the file at `old`, and git renamed it
+            repo.write(moved[0]).commit()
+            os.makedirs(os.path.dirname(os.path.join(repo.root, moved[1])), exist_ok=True)
+            repo.git("mv", *moved)
+        if newer:  # the older file is the home of a copy
+            for rel, text in files.items():
+                repo.write(rel, text)
+            repo.commit()
+            files = newer
+        for rel, text in files.items():
+            repo.write(rel, text)
+        code, lines, _ = self.strict(self.child(repo=repo), real=(group,))
+        misses = [line for line in lines if line.startswith(group + ": ") and ": gap - " in line]
+        self.assertEqual((code, len(misses), len(lines)), (1, 2, 3), lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown"), lines)
+
+    def test_strict_counts_each_stale_cite(self):
+        self.two_misses("stale-cites", {"src/keep.py": "x = 1\n",
+                                        "README.md": "See `src/tools/old.py`.\nSee `src/keep.py:40`.\n"},
+                        moved=("src/tools/old.py", "lib/old.py"))
+
+    def test_strict_counts_each_bare_artifact_link(self):
+        self.two_misses("artifacts", {"docs/decisions/x.md": "%s\n%s\n" % (ARTIFACT_LINK, ARTIFACT_LINK)})
+
+    def test_strict_counts_each_copied_list(self):
+        self.two_misses("lists", {"server/a.py": ROW_LIST}, newer={"server/b.py": ROW_LIST, "server/c.py": ROW_LIST})
+
+    def test_strict_names_why_a_record_ref_cannot_be_read(self):
+        repo = Repo(self, origin=True).write("docs/decisions/x.md", "plain\n")
+        self.child(repo=repo)
+        repo.branch("roadmap").write("roadmap/data/steps/c1.json", "{}").commit()
+        repo.git("push", "-q", "origin", "roadmap").git("checkout", "-q", "main")
+        write_ref(repo, "1" * 40)
+        self.unread(self.strict(repo, real=("artifacts",)), "artifacts: ", "steps")
+
+    def test_strict_passes_a_child_whose_record_branch_is_missing(self):
+        repo = Repo(self, origin=True).write("docs/decisions/x.md", "plain\n")
+        code, lines, _ = self.strict(self.child(repo=repo), real=("artifacts",))
+        self.assertEqual((code, len(lines)), (0, 1), lines)
+
+
+class ChildCiteRowsListed(unittest.TestCase):
+    """Each of the three rows has its place in the usage, the docstring's list, GROUPS and probes.md."""
+
+    def test_each_row_is_listed_in_every_place(self):
+        probes = load_probes()
+        with open(PROBES_MD, encoding="utf-8") as handle:
+            rows = handle.read()
+        for group in ("stale-cites", "artifacts", "lists"):
+            with self.subTest(group):
+                self.assertIn(group, probes.GROUPS)
+                self.assertIn("compliance_probes.py %s <child root>" % group, probes.__doc__)
+                self.assertIn("\n%s: " % group, probes.__doc__)
+                self.assertIn("<!-- probe:%s -->" % group, rows)
 
 
 def py_suite(method="test_one", head="", tail="", base="unittest.TestCase"):

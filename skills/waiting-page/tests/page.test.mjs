@@ -156,7 +156,7 @@ after(async () => { if (browser) await browser.close(); });
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
 async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [], init = null, query = "" } = {}) {
-  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
   // timezone: a Playwright timezoneId for the page, so a case that reads a time with no offset sees the local zone it would mean.
@@ -13881,8 +13881,8 @@ test("a stalled or paused row reads Stalled or Paused in its status, label and m
 // The build reads a live file's age against the real clock, so these live files take readAt from the clock: a fixed date goes stale.
 const freshLive = (over = {}) => liveFile({ readAt: new Date().toISOString(), ...over });
 // Session ids for the grouped pull list: two cloud ids and one local id. A group is named by the branch of its first pull in the feed,
-// without a leading lane/, then its kind and the id's last four characters. No chat title: the status file is public
-// (decision page-moves-off-claude-artifacts).
+// without a leading lane/, then its kind and the id's last four characters. A session's title, when the build carries it,
+// heads its group: titles may be public (owner, 15:20 CST Dec 24; decision public-paths-no-scrub).
 const WREN = "session_01WrenWrenWrenWrenWren01", HERON = "session_01HeronHeronHeronHr9x", KITE = "local_a38a704d-998a-4186-a8eb-cd4dcb0fbeef";
 // Sets each pull's `session` (by its number) on a built page's live read, so these cases pin the page and not the build.
 // A null session is a pull that names none. `order`, a list of pull numbers, puts the block's pulls in that order: the build sorts them
@@ -13941,13 +13941,15 @@ test("control: Show more stalled steps lists all seven stalled steps and offers 
 // The three lists at a phone and a tablet width, with long titles that have no space to break at, so only overflow-wrap can keep them
 // inside the box. Narrow coverage for the Status tab was lost with the old phase list.
 const LONG_WORD = "Unbrokenword".repeat(12);
+const LONG_TITLE = "Longtitleword".repeat(12);
 const LISTS = [["Work in progress", "#svWip"], ["Recently landed", "#svLanded"], ["Open items", "#svOpen"]];
 // Pull #7 is red and #8 shares its session, so that group is marked and offers the rest.
 const longTitlesPage = () => {
   const steps = stalledFixture();
   steps.c1.title = LONG_WORD; steps.a3.title = LONG_WORD;
   return withSessions(withStalled(phasePageWithLive(steps, freshLive({
-    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: `lane/${LONG_WORD}` }, { number: 8, title: "Pull eight", branch: "feat-eight" }],
+    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: `lane/${LONG_WORD}`, session: WREN }, { number: 8, title: "Pull eight", branch: "feat-eight", session: WREN }],
+    sessions: [{ id: WREN, session_status: "running", tags: [], title: `?? [cs-c] Feat: ${LONG_TITLE}` }],
     ledger: { readAt: new Date().toISOString(), rows: [{ number: 7, act: "batch", owner: "owner", ageHours: 48, red: true, blockedOn: null }, { number: 8, act: "batch", owner: "lane", ageHours: 2, red: false, blockedOn: null }] },
     landedPulls: [{ number: 101, branch: "lane-a", merged: true, title: LONG_WORD, mergedAt: "2026-07-01T03:30:00Z" }],
   })), STALLED), { 7: WREN, 8: WREN });
@@ -13971,6 +13973,10 @@ test("the three Status tab lists do not scroll sideways at 390 and 800 wide, wit
       assert.equal(await page.locator(sel).count(), 1, `the Status tab has no ${name} list at ${width} wide`);
       assert.ok((await page.locator(sel).textContent()).includes(LONG_WORD), `${name} does not draw a long title at ${width} wide`);
     }
+    const heading = page.locator(PR_GROUPS).locator(":scope > details > summary");
+    assert.ok((await heading.textContent()).includes(LONG_TITLE), `the group heading does not show the session's long title at ${width} wide`);
+    const spill = await heading.evaluate((s) => { const h = s.querySelector("h5"); return Math.max(h.scrollWidth - h.clientWidth, h.getBoundingClientRect().right - s.getBoundingClientRect().right); });
+    assert.ok(spill <= 0, `the long session title does not wrap inside the heading at ${width} wide: ${spill} px over`);
     for (const scheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: scheme });
       const over = await page.evaluate((lists) => ({
@@ -14364,16 +14370,19 @@ const FEED = [
   [28, null, "merge it", "owner", 4, false],
 ];
 // Each pull's branch is lane/pull-<number> unless `branches` gives another, or null for none.
-function groupedPage(feed = FEED, { branches = {}, ledgerAt = new Date().toISOString(), sessions = true, asGiven = false, build = (live) => mergedPage("--live", JSON.stringify(live)) } = {}) {
+function groupedPage(feed = FEED, { branches = {}, ledgerAt = new Date().toISOString(), sessions = true, titles = null, asGiven = false, build = (live) => mergedPage("--live", JSON.stringify(live)) } = {}) {
   const branch = (n) => (n in branches ? branches[n] : `lane/pull-${n}`);
   const html = build(liveFile({
     readAt: new Date().toISOString(),
-    pulls: feed.map(([number]) => ({ number, title: `Pull no. ${number}`, ...(branch(number) ? { branch: branch(number) } : {}) })),
+    pulls: feed.map(([number, id]) => ({ number, title: `Pull no. ${number}`, ...(branch(number) ? { branch: branch(number) } : {}), ...(titles ? { session: id } : {}) })),
+    ...(titles ? { sessions: titledRows(titles) } : {}),
     ledger: { readAt: ledgerAt, rows: feed.map(([number, , act, owner, ageHours, red]) => ({ number, act, owner, ageHours, red, blockedOn: null })) },
   }));
   const numbers = feed.map(([n]) => n);
   return sessions ? withSessions(html, Object.fromEntries(feed.map(([n, id]) => [n, id])), asGiven ? numbers : null) : html;
 }
+// The live file's sessions rows for {session id: title}.
+const titledRows = (titles) => Object.entries(titles).map(([id, title]) => ({ id, session_status: "running", tags: [], title }));
 async function openPulls(t, pageHtml, viewport) {
   const page = await open(t, { pageHtml, ...(viewport ? { viewport } : {}) }); if (!page) return null;
   await openStatus(page);
@@ -14405,6 +14414,17 @@ test("the Status tab lists a red open pull request before the others", async (t)
     "the groups are not: the marked session, the marked no-session group, then the others in the feed's order, with red, then waits on him, then newest first inside");
   const plain = await openPulls(t, groupedPage(FEED.filter(([n]) => n !== 28))); if (!plain) return;
   assert.deepEqual(await groupNumbers(plain), [[26, 25, 24], [27, 21], [22], [23]], "an unmarked No session named group is not last");
+  // Two marked rows of one rank stand newest first too, and the newest of them names the group.
+  const ranked = [[61, WREN, "batch", "lane", 1, true], [62, WREN, "batch", "lane", 1, true], [63, WREN, "batch", "lane", 1, false],
+    [71, HERON, "merge it", "owner", 1, false], [72, HERON, "merge it", "owner", 1, false], [73, HERON, "batch", "lane", 1, false]];
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const two = await openList(t, ranked); if (!two) return;
+    assert.equal(await two.locator(sel).count(), 2, `scope: ${where} draws no two groups`);
+    const rows = [];
+    for (const g of await two.locator(sel).all()) rows.push(await numbersOf(g.locator("li:not(:has(li))"))); // scope-ok: the count of 2 is asserted above
+    assert.deepEqual(rows, [[62, 61, 63], [72, 71, 73]], `${where}: the marked rows of one rank are not newest first`);
+    for (const name of ["pull-62", "pull-72"]) assert.equal(await two.locator(sel).getByRole("heading", { name, exact: true }).count(), 1, `${where}: no group is named ${name}, its newest marked pull`);
+  }
 });
 
 test("each owning session has one heading with its name, count, next acts and session link", async (t) => {
@@ -14435,6 +14455,17 @@ test("each owning session has one heading with its name, count, next acts and se
   // With no red pull, the one that waits on him names the group, though a newer pull follows it.
   const waits = [[41, WREN, "batch", "lane", 1, false], [42, WREN, "merge it", "owner", 1, false], [43, WREN, "batch", "lane", 1, false]];
   // The newest pull is the highest number, wherever the feed puts it.
+  const twins = [[81, WREN, "batch", "lane", 1, false], [82, HERON, "batch", "lane", 1, false]];
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const drawn = await openList(t, twins, { titles: { [WREN]: "Same Title", [HERON]: "Same Title" } }); if (!drawn) return;
+    assert.equal(await drawn.locator(sel).getByRole("heading", { name: "Same Title", exact: true }).count(), 2, `scope: ${where} draws no two groups of one title`);
+    for (const [id, tail] of [[WREN, "en01"], [HERON, "Hr9x"]]) {
+      const g = drawn.locator(sel).filter({ has: drawn.locator(`a[href="https://claude.ai/code/${id}"]`) });
+      assert.ok((await headingText(g)).includes(tail), `scope: ${where}: the heading does not show ${tail}`);
+      assert.equal(await g.getByRole("link", { name: new RegExp(`^Open .*Same Title.*${tail}`) }).count(), 1,
+        `${where}: the link of the session ending ${tail} has a name without that tail, so two groups of one title read alike`);
+    }
+  }
   const newestFirst = [[53, WREN, "batch", "lane", 1, false], [51, WREN, "batch", "lane", 1, false], [52, WREN, "batch", "lane", 1, false]];
   // A naming pull with no branch leaves the quiet part alone: another pull's branch does not stand in.
   for (const { where, sel, open: openList } of LIST_PAGES) {
@@ -14450,6 +14481,114 @@ test("each owning session has one heading with its name, count, next acts and se
     const text = await headingText(unnamed);
     assert.match(text, /^Cloud session en01/, `${where}: a group whose newest pull has no branch does not start at its kind: ${text}`);
     assert.doesNotMatch(text, /pull-21/, `${where}: a group whose newest pull has no branch takes an older pull's branch: ${text}`);
+  }
+});
+
+// The status codes and the lane label bin/lane-start gives have one home, hooks/title_status.py.
+function laneTitle(slug) {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import title_status; print(title_status.cloud_title('owner/claude-settings', sys.argv[2]), end='')", path.join(HERE, "..", "..", "..", "hooks"), slug], { encoding: "utf8" });
+  assert.equal(r.status, 0, "scope: the lane label was not read: " + r.stderr);
+  return r.stdout;
+}
+function titleCodes() {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import title_status; print(json.dumps(title_status.CODES))", path.join(HERE, "..", "..", "..", "hooks")], { encoding: "utf8" });
+  assert.equal(r.status, 0, "scope: the title codes were not read: " + r.stderr);
+  return JSON.parse(r.stdout);
+}
+test("a group heading shows its session's title without the status code and repo mark, and any other title whole", async (t) => {
+  const codes = titleCodes();
+  assert.ok(codes.includes("??") && codes.length > 1, "scope: no title codes: " + codes);
+  const evil = "<img src=x onerror=window.__pwned=3>";
+  const lane = laneTitle("status-titles");
+  assert.ok(lane.endsWith("]: Status Titles"), "scope: not the lane label: " + lane);
+  const cases = [  // the session's title, then the heading it gives
+    ...codes.map((c, i) => [`${c} [cs-c] Feat: Title ${i}`, `Feat: Title ${i}`]),
+    ["[dg] Fix: Wake Fixes", "Fix: Wake Fixes"],
+    [lane, "Status Titles"],
+    [`?? ${lane}`, "Status Titles"],
+    [`?? [cs-c] Docs: ${evil}`, `Docs: ${evil}`],
+    ["Plan the release week", "Plan the release week"],
+    ["?? about the release", "?? about the release"],
+    ["zz [cs-c] Feat: Not a code", "zz [cs-c] Feat: Not a code"],
+  ].map(([title, want], i) => ({ title, want, number: 201 + i, id: `session_01Title${String(i).padStart(16, "0")}` }));
+  const untitled = { number: 301, id: HERON };
+  const feed = [...cases, untitled].map((c) => [c.number, c.id, "batch", "lane", 1, false]);
+  const titles = Object.fromEntries(cases.map((c) => [c.id, c.title]));
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const page = await openList(t, feed, { titles }); if (!page) return;
+    assert.equal(await page.locator(sel).count(), cases.length + 1, `scope: ${where} draws no group for each session`);
+    for (const c of [...cases, { ...untitled, want: `pull-${untitled.number}` }]) {
+      const g = page.locator(sel).filter({ hasText: `Pull no. ${c.number}` });
+      const name = (await g.locator(":scope > details > summary h5").textContent()).trim();
+      assert.equal(name, c.want, `${where}: the heading of the session titled ${JSON.stringify(c.title ?? null)} reads wrong`);
+      assert.match(await g.locator("li:not(:has(li))").textContent(), new RegExp(`lane/pull-${c.number}`), `${where}: the row of #${c.number} lost its branch`);
+    }
+    assert.equal(await page.locator(`${sel} img`).count(), 0, `${where}: a session title became an element`);
+    assert.equal(await page.evaluate(() => window.__pwned), undefined, `${where}: a session title ran as script`);
+  }
+});
+
+// Many acts in one folded group, so its line wraps at a phone width. One act is wider than that line, so it has to wrap inside.
+const LONG_ACT = "waits on debt:red-run-amend-push-unconditional-after-rebase";
+const MANY_ACTS = [["lane round 1", 2], ["lane round 2", 3], ["fix verifier", 4], ["merge it", 5], ["rebase on main", 2], ["answer review", 3]];
+test("an act and its count stay on one line in a folded group's line from 320 to 390 px", async (t) => {
+  const feed = [...MANY_ACTS, [LONG_ACT, 2]].flatMap(([act, n]) => Array(n).fill(act)).map((act, i) => [401 + i, WREN, act, "lane", 1, false]);
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const page = await openList(t, feed, {}, { width: 390, height: 844 }); if (!page) return;
+    const line = page.locator(sel).locator(":scope > details > summary .gs");
+    assert.equal(await line.count(), 1, `scope: ${where} draws no folded line`);
+    const split = [], past = [], sideways = [], commas = [], parted = [];
+    for (let width = 320; width <= 390; width += 2) {
+      await page.setViewportSize({ width, height: 844 });
+      const got = await line.evaluate((el, [units, long]) => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), at = [];
+        let text = "";
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) for (let i = 0; i < n.length; i++) { at.push([n, i]); text += n.data[i] === "\u00a0" ? " " : n.data[i]; }
+        const top = (k) => {
+          const r = document.createRange();
+          r.setStart(at[k][0], at[k][1]);
+          r.setEnd(at[k][0], at[k][1] + 1);
+          return r.getBoundingClientRect();
+        };
+        const all = [...text].map((ch, k) => (ch === " " ? null : { ch, ...top(k).toJSON() }));
+        const ink = all.filter(Boolean);
+        const end = text.indexOf(long) + long.length;  // the space before the long act's count
+        return {
+          past: Math.max(...ink.map((c) => c.right)) - el.closest("summary").getBoundingClientRect().right,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          commas: ink.filter((c, i) => c.ch === "," && i > 0 && c.top - ink[i - 1].top > 8).length,
+          longRead: text.includes(long + " 2"),
+          parted: text.includes(long + " 2") && Math.abs(all[end + 1].top - all[end - 1].top) > 8,
+          units: units.map((u) => {
+          const from = text.indexOf(u);
+          if (from < 0) return [u, null];
+          const tops = [];
+          for (let k = from; k < from + u.length; k++) {
+            if (text[k] === " ") continue;
+            const r = document.createRange();
+            r.setStart(at[k][0], at[k][1]);
+            r.setEnd(at[k][0], at[k][1] + 1);
+            tops.push(r.getBoundingClientRect().top);
+          }
+          return [u, Math.max(...tops) - Math.min(...tops)];
+          }),
+        };
+      }, [MANY_ACTS.map(([act, n]) => `${act} ${n}`), LONG_ACT]);
+      assert.ok(got.longRead, `scope: ${where}: the folded line does not read "${LONG_ACT} 2" at ${width} px`);
+      if (got.past > 1) past.push(`${Math.round(got.past)} px at ${width}`);
+      if (got.sideways > 0) sideways.push(`${got.sideways} px at ${width}`);
+      if (got.commas) commas.push(width);
+      if (got.parted) parted.push(width);
+      for (const [unit, spread] of got.units) {
+        assert.notEqual(spread, null, `scope: ${where}: the folded line does not read "${unit}" at ${width} px`);
+        if (spread > 8) split.push(`"${unit}" at ${width}`);
+      }
+    }
+    assert.deepEqual(past, [], `${where}: a long act runs past the heading's right edge`);
+    assert.deepEqual(sideways, [], `${where}: the page scrolls sideways`);
+    assert.deepEqual(commas, [], `${where}: a line of the folded group starts with a comma`);
+    assert.deepEqual(parted, [], `${where}: a long act's count left the line where the act ends`);
+    assert.deepEqual(split, [], `${where}: an act and its count split across lines`);
   }
 });
 
@@ -14540,7 +14679,7 @@ test("a live file with no session key on any pull heads one open group Sessions 
     assert.equal(await groups.locator(":scope > details > summary .rg.unk").count(), 1, `${where}: the heading has no unknown ring`);
     assert.equal(await groupOpen(groups), true, `${where}: the group is folded`);
     const rows = groups.locator("li:not(:has(li))");
-    assert.deepEqual(await numbersOf(rows), [26, 25, 28, 27, 24, 23, 22, 21], `${where}: the group does not hold every pull, red first, then waits on him, then newest first`);
+    assert.deepEqual(await numbersOf(rows), [26, 28, 25, 27, 24, 23, 22, 21], `${where}: the group does not hold every pull, red first, then waits on him, then newest first`);
     assert.equal(await rows.filter({ visible: true }).count(), FEED.length, `${where}: the group does not show every row`);
     assert.equal(await groups.locator("[data-pr-more]").count(), 0, `${where}: the group has a Show the other control`);
     assert.equal(await page.locator('a[href^="https://claude.ai/code/"]').count(), 0, `${where}: a list with no sessions has a session link`);
@@ -14564,11 +14703,20 @@ test("with every act unknown the pull requests are still grouped, and no group i
     assert.equal(await g.locator('summary [role="img"][aria-label="acts unknown"]').count(), 1, "a heading does not say its acts are unknown: " + text);
     assert.doesNotMatch(text, /on you|waited|lane round|batch/, "a heading reads an act with every act unknown: " + text);
   }
+  // The unknown ring is level with the count and the name, on both pages.
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const drawn = await openList(t, FEED, { ledgerAt: "yesterday" }); if (!drawn) return;
+    const summary = drawn.locator(sel).first().locator(":scope > details > summary");
+    assert.equal(await summary.locator(".rg.unk").count(), 1, `scope: ${where}: the heading has no unknown ring`);
+    const mids = await summary.evaluate((s) => [".rg.unk", ".gc", ".gn"].map((q) => { const r = s.querySelector(q).getBoundingClientRect(); return r.y + r.height / 2; }));
+    assert.ok(Math.abs(mids[0] - mids[1]) <= 2 && Math.abs(mids[0] - mids[2]) <= 2, `${where}: the unknown ring is not level with the count and the name (middles of ring, count, name: ${mids.map((m) => m.toFixed(1)).join(", ")})`);
+  }
 });
 
 test("a hostile branch name stays text in a group heading, and an id of the wrong shape makes no link", async (t) => {
   const evil = "<img src=x onerror=window.__pwned=1>", word = "session_queue", quote = 'session_01"><img src=x onerror=window.__pwned=2>';
-  const page = await openPulls(t, groupedPage([[31, WREN, "batch", "lane", 1, false], [32, word, "batch", "lane", 1, false], [33, quote, "batch", "lane", 1, false]], { branches: { 31: `lane/${evil}` } })); if (!page) return;
+  const short = "session_0123456789abcdefghi";  // 19 characters after session_: build.py reads no such id
+  const page = await openPulls(t, groupedPage([[31, WREN, "batch", "lane", 1, false], [32, word, "batch", "lane", 1, false], [33, quote, "batch", "lane", 1, false], [34, short, "batch", "lane", 1, false]], { branches: { 31: `lane/${evil}` } })); if (!page) return;
   const wren = page.locator(PR_GROUPS).filter({ hasText: "Pull no. 31" });
   assert.equal(await wren.count(), 1, "scope: the session with the hostile branch has no group");
   assert.ok((await headingText(wren)).includes(evil), "the branch name does not show as its own text: " + (await headingText(wren)));
@@ -14602,7 +14750,7 @@ function builtRoadmapHtml(live) {
   return r.stdout;
 }
 async function openRoadmap(t, html, viewport = { width: 1280, height: 900 }) {
-  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(Number(process.env.WP_TIMEOUT) || 5000);
@@ -14612,6 +14760,18 @@ async function openRoadmap(t, html, viewport = { width: 1280, height: 900 }) {
   await page.waitForSelector("#live");
   return page;
 }
+test("a long unbroken word in a pull title wraps on the roadmap page at 390 and 800 wide", async (t) => {
+  const word = "Unbrokenword".repeat(12);
+  const live = { pulls: [{ number: 8, title: word, branch: "feat-eight" }], ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "author", ageHours: 3, red: true, blockedOn: null }] } };
+  for (const width of [390, 800]) {
+    const page = await openRoadmap(t, withSessions(builtRoadmapHtml(liveFile(live)), { 8: WREN }), { width, height: 900 }); if (!page) return;
+    await page.locator("#live > summary").click();
+    const row = page.locator("#live li:not(:has(li))", { hasText: word });
+    assert.equal(await row.filter({ visible: true }).count(), 1, `scope: the roadmap page shows no row with the long title at ${width} wide`);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(over <= 0, `the roadmap page scrolls sideways by ${over} px at ${width} wide`);
+  }
+});
 test("the roadmap page and this page draw one open pull request's act row with the same text", async (t) => {
   const over = {
     pulls: [{ number: 8, title: "Pull eight", branch: "feat-eight" }],
