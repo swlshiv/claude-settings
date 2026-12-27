@@ -318,6 +318,7 @@ def _pid_alive(pid):
         except Exception:
             return True
     try:
+        # system-home: an act lease has no expiry, so this read takes an unknown answer as alive, and its Windows half reads an odd open error as dead
         os.kill(pid, 0)
     except ProcessLookupError:
         return False

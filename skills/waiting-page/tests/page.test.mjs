@@ -56,6 +56,7 @@ const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 // noStore: the page gets no database (a view that cannot reach the store), so use("db") gives null.
 // failSetText: a write to asks whose text holds it is refused with code denied, so one ask of a batch fails and the rest save.
 // hold: { set: n } or { delete: n }. An asks write or delete after the first n waits at the hold until window.__release() runs; window.__held counts the calls waiting.
+// hold: { update: n } does the same for an asks update, such as the write of a read mark.
 // hold: { answer: n } does the same for a write of an answer, and hold: { answerDelete: n } for a delete of one.
 // window.__failAnswers = true, set by a case after load: every write of an answer is refused with denied, so the Send's write fails.
 // window.__failAnswerIds = [id, ...], set by a case after load: only the answers of those ids are refused, so a Send of two answers saves one and refuses the other.
@@ -69,7 +70,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
   window.__reads = []; window.__uses = [];
   window.__hold = hold; window.__held = 0;
   let openLatch; const latch = new Promise((r) => { openLatch = r; }); window.__release = () => openLatch();
-  const seen = { set: 0, delete: 0, answer: 0, answerDelete: 0 };
+  const seen = { set: 0, delete: 0, answer: 0, answerDelete: 0, update: 0 };
   const holdFor = async (op) => { const h = window.__hold; if (!h || h[op] === undefined || ++seen[op] <= h[op]) return; window.__held++; await latch; };
   // The asks are kept in the page's localStorage, so a reload finds them as the store held them.
   try { const kept = JSON.parse(localStorage.getItem("__stub.asks")); if (kept) data.asks = kept; } catch (e) {}
@@ -113,7 +114,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
         set: async (body) => { if (name === "asks") await holdFor("set"); if (name === "answers" && window.__hold && window.__hold.answer !== undefined) await holdFor("answer"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
-        update: async (body) => { if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
+        update: async (body) => { if (name === "asks") await holdFor("update"); if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
         delete: async () => { if (name === "asks") await holdFor("delete"); if (name === "answers" && window.__hold && window.__hold.answerDelete !== undefined) await holdFor("answerDelete"); if (failDelete || failDeleteIn === name) throw { code: "denied" }; window.__log.push(["delete", name, id]); delete (data[name] || {})[id]; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         onSnapshot: (cb, eb) => { window.__reads.push([name, id]); (docSubs[name + "/" + id] = docSubs[name + "/" + id] || []).push(cb); if (down.has(name)) tell(name, eb); else setTimeout(() => cb(dsnap(name, id)), 0); return () => {}; },
       }),
@@ -9232,7 +9233,7 @@ async function openAsk(page, root) {
   assert.ok((await dismissWrites(page)).length > before, "opening the answered ask wrote no update on asks: it does not mark read");
 }
 
-test("dismiss: an open ask card has no Mark read: Reply is its last control, at the thread's end", async (t) => {
+test("dismiss: an open ask card has no Mark read, and Reply is at the thread's end", async (t) => {
   const root = AP_ASK.id;
   const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
   // A routed ask is one line until it is opened: its card, with Reply at the end, is what this case reads.
@@ -9373,6 +9374,271 @@ test("dismiss: with no store, the list says it cannot be read and no Mark read i
   const page = await open(t, { noStore: true }); if (!page) return;
   await shownBox(page, "Your asks cannot be read in this view.");
   assert.equal(await page.locator('[id^="dis-"], .dismiss').count(), 0, "a Mark read is drawn with no store");
+});
+
+// ---------------------------------------------------------------- "That answers it" on every ask (step asks-can-be-closed)
+// Contract: docs/design/asks-can-be-closed-notes.md. Owner, 14:34 CST Dec 26, 2026: an ask needs a "that answers it" press, not only Fold.
+// The press writes `dismissed` on the thread's root ask with update, and nothing else: his words and every reply stay. On a thread that waits it
+// writes the thread's newest time, and the thread is closed only while `dismissed` equals it, so an answer never lands hidden.
+const TAI_NOW = "2026-12-01T12:00:00.000Z";
+const TAI_HOMELESS = ASK_ANSWERED;
+const TAI_BARE = { id: "ask-tai-bare", text: "Who owns the queue page now?", at: "2026-10-31T08:00:30Z", owner: "triage" };
+const TAI_WAIT = { id: "ask-tai-w", text: "Is the queue still right after the fix?", at: "2026-10-31T09:00:00Z", re: TAI_HOMELESS.id };
+const TAI_AP_WAIT = { ...TAI_WAIT, id: "ask-tai-apw", re: AP_ASK.id, at: "2026-11-11T09:00:00Z" };
+const taiOpen = (t, asks, o = {}) => open(t, { dbExtra: { asks: Object.fromEntries(asks.map((a) => [a.id, a])) }, clock: TAI_NOW, keepStorage: true, ...o });
+const taiRow = (page, id) => page.locator(`li#row-${id}`);
+// Waits for the press on the row the page has drawn, so a press that is absent fails by name.
+async function taiPress(page, id) {
+  await mustHave(page, `li#row-${id}`, `the row of ask ${id}`);
+  await mustHave(page, `li#row-${id} #close-${id}`, `That answers it press on ask ${id}`);
+  const before = (await dismissWrites(page)).length;
+  await page.click(`#close-${id}`);
+  await waitUpdates(page, before + 1);
+}
+const taiClosed = (page, id) => mustHave(page, `li#row-${id}.askc.dropped`, `Marked read line in the place of ask ${id}`);
+const taiBack = async (page, root, why) => {
+  const back = await page.locator(`li#row-${root}:not(.dropped) #close-${root}`).waitFor({ timeout: 3000 }).then(() => true, () => false);
+  assert.equal(back, true, `${why}: ask ${root} is not back on the list with its press`);
+};
+const newest = (asks) => asks.flatMap((a) => [a.at, a.answered]).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+
+// [name, asks (root first), viewed storage, presses that open the card first, the thread waits]
+const TAI_KINDS = [
+  ["an open answer with no home", [TAI_HOMELESS], RPL_NEW, false, false],
+  ["an ask with no reply", [TAI_BARE], RPL_NEW, false, true],
+  ["a folded routed line", [AP_ASK], RPL_NEW, false, false],
+  ["a folded seen answer with no home", [TAI_HOMELESS], RPL_SEEN, false, false],
+  ["a folded ask with a waiting reply", [TAI_HOMELESS, TAI_WAIT], RPL_NEW, false, true],
+  ["an open card with a waiting reply", [AP_ASK, TAI_AP_WAIT], RPL_NEW, true, true],
+  ["a card opening marked read", [AP_ASK], RPL_NEW, true, false],
+];
+for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
+  test(`thats-it: on ${kind}, That answers it writes only dismissed on the root, keeps every word, and the ask leaves`, async (t) => {
+    const root = asks[0].id;
+    const page = await taiOpen(t, asks, { storage }); if (!page) return;
+    if (opens) {
+      await mustHave(page, `button.frow[data-ask="${root}"]`, "the folded row to open");
+      await page.click(`button.frow[data-ask="${root}"]`);
+      await mustHave(page, `#reply-${root}`, "Reply on the open card");
+      if (!waits) await waitUpdates(page, 1);
+    }
+    await mustHave(page, `li#row-${root} #close-${root}`, "That answers it press");
+    const press = page.locator(`#close-${root}`);
+    assert.equal((await press.innerText()).trim(), "That answers it", "the press does not read That answers it");
+    assert.ok(((await press.getAttribute("aria-label")) || "").includes(asks[0].text.slice(0, 20)), "the press's name for a screen reader does not add the ask's words");
+    assert.equal(await press.evaluate((b) => !!b.closest("button.frow")), false, "the press is inside the row button, not beside it");
+    const before = (await dismissWrites(page)).length;
+    await taiPress(page, root);
+    const ups = (await dismissWrites(page)).slice(before);
+    assert.equal(ups.length, 1, `the press made ${ups.length} update writes, not one`);
+    assert.equal(ups[0].id, root, `the press updated ${ups[0].id}, not the root ${root}`);
+    assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], "the press writes more than dismissed");
+    assert.match(ups[0].body.dismissed, DIS_ISO, "dismissed is not an ISO time");
+    if (waits) assert.equal(Date.parse(ups[0].body.dismissed), Date.parse(newest(asks)), "a waiting thread's dismissed is not its newest time");
+    else assert.ok(Date.parse(ups[0].body.dismissed) >= Date.parse(newest(asks)), "dismissed is earlier than a record of the thread");
+    const bad = await page.evaluate(() => window.__log.filter((l) => (l[0] === "set" || l[0] === "delete") && l[1] === "asks").map((l) => l[0] + " " + l[2]));
+    assert.deepEqual(bad, [], "the press made set or delete writes");
+    for (const a of asks) {
+      const kept = await storedAsk(page, a.id) || a;
+      assert.deepEqual([kept.text, kept.reply], [a.text, a.reply], `the press changed the words of ${a.id}`);
+    }
+    await taiClosed(page, root);
+    const line = await taiRow(page, root).innerText();
+    assert.ok(line.includes("Marked read") && line.includes(asks[0].text), `the line reads ${JSON.stringify(line)}, not Marked read and the ask`);
+    assert.equal(line.includes("It comes back if a reply lands."), waits, "the line's come-back sentence does not follow whether the ask waits");
+    await mustHave(page, `#res-${root}`, "Mark unread on the line");
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `row-${root}`, "focus did not go to the Marked read line");
+    await page.reload();
+    await mustHave(page, "#askList .empty", "the empty Ask list after the next load");
+    assert.equal(await taiRow(page, root).count(), 0, "the closed ask is still on the page after the next load");
+  });
+}
+
+test("thats-it: the Ask count and the line on the item's card leave out a closed waiting ask, at once and after a load", async (t) => {
+  const about = mk("tai-item", 1140);
+  const a = { ...TAI_BARE, about: about.n }, b = { ...TAI_BARE, id: "ask-tai-bare2", text: "Does the second ask wait?" };
+  const page = await taiOpen(t, [a, b], { items: [about], storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `#item-${about.id} .askline`, "the ask line on the item's card");
+  assert.equal((await page.textContent("#askCount")).trim(), "2", "setup: the Ask count is not 2");
+  await taiPress(page, a.id);
+  await taiClosed(page, a.id);
+  assert.equal((await page.textContent("#askCount")).trim(), "1", "the Ask count still counts the closed ask");
+  assert.equal(await page.locator(`#item-${about.id} .askline`).count(), 0, "the item card still shows the closed ask");
+  await page.reload();
+  await mustHave(page, `li#row-${b.id}`, "the other ask after the load");
+  assert.equal((await page.textContent("#askCount")).trim(), "1", "the closed ask is counted again after the load");
+});
+
+// A reply that lands after the press brings the thread back: [name, root, the record that lands]. Each case also loads a page seeded with the
+// stored mark and the record, so an answer never lands hidden on a later load.
+const TAI_RETURNS = [
+  ["an answer stamped before the press", TAI_BARE, { ...TAI_BARE, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }],
+  ["an answer with no answered time", TAI_BARE, { ...TAI_BARE, reply: "Triage does." }],
+  ["an answer stamped below the ask's own time", TAI_BARE, { ...TAI_BARE, answered: "2026-10-31T08:00:00Z", reply: "Triage does." }],
+  ["his own later reply", TAI_BARE, { id: "ask-tai-mine", text: "Please answer this one.", at: "2026-12-01T13:00:00Z", re: TAI_BARE.id }],
+];
+for (const [name, root, lands] of TAI_RETURNS) {
+  test(`thats-it: a closed waiting ask comes back after ${name}`, async (t) => {
+    const page = await taiOpen(t, [root], { storage: RPL_NEW }); if (!page) return;
+    await taiPress(page, root.id);
+    await taiClosed(page, root.id);
+    const mark = (await storedAsk(page, root.id)).dismissed;
+    await page.evaluate((r) => window.__putDoc("asks", r.id, r), lands.id === root.id ? { ...lands, dismissed: mark } : lands);
+    await taiBack(page, root.id, "on the open page");
+    const seeded = lands.id === root.id ? [{ ...lands, dismissed: mark }] : [{ ...root, dismissed: mark }, lands];
+    const next = await taiOpen(t, seeded, { storage: RPL_NEW }); if (!next) return;
+    await taiBack(next, root.id, "at the next load");
+  });
+}
+
+test("thats-it: a thread a later dismissed marks, with an older waiting reply, still shows", async (t) => {
+  const root = { ...TAI_HOMELESS, dismissed: "2026-11-20T00:00:00Z" };
+  const page = await taiOpen(t, [root, TAI_WAIT, DIS_KEEP], { storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `li#row-${DIS_KEEP.id}`, "the control ask");
+  assert.equal(await taiRow(page, root.id).count(), 1, "an ordinary later mark hid a thread whose older reply still waits");
+});
+
+test("thats-it: an answer that lands after he marked it says so, and his own later reply does not", async (t) => {
+  const root = { ...TAI_HOMELESS, dismissed: "2026-10-30T12:00:00Z" };
+  const later = { ...RPL_DEEP };
+  const page = await taiOpen(t, [root, later], { storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `li#row-${root.id}`, "the returned thread");
+  if (await page.locator(`button.frow[data-ask="${root.id}"]`).count()) await page.click(`button.frow[data-ask="${root.id}"]`);
+  await mustHave(page, `#reply-${root.id}`, "Reply on the returned card");
+  assert.ok((await taiRow(page, root.id).innerText()).includes("This reply landed after."), "the returned card does not say This reply landed after.");
+  const mine = { ...TAI_WAIT, at: "2026-10-30T13:00:00Z" };
+  const own = await taiOpen(t, [root, mine], { storage: RPL_NEW }); if (!own) return;
+  await mustHave(own, `li#row-${root.id} #close-${root.id}`, "the press on the thread back by his reply");
+  assert.ok(!(await taiRow(own, root.id).innerText()).includes("This reply landed after."), "his own later reply draws This reply landed after.");
+  // Opening a folded or routed returned ask marks it read, and the card still says why it came back.
+  for (const [kind, ask] of [["folded", { ...TAI_HOMELESS, dismissed: "2026-10-30T09:30:00Z" }], ["routed", { ...AP_ASK, dismissed: "2026-10-30T12:00:00Z" }]]) {
+    const shut = await taiOpen(t, [ask], { storage: RPL_SEEN }); if (!shut) return;
+    await mustHave(shut, `button.frow[data-ask="${ask.id}"]`, `the ${kind} row to open`);
+    await shut.click(`button.frow[data-ask="${ask.id}"]`);
+    await waitUpdates(shut, 1);
+    assert.equal((await dismissWrites(shut)).length, 1, `setup: opening the ${kind} ask did not mark it read`);
+    await mustHave(shut, `#reply-${ask.id}`, `Reply on the opened ${kind} card`);
+    assert.ok((await taiRow(shut, ask.id).innerText()).includes("This reply landed after."), `after it is opened, the returned ${kind} card does not say This reply landed after.`);
+  }
+});
+
+test("thats-it: the press while the read-on-open write is still busy closes the ask", async (t) => {
+  const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, hold: { update: 0 } }); if (!page) return;
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the folded row to open");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  await page.waitForFunction(() => window.__held === 1, null, { timeout: 3000 });
+  await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press on the opened card");
+  await page.click(`#close-${AP_ASK.id}`);
+  await page.evaluate(() => window.__release());
+  const closed = await page.locator(`li#row-${AP_ASK.id}.askc.dropped`).waitFor({ timeout: 3000 }).then(() => true, () => false);
+  assert.equal(closed, true, "the press during the read-on-open write did not close the ask");
+});
+
+test("thats-it: a refused save keeps the ask, says why, and leaves focus on the press", async (t) => {
+  for (const ask of [TAI_BARE, TAI_HOMELESS]) {
+    const page = await taiOpen(t, [ask], { storage: RPL_NEW, failUpdate: true }); if (!page) return;
+    await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
+    await page.click(`#close-${ask.id}`);
+    const said = await page.waitForFunction((id) => document.getElementById("row-" + id).textContent.includes("Not marked read (permission-denied). It stays on the list."), ask.id, { timeout: 3000 }).then(() => true, () => false);
+    assert.equal(said, true, `the refused press on ${ask.id} does not say it was not marked read`);
+    assert.equal(await page.locator(`li#row-${ask.id}.dropped`).count(), 0, "the refused press removed the card");
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${ask.id}`, "focus did not stay on the press");
+  }
+});
+
+test("thats-it: Mark unread on the closed line writes dismissed null and brings the ask back", async (t) => {
+  const page = await taiOpen(t, [TAI_BARE], { storage: RPL_NEW }); if (!page) return;
+  await taiPress(page, TAI_BARE.id);
+  await mustHave(page, `#res-${TAI_BARE.id}`, "Mark unread on the line");
+  const before = (await dismissWrites(page)).length;
+  await page.click(`#res-${TAI_BARE.id}`);
+  await waitUpdates(page, before + 1);
+  assert.deepEqual((await dismissWrites(page)).slice(before).map((u) => u.body), [{ dismissed: null }], "Mark unread did not write dismissed: null once");
+  await taiBack(page, TAI_BARE.id, "after Mark unread");
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${TAI_BARE.id}`, "focus did not go to the press");
+  await page.reload();
+  await taiBack(page, TAI_BARE.id, "at the next load after Mark unread");
+});
+
+test("thats-it: reply words typed and not sent stay on the closed line at the next load, and Reply opens them", async (t) => {
+  const page = await taiOpen(t, [TAI_HOMELESS], { storage: RPL_NEW }); if (!page) return;
+  await openReply(page, RPL_ROOT);
+  await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
+  await page.locator(`li#row-${RPL_ROOT}`).getByRole("button", { name: /^Close/ }).click();
+  await taiPress(page, RPL_ROOT);
+  await taiClosed(page, RPL_ROOT);
+  const words = `Not sent: ${RPL_TEXT}`;
+  assert.ok((await taiRow(page, RPL_ROOT).innerText()).includes(words), "the closed line does not keep the unsent words");
+  await page.reload();
+  await taiClosed(page, RPL_ROOT);
+  assert.ok((await taiRow(page, RPL_ROOT).innerText()).includes(words), "the unsent words are gone at the next load");
+  await mustHave(page, `#res-${RPL_ROOT}`, "Mark unread");
+  await page.click(`#res-${RPL_ROOT}`);
+  await openReply(page, RPL_ROOT);
+  assert.equal(await page.inputValue(`#rt-${RPL_ROOT}`), RPL_TEXT, "Reply did not open his words");
+});
+
+test("thats-it: the press is off while a reply's Undo counts in the thread", async (t) => {
+  const page = await taiOpen(t, [TAI_HOMELESS], { storage: RPL_NEW, timers: true }); if (!page) return;
+  await mustHave(page, `#close-${RPL_ROOT}`, "That answers it press");
+  // The words a screen reader reads as the press's description: the text of each node aria-describedby names, hidden ones too.
+  const description = () => page.locator(`#close-${RPL_ROOT}`).evaluate((b) => (b.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map((id) => (document.getElementById(id) || {}).textContent || "").join(" "));
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), false, "setup: the press is off before any reply");
+  assert.equal(await description(), "", "an enabled press has a description before any reply");
+  await openReply(page, RPL_ROOT);
+  await page.fill(`#rt-${RPL_ROOT}`, RPL_TEXT);
+  await page.click(`#rs-${RPL_ROOT}`);
+  await mustHave(page, `li#row-${RPL_ROOT} .replyend #askUndo`, "the reply's Undo on the card");
+  await mustHave(page, `li#row-${RPL_ROOT} #close-${RPL_ROOT}`, "That answers it press beside the Undo");
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), true, "the press is on while the reply's Undo counts");
+  assert.equal(await description(), "Off until Undo ends.", "the held press does not say why it is off");
+  await page.clock.runFor(9000); // the count runs out, with the page's timers on a fake clock
+  assert.equal(await page.locator(`#close-${RPL_ROOT}`).isDisabled(), false, "setup: the press is still off after the count");
+  assert.equal(await description(), "", "the press keeps the description after the count ends");
+});
+
+for (const width of [390, 1280]) {
+  test(`thats-it: at ${width} px the press on a folded ask sits ${width === 390 ? "under the row" : "beside Show answer"}`, async (t) => {
+    const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, viewport: { width, height: 800 } }); if (!page) return;
+    await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press");
+    const row = await page.locator(`button.frow[data-ask="${AP_ASK.id}"]`).boundingBox();
+    const go = await page.locator(`li#row-${AP_ASK.id} .fgo`).boundingBox();
+    const press = await page.locator(`#close-${AP_ASK.id}`).boundingBox();
+    if (width === 390) assert.ok(press.y >= row.y + row.height - 1, `the press starts at ${press.y}, inside the row that ends at ${row.y + row.height}`);
+    else assert.ok(press.x >= go.x + go.width - 1 && press.y < row.y + row.height && press.y + press.height > row.y, `the press is not beside Show answer: ${JSON.stringify({ press, go, row })}`);
+  });
+}
+
+// The press takes no width from a folded ask's words, at every width the press shares the card with the row. Each row is
+// compared with itself without the press, so no number depends on the fonts.
+test("thats-it: a folded ask's words are no narrower for the press, at phone and mid widths", async (t) => {
+  const narrow = [];
+  for (const [kind, ask, storage] of [["routed", AP_ASK, RPL_NEW], ["seen", TAI_HOMELESS, RPL_SEEN]]) for (const width of [390, 521, 600, 961]) {
+    const page = await taiOpen(t, [ask], { storage, viewport: { width, height: 800 } }); if (!page) return;
+    await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
+    const words = await page.locator(`li#row-${ask.id}`).evaluate((li) => {
+      const read = () => Math.round(li.querySelector(".frow .ftext").getBoundingClientRect().width);
+      const withPress = read();
+      li.querySelectorAll(".closeask, .closewhy").forEach((e) => e.remove());
+      [li, ...li.querySelectorAll(".askd")].forEach((e) => e.classList.remove("askd"));
+      return { withPress, without: read() };
+    });
+    if (words.withPress < words.without) narrow.push(`${kind} at ${width} px: ${words.withPress} px, ${words.without} px without the press`);
+  }
+  assert.deepEqual(narrow, [], "the press narrows the folded ask's words");
+});
+
+test("thats-it: the press keeps its width while its save is under way", async (t) => {
+  const page = await taiOpen(t, [AP_ASK], { storage: RPL_NEW, hold: { update: 0 } }); if (!page) return;
+  await mustHave(page, `li#row-${AP_ASK.id} #close-${AP_ASK.id}`, "That answers it press");
+  const press = page.locator(`#close-${AP_ASK.id}`);
+  const width = () => press.evaluate((b) => b.getBoundingClientRect().width);
+  const before = await width();
+  await press.click();
+  await page.waitForFunction(() => window.__held === 1, null, { timeout: 3000 });
+  assert.equal((await press.innerText()).trim(), "Marking…", "setup: the press does not read Marking…");
+  const during = await width();
+  assert.ok(Math.abs(during - before) < 1, `the press is ${before} px at rest and ${during} px while saving`);
 });
 
 // Owner pick 480 a (09:14 CST Nov 10): Mark read follows the reply's home. An answered ask with no home draws no Mark read. The routed
@@ -13615,8 +13881,8 @@ test("a stalled or paused row reads Stalled or Paused in its status, label and m
 // The build reads a live file's age against the real clock, so these live files take readAt from the clock: a fixed date goes stale.
 const freshLive = (over = {}) => liveFile({ readAt: new Date().toISOString(), ...over });
 // Session ids for the grouped pull list: two cloud ids and one local id. A group is named by the branch of its first pull in the feed,
-// without a leading lane/, then its kind and the id's last four characters. No chat title: the status file is public
-// (decision page-moves-off-claude-artifacts).
+// without a leading lane/, then its kind and the id's last four characters. A session's title, when the build carries it,
+// heads its group: titles may be public (owner, 15:20 CST Dec 24; decision public-paths-no-scrub).
 const WREN = "session_01WrenWrenWrenWrenWren01", HERON = "session_01HeronHeronHeronHr9x", KITE = "local_a38a704d-998a-4186-a8eb-cd4dcb0fbeef";
 // Sets each pull's `session` (by its number) on a built page's live read, so these cases pin the page and not the build.
 // A null session is a pull that names none. `order`, a list of pull numbers, puts the block's pulls in that order: the build sorts them
@@ -13675,13 +13941,15 @@ test("control: Show more stalled steps lists all seven stalled steps and offers 
 // The three lists at a phone and a tablet width, with long titles that have no space to break at, so only overflow-wrap can keep them
 // inside the box. Narrow coverage for the Status tab was lost with the old phase list.
 const LONG_WORD = "Unbrokenword".repeat(12);
+const LONG_TITLE = "Longtitleword".repeat(12);
 const LISTS = [["Work in progress", "#svWip"], ["Recently landed", "#svLanded"], ["Open items", "#svOpen"]];
 // Pull #7 is red and #8 shares its session, so that group is marked and offers the rest.
 const longTitlesPage = () => {
   const steps = stalledFixture();
   steps.c1.title = LONG_WORD; steps.a3.title = LONG_WORD;
   return withSessions(withStalled(phasePageWithLive(steps, freshLive({
-    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: `lane/${LONG_WORD}` }, { number: 8, title: "Pull eight", branch: "feat-eight" }],
+    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: `lane/${LONG_WORD}`, session: WREN }, { number: 8, title: "Pull eight", branch: "feat-eight", session: WREN }],
+    sessions: [{ id: WREN, session_status: "running", tags: [], title: `?? [cs-c] Feat: ${LONG_TITLE}` }],
     ledger: { readAt: new Date().toISOString(), rows: [{ number: 7, act: "batch", owner: "owner", ageHours: 48, red: true, blockedOn: null }, { number: 8, act: "batch", owner: "lane", ageHours: 2, red: false, blockedOn: null }] },
     landedPulls: [{ number: 101, branch: "lane-a", merged: true, title: LONG_WORD, mergedAt: "2026-07-01T03:30:00Z" }],
   })), STALLED), { 7: WREN, 8: WREN });
@@ -13705,6 +13973,10 @@ test("the three Status tab lists do not scroll sideways at 390 and 800 wide, wit
       assert.equal(await page.locator(sel).count(), 1, `the Status tab has no ${name} list at ${width} wide`);
       assert.ok((await page.locator(sel).textContent()).includes(LONG_WORD), `${name} does not draw a long title at ${width} wide`);
     }
+    const heading = page.locator(PR_GROUPS).locator(":scope > details > summary");
+    assert.ok((await heading.textContent()).includes(LONG_TITLE), `the group heading does not show the session's long title at ${width} wide`);
+    const spill = await heading.evaluate((s) => { const h = s.querySelector("h5"); return Math.max(h.scrollWidth - h.clientWidth, h.getBoundingClientRect().right - s.getBoundingClientRect().right); });
+    assert.ok(spill <= 0, `the long session title does not wrap inside the heading at ${width} wide: ${spill} px over`);
     for (const scheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: scheme });
       const over = await page.evaluate((lists) => ({
@@ -14098,16 +14370,19 @@ const FEED = [
   [28, null, "merge it", "owner", 4, false],
 ];
 // Each pull's branch is lane/pull-<number> unless `branches` gives another, or null for none.
-function groupedPage(feed = FEED, { branches = {}, ledgerAt = new Date().toISOString(), sessions = true, asGiven = false, build = (live) => mergedPage("--live", JSON.stringify(live)) } = {}) {
+function groupedPage(feed = FEED, { branches = {}, ledgerAt = new Date().toISOString(), sessions = true, titles = null, asGiven = false, build = (live) => mergedPage("--live", JSON.stringify(live)) } = {}) {
   const branch = (n) => (n in branches ? branches[n] : `lane/pull-${n}`);
   const html = build(liveFile({
     readAt: new Date().toISOString(),
-    pulls: feed.map(([number]) => ({ number, title: `Pull no. ${number}`, ...(branch(number) ? { branch: branch(number) } : {}) })),
+    pulls: feed.map(([number, id]) => ({ number, title: `Pull no. ${number}`, ...(branch(number) ? { branch: branch(number) } : {}), ...(titles ? { session: id } : {}) })),
+    ...(titles ? { sessions: titledRows(titles) } : {}),
     ledger: { readAt: ledgerAt, rows: feed.map(([number, , act, owner, ageHours, red]) => ({ number, act, owner, ageHours, red, blockedOn: null })) },
   }));
   const numbers = feed.map(([n]) => n);
   return sessions ? withSessions(html, Object.fromEntries(feed.map(([n, id]) => [n, id])), asGiven ? numbers : null) : html;
 }
+// The live file's sessions rows for {session id: title}.
+const titledRows = (titles) => Object.entries(titles).map(([id, title]) => ({ id, session_status: "running", tags: [], title }));
 async function openPulls(t, pageHtml, viewport) {
   const page = await open(t, { pageHtml, ...(viewport ? { viewport } : {}) }); if (!page) return null;
   await openStatus(page);
@@ -14139,6 +14414,17 @@ test("the Status tab lists a red open pull request before the others", async (t)
     "the groups are not: the marked session, the marked no-session group, then the others in the feed's order, with red, then waits on him, then newest first inside");
   const plain = await openPulls(t, groupedPage(FEED.filter(([n]) => n !== 28))); if (!plain) return;
   assert.deepEqual(await groupNumbers(plain), [[26, 25, 24], [27, 21], [22], [23]], "an unmarked No session named group is not last");
+  // Two marked rows of one rank stand newest first too, and the newest of them names the group.
+  const ranked = [[61, WREN, "batch", "lane", 1, true], [62, WREN, "batch", "lane", 1, true], [63, WREN, "batch", "lane", 1, false],
+    [71, HERON, "merge it", "owner", 1, false], [72, HERON, "merge it", "owner", 1, false], [73, HERON, "batch", "lane", 1, false]];
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const two = await openList(t, ranked); if (!two) return;
+    assert.equal(await two.locator(sel).count(), 2, `scope: ${where} draws no two groups`);
+    const rows = [];
+    for (const g of await two.locator(sel).all()) rows.push(await numbersOf(g.locator("li:not(:has(li))"))); // scope-ok: the count of 2 is asserted above
+    assert.deepEqual(rows, [[62, 61, 63], [72, 71, 73]], `${where}: the marked rows of one rank are not newest first`);
+    for (const name of ["pull-62", "pull-72"]) assert.equal(await two.locator(sel).getByRole("heading", { name, exact: true }).count(), 1, `${where}: no group is named ${name}, its newest marked pull`);
+  }
 });
 
 test("each owning session has one heading with its name, count, next acts and session link", async (t) => {
@@ -14169,6 +14455,17 @@ test("each owning session has one heading with its name, count, next acts and se
   // With no red pull, the one that waits on him names the group, though a newer pull follows it.
   const waits = [[41, WREN, "batch", "lane", 1, false], [42, WREN, "merge it", "owner", 1, false], [43, WREN, "batch", "lane", 1, false]];
   // The newest pull is the highest number, wherever the feed puts it.
+  const twins = [[81, WREN, "batch", "lane", 1, false], [82, HERON, "batch", "lane", 1, false]];
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const drawn = await openList(t, twins, { titles: { [WREN]: "Same Title", [HERON]: "Same Title" } }); if (!drawn) return;
+    assert.equal(await drawn.locator(sel).getByRole("heading", { name: "Same Title", exact: true }).count(), 2, `scope: ${where} draws no two groups of one title`);
+    for (const [id, tail] of [[WREN, "en01"], [HERON, "Hr9x"]]) {
+      const g = drawn.locator(sel).filter({ has: drawn.locator(`a[href="https://claude.ai/code/${id}"]`) });
+      assert.ok((await headingText(g)).includes(tail), `scope: ${where}: the heading does not show ${tail}`);
+      assert.equal(await g.getByRole("link", { name: new RegExp(`^Open .*Same Title.*${tail}`) }).count(), 1,
+        `${where}: the link of the session ending ${tail} has a name without that tail, so two groups of one title read alike`);
+    }
+  }
   const newestFirst = [[53, WREN, "batch", "lane", 1, false], [51, WREN, "batch", "lane", 1, false], [52, WREN, "batch", "lane", 1, false]];
   // A naming pull with no branch leaves the quiet part alone: another pull's branch does not stand in.
   for (const { where, sel, open: openList } of LIST_PAGES) {
@@ -14184,6 +14481,114 @@ test("each owning session has one heading with its name, count, next acts and se
     const text = await headingText(unnamed);
     assert.match(text, /^Cloud session en01/, `${where}: a group whose newest pull has no branch does not start at its kind: ${text}`);
     assert.doesNotMatch(text, /pull-21/, `${where}: a group whose newest pull has no branch takes an older pull's branch: ${text}`);
+  }
+});
+
+// The status codes and the lane label bin/lane-start gives have one home, hooks/title_status.py.
+function laneTitle(slug) {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import title_status; print(title_status.cloud_title('owner/claude-settings', sys.argv[2]), end='')", path.join(HERE, "..", "..", "..", "hooks"), slug], { encoding: "utf8" });
+  assert.equal(r.status, 0, "scope: the lane label was not read: " + r.stderr);
+  return r.stdout;
+}
+function titleCodes() {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import title_status; print(json.dumps(title_status.CODES))", path.join(HERE, "..", "..", "..", "hooks")], { encoding: "utf8" });
+  assert.equal(r.status, 0, "scope: the title codes were not read: " + r.stderr);
+  return JSON.parse(r.stdout);
+}
+test("a group heading shows its session's title without the status code and repo mark, and any other title whole", async (t) => {
+  const codes = titleCodes();
+  assert.ok(codes.includes("??") && codes.length > 1, "scope: no title codes: " + codes);
+  const evil = "<img src=x onerror=window.__pwned=3>";
+  const lane = laneTitle("status-titles");
+  assert.ok(lane.endsWith("]: Status Titles"), "scope: not the lane label: " + lane);
+  const cases = [  // the session's title, then the heading it gives
+    ...codes.map((c, i) => [`${c} [cs-c] Feat: Title ${i}`, `Feat: Title ${i}`]),
+    ["[dg] Fix: Wake Fixes", "Fix: Wake Fixes"],
+    [lane, "Status Titles"],
+    [`?? ${lane}`, "Status Titles"],
+    [`?? [cs-c] Docs: ${evil}`, `Docs: ${evil}`],
+    ["Plan the release week", "Plan the release week"],
+    ["?? about the release", "?? about the release"],
+    ["zz [cs-c] Feat: Not a code", "zz [cs-c] Feat: Not a code"],
+  ].map(([title, want], i) => ({ title, want, number: 201 + i, id: `session_01Title${String(i).padStart(16, "0")}` }));
+  const untitled = { number: 301, id: HERON };
+  const feed = [...cases, untitled].map((c) => [c.number, c.id, "batch", "lane", 1, false]);
+  const titles = Object.fromEntries(cases.map((c) => [c.id, c.title]));
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const page = await openList(t, feed, { titles }); if (!page) return;
+    assert.equal(await page.locator(sel).count(), cases.length + 1, `scope: ${where} draws no group for each session`);
+    for (const c of [...cases, { ...untitled, want: `pull-${untitled.number}` }]) {
+      const g = page.locator(sel).filter({ hasText: `Pull no. ${c.number}` });
+      const name = (await g.locator(":scope > details > summary h5").textContent()).trim();
+      assert.equal(name, c.want, `${where}: the heading of the session titled ${JSON.stringify(c.title ?? null)} reads wrong`);
+      assert.match(await g.locator("li:not(:has(li))").textContent(), new RegExp(`lane/pull-${c.number}`), `${where}: the row of #${c.number} lost its branch`);
+    }
+    assert.equal(await page.locator(`${sel} img`).count(), 0, `${where}: a session title became an element`);
+    assert.equal(await page.evaluate(() => window.__pwned), undefined, `${where}: a session title ran as script`);
+  }
+});
+
+// Many acts in one folded group, so its line wraps at a phone width. One act is wider than that line, so it has to wrap inside.
+const LONG_ACT = "waits on debt:red-run-amend-push-unconditional-after-rebase";
+const MANY_ACTS = [["lane round 1", 2], ["lane round 2", 3], ["fix verifier", 4], ["merge it", 5], ["rebase on main", 2], ["answer review", 3]];
+test("an act and its count stay on one line in a folded group's line from 320 to 390 px", async (t) => {
+  const feed = [...MANY_ACTS, [LONG_ACT, 2]].flatMap(([act, n]) => Array(n).fill(act)).map((act, i) => [401 + i, WREN, act, "lane", 1, false]);
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const page = await openList(t, feed, {}, { width: 390, height: 844 }); if (!page) return;
+    const line = page.locator(sel).locator(":scope > details > summary .gs");
+    assert.equal(await line.count(), 1, `scope: ${where} draws no folded line`);
+    const split = [], past = [], sideways = [], commas = [], parted = [];
+    for (let width = 320; width <= 390; width += 2) {
+      await page.setViewportSize({ width, height: 844 });
+      const got = await line.evaluate((el, [units, long]) => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), at = [];
+        let text = "";
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) for (let i = 0; i < n.length; i++) { at.push([n, i]); text += n.data[i] === "\u00a0" ? " " : n.data[i]; }
+        const top = (k) => {
+          const r = document.createRange();
+          r.setStart(at[k][0], at[k][1]);
+          r.setEnd(at[k][0], at[k][1] + 1);
+          return r.getBoundingClientRect();
+        };
+        const all = [...text].map((ch, k) => (ch === " " ? null : { ch, ...top(k).toJSON() }));
+        const ink = all.filter(Boolean);
+        const end = text.indexOf(long) + long.length;  // the space before the long act's count
+        return {
+          past: Math.max(...ink.map((c) => c.right)) - el.closest("summary").getBoundingClientRect().right,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          commas: ink.filter((c, i) => c.ch === "," && i > 0 && c.top - ink[i - 1].top > 8).length,
+          longRead: text.includes(long + " 2"),
+          parted: text.includes(long + " 2") && Math.abs(all[end + 1].top - all[end - 1].top) > 8,
+          units: units.map((u) => {
+          const from = text.indexOf(u);
+          if (from < 0) return [u, null];
+          const tops = [];
+          for (let k = from; k < from + u.length; k++) {
+            if (text[k] === " ") continue;
+            const r = document.createRange();
+            r.setStart(at[k][0], at[k][1]);
+            r.setEnd(at[k][0], at[k][1] + 1);
+            tops.push(r.getBoundingClientRect().top);
+          }
+          return [u, Math.max(...tops) - Math.min(...tops)];
+          }),
+        };
+      }, [MANY_ACTS.map(([act, n]) => `${act} ${n}`), LONG_ACT]);
+      assert.ok(got.longRead, `scope: ${where}: the folded line does not read "${LONG_ACT} 2" at ${width} px`);
+      if (got.past > 1) past.push(`${Math.round(got.past)} px at ${width}`);
+      if (got.sideways > 0) sideways.push(`${got.sideways} px at ${width}`);
+      if (got.commas) commas.push(width);
+      if (got.parted) parted.push(width);
+      for (const [unit, spread] of got.units) {
+        assert.notEqual(spread, null, `scope: ${where}: the folded line does not read "${unit}" at ${width} px`);
+        if (spread > 8) split.push(`"${unit}" at ${width}`);
+      }
+    }
+    assert.deepEqual(past, [], `${where}: a long act runs past the heading's right edge`);
+    assert.deepEqual(sideways, [], `${where}: the page scrolls sideways`);
+    assert.deepEqual(commas, [], `${where}: a line of the folded group starts with a comma`);
+    assert.deepEqual(parted, [], `${where}: a long act's count left the line where the act ends`);
+    assert.deepEqual(split, [], `${where}: an act and its count split across lines`);
   }
 });
 
@@ -14274,7 +14679,7 @@ test("a live file with no session key on any pull heads one open group Sessions 
     assert.equal(await groups.locator(":scope > details > summary .rg.unk").count(), 1, `${where}: the heading has no unknown ring`);
     assert.equal(await groupOpen(groups), true, `${where}: the group is folded`);
     const rows = groups.locator("li:not(:has(li))");
-    assert.deepEqual(await numbersOf(rows), [26, 25, 28, 27, 24, 23, 22, 21], `${where}: the group does not hold every pull, red first, then waits on him, then newest first`);
+    assert.deepEqual(await numbersOf(rows), [26, 28, 25, 27, 24, 23, 22, 21], `${where}: the group does not hold every pull, red first, then waits on him, then newest first`);
     assert.equal(await rows.filter({ visible: true }).count(), FEED.length, `${where}: the group does not show every row`);
     assert.equal(await groups.locator("[data-pr-more]").count(), 0, `${where}: the group has a Show the other control`);
     assert.equal(await page.locator('a[href^="https://claude.ai/code/"]').count(), 0, `${where}: a list with no sessions has a session link`);
@@ -14298,11 +14703,20 @@ test("with every act unknown the pull requests are still grouped, and no group i
     assert.equal(await g.locator('summary [role="img"][aria-label="acts unknown"]').count(), 1, "a heading does not say its acts are unknown: " + text);
     assert.doesNotMatch(text, /on you|waited|lane round|batch/, "a heading reads an act with every act unknown: " + text);
   }
+  // The unknown ring is level with the count and the name, on both pages.
+  for (const { where, sel, open: openList } of LIST_PAGES) {
+    const drawn = await openList(t, FEED, { ledgerAt: "yesterday" }); if (!drawn) return;
+    const summary = drawn.locator(sel).first().locator(":scope > details > summary");
+    assert.equal(await summary.locator(".rg.unk").count(), 1, `scope: ${where}: the heading has no unknown ring`);
+    const mids = await summary.evaluate((s) => [".rg.unk", ".gc", ".gn"].map((q) => { const r = s.querySelector(q).getBoundingClientRect(); return r.y + r.height / 2; }));
+    assert.ok(Math.abs(mids[0] - mids[1]) <= 2 && Math.abs(mids[0] - mids[2]) <= 2, `${where}: the unknown ring is not level with the count and the name (middles of ring, count, name: ${mids.map((m) => m.toFixed(1)).join(", ")})`);
+  }
 });
 
 test("a hostile branch name stays text in a group heading, and an id of the wrong shape makes no link", async (t) => {
   const evil = "<img src=x onerror=window.__pwned=1>", word = "session_queue", quote = 'session_01"><img src=x onerror=window.__pwned=2>';
-  const page = await openPulls(t, groupedPage([[31, WREN, "batch", "lane", 1, false], [32, word, "batch", "lane", 1, false], [33, quote, "batch", "lane", 1, false]], { branches: { 31: `lane/${evil}` } })); if (!page) return;
+  const short = "session_0123456789abcdefghi";  // 19 characters after session_: build.py reads no such id
+  const page = await openPulls(t, groupedPage([[31, WREN, "batch", "lane", 1, false], [32, word, "batch", "lane", 1, false], [33, quote, "batch", "lane", 1, false], [34, short, "batch", "lane", 1, false]], { branches: { 31: `lane/${evil}` } })); if (!page) return;
   const wren = page.locator(PR_GROUPS).filter({ hasText: "Pull no. 31" });
   assert.equal(await wren.count(), 1, "scope: the session with the hostile branch has no group");
   assert.ok((await headingText(wren)).includes(evil), "the branch name does not show as its own text: " + (await headingText(wren)));
@@ -14346,6 +14760,18 @@ async function openRoadmap(t, html, viewport = { width: 1280, height: 900 }) {
   await page.waitForSelector("#live");
   return page;
 }
+test("a long unbroken word in a pull title wraps on the roadmap page at 390 and 800 wide", async (t) => {
+  const word = "Unbrokenword".repeat(12);
+  const live = { pulls: [{ number: 8, title: word, branch: "feat-eight" }], ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "author", ageHours: 3, red: true, blockedOn: null }] } };
+  for (const width of [390, 800]) {
+    const page = await openRoadmap(t, withSessions(builtRoadmapHtml(liveFile(live)), { 8: WREN }), { width, height: 900 }); if (!page) return;
+    await page.locator("#live > summary").click();
+    const row = page.locator("#live li:not(:has(li))", { hasText: word });
+    assert.equal(await row.filter({ visible: true }).count(), 1, `scope: the roadmap page shows no row with the long title at ${width} wide`);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(over <= 0, `the roadmap page scrolls sideways by ${over} px at ${width} wide`);
+  }
+});
 test("the roadmap page and this page draw one open pull request's act row with the same text", async (t) => {
   const over = {
     pulls: [{ number: 8, title: "Pull eight", branch: "feat-eight" }],
@@ -20469,7 +20895,7 @@ for (const viewport of SIZES_REPO) {
   };
   const MOVED = { hosted: true };
   const MOVED_LINE = /This page has moved\. You can only read it\./;
-  const WRITERS = [...Object.values(SEND_CONTROLS), "#send", "#askFab", "#askNew", "#askSend", ".csend", ".undo", "#askUndo", "[id^='rsundo-']", "#askSentUndoBtn", "[id^='undo-']", "[id^='keptclose-']", ".donebtn"];
+  const WRITERS = [...Object.values(SEND_CONTROLS), "#send", "#askFab", "#askNew", "#askSend", ".csend", ".undo", "#askUndo", "[id^='rsundo-']", "#askSentUndoBtn", "[id^='undo-']", "[id^='keptclose-']", "[id^='close-']", ".donebtn"];
   const seenWriters = async (page) => {
     const found = [];
     for (const sel of WRITERS) if (await page.locator(sel + " >> visible=true").count()) found.push(sel);

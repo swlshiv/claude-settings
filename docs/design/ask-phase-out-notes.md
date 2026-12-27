@@ -31,6 +31,7 @@ line, its home and the short reply; Mark read removes it; nothing is deleted.
 
 - Ask thread: routed when its root has `reply` and a `home`, and no record in the thread waits (`askRouted`). The line shows the `home`.
   An ask with no `home` is not routed. It stays a full card: a new answer in full, a seen one behind "Show N older asks" (pick 480 a).
+  Every ask, this one too, has "That answers it" (`asks-can-be-closed-notes.md`; owner, 14:34 CST Dec 26, 2026).
 - Open answered item: routed when it has a receipt with `filed` (`rcOf(it).filed`), and no `waits` and no `lane` (`routedOpen`).
   An item with a `lane` keeps its card, even when filed. The home is the item's `home`.
 - Closed item with a `closed` time (point 5): always routed, with or without a `home`. A line with no `home` shows the pill
@@ -67,7 +68,7 @@ line, its home and the short reply; Mark read removes it; nothing is deleted.
   dismissed fold, renamed). Each opens its list on a dashed edge, newest mark first, with a quiet Mark unread on each row.
 - A read item comes back as a line when the writer's `replied` is later than its `dismissed` (`#s=back`, No. 209: marked 10:00, a
   reply at 11:25; it carries the New reply mark). A re-ask is owed work: it draws as an open card in its tier, whatever `dismissed`
-  says (No. 198 in Upcoming). So an owed item is never hidden. The ask rule stays as today (`askDismissed`).
+  says (No. 198 in Upcoming). So an owed item is never hidden. An ask that waits is hidden only by his "That answers it" press (`askDismissed`).
 - Failure (`#s=failed`): the line stays; under it, "Not marked read (permission-denied). It stays on the list." Mark read stays on and
   tries again. Mark unread that fails: "Not marked unread (<code>). It stays read."
 - All read (`#s=all-read`): the section keeps its head with count 0, one sentence "All read.", and the read-items fold. The Ask list

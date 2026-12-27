@@ -35,12 +35,6 @@ HOOKS_HOME = (lambda own: os.path.dirname(os.path.dirname(own)) if os.path.basen
               else own)(os.path.dirname(os.path.realpath(__file__)))
 
 
-def is_cloud() -> bool:
-    """True in a Claude Code cloud session: CLAUDE_CODE_REMOTE is exactly "true". Read at each call. The one home of the
-    cloud check; the load brake and its report read it. What the brake reads there is in guard_load_brake.py."""
-    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
-
-
 # ------------------------------------------------------------------ the stream encoding
 #
 # The one home is hooks/utf8_streams.py. The guard keeps its old private name for it.
@@ -49,7 +43,7 @@ def is_cloud() -> bool:
 from utf8_streams import force_utf8_streams as _force_utf8_streams  # noqa: E402,F401  re-exported: guard.py and tests read it
 
 
-from shared_names import SHELL_TOOLS  # noqa: E402,F401  re-exported: the guard families read it here
+from shared_names import SHELL_TOOLS, is_cloud  # noqa: E402,F401  re-exported: the guard families and their callers read them here
 READ_ONLY_TOOLS = ("Read", "Grep")
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 

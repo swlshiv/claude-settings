@@ -138,6 +138,7 @@ REQUIRED = [
     "node actions/stamp/test_stamp.mjs",
     "bash actions/stamp/test_action.sh",
     "python actions/touched-tests/test_action.py",
+    "python actions/ci-done-comment/test_comment.py",
     "python merge/test_launch.py",
     "python merge/test_merge.py",
     "python merge/test_cmd.py",
@@ -5456,7 +5457,12 @@ CHECKS_JOB = "checks"
 # test reads whichever job holds it. The cut moves the step to CHECKS_DEBT_JOB, and DebtRetireJob pins that name.
 CHECKS_DEBT_JOB = "checks-debt-retire"
 DEBT_STEP_NAME = "Debt retire check"
-DEBT_NEEDS = {"scope", *LINUX_GUARD_JOBS}
+# The compliance probe suite's four shards run side by side in one job, which proves that suite as the guard shards prove theirs.
+PROBE_JOB = "checks-14"
+PROBE_PATH = "lint/test_compliance_probes.py"
+PROBE_CMD = "python3 " + PROBE_PATH
+PROOF_JOBS = (*LINUX_GUARD_JOBS, PROBE_JOB)  # each job whose tree the Debt retire check's proof reads
+DEBT_NEEDS = {"scope", *PROOF_JOBS}
 JOB_RESULTS = ("success", "failure", "skipped", "cancelled")
 EVENT_NAMES = ("pull_request", "push", "schedule")
 # The env name the Debt retire check step sets and lint/check_debt_retire.py reads. test_check_debt_retire.py repeats the literal,
@@ -5499,7 +5505,7 @@ def checks_needs_problems(needs, job):
     """Job `job` (the one that holds the Debt retire check) needs scope and every Linux guard shard, so it can read their results.
     One problem per name it lacks or adds."""
     return ([f"{job}: needs no {name}, so it cannot read that shard's result" for name in sorted(DEBT_NEEDS - set(needs))]
-            + [f"{job}: needs {name}, which is neither scope nor a guard shard" for name in sorted(set(needs) - DEBT_NEEDS)])
+            + [f"{job}: needs {name}, which is neither scope nor a job that proves a suite" for name in sorted(set(needs) - DEBT_NEEDS)])
 
 
 def checks_if_problems(needs, expr, job=CHECKS_JOB):
@@ -5530,18 +5536,28 @@ def checks_run_problems(text):
     return checks_if_problems(job_needs_of(text, CHECKS_JOB), delta_off(CHECKS_JOB, job_if_of(text, CHECKS_JOB)))
 
 
+def proof_value(expr, event, flag, **kw):
+    """The text the env value `expr` holds: each `${{ }}` in it read by eval_value, the text between them kept, a false value as ''.
+    Blanks are folded, so a value that holds no path reads ''."""
+    raw = expr.strip()
+    if len(raw) > 1 and raw[0] == raw[-1] and raw[0] in "'\"":
+        raw = raw[1:-1]
+    text = re.sub(r"\$\{\{.*?\}\}", lambda m: str(eval_value(m.group(0), event, flag, **kw) or ""), raw)
+    return " ".join(text.split())
+
+
 def proof_wrong(expr):
     """The cases where the Debt retire proof `expr` reads other than the proof rule: the guard path only when every Linux guard
     shard succeeded, the scope flag is 'true' and the merge commit's tree equals the PR head's; '' in every other case."""
-    needs = ("scope", *LINUX_GUARD_JOBS)
+    needs = ("scope", *PROOF_JOBS)
     wrong = []
     for shards, flag, equal in itertools.product(itertools.product(JOB_RESULTS, repeat=len(LINUX_GUARD_JOBS)), ("true", "false", ""), ("true", "false")):
-        results = {"scope": "success", **dict(zip(LINUX_GUARD_JOBS, shards))}
+        results = {"scope": "success", PROBE_JOB: "skipped", **dict(zip(LINUX_GUARD_JOBS, shards))}
         want = GUARD_PATH if all(r == "success" for r in shards) and flag == "true" and equal == "true" else ""
         try:
-            got = eval_value(expr, "pull_request", flag, results=results, needs=needs,
-                             steps={TREE_STEP: {"equal": equal, "tree": "t1"}},
-                             outputs={job: {SHARD_TREE_OUT: "t1"} for job in LINUX_GUARD_JOBS})
+            got = proof_value(expr, "pull_request", flag, results=results, needs=needs,
+                              steps={TREE_STEP: {"equal": equal, "tree": "t1"}},
+                              outputs={**{job: {SHARD_TREE_OUT: "t1"} for job in LINUX_GUARD_JOBS}, PROBE_JOB: {SHARD_TREE_OUT: ""}})
         except (KeyError, NameError, SyntaxError) as e:
             return ["%s reads %r, which no step or job of checks sets" % (DEBT_PROOF_VAR, e)]
         if (got or "") != want:
@@ -5639,18 +5655,18 @@ def shard_tree_step(text, name):
 
 
 def shard_tree_problems(text):
-    """One problem per Linux guard shard job that exposes no tree: its job output must read a step of that job."""
+    """One problem per job of PROOF_JOBS that exposes no tree: its job output must read a step of that job."""
     return [f"{name}: no job output {SHARD_TREE_OUT} reads a step of this job, so the proof cannot read the tree it tested"
-            for name in LINUX_GUARD_JOBS if shard_tree_step(text, name) is None]
+            for name in PROOF_JOBS if shard_tree_step(text, name) is None]
 
 
 def shard_tree_value(expr, shards, flag, equal, trees, debt):
     """The value the Debt retire proof `expr` reads in one case: each Linux guard shard's result (`shards`), the scope flag, the
     merge commit's tree equal to the PR head's (`equal`), each shard's tree output (`trees`), and the debt check's tree (`debt`,
     the tree output of TREE_STEP)."""
-    return eval_value(expr, "pull_request", flag, results={"scope": "success", **shards}, needs=("scope", *LINUX_GUARD_JOBS),
-                      steps={TREE_STEP: {"equal": equal, "tree": debt}},
-                      outputs={job: {SHARD_TREE_OUT: trees[job]} for job in LINUX_GUARD_JOBS})
+    return proof_value(expr, "pull_request", flag, results={"scope": "success", PROBE_JOB: "skipped", **shards}, needs=("scope", *PROOF_JOBS),
+                       steps={TREE_STEP: {"equal": equal, "tree": debt}},
+                       outputs={**{job: {SHARD_TREE_OUT: trees[job]} for job in LINUX_GUARD_JOBS}, PROBE_JOB: {SHARD_TREE_OUT: ""}})
 
 
 def shard_tree_cases():
@@ -5670,7 +5686,10 @@ def reference_proof():
     results = " && ".join(f"needs.{job}.result == 'success'" for job in LINUX_GUARD_JOBS)
     trees = " && ".join(f"needs.{job}.outputs.{SHARD_TREE_OUT} == steps.{TREE_STEP}.outputs.{SHARD_TREE_OUT}" for job in LINUX_GUARD_JOBS)
     return ("${{ " + results + " && needs.scope.outputs.checks_guard == 'true' && steps." + TREE_STEP + ".outputs.equal == 'true'"
-            " && steps." + TREE_STEP + ".outputs." + SHARD_TREE_OUT + " != '' && " + trees + " && '" + GUARD_PATH + "' || '' }}")
+            " && steps." + TREE_STEP + ".outputs." + SHARD_TREE_OUT + " != '' && " + trees + " && '" + GUARD_PATH + "' || '' }} "
+            "${{ needs." + PROBE_JOB + ".result == 'success' && steps." + TREE_STEP + ".outputs.equal == 'true'"
+            " && steps." + TREE_STEP + ".outputs." + SHARD_TREE_OUT + " != '' && needs." + PROBE_JOB + ".outputs." + SHARD_TREE_OUT +
+            " == steps." + TREE_STEP + ".outputs." + SHARD_TREE_OUT + " && '" + PROBE_PATH + "' || '' }}")
 
 
 def shard_tree_proof_wrong(expr):
@@ -5689,6 +5708,76 @@ def shard_tree_proof_wrong(expr):
             wrong.append("shards %s, scope flag %r, merge tree equal %s, shard trees %s, debt tree %r: %s=%r"
                          % (shards, flag, equal, trees, debt, DEBT_PROOF_VAR, got))
     return wrong
+
+
+# The scope outputs of a run, by what it does to the probe suite's four steps: each case is (label, outputs). Some run the steps and
+# some skip all of them, which leaves checks-14 green with nothing run.
+def scope_state(code, suites, doc_any):
+    return {"code": code, "suites": suites, "doc_any": doc_any, "records_only_skip": "false", "checks_guard": "true", "pr_full": "true"}
+
+
+PROBE_SCOPES = (
+    ("a code run that runs every suite", scope_state("true", "all", "false")),
+    ("a code run that picks the probe suite", scope_state("true", " %s " % PROBE_PATH, "false")),
+    ("a docs change", scope_state("false", "all", "true")),
+    ("a code run that picks other suites only", scope_state("true", " lint/test_other.py ", "false")),
+    ("neither code nor docs", scope_state("false", "all", "false")),
+)
+
+
+def probe_suite_steps(text):
+    return [st for st in step_blocks(job_block(text, PROBE_JOB) or "") if (run_body(st) or "").strip() == PROBE_CMD]
+
+
+def step_runs(st, values):
+    expr = step_key(st, "if")
+    return expr is None or bool(eval_value(expr, "merge_group", "false", values=values))
+
+
+def probe_tree(text, values, result, tree):
+    """checks-14's tree output in a run: '' when the job was skipped, or when the step that writes it did not run."""
+    step = shard_tree_step(text, PROBE_JOB)
+    return tree if step is not None and result != "skipped" and step_runs(step, values) else ""
+
+
+def proven_paths(text, expr, values, result, equal, debt, tree, guard_ok):
+    """The paths the proof `expr` of checks.yml `text` names in one run."""
+    shards = {job: "success" if guard_ok else "failure" for job in LINUX_GUARD_JOBS}
+    return sorted(proof_value(
+        expr, "merge_group", "false", values=values, needs=("scope", *PROOF_JOBS), results={"scope": "success", PROBE_JOB: result, **shards},
+        steps={TREE_STEP: {"equal": equal, "tree": debt}},
+        outputs={**same_tree_outputs(debt if guard_ok else ""), PROBE_JOB: {SHARD_TREE_OUT: probe_tree(text, values, result, tree)}}).split())
+
+
+def same_tree_outputs(tree):
+    return {job: {SHARD_TREE_OUT: tree} for job in LINUX_GUARD_JOBS}
+
+
+def probe_proof_wrong(text, expr):
+    """The runs where the proof names other paths than the rule: the probe suite exactly when checks-14 succeeded, its suite steps ran,
+    the merge commit's tree equals the PR head's, and checks-14's tree equals the debt step's; the guard suite by its own rule,
+    whatever checks-14 did. Neither proof takes from the other."""
+    wrong = []
+    steps = probe_suite_steps(text)
+    for (label, values), result, equal, debt, tree, guard_ok in itertools.product(
+            PROBE_SCOPES, JOB_RESULTS, ("true", "false"), ("t1", ""), ("t1", "t2", ""), (True, False)):
+        ran = bool(steps) and step_runs(steps[0], values)
+        holds = equal == "true" and debt != ""
+        want = sorted(([PROBE_PATH] if holds and result == "success" and ran and tree == debt else [])
+                      + ([GUARD_PATH] if holds and guard_ok else []))
+        try:
+            got = proven_paths(text, expr, values, result, equal, debt, tree, guard_ok)
+        except (KeyError, NameError, SyntaxError, TypeError, ValueError) as e:
+            return ["%s reads %r, which no job or step of checks sets for this case" % (DEBT_PROOF_VAR, e)]
+        if got != want:
+            wrong.append("%s, %s %s, merge tree equal %s, its tree %r, debt tree %r, guard shards %s: names %s, want %s"
+                         % (label, PROBE_JOB, result, equal, tree, debt, "green" if guard_ok else "red", got, want))
+    return wrong
+
+
+def all_proven_paths(text, expr):
+    """The paths the proof names when every job that proves a suite succeeded on the debt step's tree: every path it can name."""
+    return proven_paths(text, expr, PROBE_SCOPES[0][1], "success", "true", "t1", "t1", True)
 
 
 class ChecksShardCases(unittest.TestCase):
@@ -5869,7 +5958,7 @@ class ChecksShardCases(unittest.TestCase):
         self.assertNotIn("checks-guard", named, "the structure check names a shard that has its tree output and step: %r" % named)
 
     def test_g11_each_shard_tree_step_writes_the_tree_of_its_checked_out_head(self):
-        for shard in LINUX_GUARD_JOBS:
+        for shard in PROOF_JOBS:
             with self.subTest(shard=shard):
                 step = shard_tree_step(self.text, shard)
                 self.assertIsNotNone(step, "checks.yml: %s exposes no tree output from a step of its own, so it records no tree" % shard)
@@ -5920,12 +6009,30 @@ class ChecksShardCases(unittest.TestCase):
         wrong = shard_tree_proof_wrong(self.proof_raw())
         self.assertFalse(wrong, "%s is set wrongly in %d cases, first: %s" % (DEBT_PROOF_VAR, len(wrong), wrong[:1]))
 
+    def test_g18_the_probe_suite_is_proven_only_when_checks_14_ran_it_on_the_debt_tree(self):
+        steps = probe_suite_steps(self.text)
+        self.assertEqual(sorted(step_env(st).get("COMPLIANCE_SHARD") for st in steps), ["1/4", "2/4", "3/4", "4/4"],
+                         "scope: %s does not run the probe suite in its four shards" % PROBE_JOB)
+        self.assertEqual(len({step_key(st, "if") for st in steps}), 1, "scope: the four shard steps do not share one if:")
+        self.assertEqual({step_runs(steps[0], values) for _, values in PROBE_SCOPES}, {True, False},
+                         "scope: no scope state runs the shard steps, or none skips them")
+        wrong = probe_proof_wrong(self.text, self.proof_raw())
+        self.assertFalse(wrong, "%s is set wrongly in %d cases, first: %s" % (DEBT_PROOF_VAR, len(wrong), wrong[:1]))
+
     def test_g17_a_proof_that_reads_every_tree_passes_the_tree_rule(self):
         """The green control of the tree rule: a proof that reads each shard's tree and the debt check's tree passes the sweeps
         above and the older proof sweep, so g8, g13 to g16 can all go green."""
         ref = reference_proof()
         self.assertEqual(shard_tree_proof_wrong(ref), [], "the tree rule refuses a proof that reads every tree it names")
         self.assertEqual(proof_wrong(ref), [], "the older proof sweep refuses a proof that reads every tree it names")
+        synthetic = ("  %s:\n    outputs:\n      tree: ${{ steps.t.outputs.tree }}\n    steps:\n      - name: tree\n        id: t\n"
+                     "        if: ${{ needs.scope.outputs.doc_any == 'true' || (needs.scope.outputs.code == 'true' && "
+                     "(needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' %s '))) }}\n        run: true\n"
+                     % (PROBE_JOB, PROBE_PATH))
+        synthetic += "".join("      - name: shard %%d\n        if: ${{ needs.scope.outputs.doc_any == 'true' || (needs.scope.outputs.code == 'true' && "
+                             "(needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' %s '))) }}\n        run: %s\n"
+                             % (PROBE_PATH, PROBE_CMD) % i for i in range(1, 5))
+        self.assertEqual(probe_proof_wrong(synthetic, ref), [], "the probe rule refuses a proof that reads what it names")
 
 
 # ---- The Debt retire check moves to its own job, CHECKS_DEBT_JOB, which needs scope and every Linux guard shard (the shards it reads

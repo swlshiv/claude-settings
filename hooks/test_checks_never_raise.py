@@ -388,6 +388,8 @@ def value_for(fn, name, param, rng, text, env, state):
         return rng.choice((lambda path, base: False, lambda path, base: True))
     if name == "granted":   # a callable or None: role_model_one calls it, so a string here is a TypeError, not a verdict
         return rng.choice((None, lambda model, role: False, lambda model, role: True))
+    if name == "env":   # an environment that is_cloud reads: a mapping, never a string
+        return {"CLAUDE_CODE_REMOTE": text}
     if name in CALLABLES:
         return CALLABLES[name]
     if name == "tool":
