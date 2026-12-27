@@ -35,6 +35,8 @@ import test_report_guard_stalled as trs  # noqa: E402  the triage session's own 
 import test_report_guard_cannot as trc  # noqa: E402  the act words a remedy must not name (one home)
 import _transcript as transcript  # noqa: E402  the send and peer readers the guard uses (lint/_transcript.py)
 import own_session  # noqa: E402  the one reader of the lease rows the check reads (hooks/own_session.py)
+import mail as hooks_mail  # noqa: E402  the one reader of a repo's mail addresses (hooks/mail.py)
+import mail_fixture  # noqa: E402  the mail calls and output lines (testing/mail_fixture.py)
 import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
 import cost_probe  # noqa: E402  the one home of the child-start counter (testing/cost_probe.py)
 
@@ -127,8 +129,8 @@ class PickFixture(trg.SameTurnWriter):
         self.assertEqual(answer.returncode, 0, "scope: git %s failed: %s" % (args[0], answer.stderr.strip()))
         return answer.stdout.strip()
 
-    def lease_root(self, name, lease, writer=FIXTURE_WRITER):
-        """A real git repo in this case's run folder. Its extras key holds `writer` (NO_KEY leaves it out), and its triage
+    def lease_root(self, name, lease, writer=FIXTURE_WRITER, hat="triage"):
+        """A real git repo in this case's run folder. Its extras key holds `writer` (NO_KEY leaves it out), and its `hat`
         tracking ref holds the lease record `lease`, or no ref when `lease` is None. make_repo's empty .git folder is
         replaced: a folder that is no repo gives no ref to read."""
         root = self.make_repo(name, writer=writer)
@@ -136,7 +138,7 @@ class PickFixture(trg.SameTurnWriter):
         self.git("init", "-q", root)
         if lease is not None:
             sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
-            self.git("update-ref", lease_fixture.lease_ref("triage"), sha, where=root)
+            self.git("update-ref", lease_fixture.lease_ref(hat), sha, where=root)
         return root
 
     def assert_row(self, root, sid):
@@ -1053,6 +1055,70 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                     self.assertIn("one-time", refusal, "the refusal for a queued send lost the word one-time (%s)" % path)
                     self.assertIn("recurring false", refusal, "the refusal for a queued send does not say a CronCreate "
                                   "check-in needs recurring false (%s)" % path)
+
+
+class MailSendTests(PickFixture, unittest.TestCase):
+    """A question mailed with `mail send` counts as sent at its `sent` line (page item 1426), for the triage role
+    address, the page writer's own address and the parent's own address."""
+
+    ROLE = "repo/acme-widgets/triage"
+
+    def mail_root(self, name, writer):
+        """A git repo whose origin is acme/widgets and whose extras file names `writer`."""
+        root = self.lease_root(name, None, writer=writer)
+        self.git("remote", "add", "origin", "https://github.com/acme/widgets.git", where=root)
+        self.assertEqual(hooks_mail.page_addr(root), "repo/acme-widgets", "scope: the fixture's repo has no role address")
+        return root
+
+    def mail(self, to, command=None, out=None, is_error=False, side=False):
+        """The records of one `mail send` of the question to `to`. `command` and `out` replace its call and output."""
+        return self.call("Bash", {"command": mail_fixture.send_command(to, "Two ways") if command is None else command},
+                         result=mail_fixture.sent_out(to) if out is None else out, is_error=is_error, side=side)
+
+    def parent_session(self, parent):
+        """This session's own record, which names `parent`, with its remote id set."""
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        return trs.own_record(trs.TRIAGE_ID, [], parent=parent)
+
+    def test_ms_red_a_question_mailed_to_a_counted_address_passes(self):
+        # Each row: the address, the extras key's writer, the parent the own record names, and the native target whose
+        # delivered send passes the same turn today (scope).
+        rows = (("triage role address", self.ROLE, FIXTURE_WRITER, None, FIXTURE_WRITER),
+                ("writer, cloud", "cloud/" + FIXTURE_WRITER, FIXTURE_WRITER, None, FIXTURE_WRITER),
+                ("writer, pc", "pc/host1/acme-widgets/" + DESKTOP_WRITER, DESKTOP_WRITER, None, DESKTOP_WRITER),
+                ("parent, cloud", "cloud/" + PARENT_ID, FIXTURE_WRITER, PARENT_ID, PARENT_ID),
+                ("parent, pc", "pc/host1/acme-widgets/" + DESKTOP_PEER, FIXTURE_WRITER, DESKTOP_PEER, DESKTOP_PEER))
+        for n, (label, to, writer, parent, native) in enumerate(rows):
+            with self.subTest(address=label):
+                os.environ.pop(REMOTE_ENV, None)
+                root = self.mail_root("counted%d" % n, writer)
+                own = self.parent_session(parent) if parent else []
+                control = self.send(to=native, result=desktop_result("delivered", target=native))
+                if native.startswith("session_"):
+                    control = self.send(session_id=native, result=self.DELIVERED)
+                self.assertEqual(self.question_refusal(root, [*own, *control]), "",
+                                 "scope: a delivered native send to %s was refused" % native)
+                refusal = self.question_refusal(root, [*own, *self.mail(to)])
+                self.assertEqual(refusal, "", "a question mailed to %s was refused: %s" % (to, refusal))
+
+    def test_ms_green_a_mail_to_another_address_is_refused(self):
+        root = self.mail_root("wrong", FIXTURE_WRITER)
+        for to in ("cloud/" + OTHER_ID, "repo/acme-other/triage", "repo/acme-widgets/coordinator",
+                   "pc/host1/acme-widgets/" + DESKTOP_PEER):
+            with self.subTest(to=to):
+                self.assertNotEqual(self.question_refusal(root, self.mail(to)), "",
+                                    "a question mailed to %s counted as sent to the page writer" % to)
+
+    def test_ms_green_a_mail_that_sends_nothing_is_refused(self):
+        root = self.mail_root("unsent", FIXTURE_WRITER)
+        sent_line = mail_fixture.sent_out(self.ROLE).split("\n")[0]
+        rows = (("echo with no send", self.mail(self.ROLE, command="echo '%s'" % sent_line, out=sent_line)),
+                ("a failed send", self.mail(self.ROLE, is_error=True)),
+                ("a send with no sent line", self.mail(self.ROLE, out="not sent: push refused")),
+                ("a send in a sidechain", self.mail(self.ROLE, side=True)))
+        for label, acts in rows:
+            with self.subTest(shape=label):
+                self.assertNotEqual(self.question_refusal(root, acts), "", "%s counted as a sent question" % label)
 
 
 class BoxProblemTests(PickFixture, unittest.TestCase):

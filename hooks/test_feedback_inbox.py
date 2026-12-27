@@ -241,6 +241,7 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE", "CLAUDE_CODE_REMOTE", "CLAUDE_COD
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import mail_fixture  # noqa: E402  the mail calls and output lines (testing/mail_fixture.py)
 from app_notice_fixture import (  # noqa: E402  the one app block (testing/app_notice_fixture.py)
     app_owner_content, app_prompt, app_view_content, app_view_prompt)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
@@ -1914,6 +1915,56 @@ CLOUD_UNVERIFIED = "target session could not be verified; retry send_message sho
 LOCAL_UNKNOWN_NAME = '{"success":false,"message":"No agent named page-writer is reachable"}'
 LOCAL_UNKNOWN_NAME_RESULT = {"success": False, "message": "No agent named page-writer is reachable",
                              "display": "No agent named page-writer is reachable"}
+
+
+MAIL_TO = "repo/acme-widgets/triage"
+
+
+def mail_recs(body, to=MAIL_TO, command=None, out=None, is_error=False, side=False):
+    """The Bash call and result of one `mail send`. `command` and `out` replace the send's own call and output."""
+    command = mail_fixture.send_command(to, body) if command is None else command
+    out = mail_fixture.sent_out(to) if out is None else out
+    recs = [used_rec("Bash", {"command": command}, tool_id="m1"), result_rec("m1", out, is_error=is_error)]
+    for rec in recs:
+        if side:
+            rec["isSidechain"] = True
+    return recs
+
+
+def unsent_mails(token, body, to_with_token):
+    """(label, records) for each mail shape that sends nothing that names `token`."""
+    return (("echo with no send", mail_recs(body, command="echo '%s'" % mail_fixture.sent_out(MAIL_TO).split("\n")[0]
+                                            + "; echo '%s'" % body)),
+            ("a failed send", mail_recs(body, out="not sent: push refused", is_error=True)),
+            ("the %s only in --to" % token, mail_recs("see the thread", to=to_with_token)),
+            ("a send in a sidechain", mail_recs(body, side=True)),
+            ("an unreadable body", mail_recs(body, command="~/.claude/bin/mail send --to %s --kind inform "
+                                             "--body-file no-such-folder/note.md" % MAIL_TO)))
+
+
+def case_page_mail_send_proof_passes():
+    """A `mail send` whose result shows `sent` and whose body names page item 98 proves the item (page item 1426)."""
+    p = page_run(new_cfg(), "page-mail", [("98: a", (PAGE_ITEM,))],
+                 [owner_rec("98: a"), *mail_recs("Ruling on page item 98: a")])
+    expect_silent("page mail: a sent mail that names 98 after the owner record passes", p)
+
+
+def case_page_mail_that_sends_nothing_does_not_count():
+    for label, recs in unsent_mails("98", "Ruling on page item 98: a", "pc/host/acme-widgets/98"):
+        p = page_run(new_cfg(), "page-mail-none", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *recs])
+        expect_send_missing("page mail: %s does not prove 98" % label, p, "fb-0958-7", "98")
+
+
+def case_repo_mail_send_naming_the_repo_passes():
+    p = page_run(new_cfg(), "repo-mail", [("rename", (REPO_ITEM,))],
+                 [owner_rec("rename"), *mail_recs("Filed the rename in `acme/widgets`")])
+    expect_silent("repo mail: a sent mail that names acme/widgets after the owner record passes", p)
+
+
+def case_repo_mail_that_sends_nothing_does_not_count():
+    for label, recs in unsent_mails("acme/widgets", "Filed the rename in acme/widgets", "pc/host/acme/widgets"):
+        p = page_run(new_cfg(), "repo-mail-none", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *recs])
+        expect_repo_unsent("repo mail: %s does not prove the repo item" % label, p, "fb-0958-21", REPO_SLUG)
 
 
 def case_page_send_with_error_result_does_not_count():
@@ -7953,6 +8004,10 @@ CASES = (
     case_spare_item_covers_only_its_own_empty_message,
     case_spare_covers_until_the_same_minute_next_day,
     case_page_send_message_proof_passes,
+    case_page_mail_send_proof_passes,
+    case_page_mail_that_sends_nothing_does_not_count,
+    case_repo_mail_send_naming_the_repo_passes,
+    case_repo_mail_that_sends_nothing_does_not_count,
     case_page_sendmessage_proof_passes,
     case_page_send_with_error_result_does_not_count,
     case_page_send_with_ok_result_still_counts,

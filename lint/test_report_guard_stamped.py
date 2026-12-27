@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_report_guard as trg  # noqa: E402  the run folder, the module set-up and tear-down (one home)
 import mutate_shared  # noqa: E402  module_files: every module a copied guard may import (one home)
+import mail_fixture  # noqa: E402  the mail calls and output lines (testing/mail_fixture.py)
 
 LINT_SRC = HERE
 HOOKS_SRC = trg.HOOKS
@@ -189,19 +190,22 @@ class StampedCopyTests(unittest.TestCase):
                         "scope: report_guard loaded shared_names from outside the install tree: %s" % loaded)
         return got
 
-    def stop_run(self, root, report_guard, reply, what):
+    def stop_run(self, root, report_guard, reply, what, acts=(), cwd=None, isolated=True):
         """report_guard run as the Stop hook runs it: a fresh process, one human turn and the reply, the hook JSON on
-        stdin. Returns the opens of hooks/guard.py in that run and whether question_form re-imported report_guard."""
-        turn = [trg.human("do the task"), trg.assistant_text(reply)]
+        stdin. Returns the opens of hooks/guard.py in that run and whether question_form re-imported report_guard, and
+        under 'out' the guard's own output. `acts` are the turn's records before the reply; `cwd` is the session's folder.
+        `isolated` False drops -I, so PYTHONPATH loads trg's model stub for a reply that reaches a model check."""
+        turn = [trg.human("do the task"), *acts, trg.assistant_text(reply)]
         path = trg.write_transcript(turn, tempfile.mkdtemp(dir=trg.RUN_FOLDER))
         # cwd is the install tree, so a past-ruling read stays inside this run's folder.
-        hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False, "cwd": root}
-        run = subprocess.run([sys.executable, "-I", "-c", STOP_RUN_CODE, report_guard, root], input=json.dumps(hook),
+        hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False, "cwd": cwd or root}
+        flags = ["-I"] if isolated else []
+        run = subprocess.run([sys.executable, *flags, "-c", STOP_RUN_CODE, report_guard, root], input=json.dumps(hook),
                              capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, "%s: %s" % (what, run.stderr[-400:]))
         lines = run.stdout.strip().splitlines()
         self.assertTrue(lines, "the Stop run printed nothing")
-        return json.loads(lines[-1])
+        return dict(json.loads(lines[-1]), out="\n".join(lines[:-1]))
 
     def plant_byte(self, root, marker, replace_at=None):
         """Plant one non-UTF-8 byte in hooks/guard.py, in its first 64 KB, where report_guard reads the stamp. marker
@@ -272,6 +276,33 @@ class StampedCopyTests(unittest.TestCase):
         self.assertTrue(got["reimported"], "scope: question_form did not re-import report_guard on the Stop path")
         self.assertEqual(got["opens"], 1,
                          "hooks/guard.py was opened %d times in one Input Needed Stop run, expected 1" % got["opens"])
+
+    def test_rgs_red_stamped_copy_counts_a_mailed_question(self):
+        # Catches: the mail reading broken in the installed layout, where the hooks modules come from the stamped folder.
+        root, report_guard = self.tree("mailed", flat_id=FLAT_ID, folder_id=FLAT_ID)
+        self.assert_state(root, FLAT_ID, FLAT_ID)
+        repo = os.path.join(root, "repo")
+        os.makedirs(os.path.join(repo, ".claude"))
+        for args in (["init", "-q"], ["remote", "add", "origin", "https://github.com/acme/widgets.git"]):
+            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, timeout=60)
+        page = trg.QuestionReachesPageTests
+        writer = "session_pagewriter1"
+        _write(os.path.join(repo, ".claude", "layout-extras.json"),
+               json.dumps({"kinds": {}, "waiting-page": page.PAGE, "page-writer": writer}))
+        reply = page.reply(None, page.CHAT_PICK)
+        sender = trg.SameTurnWriter()
+        to = "repo/acme-widgets/triage"
+
+        def output(acts):
+            return self.stop_run(root, report_guard, reply, "report_guard did not run as the Stop hook", acts, repo,
+                                 isolated=False)["out"]
+
+        self.assertIn("Pick guard", output([]), "scope: a question with no send was not refused")
+        self.assertNotIn("Pick guard", output(sender.send(session_id=writer, result=sender.DELIVERED)),
+                         "scope: a delivered send to the page writer was refused")
+        mailed = sender.call("Bash", {"command": mail_fixture.send_command(to, "Two ways")},
+                             result=mail_fixture.sent_out(to))
+        self.assertNotIn("Pick guard", output(mailed), "the stamped copy refused a question mailed to %s" % to)
 
     def test_rgs_red_non_utf8_byte_in_guard_does_not_crash_import(self):
         # Catches: hooks/guard.py decoded as strict UTF-8 for its stamp, so one bad byte in its first 64 KB stops

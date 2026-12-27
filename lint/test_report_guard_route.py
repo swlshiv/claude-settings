@@ -23,6 +23,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_report_guard as trg  # noqa: E402  the fixture, helpers and run folder (one home)
+import test_report_guard_page_writer as trp  # noqa: E402  the lease repo fixture (one home)
+import lease_fixture  # noqa: E402  the lease record fixtures (testing/lease_fixture.py)
+import mail_fixture  # noqa: E402  the mail calls and output lines (testing/mail_fixture.py)
 
 human = trg.human
 peer_msg = trg.peer_msg
@@ -172,6 +175,64 @@ class RouteTests(RouteFixture, unittest.TestCase):
         # Catches: the lane's send to its parent, in its own turn, refused.
         out = self.lane(peer_msg("pick?"), *self.send(session_id="@parent"), assistant_text(self.reply(self.PICK)))
         self.assertIsNone(out, "the lane's send to its parent was blocked")
+
+
+class MailConsultTests(RouteFixture, unittest.TestCase):
+    """A consult sent by mail backs a pick only once a `mail status` result shows it taken (decision session-messages,
+    "Receipt"). The repo has no waiting page, so the consult rule alone judges the pick."""
+
+    CONSULTANT = "session_01Consult1"
+    git = trp.PickFixture.git
+    lease_root = trp.PickFixture.lease_root
+
+    def consult_repo(self):
+        root = self.lease_root("consult", lease_fixture.lease_text("consultant", self.CONSULTANT), writer=self.NO_KEY,
+                               hat="consultant")
+        os.remove(os.path.join(root, ".claude", "layout-extras.json"))
+        return root
+
+    def asked(self, root, *acts):
+        return self.stop([human("decide"), *acts, assistant_text(self.reply(self.PICK))], repo=root)
+
+    def mailed(self, *status, to=None):
+        """A mail of the pick to `to` (the consultant when None), then each `status` output of a `mail status` call."""
+        to = to or "cloud/" + self.CONSULTANT
+        acts = self.call("Bash", {"command": mail_fixture.send_command(to, "Two ways")},
+                         result=mail_fixture.sent_out(to))
+        for out in status:
+            acts += self.call("Bash", {"command": mail_fixture.status_command()}, result=out)
+        return acts
+
+    def assert_backed(self, out, message):
+        """No block. A repo with no waiting page still gets its note as a systemMessage."""
+        self.assertNotEqual((out or {}).get("decision"), "block", "%s: %s" % (message, out))
+
+    def scoped_repo(self):
+        """The consult repo, checked: no consult blocks, and a delivered native send to the consultant passes."""
+        root = self.consult_repo()
+        self.assert_blocked(self.asked(root), "consult-before-ask")
+        self.assert_backed(self.asked(root, *self.send(session_id=self.CONSULTANT, result=self.DELIVERED)),
+                           "scope: a delivered send to the consultant did not back the pick")
+        return root
+
+    def test_rt_red_a_taken_consult_mail_backs_a_pick(self):
+        root = self.scoped_repo()
+        out = self.asked(root, *self.mailed(mail_fixture.taken_out("cloud/" + self.CONSULTANT)))
+        self.assert_backed(out, "a consult mail shown taken did not back the pick")
+
+    def test_rt_green_an_untaken_consult_mail_does_not_back_a_pick(self):
+        root = self.scoped_repo()
+        other = "f5e4d3c2b1a0"
+        for label, status in (("no status call", ()), ("status open", (mail_fixture.open_out(),)),
+                              ("another mail taken", (mail_fixture.taken_out("cloud/" + self.CONSULTANT, other),))):
+            with self.subTest(shape=label):
+                self.assert_blocked(self.asked(root, *self.mailed(*status)), "consult-before-ask")
+
+    def test_rt_green_a_taken_mail_to_another_address_does_not_back_a_pick(self):
+        root = self.scoped_repo()
+        to = "cloud/session_01Another1"
+        out = self.asked(root, *self.mailed(mail_fixture.taken_out(to), to=to))
+        self.assert_blocked(out, "consult-before-ask")
 
 
 if __name__ == "__main__":

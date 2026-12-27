@@ -43,6 +43,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run
 import test_refusal_note as hook_base  # noqa: E402  the route-rows seam name and fixture (one home, hooks/test_refusal_note.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import mail_fixture  # noqa: E402  the mail calls and output lines (testing/mail_fixture.py)
 from shards import shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 sys.path.insert(0, os.path.join(HERE, "..", "skills", "waiting-page"))
 import question_source as QS  # noqa: E402  render: the one home of the chat form (`Page item:`, then `a) <label>` lines)
@@ -10431,7 +10432,7 @@ class QueueMergeTurnTests(unittest.TestCase):
 
 MAIL_ID = "0a1b2c3d4e5f"
 MAIL_SEND = "~/.claude/bin/mail send --to cloud/session_abc --kind inform --body-file m.txt"
-MAIL_SENT_OUT = "sent %s to cloud/session_abc\nnot received until taken: `mail status %s`" % (MAIL_ID, MAIL_ID)
+MAIL_SENT_OUT = mail_fixture.sent_out("cloud/session_abc", MAIL_ID)
 
 
 class MailClaimNeedsTake(unittest.TestCase):
