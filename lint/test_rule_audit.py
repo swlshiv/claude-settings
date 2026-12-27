@@ -4429,6 +4429,9 @@ def child_problems(root):
 WHY = "this reads a file that only the parent repo has ever held"
 PARENT_FILE = "hooks/parent_only.py"
 GRANT = 'owner 2026-12-26 14:57 CST: "leave that one out"'
+ACTION = "runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n        %s\n"
+# A child repo holds its own file at each of these paths, so none of them is the parent's alone.
+EVERY_CHILD_HAS = ("CLAUDE.md", "GLOSSARY.md", "README.md", ".github/workflows/ci.yml")
 
 
 def rows(*names):
@@ -4451,17 +4454,17 @@ class ChildTableTests(unittest.TestCase):
         drops one); `files` adds or replaces files."""
         table = {
             "rules": {"a-rule": {"mechanism": {"kind": "judgment"}},
-                      "b-rule": {"mechanism": {"kind": "judgment"}, **gaps("hole-rule")}},
+                      "b-rule": {"mechanism": {"kind": "judgment"}, **gaps("gap-rule")}},
             "checks": {
                 "check_a": rows("words", "test-pick: shared", "hand:tests-first", "copies", "agents"),
                 "check_b": no_row("parent-only", PARENT_FILE),
-                "find_c": {"child": {"rows": ["layout"], "open": ["hole-check"]}},
+                "find_c": {"child": {"rows": ["layout"], "open": ["child-gap-check"]}},
                 "check_d": no_row("same-as", "check_a"),
                 "check_e": no_row("owner", GRANT),
             },
             "actions": {"probe": no_row("no-file"), "other": no_row("parent-only", "lint/check_a.py")},
-            "rows": {"hand:tests-first": gaps("hole-row")},
-            "decisions": {"a-record": gaps("hole-record")},
+            "rows": {"hand:tests-first": gaps("gap-row")},
+            "decisions": {"a-record": gaps("gap-record")},
         }
         for section, entries in dict(sections, checks=checks, actions=actions).items():
             for key, entry in (entries or {}).items():
@@ -4481,14 +4484,15 @@ class ChildTableTests(unittest.TestCase):
             "skills/compliance-check/probes.md":
                 "## Probes per group\n\n| Roles | read the log | a test first <!-- hand:tests-first --> |\n",
             "actions/probe/action.yml": "name: probe\n",
-            "actions/other/action.yml": "name: other\n",
+            "actions/other/action.yml": ACTION % 'python3 "$GITHUB_ACTION_PATH/../../lint/check_a.py"',
             "actions/not-an-action/readme.md": "",
             PARENT_FILE: "",
             "docs/decisions/a-record.md": "",
             "docs/debts/README.md": "",
-            "docs/debts/no-holes.md": "What: a debt that holds no hole.\n",
+            "docs/debts/no-holes.md": "What: a debt that holds no gap.\n",
+            "docs/debts/child-outside.md": "What: a debt.\n- **Outside the table.** no shared source states this rule\n",
         }
-        for slug in ("hole-rule", "hole-check", "hole-row", "hole-record"):
+        for slug in ("gap-rule", "child-gap-check", "gap-row", "gap-record"):
             tree["docs/debts/%s.md" % slug] = "What: a gap.\nHoles: 2, 22\n"
         tree.update(files or {})
         root = tempfile.mkdtemp(dir=RUN_FOLDER)
@@ -4520,8 +4524,8 @@ class ChildTableTests(unittest.TestCase):
 
     def test_an_entry_whose_source_is_gone_fails(self):
         for section, name, entry in (("checks", "check_gone", rows("words")), ("actions", "gone", rows("words")),
-                                     ("decisions", "gone-record", gaps("hole-rule")),
-                                     ("rows", "nogroup", gaps("hole-rule"))):
+                                     ("decisions", "gone-record", gaps("gap-rule")),
+                                     ("rows", "nogroup", gaps("gap-rule"))):
             with self.subTest(section):
                 self.assert_one_problem(section, name, **{section: {name: entry}})
 
@@ -4530,6 +4534,14 @@ class ChildTableTests(unittest.TestCase):
                     "hand:no-such-id", "scorecard", "hooks"):
             with self.subTest(row):
                 self.assert_new_check_refused(rows(row), row)
+        # the real probes: a loop there feeds item() a part of a name, or prints a line with no grade
+        with open(os.path.join(rule_audit.ROOT, "lint", "compliance_probes.py"), encoding="utf-8") as fh:
+            real = {"lint/compliance_probes.py": fh.read(), "lint/check_x.py": ""}
+        printed = ("design: sizes named", "design: themes named", "design: screens named", "test-pick: pick-miss")
+        self.assertEqual(child_problems(self.tree(checks={"check_x": rows(*printed)}, files=real)), [])
+        for row in ("design: sizes", "design: themes", "test-pick: whole-tree"):
+            with self.subTest(row):
+                self.assert_one_problem("checks", "check_x", row, checks={"check_x": rows(row)}, files=real)
 
     def test_an_open_slug_with_no_debt_file_fails(self):
         for what, slug, files in (("no file", "no-such-debt", {}), ("the folder's readme", "README", {}),
@@ -4540,7 +4552,14 @@ class ChildTableTests(unittest.TestCase):
                                         files=dict(files, **{"lint/check_x.py": ""}))
 
     def test_a_debt_that_lists_gaps_and_that_no_entry_names_fails(self):
-        self.assert_one_problem("lost-hole", "docs/debts/", files={"docs/debts/lost-hole.md": "Holes: 56\n"})
+        for what, slug, text in (
+                ("a `Holes:` line", "lost-gap", "Holes: 56\n"),
+                ("a child debt with no `Holes:` line", "child-lost", "What: a debt.\n"),
+                ("an empty reason", "child-lost", "- **Outside the table.** \n"),
+                ("an empty reason with a line after it", "child-lost", "- **Outside the table.**\n- **Retire.** x\n"),
+                ("the words inside another line", "child-lost", "It says `- **Outside the table.** ` nowhere.\n")):
+            with self.subTest(what):
+                self.assert_one_problem(slug, "docs/debts/", files={"docs/debts/%s.md" % slug: text})
 
     def test_parent_only_takes_a_file_that_the_check_names(self):
         for what, names, source in (("a folder", "hooks", 'READS = "hooks"\n'),
@@ -4557,7 +4576,8 @@ class ChildTableTests(unittest.TestCase):
                 ("a comment", PARENT_FILE, "READS = None  # not %s\n" % PARENT_FILE),
                 ("a usage line in the docstring", PARENT_FILE,
                  '"""A check.\n\nUsage: python3 lint/check_x.py %s\n"""\n' % PARENT_FILE),
-                ("a printed usage line", PARENT_FILE, 'print("usage: check_x.py [%s]")\n' % PARENT_FILE)):
+                ("a printed usage line", PARENT_FILE, 'print("usage: check_x.py [%s]")\n' % PARENT_FILE),
+                *(("%s, which every child has" % name, name, 'READS = "%s"\n' % name) for name in EVERY_CHILD_HAS)):
             with self.subTest(what):
                 files = {"lint/check_x.py": source}
                 if names != "lint/check_x.py":
@@ -4571,6 +4591,23 @@ class ChildTableTests(unittest.TestCase):
                 self.assert_one_problem("actions", "fresh", "parent-only",
                                         actions={"fresh": no_row("parent-only", names)},
                                         files={"actions/fresh/action.yml": "name: fresh\n", "actions/fresh/run.py": ""})
+        for what, names, action in (
+                ("a file the action never names", PARENT_FILE, ACTION % "true"),
+                ("a file named in a comment only", PARENT_FILE, ACTION % ("true  # %s" % PARENT_FILE)),
+                ("a comment after a lone quote", PARENT_FILE,
+                 "description: Don't\n" + ACTION % ("true  # %s" % PARENT_FILE)),
+                *(("%s, which every child has" % name, name, ACTION % ("cat " + name)) for name in EVERY_CHILD_HAS)):
+            with self.subTest(what):
+                self.assert_one_problem("actions", "fresh", "parent-only",
+                                        actions={"fresh": no_row("parent-only", names)},
+                                        files={"actions/fresh/action.yml": action, names: ""})
+        # the allowed case: a `#` inside a string opens no comment, so the name after it still ties the action
+        for what, run in (("on one line", 'echo "# step" && python3 %s' % PARENT_FILE),
+                          ("in a string over two lines", 'echo "a\n        # b" && python3 %s' % PARENT_FILE)):
+            with self.subTest(what):
+                root = self.tree(actions={"other": no_row("parent-only", PARENT_FILE)},
+                                 files={"actions/other/action.yml": ACTION % run})
+                self.assertEqual(child_problems(root), [])
 
     def test_no_file_on_a_check_fails(self):
         self.assert_new_check_refused(no_row("no-file"), "no-file")
@@ -4583,13 +4620,13 @@ class ChildTableTests(unittest.TestCase):
 
     def test_same_as_may_name_the_entry_of_that_name_in_another_section(self):
         root = self.tree(checks={"find_c": no_row("same-as", "find_c")}, actions={"find_c": rows("words")},
-                         files={"actions/find_c/action.yml": "name: find_c\n", "docs/debts/hole-check.md": "What: a gap.\n"})
+                         files={"actions/find_c/action.yml": "name: find_c\n", "docs/debts/child-gap-check.md": "What: a gap.\n"})
         self.assertEqual(child_problems(root), [])
 
     def test_an_answer_of_the_wrong_shape_fails(self):
         for what, child, word in (("an unknown part", {"rows": ["words"], "note": "x"}, "note"),
                                   ("rows that are no list", {"rows": "words"}, "lists"),
-                                  ("open that is no list", {"open": "hole-rule"}, "lists")):
+                                  ("open that is no list", {"open": "gap-rule"}, "lists")):
             with self.subTest(what):
                 self.assert_new_check_refused({"child": child}, word)
 
@@ -4603,7 +4640,7 @@ class ChildTableTests(unittest.TestCase):
         self.assert_new_check_refused(no_row("session-act"), "session-act")
 
     def test_none_beside_a_row_or_an_open_slug_fails(self):
-        for key, value in (("rows", ["words"]), ("open", ["hole-rule"])):
+        for key, value in (("rows", ["words"]), ("open", ["gap-rule"])):
             with self.subTest(key):
                 entry = no_row("owner", GRANT)
                 entry["child"][key] = value
