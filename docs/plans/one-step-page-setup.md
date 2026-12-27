@@ -26,7 +26,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 
 ## Order of work (tests red first, `test-practices`)
 
-degen switches before claude-settings, as the test, with its own plan `docs/plans/degen-page-switch.md` (the page-move decision, "Order of the switches"). So its switch comes between the second deploy and part 2 of step 6, not in step 10.
+degen switches before claude-settings, as the test, with its own plan `docs/plans/degen-page-switch.md` (the page-move decision, "Order of the switches"). So its switch comes inside part 2 of step 6, after the second deploy and before claude-settings' switch, not in step 10.
 
 1. **Probe, on his Mac, read-only.** Done (owner, 2026-12-24 19:48 CST). The App is installed on all repositories of the swlshiv account: 18 of them. It read the contents of two private repos (HTTP 200). Its key file is PKCS#1 (`BEGIN RSA PRIVATE KEY`). The paste held no app id or installation id; both are still unread.
 2. **Worker** (`host/core.mjs`, `wrangler.toml`, `host/README.md`). Red in `core.test.mjs`:
