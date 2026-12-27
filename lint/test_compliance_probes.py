@@ -9892,7 +9892,8 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
                      "for x in a b; do case $x in stop) pkill node ;; esac; done\n",
                      'if [ -n "$1" ]; then case $1 in stop) pkill node ;; esac; fi\n',
                      "ctl() { case $1 in stop) pkill node ;; esac; }\n",
-                     "case $(uname -s) in Linux) pkill node ;; esac\n"):
+                     "case $(uname -s) in Linux) pkill node ;; esac\n",
+                     "case $((i)) in 0) pkill node ;; esac\n"):
             with self.subTest(script=text):
                 self.killed("ctl.sh", text)
 
@@ -9916,7 +9917,12 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
                      "trap 'kill $(jobs -p)' EXIT\nserver &\nwait\n",
                      'server &\nP=$!\n(sleep 5; kill "$P") &\n',
                      'PIDS=""\nserver &\nPIDS="$PIDS $!"\nworker &\nPIDS="$PIDS $!"\nkill $PIDS\n',
-                     'server &\nPID=$!\nstop() { kill "$PID"; }\n'):
+                     'server &\nPID=$!\nstop() { kill "$PID"; }\n',
+                     # signal 0 sends nothing; group 0 and the job's own group are the script's
+                     'server &\nP=$!\nkill -0 "$PID"\n',
+                     'trap "kill 0" EXIT\nserver &\nwait\n',
+                     'server &\nP=$!\n(kill $P)\n',
+                     'server &\nP=$!\nkill -TERM -- "-$P"\n'):
             with self.subTest(script=text):
                 self.passes(self.repo({"serve.sh": PORT_CHECK + text}))
 
@@ -9930,6 +9936,7 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
                      "ctl() { pkill node; }\n", "ctl () { killall node; }\n", "function ctl { pkill node; }\n",
                      "trap 'kill $(jobs -p) $(lsof -t -i:3000)' EXIT\n",
                      PORT_CHECK + '(sleep 5; kill $(lsof -t -i:3000)) &\n',
+                     PORT_CHECK + '(kill $(pgrep node))\n', PORT_CHECK + 'kill -TERM -- "-1"\n',
                      PORT_CHECK + 'server &\nPIDS="$OTHER $!"\nkill $PIDS\n',
                      PORT_CHECK + 'server &\nPIDS=$!\nPIDS="$PIDS 1234"\nkill $PIDS\n',
                      # a second assignment of another form: the variable is no longer the job's pid alone
