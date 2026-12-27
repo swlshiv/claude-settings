@@ -62,18 +62,20 @@ for _shape, _id, _type in AGENT_SHAPES:
 M365_SERVER = "mcp__8e242131-516f-4278-a2bc-5b984a015917"
 add("agent-no-mcp-tools: %s from a general-purpose agent is allowed, the allow list covers it" % (M365_SERVER + "__get_me"),
     "allow", raw=mcp_call(M365_SERVER + "__get_me", {}, AGENT_ID_VALUE, "general-purpose"))
-add("agent-no-mcp-tools: %s from a general-purpose agent is refused, the allow list does not cover it"
+# A write that is not on the agent's act list is refused by agent-mcp-kind, which runs before this rule (owner, 13:48 CST
+# Dec 26 2026; decision agent-no-remote-tools). The three cases here that expect it are such writes.
+add("agent-mcp-kind: %s from a general-purpose agent is refused before agent-no-mcp-tools"
     % (M365_SERVER + "__sharepoint_delete_item"), "deny",
     raw=mcp_call(M365_SERVER + "__sharepoint_delete_item", {}, AGENT_ID_VALUE, "general-purpose"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
+    rule="agent-mcp-kind", carries="agent-mcp-kind: ")
 
 # A page write of a server the allow list does not cover is read as ArtifactData before the rules, so this rule judges it
 # by the name as sent. The session's own same call passes.
 UNLISTED_PAGE_WRITE = ("mcp__0f3a9c1e-5b7d-4e2a-9c11-7a2d4f6b8e90__db_write",
                        {"slug": "agent-no-mcp-tools-probe", "ops": [{"op": "set", "path": "answers/a-1", "data": {"a": 1}}]})
-add("agent-no-mcp-tools: an agent's page write on an unlisted server is judged by the name sent", "deny",
+add("agent-mcp-kind: an agent's page write on an unlisted server is judged by the name sent", "deny",
     raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
+    rule="agent-mcp-kind", carries="agent-mcp-kind: ")
 add("agent-no-mcp-tools: the session's own page write on an unlisted server is allowed", "allow",
     raw=mcp_call(*UNLISTED_PAGE_WRITE))
 
@@ -85,9 +87,10 @@ add("agent-no-mcp-tools: send_message from a general-purpose agent is still refu
 # A lookalike server is another server: an allow entry covers the server named in full and its `__` tools, so the lookalike
 # below, which starts with that name, is refused for an agent and gets no verdict from the session's own call.
 LOOKALIKE_MCP_CALL = ("mcp__Claude_Browser_evil__navigate", {"url": "about:blank"})
-add("agent-no-mcp-tools: %s from a designer agent is refused, a lookalike server is not covered" % LOOKALIKE_MCP_CALL[0],
-    "deny", raw=mcp_call(LOOKALIKE_MCP_CALL[0], LOOKALIKE_MCP_CALL[1], AGENT_ID_VALUE, "designer"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
+add("agent-mcp-kind: %s from a designer agent is refused, a lookalike server is not the built-in browser"
+    % LOOKALIKE_MCP_CALL[0], "deny",
+    raw=mcp_call(LOOKALIKE_MCP_CALL[0], LOOKALIKE_MCP_CALL[1], AGENT_ID_VALUE, "designer"),
+    rule="agent-mcp-kind", carries="agent-mcp-kind: ")
 add("agent-no-mcp-tools: %s from the session itself gets no verdict from this rule" % LOOKALIKE_MCP_CALL[0],
     "allow", raw=mcp_call(LOOKALIKE_MCP_CALL[0], LOOKALIKE_MCP_CALL[1]), silent=True)
 
@@ -136,6 +139,37 @@ add("agent-no-mcp-tools: %s from the session itself is not judged when settings.
 # The repo's own guard judges the same call allowed (the control, in the loop above).
 add("agent-no-mcp-tools: mcp__rea__list_names from the session is allowed by a guard copy with no lint/, with no crash row",
     "allow", raw=mcp_call("mcp__rea__list_names", {}), guard=mcp_copy_guard("allowed"), silent=True)
+
+# The check of a page call by the name as sent sits behind rule agent-mcp-kind, which refuses the same call first. Only a guard
+# whose agent-mcp-kind refuses nothing reaches it, so these two copies are that guard. Each has lint/ beside it, which maps a
+# db_write to ArtifactData. They differ only in their settings.json: the control's lists the write's server.
+NOKIND_JUDGMENT = "\n\ndef judgment(tool, tool_input):\n    return ''\n"  # appended, so it is the judgment early_hit reads
+NOKIND_COPIES = {
+    "nokind": COPY_ALLOW_TEXT,
+    "nokind-listed": json.dumps({"permissions": {"allow": [UNLISTED_PAGE_WRITE[0].rpartition("__")[0]]}}) + "\n",
+}
+
+
+def build_nokind_copies():
+    """Every NOKIND_COPIES folder, built the first time a case names one of its guard copies."""
+    for name, text in sorted(NOKIND_COPIES.items()):
+        folder = os.path.join(MCP_COPY_ROOT, name)
+        os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
+        copy_guard_family(os.path.join(folder, "hooks"))
+        with open(os.path.join(folder, "hooks", "guard_agent_tools.py"), "a", encoding="utf-8") as handle:
+            handle.write(NOKIND_JUDGMENT)
+        shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"), dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+        write(os.path.join(folder, "settings.json"), text)
+
+
+lazy_fixture([mcp_copy_guard(_name) for _name in NOKIND_COPIES], build_nokind_copies)
+add("agent-no-mcp-tools: with agent-mcp-kind off, an agent's page write on an unlisted server is refused by the name sent",
+    "deny", raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES, guard=mcp_copy_guard("nokind"))
+add("agent-no-mcp-tools: with agent-mcp-kind off, an agent's page write is allowed when settings.json lists the server",
+    "allow", raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
+    guard=mcp_copy_guard("nokind-listed"), silent=True)
 
 # The cost a watcher states for this rule (decision agent-no-remote-tools, Cost): one settings.json read per agent MCP call,
 # a second only when the first copy cannot be read, one guard.log line on a refusal, and no write on an allowed call. The
