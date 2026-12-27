@@ -1780,12 +1780,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The tree the four shards test. The Debt retire check reads it for its proof; its if is the shards' own, so shards that skipped leave it empty, and an empty tree proves nothing.
-      - name: Record the tree the shards test
-        id: shard_tree
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_compliance_probes.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
         with:
           python-version: "3.15"
@@ -1822,6 +1816,12 @@ jobs:
       # refuses the whole file for one, and a wait step always runs.
       - name: Wait for every suite
         wait-all:
+
+      # The tree the four shards tested (HEAD does not move while they run). The Debt retire check reads it for its proof; its if is the shards' own, so shards that skipped leave it empty, and an empty tree proves nothing.
+      - name: Record the tree the shards test
+        id: shard_tree
+        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_compliance_probes.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
