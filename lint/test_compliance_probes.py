@@ -102,12 +102,14 @@ class Repo:
     def commit(self, message="change"):
         return self.git("commit", "-q", "-m", message)
 
-    def write(self, rel, text="x\n"):
+    def write(self, rel, text="x\n", stage=True):
+        """`stage=False` leaves the change out of the index."""
         full = os.path.join(self.root, *rel.split("/"))
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "w", encoding="utf-8") as handle:
             handle.write(text)
-        subprocess.run(["git", "-C", self.root, "add", "-f", rel], check=True)
+        if stage:
+            subprocess.run(["git", "-C", self.root, "add", "-f", rel], check=True)
         return self
 
     def core(self):
@@ -8547,6 +8549,100 @@ class AlignedLines(AlignedSteps, unittest.TestCase):
         self.assertNotEqual(code, 0, "an unreadable base exits 0: %s%s" % (out, err))
         self.assertIn("missing-base", out + err, "the output does not name the unreadable base: %s%s" % (out, err))
         self.assertNotIn("Rules checked:", out, "an unreadable base prints lines a session would paste: %s" % out)
+
+
+class LinesUncommitted(AlignedSteps, unittest.TestCase):
+    """The lines mode reads commits only, so it must not stay silent on a change that no commit holds: a changed file it
+    would judge (staged, not staged, or new and not ignored) is named on one stderr line, with exit 2."""
+
+    RULE = "docs/rules/review.md"
+    UNTOUCHED = "docs/rules/other.md"
+    TEST = "lint/test_thing.py"
+    NOTE = "docs/notes/a-note.md"
+
+    def clean(self):
+        """A PR branch that owes no line, with nothing uncommitted. Its base holds two rule files, the record, a test, a
+        note and a .gitignore."""
+        base, _ = self.cited()
+        base.update({self.RULE: "- A rule.\n", self.UNTOUCHED: "- Another rule.\n", self.TEST: "x = 1\n",
+                     self.NOTE: "- a-note: text\n", ".gitignore": "docs/rules/scratch*\n"})
+        return self.pr(base, {"code.py": "y = 1\n"})
+
+    def assert_named(self, repo, *paths, lines=""):
+        """Exit 2, one stderr line that names each of `paths`, and `lines` as the whole of stdout."""
+        code, out, err = lines_run(repo.root, repo.base_sha)
+        said = err.splitlines()
+        self.assertEqual(len(said), 1, "stderr is not one line for the uncommitted %s: exit %d, %r" % (paths, code, err))
+        self.assertIn("not committed", said[0], "the line does not say the change is not committed")
+        for path in paths:
+            self.assertIn(path, said[0], "the line does not name the uncommitted file")
+        self.assertNotIn(self.UNTOUCHED, said[0], "the line names a rule file with no change")
+        self.assertNotIn(self.TEST, said[0], "the line names a file the mode does not judge")
+        self.assertEqual(code, 2, "an uncommitted rule file does not exit 2")
+        self.assertEqual(out, lines, "stdout is not the lines of the commits")
+        return said[0]
+
+    def test_a_staged_rule_file_is_named(self):
+        repo = self.clean().write(self.RULE, "- A changed rule.\n")
+        repo.write(self.TEST, "x = 2\n")  # beside it, a changed test that the line leaves out
+        self.assert_named(repo, self.RULE)
+
+    def test_an_unstaged_change_of_a_rule_file_and_a_record_names_both(self):
+        repo = self.clean().write(self.RULE, "- A changed rule.\n", stage=False)
+        repo.write(ALIGNED_RECORD, aligned_record(ALIGNED_LINE38_NEW), stage=False)
+        self.assert_named(repo, self.RULE, ALIGNED_RECORD)
+
+    def test_a_deleted_record_is_named(self):  # its removal, once committed, owes the lines of the files that cite it
+        repo = self.clean()
+        os.remove(os.path.join(repo.root, *ALIGNED_RECORD.split("/")))
+        self.assert_named(repo, ALIGNED_RECORD)
+
+    def test_a_new_rule_file_in_a_new_folder_is_named(self):
+        new = kind_path("rules") + "/new.md"
+        repo = self.clean().write(new, "- A new rule.\n", stage=False)
+        self.assert_named(repo, new)
+
+    def test_a_path_with_a_space_is_named_without_quotes(self):
+        new = "docs/rules/my review.md"
+        repo = self.clean().write(new, "- A new rule.\n", stage=False)
+        self.assertNotIn('"', self.assert_named(repo, new), "the line holds git's quoting of the path")
+
+    def test_a_staged_rename_of_a_rule_file_names_the_new_path(self):
+        new = "docs/rules/renamed.md"
+        repo = self.clean().git("mv", self.RULE, new)
+        self.assertNotIn("->", self.assert_named(repo, new), "the line holds git's rename arrow, not a path")
+
+    def test_the_lines_of_the_commits_still_print(self):
+        base, _ = self.cited()
+        base[self.RULE] = "- A rule.\n"
+        repo = self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        repo.write(self.RULE, "- A changed rule.\n", stage=False)
+        self.assert_named(repo, self.RULE, lines=LINES_CHECKED + "\n")
+
+    def test_a_merge_in_progress_names_no_file_only_the_base_changed(self):
+        """Once the merge commit is made, base...HEAD does not hold such a file, so it owes no line."""
+        repo = self.clean()
+        repo.git("checkout", "-q", "main").write(self.RULE, "- The base's changed rule.\n").commit("base moves")
+        repo.git("push", "-q", "origin", "main")
+        repo.base_sha = commit_sha(repo.root, "HEAD")
+        repo.git("checkout", "-q", "pr").git("merge", "-q", "--no-commit", "--no-ff", "main")
+        self.assertEqual(lines_run(repo.root, repo.base_sha), (0, "", ""),
+                         "a rule file that only the base changed is named during its merge")
+        new = "docs/rules/in-merge.md"  # control: the branch's own new file is still named during the merge
+        repo.write(new, "- A new rule.\n", stage=False)
+        self.assertNotIn(self.RULE, self.assert_named(repo, new), "the line names the file that only the base changed")
+
+    def test_nothing_uncommitted_that_the_mode_judges_stays_silent(self):  # green controls
+        for label, change in (
+                ("a clean checkout", lambda repo: None),
+                ("a changed test", lambda repo: repo.write(self.TEST, "x = 2\n", stage=False)),
+                ("a changed note", lambda repo: repo.write(self.NOTE, "- a-note: new text\n")),
+                ("an ignored rule file", lambda repo: repo.write("docs/rules/scratch 1.md", "- Scratch.\n", stage=False)),
+                ("a renamed test", lambda repo: repo.git("mv", self.TEST, "lint/test_renamed thing.py"))):
+            with self.subTest(label):
+                repo = self.clean()
+                change(repo)
+                self.assertEqual(lines_run(repo.root, repo.base_sha), (0, "", ""), "the lines mode is not silent for %s" % label)
 
 
 class AlignedTemplate(AlignedSteps, unittest.TestCase):
