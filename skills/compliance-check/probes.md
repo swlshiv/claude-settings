@@ -78,7 +78,7 @@ Each probe prints its group line first, then its item lines, the order the score
 | `missing core kind <kind>: <path>` | a core kind of the layout that the child lacks |
 | `<path>: gap - holds many records` | a `<record folder>.md`, or a record file with two or more level-one headings outside front matter, fenced code, HTML comments and `<pre>` blocks. Names are compared in lower case |
 | `.claude/layout-extras.json: gap - <why>` | a `shared-resources` entry that `layout.shared_resources` refuses, or a `holds` path that the owner repo lacks. Another repo's paths are not judged. No GitHub origin is unknown |
-| `layout: not rolled out` | the child has no extras file, or its file lacks `"rolled-out": true`. Not a fail. Each line carries `preview` and no grade, for the roll-out lane |
+| `layout: not rolled out` | the child has no extras file, or its file lacks `"rolled-out": true`. Its record folders are then read at the old paths, so its `docs/decisions` is not read. Not a fail. Each line carries `preview` and no grade, for the roll-out lane |
 
 Exit 0: in shape or not rolled out. Exit 1: out. Exit 2: unknown. Each top-level dot folder, and
 Claude Code's own folders in `.claude/`, count as tool folders, not repo choices, so they pass.

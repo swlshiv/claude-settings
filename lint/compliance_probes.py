@@ -526,17 +526,22 @@ def probe_layout(root):
     return finish("layout", lines, "in shape", 0)
 
 
-def comment_stays_open(line, later):
-    """True when `line` opens an HTML comment that does not close on it. `later` are the lines after it."""
-    rest = CODE_SPAN.sub("", line)  # `<!--` in a code span is text
-    at = rest.find("<!--")
-    while at >= 0:
-        end = rest.find("-->", at + 2)  # "<!-->" is a whole comment
+def comment_stays_open(line):
+    """True when `line` opens an HTML comment that does not close on it and that hides the lines after it."""
+    at = 0
+    while True:
+        # One pass from the left: a tick inside a comment opens no span, and a `<!--` inside a span opens no comment.
+        mark = SPAN_OR_COMMENT.search(line, at)
+        if not mark:
+            return False
+        if mark.group() != "<!--":
+            at = mark.end()
+            continue
+        end = line.find("-->", mark.start() + 2)  # "<!-->" is a whole comment
         if end < 0:
-            # A comment that starts its line hides the rest of the file. One in mid-line that nothing closes is text.
-            return line.lstrip().startswith("<!--") or any("-->" in row for row in later)
-        at = rest.find("<!--", end + 3)
-    return False
+            # A comment that starts its line hides what follows. One in mid-line that does not close on it is text.
+            return line.lstrip().startswith("<!--")
+        at = end + 3
 
 
 def level_one_headings(text):
@@ -546,11 +551,11 @@ def level_one_headings(text):
     if rows[:1] == ["---"] and "---" in rows[1:]:
         rows = rows[rows.index("---", 1) + 1:]
     found, fence, shut, above = 0, None, None, ""  # `shut` closes the open comment or `<pre>` block
-    for number, line in enumerate(rows, 1):
+    for line in rows:
         if shut:
             end = line.lower().find(shut)
             if end >= 0:
-                shut = "-->" if comment_stays_open(line[end + len(shut):], rows[number:]) else None
+                shut = "-->" if comment_stays_open(line[end + len(shut):]) else None
             above = ""
             continue
         opened = fence_after(fence, line)
@@ -566,7 +571,7 @@ def level_one_headings(text):
                 above = ""
             else:
                 above = "" if starts or LIST_ITEM.match(line) or re.match(r"\s*([#>|]|$)", line) else line
-            if comment_stays_open(line, rows[number:]):
+            if comment_stays_open(line):
                 shut, above = "-->", ""
     return found
 
@@ -841,6 +846,7 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 # Each of these lines starts a unit of its own, so one bullet's exemption never passes another bullet's departure.
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")  # a code span that opens and closes on one line
+SPAN_OR_COMMENT = re.compile("<!--|" + CODE_SPAN.pattern)  # whichever starts first, from the left
 PRE_BLOCK = re.compile(r" {0,3}<pre(?=[\s>]|$)", re.IGNORECASE)
 # A heading and a table row are each one whole unit; the lines after them never join them.
 ONE_LINE_UNIT = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)|^\s*\|")
