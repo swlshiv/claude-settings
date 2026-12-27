@@ -593,7 +593,6 @@ def own_screenshot_command(root, files):
 
 SHARED_TOOLS = os.path.join(os.path.dirname(HERE), "bin")
 TOOL_FOLDERS = re.compile(r"(^|/)(scripts|tools|bin)/")
-SHELL_SUFFIXES = (".sh", ".bash", ".zsh", ".ps1", ".cmd", ".bat")
 SCRIPT_TOOL_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".swift")
 
 
@@ -601,6 +600,9 @@ def own_shared_tools(root, files):
     """The tracked scripts, tests aside, that take the base name of a tool bin/ holds: an own copy of it. Known limit: a
     renamed copy passes. A module that shares a name, such as src/merge.ts, is no script: it has no shebang and sits in
     no tool folder."""
+    import check_glossary  # the one home of the script suffixes and their comment styles
+    shells = tuple(s for s, lang in check_glossary.SCRIPT.items()
+                   if lang in (check_glossary.SH, check_glossary.PS, check_glossary.BAT)) + (".zsh",)
     try:
         names = {os.path.splitext(n)[0] for n in os.listdir(SHARED_TOOLS) if os.path.isfile(os.path.join(SHARED_TOOLS, n))}
     except OSError as err:
@@ -611,7 +613,7 @@ def own_shared_tools(root, files):
         if stem not in names or TEST_PATH.search(rel) or NOT_OWN.search(rel) or rel.startswith("docs/"):
             continue
         suffix = suffix.lower()
-        if (suffix in SHELL_SUFFIXES or (suffix in SCRIPT_TOOL_SUFFIXES and TOOL_FOLDERS.search(rel))
+        if (suffix in shells or (suffix in SCRIPT_TOOL_SUFFIXES and TOOL_FOLDERS.search(rel))
                 or (suffix in ("",) + SCRIPT_TOOL_SUFFIXES and (read(root, rel) or "").startswith("#!"))):
             found.append(rel)
     return found

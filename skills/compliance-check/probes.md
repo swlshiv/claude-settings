@@ -202,7 +202,7 @@ The retired names (the `## Retired names` table) are also read over the whole tr
 (`CLAUDE.md`, `.claude/rules/`), comments included, never under `docs/` or `records/`. That read runs with no base,
 and always under `strict`, which counts each hit as one miss. A run with a base outside `strict` reads added lines
 only. These are none: a name in double quotes on a line that cites the owner, a line marked `glossary-ok`, and an
-`(inside words)` name that starts inside a word. Its line reads `  <old name>: <file>:<line> retired name; use <new>`.
+`(inside words)` name that starts inside a word. The item reads `  <old name>: <file>:<line> retired name; use <new>`.
 A term of the child's own `GLOSSARY.md`, at its root, spans a retired word, as a claude-settings term does.
 Terms come only from a four-column `## Terms` table there. Another shape gives no terms.
 A child term that repeats a claude-settings term, or is the retired word, does not.

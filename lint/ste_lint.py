@@ -1826,7 +1826,7 @@ def _astro_template(text: str) -> str:
 SCRIPT_SINK = re.compile(
     r"(?:\.(?:textContent|innerText|placeholder|title|ariaLabel)\s*\+?="
     r"|\bsetAttribute\(\s*([\"'`])(?:aria-label|placeholder|title)\1\s*,)\s*\Z")
-_SCRIPT_HOLE = re.compile(r"\$\{[^{}]*\}")
+_TEMPLATE_EXPR = re.compile(r"\$\{[^{}]*\}")
 _SCRIPT_ESCAPE = re.compile(r"\\(.)", re.S)
 
 
@@ -1846,7 +1846,7 @@ def _script_copy(text: str, copy: _UICopy) -> None:
     for kind, start, end in spans:
         if kind == "string" and SCRIPT_SINK.search(code, max(0, start - 200), start):
             body = text[start + 1:end - 1] if end - start > 1 and text[end - 1] == text[start] else text[start + 1:end]
-            value = _SCRIPT_HOLE.sub("%s", body)
+            value = _TEMPLATE_EXPR.sub("%s", body)
             value = _SCRIPT_ESCAPE.sub(lambda m: " " if m.group(1) in "nrt\n" else m.group(1), value)
             _value_copy(copy, text.count("\n", 0, start) + 1, value)
 
