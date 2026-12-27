@@ -427,8 +427,6 @@ SCREENSHOT_SCRIPT = re.compile(r"(^|/)[^/]*(screenshot|shoot)[^/]*\.(sh|mjs|js|t
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|spec)/|(^|/)test_[^/]*$|\.(test|spec)\.[^/]+$", re.I)
 # The files the `waiter-loops` reading covers, tests aside: CI files and tool scripts, where a session or a job waits.
 WAITER_FILES = re.compile(r"^(\.github/workflows/|scripts/|tools/|bin/|Makefile$)|\.sh$|(^|/)action\.ya?ml$")
-# A source may say what "is generated from this file"; that is no claim about itself.
-GENERATED = re.compile(r"(?<!not )\bgenerated\b(?!\s+from\s+this\s+file)|\bdo not edit\b", re.I)
 MAKE_TARGET = re.compile(r"^(screenshot|shoot)[\w-]*\s*:", re.M)
 NUM = r"(\d+|one|two|three|four|five|six)"
 RANGE = NUM + r"( ?(-|to|or) ?" + NUM + r")?"
@@ -748,12 +746,18 @@ def shoot_steps_ok(steps):
 # A dot folder holds a tool's copy (a vendored skill), and these folders hold another's code or a build's output: none
 # is the repo's own.
 NOT_OWN = re.compile(r"(^|/)(\.|node_modules/|vendor/|third_party/|dist/)")
-# A file that says so of itself, in its head. A bare "generated" is not enough: a generator, and a file that only names
-# what it reads, say the word and are written by hand.
+# A file's own claim that a tool wrote it, as a comment or as a JSON key. A bare "generated" or "do not edit" is none:
+# a generator, a file that only names what it reads, and a list that asks for care are written by hand.
 SAYS_GENERATED = re.compile(
     r"^\W*(?:(?:this|the) (?:file|module|page) (?:is|was) )?(?:auto[- ]?|@)?generated\b(?: (?:by|from)\b|[ \t.*/>-]*$)"
     r"|@generated\b|\bthis file (?:is|was) (?:auto[- ]?)?generated\b"
-    r"|\bgenerated\b.*\bdo not edit\b|\bdo not edit\b.*\bgenerated\b", re.I | re.M)
+    r"|\bgenerated\b.*\bdo not (?:hand[- ])?edit\b|\bdo not (?:hand[- ])?edit\b.*\bgenerated\b"
+    r"""|"_?generated(?:_?by)?"\s*:|"(?:_?comment|//|\$comment)"\s*:\s*"generated\b""", re.I | re.M)
+
+
+def says_generated(text):
+    """True when the first lines of `text` say that the file is generated."""
+    return bool(SAYS_GENERATED.search(re.match(r"(?:.*\n?){0,5}", text).group(0)[:2000]))
 
 
 def hand_written(root, rel):
@@ -764,7 +768,7 @@ def hand_written(root, rel):
     # the folders only: a dot file at hand, such as .zshrc, is the repo's own
     if NOT_OWN.search(rel[:at]) or name in LOCK_FILES or ".min." in name.lower():
         return False
-    return not SAYS_GENERATED.search((read(root, rel) or "")[:400])
+    return not says_generated(read(root, rel) or "")
 
 
 TAKES_PICTURE_COMMAND = r"\bplaywright\s+screenshot\b|\bsimctl\s+io\s+\S+\s+screenshot\b"
@@ -999,7 +1003,7 @@ def probe_design(root):
     else:
         item("screenshot command", "gap", why if not why.startswith("no ") else "none found")
     tokens = [f for f in files if TOKEN_FILE.match(f.rsplit("/", 1)[-1]) and not TEST_PATH.search(f)]
-    sources = [f for f in tokens if not GENERATED.search((read(root, f) or "")[:400])]
+    sources = [f for f in tokens if not says_generated(read(root, f) or "")]
     if len(sources) == 1:
         item("token file", "pass", "%s%s" % (sources[0], "" if len(tokens) == 1 else ", plus %d generated" % (len(tokens) - 1)))
     elif not sources:
@@ -6072,12 +6076,6 @@ def probe_artifacts(root):
     return graded("artifacts", items, notes)
 
 
-# The words a generated file says of itself in its first lines, as a comment or as a JSON key.
-GENERATED_MARK = re.compile(r"""@generated\b|\bdo not (?:hand[- ])?edit\b|\bauto[- ]?generated\b|\bthis file is generated\b"""
-                            r"""|^\W*generated (?:by|from)\b|"_?generated(?:_?by)?"\s*:|"(?:_?comment|//|\$comment)"\s*:\s*"generated\b""",
-                            re.I | re.M)
-
-
 def marked_generated(root, paths):
     """The `paths` that .gitattributes marks as generated, from one git start."""
     try:
@@ -6104,7 +6102,7 @@ def probe_lists(root):
             if copies.is_test(rel) or NOT_PRODUCT.search(rel) or rel in marked:
                 return False
             text = read(root, rel)  # None: scan_all names the file it cannot read
-            return text is None or not GENERATED_MARK.search(re.match(r"(?:.*\n?){0,5}", text).group(0)[:2000])
+            return text is None or not says_generated(text)
 
         rows, unread, _ = copies.scan_all(root, product, calls=False)
     except (copies.Unread, OSError) as err:
@@ -6126,7 +6124,6 @@ KEY_BODY_LINE = re.compile(r"[A-Za-z0-9+/]{60}")
 ARMOR_FIELD = re.compile(r"[A-Za-z-]+: .*")  # a header line of an armored key, as `Proc-Type:`
 ESCAPED_NEWLINE = re.compile(r"(?:\\r)?\\n")  # a key on one line of a JSON or code string
 MAKEFILE = re.compile(r"(^|/)((GNU)?[Mm]akefile|[^/]+\.mk)$")
-ACTION_FILE = re.compile(r"(^|/)action\.ya?ml$")
 RUN_KEY = re.compile(r"^([ \t]*)(- +)?run:[ \t]+(\S.*?)[ \t]*$")
 JS_IMPORT = re.compile(r"""\b(?:from|import|require)\b\s*\(?\s*(['"])(\.{1,2}/[^'"\n]+)\1""")
 JS_ENDS = sorted(guard_browser._JS_EXT)  # what a relative import may leave off
