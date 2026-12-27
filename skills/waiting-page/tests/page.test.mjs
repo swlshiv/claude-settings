@@ -9607,16 +9607,23 @@ for (const width of [390, 1280]) {
   });
 }
 
-// The words of a folded ask keep about what a 390 px phone gives them, at every width the press shares the card with the row.
-test("thats-it: a folded ask's words keep a usable width beside or above the press, at mid widths", async (t) => {
+// The press takes no width from a folded ask's words, at every width the press shares the card with the row. Each row is
+// compared with itself without the press, so no number depends on the fonts.
+test("thats-it: a folded ask's words are no narrower for the press, at phone and mid widths", async (t) => {
   const narrow = [];
   for (const [kind, ask, storage] of [["routed", AP_ASK, RPL_NEW], ["seen", TAI_HOMELESS, RPL_SEEN]]) for (const width of [390, 521, 600, 961]) {
     const page = await taiOpen(t, [ask], { storage, viewport: { width, height: 800 } }); if (!page) return;
     await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
-    const words = await page.locator(`li#row-${ask.id} .frow .ftext`).evaluate((e) => Math.round(e.getBoundingClientRect().width));
-    if (words < 170) narrow.push(`${kind} at ${width} px: ${words} px`);
+    const words = await page.locator(`li#row-${ask.id}`).evaluate((li) => {
+      const read = () => Math.round(li.querySelector(".frow .ftext").getBoundingClientRect().width);
+      const withPress = read();
+      li.querySelectorAll(".closeask, .closewhy").forEach((e) => e.remove());
+      [li, ...li.querySelectorAll(".askd")].forEach((e) => e.classList.remove("askd"));
+      return { withPress, without: read() };
+    });
+    if (words.withPress < words.without) narrow.push(`${kind} at ${width} px: ${words.withPress} px, ${words.without} px without the press`);
   }
-  assert.deepEqual(narrow, [], "the folded ask's words are narrower than 170 px");
+  assert.deepEqual(narrow, [], "the press narrows the folded ask's words");
 });
 
 test("thats-it: the press keeps its width while its save is under way", async (t) => {
