@@ -1281,6 +1281,19 @@ class ScanAll(unittest.TestCase):
             rows = scan(root)
         self.assertEqual(out.getvalue(), "")
         self.assertIn("lint/zz_copy.py:1: copied-lists:", str(rows))
+        # A child's row leaves out each argument vector (calls=False). A helper that joins its argument with `+` hands it
+        # on, so the literal given to it is one. An argument added after the head by `extend` or `+=` is a list still.
+        literal = py_list("cmd", TWELVE).split(" = ")[1].strip()
+        for name, build, found in (("joined by +", 'cmd = args + ["-v"]', 0),
+                                   ("added by extend", 'cmd = ["row-tool"]\n    cmd.extend(args)', 1),
+                                   ("added by +=", 'cmd = ["row-tool"]\n    cmd += args', 1)):
+            with self.subTest(name):
+                text = ("import subprocess\n\n\ndef tool(args):\n    %s\n    subprocess.run(cmd)\n\n\n"
+                        "def go():\n    tool(%s)\n" % (build, literal))
+                root, _ = make_repo("helper-%s" % name.replace(" ", "-").replace("+", "plus").replace("=", "is"),
+                                    base={"lint/one.py": text, "lint/two.py": text})
+                rows = scan(root, calls=False)[0]
+                self.assertEqual(len(rows), found, "%s: %r" % (name, rows))
 
     def test_all_on_another_repo_reads_no_row_of_this_one(self):
         root, _ = make_repo("other-stamp", base=self.READY_LIST)
