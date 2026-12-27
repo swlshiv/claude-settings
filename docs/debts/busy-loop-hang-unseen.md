@@ -2,7 +2,7 @@
 
 **What.** The hang stop ends a step that is silent with no CPU advance, or whose lines only repeat. A child that prints nothing and keeps using CPU is neither, so nothing of ours stops it. In CI it runs to GitHub's 360-minute job limit.
 
-**Where.** `bin/verdict`: `hang_check`. `github-job-minutes` in `hooks/limits.json` is GitHub's job limit. A silent poll loop is note `hang-stop-poll-loop`, not this debt.
+**Where.** `bin/verdict`: `hang_check`. `github-job-minutes` in `hooks/limits.json` is GitHub's job limit. A silent poll loop is note `hang-stop-poll-loop`, not this debt. On 2026-12-26 a `run:` step of run 52014966133 stood 41 minutes, with no job log even after the cancel: either a lost runner or a silent busy child, and neither is proven.
 
 **Decision.** `hang-stop` (the hang stop rule). `ci-job-caps` (the CI job caps) holds the removed caps.
 

@@ -328,6 +328,14 @@ class Kinds(Case):
         self.start(main, env={"CLAUDE_CODE_REMOTE": "true"})
         self.assertEqual([e[1] for e in self.entered()], ["cloud"], "a cloud clone did not run exactly its own steps")
         self.assertEqual((git(main, "symbolic-ref", "HEAD"), git(main, "rev-parse", "HEAD")), before, "the branch moved")
+        probe = ("import json, sys\nsys.path.insert(0, %r)\nimport session_setup\n"
+                 "kind = session_setup.locate(sys.argv[1]).kind\nprint(json.dumps([kind, 'guard_core' in sys.modules]))\n" % HERE)
+        done = _nowindow.run([sys.executable, "-c", probe, main], capture_output=True, text=True,
+                             env=clean_env({"CLAUDE_CODE_REMOTE": "true"}))
+        self.assertEqual(done.returncode, 0, "the load probe failed:\n" + done.stderr)
+        kind, loaded = json.loads(done.stdout)
+        self.assertEqual(kind, "cloud-clone", "the probe did not reach the cloud read")
+        self.assertFalse(loaded, "the cloud read of session_setup loads guard_core, a large module, to read one variable")
 
     def test_worktree_inside_a_cloud_clone_is_a_worktree(self):
         self.repo([self.step("cloud", ["cloud-clone"]), self.step("tree", ["worktree"])])

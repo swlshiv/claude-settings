@@ -2931,6 +2931,77 @@ def mistake_problem(text):
     return MISTAKE_REASON % repr(clause[:80])
 
 
+# mail-receipt: `mail send` pushes a file, so its `sent` line proves no receipt; only a shown take does (decision
+# session-messages, "Receipt"). The ids are those of this turn's sends; the take may be shown anywhere in the records.
+# Cost: inside the Stop process, one pass over the turn and, only when it holds a send, one over the records.
+_MAIL_SEND_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+send\b")
+_MAIL_STATUS_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+status\b")
+_MAIL_SENT_LINE_RE = re.compile(r"^sent ([0-9a-f]{12}) to \S+", re.M)
+_MAIL_TAKEN_LINE_RE = re.compile(r"^([0-9a-f]{12}) taken\b", re.M)
+_MAIL_ROLE_NAME = r"(?:triage|coordinator|orchestrator|parent|page writer|consultant|lane)\b(?!\s+(?:CI|run|checks?|PR|branch)\b)"
+_MAIL_ROLE = r"(?:(?:the|that|my|our|its|a)\s+)?(?:[a-z-]+\s+)?" + _MAIL_ROLE_NAME
+_MAIL_CLAIM_RE = re.compile(
+    r"\b(?:mailed\b|(?:sent|told|messaged|relayed|reported|handed|asked|forwarded|notified)\b"
+    r"[^.;\n]{0,60}?\b(?:mail|message|" + _MAIL_ROLE_NAME + r"))"
+    r"|\b(?:queued|passed|flagged)\b[^.;\n]{0,60}?\b(?:to|for)\s+" + _MAIL_ROLE +
+    r"|\b(?:mail|message)\b[^.;\n]{0,40}?(?<!not )\b(?:sent|delivered|received)\b"
+    r"|\b(?:waiting|waits)\s+(?:for|on)\s+" + _MAIL_ROLE
+    + r"|\b" + _MAIL_ROLE_NAME + r"\s+(?:now\s+)?(?:(?:has|have)\s+(?:it|them|the\s+(?:mail|message|list|plan|acts?)|"
+    r"been\s+(?:told|sent|notified|asked|mailed))|is\s+(?:doing|handling)\s+(?:it|them))\b", re.I)
+_MAIL_UNTAKEN_RE = re.compile(
+    r"\b(?:not\s+(?:yet\s+)?(?:been\s+)?(?:taken|received)|untaken|unreceived|unconfirmed|no take|no receipt"
+    r"|awaiting\s+(?:its\s+|the\s+|a\s+)?(?:take|receipt))\b", re.I)
+_MAIL_NEGATED_RE = re.compile(r"(?:\b(?:not|never|no|nothing)\b|n't\b)(?:\s+(?:yet|been|have|has))*\s*$", re.I)
+_MAIL_QUOTED_RE = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”")
+
+
+def _claims_receipt(text):
+    """True when a sentence of the reply claims a mail reached a session and that sentence says nothing of the missing
+    take. A claim is read outside code and quotes; the words that clear it count inside them too."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", re.sub(r"```.*?```", " ", text, flags=re.S)):
+        if _MAIL_UNTAKEN_RE.search(sentence):
+            continue
+        said = _MAIL_QUOTED_RE.sub(" ", sentence)
+        if any(not _MAIL_NEGATED_RE.search(said[:m.start()]) for m in _MAIL_CLAIM_RE.finditer(said)):
+            return True
+    return False
+
+
+def _shell_outputs(records, command_re):
+    """The result text of each shell call in `records` whose command matches `command_re` and that did not fail."""
+    failed = failed_tool_use_ids(records)
+    ids = {u.get("id") for r in records if not r.get("isSidechain") for u in tool_uses(r)
+           if u.get("name") in SHELL_TOOLS and isinstance(u.get("input"), dict)
+           and command_re.search(str(u["input"].get("command", "")))} - failed
+    out = []
+    for r in records:
+        for b in tool_results(r) if r.get("type") == "user" else ():
+            if b.get("tool_use_id") in ids:
+                body = b.get("content")
+                if isinstance(body, list):
+                    body = "".join(x.get("text", "") for x in body if isinstance(x, dict))
+                out.append(str(body or ""))
+    return out
+
+
+def mail_claim_problem(records, turn, text):
+    """The refusal when the reply claims a mail send of `turn` reached its session and no `mail status` result shows its
+    take, else ''. A reply that says it is not yet received passes."""
+    if not _claims_receipt(text):
+        return ""
+    sent = [i for out in _shell_outputs(turn, _MAIL_SEND_CMD_RE) for i in _MAIL_SENT_LINE_RE.findall(out)]
+    if not sent:
+        return ""
+    taken = {i for out in _shell_outputs(records, _MAIL_STATUS_CMD_RE) for i in _MAIL_TAKEN_LINE_RE.findall(out)}
+    waiting = [i for i in sent if i not in taken]
+    if not waiting:
+        return ""
+    return owner_line(
+        "Mail receipt guard",
+        "the reply says a mail reached its session, but no `mail status` result shows a take of " + ", ".join(waiting)
+        + ". A `sent` line proves a push only: until the take, the sentence that claims it says `sent, not yet received`")
+
+
 def _on_lane_branch(hook):
     """True when the checkout at the hook's cwd is on a lane/ branch. A detached HEAD, no checkout and a failed branch
     read are each False; a failed import raises. Cost: one git start a Stop, kept on `hook` for the second asker."""
@@ -5813,6 +5884,11 @@ def _stop_hook():
     # A session that no owner typed in, such as a lane fed by peers, is read from its last message.
     relay.append(unlisted_page_call_refusal(turn if last_human_idx is None else after))
     relay.append(notification)
+    try:
+        relay.append(mail_claim_problem(records, turn, text))
+    except Exception as exc:  # a read that could not run is UNKNOWN, never a block
+        print("mail receipt guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
+              % type(exc).__name__, file=sys.stderr)
     cannot = ""
     if last_human_idx is not None and cannot_refused is not None:
         try:
