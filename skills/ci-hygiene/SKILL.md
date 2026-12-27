@@ -270,6 +270,7 @@ lint is owed.
     yours or a flake.
     A step that only keeps a measurement, a trace or a log for later takes `continue-on-error: true`. A step whose
     file a later job needs does not take it, and whoever reads such a file treats a missing one as missing, never as zero.
+    A step that runs only on a red job does not need it.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
