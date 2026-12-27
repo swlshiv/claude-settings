@@ -1138,14 +1138,30 @@ def _plain_words(words):
     return [word[2:] if word.startswith("./") else word for word in words if not re.match(r"\w+=", word)]
 
 
+def _past_script_wrappers(words):
+    """The words of one pipeline stage without each wrapper that hands its command to a python, perl, ruby or node
+    (`timeout 5 python3 f` reads as `python3 f`). A wrapper of any other command stays, and so does `eval` or `ssh`."""
+    out, at = [], 0
+    while at < len(words):
+        if basename(words[at]) in COMMAND_WRAPPERS:
+            command, _ = _walk_wrappers(tuple(words[at:]))
+            if command and _SCRIPT_RUNNER(basename(words[at + command])):
+                at += command
+        out.append(words[at])
+        at += 1
+    return out
+
+
 def _runs_written_file(text: str, headers, runner=_RUNNER) -> str:
     """The word that runs a file a heredoc writes, else '': the first `runner` word of its pipeline (by default a
     shell, an interpreter or a wrapper: `sh < f`, `cat f | sh`, `timeout 5 sh f`), or the file itself when it is
     the command (`./f`). A read such as `wc -c f` runs nothing. The word is compared as written, so `$HOME/f`
-    matches only itself."""
+    matches only itself. With `_SHELL_RUNNER` a wrapper is read by the command it runs (`_past_script_wrappers`)."""
     written = {word for header in headers for word in _plain_words(_WRITE_TARGET.findall(header))}
     for pipeline in re.split(r"\n|;|&&|\|\||&", _WRITE_TARGET.sub(" ", text)) if written else ():
         stages = [_plain_words(_WORDS(stage)) for stage in pipeline.split("|")]
+        if runner is _SHELL_RUNNER:
+            stages = [_past_script_wrappers(words) for words in stages]
         runs = next((word.rsplit("/", 1)[-1] for words in stages for word in words
                      if runner(word.rsplit("/", 1)[-1])), "")
         for words in stages:
