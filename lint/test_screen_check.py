@@ -398,6 +398,25 @@ class ScreenCheck(unittest.TestCase):
             # Three pictures' takes, the outer screen's two and the home screen's, end before the first picture does.
             self.assertGreaterEqual(int(first.group(1)), 3 * still * 10, "an outer-screen take is the first: " + line)
 
+        # The outer screen's screenshots each fail once, so its takes are slower than a picture's. Their times are no
+        # picture's budget: the first picture, drawn late, keeps its takes.
+        case = Case("timed-outer-budget", screens=["s%d" % n for n in range(10)])
+        code, out = case.run("--pose", "folded", "--theme", "light", FAKE_CLOCK="10", FAKE_TAKES=json.dumps(
+            {".outer-before.png": ["fail", "home"] * still, ".outer-after.png": ["fail", "app"] * still,
+             "-screen s0|folded|light": ["blank"] * constant("RETAKES", 10) + ["app"]}))
+        with self.subTest("outer-not-budgeted"):
+            self.assertEqual(code, 0, "the outer screen's takes cost a picture its own:\n" + out[-2000:])
+            self.assertEqual(len(case.takes("folded-light-s0.png")), still + constant("RETAKES", 10), out[-2000:])
+
+        # A stop during the outer-screen takes: none of them is a picture.
+        case = Case("timed-outer-stop")
+        code, out = case.run("--pose", "folded", "--theme", "light", FAKE_TERM_SHOT="folded|light")
+        self.assertEqual(case.read("failed"), "folded|light", out)
+        self.assertEqual(case.takes(".home.png"), [], "the stop came after the outer-screen takes:\n" + out)
+        line, listed = self.timed(out)
+        with self.subTest("outer-stop-not-listed"):
+            self.assertEqual(listed, [], "an outer-screen take is listed as a picture: " + line)
+
         # Two pictures of three are drawn late, so their time to the last take is not their time to the third.
         case = Case("timed-median")
         late = ["blank"] * 5 + ["app"]
@@ -617,6 +636,18 @@ class ScreenCheck(unittest.TestCase):
             self.assertEqual(code, 0, "a late picture had no time although the hold had it:\n" + out[-2000:])
             self.assertEqual(len(case.takes("folded-light-s3.png")), 2 * still, out[-2000:])
 
+        # A busy Mac, at 12 s a screenshot: six pictures are drawn late and s2 never holds still. A picture's budget is its
+        # time to its STILL-th take, so its retakes raise no estimate for the pictures to come, and no take is cut.
+        names = ["s%d" % n for n in range(12)]
+        case = Case("late-busy", screens=names)
+        looks = {"-screen %s|pro|light" % n: ["blank", "blank", "app-" + n] if at < 6 else ["app-" + n]
+                 for at, n in enumerate(names)}
+        looks["-screen s2|pro|light"] = ["x%d" % n for n in range(20)]
+        code, out = case.run("--pose", "pro", "--theme", "light", FAKE_CLOCK="12", FAKE_TAKES=json.dumps(looks))
+        with self.subTest("retakes-raise-no-budget"):
+            self.assertEqual(code, 0, "the retakes of earlier pictures cost a later one its takes:\n" + out[-2000:])
+            self.assertEqual(len(case.takes("pro-light-s2.png")), still + constant("RETAKES", 10), out[-2000:])
+
     def test_a_picture_that_never_holds_still_is_kept_at_the_bound(self):
         takes = constant("STILL", 3) + constant("RETAKES", 10)
         case = Case("spinner")
@@ -729,7 +760,11 @@ class ScreenCheck(unittest.TestCase):
             with self.subTest("slow", screens=count):
                 names = ["s%d" % n for n in range(count)]
                 case = Case("slow-%d" % count, screens=names)
-                code, out = case.run("--pose", "pro", "--theme", "light", FAKE_CLOCK="30")
+                # In the set that does not fit, one picture stays blank among drawn ones: the app draws, so the cause
+                # is still the busy Mac.
+                blank_one = {} if fits else {"-screen s0|pro|light": ["blank"]}
+                code, out = case.run("--pose", "pro", "--theme", "light", FAKE_CLOCK="30",
+                                     FAKE_TAKES=json.dumps(blank_one))
                 taken = sum(1 for n in names if case.takes("pro-light-%s.png" % n))
                 if fits:
                     self.assertEqual((code, taken), (0, count), "a set that fits did not run to its end:\n" + out)
