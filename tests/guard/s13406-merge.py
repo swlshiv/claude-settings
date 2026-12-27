@@ -994,11 +994,14 @@ def role_use(tool_id, name, tool_input=None):
         {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input or {}}]}})
 
 
-def role_result(tool_id, text, tool_use_result=None):
+def role_result(tool_id, text, tool_use_result=None, is_error=False):
     """The user line that carries the text result of call `tool_id`. `tool_use_result`, when given, is the line's top-level
-    toolUseResult: the harness's structured result, which a background start names its job in (backgroundTaskId)."""
-    line = {"type": "user", "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}}
+    toolUseResult: the harness's structured result, which a background start names its job in (backgroundTaskId).
+    `is_error` marks the block as a failed or refused call, as the harness does."""
+    block = {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}
+    if is_error:
+        block["is_error"] = True
+    line = {"type": "user", "message": {"role": "user", "content": [block]}}
     if tool_use_result is not None:
         line["toolUseResult"] = tool_use_result
     return json.dumps(line)
