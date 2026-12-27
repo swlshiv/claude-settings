@@ -5074,10 +5074,11 @@ JS_ENDS = sorted(guard_browser._JS_EXT)  # what a relative import may leave off
 MAP_SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "plain-english-map", "scripts")
 # The `pattern)` that opens a `case` arm, with the `case ... in` before it on a one-line case. Something must follow
 # it, so the end of a subshell or a substitution is left alone. An alternative arm is split at its bar before this.
-CASE_ARM = re.compile(r"""^\s*(?:(?:do|then|else|\{)\s+"""  # the word that opens a body may stand before it,
-                      r"""|(?:function\s+[\w.:-]+(?:\s*\(\s*\))?|[\w.:-]+\s*\(\s*\))\s*)*"""  # and so may a function head
+CASE_ARM = re.compile(r"""^\s*(?:(?:do|then|else|\{)\s+)*"""  # the word that opens a body may stand before it
                       r"""(?:case\s+(?:"[^"\n]*"|(?:\$\([^()\n]*\)|`[^`\n]*`|\$(?!\()|[^\s$`])+)\s+in\s+)?"""
                       r"""\(?(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s()"'`$\\;&|<>])+\s*\)(?=\s*[^\s)])""")
+# The head of a function, `name()` or `function name`. The body behind it is read as the same line outside one is.
+FUNCTION_HEAD = re.compile(r"^\s*(?:function\s+[\w.:-]+(?:\s*\(\s*\))?|[\w.:-]+\s*\(\s*\))\s*")
 SHELL_SET = re.compile(r"([A-Za-z_]\w*)(\+?)=(.*)", re.S)
 JOB_LIST = re.compile(r"\$\(\s*jobs\s+-[rs]*p[rs]*\s*\)|`\s*jobs\s+-[rs]*p[rs]*\s*`")  # the script's own jobs, as `$!`
 # Only the `.launch...(` half of a launch: a comment may stand between it and the browser's name.
@@ -5274,7 +5275,7 @@ def kill_reads(script):
             if not segment.strip():
                 calls.append((None, end))
                 continue
-            tokens = segment_tokens(CASE_ARM.sub("", segment))
+            tokens = segment_tokens(CASE_ARM.sub("", FUNCTION_HEAD.sub("", segment)))
             index = resolve_command(tokens) if tokens else None
             if index is not None:
                 if any(word == "command" and re.fullmatch("-p?[vV]p?", flag)
