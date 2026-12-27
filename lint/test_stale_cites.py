@@ -4667,10 +4667,10 @@ class TreeRootTests(StaleCase):
         self.assertEqual(sorted(found), [("README.md", 1, "STALE003")])
 
     def test_a_moved_file_is_named_in_a_field_and_a_gone_one_names_none(self):
-        repo = self.repo({"README.md": "See `src/old.py`.\nSee `src/gone.py`.\n"})
+        repo = self.repo({"lib/tools/new.py": "x = 1\n", "README.md": "See `src/tools/new.py`.\nSee `src/gone.py`.\n"})
         found = self.scan(repo.repo)
         moved, gone = found[("README.md", 1, "STALE003")][0], found[("README.md", 2, "STALE003")][0]
-        self.assertEqual((getattr(moved, "moved_to", None), getattr(gone, "moved_to", None)), ("lib/old.py", None))
+        self.assertEqual((getattr(moved, "moved_to", None), getattr(gone, "moved_to", None)), ("lib/tools/new.py", None))
 
     def test_the_tree_mode_still_flags_an_elided_path_and_a_notes_or_readme_hint(self):
         # The child's probe leaves these out; the check this repo's own CI runs keeps them.

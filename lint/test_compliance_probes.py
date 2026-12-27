@@ -10286,16 +10286,49 @@ class ChildRows:
 
 
 class ChildStaleCites(ChildRows, unittest.TestCase):
-    """`stale-cites <child>`: a cite whose line anchor is gone, and a dead path whose new place the checker names."""
+    """`stale-cites <child>`: a cite whose line anchor is gone, and a dead path whose new place the checker names. It names one
+    only for one file of the same name that holds like content or sits in a folder of the same name."""
 
-    TREE = {"lib/old.py": "x = 1\n", "src/keep.py": "x = 1\n"}
+    TREE = {"src/keep.py": "x = 1\n"}
+    BODY = "".join("def step_%d():\n    return %d\n" % (n, n) for n in range(12))  # enough lines to be like or unlike
 
-    def child(self, files):
-        return self.repo({**self.TREE, **files})
+    def child(self, files, moves=(), removed=()):
+        """`moves`: (old, new, text at new) of a file that git history holds at `old`. `removed`: paths that history holds
+        and HEAD does not."""
+        first = {old: self.BODY for old, _, _ in moves}
+        first.update({rel: self.BODY for rel in removed})
+        repo = self.repo({**self.TREE, **first, **files})
+        for old, new, text in moves:
+            os.makedirs(os.path.dirname(os.path.join(repo.root, new)), exist_ok=True)
+            repo.git("mv", old, new).write(new, text)
+        for rel in removed:
+            repo.git("rm", "-q", rel)
+        return repo.commit() if moves or removed else repo
 
     def test_a_cite_of_a_moved_file_is_a_gap_that_names_the_new_place(self):
-        repo = self.child({"README.md": "# Child\n\nSee `src/old.py`.\n"})
-        self.gaps(repo, "stale-cites", "  README.md line 3: gap - STALE003 src/old.py moved to lib/old.py")
+        line = "  README.md line 3: gap - STALE003 src/%s moved to lib/%s"
+        cite = {"README.md": "# Child\n\nSee `src/old.py`.\n"}
+        for name, kwargs, want in (
+                ("the same content", {"files": cite, "moves": [("src/old.py", "lib/old.py", self.BODY)]}, "old.py"),
+                ("one line changed", {"files": cite, "moves": [("src/old.py", "lib/old.py", self.BODY + "# more\n")]}, "old.py"),
+                ("a folder of the same name, with no history",
+                 {"files": {"README.md": "# Child\n\nSee `src/tools/old.py`.\n", "lib/tools/old.py": "y = 2\n"}},
+                 "tools/old.py")):
+            with self.subTest(name):
+                self.gaps(self.child(**kwargs), "stale-cites", line % (want, want))
+
+    def test_a_file_that_only_shares_the_name_is_no_new_place(self):
+        cite = {"README.md": "See `src/specs/plan.md`.\n", "agents/plan.md": "# An agent\n\nIt reads a brief.\n"}
+        for name, kwargs in (("the old path never was", {"files": cite}),
+                             ("the old file was deleted", {"files": cite, "removed": ["src/specs/plan.md"]})):
+            with self.subTest(name):
+                got, out, err = self.child(**kwargs).probe("stale-cites")
+                self.assertEqual((got in (0, 1), out.startswith("stale-cites: ")), (True, True), "%r %r" % (out, err[:300]))
+                named = [row for row in out.splitlines() if "agents/plan.md" in row]
+                self.assertEqual(named, [], "a new home is named for a file that only shares the name")
+                for row in out.splitlines():
+                    if "src/specs/plan.md" in row:
+                        self.assertIn("no such file", row)
 
     def test_an_anchor_past_the_end_of_its_file_is_a_gap(self):
         repo = self.child({"README.md": "# Child\n\nSee `src/keep.py:40`.\n"})
@@ -10306,15 +10339,17 @@ class ChildStaleCites(ChildRows, unittest.TestCase):
         self.assertIn("src/keep.py:40", found[0])
 
     def test_each_moved_cite_of_one_line_is_its_own_gap_and_a_gone_one_beside_it_is_none(self):
-        repo = self.child({"lib/two.py": "x = 1\n", "README.md": "See `src/old.py`, `src/gone.py` and `src/two.py`.\n"})
+        repo = self.child({"README.md": "See `src/old.py`, `src/gone.py` and `src/two.py`.\n"},
+                          moves=[("src/old.py", "lib/old.py", self.BODY), ("src/two.py", "lib/two.py", self.BODY)])
         self.gaps(repo, "stale-cites", "  README.md line 1: gap - STALE003 src/old.py moved to lib/old.py",
                   "  README.md line 1: gap - STALE003 src/two.py moved to lib/two.py")
 
     def test_what_is_no_move_is_in_shape(self):
+        # Each hint sits in a folder of the cite's name, so only the named thing keeps it from a move.
         for name, files in (("a file that is gone with no new place", {"docs/a.md": "We removed `src/gone.py`.\n"}),
-                            ("an elided path", {"docs/a.md": "See `src/.../old.py`.\n"}),
-                            ("a hint that names notes.md", {"lib/notes.md": "n\n", "docs/a.md": "See `src/notes.md`.\n"}),
-                            ("a hint that names README.md", {"lib/README.md": "n\n", "docs/a.md": "See `src/README.md`.\n"})):
+                            ("an elided path", {"lib/tools/old.py": "n\n", "docs/a.md": "See `src/.../tools/old.py`.\n"}),
+                            ("a hint that names notes.md", {"lib/tools/notes.md": "n\n", "docs/a.md": "See `src/tools/notes.md`.\n"}),
+                            ("a hint that names README.md", {"lib/tools/README.md": "n\n", "docs/a.md": "See `src/tools/README.md`.\n"})):
             with self.subTest(name):
                 self.said(self.child(files), "stale-cites", 0, "in shape")
 
@@ -10363,6 +10398,17 @@ class ChildArtifacts(ChildRows, unittest.TestCase):
     def test_no_decision_debt_or_step_is_not_applicable(self):
         self.said(self.child({"src/a.py": "x = 1\n"}, record=False), "artifacts", 0, "n/a")
 
+    def test_a_steps_read_that_git_fails_is_unknown(self):
+        repo = self.child({"docs/decisions/x.md": "plain\n"})
+        done = subprocess.run(["git", "-C", repo.root, "rev-parse", "origin/roadmap:roadmap/data/steps"], capture_output=True,
+                              text=True, check=True)
+        lost = done.stdout.strip()
+        os.remove(os.path.join(repo.root, ".git", "objects", lost[:2], lost[2:]))  # the branch is there, its steps are not
+        self.said(repo, "artifacts", 2, "unknown")
+
+    def test_a_layout_file_that_cannot_be_read_is_unknown(self):
+        self.said(self.child({EXTRAS: "{not json", "docs/decisions/x.md": "plain\n"}), "artifacts", 2, "unknown")
+
 
 class ChildCopiedLists(ChildRows, unittest.TestCase):
     """`lists <child>`: a list or a value that two product files of the child each spell."""
@@ -10386,6 +10432,45 @@ class ChildCopiedLists(ChildRows, unittest.TestCase):
         for name, first, second in cases:
             with self.subTest(name):
                 self.said(self.repo(first, second), "lists", 0, "in shape")
+
+    ARGS = '"-v", "error", "-i", "in.mp4", "-frames:v", "1", "-f", "rawvideo", "pipe:1"'
+
+    def test_two_like_argument_lists_are_no_copied_list(self):
+        head = "import subprocess\n\n\n"
+        argv = '["ffmpeg", %s]' % self.ARGS
+        plain = '["row-tool", "row-one", "row-two", "row-three", "row-four", "row-five"]'  # no option word, no known program
+        cases = [("handed to subprocess." + call, head + "def go():\n    subprocess.%s(%s)\n" % (call, plain))
+                 for call in ("run", "Popen")]
+        cases += [
+            ("handed to a helper that hands it on", head + "def tool(args):\n    subprocess.run(args)\n\n\n"
+             "def go():\n    tool(%s)\n" % plain),
+            # the shape of a child's ffmpeg calls: a named list, a splat in it, and a second list added to it
+            ("built in a name and then run", head + 'def go(path, *seek):\n    cmd = ["ffmpeg", "-v", "error", *seek, "-i", path, '
+             '"-frames:v", "1"]\n    cmd += ["-pix_fmt", "gray", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "pipe:1"]\n'
+             "    subprocess.run(cmd)\n"),
+            ("a program name and option words, handed nowhere here", "def command():\n    return %s\n" % argv)]
+        for name, text in cases:
+            with self.subTest(name):
+                self.said(self.repo({"server/a.py": text}, {"server/b.py": text}), "lists", 0, "in shape")
+
+    def test_a_list_of_facts_stays_a_list_beside_argument_lists(self):
+        run = "import subprocess\n\n\ndef go():\n    subprocess.run([\"ffmpeg\", %s])\n" % self.ARGS
+        for name, words in (("a word starts with a dash", ["row-one", "row-two", "-row-three", "row-four", "row-five", "row-six"]),
+                            ("file names", ["a.py", "b.py", "c.json", "-d.md", "e.txt", "f.yml"]),
+                            ("program names with no option word", ["git", "ffmpeg", "node", "npm", "cargo", "python3"])):
+            with self.subTest(name):
+                text = "ROWS = [%s]\n" % ", ".join('"%s"' % word for word in words)
+                repo = self.repo({"server/a.py": text, "server/run_a.py": run}, {"server/b.py": text, "server/run_b.py": run})
+                self.gaps(repo, "lists", "  server/b.py line 1: gap - held by server/a.py:1")
+
+    def test_an_index_that_git_cannot_read_is_unknown(self):
+        repo = self.repo({"server/a.py": ROW_LIST})
+        with open(os.path.join(repo.root, ".git", "index"), "wb") as handle:
+            handle.write(b"not an index")
+        self.said(repo, "lists", 2, "unknown")
+
+    def test_a_layout_file_that_cannot_be_read_is_unknown(self):
+        self.said(self.repo({EXTRAS: "{not json", "server/a.py": "x = 1\n"}), "lists", 2, "unknown")
 
     def test_the_ready_list_file_of_a_child_is_no_gap(self):
         repo = self.repo({".github/stamp.json": '{"merge": {"readyChecks": ["Unit tests"]}}\n'})
@@ -10416,8 +10501,8 @@ class ChildCiteRowsStrict(StrictSteps, unittest.TestCase):
         self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown"), lines)
 
     def test_strict_counts_each_stale_cite(self):
-        self.two_misses("stale-cites", {"lib/old.py": "x = 1\n", "src/keep.py": "x = 1\n",
-                                        "README.md": "See `src/old.py`.\nSee `src/keep.py:40`.\n"})
+        self.two_misses("stale-cites", {"lib/tools/old.py": "x = 1\n", "src/keep.py": "x = 1\n",
+                                        "README.md": "See `src/tools/old.py`.\nSee `src/keep.py:40`.\n"})
 
     def test_strict_counts_each_bare_artifact_link(self):
         self.two_misses("artifacts", {"docs/decisions/x.md": "%s\n%s\n" % (ARTIFACT_LINK, ARTIFACT_LINK)})
