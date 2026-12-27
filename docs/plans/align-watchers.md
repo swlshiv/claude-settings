@@ -77,7 +77,7 @@ small, M medium, L large).
 | Daily job (launchd and schtasks) | A timer by design. The installers write the job and load nothing (checked: `install_launchd.py` prints the load command; it calls no `launchctl`). Logs go to `launchd-sweep.log` and `launchd-sweep.err.log`. `hooks/daily_note.py` reads the error log. | Q4 (decided). | 4 | S |
 | Idle simulator tier | Lists devices and runs `xcrun simctl shutdown` under `--confirm` (checked: `sim_read_devices` and the `xcrun simctl shutdown` call in `janitor/sweep.py`). | Q4 (decided). | 4 | S |
 | Agent-end reap | Runs on SubagentStop. `settings.json` gives its entry no `timeout` field, so the app's command-hook limit applies (row `command-hook-timeout`, 600 s). Its build pass deletes trash in a detached child: `janitor/agent_end_reap.py` `reap_build_dirs` starts it with `Popen`, `start_new_session=True` and no time argument, and its code (`DELETE_CHILD`) is a bare `rmtree` loop with no time bound. The hook does not wait for it (record `build-dirs-reaped-at-agent-end`). | Give the child a hang stop, not a time limit (decision `hang-stop`: no arbitrary time limits, only hangs). State the cost. Split the record by stage. | no | M |
-| Agent-end payload log | Written under a lock file, capped at 200 rows. Its reader is `hooks/daily_note.py` (`agent_end_failures`) (record `agent-end-reap-stops-what-a-finished-agent-left`). | None. | no | none |
+| Agent-end payload log | Written under a lock file, capped at 200 rows. Its reader is `hooks/daily_note.py` (`agent_end_failures`) (record `agent-end-reap-stops-leftovers`). | None. | no | none |
 | Repo reaper (npm `reap:worktrees`) | Removed. The sweep ignores a repository's `reap:worktrees` script (`janitor/test_sweep.py`). | None. Q7 is decided. | no | none |
 | `install_schtasks.resolve_primary_checkout` | The local copy is gone. Both installers refuse through `janitor/install_job.py`, which calls `guard.primary_checkout`. | Done. | no | S |
 | `sim-lease` (`bin/sim-lease`) | A 2 s poll inside `take` (from the map; unchecked). | Keep it. Add a cost test. Fix the docstring. | no | S |
@@ -96,7 +96,7 @@ small, M medium, L large).
   `merge.py` has two loops of its own.
 - **Process scans.** One process scan per session end, not two (inferred from the map; unchecked). Q4 (decided) keeps the machine-wide scan in the daily job.
 - **Agent-end reap.** One record for the reap and its payload log. The process tiers keep their own record,
-  `unattended-sweep-stops-proven-orphans`.
+  `sweep-stops-proven-orphans`.
 - **Load definitions.** The guard reads memory and disk, and on darwin the CPU too (owner B1 a, 2026-12-03 18:02 CST, supersedes `load-def-memory-disk-309a` on darwin; decision `machine-load-brake`). `sim-lease` reads `vm.loadavg`. Q6 is open. Owner items 304 and 309 picked one shared definition, memory and disk only (rulings `load-def-shared-304a` and `load-def-memory-disk-309a`). `hooks/guard_load.py` is not on main.
 
 ## 4. Deletes
@@ -105,7 +105,7 @@ Nothing here is deleted before its owner question is ruled. Each delete names it
 
 - **`janitor-runs.jsonl`.** `janitor/sweep.py` writes it, in `default_run_log_path`. A reader exists: `read_last_runs` in the same file (Q5, ruling `watchers-log-reader-249b`).
 - **Loose-process tier in the hook run.** It reports only. The hook sends its output to DEVNULL (line 257).
-  So the run has no reader for it. The SessionEnd run skips it (decision `the-janitor-is-one-machine-wide-sweep`). Its scan cost is unchecked. Q4 is decided.
+  So the run has no reader for it. The SessionEnd run skips it (decision `janitor-one-machine-wide-sweep`). Its scan cost is unchecked. Q4 is decided.
 - **Stall watcher.** Kept (Q1a, decided). Not a delete.
 
 ## 5. Lanes, smallest first
@@ -137,7 +137,7 @@ Lane 1 needs no answer. A lane that waits on a question says so in its report.
 
 **Q3. `ci_wake`. Decided:** a named exception, with its cost stated (Cockpit item 180, pick a). Its lifetime is ruled (rule 1; `stall-watch-exceptions-180a`). Home: decision `ci-wait-reads-run-status`.
 
-**Q4. SessionEnd scope and the daily timer. Decided.** The daily timer is a named exception, with its cost stated (Cockpit item 180, pick a). The SessionEnd half is ruling `watchers-sessionend-250a`, confirmed by ruling `own-828-a-sessionend-this-repo-only` (owner, page item 828 a, 2026-11-14 19:57:58 CST): one repository at SessionEnd, machine-wide only in the daily job. The 250a answer time is not on record. Home: decision `the-janitor-is-one-machine-wide-sweep`. Lane 5, branch `sessionend-this-repo-only`, carries the change. The record says the hook sweeps one repository, and the code also scans every process and lists simulators.
+**Q4. SessionEnd scope and the daily timer. Decided.** The daily timer is a named exception, with its cost stated (Cockpit item 180, pick a). The SessionEnd half is ruling `watchers-sessionend-250a`, confirmed by ruling `own-828-a-sessionend-this-repo-only` (owner, page item 828 a, 2026-11-14 19:57:58 CST): one repository at SessionEnd, machine-wide only in the daily job. The 250a answer time is not on record. Home: decision `janitor-one-machine-wide-sweep`. Lane 5, branch `sessionend-this-repo-only`, carries the change. The record says the hook sweeps one repository, and the code also scans every process and lists simulators.
 
 **Q5. Logs with no reader. Decided** by ruling `watchers-log-reader-249b` (Cockpit item 249, pick b: "Name a reader for each"). The answer time is not on record. Each log gets a named reader in its record, and none is deleted. `hooks/daily_note.py` reads the agent-end payload log and the launchd error log. Keep `guard.log`, with a rotating cap.
 
@@ -172,7 +172,7 @@ One line each, with the reason the text stays.
 - janitor: "Each new rule gets a row in rule_mechanisms.json". Unmeasured.
 - GUIDE: "runs against every repository" omits roots detail. The GUIDE covers roots later.
 - session-end record: "owner ask, undated" constant. An undated owner ask. Cannot be dated.
-- session-end record title: already says armed. The file name keeps "disarmed" by design. No change.
+- session-end record title: already says armed. No change.
 - `session_end_sweep.py` comment on the Windows job. Checked true (`checks-windows-sweep` runs the sweep and mutation suites).
 - `install_schtasks.py` docstring named a missing `install_launchd` function. Fixed in this change.
 - daily installers: "the job is loaded on any machine". Unmeasured.

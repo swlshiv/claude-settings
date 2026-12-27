@@ -18,7 +18,7 @@ Records and prose covers how written records and prose are shaped, placed, cited
 - record: ruled-store-one-home
 - record: rulings-declare-kind
 - record: rulings-land-once-per-sitting
-- record: memory-is-never-a-rulings-only-home
+- record: memory-never-rulings-only-home
 - record: outbox-ruling-home-check
 - record: notes-merge-union
 - record: lists-one-line-per-item

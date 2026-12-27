@@ -194,14 +194,29 @@ def ready_list_at_head(wt, checks):
 
 def base_read_phrases(wt, base, failing, body=None):
     """-> {declared name: the base phrase of its failing row} for `failing`, a list of (declared name, job, bare step name) of ready checks that FAILed in the tree `wt`.
-    The one home of the base read: each check runs once, alone (`--step`), through ci_job_run in one detached worktree of the merge base of HEAD in `wt` and origin/`base`
+    The one home of the base read: each check runs once (`--step`), through ci_job_run in one detached worktree of the merge base of HEAD in `wt` and origin/`base`
     (add_worktree), which is dropped on every path. The tip of the base is not read: a checkout behind it would blame the change for what the base gained since. The worktree has the repo's history, so a check that reads git sees what it sees on the base. It never touches `wt`: no checkout, no index write.
+    The copy holds no packages, so each install step above the check in its job (installs_before), listed in merge.readyChecks or not, runs in the same ci-job run, once per job; a pip install does not run.
+    A check that does not pass where one of those installs did not pass reads `base not read: install step <X> did not pass on <sha9>`; an install that CI skips (its if: reads false) blocks nothing.
     The phrase is `passes on <sha9>: this change broke it`, `also fails on <sha9>` (the sha9 of the merge base), or `base not read: <reason>`, the last for a base that is absent, a base
     with no merge base (`git merge-base` empty or non-zero: no copy is made), a copy that cannot be made, and a run that is unknown (a crash, a timeout, no line for the check). It never guesses: only a PASS or a FAIL line of the check itself names the base. The phrase lifts nothing; the caller keeps the row a fail.
     ci-job's rerun cache serves a passing base (the same merge base commit in another tree hits); a fail is not saved, so it runs again.
-    Cost: a base with no failing check costs nothing. Otherwise one `git rev-parse`, one `git merge-base`, one worktree add and remove, and one ci-job run per failing check."""
+    Cost: a base with no failing check costs nothing. Otherwise one `git rev-parse`, one `git merge-base`, one worktree add and remove, one ci-job run per failing check, and in those runs each install step above a failing check once per job."""
     if not failing:
         return {}
+    from workflow_steps import installs_before, job_block, job_workflow  # here, not at the top: merge.py rebinds each top-level name of this file
+
+    def base_installs(copy, job, step):  # the install steps above `step` in the copy; [] when its workflow cannot be read, which ci-job then says itself
+        path, _ = job_workflow(copy, job)
+        if not path:
+            return []
+        try:
+            with open(path, encoding="utf-8") as f:
+                return installs_before(job_block(f.read(), job), step)
+        except (OSError, UnicodeError):
+            return []
+
+    skipped_step = "--step named it, but it did not run (skipped)"  # how ci-job's detail opens for a named step its if: skips (a copy, as SCOPE_SKIP_DETAIL is)
     c, sha = _m.git(wt, "rev-parse", "--verify", "-q", f"origin/{base}^{{commit}}")
     if c or not sha:
         return {declared: f"base not read: origin/{base} is absent" for declared, _, _ in failing}
@@ -215,15 +230,24 @@ def base_read_phrases(wt, base, failing, body=None):
             tmp, copy = _m.add_worktree(wt, sha)
         except (_m.Stop, OSError, _m.subprocess.SubprocessError) as e:
             return {declared: f"base not read: no copy of {sha[:9]} ({' '.join(str(e).split())[:120]})" for declared, _, _ in failing}
+        ran = {}  # (job, step) -> (verdict, detail) of each step run in the copy, so an install runs once per job
         for declared, job, bare in failing:
-            raw = []
-            try:
-                state = _m.ci_job_run(copy, job, "--pinned", "--step", bare, "--base", f"origin/{base}", raw=raw, pr_body=body)[0]
-                verdict, _, detail = step_verdicts(raw, [bare], state)[0]
-            except (_m.Stop, OSError, _m.subprocess.SubprocessError) as e:
-                verdict, detail = "unknown", str(e)
+            above = base_installs(copy, job, bare)
+            names = [s for s in [*above, bare] if (job, s) not in ran]
+            if names:
+                raw = []
+                try:
+                    state = _m.ci_job_run(copy, job, "--pinned", *[a for s in names for a in ("--step", s)], "--base", f"origin/{base}", raw=raw, pr_body=body)[0]
+                    got = step_verdicts(raw, names, state)
+                except (_m.Stop, OSError, _m.subprocess.SubprocessError) as e:
+                    got = [("unknown", s, str(e)) for s in names]
+                ran.update({(job, s): (v, d) for v, s, d in got})
+            verdict, detail = ran[job, bare]
+            broken = next((s for s in above if ran[job, s][0] != "pass" and not ran[job, s][1].startswith(skipped_step)), None)
             if verdict == "pass":
                 phrases[declared] = f"passes on {sha[:9]}: this change broke it"
+            elif broken:
+                phrases[declared] = f"base not read: install step {broken} did not pass on {sha[:9]}"
             elif verdict == "fail":
                 phrases[declared] = f"also fails on {sha[:9]}"
             else:
@@ -237,8 +261,9 @@ def base_read_phrases(wt, base, failing, body=None):
     return phrases
 
 def pre_ready_rows(wt, n, base, checks, pre, body=None, part=None, passed_before=False):
-    """The pre-ready run. When `pre` is (root, host, info), it reads the open-PR clash of the PR's head info["head"] first (clash_verdict). A clash that fails or reads unknown prints its row and one
-    `not run NAME: the open-PR clash read failed first` line per ready check and for `debt retire`, and returns at once, before any ci-job run: -> ([that row], (the clash verdict, [], [])). The state is that verdict, fail or unknown, so a caller that reads only the state cannot pass it; run_ready_checks refuses on the row.
+    """The pre-ready run. When `pre` is (root, host, info), it reads the open-PR clash of the PR's head info["head"] first (clash_verdict). A clash that fails or reads unknown starts no ci-job run: it prints its row, then the debt answer, then one
+    `not run NAME: it needs a ci-job run here, and the open-PR clash must clear first` line per check of `checks`. The debt answer is the debt-close lint's own row for a head that closes no debt, and a `not run debt retire: ...` line
+    for a head that closes one, or whose close could not be read; `part` "checks" prints none. -> ([the clash row, the debt row if the lint ran], (the clash verdict, [], [])). The state is that verdict, fail or unknown, so a caller that reads only the state cannot pass it; run_ready_checks refuses on the rows.
     Otherwise it runs one ci-job run per job of `merge.readyChecks` `checks` in the tree `wt` (ready_job_groups), then, when `pre` is given, the debt-close lint of the head (it reads the head through `wt`'s git), once.
     `part` (with `pre`): "checks" runs everything but the debt-close lint, and "debt" runs the debt-close lint alone, with no clash read and no ci-job run. The draft step runs "checks" alone when the merge queue judges the close (queue_judges_close).
     The ready pass (`pre` given, and not the read-only run of fast_checks) runs in two phases (decision lanes-run-no-full-ci-job, the two phases): each job's first run passes `--cheap-first --hold-suites`, so bin/ci-job runs only that job's no-suite steps and holds its suite steps.
@@ -250,14 +275,23 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None, part=None, passed_before
     The head run is scoped (`ci-job --scoped`): a row whose scope flag reads false for this diff is a `skip` line, as CI skips it; the base read of a failing check is not.
     Each job's run gets the PR body (info["body"], else `body`, which a run with no `pre` passes) as PR_BODY, which the records-and-rules step (actions/claude-md-cites, a ready check by name) reads; with no body it reads unknown when it finds a gap.
     Cost of the six cheap checks (Hook catalog check, Retired names, Silent undo check, Ruling kind check, the Skill model rows and Project-ops roles fixture suites), measured through bin/ci-job on one machine, one run each: 1.4 s, 3.9 s, 2.4 s, 0.3 s, 7.1 s and 14.9 s, 30.0 s in all, no run past 20 s (the Glossary fixture suite, 112.4 s, is left out of the list). The Code check step (actions/code-check/code_check.py, ruff, mypy, ShellCheck and the comment check) is listed too: 13.6 s with the pinned tools cached, 0.2 s on a cached rerun (one local run, 14:33 CST Nov 24 2026); a first run on a machine with no cached tools is unmeasured. It joins the checks job's one ci-job run as one more step; it needs pipx, and with pipx absent it reads unknown. A machine with pipx but no cached tools and no network reads fail, not unknown: code_check.py names only a missing pipx or npx as "could not start". They join the checks job's own ci-job runs (its first run, or its second when the step runs a test file): the checks job starts ci-job twice in the ready pass, and the six add no start beyond those two; each step is one bin/verdict start and one shell, as every named step is. The silent-undo and ruling-kind steps read the base and head sha ci-job sets, the catalog step reads GITHUB_BASE_REF. No gh call and no GitHub read (merge/test_lane_lint.py test_six_cheap_checks_start_the_checks_job_twice_and_read_no_github).
-    Cost: one ci-job run per job; in the ready pass, with both jobs' first phases passing, each job that holds steps starts ci-job twice, and a first-phase miss adds no start (a ready check that names a local action adds no run of its own: its three probe steps are three bin/verdict starts and shells inside that run, a git diff, and one live GitHub read per Facts claim, which reads unknown when it fails), one debt-close lint (a scratch worktree and one Retire test run per closed debt), one cross_measure; for failing checks only, one worktree of the base and one more ci-job run per failing check (base_read_phrases), none for a pass; no file but ci-job's log and the temporary worktrees."""
+    Cost: one ci-job run per job; in the ready pass, with both jobs' first phases passing, each job that holds steps starts ci-job twice, and a first-phase miss adds no start (a ready check that names a local action adds no run of its own: its three probe steps are three bin/verdict starts and shells inside that run, a git diff, and one live GitHub read per Facts claim, which reads unknown when it fails), one debt-close lint (a scratch worktree and one Retire test run per closed debt), one cross_measure; for failing checks only, one worktree of the base, one more ci-job run per failing check and the installs above it (base_read_phrases), none for a pass; no file but ci-job's log and the temporary worktrees."""
     clash = None
     if pre and part != "debt":
         root, host, info, *act = pre  # a fourth item False is the read-only run (fast_checks): an idle red clash is read, never drafted
         clash = clash_verdict(root, n, base, host, info, draft_idle=act[0] if act else True)
         if clash[0] != "pass":  # the cheap read comes first: a counted clash refuses before any ci-job run is spent
-            _m.say(f"{clash[0]} {clash[1]}" + (f": {clash[2]}" if clash[2] else ""), *[f"not run {name}: the open-PR clash read failed first" for name in [*checks, "debt retire"]])
-            return [clash], (clash[0], [], [])
+            rows, waits = [clash], []
+            if part != "checks":  # under "checks" the merge queue judges the close, so no debt line
+                closes = closes_a_debt(wt, base, info, unread=None)
+                if closes is False:  # no Retire test to run: the lint is cheap
+                    rows.append(debt_verdict(wt, base, host, info))
+                else:
+                    why = "whether this head closes a debt could not be read" if closes is None else "this head closes a debt, so its Retire test would run here"
+                    waits.append(f"not run debt retire: {why}, and the open-PR clash must clear first")
+            _m.say(*[f"{v} {name}" + (f": {d}" if d else "") for v, name, d in rows], *waits,
+                   *[f"not run {name}: it needs a ci-job run here, and the open-PR clash must clear first" for name in checks])
+            return rows, (clash[0], [], [])
     body_ = pre[2].get("body") if pre else body  # the records-and-rules check reads the body; a body that is None is unread, and its probe reads unknown
     cheap_first = bool(pre) and (pre[3] if len(pre) > 3 else True)  # the ready pass only: the cheap-lints rows and --fast-checks (a fourth item False) keep their order
     groups = {} if part == "debt" else ready_job_groups(checks)
@@ -332,7 +366,7 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
     `covered` is {declared row: (verdict, link)} of the rows the draft run on GitHub already ran on this head (draft_ready_read), or a lane lint ran; `source` says on each such row's line where its verdict was read. A "pass" or "skip" row there is not run again; a "fail" row refuses, as a failed local row does,
     before any local run. The pass line still names every row of `checks`, and counts a covered skip. Every other row runs here, as when `covered` is empty.
-    A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal.
+    A clash that is not a pass refuses before any ci-job run: the covered rows and pre_ready_rows' clash lines are the whole output, and the refusal names each row that is not a pass. Otherwise every verdict line is printed before the refusal.
     The first act is the disk floor (refuse_full_disk: a full disk refuses before the wait and before any ci-job run; owner, 22:58 CST Dec 6 2026), then the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no local test run starts while the CPU is over the brake's limit.
     There is no wait when no local test run follows: `covered` holds every row, and the call runs no debt-close lint of a head that closes a debt (closes_a_debt): `part` "checks" runs none."""
     short = named[:9] if named else _m.git(wt, "rev-parse", "--short=9", "HEAD")[1]
@@ -353,8 +387,8 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     covered = covered or {}
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, [c for c in checks if c not in covered], pre, body, part,
                                         passed_before=any(v == "pass" for v, _ in covered.values()))
-    lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME and rows[0][0] != "pass"  # pre_ready_rows stopped at a clash row that is no pass: no job ran, so the bad-row refusal below names it. A stopped cheap phase whose only row is a passing clash is no lone clash: its state refuses
-    if state != "pass" and not lone_clash:
+    clashed = any(name == CLASH_ROW_NAME and v != "pass" for v, name, _ in rows)  # pre_ready_rows stopped at the clash: no job ran, so the bad-row refusal below names it
+    if state != "pass" and not clashed:
         message = "\n".join([f"the ready checks of {short} against {base} {'FAIL' if state == 'fail' else 'are unknown, not a pass'}:", *lines, *log,
                              f"#{n} stays a draft and nothing was pushed. {remedy} {READY_CHECKS_CITE}"])
         raise _m.LintFail(message, lines, log) if state == "fail" else _m.Stop(message)
@@ -407,7 +441,7 @@ def open_merge_worktree(root, info, base, host=None, n=None, announce=False):
 
 def fast_checks(root, cfg, n, host, info):
     """`merge <pr> --fast-checks`: the pre-ready run on a dry merge of the PR onto origin/<base> (open_merge_worktree), read-only. Prints one verdict line per check,
-    `pass NAME`, `fail NAME: why` or `unknown NAME: why`, and returns 0 only when every line is a pass, else 1. A clash that is not a pass prints its row and `not run NAME` lines instead (pre_ready_rows). Takes no lock, pushes nothing, marks nothing ready,
+    `pass NAME`, `fail NAME: why` or `unknown NAME: why`, and returns 0 only when every line is a pass, else 1. A clash that is not a pass runs no ready check: it prints its row, the debt answer and `not run NAME` lines (pre_ready_rows). Takes no lock, pushes nothing, marks nothing ready,
     posts no comment, and builds no records page. A repo with no merge.readyChecks prints one line `unknown pre-ready: no merge.readyChecks declared` and exits 1:
     a run that checked nothing is not a pass (the draft step keeps its "runs none" line). Works on a draft or a ready PR.
     It waits for the CPU first, as run_ready_checks does with a row left to run (caller `ready-checks`, no time cap). It keeps the wait and runs every row, with no `ready-rows` word and no read of the draft run: it is the run a person asks for to
@@ -528,17 +562,17 @@ def head_has_draft_workflow(root, head):
         raise _m.UnknownStop(f"the tree of {head[:9]} could not be read for the draft workflow ({' '.join(out.split())[:200]}), so whether a draft run is owed is unknown, not clear. Run again. {_m.UNKNOWN_CITE}")
     return bool(out.strip())
 
-def closes_a_debt(wt, base, info):
+def closes_a_debt(wt, base, info, unread=False):
     """True when the head of the PR (info["head"]) deletes or renames out a debt file against origin/<base>: the pre-ready run then starts that debt's Retire test here, so run_ready_checks waits for the CPU.
-    A read that cannot run is False: the debt check, here or in the merge queue run, then reads it again and says why."""
+    A read that cannot run is `unread`, False by default: the debt check, here or in the merge queue run, then reads it again and says why."""
     try:
         debt = _m.load_debt_retire()
     except ImportError:
-        return False
+        return unread
     try:
         return bool(debt.closes(wt, f"origin/{base}", info["head"]))
     except (debt.Unknown, OSError, _m.subprocess.SubprocessError):
-        return False
+        return unread
 
 def queue_judges_close(host):
     """True when the merge queue run judges a debt close, so the draft step runs no debt-close lint: the base has a merge queue and the repo is claude-settings, whose checks.yml runs the Debt retire check on that run

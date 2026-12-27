@@ -6,8 +6,12 @@ so this small suite is the one that runs alone and shows its red here. It shares
 merge.ci_job_run, not ReadyChecksRun's helper (merge/test_merge_ready_pass.py), because that file takes minutes to run.
 
 Cases:
-- ClashReadFirst.test_a_counted_clash_refuses_before_any_ci_job_run (red on the old code): a clash that fails or reads unknown refuses
-  with 0 ci-job calls. The printed rows name the clash and one `not run NAME` line per ready check and for `debt retire`.
+- ClashReadFirst.test_a_counted_clash_refuses_before_any_ci_job_run: a clash that fails or reads unknown refuses with 0 ci-job calls.
+  The printed rows name the clash, one `not run NAME` line per ready check, and the debt-close lint's own verdict.
+- ClashReadFirst.test_a_clash_on_a_queued_close_prints_no_debt_retire_line: part="checks" prints no `debt retire` line.
+- ClashReadFirst.test_a_clash_runs_no_retire_test_of_a_head_that_closes_a_debt: a closed or unreadable debt close prints `not run`.
+- ClashReadFirst.test_a_failing_debt_beside_a_clash_is_named_in_the_refusal.
+- ClashReadFirst.test_a_covered_row_prints_its_verdict_beside_a_clash (control).
 - ClashReadFirst.test_a_clean_clash_read_runs_every_ready_check (control): a clean clash read runs each ready check once.
 - ClashReadFirst.test_a_failing_no_suite_check_starts_no_suite_and_prints_not_run_lines (red on the old code): a no-suite check that
   fails stops the pass before any suite check starts; each suite check and `debt retire` print one `not run` line.
@@ -61,6 +65,7 @@ NO_SUITE = "Rules and records move together"  # a no-suite check: its step runs 
 ONE_JOB = [SUITE, NO_SUITE]  # one job, `checks`, with the suite listed ahead of the no-suite check
 READY_PREFIX = merge.READY_PASS_FMT.split(" (")[0]  # "merge: the ready checks"
 NOT_RUN_LINE = "not run %s: a cheaper ready check failed first"  # the line each check the cheap-first stop did not run prints
+CLASH_NOT_RUN = "not run %s: it needs a ci-job run here, and the open-PR clash must clear first"  # the line each uncovered check prints behind a clash
 HELD_LINE = "%-15s %s: held until the cheaper ready checks of every job have passed"  # the line a suite step --hold-suites leaves prints
 LINT_SUITE = "lint:Retired names, one word per meaning"  # job lint's suite: a lint test file, which ci-job holds
 LINT_NO_SUITE = "lint:records page"  # job lint's no-suite check (CHECKS names it too)
@@ -136,9 +141,11 @@ class ReadyPassCase(unittest.TestCase):
         self.addCleanup(cm.__exit__, None, None, None)
         self.wt = make_repo(self.case)
 
-    def run_with(self, action, pre=None, clash=("pass", "open-PR clash", ""), checks=CHECKS, suites=(), fails=(), held_state=None):
+    def run_with(self, action, pre=None, clash=("pass", "open-PR clash", ""), checks=CHECKS, suites=(), fails=(), held_state=None,
+                 debt=("pass", "debt retire", ""), closes=()):
         """Runs action(wt, checks, pre) on the repo with the ci-job run, the clash read and the debt read stubbed. suites, fails and held_state
-        are the fake's (fake_ci_job_run). -> a namespace: result (what action returned), refusal (the Stop it raised, or None), calls (ci-job
+        are the fake's (fake_ci_job_run). debt is the debt-close lint's row. closes is what the debt read of the head answers: the closed debts,
+        or "unread" for a read that cannot run. -> a namespace: result (what action returned), refusal (the Stop it raised, or None), calls (ci-job
         argv lists), started (the steps the fake started, in order), clash_calls, debt_calls, printed (every say line)."""
         calls, clash_calls, debt_calls, printed, started = [], [], [], [], []
 
@@ -148,7 +155,14 @@ class ReadyPassCase(unittest.TestCase):
 
         def debt_stub(*_a, **_k):
             debt_calls.append(1)
-            return ("pass", "debt retire", "")
+            return debt
+
+        unread = type("Unknown", (Exception,), {})
+
+        def closes_stub(*_a, **_k):
+            if closes == "unread":
+                raise unread("no history")
+            return list(closes)
 
         def say_spy(*lines):
             printed.extend(lines)
@@ -159,6 +173,7 @@ class ReadyPassCase(unittest.TestCase):
             stack.enter_context(mock.patch.object(merge._rp, "clash_verdict", clash_stub))
             stack.enter_context(mock.patch.object(merge._rp, "debt_verdict", debt_stub))
             stack.enter_context(mock.patch.object(merge, "say", say_spy))
+            stack.enter_context(mock.patch.object(merge, "load_debt_retire", lambda: types.SimpleNamespace(Unknown=unread, closes=closes_stub)))
             try:
                 result = action(self.wt, checks, pre)
             except merge.Stop as e:
@@ -166,10 +181,11 @@ class ReadyPassCase(unittest.TestCase):
         return types.SimpleNamespace(result=result, refusal=refusal, calls=calls, started=started, clash_calls=clash_calls,
                                      debt_calls=debt_calls, printed=printed)
 
-    def run_pass(self, pre=None, clash=("pass", "open-PR clash", ""), checks=CHECKS, suites=(), fails=(), held_state=None):
-        """merge.run_ready_checks, the draft step's entry, on the repo (run_with)."""
-        return self.run_with(lambda wt, names, pre_: merge.run_ready_checks(wt, 7, "main", names, pre=pre_), pre, clash, checks, suites, fails,
-                             held_state)
+    def run_pass(self, pre=None, clash=("pass", "open-PR clash", ""), checks=CHECKS, suites=(), fails=(), held_state=None, covered=None,
+                 part=None, **reads):
+        """merge.run_ready_checks, the draft step's entry, on the repo (run_with, which takes `reads`)."""
+        return self.run_with(lambda wt, names, pre_: merge.run_ready_checks(wt, 7, "main", names, pre=pre_, covered=covered, part=part),
+                             pre, clash, checks, suites, fails, held_state, **reads)
 
     def fast_checks_action(self, wt, names, _pre, host=None):
         """merge --fast-checks on the repo: the dry merge is the repo itself, and its drop is a no-op. Its refusal text goes to stderr, kept out of the run.
@@ -180,17 +196,48 @@ class ReadyPassCase(unittest.TestCase):
 
 
 class ClashReadFirst(ReadyPassCase):
+    def clash_pass(self, verdict="fail", **kw):
+        """A draft-step pass whose clash read answers `verdict`. -> (the run, its `not run` lines, its `debt retire` lines)."""
+        run = self.run_pass(pre=(self.wt, None, {"head": "h1", "body": ""}), clash=(verdict, "open-PR clash", "two open PRs touch the same file"), **kw)
+        self.assertEqual(run.calls, [], "a %s clash ran %d ci-job call(s) before it refused" % (verdict, len(run.calls)))
+        self.assertTrue(any(l.startswith(verdict + " open-PR clash") for l in run.printed), "the clash row is not printed: %r" % run.printed)
+        return run, [l for l in run.printed if l.startswith("not run ")], [l for l in run.printed if "debt retire" in l]
+
     def test_a_counted_clash_refuses_before_any_ci_job_run(self):
-        pre = (self.wt, None, {"head": "h1", "body": ""})
-        for verdict, expected in (("fail", merge.LintFail), ("unknown", merge.Stop)):
+        for verdict, expected, said in (("fail", merge.LintFail, "FAILs"), ("unknown", merge.Stop, "is unknown, not a pass")):
             with self.subTest(verdict=verdict):
-                run = self.run_pass(pre=pre, clash=(verdict, "open-PR clash", "two open PRs touch the same file"))
+                run, not_run, debt = self.clash_pass(verdict)
                 self.assertEqual(len(run.clash_calls), 1, "the clash read did not run once: %d call(s)" % len(run.clash_calls))
-                self.assertEqual(run.calls, [], "a %s clash ran %d ci-job call(s) before it refused" % (verdict, len(run.calls)))
-                self.assertTrue(any(l.startswith(verdict + " open-PR clash") for l in run.printed), "the clash row is not printed: %r" % run.printed)
-                not_run = [l[len("not run "):].split(": ", 1)[0] for l in run.printed if l.startswith("not run ")]
-                self.assertEqual(sorted(not_run), sorted([*CHECKS, "debt retire"]), "the not-run lines are not one per ready check and debt retire: %r" % not_run)
+                self.assertEqual(not_run, [CLASH_NOT_RUN % name for name in CHECKS], "the not-run lines are not one per ready check")
+                self.assertEqual((len(run.debt_calls), debt), (1, ["pass debt retire"]),
+                                 "the debt-close lint of a head that closes nothing did not run and print its verdict")
                 self.assertIs(type(run.refusal), expected, "the refusal type changed for a %s clash: %r" % (verdict, run.refusal))
+                self.assertIn("%s: %s open-PR clash." % (said, verdict), str(run.refusal), "the refusal does not name the clash row alone")
+
+    def test_a_clash_on_a_queued_close_prints_no_debt_retire_line(self):
+        run, not_run, debt = self.clash_pass(part="checks")
+        self.assertEqual(not_run[:len(CHECKS)], [CLASH_NOT_RUN % name for name in CHECKS], "scope: the checks' not-run lines are not printed")
+        self.assertEqual((run.debt_calls, debt), ([], []), "the merge queue judges the close, but the clash output names `debt retire`")
+
+    def test_a_clash_runs_no_retire_test_of_a_head_that_closes_a_debt(self):
+        for closes, line in ((["a-debt"], "not run debt retire: this head closes a debt, so its Retire test would run here, and the open-PR clash must clear first"),
+                             ("unread", "not run debt retire: whether this head closes a debt could not be read, and the open-PR clash must clear first")):
+            with self.subTest(closes=closes):
+                run, _not_run, debt = self.clash_pass(closes=closes)
+                self.assertEqual(run.debt_calls, [], "a Retire test ran behind a counted clash")
+                self.assertEqual(debt, [line], "the debt line does not say why no Retire test ran")
+
+    def test_a_failing_debt_beside_a_clash_is_named_in_the_refusal(self):
+        run, _not_run, _debt = self.clash_pass("unknown", debt=("fail", "debt retire", "a-debt [prose]: no proof"))
+        self.assertEqual(len(run.debt_calls), 1, "the debt-close lint did not run beside the clash")
+        self.assertIs(type(run.refusal), merge.LintFail, "a failed debt close beside an unread clash is no fail refusal: %r" % run.refusal)
+        self.assertIn("unknown open-PR clash, fail debt retire.", str(run.refusal), "the refusal does not name both bad rows")
+
+    def test_a_covered_row_prints_its_verdict_beside_a_clash(self):  # the control
+        run, not_run, _debt = self.clash_pass(covered={SUITE: ("pass", "https://example.invalid/run/1")})
+        self.assertIn("pass %s: read from the draft run on GitHub https://example.invalid/run/1" % SUITE, run.printed, "the covered row's verdict is not printed")
+        self.assertEqual([l for l in not_run if SUITE in l], [], "a covered row also prints as not run: %r" % not_run)
+        self.assertIsInstance(run.refusal, merge.Stop, "a clash beside a covered row did not refuse")
 
     def test_a_clean_clash_read_runs_every_ready_check(self):
         run = self.run_pass(pre=(self.wt, None, {"head": "h1", "body": ""}))

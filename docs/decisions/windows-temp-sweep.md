@@ -6,7 +6,7 @@ Owner, 2026-10-16: the sweep removes a session's temp folder, `%TEMP%\claude\<pr
 
 Owner, 2026-11-17 13:30 CST, on the own-leftover cleanup goal (`tools-clean-own-leftovers`): the step runs on every OS, Linux and Mac as well as Windows.
 
-The step is `janitor/temp_sweep.py`. The machine-wide janitor sweep (`the-janitor-is-one-machine-wide-sweep`) runs it, in a preview and under `--confirm`. It runs in each full sweep that is inside its deadline: the daily job, a person's full run and the SessionEnd run.
+The step is `janitor/temp_sweep.py`. The machine-wide janitor sweep (`janitor-one-machine-wide-sweep`) runs it, in a preview and under `--confirm`. It runs in each full sweep that is inside its deadline: the daily job, a person's full run and the SessionEnd run.
 
 1. The transcript decides. Idle means that the transcript `projects/<project>/<session id>.jsonl` changed more than 24 hours ago. The folder's own mtime does not count.
 2. When unsure, keep. No transcript, an unreadable one, or one dated in the future means keep. So does a live session process, an unreadable sessions folder or session reader, or a link in the path.

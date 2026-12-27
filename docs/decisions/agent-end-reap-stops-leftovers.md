@@ -3,7 +3,7 @@
 Kind: process
 Home: janitor/agent_end_reap.py
 
-Governing record: `unattended-sweep-stops-proven-orphans` (a sweep stops only proven orphans).
+Governing record: `sweep-stops-proven-orphans` (a sweep stops only proven orphans).
 
 ## The ruling
 
