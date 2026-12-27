@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 84e59263c1f37b6df74419fb1fbd081006928d5e
+Built from commit f3415826217ed497e08bf0be782c5654d4fc8966
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -623,7 +623,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cloud-container-suite-reds` | Some cases of `hooks/test_guard.py` fail in a cloud session and pass in the merge queue's run. | [`docs/debts/cloud-container-suite-reds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cloud-container-suite-reds.md) |
 | `code-check-cold-install-fails` | A pinned tool that cannot start, such as a pipx or npx install with no route to the index, reads unknown. | [`docs/debts/code-check-cold-install-fails.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/code-check-cold-install-fails.md) |
 | `code-check-pin-drift` | `bin/ste-changed` warns when CI pins the ste-lint or zizmor action at a commit whose files differ from the session's copy. | [`docs/debts/code-check-pin-drift.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/code-check-pin-drift.md) |
-| `comment-check-unknown-passes` | When the comment check exits 2, for example because `--base` names a ref that does not exist, `code_check.py` prints "comment check: unknown" and adds no failure. | [`docs/debts/comment-check-unknown-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-check-unknown-passes.md) |
+| `comment-check-unknown-passes` | In a local ready run, which has no env `CI`, a comment check that exits 2, for example because `--base` names a ref that does not exist, prints "comment check: unknown" and adds no failure. | [`docs/debts/comment-check-unknown-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-check-unknown-passes.md) |
 | `comment-narration-limits` | The check has no suppression marker. | [`docs/debts/comment-narration-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-narration-limits.md) |
 | `comment-only-judge-whitespace` | `lint/comment_only.py` drops whitespace inside a line, so a whitespace-only edit reads as comment-only. | [`docs/debts/comment-only-judge-whitespace.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-only-judge-whitespace.md) |
 | `compile-queue-empty-start-dead` | When the run's read of its own process start fails (a Mac `ps` that times out), `start_time` returns an empty string and the take writes it as the record's `start`. | [`docs/debts/compile-queue-empty-start-dead.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/compile-queue-empty-start-dead.md) |
