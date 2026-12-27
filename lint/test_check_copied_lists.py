@@ -1288,12 +1288,15 @@ class ScanAll(unittest.TestCase):
     def test_all_still_refuses_a_workflow_event_value_and_a_copy_in_a_fixtures_folder(self):
         # The child's probe leaves these out; the check this repo's own CI runs keeps them.
         event = 'MILESTONE_EVENT = "workflow_dispatch"\n'
-        root, _ = make_repo("keeps-all", base={"server/a.py": event, HOME: py_list("UV_FLAGS", TWELVE)},
-                            head={"server/b.py": event, "server/fixtures/copy.py": py_list("UV_FLAGS", TWELVE)})
+        argv = 'CMD = ["ffmpeg", "-v", "error", "-i", "in.mp4", "-f", "rawvideo", "pipe:1"]\n'
+        root, _ = make_repo("keeps-all", base={"server/a.py": event, HOME: py_list("UV_FLAGS", TWELVE), "server/run_a.py": argv},
+                            head={"server/b.py": event, "server/fixtures/copy.py": py_list("UV_FLAGS", TWELVE),
+                                  "server/run_b.py": argv})
         rc, out = run_check(root, "--all", kept={})
         self.assertEqual(rc, 1, out)
         self.assertIn("server/b.py:1: copied-values:", out)
         self.assertIn("server/fixtures/copy.py:1: copied-lists:", out)
+        self.assertIn("server/run_b.py:1: copied-lists:", out)
 
 
 if __name__ == "__main__":
