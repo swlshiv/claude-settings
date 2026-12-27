@@ -169,11 +169,11 @@ class AddedFiles(unittest.TestCase):
         self.assertEqual(self.gaps(out, path), [], "%s is named as a gap:\n%s" % (path, out))
 
     def test_an_added_page_with_no_rule_is_named_and_only_warns_until_it_refuses(self):
-        self.commit({"docs/design/blockers/blockers.html": "<p>Don't</p>\n"})
+        self.commit({"web/blockers/blockers.html": "<p>Don't</p>\n"})
         warned = self.check()  # as shipped
         refused = self.check(refuses=True)
-        self.assert_gap(warned[1], "docs/design/blockers/blockers.html")
-        self.assertRegex(warned[1], r"(?m)^::warning::added-files: .*docs/design/blockers/blockers\.html",
+        self.assert_gap(warned[1], "web/blockers/blockers.html")
+        self.assertRegex(warned[1], r"(?m)^::warning::added-files: .*web/blockers/blockers\.html",
                          "a gap that only warns is no warning on the run, so a lane does not see it")
         self.assertIn("picker", warned[1], "the message does not give the mend")
         self.assertEqual(warned[0], int(added_files.REFUSES), "the shipped exit on a gap does not follow REFUSES")
@@ -213,8 +213,8 @@ class AddedFiles(unittest.TestCase):
         self.assertEqual(code, 1, out)
 
     def test_an_added_file_is_named_only_where_the_test_pick_row_calls_it_a_gap(self):
-        page = "docs/design/x/x.html"
-        asked = (page, "docs/design/x/mockups/a.html", "web/.gitignore", "web/package-lock.json")
+        page = "web/x.html"  # outside the design folder, where an .html file needs a test
+        asked = (page, "docs/design/x/x.html", "docs/design/x/mockups/a.html", "web/.gitignore", "web/package-lock.json")
         # The row reads no `.md` change, and counts a config path that a shared check reads as checked, not as no-rule.
         never = ("docs/notes/a-note.md", ".github/stamp.json")
         self.commit({path: "x\n" for path in asked + never})
