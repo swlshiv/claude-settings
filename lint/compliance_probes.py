@@ -5528,8 +5528,7 @@ def ci_cut_pipes(script, pipefail, called, sourced=None):
                     sourced(part, on)
             if part.strip():
                 tokens = part.split()
-                lead = list(itertools.takewhile(
-                    lambda token: token in ("if", "elif", "then", "else", "do", "!", "{", "for", "while", "until"), tokens))
+                lead = list(itertools.takewhile((CI_SHELL_WORDS - {"}", "done"} | {"for"}).__contains__, tokens))
                 head = tokens[len(lead)] if len(lead) < len(tokens) else ""
                 if head.rstrip(");") in ("}", "done") and opens:
                     groups[len(stages)] = history[opens.pop():]
