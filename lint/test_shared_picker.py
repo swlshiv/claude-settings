@@ -751,6 +751,16 @@ class HelperNamesCase(Answers):
                  "class Base:\n    def __init_subclass__(cls):\n        pass\n\n\n"),
                 ("__init_subclass__ of an imported base", USE_ONE, "class Job(Base):\n    pass\n",
                  "from tests.base import Base\n"),
+                # Any base but `object`, `TestCase` or a built-in exception can register its subclasses.
+                ("a base class of the helper's own", USE_ONE, "class Job(Base):\n    pass\n", "class Base:\n    pass\n\n\n"),
+                ("a base passed on by a second helper", USE_ONE, "class Job(Base):\n    pass\n", "from tests.relay import Base\n"),
+                ("a base passed on by a package", USE_ONE, "class Job(Base):\n    pass\n", "from tests.pkg import Base\n"),
+                ("a dotted base", USE_ONE, "class Job(tests.pkg.Base):\n    pass\n", "import tests.pkg\n"),
+                ("a subscripted base", USE_ONE, "class Job(Base[int]):\n    pass\n", "from tests.base import Base\n"),
+                ("a product base", USE_ONE, "class Job(app.Plugin):\n    pass\n", "import app\n"),
+                ("a walk over subclasses", USE_ONE, "def found():\n    return object.__subclasses__()\n", ""),
+                ("a setter that is no property's", USE_ONE, "class Jobs:\n    @Hooks.setter\n    def job(self):\n        pass\n",
+                 "class Hooks:\n    @classmethod\n    def setter(cls, f):\n        return f\n\n\n"),
                 ("a product decorator", USE_ONE, "@register\ndef job():\n    pass\n", "from app import register\n"),
                 ("an atexit decorator", USE_ONE, "@atexit.register\ndef job():\n    pass\n", "import atexit\n"),
                 ("an annotation that calls", USE_ONE, "def three(x: mark(print)):\n    pass\n", mark),
@@ -768,7 +778,10 @@ class HelperNamesCase(Answers):
                 files = rig_files(more, head, a=text)
                 files["tools/tests/marks.py"] = mark
                 files["tools/tests/base.py"] = "class Base:\n    def __init_subclass__(cls):\n        pass\n"
-                files["tools/app.py"] = "def register(f):\n    return f\n"
+                files["tools/tests/relay.py"] = "from tests.base import Base\n"
+                files["tools/tests/pkg/__init__.py"] = "from tests.pkg.base import Base\n"
+                files["tools/tests/pkg/base.py"] = files["tools/tests/base.py"]
+                files["tools/app.py"] = "def register(f):\n    return f\n\n\nclass Plugin:\n    pass\n"
                 self.picks(files, {TWO: ["a"]}, label)
 
     def test_what_runs_when_a_helper_is_imported_always_counts(self):
@@ -828,7 +841,12 @@ class HelperNamesCase(Answers):
                 ("dataclass", "from dataclasses import dataclass\n", "@dataclass\nclass Three:\n    x: int = 0\n"),
                 ("skip on a method", "import unittest\n", method % "unittest.skip('x')"),
                 ("mock.patch", "from unittest import mock\n", function % "mock.patch('os.sep', '/')"),
-                ("a plain base", "class Base:\n    pass\n\n\n", "class Three(Base):\n    pass\n")):
+                ("no base", "", "class Three:\n    pass\n"),
+                ("object", "", "class Three(object):\n    pass\n"),
+                ("unittest.TestCase", "import unittest\n", "class Three(unittest.TestCase):\n    pass\n"),
+                ("TestCase", "from unittest import TestCase\n", "class Three(TestCase):\n    pass\n"),
+                ("a built-in exception", "", "class Three(ValueError):\n    pass\n"),
+                ("a property's setter", "", method % "property" + "\n    @go.setter\n    def go(self, x):\n        pass\n")):
             with self.subTest(label):
                 self.picks(rig_files(more, head, a=USE_ONE), {ONE: ["a"], TWO: []}, label)
 
