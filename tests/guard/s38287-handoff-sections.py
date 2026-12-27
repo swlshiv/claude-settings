@@ -616,9 +616,9 @@ LOG_CHECKS_EXTRA.append(("handoff-sections: scope: the Bash scratch file drops t
                          "handoff", hbw_scope))
 
 
-def hbw_refuse(name, command, rule=HS_RULE, carries=HS_TAIL, lacks=HBW_KEEP, **kw):
+def hbw_refuse(name, command, rule=HS_RULE, carries=HS_TAIL, lacks=HBW_KEEP, config=HS_CFG, **kw):
     """One Bash call the rule refuses: the deny, its rule, and the fragments its reason names and does not name."""
-    sh(name, command, "deny", rule, cwd=NOGIT, session=HS_SID, config=HS_CFG, carries=carries, lacks=lacks, **kw)
+    sh(name, command, "deny", rule, cwd=NOGIT, session=HS_SID, config=config, carries=carries, lacks=lacks, **kw)
 
 
 def hbw_allow(name, command, **kw):
@@ -960,6 +960,19 @@ hbw_allow("handoff-sections: a loop that copies handoffs and inboxes out to a va
           % (HBW_SAVED, HS_FOLDER, HBW_LOOP_IDS))
 hbw_refuse("handoff-sections: a loop over the handoffs folder that copies a file dropping the tail into it is refused",
            "for d in %s; do cp %s $d/%s.md; done" % (HS_FOLDER, HBW_NOSEC, HS_SID))
+# A `~` inside a loop word is literal, as in a Windows 8.3 short name: the handoffs folder here holds `~1` in its path.
+HS_CFG_TILDE = os.path.join(ROOT, "hs~1-cfg")
+
+
+def _build_hs_tilde():
+    hs_install(HS_CFG_TILDE, hs_prompt_text())
+
+
+lazy_fixture([HS_CFG_TILDE], _build_hs_tilde)
+hbw_refuse("handoff-sections: a loop over a handoffs folder whose path holds ~1 that copies a file dropping the tail "
+           "into it is refused",
+           "for d in %s; do cp %s $d/%s.md; done" % (os.path.dirname(hs_handoff(HS_CFG_TILDE)), HBW_NOSEC, HS_SID),
+           config=HS_CFG_TILDE)
 hbw_refuse("handoff-shell-write: a looped pipe into tee onto a handoff is refused",
            "for i in %s; do date | tee %s/$i.md; done" % (HS_SID, HS_FOLDER),
            rule=HSW_RULE, carries=(HSW_REMEDY,), lacks=HSW_LACKS)

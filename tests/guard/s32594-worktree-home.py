@@ -315,6 +315,11 @@ sh("other-checkout: a loop copy into another checkout is refused",
 for _order, _words in (("first", "%s %s" % (XCL_B, XCL_OUT)), ("last", "%s %s" % (XCL_OUT, XCL_B))):
     sh("other-checkout: a loop over target folders with another checkout %s is refused" % _order,
        "for d in %s; do cp src/app.py $d/; done" % _words, "deny", "other-checkout", cwd=XCL_LANE)
+# A shell expands `~` where it opens a word, so a `~` inside a word is literal: a Windows 8.3 short name holds one.
+sh("other-checkout: a loop over a target folder in another checkout whose name holds ~1 is refused",
+   "for d in %s/RUNNER~1; do cp src/app.py $d/; done" % XCL_B, "deny", "other-checkout", cwd=XCL_LANE)
+sh("other-checkout: a loop over a target folder that opens with ~, copying from a separate clone, is refused",
+   "for d in ~/saved; do cp %s/docs/pricing.md $d/pricing.md; done" % XCL_A, "deny", "other-checkout", cwd=XCL_LANE)
 # The remedy follows the destination: the clone text for a clone, the checkout text for a checkout.
 sh("other-checkout: a cp from a separate clone into another checkout takes the checkout remedy",
    "cp %s/src/app.py %s/new.py" % (XCL_A, XCL_B), "deny", "other-checkout", cwd=XCL_LANE,
