@@ -4303,6 +4303,8 @@ GUARD_MODULE_DROPPED_SUITES = {
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
+    "hooks/guard_amend.py": "its cases are in hooks/test_guard_amend.py, which runs guard.py whole; no family of test_guard.py "
+                            "holds a case of its rule",
     "hooks/guard_zsh_var.py": "its cases are in hooks/test_guard_zsh_var.py, which runs guard.py whole; no family of test_guard.py "
                               "holds a case of its rule",
 }
