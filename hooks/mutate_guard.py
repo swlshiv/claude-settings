@@ -40,7 +40,8 @@ CI MODES (decision mutation-report-scores-suites, owner item mutation-ci-job): t
 action actions/mutation-report.
 `--changed <repo> (--profile NAME | --profile-file JSON) --base REF [--head REF] [--limit N] [--budget S] [--suite-timeout S]
 [--jobs N] [--log PATH]` mutates the product lines a change adds past merge-base(base, head), runs the suites the profile's `select`
-lists for each file, and prints `catch share: K/R` and each `untested: path:line`. Exit 1 when mutants were made and none ran,
+lists for each file, and prints `catch share: K/R` and each `untested: path:line`. A file whose listed suites are all in
+parts that do not score it prints `not scored: path:line (why)` instead, and its mutants count as not run. Exit 1 when mutants were made and none ran,
 or when none ran because the run stopped first (the diff could not be read, a file did not parse, the checkout or the
 install was refused, or the replay raised). A `no mutant ran: ...` line says so, with the cause. Exit 0 otherwise, whatever the share.
 `--known-defects FILE --repo REPO (--profile NAME | --profile-file JSON) [--base REF] [--suite-timeout S] [--log PATH]`
@@ -4452,6 +4453,7 @@ ZSH_INSTALL = ["sh", "-c", "command -v zsh || { sudo -n apt-get update -qq && su
 NO_PRODUCT = r"(?!)"
 # A part marked `pick_only` serves skills/ci-hygiene/pick_check.py alone: its suites need a Mac, a browser or node, which the
 # replay's Linux job does not give them. The mutation report and actions/touched-tests skip it, so it claims no defect caught.
+# The report reads its `tests` only to say that a line whose suites are all there is not scored.
 # Its `code` only keeps it out of NO_PRODUCT. A part's `tests` names only suites that a job of the child's CI runs.
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;
@@ -4710,7 +4712,7 @@ def load_profile(args) -> dict:
 
 def changed_main(argv) -> int:
     """The CI report of a change: mutate the product lines it adds past the merge base, run the suites the profile's `select`
-    lists for each file, print the replay row, `catch share: K/R` and each `untested: path:line`. Exit 1 when mutants were made
+    lists for each file, print the replay row, `catch share: K/R`, each `untested: path:line` and each `not scored:` line. Exit 1 when mutants were made
     and none ran, or when none ran because the run stopped first (`no_run_cause` in `replay_pr`'s row), after a
     `no mutant ran: ...` line that names the cause. Exit 0 otherwise, whatever the share: a low share is a report, never a
     failure. `--budget` is a wall deadline (see `replay_pr`, `wall_deadline`). A bad argument, or a ref the repository cannot read, exits 2."""
@@ -4765,6 +4767,11 @@ def changed_main(argv) -> int:
     if made > 0 and made - not_run == 0:
         why = ("the budget ran out, or no selected suite reaches the changed files" if args.budget is not None
                else "no selected suite reaches the changed files")
+        unscored = sum(len(row.get("not_scored_at", [])) for row in rows)
+        if unscored == not_run:
+            why = "the suites that reach the changed files are not scored"
+        elif unscored:
+            why = "the suites that reach %d of them are not scored; for the rest, %s" % (unscored, why)
         print("no mutant ran: %d of %d mutants not run (%s)" % (not_run, made, why))
         return 1
     return 0
