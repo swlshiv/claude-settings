@@ -303,7 +303,6 @@ import functools
 import http.client
 import importlib.machinery
 import importlib.util
-import fnmatch
 import io
 import itertools
 import json
@@ -334,7 +333,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 from ui_suffixes import SCREEN_SUFFIXES, SCRIPT_UI_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
-from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
+from shared_names import LOCK_FILES, SETTINGS_REPO, config_dir  # noqa: E402  the one home of the lock files, the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
@@ -565,9 +564,31 @@ def shoot_steps_ok(steps):
     return isinstance(steps, list) and bool(steps) and all(step_ok(s) for s in steps)
 
 
-# A dot folder holds a tool's copy (a vendored skill), and these folders hold another's code: neither is the repo's own.
-NOT_OWN = re.compile(r"(^|/)(\.|node_modules/|vendor/)")
-TAKES_PICTURE = re.compile(r"\.screenshot\(|--screenshot\b|\bscreencapture\b")
+# A dot folder holds a tool's copy (a vendored skill), and these folders hold another's code or a build's output: none
+# is the repo's own.
+NOT_OWN = re.compile(r"(^|/)(\.|node_modules/|vendor/|third_party/|dist/)")
+# A file that says so of itself, in its head. A bare "generated" is not enough: a generator, and a file that only names
+# what it reads, say the word and are written by hand.
+SAYS_GENERATED = re.compile(
+    r"^\W*(?:(?:this|the) (?:file|module|page) (?:is|was) )?(?:auto[- ]?|@)?generated\b(?: (?:by|from)\b|[ \t.*/>-]*$)"
+    r"|@generated\b|\bthis file (?:is|was) (?:auto[- ]?)?generated\b"
+    r"|\bgenerated\b.*\bdo not edit\b|\bdo not edit\b.*\bgenerated\b", re.I | re.M)
+
+
+def hand_written(root, rel):
+    """False for a file that nobody writes by hand: not the repo's own (NOT_OWN), a lock file, a minified file, or one
+    that says it is generated."""
+    at = rel.rfind("/") + 1
+    name = rel[at:]
+    # the folders only: a dot file at hand, such as .zshrc, is the repo's own
+    if NOT_OWN.search(rel[:at]) or name in LOCK_FILES or ".min." in name.lower():
+        return False
+    return not SAYS_GENERATED.search((read(root, rel) or "")[:400])
+
+
+TAKES_PICTURE_COMMAND = r"\bplaywright\s+screenshot\b|\bsimctl\s+io\s+\S+\s+screenshot\b"
+OWN_COMMAND = re.compile(TAKES_PICTURE_COMMAND)
+TAKES_PICTURE = re.compile(r"\.screenshot\(|--screenshot\b|\bscreencapture\b|" + TAKES_PICTURE_COMMAND)
 COMMENT_LINE = re.compile(r"^\s*(?:#|//|/?\*).*$", re.M)
 
 
@@ -591,25 +612,42 @@ def own_screenshot_command(root, files):
             for m in MAKE_TARGET.finditer(text):
                 recipe = itertools.takewhile(lambda line: line.startswith("\t") or not line, text[m.end():].split("\n")[1:])
                 found.append(("%s target %s" % (make, m.group(0).rstrip(": ")), "\n".join(line.lstrip("\t@-+") for line in recipe)))
+    for flow in (f for f in files if WORKFLOW.search(f)):
+        text = read(root, flow)
+        if text is None:
+            unread.append(flow)
+            continue
+        ran = "\n".join(line for line in uncommented(text) if not STEP_NAME.match(line) and OWN_COMMAND.search(line))
+        if ran:
+            found.append(("%s run line" % flow, ran))
     for pkg in (f for f in files if (f == "package.json" or f.endswith("/package.json"))
                 and not TEST_PATH.search(f) and not NOT_OWN.search(f)):
         text = read(root, pkg)
         try:
             scripts = json.loads("?" if text is None else text or "{}").get("scripts") or {}
-            found += [("%s script %s" % (pkg, k), str(scripts[k])) for k in scripts if re.search("screenshot|shoot", k, re.I)]
+            for key in scripts:
+                command = str(scripts[key])
+                started = [posixpath.normpath(posixpath.join(posixpath.dirname(pkg), word.strip("\"'"))) for word in command.split()]
+                pictures = [body for rel in started if rel in files and not TEST_PATH.search(rel) and not NOT_OWN.search(rel)
+                            for body in [read(root, rel) or ""] if takes_picture(body)]
+                if pictures or OWN_COMMAND.search(command) or re.search("screenshot|shoot", key, re.I):
+                    found.append(("%s script %s" % (pkg, key), "\n".join([command] + pictures)))
         except (ValueError, AttributeError, TypeError):
             unread.append(pkg)
     return found, unread
 
 
 SHARED_TOOLS = os.path.join(os.path.dirname(HERE), "bin")
+# The tools of bin/ that a child would write its own copy of (decisions shoot-is-one-shared-command, shared-screen-check,
+# duo-fold-tool, ios-ship-is-one-shared-tool). Every other name there, such as merge or mail, is an everyday word.
+COPIED_TOOLS = ("duo-fold", "ios-ship", "screen-check", "shoot")
 TOOL_FOLDERS = re.compile(r"(^|/)(scripts|tools|bin)/")
 SCRIPT_TOOL_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".swift")
 
 
 def own_shared_tools(root, files):
-    """The tracked scripts, tests aside, that take the base name of a tool bin/ holds: an own copy of it. Known limit: a
-    renamed copy passes. A module that shares a name, such as src/merge.ts, is no script: it has no shebang and sits in
+    """The tracked scripts, tests aside, that take the base name of a tool in COPIED_TOOLS: an own copy of it. Known
+    limit: a renamed copy passes. A module that shares a name, such as src/merge.ts, is no script: it has no shebang and sits in
     no tool folder."""
     import check_glossary  # the one home of the script suffixes and their comment styles
     shells = tuple(s for s, lang in check_glossary.SCRIPT.items()
@@ -618,10 +656,12 @@ def own_shared_tools(root, files):
         names = {os.path.splitext(n)[0] for n in os.listdir(SHARED_TOOLS) if os.path.isfile(os.path.join(SHARED_TOOLS, n))}
     except OSError as err:
         raise CannotRun("the shared tools cannot be listed: %s" % err)
+    if set(COPIED_TOOLS) - names:
+        raise CannotRun("bin/ holds no %s, which COPIED_TOOLS names" % ", ".join(sorted(set(COPIED_TOOLS) - names)))
     found = []
     for rel in files:
         stem, suffix = os.path.splitext(rel.rsplit("/", 1)[-1])
-        if stem not in names or TEST_PATH.search(rel) or NOT_OWN.search(rel) or rel.startswith("docs/"):
+        if stem not in COPIED_TOOLS or TEST_PATH.search(rel) or NOT_OWN.search(rel) or rel.startswith("docs/"):
             continue
         suffix = suffix.lower()
         if (suffix in shells or (suffix in SCRIPT_TOOL_SUFFIXES and TOOL_FOLDERS.search(rel))
@@ -662,7 +702,10 @@ def ui_copy_grade(root, files):
         if not shown and not scripts:
             return "n/a", "no app screen file" + ("; no reader covers %s" % ", ".join(kinds) if kinds else "")
         import ste_lint  # lazy: only a child with screen files loads the lint
-        linter = ste_lint.Linter(ste_lint.load_config(root))
+        config = ste_lint.load_config(root)
+        if config.get("_error"):  # the defaults would stand in for settings that no one read
+            return "unknown", "%s cannot be read: %s" % (os.path.basename(config["_path"]), one_line(config["_error"]))
+        linter = ste_lint.Linter(config)
     except Exception as err:
         return "unknown", "the screen text lint did not run: %s" % one_line(str(err))
     unnamed = ". No reader covers %s" % ", ".join(
@@ -690,16 +733,17 @@ def ui_copy_grade(root, files):
     return "pass", "%d screen file(s) read, 0 errors%s" % (len(shown), unnamed)
 
 
-def own_scripts(root, files):
-    """The app's plain .js and .ts files: a text sink in one sets screen text."""
-    return [f for f in app_files(root, files) if f.lower().endswith(SCRIPT_UI_SUFFIXES)
-            and not NOT_OWN.search(f) and not f.lower().endswith((".min.js", ".d.ts"))]
+def own_scripts(root, files, excluded=True):
+    """The app's plain .js and .ts files that someone writes: a text sink in one sets screen text. `excluded` False keeps
+    the paths .ste-lint-exclude names."""
+    return [f for f in app_files(root, files, excluded) if f.lower().endswith(SCRIPT_UI_SUFFIXES)
+            and not NOT_OWN.search(f) and not f.lower().endswith(".d.ts") and hand_written(root, f)]
 
 
 def hidden_screen_copy(root, files):
     """(entry, screen file) of each thing that hides screen text from the lint: an .ste-lint-exclude entry, a .ste
     setting that excludes a file or turns a rule off, or a ste-disable mark. One that hides no error in a screen file
-    by a rule or a mark, or no screen file by a path, is none."""
+    by a rule or a mark, or no screen file by a path, is none. A plain script counts only where it hides an error."""
     import ste_lint  # lazy, as in ui_copy_grade
     import stale_cites
     shown = screen_files(root, files)
@@ -713,10 +757,19 @@ def hidden_screen_copy(root, files):
     name = os.path.basename(config.get("_path") or ".ste.json")
     linter = ste_lint.Linter(config)
     whole = ste_lint.Linter(dict(config, disable=[], enable=[]))
+    def set_excludes(rel):
+        return [("%s (%s)" % (pattern, name), rel) for pattern in config.get("exclude") or []
+                if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(os.path.basename(rel), pattern)][:1]
+
     for rel in shown:
-        hidden += [("%s (%s)" % (pattern, name), rel) for pattern in config.get("exclude") or []
-                   if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(os.path.basename(rel), pattern)][:1]
-    for rel in shown + own_scripts(root, files):
+        hidden += set_excludes(rel)
+    scripts = own_scripts(root, files)
+    for rel in own_scripts(root, files, excluded=False):
+        by_path = set_excludes(rel) if rel in scripts else [(entry, rel) for entry, rx in entries if rx.match(rel)][:1]
+        if by_path and any(f.severity == "error" for f in whole.check_ui(
+                rel, ste_lint.read_ui_text(os.path.join(root, *rel.split("/"))), marks=False)):
+            hidden += by_path
+    for rel in shown + scripts:
         if not (has_reader(rel) or rel.lower().endswith(SCRIPT_UI_SUFFIXES)):
             continue
         try:
@@ -1805,8 +1858,9 @@ def probe_ios(root):
     # The other files that run a test: a composite action, and a shell script with no .sh name.
     shells = [f for f in files if f not in scripts and f not in flows
               and (ACTION_FILE.search(f) or shell_script(os.path.join(root, *f.split("/"))))]
+    makes = [f for f in files if f.endswith(".mk") and not NOT_OWN.search(f)]  # a Makefile includes them
     raw = {f: read(root, f) for f in files if f in pbx or f in flows or f in packages or f in scripts
-           or f in shells or f == "tools/ios-ship.json" or XCSCHEME.search(f)}
+           or f in shells or f in makes or f == "tools/ios-ship.json" or XCSCHEME.search(f)}
     # A scheme that cannot be read is not named here: a run that needs it stays a `slow tests` gap.
     unread = lost_specs + [f for f, t in raw.items() if t is None and not XCSCHEME.search(f)]
 
@@ -1939,9 +1993,19 @@ def probe_ios(root):
     if not slow:
         item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label", flows + lost_specs)
     # Each run of xcodebuild test, split at `&&`, `;` and `|`, needs the flag itself. sim-test adds its own.
-    runners = [f for f in files if f in scripts or f in flows or f in shells]
-    diag = [f for f in runners if lacks_diagnostics("\n".join(uncommented(
-        expand_make_vars(raw[f] or "") if f == "Makefile" else raw[f] or "")), f == "Makefile")]
+    runners = [f for f in files if f in scripts or f in flows or f in shells or f in makes]
+    # A .mk file may take the flag from a variable of the Makefile that includes it.
+    shared = [line for line in MAKE_CONTINUATION.sub(" ", makefile or "").splitlines() if MAKE_VAR.match(line)]
+
+    def as_run(f):
+        body = raw[f] or ""
+        if f == "Makefile":
+            body = expand_make_vars(body)
+        elif f in makes:
+            body = "\n".join(expand_make_vars("\n".join(shared + [body])).splitlines()[len(shared):])
+        return "\n".join(uncommented(body))
+
+    diag = [f for f in runners if lacks_diagnostics(as_run(f), f == "Makefile" or f in makes)]
     item("test diagnostics", "gap" if diag else "pass",
          "%s runs xcodebuild test without -collect-test-diagnostics never" % ", ".join(diag) if diag
          else "every xcodebuild test run sets -collect-test-diagnostics never", runners)
@@ -2304,7 +2368,7 @@ RETIRED_DETAIL = "retired name; use "  # ends the item line of a retired name, w
 CHILD_CODE = (".py", ".zsh", ".psm1", ".swift", ".kt", ".java", ".c", ".h", ".m", ".mm", ".cpp", ".cs", ".go", ".rs",
               ".rb", ".php", ".lua", ".sql", ".html", ".css", ".scss", ".vue", ".svelte", ".astro", ".bas", ".cls", ".frm")
 CHILD_RULES = re.compile(r"(^|/)CLAUDE\.md$|(^|/)\.claude/rules/")
-CHILD_LEFT = re.compile(r"(^|/)(docs|records|node_modules|vendor|third_party)/")
+CHILD_LEFT = re.compile(r"(^|/)(docs|records)/")  # prose of the past, beside what nobody writes by hand
 OWNER_TIMED = re.compile(r"\bowner\b[^.]*\b\d{1,2}:\d{2}\b", re.I)  # a cite by time of day, beside OWNER_NAMED's date
 DOUBLE_QUOTED = re.compile('"[^"]*"|\u201c[^\u201d]*\u201d')  # never a single quote: an apostrophe opens none
 
@@ -2328,7 +2392,7 @@ def retired_in_child(home, parent):
     def keep(rel):
         if CHILD_RULES.search(rel):
             return True
-        if CHILD_LEFT.search(rel):
+        if CHILD_LEFT.search(rel) or not hand_written(home, rel):
             return False
         name = rel.rsplit("/", 1)[-1]
         suffix = os.path.splitext(name)[1].lower()

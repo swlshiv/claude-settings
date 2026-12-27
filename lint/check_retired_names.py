@@ -316,7 +316,7 @@ def scan(repo, table=None, keep=None, cut=None):
 
     For a scan of another repo: `table` is the folder whose GLOSSARY.md holds the names, `keep(path)` picks the files,
     `cut(line)` drops what a line may hold, and a name written `(inside words)` then does not count where it starts
-    inside a word (mid_word)."""
+    inside a word (mid_word), and no name counts that runs on with a hyphen."""
     try:
         with open(os.path.join(table or repo, GLOSSARY), "rb") as handle:
             glossary = handle.read().decode("utf-8")
@@ -381,7 +381,8 @@ def scan(repo, table=None, keep=None, cut=None):
             if cut:
                 line = cut(line)
             for hit in names.finditer(line):
-                if not (table and mid_word(line, hit.start())):
+                # nor, in another repo, a name that runs on with a hyphen: "word-forms" is another word
+                if not (table and (mid_word(line, hit.start()) or re.match(r"-\w", line[hit.end():]))):
                     add(rel, number, hit)
     return rows, table_hits, pattern_hits
 

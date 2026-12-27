@@ -435,6 +435,7 @@ def load_config(start: str) -> dict:
                 sys.stderr.write("ste-lint: %s sets %s, which is removed and ignored. The lint never refuses on word count.\n" % (found, key))
     except (OSError, ValueError) as exc:
         sys.stderr.write("ste-lint: cannot read %s: %s\n" % (found, exc))
+        cfg["_error"] = str(exc)  # a reader that grades a file must not grade it by the defaults
     cfg["_path"] = found
     return cfg
 
@@ -1836,10 +1837,12 @@ def _script_copy(text: str, copy: _UICopy) -> None:
 
     spans: list = []
     scan_script(text, JS, spans=spans)
+    breaks = [m.start() for m in re.finditer("\n", text)]  # a count from the top for each span takes a minute on 4 MB
     code = list(text)
     for kind, start, end in spans:
         if kind == "comment":
-            copy.comments += [(text.count("\n", 0, start) + 1 + k, part)
+            line = bisect.bisect_left(breaks, start) + 1
+            copy.comments += [(line + k, part)
                               for k, part in enumerate(text[start:end].split("\n"))]
             code[start:end] = ["\n" if c == "\n" else " " for c in code[start:end]]
     code = "".join(code)
@@ -1848,7 +1851,7 @@ def _script_copy(text: str, copy: _UICopy) -> None:
             body = text[start + 1:end - 1] if end - start > 1 and text[end - 1] == text[start] else text[start + 1:end]
             value = _TEMPLATE_EXPR.sub("%s", body)
             value = _SCRIPT_ESCAPE.sub(lambda m: " " if m.group(1) in "nrt\n" else m.group(1), value)
-            _value_copy(copy, text.count("\n", 0, start) + 1, value)
+            _value_copy(copy, bisect.bisect_left(breaks, start) + 1, value)
 
 
 def ui_copy(path: str, text: str) -> _UICopy:
