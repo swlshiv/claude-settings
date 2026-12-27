@@ -152,7 +152,7 @@ def carried_entries(wt, base_ref, n, sha, queued):
     held = [(m, head) for m, head in others if bases == [head]]
     if not held:
         return [], []
-    landed, why = _m.ancestry(wt, bases[0], base_ref)
+    landed, why = _m.ancestry(wt, held[0][1], base_ref)
     if landed is None:
         return unknown(held, why)
     return ([], []) if landed else (held, [])
@@ -188,22 +188,26 @@ def queue_clash(host, wt, n, sha, base_ref):
     unread_text = f" The clash read is unknown for {'; '.join(unread)}." if unread else ""
     if unread and not clashes and not held:
         raise _m.Stop(f"cannot compare the head {sha[:9]} of #{n} with every merge-queue entry ahead, so a clash or a carried entry cannot be ruled out {_m.READ_CITE}.{unread_text} Nothing was enqueued. Run again.")
-    texts = []
+    carried = ""
     if held:
         named = ", ".join(f"#{m} (head {head[:9]})" for m, head in held)
         entries_word = "a merge-queue entry ahead of it that has" if len(held) == 1 else "merge-queue entries ahead of it that have"
-        texts.append(f"the head {sha[:9]} of #{n} holds the commits of {entries_word} not merged: {named}. GitHub's queue has dropped such pull requests with no clear reason.{unread_text} "
-                     f"Nothing was enqueued. Run again once {' and '.join(f'#{m}' for m, _ in held)} {'has' if len(held) == 1 else 'have'} merged; the same head can be queued then {_m.QUEUE_CITE}")
+        carried = (f"the head {sha[:9]} of #{n} holds the commits of {entries_word} not merged: {named}. GitHub's queue has dropped such pull requests with no clear reason.{unread_text} "
+                   f"Nothing was enqueued. Run again once {' and '.join(f'#{m}' for m, _ in held)} {'has' if len(held) == 1 else 'have'} merged; the same head can be queued then {_m.QUEUE_CITE}")
     lines = []
     for m, head, files in clashes:
         pages = bool(files) and all(f in _m.GENERATED_PAGES for f in files)
         shown = ", ".join(files[:5]) + (" and more" if len(files) > 5 else "") if files else "no path named"  # cut-ok: the cut is marked by "and more", and a clash refusal names enough files to start on; the pull request holds the whole list
         lines.append(f"#{m} (head {head[:9]}) in {shown}" + (": only generated pages, which hold no hand text, so either side will do" if pages else ""))
     section = queue_section_clash(wt, base_ref, n, sha, entries)
+    text = carried
     if lines:
-        texts.append(f"the head {sha[:9]} of #{n} conflicts with a merge-queue entry ahead of it, so the queue would drop it as UNMERGEABLE: " + "; ".join(lines)
-            + f".{unread_text} Nothing was enqueued. Run again once the entry has merged, and merge the base into the branch first if a conflict is in code {_m.QUEUE_CITE}")
-    return "\n".join(texts + [section] if section else texts)
+        clash = (f"the head {sha[:9]} of #{n} conflicts with a merge-queue entry ahead of it, so the queue would drop it as UNMERGEABLE: " + "; ".join(lines)
+                  + f".{unread_text} Nothing was enqueued. Run again once the entry has merged, and merge the base into the branch first if a conflict is in code {_m.QUEUE_CITE}")
+        text = f"{carried}\n{clash}" if carried else clash
+    if not text:
+        return section
+    return f"{text}\n{section}" if section else text
 
 def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
     """The merge call under a merge_queue rule: enqueue `sha`, post the lift reasons in one comment, print QUEUED_LINE. -> 0. It never waits for the group run. The caller has read
