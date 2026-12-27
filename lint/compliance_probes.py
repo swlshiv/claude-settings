@@ -267,15 +267,17 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
   file, or one built from parts that are not in the file.
 stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
   one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
-  new place the checker names (STALE003 <cite> moved to <path>) and is that file: git renamed the one into the other, or
-  both sit in a folder of one name. Not counted: a path with `...`, a new place named notes.md or README.md, a dead path
-  with no new place, and one whose only match is a file of its name, shown as `no such file` with no new place. n/a: no tracked .md. A git or file read that fails is unknown.
+  new place is known (STALE003 <cite> moved to <path>): git renamed it there, or the one tracked file of its name holds
+  like content. Not counted: a path with `...`, a new place named notes.md or README.md, a dead path with no new place, one
+  whose only match is a file of its name (shown as `no such file`), a line that also names the new path or its folder, and
+  a cite in a code fence, a CHANGELOG or a dated folder. n/a: no tracked .md. A git or file read that fails is unknown.
 artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cite in a decision or a debt, by
   lint/check_artifact_cites.py `check`, one item per find. A find in a roadmap step is shown and not counted. With no
   record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
 lists: a list or a value that two product files of the child spell, by lint/check_copied_lists.py `scan_all`, one
   `  <path> line <n>: gap - held by <home>:<line>` item each. A test, fixture, snapshot or records/ file is neither copy
-  nor home. A name of GitHub's workflow syntax is none, nor is the argument vector of a program. A copy-of marker or a JSON_KEPT row that no longer holds is
+  nor home, and neither is a generated file (.gitattributes, or its own first lines say so). A name of GitHub's workflow
+  syntax is none, nor is the argument vector of a program. A copy-of marker or a JSON_KEPT row that no longer holds is
   not read. n/a: no tracked .py, .json or workflow file. A file that
   does not read is unknown.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
@@ -5488,25 +5490,65 @@ def renames(root):
     return found
 
 
-def is_move(cite, new, renamed):
-    """True when the gone path `cite` and `new`, the one tracked file of its name, are one file: git renamed the one into
-    the other, in one step or more (like content), or both sit in a folder of one name."""
-    if posixpath.basename(posixpath.dirname(cite)) == posixpath.basename(posixpath.dirname(new)):
-        return True
-    seen, left = set(), [cite]
+def head_text(root, rel):
+    done = git_ok(root, "cat-file", "blob", "HEAD:" + rel)
+    if done is None or done.returncode != 0:
+        raise CannotRun("git cat-file: %s cannot be read" % rel)
+    return done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def like_content(root, old, new):
+    """True when the text `old` held before it was deleted is at least half of what `new` holds, git's own bar for a
+    rename: the two halves of a move may sit in two commits."""
+    done = git_ok(root, "--literal-pathspecs", "log", "-1", "--no-renames", "--diff-filter=D", "--format=%H", "HEAD", "--", old)
+    if done is None or done.returncode != 0:
+        raise CannotRun("git log: the delete of %s cannot be read" % old)
+    commit = done.stdout.decode().strip()
+    if not commit:
+        return False
+    was = git_ok(root, "cat-file", "blob", "%s^:%s" % (commit, old))
+    if was is None or was.returncode != 0:
+        raise CannotRun("git cat-file: %s before its delete cannot be read" % old)
+    lines = was.stdout.decode("utf-8", "replace").replace("\r\n", "\n").splitlines()
+    return bool(lines) and difflib.SequenceMatcher(None, lines, head_text(root, new).splitlines(), autojunk=False).ratio() >= 0.5
+
+
+def new_home(root, cite, named, renamed, files):
+    """The tracked path the gone path `cite` became, or None: the end of git's own renames of it, in one step or more, else
+    `named`, the one tracked file of its name, when that holds like content."""
+    seen, left, ends = {cite}, [cite], []
     while left:
-        path = left.pop()
-        if path == new:
-            return True
-        for after in renamed().get(path, ()):
+        for after in sorted(renamed().get(left.pop(0), ())):
             if after not in seen:
                 seen.add(after)
                 left.append(after)
+                if after in files:
+                    ends.append(after)
+    if ends:
+        return named if named in ends else ends[0]
+    return named if named and like_content(root, cite, named) else None
+
+
+def of_its_day(rel):
+    """True for a page that records a day: a change log, or a page under a folder named for a date."""
+    return (posixpath.basename(rel).lower().startswith("changelog")
+            or bool(re.search(r"20\d\d-\d\d-\d\d", posixpath.dirname(rel))))
+
+
+def tells_of_the_move(line, new, runs):
+    """True when `line` also names `new` or the folder of `new`, so it speaks of the move itself. `runs` is the pattern of a
+    path in prose."""
+    folder = posixpath.dirname(new)
+    for run in runs.finditer(line):
+        found = run.group(0)
+        if found.rstrip(".-") == new or (folder and "/" in found and found.rstrip("./-") == folder):
+            return True
     return False
 
 
 def probe_stale_cites(root):
-    if not any(rel.endswith(".md") for rel in tracked(root)):
+    files = set(tracked(root))
+    if not any(rel.endswith(".md") for rel in files):
         return finish("stale-cites", [], "n/a - no tracked .md file", 0)
     import stale_cites  # the one home of what a dead cite is
     try:
@@ -5515,19 +5557,34 @@ def probe_stale_cites(root):
         raise CannotRun(one_line(err))
     items, notes = [], []
     renamed = functools.lru_cache(maxsize=1)(lambda: renames(root))  # one git log, and none without a dead path to judge
+
+    @functools.lru_cache(maxsize=None)
+    def page(rel):
+        rows = head_text(root, rel).split("\n")
+        return rows, stale_cites.fenced_lines(rows)
+
     for (rel, number, code), messages in sorted(found.items()):
+        if of_its_day(rel):
+            continue
+        rows, fenced = page(rel)
+        if number in fenced:
+            continue
         for message in messages:
             if code == "STALE003":
-                # Only a move counts. A record may speak of a file that is gone, `...` elides a path, and a file name
-                # as common as these two says nothing about where this one went.
-                moved = message.moved_to
-                if not moved or "..." in message.cite or posixpath.basename(moved) in ("notes.md", "README.md"):
+                # Only a move counts. A record may speak of a file that is gone, and `...` elides a path.
+                if "..." in message.cite:
                     continue
-                if not is_move(message.cite, moved, renamed):
+                new = new_home(root, message.cite, message.moved_to, renamed, files)
+                # A file name as common as these two says nothing about where this one went.
+                if posixpath.basename(new or message.moved_to or "") in ("", "notes.md", "README.md"):
+                    continue
+                if new is None:
                     # Not indented: strict adds a group's indented lines to its first miss.
                     notes.append("not counted: %s line %d: no such file - %s" % (rel, number, message.cite))
                     continue
-                message = "%s moved to %s" % (message.cite, moved)
+                if tells_of_the_move(rows[number - 1], new, stale_cites.RUN_RE):
+                    continue
+                message = "%s moved to %s" % (message.cite, new)
             items.append("  %s line %d: gap - %s %s" % (rel, number, code, message))
     return graded("stale-cites", items, notes)
 
@@ -5552,13 +5609,41 @@ def probe_artifacts(root):
     return graded("artifacts", items, notes)
 
 
+# The words a generated file says of itself in its first lines, as a comment or as a JSON key.
+GENERATED_MARK = re.compile(r"""@generated\b|\bdo not (?:hand[- ])?edit\b|\bauto[- ]?generated\b|\bthis file is generated\b"""
+                            r"""|^\W*generated (?:by|from)\b|"_?generated(?:_?by)?"\s*:|"(?:_?comment|//|\$comment)"\s*:\s*"generated\b""",
+                            re.I | re.M)
+
+
+def marked_generated(root, paths):
+    """The `paths` that .gitattributes marks as generated, from one git start."""
+    try:
+        done = _nowindow.run(["git", "-C", root, "check-attr", "-z", "--stdin", "linguist-generated", "generated"],
+                             input="".join(p + "\0" for p in paths).encode("utf-8"), capture_output=True)
+    except OSError as err:
+        raise CannotRun("git: %s" % err)
+    if done.returncode != 0:
+        raise CannotRun("git check-attr: %s" % done.stderr.decode(errors="replace").strip())
+    fields = done.stdout.decode("utf-8", "replace").split("\0")
+    return {path for path, value in zip(fields[0::3], fields[2::3]) if value in ("set", "true")}
+
+
 def probe_lists(root):
     import check_copied_lists as copies  # the one home of what a copy is
     try:
-        if not copies.tracked(root):
+        paths = copies.tracked(root)
+        if not paths:
             return finish("lists", [], "n/a - no tracked .py, .json or workflow file", 0)
-        rows, unread, _ = copies.scan_all(root, lambda rel: not (copies.is_test(rel) or NOT_PRODUCT.search(rel)),
-                                          calls=False)
+        marked = marked_generated(root, paths)
+
+        def product(rel):
+            """A file a person mends: no test, no fixture, and nothing a generator writes."""
+            if copies.is_test(rel) or NOT_PRODUCT.search(rel) or rel in marked:
+                return False
+            text = read(root, rel)  # None: scan_all names the file it cannot read
+            return text is None or not GENERATED_MARK.search("\n".join(text.split("\n", 5)[:5])[:2000])
+
+        rows, unread, _ = copies.scan_all(root, product, calls=False)
     except (copies.Unread, OSError) as err:
         raise CannotRun(one_line(err))
     items = []
