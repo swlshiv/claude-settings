@@ -5092,6 +5092,8 @@ def probe_suites(root):
             continue  # run_cases is a claude-settings helper
         elif mode == "loader":
             loader_only += 1
+        elif kind == "dropped-pytest":
+            items["gap" if mode == "direct" else "unknown"].append((rel, text))
         elif kind == "unsure":
             items["unknown"].append((rel, text))
         elif mode == "direct":

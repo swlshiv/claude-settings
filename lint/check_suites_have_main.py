@@ -20,7 +20,8 @@ Skips .git, node_modules and any `worktrees` folder under .claude (other checkou
 
 Such a file whose __main__ path calls run_cases (bare name or attribute) as a statement of its own is a
 problem too: run_cases returns the number of failed cases, and a dropped value exits 0 on a failure.
-Assigning it, passing it to sys.exit, or returning it is clean.
+Assigning it, passing it to sys.exit, or returning it is clean. A bare pytest.main(...) statement on that
+path is a problem the same way: it exits 0 when a case fails and when there are no cases.
 
 Exits 0 and prints nothing when clean. Exits 1 and prints one "<path>: <text>" line per finding (`findings`).
 An unparseable file is a problem too, since an unread file is never clean.
@@ -47,6 +48,8 @@ RUN_CLASS = "run_class"  # testing/cost_probe.py run_class(case_class), the one 
 RUN_CASES = "run_cases"  # hooks/case_runner_test.py run_cases(cases): returns the number of failed cases
 DROPPED = "calls run_cases as a bare statement: its return value is dropped, so a failed case still exits 0"
 SUFFIX = "defines a TestCase but never calls unittest.main"
+DROPPED_PYTEST = ("calls pytest.main as a bare statement: its exit code is dropped, so a failed case or a run of no cases "
+                  "still exits 0. Pass it to sys.exit")
 def _stdlib_names():
     """The standard library's top names. Python 3.9 has no list of them, so there they are read from its folders."""
     named = getattr(sys, "stdlib_module_names", None)
@@ -437,6 +440,18 @@ def _drops_run_cases_result(tree):
                for n in _main_path_nodes(tree))
 
 
+def _drops_pytest_result(tree):
+    """True when the __main__ path calls pytest.main as a statement of its own: its exit code is dropped."""
+    names = {"pytest"} | {a.asname for n in _nodes(tree) if isinstance(n, ast.Import)
+                          for a in n.names if a.asname and a.name == "pytest"}
+    for node in _main_path_nodes(tree):
+        func = node.value.func if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else None
+        if isinstance(func, ast.Attribute) and func.attr == "main" and isinstance(func.value, ast.Name) \
+                and func.value.id in names:
+            return True
+    return False
+
+
 def walk(root):
     """Every .py file under `root`, `/` separated, SKIP_DIRS and .claude/worktrees aside."""
     for folder, dirs, files in os.walk(root):
@@ -460,6 +475,7 @@ def findings(root, files=None, also=()):
       abstract  its TestCase classes hold no test and another file imports each one (no problem on its own)
       unread    the file cannot be read or parsed
       dropped   a run_cases result is dropped
+      dropped-pytest  a pytest.main exit code is dropped
     """
     # A syntax tree holds no cycle, and the collector re-scans every node each time: it more than doubles the parse.
     paused = gc.isenabled()
@@ -493,6 +509,8 @@ def _findings(root, files, also):
                 found.append((rel, "no-main", SUFFIX))
         if _drops_run_cases_result(tree):
             found.append((rel, "dropped", DROPPED))
+        if _drops_pytest_result(tree):
+            found.append((rel, "dropped-pytest", DROPPED_PYTEST))
         index.forget(rel)  # a few hundred kept trees make each garbage collection slow
     return found
 
@@ -514,7 +532,8 @@ PRINTS = {"echo", "printf", "grep", "rg"}  # a command whose words are text to i
 BEFORE_WORDS = {"do", "then", "else", "!", "time", "env", "nice", "sudo", "exec", "verdict", "compile-queue", "run", "--",
                 "timeout", "poetry", "uv", "pipenv", "npx", "xvfb-run"}  # words that may stand before the command
 # Words that lead on to the command a flag belongs to, so that `if grep` and `git grep` are a grep.
-LEAD_WORDS = {"if", "elif", "while", "until", "git", "xargs"}
+SHELL_LEADS = {"if", "elif", "while", "until"}
+LEAD_WORDS = SHELL_LEADS | {"git", "xargs"}
 RUN_KEY = re.compile(r"^([ \t]*(?:- )?)run:[ \t]*(.*)$")
 FOLD_MARK = re.compile(r"^>[+-]?\d?[ \t]+")  # left in front of a folded `run:` that uncommented() joined
 BLOCK_MARK = re.compile(r"^[|>][+-]?\d?$")
@@ -805,7 +824,7 @@ def started(root, commands, files):
 
     for words, path, line, folder, script in commands:
         here = state.setdefault(script, {"cwd": folder, "loops": {}})
-        where, at = "%s:%d" % (path, line), _command_at(words)
+        where, at = "%s:%d" % (path, line), _command_at(words, BEFORE_WORDS | SHELL_LEADS)
         if at is None:
             continue
         name, rest = posixpath.basename(words[at].lstrip("@-+")), words[at + 1:]
