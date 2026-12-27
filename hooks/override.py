@@ -385,6 +385,33 @@ def _refusal_rows(session_id, at, decisions=REFUSALS, window=ONCE_WINDOW):
     the line's seventh field names an agent (guard_core.log_line). Each line is read by guard_log_report.parse_line, the one
     reader. It reads the log's tail. A log that cannot be read, or a line that is no
     refusal of this session, adds nothing."""
+    found = []
+    for row in _log_rows(session_id):
+        if row.decision not in decisions:
+            continue
+        pair = (row.rule, bool(row.agent))
+        if pair in found:
+            continue
+        if row.at is not None and -FUTURE_SLACK <= at - row.at and (window is None or at - row.at <= window):
+            found.append(pair)
+    return found
+
+
+def agent_lifted(session_id, agent_id, rule, matched):
+    """True when this session's guard.log holds, in its tail, an override lift of `rule` on exactly `matched` by the agent
+    `agent_id`. No age limit: an agent id names one run. A text the log would cut is never matched, since two such texts
+    can read the same."""
+    from guard_core import LOG_MAX_MATCHED, log_cut, session_log_field  # lazy: guard_core imports this module lazily too
+    if not agent_id or log_cut(matched, LOG_MAX_MATCHED) != matched:
+        return False
+    agent = session_log_field(agent_id)
+    return any(row.decision == LIFTED and row.rule == rule and row.agent == agent and row.matched == matched
+               for row in _log_rows(session_id))
+
+
+def _log_rows(session_id):
+    """The readable rows of this session in the guard.log tail (LOG_TAIL_MAX), newest first. A log or a reader that
+    cannot be read gives none."""
     path = os.path.join(config_dir(), "guard.log")
     try:
         with open(path, "rb") as handle:
@@ -403,17 +430,8 @@ def _refusal_rows(session_id, at, decisions=REFUSALS, window=ONCE_WINDOW):
         except (OSError, ValueError):
             pass
         return []
-    found = []
-    for line in reversed(text.split("\n")):
-        row = reader.parse_line(line)
-        if row is None or row.session != session_id or row.decision not in decisions:
-            continue
-        pair = (row.rule, bool(row.agent))
-        if pair in found:
-            continue
-        if row.at is not None and -FUTURE_SLACK <= at - row.at and (window is None or at - row.at <= window):
-            found.append(pair)
-    return found
+    rows = map(reader.parse_line, reversed(text.split("\n")))
+    return [row for row in rows if row is not None and row.session == session_id]
 
 
 def _recent_refusals(session_id, at):

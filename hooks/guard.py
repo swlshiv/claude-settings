@@ -2535,8 +2535,9 @@ def judge(payload) -> None:
     # and a step grant whose words name that model. A spawn with no role runs general-purpose.
     # No marker lifts a builder or an Explore on Opus (an Audit: marker lifts Explore only to Sonnet), so neither refusal names the literal-brief remedy.
     opus_model, opus_role, opus_unread = opus_spawn_hit(tool, tool_input)
-    # A lifted step-up covers the ceiling on the same spawn's Opus: both refuse that one model choice. Never Fable.
-    if opus_model and not (step_up_lifted and "fable" not in opus_model.lower()):
+    # A lifted step-up covers the ceiling on the same spawn's Opus: both refuse that one model choice. One Agent spawn
+    # only, since a Workflow call holds other spawns, and never Fable.
+    if opus_model and not (step_up_lifted and tool in SPAWN_TOOLS and "fable" not in opus_model.lower()):
         refuse(tool, "deny", "agent-model-cap",
                model_spawn_reason(opus_model, opus_role, tool_input.get("prompt"))
                + loop_where(tool_input, opus_role)

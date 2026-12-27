@@ -178,7 +178,8 @@ Owner, 2026-12-26 14:34 CST, ruling `own-override-lifts-two-never-stay`: the ove
 
 - Lifted: `git-env-set`; the no-model refusal of `agent-role-model`; `agent-model-floor`; `roles-third-round-steps-up`; `builder-test-edit`, `builder-diff` and the other role write guards; the settings write of `agent-model-cap`; the Explore row (an Explore on a model that is neither Sonnet nor Opus).
 - Only a grant he typed lifts them: one-act, timed, blanket or for the named rule. A relayed grant, one from a `system` prompt and an in service grant lift none. In a call that holds such an act, those grants lift no other rule either.
-- A lift skips only its own rule. Every later rule still judges the call, the load brake included.
+- A lift skips only its own rule. Every later rule still judges the call, the load brake included. One exception, the builder's pick and not a ruling: a lifted `roles-third-round-steps-up` also covers the Opus ceiling of that one `Agent` or `Task` spawn, never of a Workflow call, never Fable.
+- A builder's stop passes over the test change that a typed override of `builder-diff` lifted for that builder, on the path the stop finds (`agent_lifted` in `hooks/override.py`).
 - A grant of another rule does not carry the Explore row.
 - A `frozen-path` grant never moves the agent model cap in the config `settings.json`, and a blanket grant opens no frozen path, so no override lifts that move.
 - A step grant and a held model lift none of these. `agent-model-floor` also passes on the owner's model word (decision `agent-model-cap`).
