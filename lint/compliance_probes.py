@@ -5902,7 +5902,7 @@ def probe_tool_versions(root):
             if rel not in TV_HOME_FILES:  # a root home is compared as a home
                 values.append((tool, version, [(rows, at)] + at_rows, ["%s:%d" % (rel, at + 1), place], rel))
 
-    newest, newest_asked = tv_parent_pin(), False
+    newest = tv_parent_pin()
     parts = {}  # tool -> [(label, grade, why)]
     for tool, why, place in unread:
         parts.setdefault(tool, []).append(("%s in CI" % tool, "unknown", "%s (%s)" % (why, place)))
@@ -5958,7 +5958,6 @@ def probe_tool_versions(root):
             where = "no root file" if any(literal[4] for literal in literals) else "no file"
             line = 'add the line "%s %s" to a root .tool-versions' % (tool, keep)
             if tool == "python":
-                newest_asked = True
                 if newest and tv_older(keep, newest):
                     line += (', with a comment "pinned: <reason>" on the line above it, or move to %s, the newest that '
                              "claude-settings pins" % newest)
