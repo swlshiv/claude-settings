@@ -40,7 +40,7 @@ Owner gripe 62a item 3, "a script that spawns a Chrome binary with no switches":
 - A spawn through a shell string (`exec('chrome ...')`, `execa`, `open -a "Google Chrome"`), through a name set from an expression that does not say Chrome (`process.env.BROWSER`), or through a binding the scan cannot follow (a destructured name, a function argument) is not seen. A program argument that names Chrome for a non-browser reason (`spawn(chromeVersionTool, ...)`) is refused, and `--version` is its remedy.
 - A spawn through an import alias or a rename (`import { spawn as run } from 'node:child_process'`, `const sp = subprocess.run`), through chromedriver, or of Microsoft Edge (`msedge`, `Microsoft Edge`) is not seen. Edge and chromedriver carry no "chrom" text the reader looks for, and the reader names the spawn calls above by their own names only.
 - A name's value is read to the end of its statement and followed up to four hops, 24 names in all. A chain longer than that and a name set in another file are not seen.
-- The rule does not refuse a write that leaves an old launch with no switches as it is. The strict row `scripts` (`lint/compliance_probes.py`) names each such launch in a tracked script of a child repo and of this one; here none is left.
+- The rule does not refuse a write that leaves an old launch with no switches as it is. The strict row `scripts` (`lint/compliance_probes.py`) names each such launch in a tracked JavaScript or Python script of a child repo and of this one; here none is left. It reads no launch in a shell script, a recipe, a `package.json` script or a `run:` block.
 
 Kind: process
 Home: hooks/guard_browser.py
