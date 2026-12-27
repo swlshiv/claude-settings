@@ -10287,7 +10287,7 @@ class ChildRows:
 
 class ChildStaleCites(ChildRows, unittest.TestCase):
     """`stale-cites <child>`: a cite whose line anchor is gone, and a dead path whose new place the checker names. It names one
-    only for one file of the same name that holds like content or sits in a folder of the same name."""
+    only for one file of the same name that holds like content, or that git renamed it to."""
 
     TREE = {"src/keep.py": "x = 1\n"}
     BODY = "".join("def step_%d():\n    return %d\n" % (n, n) for n in range(12))  # enough lines to be like or unlike
@@ -10311,20 +10311,29 @@ class ChildStaleCites(ChildRows, unittest.TestCase):
         for name, kwargs, want in (
                 ("the same content", {"files": cite, "moves": [("src/old.py", "lib/old.py", self.BODY)]}, "old.py"),
                 ("one line changed", {"files": cite, "moves": [("src/old.py", "lib/old.py", self.BODY + "# more\n")]}, "old.py"),
-                ("a folder of the same name, with no history",
-                 {"files": {"README.md": "# Child\n\nSee `src/tools/old.py`.\n", "lib/tools/old.py": "y = 2\n"}},
-                 "tools/old.py")):
+                ("copied in one commit and removed in a later one", {"files": cite, "copied": ("src/old.py", "lib/old.py")},
+                 "old.py")):
             with self.subTest(name):
-                self.gaps(self.child(**kwargs), "stale-cites", line % (want, want))
+                copied = kwargs.pop("copied", None)
+                if copied:
+                    repo = self.child(files={**kwargs["files"], copied[0]: self.BODY})
+                    repo.write(copied[1], self.BODY).commit()
+                    repo.git("rm", "-q", copied[0]).commit()
+                else:
+                    repo = self.child(**kwargs)
+                self.gaps(repo, "stale-cites", line % (want, want))
 
     def test_a_file_that_only_shares_the_name_is_no_new_place(self):
         cite = {"README.md": "See `src/specs/plan.md`.\n", "agents/plan.md": "# An agent\n\nIt reads a brief.\n"}
         for name, kwargs in (("the old path never was", {"files": cite}),
-                             ("the old file was deleted", {"files": cite, "removed": ["src/specs/plan.md"]})):
+                             ("the old file was deleted", {"files": cite, "removed": ["src/specs/plan.md"]}),
+                             ("a parent folder of the same name", {
+                                 "files": {"README.md": "See `src/specs/plan.md`.\n", "agents/specs/plan.md": "# An agent\n"},
+                                 "removed": ["src/specs/plan.md"]})):
             with self.subTest(name):
                 got, out, err = self.child(**kwargs).probe("stale-cites")
                 self.assertEqual((got in (0, 1), out.startswith("stale-cites: ")), (True, True), "%r %r" % (out, err[:300]))
-                named = [row for row in out.splitlines() if "agents/plan.md" in row]
+                named = [row for row in out.splitlines() if "agents/" in row]
                 self.assertEqual(named, [], "a new home is named for a file that only shares the name")
                 for row in out.splitlines():
                     if "src/specs/plan.md" in row:
@@ -10345,13 +10354,35 @@ class ChildStaleCites(ChildRows, unittest.TestCase):
                   "  README.md line 1: gap - STALE003 src/two.py moved to lib/two.py")
 
     def test_what_is_no_move_is_in_shape(self):
-        # Each hint sits in a folder of the cite's name, so only the named thing keeps it from a move.
-        for name, files in (("a file that is gone with no new place", {"docs/a.md": "We removed `src/gone.py`.\n"}),
-                            ("an elided path", {"lib/tools/old.py": "n\n", "docs/a.md": "See `src/.../tools/old.py`.\n"}),
-                            ("a hint that names notes.md", {"lib/tools/notes.md": "n\n", "docs/a.md": "See `src/tools/notes.md`.\n"}),
-                            ("a hint that names README.md", {"lib/tools/README.md": "n\n", "docs/a.md": "See `src/tools/README.md`.\n"})):
+        # git renamed each file but the gone one, so only the named thing keeps its cite from a gap.
+        for name, cite, moves, removed in (
+                ("a file that is gone with no new place", "src/gone.py", [], ["src/gone.py"]),
+                ("an elided path", "src/.../old.py", [("src/tools/old.py", "lib/tools/old.py", self.BODY)], []),
+                ("a hint that names notes.md", "src/notes.md", [("src/notes.md", "lib/notes.md", self.BODY)], []),
+                ("a hint that names README.md", "src/README.md", [("src/README.md", "lib/README.md", self.BODY)], [])):
             with self.subTest(name):
-                self.said(self.child(files), "stale-cites", 0, "in shape")
+                repo = self.child({"docs/a.md": "We had `%s`.\n" % cite}, moves=moves, removed=removed)
+                self.said(repo, "stale-cites", 0, "in shape")
+
+    MOVE = [("src/old.py", "lib/tools/old.py", BODY)]
+
+    def test_a_line_that_tells_of_the_move_is_no_gap(self):
+        for name, line in (("the new path", "`src/old.py` moved to `lib/tools/old.py` on main."),
+                           ("the new path, unquoted", "- `src/old.py`: moved to lib/tools/old.py on main."),
+                           ("the new folder", "| carries `src/old.py` (now at lib/tools/ after the layout move) | no |")):
+            with self.subTest(name):
+                self.said(self.child({"docs/a.md": line + "\n"}, moves=self.MOVE), "stale-cites", 0, "in shape")
+
+    def test_a_line_that_names_only_an_unrelated_living_path_stays_a_gap(self):
+        repo = self.child({"docs/a.md": "`src/old.py` reads `src/keep.py`, as docs/other/ says.\n",
+                           "docs/other/x.md": "plain\n"}, moves=self.MOVE)
+        self.gaps(repo, "stale-cites", "  docs/a.md line 1: gap - STALE003 src/old.py moved to lib/tools/old.py")
+
+    def test_a_cite_in_a_record_of_its_own_day_is_not_counted(self):
+        cite = "See `src/old.py`.\n"
+        repo = self.child({"CHANGELOG.md": cite, "docs/fenced.md": "```\n" + cite + "```\n",
+                           "docs/reports/2026-11-01/run.md": cite, "docs/now.md": cite}, moves=self.MOVE)
+        self.gaps(repo, "stale-cites", "  docs/now.md line 1: gap - STALE003 src/old.py moved to lib/tools/old.py")
 
     def test_no_tracked_markdown_is_not_applicable(self):
         self.said(self.child({}), "stale-cites", 0, "n/a")
@@ -10361,6 +10392,19 @@ class ChildStaleCites(ChildRows, unittest.TestCase):
         with open(os.path.join(repo.root, ".ste-lint-exclude"), "wb") as handle:
             handle.write(b"\xff\xfe\n")
         self.said(repo, "stale-cites", 2, "unknown")
+
+
+def write_ref(repo, text):
+    """Overwrite origin's record branch ref in the child's clone."""
+    with open(os.path.join(repo.root, ".git", "refs", "remotes", "origin", "roadmap"), "w", encoding="ascii") as handle:
+        handle.write(text + "\n")
+
+
+def lose_steps(repo):
+    done = subprocess.run(["git", "-C", repo.root, "rev-parse", "origin/roadmap:roadmap/data/steps"], capture_output=True,
+                          text=True, check=True)
+    lost = done.stdout.strip()
+    os.remove(os.path.join(repo.root, ".git", "objects", lost[:2], lost[2:]))
 
 
 class ChildArtifacts(ChildRows, unittest.TestCase):
@@ -10399,12 +10443,13 @@ class ChildArtifacts(ChildRows, unittest.TestCase):
         self.said(self.child({"src/a.py": "x = 1\n"}, record=False), "artifacts", 0, "n/a")
 
     def test_a_steps_read_that_git_fails_is_unknown(self):
-        repo = self.child({"docs/decisions/x.md": "plain\n"})
-        done = subprocess.run(["git", "-C", repo.root, "rev-parse", "origin/roadmap:roadmap/data/steps"], capture_output=True,
-                              text=True, check=True)
-        lost = done.stdout.strip()
-        os.remove(os.path.join(repo.root, ".git", "objects", lost[:2], lost[2:]))  # the branch is there, its steps are not
-        self.said(repo, "artifacts", 2, "unknown")
+        for name, break_read in (("the branch is there, its steps are not", lose_steps),
+                                 ("the branch ref names a commit that is not there", lambda repo: write_ref(repo, "1" * 40)),
+                                 ("the branch ref holds no object name", lambda repo: write_ref(repo, "not a name"))):
+            with self.subTest(name):
+                repo = self.child({"docs/decisions/x.md": "plain\n"})
+                break_read(repo)
+                self.said(repo, "artifacts", 2, "unknown")
 
     def test_a_layout_file_that_cannot_be_read_is_unknown(self):
         self.said(self.child({EXTRAS: "{not json", "docs/decisions/x.md": "plain\n"}), "artifacts", 2, "unknown")
@@ -10448,7 +10493,9 @@ class ChildCopiedLists(ChildRows, unittest.TestCase):
             ("built in a name and then run", head + 'def go(path, *seek):\n    cmd = ["ffmpeg", "-v", "error", *seek, "-i", path, '
              '"-frames:v", "1"]\n    cmd += ["-pix_fmt", "gray", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "pipe:1"]\n'
              "    subprocess.run(cmd)\n"),
-            ("a program name and option words, handed nowhere here", "def command():\n    return %s\n" % argv)]
+            ("a program name and option words, handed nowhere here", "def command():\n    return %s\n" % argv),
+            ("added to the vector by extend", head + 'def go():\n    cmd = ["row-tool"]\n    cmd.extend(%s)\n'
+             "    subprocess.run(cmd)\n" % plain)]
         for name, text in cases:
             with self.subTest(name):
                 self.said(self.repo({"server/a.py": text}, {"server/b.py": text}), "lists", 0, "in shape")
@@ -10462,6 +10509,33 @@ class ChildCopiedLists(ChildRows, unittest.TestCase):
                 text = "ROWS = [%s]\n" % ", ".join('"%s"' % word for word in words)
                 repo = self.repo({"server/a.py": text, "server/run_a.py": run}, {"server/b.py": text, "server/run_b.py": run})
                 self.gaps(repo, "lists", "  server/b.py line 1: gap - held by server/a.py:1")
+
+    def test_a_list_that_reaches_a_program_through_a_star_stays_a_list(self):
+        files = "[%s]" % ", ".join('"row-%d.py"' % n for n in range(8))
+        head = "import subprocess\n\n\n"
+        helper = 'def add(paths):\n    subprocess.run(["git", "add", *paths])\n\n\n'
+        named = "def go():\n    FILES = %s\n" % files
+        cases = (
+            ("starred into the vector", head + named + '    subprocess.run(["git", "add", *FILES])\n', 5),
+            ("handed to a helper that stars it", head + helper + named + "    add(FILES)\n", 9),
+            ("a literal handed to a helper that stars it", head + helper + "def go():\n    add(%s)\n" % files, 9))
+        for name, text, line in cases:
+            with self.subTest(name):
+                self.gaps(self.repo({"server/a.py": text}, {"server/b.py": text}), "lists",
+                          "  server/b.py line %d: gap - held by server/a.py:%d" % (line, line))
+
+    def test_a_generated_file_that_repeats_a_list_is_no_gap(self):
+        data = json.dumps({"names": ROW_NAMES}) + "\n"
+        said = json.dumps({"_comment": "Generated by tools/make.py. Do not edit.", "names": ROW_NAMES}) + "\n"
+        for name, copy in (("a JSON file that says it is generated", {"server/b.json": said}),
+                           ("a Python file that says it is generated", {"server/b.py": "# @generated\n" + ROW_LIST}),
+                           ("a file that .gitattributes marks", {".gitattributes": "server/b.json linguist-generated=true\n",
+                                                                 "server/b.json": data})):
+            with self.subTest(name):
+                self.said(self.repo({"server/a.py": ROW_LIST}, copy), "lists", 0, "in shape")
+        with self.subTest("a JSON file that nothing marks stays a gap"):
+            self.gaps(self.repo({"server/a.py": ROW_LIST}, {"server/b.json": data}), "lists",
+                      "  server/b.json line 1: gap - held by server/a.py:1")
 
     def test_an_index_that_git_cannot_read_is_unknown(self):
         repo = self.repo({"server/a.py": ROW_LIST})
@@ -10486,8 +10560,12 @@ class ChildCopiedLists(ChildRows, unittest.TestCase):
 class ChildCiteRowsStrict(StrictSteps, unittest.TestCase):
     """`strict <child>` with one of the three rows run for real: each gap is a miss of its own."""
 
-    def two_misses(self, group, files, newer=None):
+    def two_misses(self, group, files, newer=None, moved=None):
         repo = Repo(self, origin=True)
+        if moved:  # (old, new): history holds the file at `old`, and git renamed it
+            repo.write(moved[0]).commit()
+            os.makedirs(os.path.dirname(os.path.join(repo.root, moved[1])), exist_ok=True)
+            repo.git("mv", *moved)
         if newer:  # the older file is the home of a copy
             for rel, text in files.items():
                 repo.write(rel, text)
@@ -10501,14 +10579,23 @@ class ChildCiteRowsStrict(StrictSteps, unittest.TestCase):
         self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown"), lines)
 
     def test_strict_counts_each_stale_cite(self):
-        self.two_misses("stale-cites", {"lib/tools/old.py": "x = 1\n", "src/keep.py": "x = 1\n",
-                                        "README.md": "See `src/tools/old.py`.\nSee `src/keep.py:40`.\n"})
+        self.two_misses("stale-cites", {"src/keep.py": "x = 1\n",
+                                        "README.md": "See `src/tools/old.py`.\nSee `src/keep.py:40`.\n"},
+                        moved=("src/tools/old.py", "lib/old.py"))
 
     def test_strict_counts_each_bare_artifact_link(self):
         self.two_misses("artifacts", {"docs/decisions/x.md": "%s\n%s\n" % (ARTIFACT_LINK, ARTIFACT_LINK)})
 
     def test_strict_counts_each_copied_list(self):
         self.two_misses("lists", {"server/a.py": ROW_LIST}, newer={"server/b.py": ROW_LIST, "server/c.py": ROW_LIST})
+
+    def test_strict_names_why_a_record_ref_cannot_be_read(self):
+        repo = Repo(self, origin=True).write("docs/decisions/x.md", "plain\n")
+        self.child(repo=repo)
+        repo.branch("roadmap").write("roadmap/data/steps/c1.json", "{}").commit()
+        repo.git("push", "-q", "origin", "roadmap").git("checkout", "-q", "main")
+        write_ref(repo, "1" * 40)
+        self.unread(self.strict(repo, real=("artifacts",)), "artifacts: ", "steps")
 
     def test_strict_passes_a_child_whose_record_branch_is_missing(self):
         repo = Repo(self, origin=True).write("docs/decisions/x.md", "plain\n")
