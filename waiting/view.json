@@ -972,6 +972,57 @@
       "title": "Still want a reply blocked when it names an unchecked cause?",
       "why": "The word match mostly misfired when measured, and a lighter check now exists."
     },
+    "build-override-lift": {
+      "added": "2026-12-27T02:41:00Z",
+      "alone": true,
+      "context": "Goal: your typed override gets you past the two limits you chose to lift\nProblem (risk): auto mode refused to start the builder because the change loosens a session's own guards, so should it be built now with your word\nBased on (ruling): own-override-lifts-two-never-stay (2026-12-26 14:34 CST): on card 1409 you chose that your typed override lifts the limit on git location settings and the role and model guards, while killing every process and the worktree home guard stay never lifted\nDeparts from: main lifts neither limit for any typed override \u2014 your typed override lifts both\nYour yes typed in that session's chat is the surest route, because auto mode reads that chat: https://claude.ai/code/session_01MVD32LrhCBKmq1QHMCWMvp\nWaiting on: the override change; the grants review session acts next",
+      "home": "typed-override-lifts-hard-limits",
+      "kind": "decision",
+      "n": 1423,
+      "options": [
+        {
+          "gain": "Your override works the way you ruled.",
+          "how": "It builds the change and opens a draft pull request.",
+          "id": "yes-build",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A too broad override could let a helper past its role or model limit.",
+          "source": "docs/decisions/owner-override.md"
+        },
+        {
+          "gain": "The guards stay as they are.",
+          "how": "Nothing is built.",
+          "id": "no-build",
+          "key": "b",
+          "label": "No",
+          "lose": "Your ruling stays unbuilt.",
+          "source": "docs/decisions/owner-override.md"
+        }
+      ],
+      "port": false,
+      "rank": 53,
+      "rankAt": "2026-12-27T02:41:00Z",
+      "rankWhy": "A change you ruled today is stopped until this answer.",
+      "recommended": "a",
+      "ref": "step:typed-override-lifts-hard-limits, your typed override gets past the two limits you chose to lift",
+      "repo": "swlshiv/claude-settings",
+      "short": "Build override change",
+      "shown": [
+        {
+          "id": "yes-build",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no-build",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May the grants review session build your typed-override change now?",
+      "why": "You already chose to lift these two limits."
+    },
     "child-lane-branch-pushes": {
       "added": "2026-12-27T02:03:00Z",
       "alone": true,
