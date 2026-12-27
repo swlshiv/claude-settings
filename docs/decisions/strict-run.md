@@ -78,7 +78,7 @@ The reviewer of the child's pull request reads these.
 
 ## This repo, judged as a child
 
-claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
+claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
 
 ## The exception list (lane 2)
 

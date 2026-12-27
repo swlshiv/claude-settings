@@ -1430,7 +1430,9 @@ def _replay_row(repo: str, sha: str) -> dict:
 
 def edited_suites(repo: str, sha: str, profile: dict, files: dict) -> list:
     """The suites of `profile` among `files` ({path: status}, as `_changed_files` reads them) that `sha` still
-    holds, sorted. A deleted file is none."""
+    holds, sorted. A deleted file is none. A `pick_only` part names none, since its suites run nowhere."""
+    if profile.get("pick_only"):
+        return []
     tests_re = re.compile(profile["tests"])
     suites = sorted(p for p, s in files.items() if s != "D" and tests_re.search(p))
     return [p for p in suites if _is_suite(repo, sha, profile, p)]

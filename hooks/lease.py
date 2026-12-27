@@ -301,9 +301,9 @@ def record_of(repo, remote, name, sha):
 
 
 def _pid_alive(pid):
-    """False only when no process on this host has this pid. A pid that cannot be told reads alive: the safe side. (hooks/mail.py,
-    merge/merge.py and lint/_test_temp.py each keep a private copy for their own caller. They differ from this one on an access-denied or other
-    OS error, so one shared home would change a caller's verdict.)"""
+    """False only when no process on this host has this pid. A pid that cannot be told reads alive: the safe side. Not a line over
+    _nowindow.pid_running: an act lease has no expiry, and here a Windows open error other than access denied reads dead, so no such
+    error holds a lease until a lift. pid_running answers it as unknown, the same as a failed exit read, which reads alive here."""
     if os.name == "nt":  # os.kill(pid, 0) is CTRL_C_EVENT there
         try:
             import ctypes

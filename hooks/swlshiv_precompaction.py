@@ -772,7 +772,8 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
     with open(tmp, "w", encoding="utf-8") as f:
         # Unescaped: the audit quotes a dropped line's words, and Stop matches them against the handoff.
         json.dump(state, f, indent=1, ensure_ascii=False)
-    os.replace(tmp, path)
+    import file_lock  # lazy: only a write reaches here
+    file_lock.replace_file(tmp, path)
 
 
 def _from_agent(payload):
@@ -815,7 +816,8 @@ def run_precompact(payload):
         tmp = digest_path_ + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(digest)
-        os.replace(tmp, digest_path_)
+        import file_lock  # lazy: only a write reaches here
+        file_lock.replace_file(tmp, digest_path_)
         ok = True
     except Exception as e:
         failure = "could not build the digest: %s" % e
@@ -1056,7 +1058,10 @@ def run_session_end(payload):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"session_id": session_id, "cwd": cwd}, f)
-    os.replace(tmp, path)
+    import file_lock  # lazy: only a write reaches here
+    import git_reads  # the one home of the read cap
+    # The app cuts this event before replace_file's own window ends, so the write takes the total-time cap of a SessionEnd read.
+    file_lock.replace_file(tmp, path, give_up_at=time.monotonic() + git_reads.READ_TOTAL_SECONDS)
     return 0
 
 
