@@ -4431,7 +4431,7 @@ PARENT_FILE = "hooks/parent_only.py"
 GRANT = 'owner 2026-12-26 14:57 CST: "leave that one out"'
 ACTION = "runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n        %s\n"
 # A child repo holds its own file at each of these paths, so none of them is the parent's alone.
-EVERY_CHILD_HAS = ("CLAUDE.md", "GLOSSARY.md", "README.md", ".github/workflows/ci.yml")
+EVERY_CHILD_HAS = ("CLAUDE.md", "GLOSSARY.md", "README.md", ".github/workflows/ci.yml", ".github/stamp.json")
 
 
 def rows(*names):
@@ -4462,7 +4462,7 @@ class ChildTableTests(unittest.TestCase):
                 "check_d": no_row("same-as", "check_a"),
                 "check_e": no_row("owner", GRANT),
             },
-            "actions": {"probe": no_row("no-file"), "other": no_row("parent-only", "lint/check_a.py")},
+            "actions": {"probe": no_row("no-file"), "other": no_row("same-as", "check_a")},
             "rows": {"hand:tests-first": gaps("gap-row")},
             "decisions": {"a-record": gaps("gap-record")},
         }
@@ -4550,6 +4550,20 @@ class ChildTableTests(unittest.TestCase):
             with self.subTest(what):
                 self.assert_one_problem("checks", "check_x", slug, checks={"check_x": gaps(slug)},
                                         files=dict(files, **{"lint/check_x.py": ""}))
+        # a `rows` or `decisions` entry may go with its last debt; a check keeps its entry, and so does a debt left open
+        for section, name, slugs, deletable in (
+                ("rows", "hand:tests-first", ("closed-gap",), True),
+                ("decisions", "a-record", ("closed-gap",), True),
+                ("rows", "hand:tests-first", ("gap-row", "closed-gap"), False),
+                ("decisions", "a-record", ("gap-record", "closed-gap"), False),
+                ("checks", "check_a", ("closed-gap",), False)):
+            with self.subTest(section=section, slugs=slugs):
+                # the debts the replaced entries named list no gap now, so no other line reports them
+                problems = child_problems(self.tree(**{section: {name: gaps(*slugs)}}, files={
+                    "docs/debts/%s.md" % slug: "What: a debt.\n" for slug in ("gap-row", "gap-record")}))
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("closed-gap", problems[0])
+                self.assertEqual("delete" in problems[0], deletable, problems[0])
 
     def test_a_debt_that_lists_gaps_and_that_no_entry_names_fails(self):
         for what, slug, text in (
@@ -4585,28 +4599,31 @@ class ChildTableTests(unittest.TestCase):
                 self.assert_one_problem("checks", "check_x", "parent-only",
                                         checks={"check_x": no_row("parent-only", names)}, files=files)
 
-    def test_parent_only_refuses_a_file_of_the_action_s_own_folder(self):
-        for names in ("actions/fresh/action.yml", "actions/fresh/run.py"):
-            with self.subTest(names):
-                self.assert_one_problem("actions", "fresh", "parent-only",
-                                        actions={"fresh": no_row("parent-only", names)},
-                                        files={"actions/fresh/action.yml": "name: fresh\n", "actions/fresh/run.py": ""})
-        for what, names, action in (
-                ("a file the action never names", PARENT_FILE, ACTION % "true"),
-                ("a file named in a comment only", PARENT_FILE, ACTION % ("true  # %s" % PARENT_FILE)),
-                ("a comment after a lone quote", PARENT_FILE,
-                 "description: Don't\n" + ACTION % ("true  # %s" % PARENT_FILE)),
-                *(("%s, which every child has" % name, name, ACTION % ("cat " + name)) for name in EVERY_CHILD_HAS)):
+    def test_parent_only_is_refused_on_an_action(self):
+        for what, names in (("a file of its own folder", "actions/fresh/run.py"),
+                            ("a parent file that it names", PARENT_FILE)):
             with self.subTest(what):
                 self.assert_one_problem("actions", "fresh", "parent-only",
                                         actions={"fresh": no_row("parent-only", names)},
-                                        files={"actions/fresh/action.yml": action, names: ""})
-        # the allowed case: a `#` inside a string opens no comment, so the name after it still ties the action
-        for what, run in (("on one line", 'echo "# step" && python3 %s' % PARENT_FILE),
-                          ("in a string on an earlier line", 'echo "# step"\n        python3 %s' % PARENT_FILE)):
+                                        files={"actions/fresh/action.yml": ACTION % ("cat " + names),
+                                               "actions/fresh/run.py": ""})
+
+    def test_parent_only_refuses_a_check_that_a_shared_action_runs(self):
+        run = 'python3 "$GITHUB_ACTION_PATH/../../lint/check_x.py"'
+        entry = no_row("parent-only", PARENT_FILE)
+        source = 'READS = "%s"\n' % PARENT_FILE
+        # a `#` inside a string opens no comment, so the run after it still counts
+        for what, step in (("a run step", run),
+                           ("after a string on its line", 'echo "# step" && ' + run),
+                           ("after a string on an earlier line", 'echo "# step"\n        ' + run)):
             with self.subTest(what):
-                root = self.tree(actions={"other": no_row("parent-only", PARENT_FILE)},
-                                 files={"actions/other/action.yml": ACTION % run})
+                self.assert_one_problem("checks", "check_x", "parent-only", checks={"check_x": entry},
+                                        files={"lint/check_x.py": source, "actions/other/action.yml": ACTION % step})
+        for what, action in (("named in a comment only", ACTION % ("true  # " + run)),
+                             ("a comment after a lone quote", "description: Don't\n" + ACTION % ("true  # " + run))):
+            with self.subTest(what):
+                root = self.tree(checks={"check_x": entry},
+                                 files={"lint/check_x.py": source, "actions/other/action.yml": action})
                 self.assertEqual(child_problems(root), [])
 
     def test_no_file_on_a_check_fails(self):
