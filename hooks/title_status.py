@@ -265,7 +265,8 @@ def _names_self(target):
 
 def cloud():
     """True in a cloud session."""
-    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+    from shared_names import is_cloud
+    return is_cloud()
 
 
 def rename_tool():

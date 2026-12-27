@@ -1,0 +1,6 @@
+# A cloud child session with no branch cannot be archived
+
+- **What.** A cloud child session can have no branch in its record: `external_metadata.current_branches` is `{"": null}`. The archive guard then refuses the archive with `ARCHIVE_NO_BRANCH_REASON`. The session's work is merged. Its parent still cannot archive it. On 2026-12-26 the guard refused twice for the cloud child session `session_01MVD32Q31e4YPRbSAPKBxvJ`. That session was idle with `unpushed_work: false`. Its pull request 5919 had merged as commit 260a43859. A `get_session` read at 17:03 CST still showed no branch. Harm: finished sessions stay open, and the owner archives them by hand.
+- **Where.** `hooks/guard_merge.py`: `archive_hit` and `ARCHIVE_NO_BRANCH_REASON`, under rule `lane-closes-after-records`.
+- **Decision.** `session-tiers`, a lane closes only after its records pull request has landed.
+- **Retire.** The guard finds the branch another way, for example the lane's merged pull request or its step lease. A case in `hooks/test_guard.py`, family `lane-closes-after-records`, archives a session whose record reads `{"": null}` and whose pull request is merged, and expects the archive to be allowed. A second case, the same shape with unmerged work, stays refused. Run `env GUARD_FAMILY=lane-closes-after-records python3 hooks/test_guard.py`.

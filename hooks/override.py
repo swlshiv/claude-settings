@@ -325,7 +325,8 @@ def _write(path, data):
     scratch = "%s.%s.tmp" % (path, uuid.uuid4().hex)
     with open(scratch, "w", encoding="utf-8") as handle:
         json.dump(data, handle)
-    os.replace(scratch, path)
+    import file_lock  # lazy: only a write reaches here
+    file_lock.replace_file(scratch, path)
 
 
 def _length_end(at, number, unit):
@@ -1597,8 +1598,8 @@ def _write_text(path, text):
 
 
 def _cloud():
-    import guard_core  # lazy: the one home of the cloud check
-    return guard_core.is_cloud()
+    from shared_names import is_cloud  # lazy: the one home of the cloud check
+    return is_cloud()
 
 
 def _relay_chain(session_id, words, at, judge, scope_judge):

@@ -37,7 +37,6 @@ Contract the builder codes against. The names are pinned in this block, and each
   During a poll nothing is written, and no listing-*.json file is ever written.
 """
 import contextlib
-import ctypes
 import io
 import json
 import os
@@ -45,6 +44,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -53,6 +53,8 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import test_mail  # noqa: E402  the mailbox suite's fixtures; only the helpers imported below are used
 from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git, git_subcommand,  # noqa: E402
                        in_folder, program_name, run_cli, snapshot, turn)
@@ -604,84 +606,100 @@ class Windows(MailCase):
     """A git call with a named bound ends at it, and reads as a timeout. The child is a fake, run through CPython's own
     run(), so nothing waits."""
 
-    def test_control_timed_out_git_on_posix_returns_timeout_without_communicate_after_kill(self):
-        made = []
+    def timed_out_git(self, windows):
+        """mail.git with a named bound on a child that outlives it. -> (the fake children, the pids whose tree was ended, the error text)."""
+        made, trees, env, error = [], [], fixture_env(self.case), None
 
         def factory(args, *rest, **kwargs):
-            child = FakeChild(args, *rest, **kwargs)
-            made.append(child)
-            return child
+            made.append(FakeChild(args, *rest, **kwargs))
+            return made[-1]
 
-        error = None
         with mock.patch.object(subprocess, "Popen", factory), \
                 mock.patch.object(subprocess, "_mswindows", False), \
-                mock.patch.object(mail_mod, "WINDOWS", False):
+                mock.patch.object(mail_mod, "WINDOWS", windows), \
+                mock.patch.object(mail_mod._nowindow, "taskkill_tree", lambda pid, *a, **k: trees.append(pid)), \
+                mock.patch.object(os, "name", "nt" if windows else "posix"):
             try:
-                mail_mod.git(["ls-remote", "file:///nowhere", mail_mod.REF], fixture_env(self.case), timeout=3)
+                mail_mod.git(["ls-remote", "file:///nowhere", mail_mod.REF], env, timeout=3)
             except mail_mod.MailError as caught:
-                error = caught
-        self.assertEqual(len(made), 1, "control: the helper started no child, so the timeout path never ran")
+                error = str(caught)
+        self.assertEqual(len(made), 1, "scope: the helper started %d children, so the timeout path is not the one read" % len(made))
+        return made, trees, error
+
+    def test_control_timed_out_git_on_posix_returns_timeout_without_communicate_after_kill(self):
+        made, trees, error = self.timed_out_git(windows=False)
         events = made[0].events
         self.assertIn(("kill", None), events, "control: the timed-out child was never killed")
         after_kill = [name for name, _ in events[events.index(("kill", None)) + 1:]]
         self.assertNotIn("communicate", after_kill, "control: the POSIX path called communicate() after kill")
-        self.assertEqual(str(error), "timeout in ls-remote",
+        self.assertEqual(trees, [], "control: the POSIX path ended a process tree with taskkill")
+        self.assertEqual(error, "timeout in ls-remote",
                          "control: the POSIX timeout raised %r, expected MailError('timeout in ls-remote')" % (error,))
 
+    def test_on_windows_a_timed_out_git_ends_its_whole_process_tree(self):
+        made, trees, error = self.timed_out_git(windows=True)
+        self.assertEqual(error, "timeout in ls-remote", "scope: the Windows timeout raised %r" % (error,))
+        self.assertEqual(trees, [FAKE_PID],
+                         "a timed-out git on Windows ended no process tree, so git's own child lives on and holds the pipe")
 
-class FakeKernel32:
-    """kernel32 as `_pid_alive` sees it for one Windows answer. `opened` False is a refused OpenProcess with the Windows
-    error `error`; else the process has the exit code `exit_code`. As in ctypes, the error is readable only through a
-    library loaded with use_last_error=True."""
+    @unittest.skipUnless(os.name == "nt", "a real Windows process tree: the Windows CI job runs this")
+    def test_on_windows_a_real_grandchild_of_a_timed_out_git_is_ended(self):
+        """git runs an alias that starts Python. That grandchild writes its pid, sleeps 60 s, marks its own end and ends.
 
-    def __init__(self, opened, error=0, exit_code=0):
-        self.opened, self.error, self.exit_code = opened, error, exit_code
-        self.keeps_error, self.last_error, self.asked = False, 0, []
-
-    def load(self, name, *args, use_last_error=False, **kwargs):
-        self.keeps_error = use_last_error
-        return self
-
-    def OpenProcess(self, access, inherit, pid):
-        self.asked.append(pid)
-        if self.opened:
-            return 88  # any nonzero handle
-        if self.keeps_error:
-            self.last_error = self.error
-        return 0
-
-    def GetExitCodeProcess(self, handle, code_ref):
-        code_ref._obj.value = self.exit_code
-        return 1
-
-    def CloseHandle(self, handle):
-        return 1
+        Two faults, one assert each: a git call that waits the grandchild out, and one that returns while it still runs."""
+        script, started, outlived = (os.path.join(self.case, name).replace("\\", "/") for name in ("hang.py", "started", "outlived"))
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("import os, sys, time\nwith open(sys.argv[1], 'w') as f:\n    f.write(str(os.getpid()))\n"
+                         "time.sleep(60)\nopen(sys.argv[2], 'w').close()\n")
+        alias = "alias.hang=!'%s' '%s' '%s' '%s'" % (sys.executable.replace("\\", "/"), script, started, outlived)
+        with self.assertRaisesRegex(mail_mod.MailError, "timeout in"):
+            mail_mod.git(["-c", alias, "hang"], fixture_env(self.case), timeout=20)
+        self.assertTrue(os.path.exists(started), "scope: the grandchild never started, so no tree was there to end")
+        self.assertFalse(os.path.exists(outlived),
+                         "git's grandchild ran to its own end: the timeout on git waited for it")
+        with open(started, encoding="utf-8") as handle:
+            pid = int(handle.read())
+        end = time.monotonic() + 10  # the tree stop may return before the process is gone; far under its 60 s sleep
+        while mail_mod._nowindow.pid_running(pid) is not False and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertIs(mail_mod._nowindow.pid_running(pid), False,
+                      "git's grandchild still runs: the timeout on git did not end the process tree")
 
 
 class PidAliveWindows(unittest.TestCase):
     """`_pid_alive` on Windows, on faked kernel32 answers, so it runs on any platform."""
 
-    def alive(self, kernel):
+    def alive(self, **answer):
         with mock.patch.object(mail_mod, "WINDOWS", True), \
-                mock.patch.object(ctypes, "WinDLL", kernel.load, create=True), \
-                mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True), \
-                mock.patch.object(ctypes, "get_last_error", lambda: kernel.last_error, create=True):
-            answer = mail_mod._pid_alive(PARENT_PID)
+                fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(**answer)) as kernel:
+            alive = mail_mod._pid_alive(PARENT_PID)
         self.assertEqual(kernel.asked, [PARENT_PID], "scope: the faked OpenProcess was never asked for this pid")
-        return answer
+        return alive
 
     def test_a_denied_open_of_a_process_reads_as_alive(self):
-        self.assertIs(self.alive(FakeKernel32(opened=False, error=5)), True,
-                      "an access-denied OpenProcess reads as a dead process, so a waiter ends while its parent lives")
+        for label, answer, words in (
+                ("access denied", {"opened": False, "error": 5},
+                 "an access-denied OpenProcess reads as a dead process, so a waiter ends while its parent lives"),
+                ("odd open error", {"opened": False, "error": 31},
+                 "an OpenProcess error that proves nothing reads as a dead process"),
+                ("failed exit read", {"opened": True, "exit_read_fails": True},
+                 "a failed exit-code read reads as a dead process")):
+            with self.subTest(label):
+                self.assertIs(self.alive(**answer), True, words)
+        with self.subTest("control: the lock deadline still ends a waiter whose holder reads unknown"):
+            with mock.patch.object(mail_mod, "WINDOWS", True), \
+                    fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(opened=False, error=31)):
+                stale = mail_mod._lock_is_stale({"pid": PARENT_PID, "deadline": 100}, 101, mail_mod._pid_alive, lambda pid: None)
+            self.assertIs(stale, True, "a lock past its deadline is held for as long as its holder reads unknown")
 
     def test_control_no_such_pid_reads_as_dead(self):
-        self.assertIs(self.alive(FakeKernel32(opened=False, error=87)), False, "a pid with no process reads as alive")
+        self.assertIs(self.alive(opened=False, error=87), False, "a pid with no process reads as alive")
 
     def test_control_an_exited_process_reads_as_dead(self):
-        self.assertIs(self.alive(FakeKernel32(opened=True, exit_code=0)), False, "an exited process reads as alive")
+        self.assertIs(self.alive(opened=True, exit_code=0), False, "an exited process reads as alive")
 
     def test_control_a_live_process_reads_as_alive(self):
-        self.assertIs(self.alive(FakeKernel32(opened=True, exit_code=259)), True, "a live process reads as dead")
+        self.assertIs(self.alive(opened=True, exit_code=259), True, "a live process reads as dead")
 
 
 class Routes(MailCase):

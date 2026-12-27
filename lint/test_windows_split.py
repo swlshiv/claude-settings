@@ -138,6 +138,7 @@ REQUIRED = [
     "node actions/stamp/test_stamp.mjs",
     "bash actions/stamp/test_action.sh",
     "python actions/touched-tests/test_action.py",
+    "python actions/ci-done-comment/test_comment.py",
     "python merge/test_launch.py",
     "python merge/test_merge.py",
     "python merge/test_cmd.py",

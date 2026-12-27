@@ -1,8 +1,8 @@
-# A pull request that merged inside another one takes the draft step on confirm
+# The close of the merged-draft confirm debt waits for a follow-up
 
-- **What.** A pull request that merges inside another one stays a draft on GitHub. `merge N --confirm` then runs the draft step and exits 0, so its after-merge steps never run. Seen on banchi pull request 1354 (inside 1357) and 1348 (inside 1350). The reporting session read the cause as the order below. This record checked that order, not the exit code.
-- **Where.** `merge/merge_confirm.py`, `confirm`. origin/main at commit 8a98e627d1 reads `info["draft"]` first, at `if info["draft"]:`, which takes the draft step. Only after it, at `if _m.queue_merged(host, info):`, does it test the merged pull request for the after-merge steps. So a merged pull request that still reads as a draft never reaches the after-merge test. The exit code of the draft step was not read here.
-- **Decision.** `none`.
-- **Retire.** Closed when a case in `merge/test_merge.py`, class `Flow`, beside `test_a_pr_the_queue_merged_runs_the_after_merge_tail_once`, shows that a merged pull request whose draft flag still reads true runs the after-merge steps and not the draft step. No case covers it now.
+- **What.** `merge N --confirm` now runs the after-merge steps of a merged pull request whose draft flag still reads true. This record stays until a follow-up pull request deletes it, because the Retire is read from the base.
+- **Where.** `merge/merge_confirm.py`, `confirm`: it tests `queue_merged` before `info["draft"]`. A cloud merge role still refuses such a pull request first (note `merged-draft-cloud-refused`).
+- **Decision.** `draft-until-reviewed` (every PR opens as a draft).
+- **Retire.** Delete this file. The case `merge/test_merge.py::Flow.test_a_merged_pr_that_still_reads_as_a_draft_runs_the_after_merge_steps` shows the fix.
 
 Seen: 2026-12-25 x2

@@ -337,6 +337,64 @@ def step_map(step, key):
     return found
 
 
+FOLD_MARK = re.compile(r"^>[+-]?\d?[ \t]+")  # left in front of a folded value that `uncommented` joined
+
+
+def scalar_value(value):
+    """A one-line YAML value without its comment and quotes, the escapes read. ValueError on a double-quoted escape not read."""
+    text = drop_comment((value or "").strip())
+    if not QUOTED.fullmatch(text):
+        return text
+    return text[1:-1].replace("''", "'") if text.startswith("'") else json.loads(text)
+
+
+def step_inputs(step):
+    """The strict read of a step's `with:`, a block or a one-line flow map: {name, lowercased: its text, without quotes}.
+    A value that is not read is None. None when the `with:` itself is not read."""
+    def scalar(value):
+        try:
+            return scalar_value(value)
+        except ValueError:
+            return None
+
+    lines = step.split("\n")
+    at, found = next(((n, m) for n, line in enumerate(lines)
+                      for m in [re.match(r"(?:      - |        )with:(.*)$", line)] if m), (None, None))
+    if found is None:
+        return {}
+    inline = drop_comment(found.group(1).strip())
+    body = list(itertools.takewhile(lambda line: not line.strip() or line.startswith("         "), lines[at + 1:]))
+    inputs = {}
+    if inline:
+        if any(line.strip() for line in body) or not (inline.startswith("{") and inline.endswith("}")):
+            return None
+        pair = re.compile(r"""\s*["']?([\w-]+)["']?\s*:\s*('(?:[^']|'')*'|"(?:\\.|[^"\\])*"|[^,{}\[\]'"]*)\s*(?:,|$)""")
+        rest = inline[1:-1].strip()
+        while rest:
+            entry = pair.match(rest)
+            if not entry:
+                return None
+            inputs[entry.group(1).lower()] = scalar(entry.group(2).strip())
+            rest = rest[entry.end():].strip()
+        return inputs
+    pad = next((len(line) - len(line.lstrip(" ")) for line in body if line.strip()), 0)
+    for n, line in enumerate(body):
+        depth = len(line) - len(line.lstrip(" "))
+        if not line.strip() or depth > pad:
+            continue
+        entry = re.match(r" *([\w-]+):(.*)$", line)
+        if depth < pad or not entry:
+            return None
+        value = drop_comment(entry.group(2).strip())
+        under = list(itertools.takewhile(lambda later: not later.strip() or len(later) - len(later.lstrip(" ")) > pad,
+                                         body[n + 1:]))
+        block = block_scalar(value, under, pad + 1)
+        if block is None and not any(later.strip() for later in under):
+            block = scalar(FOLD_MARK.sub("", value))
+        inputs[entry.group(1).lower()] = block
+    return inputs
+
+
 def step_env(step):
     """A step's own `env:` block as {name: raw value}, or {} when it has none."""
     return step_map(step, "env")

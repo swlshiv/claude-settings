@@ -31,6 +31,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: playwright-browsers-path
 - record: playwright-install-once
 - record: pointer-edit
+- record: pr-close-needs-reason
 - record: predicate-is-the-act
 - record: process-args-guard
 - record: protected-path
