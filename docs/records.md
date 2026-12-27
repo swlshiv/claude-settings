@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit cbdc93adaf6c1dd373e37530d98f089a841da2e3
+Built from commit a6b81a9f438cf0eeaae156f49bd7d0bbe695ac67
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -898,6 +898,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `retire-run-footer-refused` | `lint/check_debt_retire.py` reads `Retire-run:` only from the PR body's last paragraph. | [`docs/debts/retire-run-footer-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/retire-run-footer-refused.md) |
 | `reversals-multi-line-hunk` | `reversals()` does not count dropping one line of a multi-line main hunk as a reversal, so the check passes that edit. | [`docs/debts/reversals-multi-line-hunk.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reversals-multi-line-hunk.md) |
 | `review-brief-asks-owner-quotes` | Claude's round-1 review brief asked the reviewer to check exact owner quotes. | [`docs/debts/review-brief-asks-owner-quotes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/review-brief-asks-owner-quotes.md) |
+| `review-post-wrong-head` | `merge N --review-record --head <sha> --round 1:reviewer:sonnet:FAIL --post` takes a round for a head that the round never read. | [`docs/debts/review-post-wrong-head.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/review-post-wrong-head.md) |
 | `review-record-model-not-served` | `merge --review-record` refuses a non-Sonnet fix check or round 2/3 line, but only reads the model as typed. | [`docs/debts/review-record-model-not-served.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/review-record-model-not-served.md) |
 | `reviewed-rule-admits-out-write` | `merge --reviewed --ledger --live FILE --verdicts FILE --out PATH` is refused since this PR when PATH is outside the temp roots (`realpath(tempfile.gettempdir())` and `realpath("/tmp")`). | [`docs/debts/reviewed-rule-admits-out-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reviewed-rule-admits-out-write.md) |
 | `rm-shim-no-windows` | install.sh lands no rm shim on Windows: it skips bin/rm there. | [`docs/debts/rm-shim-no-windows.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/rm-shim-no-windows.md) |
