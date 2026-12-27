@@ -275,46 +275,33 @@ def od_said(text, as_list=True):
 OD_INTERRUPT = "[Request interrupted by user for tool use]"
 OD_DONE = {"type": "assistant", "isSidechain": True,
            "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}}
-# The harness's own last record of an agent that an API error ended (rate limit, server error, authentication).
-OD_API_ERROR = {"type": "assistant", "isSidechain": True, "isApiErrorMessage": True, "error": "rate_limit",
-                "message": {"role": "assistant", "model": "<synthetic>",
-                            "content": [{"type": "text", "text": "API Error: rate limit reached"}]}}
 
 
-@od_case("interrupt", "a hold of an agent whose transcript ends on the interrupt note or an API error is dropped at a "
-         "conflict")
+@od_case("interrupt", "a hold of an agent whose transcript ends on the interrupt note is dropped at a conflict")
 def od_interrupt(story):
-    for ending, last, run, who in (("interrupt note", od_said(OD_INTERRUPT), None, "main"),
-                                   ("interrupt note", od_said(OD_INTERRUPT, False), "wf_0000-1", "a2"),
-                                   ("API error", OD_API_ERROR, None, "main"),
-                                   ("API error", OD_API_ERROR, "wf_0000-1", "a2")):
+    for run, who, as_list in ((None, "main", True), ("wf_0000-1", "a2", False)):
         story.sim("allow", "a1")
-        story.agent_transcript("a1", last, earlier=(OD_DONE,), run=run)
+        story.agent_transcript("a1", od_said(OD_INTERRUPT, as_list), earlier=(OD_DONE,), run=run)
         story.sim("allow", who)
         story.sim("deny", "other")
         story.stop("a2")
         story.main_stop(OD_S1)
         shutil.rmtree(os.path.join(story.config, "projects"))
         if story.fault:
-            return "%s, workflow run %s: %s" % (ending, run, story.fault)
+            return "workflow run %s: %s" % (run, story.fault)
     story.sim("allow", "a1", device=OD_V)
     story.agent_transcript("a1", od_said(OD_INTERRUPT))
     story.sim("allow", "other", device=OD_V)
 
 
-@od_case("interrupt-not-last", "a hold stays when the agent's transcript does not end on the interrupt note or an API "
-         "error")
+@od_case("interrupt-not-last", "a hold stays when the agent's transcript does not end on the interrupt note")
 def od_interrupt_not_last(story):
     story.sim("allow", "a1")
     story.sim("deny", "a2")  # no transcript on disk
-    # An agent's own reply that quotes the note, and records that only quote an API error record, end no hold: only the
-    # harness's user record and its own error mark do.
+    # The last shape is an agent's own reply that quotes the note: only the harness's user record ends a hold.
     quoted = {"type": "assistant", "isSidechain": True,
               "message": {"role": "assistant", "content": [{"type": "text", "text": OD_INTERRUPT}]}}
-    error_text = json.dumps(OD_API_ERROR)
-    error_read = od_said([{"type": "tool_result", "tool_use_id": "t1", "content": error_text}], as_list=False)
-    for last, earlier in ((OD_DONE, ()), (OD_DONE, (od_said(OD_INTERRUPT),)), (od_said("go on"), ()), (quoted, ()),
-                          (OD_DONE, (OD_API_ERROR,)), (od_said(error_text), ()), (error_read, ())):
+    for last, earlier in ((OD_DONE, ()), (OD_DONE, (od_said(OD_INTERRUPT),)), (od_said("go on"), ()), (quoted, ())):
         path = story.agent_transcript("a1", last, earlier=earlier)
         story.sim("deny", "a2")
         story.sim("deny", "main")

@@ -14,7 +14,7 @@ Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in 
 - A hold ends at its agent's SubagentStop. A stop that the guard refuses keeps the hold.
 - The main loop's Stop drops that session's main-loop holds, a blocked Stop's next run too. Its agents' holds stay. It runs inside `hooks/stall_watch.py --stop`, and a fault there changes no output.
 - At a conflict only, a hold is dead, and the caller takes the target, when one of these is sure. Anything that cannot be read keeps the hold.
-  - An agent's hold: the last record of its transcript is the harness's interrupt note (`override.INTERRUPT_NOTE`), as after `TaskStop` or Esc, or has `isApiErrorMessage` true, as after an API error ends the agent. Both the Agent and the Workflow transcript places are read.
+  - An agent's hold: the last record of its transcript is the harness's interrupt note (`override.INTERRUPT_NOTE`), as after `TaskStop` or Esc. Both the Agent and the Workflow transcript places are read.
   - A holder of another session: no session record has its id, or each record with it reads confirmed not live. A sessions folder that cannot be listed, or a record file that cannot be read or parsed, keeps the hold.
   - Any holder: every live record of its session started after the hold was taken, so the hold belongs to an earlier process (app restart or resume).
   - A main-loop holder of another session whose live records say `idle`. Never an agent's hold.
@@ -43,7 +43,7 @@ Two sessions or agents tap, type or click the same device, tab or screen, and ea
 - A holder that ends its turn to wait for pending work loses its main-loop hold.
 - After an Esc of the main loop while background work keeps the session `busy`, the hold stays until the next turn end.
 - Whether a session's status turns `idle` after Esc is unmeasured.
-- Whether a stopped workflow's agents end on the interrupt note, and whether SubagentStop fires after an API error, are unmeasured.
+- Whether a stopped workflow's agents end on the interrupt note is unmeasured.
 - A separate config folder has its own hold file, so its holds and another folder's do not see each other.
 - A session that writes no session record reads as gone to another session. Which kinds of session write none is unmeasured.
 - A hold that outlives its process (no turn end before a restart) is not rewritten by the next input, so another session may still take it.
