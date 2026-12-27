@@ -304,15 +304,24 @@ def read_text(repo, rel):
     return data.decode("utf-8", errors="replace")
 
 
-def scan(repo):
+def mid_word(text, start):
+    """True when a match at `start` begins inside a word, as `red` does in `shared`. A capital starts a camel-case word."""
+    return start > 0 and text[start - 1].isalpha() and text[start].islower()
+
+
+def scan(repo, table=None, keep=None, cut=None):
     """(table rows, table hits, pattern hits) of the whole-tree scan of repo. A table hit is (old name, path, line or None);
     a pattern hit is (text, path, line or None, why or None), here a block whose markers are wrong. Raises Unknown when the
-    table, the git listing or a tracked file cannot be read."""
+    table, the git listing or a tracked file cannot be read.
+
+    For a scan of another repo: `table` is the folder whose GLOSSARY.md holds the names, `keep(path)` picks the files,
+    `cut(line)` drops what a line may hold, and a name written `(inside words)` then does not count where it starts
+    inside a word (mid_word)."""
     try:
-        with open(os.path.join(repo, GLOSSARY), "rb") as handle:
+        with open(os.path.join(table or repo, GLOSSARY), "rb") as handle:
             glossary = handle.read().decode("utf-8")
     except OSError as why:
-        raise Unknown("%s cannot be read in %s: %s" % (GLOSSARY, repo, why))
+        raise Unknown("%s cannot be read in %s: %s" % (GLOSSARY, table or repo, why))
     except UnicodeDecodeError as why:
         raise Unknown("%s is not UTF-8: %s" % (GLOSSARY, why))
     rows = retired_rows(glossary)
@@ -341,10 +350,10 @@ def scan(repo):
         table_hits.append((row[0], rel, number))
 
     for rel in paths:
-        if skipped(rel):
+        if skipped(rel) or (keep and not keep(rel)):
             continue
         found = in_path.search(rel) if in_path else None
-        if found:
+        if found and not (table and mid_word(rel, found.start())):
             table_hits.append((by_stripped[found.group(0).casefold()], rel, None))
         text = read_text(repo, rel)
         if text is None:
@@ -369,8 +378,11 @@ def scan(repo):
             line, found = lines[number - 1], members.get(number)
             if found and names.search(line) and known.known(recorded_store_commit(text), found.group(2)):
                 line = line[:found.start(2)] + line[found.end(2):]  # the id of a stored ruling is no word of prose
+            if cut:
+                line = cut(line)
             for hit in names.finditer(line):
-                add(rel, number, hit)
+                if not (table and mid_word(line, hit.start())):
+                    add(rel, number, hit)
     return rows, table_hits, pattern_hits
 
 

@@ -350,6 +350,11 @@ def glob_regex(pattern):
 
 
 def exclude_patterns(root):
+    return [rx for _, rx in exclude_entries(root)]
+
+
+def exclude_entries(root):
+    """(the entry as written, its pattern) of each exclude of `root`, so a reader can name the entry that hides a file."""
     lines = []
     try:
         with open(os.path.join(root, ".ste-lint-exclude"), encoding="utf-8") as f:
@@ -362,7 +367,7 @@ def exclude_patterns(root):
         raise Unknown(".ste-lint-exclude cannot be read (%s)" % exc)
     lines += os.environ.get("EXCLUDE", "").replace(",", "\n").splitlines()
     cleaned = (line.strip() for line in lines)
-    return [glob_regex(p) for p in cleaned if p and not p.startswith("#")]
+    return [(p, glob_regex(p)) for p in cleaned if p and not p.startswith("#")]
 
 
 def parse_range(text):

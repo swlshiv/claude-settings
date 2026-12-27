@@ -38,6 +38,9 @@ design: screen readiness against docs/design/. The shoot config names the screen
   shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. One token
   file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. ui copy:
   ste_lint reads the text of every app screen file (lint/ui_suffixes.py screen_files). Each item has its own grade.
+  It reads the strings a text sink takes in plain .js and .ts, and grades a gap for each app screen file that an
+  exclude, a .ste setting or a ste-disable mark hides. An own command that takes the picture itself beside the shoot
+  config is partial. An own copy of a tool in bin/, by its base name, is a gap; a renamed copy passes.
 lanecap: a guessed lane cap in a brief or a plan (rule parallelism-no-guessed-lane-cap). A line that
   cites its owner or ruling source, "(owner, ...)" or "owner ... <date>", passes. A cap inside a pair
   of quotes is cited, and passes. With no hit, a brief or plan file that cannot be read makes the group unknown.
@@ -51,8 +54,8 @@ playwright: a Playwright install that also runs apt (`--with-deps`, `install-dep
 ios: drift from the iOS standard of skills/ios-apps, one item per line: the make targets, the ship
   path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests (one gap line
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
-  label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
-  shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
+  label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile, an action
+  file or a shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
@@ -72,6 +75,8 @@ words: each retired word in a checked repo, one item per line: `  <word>: <file>
   the child's own GLOSSARY.md, at its root, spans a retired word, as a claude-settings term does. A child
   term that repeats a claude-settings term, or is the retired word itself, does not. It is an item at its
   GLOSSARY.md line, unless the word is tagged (this sense). An unreadable child GLOSSARY.md makes the group unknown. After WORDS_DEADLINE
+  The retired names (the glossary's `## Retired names` table) are read over the whole tree too, in code and rule
+  files, with no base and under strict, which counts each one. After WORDS_DEADLINE
   seconds the group is `unknown - stopped at <file>, N of M read`. That limit is a bandaid for file shapes
   the read is not yet fast on.
 supersede: text in the child that departs from a shared rule and names no known exemption. It reads the files that
@@ -288,6 +293,7 @@ import functools
 import http.client
 import importlib.machinery
 import importlib.util
+import fnmatch
 import io
 import itertools
 import json
@@ -317,7 +323,7 @@ import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
-from ui_suffixes import SCREEN_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
+from ui_suffixes import SCREEN_SUFFIXES, SCRIPT_UI_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
@@ -548,20 +554,66 @@ def shoot_steps_ok(steps):
     return isinstance(steps, list) and bool(steps) and all(step_ok(s) for s in steps)
 
 
+# A dot folder holds a tool's copy (a vendored skill), and these folders hold another's code: neither is the repo's own.
+NOT_OWN = re.compile(r"(^|/)(\.|node_modules/|vendor/)")
+TAKES_PICTURE = re.compile(r"\.screenshot\(|--screenshot\b|\bscreencapture\b")
+COMMENT_LINE = re.compile(r"^\s*(?:#|//|/?\*).*$", re.M)
+
+
+def takes_picture(text):
+    """True when `text`, whole-line comments aside, takes a picture itself and leaves it to no shared tool."""
+    return bool(TAKES_PICTURE.search(COMMENT_LINE.sub("", text)))
+
+
 def own_screenshot_command(root, files):
-    # A dot folder holds a tool's copy (a vendored skill), not the repo's own command.
-    found = [f for f in files if SCREENSHOT_SCRIPT.search(f) and not TEST_PATH.search(f)
-             and not re.search(r"(^|/)(\.|node_modules/|vendor/)", f)]
+    """([(name, its text)] of the repo's own screenshot commands, the files that cannot be read)."""
+    found, unread = [], []
+    for rel in files:
+        if SCREENSHOT_SCRIPT.search(rel) and not TEST_PATH.search(rel) and not NOT_OWN.search(rel):
+            text = read(root, rel)
+            if text is None:
+                unread.append(rel)
+            found.append((rel, text or ""))
     for make in ("Makefile", "makefile", "GNUmakefile"):
         text = read(root, make) if make in files else None
         if text:
-            found += ["%s target %s" % (make, m.group(0).rstrip(": ")) for m in MAKE_TARGET.finditer(text)]
-    for pkg in (f for f in files if f == "package.json" or f.endswith("/package.json")):
+            for m in MAKE_TARGET.finditer(text):
+                recipe = itertools.takewhile(lambda line: line.startswith("\t") or not line, text[m.end():].split("\n")[1:])
+                found.append(("%s target %s" % (make, m.group(0).rstrip(": ")), "\n".join(line.lstrip("\t@-+") for line in recipe)))
+    for pkg in (f for f in files if (f == "package.json" or f.endswith("/package.json"))
+                and not TEST_PATH.search(f) and not NOT_OWN.search(f)):
+        text = read(root, pkg)
         try:
-            scripts = json.loads(read(root, pkg) or "{}").get("scripts") or {}
-        except (ValueError, AttributeError):
+            scripts = json.loads("?" if text is None else text or "{}").get("scripts") or {}
+            found += [("%s script %s" % (pkg, k), str(scripts[k])) for k in scripts if re.search("screenshot|shoot", k, re.I)]
+        except (ValueError, AttributeError, TypeError):
+            unread.append(pkg)
+    return found, unread
+
+
+SHARED_TOOLS = os.path.join(os.path.dirname(HERE), "bin")
+TOOL_FOLDERS = re.compile(r"(^|/)(scripts|tools|bin)/")
+SHELL_SUFFIXES = (".sh", ".bash", ".zsh", ".ps1", ".cmd", ".bat")
+SCRIPT_TOOL_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".swift")
+
+
+def own_shared_tools(root, files):
+    """The tracked scripts, tests aside, that take the base name of a tool bin/ holds: an own copy of it. Known limit: a
+    renamed copy passes. A module that shares a name, such as src/merge.ts, is no script: it has no shebang and sits in
+    no tool folder."""
+    try:
+        names = {os.path.splitext(n)[0] for n in os.listdir(SHARED_TOOLS) if os.path.isfile(os.path.join(SHARED_TOOLS, n))}
+    except OSError as err:
+        raise CannotRun("the shared tools cannot be listed: %s" % err)
+    found = []
+    for rel in files:
+        stem, suffix = os.path.splitext(rel.rsplit("/", 1)[-1])
+        if stem not in names or TEST_PATH.search(rel) or NOT_OWN.search(rel) or rel.startswith("docs/"):
             continue
-        found += ["%s script %s" % (pkg, k) for k in scripts if re.search("screenshot|shoot", k, re.I)]
+        suffix = suffix.lower()
+        if (suffix in SHELL_SUFFIXES or (suffix in SCRIPT_TOOL_SUFFIXES and TOOL_FOLDERS.search(rel))
+                or (suffix in ("",) + SCRIPT_TOOL_SUFFIXES and (read(root, rel) or "").startswith("#!"))):
+            found.append(rel)
     return found
 
 
@@ -592,8 +644,9 @@ def ui_copy_grade(root, files):
     crashed, or a screen kind with no reader. n/a: no app screen file."""
     try:
         shown = screen_files(root, files)
+        scripts = own_scripts(root, files)
         kinds = unread_kinds(root, files)
-        if not shown:
+        if not shown and not scripts:
             return "n/a", "no app screen file" + ("; no reader covers %s" % ", ".join(kinds) if kinds else "")
         import ste_lint  # lazy: only a child with screen files loads the lint
         linter = ste_lint.Linter(ste_lint.load_config(root))
@@ -602,8 +655,8 @@ def ui_copy_grade(root, files):
     unnamed = ". No reader covers %s" % ", ".join(
         ["text that .js or .ts code builds", "text in braces", ".astro front matter"] + kinds)
     errors, unread = [], []
-    for rel in shown:
-        if not has_reader(rel):
+    for rel in shown + scripts:
+        if rel not in scripts and not has_reader(rel):
             unread.append("%s: no reader for %s" % (rel, os.path.splitext(rel)[1].lower()))
             continue
         try:
@@ -619,7 +672,52 @@ def ui_copy_grade(root, files):
         return "gap", why + ("; not read: %s" % "; ".join(unread) if unread else "") + unnamed
     if unread:
         return "unknown", "%d file(s) not read: %s" % (len(unread), "; ".join(unread)) + unnamed
+    if not shown:
+        return "n/a", "no app screen file, and no script sets screen text with an error" + unnamed
     return "pass", "%d screen file(s) read, 0 errors%s" % (len(shown), unnamed)
+
+
+def own_scripts(root, files):
+    """The app's plain .js and .ts files: a text sink in one sets screen text."""
+    return [f for f in app_files(root, files) if f.lower().endswith(SCRIPT_UI_SUFFIXES)
+            and not NOT_OWN.search(f) and not f.lower().endswith((".min.js", ".d.ts"))]
+
+
+def hidden_screen_copy(root, files):
+    """(entry, screen file) of each thing that hides screen text from the lint: an .ste-lint-exclude entry, a .ste
+    setting that excludes a file or turns a rule off, or a ste-disable mark. One that hides no error in a screen file
+    by a rule or a mark, or no screen file by a path, is none."""
+    import ste_lint  # lazy, as in ui_copy_grade
+    import stale_cites
+    shown = screen_files(root, files)
+    every = screen_files(root, files, excluded=False)
+    hidden = []
+    entries = stale_cites.exclude_entries(root)
+    for rel in every:
+        if rel not in shown:
+            hidden += [(entry, rel) for entry, rx in entries if rx.match(rel)][:1]
+    config = ste_lint.load_config(root)
+    name = os.path.basename(config.get("_path") or ".ste.json")
+    linter = ste_lint.Linter(config)
+    whole = ste_lint.Linter(dict(config, disable=[], enable=[]))
+    for rel in shown:
+        hidden += [("%s (%s)" % (pattern, name), rel) for pattern in config.get("exclude") or []
+                   if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(os.path.basename(rel), pattern)][:1]
+    for rel in shown + own_scripts(root, files):
+        if not (has_reader(rel) or rel.lower().endswith(SCRIPT_UI_SUFFIXES)):
+            continue
+        try:
+            text = ste_lint.read_ui_text(os.path.join(root, *rel.split("/")))
+            if linter.enabled >= whole.enabled and "ste-disable" not in text:
+                continue  # nothing can hide in it, so it is not linted again
+            unmarked = [f for f in whole.check_ui(rel, text, marks=False) if f.severity == "error"]
+            marked = {(f.line, f.code) for f in whole.check_ui(rel, text) if f.severity == "error"}
+        except Exception:  # ui_copy_grade names the file it cannot read
+            continue
+        hidden += [("%s (%s)" % (code, name), rel) for code in sorted({f.code for f in unmarked} - linter.enabled)]
+        hidden += [("ste-disable mark for %s on line %d" % (f.code, f.line), rel)
+                   for f in unmarked if (f.line, f.code) not in marked]
+    return hidden
 
 
 def probe_design(root):
@@ -641,11 +739,16 @@ def probe_design(root):
         item("screens named", "pass", "%d route(s) in %s" % (len(config["routes"]), SHOOT_CONFIG))
         for key in ("sizes", "themes"):
             item(key + " named", "pass", ("%s in %s" % (config[key], SHOOT_CONFIG)) if key in config else "shoot's default")
-    own = own_screenshot_command(root, files)
-    if config is not None:
+    own, lost = own_screenshot_command(root, files)
+    beside = [name for name, text in own if takes_picture(text)] if config is not None else []
+    if beside:
+        item("screenshot command", "partial", "own command beside %s: %s" % (SHOOT_CONFIG, "; ".join(beside)))
+    elif lost and (config is not None or not own):
+        item("screenshot command", "unknown", "%s cannot be read" % ", ".join(lost))
+    elif config is not None:
         item("screenshot command", "pass", "the shared shoot reads %s" % SHOOT_CONFIG)
     elif own and why.startswith("no "):
-        item("screenshot command", "partial", "own command, not the shared shoot: %s" % "; ".join(own))
+        item("screenshot command", "partial", "own command, not the shared shoot: %s" % "; ".join(n for n, _ in own))
     else:
         item("screenshot command", "gap", why if not why.startswith("no ") else "none found")
     tokens = [f for f in files if TOKEN_FILE.match(f.rsplit("/", 1)[-1]) and not TEST_PATH.search(f)]
@@ -657,6 +760,20 @@ def probe_design(root):
     else:
         item("token file", "partial", "%d token sources: %s" % (len(sources), ", ".join(sources)))
     item("ui copy", *ui_copy_grade(root, files))
+    try:
+        hidden = hidden_screen_copy(root, files)
+    except Exception as err:
+        item("ui copy", "unknown", "what hides screen text cannot be read: %s" % one_line(str(err)))
+        hidden = []
+    for entry, rel in hidden:
+        item("ui copy", "gap", "%s hides screen file %s" % (entry, rel))
+    if not is_settings(root, live_anchors()):  # claude-settings is the tools' home
+        copies = own_shared_tools(root, files)
+        for rel in copies:  # the path ends the line, so a reader can take it whole
+            grades.append("gap")
+            lines.append("  own shared tool: gap - %s" % rel)
+        if not copies:
+            item("own shared tool", "pass", "no script takes the name of a tool in bin/")
     worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
     return finish("design", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
@@ -1652,6 +1769,15 @@ def sdk_statement(root, files, flows, label):
     return None, lost
 
 
+ACTION_FILE = re.compile(r"(^|/)action\.ya?ml$")
+
+
+def shell_script(path):
+    """True when the file's first line is a shell's shebang. A Python or node script is none: its text may only show a run."""
+    import check_comment_narration  # lazy: the one home of the interpreter a shebang names
+    return check_comment_narration.shebang_word(path) in INLINE_SCRIPT_SHELLS
+
+
 def probe_ios(root):
     files = tracked(root)
     pbx, specs, lost_specs = ios_sources(root, files)
@@ -1663,8 +1789,11 @@ def probe_ios(root):
     flows = [f for f in files if WORKFLOW.search(f)]
     packages = [f for f in files if f == "Package.swift" or f.endswith("/Package.swift")]
     scripts = [f for f in files if f == "Makefile" or f.endswith(".sh")]
+    # The other files that run a test: a composite action, and a shell script with no .sh name.
+    shells = [f for f in files if f not in scripts and f not in flows
+              and (ACTION_FILE.search(f) or shell_script(os.path.join(root, *f.split("/"))))]
     raw = {f: read(root, f) for f in files if f in pbx or f in flows or f in packages or f in scripts
-           or f == "tools/ios-ship.json" or XCSCHEME.search(f)}
+           or f in shells or f == "tools/ios-ship.json" or XCSCHEME.search(f)}
     # A scheme that cannot be read is not named here: a run that needs it stays a `slow tests` gap.
     unread = lost_specs + [f for f, t in raw.items() if t is None and not XCSCHEME.search(f)]
 
@@ -1797,7 +1926,7 @@ def probe_ios(root):
     if not slow:
         item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label", flows + lost_specs)
     # Each run of xcodebuild test, split at `&&`, `;` and `|`, needs the flag itself. sim-test adds its own.
-    runners = [f for f in files if f in scripts or f in flows]
+    runners = [f for f in files if f in scripts or f in flows or f in shells]
     diag = [f for f in runners if lacks_diagnostics("\n".join(uncommented(
         expand_make_vars(raw[f] or "") if f == "Makefile" else raw[f] or "")), f == "Makefile")]
     item("test diagnostics", "gap" if diag else "pass",
@@ -2156,6 +2285,53 @@ def probe_hookpaths(root):
     return finish("hookpaths", [], "in shape", 0)
 
 
+# strict sets it: a `words` run with a base reads added lines only, so strict reads the retired names over the whole tree.
+RETIRED_WHOLE_TREE = False
+RETIRED_DETAIL = "retired name; use "  # ends the item line of a retired name, which strict counts one each
+CHILD_CODE = (".py", ".zsh", ".psm1", ".swift", ".kt", ".java", ".c", ".h", ".m", ".mm", ".cpp", ".cs", ".go", ".rs",
+              ".rb", ".php", ".lua", ".sql", ".html", ".css", ".scss", ".vue", ".svelte", ".astro", ".bas", ".cls", ".frm")
+CHILD_RULES = re.compile(r"(^|/)CLAUDE\.md$|(^|/)\.claude/rules/")
+CHILD_LEFT = re.compile(r"(^|/)(docs|records|node_modules|vendor|third_party)/")
+OWNER_TIMED = re.compile(r"\bowner\b[^.]*\b\d{1,2}:\d{2}\b", re.I)  # a cite by time of day, beside OWNER_NAMED's date
+DOUBLE_QUOTED = re.compile('"[^"]*"|\u201c[^\u201d]*\u201d')  # never a single quote: an apostrophe opens none
+
+
+def retired_cut(line):
+    """`line` without what may keep a retired name: a marked line, and the owner's quoted words. The cite of the owner
+    stands outside the quotes, so a string that only holds his name keeps nothing."""
+    if "glossary-ok" in line:
+        return ""
+    outside = DOUBLE_QUOTED.sub(" ", line)
+    return outside if OWNER_NAMED.search(outside) or OWNER_TIMED.search(outside) else line
+
+
+def retired_in_child(home, parent):
+    """[(old name, path, line or "-", detail)] of the retired names of the glossary in `parent`, over the code files and
+    the rule files of `home`."""
+    import check_comment_narration  # the one home of the interpreter a shebang names
+    import check_glossary  # the one home of the script suffixes
+    import check_retired_names  # the one home of the retired-names table and its scan
+
+    def keep(rel):
+        if CHILD_RULES.search(rel):
+            return True
+        if CHILD_LEFT.search(rel):
+            return False
+        name = rel.rsplit("/", 1)[-1]
+        suffix = os.path.splitext(name)[1].lower()
+        if suffix in CHILD_CODE or suffix in check_glossary.SCRIPT or name in ("Makefile", "GNUmakefile", "makefile"):
+            return True
+        return not suffix and check_comment_narration.shebang_word(os.path.join(home, *rel.split("/"))) is not None
+
+    try:
+        rows, table_hits, _ = check_retired_names.scan(home, parent, keep, retired_cut)
+    except check_retired_names.Unknown as why:
+        raise CannotRun(str(why))
+    new = {old: name for old, name, _ in rows}
+    return [(old, rel, "-" if line is None else str(line), RETIRED_DETAIL + new[old].strip('"'))
+            for old, rel, line in table_hits]
+
+
 def probe_words(root):
     try:
         import check_glossary  # the one home of the retired words and of how a name is read
@@ -2257,6 +2433,10 @@ def probe_words(root):
         check_glossary.tick = None
         check_glossary.ROOT, check_glossary.unknown_exit = real_root, real_exit
         check_glossary._RUN.clear()
+    if not diff or RETIRED_WHOLE_TREE:
+        retired = retired_in_child(home, real_root)
+        named = {(word.casefold(), rel, str(line)) for word, rel, line, _ in retired}
+        found = [item for item in found if (item[0].casefold(), item[1], str(item[2])) not in named] + retired
     note = "unread: %d files, %s" % (len(unread), cut_list.joined(unread, 3))
     if not files:
         raise CannotRun("no tracked files")
@@ -5121,6 +5301,8 @@ def judge(group, text, exceptions=None, left_out=None):
                 rows.append(row)
         elif group == "words" and line.startswith("unread: "):  # a file no read judged
             rows.append(("unknown", "%s: %s" % (group, one_line(line))))
+        elif group == "words" and RETIRED_DETAIL in line:  # each retired name is a miss of its own
+            rows.append(("miss", "%s: %s" % (group, one_line(line))))
         elif line[:1].isspace() and line.strip():
             ungraded.append("\n  " + one_line(line))
     if exceptions and (verdict is None or verdict[0] == "unknown"):
@@ -5637,6 +5819,7 @@ def shared_within(finding, paths):
 
 def main_strict(argv):
     """The strict mode: `strict <root>`. Exit 0: every row passes. 1: a miss. 2: no miss, and a row unread."""
+    global RETIRED_WHOLE_TREE
     if len(argv) != 1 or argv[0].startswith("-") or not os.path.isdir(argv[0]):
         print("usage: compliance_probes.py strict <child root>", file=sys.stderr)
         return 2
@@ -5674,12 +5857,14 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         PICK_ALSO.clear()
         PICK_ALSO.update(exceptions.picked)
+        RETIRED_WHOLE_TREE = True
         for group in GROUPS:
             if group not in NOT_STRICT:
                 rows += strict_group(group, root, exceptions, lag_left_out(root, rows) if group == "lag" else None)
         rows += strict_copies(root)
         rows += strict_agents(root)
     finally:
+        RETIRED_WHOLE_TREE = False
         exceptions.picked.update(PICK_ALSO)
         PICK_ALSO.clear()
         os.environ.clear()

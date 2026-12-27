@@ -40,7 +40,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a linked install: the real folder holds ui_suffixes.py
-from ui_suffixes import has_reader, no_reader  # noqa: E402
+from ui_suffixes import SCRIPT_UI_SUFFIXES, has_reader, no_reader  # noqa: E402
 from label_once import VOID  # noqa: E402  the one home of the HTML elements with no closing tag
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 
@@ -1822,11 +1822,42 @@ def _astro_template(text: str) -> str:
     return "".join(out) + text[at:]
 
 
+# The code just before a string that a text sink takes: a property set, or setAttribute of the same names.
+SCRIPT_SINK = re.compile(
+    r"(?:\.(?:textContent|innerText|placeholder|title|ariaLabel)\s*\+?="
+    r"|\bsetAttribute\(\s*([\"'`])(?:aria-label|placeholder|title)\1\s*,)\s*\Z")
+_SCRIPT_HOLE = re.compile(r"\$\{[^{}]*\}")
+_SCRIPT_ESCAPE = re.compile(r"\\(.)", re.S)
+
+
+def _script_copy(text: str, copy: _UICopy) -> None:
+    """The screen text of a plain script: each string that a text sink takes. A log line and any other string are none."""
+    from check_glossary import JS, scan_script  # lazy: the one home of the script tokenizer, loaded for a script only
+
+    spans: list = []
+    scan_script(text, JS, spans=spans)
+    code = list(text)
+    for kind, start, end in spans:
+        if kind == "comment":
+            copy.comments += [(text.count("\n", 0, start) + 1 + k, part)
+                              for k, part in enumerate(text[start:end].split("\n"))]
+            code[start:end] = ["\n" if c == "\n" else " " for c in code[start:end]]
+    code = "".join(code)
+    for kind, start, end in spans:
+        if kind == "string" and SCRIPT_SINK.search(code, max(0, start - 200), start):
+            body = text[start + 1:end - 1] if end - start > 1 and text[end - 1] == text[start] else text[start + 1:end]
+            value = _SCRIPT_HOLE.sub("%s", body)
+            value = _SCRIPT_ESCAPE.sub(lambda m: " " if m.group(1) in "nrt\n" else m.group(1), value)
+            _value_copy(copy, text.count("\n", 0, start) + 1, value)
+
+
 def ui_copy(path: str, text: str) -> _UICopy:
     """Return the collected copy of a screen file (has_reader). A file it cannot read raises ValueError."""
     ext = os.path.splitext(path)[1].lower()
     copy = _UICopy()
-    if ext == ".plist":
+    if ext in SCRIPT_UI_SUFFIXES:
+        _script_copy(text, copy)
+    elif ext == ".plist":
         _plist_copy(text, copy)
     elif ext in (".tsx", ".jsx"):
         _jsx_copy(text, copy)
@@ -2012,7 +2043,7 @@ class Linter:
             finding.path = path
         return self._filter(findings, {}, None)
 
-    def check_ui(self, path: str, text: str) -> List[Finding]:
+    def check_ui(self, path: str, text: str, marks: bool = True) -> List[Finding]:
         """Lint only the copy a user sees in a screen file (has_reader).
 
         Three rules do not fit short UI text and are skipped (UI_SKIP). STE008,
@@ -2021,12 +2052,13 @@ class Linter:
         and "Set Up" are standard labels. STE015, condition order: it runs
         only in procedural mode, which Markdown headings and list items select,
         and UI copy has neither. STE013 also skips its "not un..." pattern here.
+        `marks` False reads past each ste-disable mark, so a caller can see what one hides.
         """
         copy = ui_copy(path, text)
         findings = [f for f in self._check_paragraphs(copy.paragraphs)
                     if f.code not in UI_SKIP
                     and not (f.code == "STE013" and re.fullmatch(NOT_UN, f.excerpt, re.I))]
-        findings = self._filter(findings, ui_suppressions(copy), None)
+        findings = self._filter(findings, ui_suppressions(copy) if marks else {}, None)
         for finding in findings:
             finding.path = path
         return sorted(findings, key=lambda f: (f.line, f.col, f.code))
