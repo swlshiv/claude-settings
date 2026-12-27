@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-27T15:31:13-06:00",
+ "id": "builder-role-mark-main-clone",
+ "title": "A test-author's commits in a main clone are not counted as the builder's",
+ "why": "A builder is refused on commits that hold no test, and finished work sits uncommitted.",
+ "source": "Child adapters session (session_017No8sgwST6Joh6WyQCWkWc), mail c925a39d6c0c, Dec 27. Its reads are its report, not checked by triage.",
+ "note": "Seen Dec 27, 5 refusals in banchi, degen and q_max. Cause as reported, from hooks/guard_paths.py: judge_stop returns early outside a worktree, so no role mark is written there, and own_changes counts the test-author's commits as the builder's. docs/decisions/builders-cannot-edit-tests.md names only the worktree case as closed. Ask: write the role mark in a main clone too. File its debt with the fix."
+}
