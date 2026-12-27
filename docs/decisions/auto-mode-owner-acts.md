@@ -197,7 +197,7 @@ Owner, 2026-12-25 00:45 CST, typed in lane off-artifacts' chat: "I think you jus
 - Agents: every agent file withholds the Cloudflare server (decision `agent-no-remote-tools`). An agent with no file of its own is not held back.
 - Owner, 2026-12-27 14:16 CST, typed in lane off-artifacts' chat, about the same read: "Add this to your allowlist permisisons for auto mode I grant it". The rule was already there, so no second entry was added.
 - Measured, 2026-12-27 14:15 CST, a new cloud session whose installed settings hold this rule: the call still raised a permission prompt, twice, and `hooks/rm_prompt_answer.py` refused it. The classifier did not refuse it, so an `autoMode.allow` entry cannot lift it.
-- Likely cause, not proved: the connector's own setting for the tool is "Always ask". Claude Code's permission modes page (read 2026-12-27) names that setting as the one that makes Claude ask first in a cloud session. The owner changes it at https://claude.ai/customize/connectors.
+- Cause: the connector's own tool permissions, on claude.ai. Owner, 14:19 CST the same day: "Ok i added more permisiosns go try". The same call then ran in the same session, with no change to `settings.json`. So a session needs both: this rule, and the tool allowed at https://claude.ai/customize/connectors. A new Claude account, or a connector connected again, may need the second step again.
 - Never covers: any other Cloudflare tool, or the server-level form.
 - Undo: remove the line from `settings.json`.
 

@@ -27,7 +27,7 @@ Requirement, owner ruling own-1164-a (the every-write-reaches-git ruling; 19:04 
 - Measured at 11:24 CST: `/repos` and `/state` answer 401 with no key. At 11:25 CST his iPhone screenshot shows the cards as before. A tap on a repo name shows "No repo has a page yet." That is the right answer while no repo's page mark holds `hosted: true`. It proves the page's read key can list his repos.
 - The page's sends go only to the test address `repo/swlshiv-page-test` (`ALLOWED_ADDRS` and `SEND_ONLY_ADDRS`). The combined command set no chat key list. Until they are set, `GET /threads` and `POST /chat/send` answer 401. `GET /chat` serves the chat page with no key; it holds no data.
 - The grant covers the test page only. A redeploy is his command again, and the cutover (slice 3) keeps its own grant.
-- Still unread: U2, the Worker's CPU use.
+- CPU (U2), read from Cloudflare's analytics at 14:20 CST Dec 27, 2026: 103 requests since the page went live, all with status `success`, 0 errors. The median is 1.9 ms. Two requests a minute, the rate of an open page's poll, mostly took 1.3 to 2.6 ms each. Four minutes held a request over the free plan's 10 ms limit: 36.0 ms at 00:43 CST Dec 25, 11.9 ms at 15:14 CST Dec 25, 10.2 ms at 20:02 CST Dec 26 and 10.5 ms at 14:02 CST Dec 27. Cloudflare refused none of them. The figures name no route, so the cost of one `/send` or one `/status` is still unknown.
 
 ### The design
 
@@ -212,7 +212,7 @@ Each slice names the grant it needs. A slice with no grant line is landed.
 - Record-branch commits per day, from `git log origin/roadmap --since=2026-11-28 --format=%ad --date=short` (run 2026-12-10, 16:46 CST): Dec 5, 50; Dec 6, 127; Dec 7, 56; Dec 8, 1; Dec 9, 23; Dec 10 up to 16:46, 29. The command lists no commit dated Nov 28 to Dec 4. The branch's oldest commit is dated 2026-10-22.
 - Phone: about 3 REST reads each time the page opens or regains focus, and 1 write per Send. Both unmeasured.
 - Worker: Cloudflare's Workers Free limits (read 2026-12-09 at developers.cloudflare.com/workers/platform/limits) are up to 100,000 requests a day, up to 10 ms CPU per request, and up to 50 subrequests per request.
-- Per Send: 1 request, at most 4 subrequests, and 1 commit on the mail ref. CPU per request is unmeasured (U2).
+- Per Send: 1 request, at most 4 subrequests, and 1 commit on the mail ref. The CPU of a Send alone is unknown (U2).
 - Per visible page hour: at most 120 `/state` polls (one per 30 s), plus one request at load and one at each focus. Cite: `HOST_POLL_MS` and `subscribe` in `hostDb`, `skills/waiting-page/page.html` (the poll skips a hidden page). Two visible hours a day (unmeasured): 240 polls, plus load reads, focus reads and Sends. Each `/state` request spends one REST call (the view, `readStoreFile` in `skills/waiting-page/host/core.mjs`) and one GraphQL query (the mail, `readMail` in the same file) from the App installation's rate limits. The share used is unmeasured.
 - `/mail` asks from a page: one request at a time, none for a send that is open or settled. A send read as `taken` is marked in `localStorage` and not asked about again. One that reads `open` or fails is asked about again after each good `/state` read. Each ask is at most two Contents API reads of the mailbox. Cite: `askGone` in `hostDb`, `skills/waiting-page/page.html`, and `readMailState` in `skills/waiting-page/host/core.mjs`.
 - New processes of ours: 0. The `ArtifactComments` watch retires at cutover.
@@ -224,7 +224,7 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 ### Unknowns and probes
 
 - U1, the bot's name, measured: mail commit 55eaa08 of `swlshiv/session-mailbox` has author `swlshiv-waiting-page[bot]` and committer `GitHub`.
-- U2, CPU: still unread on the live page. Measure `wrangler tail` CPU time for one `/send` (RS256 sign), one `/state` and one `GET /`, against the 10 ms limit.
+- U2, CPU: read for the page as a whole ("The live test"). Still open: the CPU time of one `/send` (RS256 sign) and one `/status`, against the 10 ms limit. Read the analytics for the minute of the first real send after the switch.
 - U3, Mac wake: in an idle local session whose doorbell runs, send one probe mail and time the turn. Repeat after the Mac sleeps. It uses the existing doorbell only: no new process or timer (rule `outcomes-mechanize-rules`).
 - U4, idle cloud wake, only if cheap: one cloud session left idle 30 minutes with its doorbell, then one probe mail. It takes about 35 cloud-session minutes.
 - U5, iOS key storage: whether the home-screen app keeps the key past 7 days. His own use measures it.
