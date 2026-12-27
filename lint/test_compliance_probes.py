@@ -9631,6 +9631,374 @@ class StrictSteps:
             self.assertIn(word, lines[0], lines)
         self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
 
+TV_CI = ".github/workflows/ci.yml"
+TV_PY = "actions/setup-python@v5"
+TV_NODE = "actions/setup-node@v4"
+
+
+def tv_flow(*steps, strategy=""):
+    """A workflow with one job. With no `strategy`, the first step starts on line 7."""
+    return ("on:\n  pull_request:\njobs:\n  t:\n    runs-on: ubuntu-latest\n" + strategy + "    steps:\n"
+            + "".join(steps))
+
+
+def tv_step(uses=TV_PY, **inputs):
+    """A setup step; `python_version='"3.12"'` is the input `python-version: "3.12"`, on the third line of the step."""
+    return "      - uses: %s\n        with:\n%s" % (uses, "".join(
+        "          %s: %s\n" % (name.replace("_", "-"), value) for name, value in inputs.items()))
+
+
+def tv_node(value):
+    return tv_step(TV_NODE, node_version=value)
+
+
+class ChildToolVersions(StrictSteps, unittest.TestCase):
+    """`tool-versions <child>` (debt child-tool-versions): the versions a child states, against what its CI sets and
+    against the python that claude-settings pins. Each case plants that pin in a fixture checkout, so no case holds the
+    real one."""
+
+    def tv(self, files, pin="3.15", raw=()):
+        """(exit code, stdout lines) of the group on a child with `files` tracked ({path: text}) and `raw` ({path: bytes}).
+        `pin`: the python of the fixture parent, None for a parent with no pin file."""
+        repo = Repo(self)
+        for rel, text in files.items():
+            repo.write(rel, text)
+        for rel, data in dict(raw).items():
+            repo.write(rel)
+            with open(os.path.join(repo.root, *rel.split("/")), "wb") as handle:
+                handle.write(data)
+        parent = tempfile.mkdtemp(prefix="tv-parent-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, parent, True)
+        os.mkdir(os.path.join(parent, "lint"))
+        if pin:
+            with open(os.path.join(parent, ".tool-versions"), "w", encoding="utf-8") as handle:
+                handle.write("python %s\n" % pin)
+        probes = load_probes()
+        self.assertIn("tool-versions", probes.GROUPS, "GROUPS has no `tool-versions` group")
+        with mock.patch.object(probes, "HERE", os.path.join(parent, "lint")):
+            code, out = in_process(repo.root, "tool-versions", probes)
+        return code, out.splitlines()
+
+    def found(self, result, code, *starts):
+        """The exit code, its score line, and exactly one gap or unknown line per `starts`, which it begins with."""
+        got, lines = result
+        score = {1: "tool-versions: out", 2: "tool-versions: unknown"}[code]
+        self.assertEqual((got, lines[:1]), (code, [score]), "the score of a breach: %r" % lines)
+        bad = [line for line in lines[1:] if re.match(r"  [^:]+: (gap|unknown) - ", line)]
+        self.assertEqual(len(bad), len(starts), "the count of gap and unknown lines: %r" % lines)
+        for start in starts:
+            self.assertTrue(any(line.startswith("  " + start) for line in bad), "no line starts %r: %r" % (start, lines))
+        return bad
+
+    def passes(self, result):
+        got, lines = result
+        self.assertEqual(got, 0, "a child in shape is not exit 0: %r" % lines)
+        bad = [line for line in lines if re.search(r": (gap|unknown|out)\b", line)]
+        self.assertEqual(bad, [], "a child in shape has a finding")
+
+    def test_two_homes_that_disagree(self):
+        self.found(self.tv({".tool-versions": "nodejs 26\n", ".nvmrc": "v22\n"}), 1,
+                   "node homes: gap - .nvmrc says 22 and .tool-versions says 26 - keep one: delete the other, "
+                   "or make them equal")
+        with self.subTest(case=".python-version"):
+            self.found(self.tv({".tool-versions": "python 3.15\n", ".python-version": "3.14\n"}), 1, "python homes: gap - ")
+        with self.subTest(case="golang reads as go"):
+            self.found(self.tv({".tool-versions": "golang 1.24\n",
+                                TV_CI: tv_flow(tv_step("actions/setup-go@v5", go_version="'1.22'"))}), 1,
+                       "go in CI: gap - 1.22 differs from 1.24 of .tool-versions")
+        with self.subTest(case=".node-version beside .nvmrc"):
+            line = self.found(self.tv({".nvmrc": "22\n", ".node-version": "20\n"}), 1, "node homes: gap - ")[0]
+            for word in (".nvmrc", "22", ".node-version", "20"):
+                self.assertIn(word, line)
+        with self.subTest(case=".node-version equal to .nvmrc passes"):
+            self.passes(self.tv({".nvmrc": "22\n", ".node-version": "22\n"}))
+
+    def test_engines_that_excludes_the_home(self):
+        def files(spec, pin="22"):
+            return {".nvmrc": pin + "\n", "package.json": json.dumps({"engines": {"node": spec}})}
+
+        self.found(self.tv(files(">=24")), 1,
+                   'node homes: gap - package.json engines ">=24" does not allow 22 of .nvmrc - change one of them')
+        for spec in ("<22", "^20 || ^24", ">=18 <22"):
+            with self.subTest(spec=spec):
+                self.found(self.tv(files(spec)), 1, "node homes: gap - ")
+        with self.subTest(case="a form that is not read"):
+            self.found(self.tv(files("18 - 20")), 2, "node")
+
+    def test_engines_that_allows_the_home_passes(self):
+        for spec, pin in ((">=22.18", "22"), ("^20 || ^22", "22"), ("~22.1", "22.1.4"), (">=20 <23", "v22")):
+            with self.subTest(spec=spec):
+                self.passes(self.tv({".nvmrc": pin + "\n", "package.json": json.dumps({"engines": {"node": spec}})}))
+
+    def test_a_literal_that_differs_from_the_home(self):
+        self.found(self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(tv_step(python_version='"3.13"'))}), 1,
+                   'python in CI: gap - 3.13 differs from 3.15 of .tool-versions - use python-version-file: '
+                   '.tool-versions, or put a comment "pinned: <reason>" on that line or above it (.github/workflows/ci.yml:9)')
+        with self.subTest(case="a workflow path with a space, after a lone quote in a run text"):
+            flow = tv_flow("      - run: echo \"don't # stop\"\n", tv_step(python_version="'3.13'"))
+            line = self.found(self.tv({".tool-versions": "python 3.15\n", ".github/workflows/my ci.yml": flow}), 1,
+                              "python in CI: gap - 3.13 differs from 3.15")[0]
+            self.assertIn(".github/workflows/my ci.yml:10", line)
+        # YAML hands the action 22.1 for an unquoted 22.10
+        matrix = "    strategy:\n      matrix:\n        py: [3.10]\n"
+        for case, tool, home, flow in (
+                ("an unquoted 22.10", "node", "nodejs 22.10", tv_flow(tv_node("22.10"))),
+                ("an unquoted 3.10 in a matrix", "python", "python 3.10",
+                 tv_flow(tv_step(python_version="${{ matrix.py }}"), strategy=matrix))):
+            with self.subTest(case=case):
+                line = self.found(self.tv({".tool-versions": home + "\n", TV_CI: flow}, pin="3.10"), 1,
+                                  "%s in CI: gap - " % tool)[0]
+                self.assertIn("quote", line, "the line does not say to quote the version")
+
+    def test_a_literal_with_no_home(self):
+        flow = tv_flow(tv_step(python_version='"3.15"'), tv_step(python_version='"3.15"'))
+        self.found(self.tv({TV_CI: flow}), 1,
+                   'python home: gap - CI sets 3.15 and no file states it - add the line "python 3.15" to a root '
+                   '.tool-versions, and give each step python-version-file: .tool-versions '
+                   '(.github/workflows/ci.yml:9, .github/workflows/ci.yml:12)')
+        with self.subTest(case="a reason does not clear it"):
+            flow = tv_flow(tv_step(python_version='"3.12"  # pinned: the device runs it'))
+            self.found(self.tv({TV_CI: flow}), 1, "python home: gap - CI sets 3.12 and no file states it")
+
+    def test_two_values_and_no_home_are_one_item(self):
+        flow = tv_flow(tv_step(python_version='"3.14"'), tv_step(python_version='"3.13"'))
+        line = self.found(self.tv({TV_CI: flow}), 1, "python home: gap - ")[0]
+        self.assertEqual(len(re.findall(r'add the line "python [\d.]+"', line)), 1, "one value for the one home: " + line)
+        for word in ("pinned: <reason>", "ci.yml:9", "ci.yml:12"):
+            self.assertIn(word, line)
+
+    def test_an_old_literal_with_no_home_is_one_item(self):
+        flow = tv_flow(tv_step(python_version='"3.12"'), tv_step(python_version='"3.12"'))
+        line = self.found(self.tv({TV_CI: flow}), 1, "python home: gap - CI sets 3.12 and no file states it")[0]
+        self.assertIn("3.15", line, "the one item does not name the newest python")
+
+    def test_a_matrix_value_that_differs(self):
+        step = tv_step(python_version="${{ matrix.py }}")
+        for case, matrix in (("a flow list", '        py: ["3.15", "3.12"]\n'),
+                             ("a dash list", '        py:\n          - "3.15"\n          - "3.12"\n'),
+                             ("an include leg", '        py: ["3.15"]\n        include:\n          - py: "3.12"\n')):
+            with self.subTest(case=case):
+                flow = tv_flow(step, strategy="    strategy:\n      matrix:\n" + matrix)
+                self.found(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}), 1,
+                           "python in CI: gap - 3.12 differs from 3.15 of .tool-versions")
+
+    def test_a_matrix_with_the_home_and_others_that_state_a_reason_passes(self):
+        flow = tv_flow(tv_step(python_version="${{ matrix.py }}"), strategy=(
+            '    strategy:\n      matrix:\n        py: ["3.15", "3.12"]  # pinned: the oldest we support\n'))
+        self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}))
+        why = "# pinned: the oldest we support"
+        items = '          - "3.15"\n          - "3.12"\n'
+        for case, matrix in (("on the key line of a dash list", "        py:  %s\n%s" % (why, items)),
+                             ("above the key of a dash list", "        %s\n        py:\n%s" % (why, items))):
+            with self.subTest(case=case):
+                flow = tv_flow(tv_step(python_version="${{ matrix.py }}"),
+                               strategy="    strategy:\n      matrix:\n" + matrix)
+                self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}))
+
+    def test_an_env_literal_that_differs(self):
+        flow = tv_flow(tv_step(python_version="${{ env.PY }}"), strategy='    env:\n      PY: "3.12"\n')
+        self.found(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}), 1,
+                   "python in CI: gap - 3.12 differs from 3.15 of .tool-versions")
+
+    def test_a_flow_with_map_that_differs(self):
+        flow = tv_flow('      - uses: %s\n        with: {node-version: "22"}\n' % TV_NODE)
+        self.found(self.tv({".nvmrc": "26\n", TV_CI: flow}), 1, "node in CI: gap - 22 differs from 26 of .nvmrc")
+
+    def test_a_local_composite_action_that_differs(self):
+        action = ("runs:\n  using: composite\n  steps:\n    - uses: %s\n      with:\n        python-version: '3.12'\n"
+                  % TV_PY)
+        line = self.found(self.tv({".tool-versions": "python 3.15\n", ".github/actions/x/action.yml": action}), 1,
+                          "python in CI: gap - 3.12 differs from 3.15")[0]
+        self.assertIn(".github/actions/x/action.yml:6", line)
+
+    def test_a_version_input_on_any_step_or_job_call_is_read(self):
+        action = ("inputs:\n  python-version:\n    required: true\nruns:\n  using: composite\n  steps:\n"
+                  "    - uses: %s\n      with:\n        python-version: ${{ inputs.python-version }}\n" % TV_PY)
+        for case, files in (
+                ("the caller of a local action", {".github/actions/x/action.yml": action,
+                                                  TV_CI: tv_flow(tv_step("./.github/actions/x", python_version='"3.11"'))}),
+                ("another setup action", {TV_CI: tv_flow(tv_step("astral-sh/setup-uv@v6", python_version='"3.11"'))}),
+                ("a job that calls a workflow", {TV_CI: (
+                    "on:\n  pull_request:\njobs:\n  t:\n    uses: org/r/.github/workflows/w.yml@v1\n"
+                    '    with:\n      python-version: "3.11"\n')})):
+            with self.subTest(case=case):
+                self.found(self.tv(dict(files, **{".tool-versions": "python 3.15\n"})), 1,
+                           "python in CI: gap - 3.11 differs from 3.15")
+        step = ("    - uses: %s\n      with:\n        python-version: ${{ inputs.python-version }}\n" % TV_PY)
+
+        def defaulted(version):
+            return (("an action input's default", ".github/actions/x/action.yml",
+                     'inputs:\n  python-version:\n    default: "%s"\nruns:\n  using: composite\n  steps:\n%s'
+                     % (version, step)),
+                    ("a called workflow input's default", TV_CI,
+                     'on:\n  workflow_call:\n    inputs:\n      python-version:\n        type: string\n'
+                     '        default: "%s"\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n%s'
+                     % (version, "".join("  " + line + "\n" for line in step.splitlines()))))
+
+        for case, rel, text in defaulted("3.11"):
+            with self.subTest(case=case):
+                self.found(self.tv({rel: text, ".tool-versions": "python 3.15\n"}), 1,
+                           "python in CI: gap - 3.11 differs from 3.15")
+        for case, rel, text in defaulted("3.15"):
+            with self.subTest(case=case + " that equals the home passes"):
+                self.passes(self.tv({rel: text, ".tool-versions": "python 3.15\n"}))
+
+    def test_a_version_file_outside_the_root_is_compared_or_unknown(self):
+        flow = tv_flow(tv_step(python_version_file="my server/.python-version"))
+        line = self.found(self.tv({".tool-versions": "python 3.15\n", "my server/.python-version": "3.11\n",
+                                   TV_CI: flow}), 1, "python")[0]
+        for word in ("gap", "3.11", "my server/.python-version"):
+            self.assertIn(word, line)
+        for tool, rel, text in (("go", "go.mod", "module m\n\ngo 1.22\n"),
+                                ("python", "pyproject.toml", '[project]\nrequires-python = ">=3.11"\n')):
+            with self.subTest(form=rel):
+                flow = tv_flow(tv_step("actions/setup-%s@v5" % tool, **{tool + "_version_file": rel}))
+                line = self.found(self.tv({rel: text, TV_CI: flow}), 2, "%s in CI: unknown - " % tool)[0]
+                self.assertIn(rel, line)
+
+    def test_a_version_file_that_states_the_home_passes(self):
+        for case, files in (
+                ("the home itself", {".tool-versions": "# the CI reads this\npython 3.15\n",
+                                     TV_CI: tv_flow(tv_step(python_version_file=".tool-versions"))}),
+                ("a path with a space", {".nvmrc": "22\n", "my app/.nvmrc": "22\n",
+                                         TV_CI: tv_flow(tv_step(TV_NODE, node_version_file="my app/.nvmrc"))})):
+            with self.subTest(case=case):
+                self.passes(self.tv(files))
+
+    def test_an_x_version_is_read_at_its_precision(self):
+        self.found(self.tv({".nvmrc": "26\n", TV_CI: tv_flow(tv_node("22.x"))}), 1, "node in CI: gap - 22")
+
+    def test_a_literal_that_meets_the_home_passes(self):
+        for case, home, step in (("equal", "python 3.15", tv_step(python_version='"3.15"')),
+                                 ("3.15.2 under 3.15", "python 3.15", tv_step(python_version="3.15.2")),
+                                 ("3.x", "python 3.15", tv_step(python_version="'3.x'")),
+                                 ("22.x", "nodejs 22.14.0", tv_node("22.x")),
+                                 ("newer than the parent", "python 3.16", tv_step(python_version='"3.16"'))):
+            with self.subTest(case=case):
+                self.passes(self.tv({".tool-versions": home + "\n", TV_CI: tv_flow(step)}))
+        for case, files in (
+                ("a quoted 22.10", {".tool-versions": "nodejs 22.10\n", TV_CI: tv_flow(tv_node('"22.10"'))}),
+                ("22.10 in a version file, which is no YAML",
+                 {".nvmrc": "22.10\n", TV_CI: tv_flow(tv_step(TV_NODE, node_version_file=".nvmrc"))})):
+            with self.subTest(case=case):
+                self.passes(self.tv(files))
+
+    def test_an_alias_or_a_range_is_unknown(self):
+        for value in ("lts/*", "latest", "'>=22'", "^22"):
+            with self.subTest(value=value):
+                self.found(self.tv({".nvmrc": "22\n", TV_CI: tv_flow(tv_node(value))}), 2, "node in CI: unknown - ")
+        with self.subTest(case="an alias in .nvmrc"):
+            got, lines = self.tv({".nvmrc": "lts/*\n"})
+            self.assertEqual((got, lines[:1]), (2, ["tool-versions: unknown"]), lines)
+            self.assertTrue(any(".nvmrc" in item and ": unknown - " in item for item in lines[1:]), lines)
+
+    def test_an_old_python_with_no_reason(self):
+        newest = ('python newest: gap - 3.12 is older than 3.15, the python that claude-settings pins, and no reason is '
+                  'stated - move to the newest that passes, or put a comment "pinned: <reason>" on the line above the pin '
+                  '(.tool-versions:1)')
+        flow = tv_flow(tv_step(python_version_file=".tool-versions"))
+        self.found(self.tv({".tool-versions": "python 3.12\n", TV_CI: flow}), 1, newest)
+        with self.subTest(case="a literal equal to the old home"):
+            flow = tv_flow(tv_step(python_version='"3.12"'))
+            self.found(self.tv({".tool-versions": "python 3.12\n", TV_CI: flow}), 1,
+                       "python newest: gap - 3.12 is older than 3.15")
+
+    def test_the_newest_is_read_from_the_parents_pin(self):
+        self.found(self.tv({".tool-versions": "python 3.12\n"}, pin="3.13"), 1,
+                   "python newest: gap - 3.12 is older than 3.13")
+        self.passes(self.tv({".tool-versions": "python 3.13\n"}, pin="3.13"))
+
+    def test_a_parent_pin_that_cannot_be_read_is_unknown(self):
+        self.found(self.tv({".tool-versions": "python 3.12\n"}, pin=None), 2,
+                   "python newest: unknown - claude-settings' own python pin cannot be read")
+
+    def test_a_word_pinned_with_no_reason_is_no_reason(self):
+        self.found(self.tv({".tool-versions": "# pinned:\npython 3.12\n"}), 1, "python newest: gap - 3.12")
+
+    def test_a_childs_own_prose_comment_is_no_reason(self):
+        step = ("      - uses: %s\n        with:\n"
+                "          # 3.12 for the reason demo.yml gives at length: the rig's 3.9.6 is EOL and pinned for\n"
+                "          # a cp39 wheel this path never loads. Nothing here runs the QR decode or the camera.\n"
+                "          python-version: '3.12'\n" % TV_PY)
+        self.found(self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(step)}), 1,
+                   "python in CI: gap - 3.12 differs from 3.15")
+
+    def test_an_older_python_with_its_reason_passes_and_says_so(self):
+        got, lines = self.tv({".tool-versions": "# pinned: the device runs it\npython 3.12\n"})
+        self.assertEqual((got, lines), (0, ["tool-versions: in shape",
+                                            "  python: pass - 3.12 is older than 3.15, with its reason (.tool-versions:2)"]))
+
+    def test_a_home_that_each_step_matches_says_so(self):
+        got, lines = self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(tv_step(python_version='"3.15"'))})
+        self.assertEqual((got, lines), (0, ["tool-versions: in shape",
+                                            "  python: pass - 3.15 in .tool-versions, and each setup step matches it"]))
+
+    def test_a_pinned_reason_at_the_pin_passes(self):
+        why = "# pinned: the device runs it"
+        uses = "      - uses: %s\n" % TV_PY
+        for case, step in (("on the line", tv_step(python_version='"3.12"  ' + why)),
+                           ("above the line", uses + "        with:\n          %s\n          python-version: '3.12'\n" % why),
+                           ("above the step", "      %s\n%s" % (why, tv_step(python_version='"3.12"')))):
+            with self.subTest(case=case):
+                self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(step)}))
+        with self.subTest(case="at the line that reads the home"):
+            flow = tv_flow(tv_step(python_version_file=".tool-versions  " + why))
+            self.passes(self.tv({".tool-versions": "python 3.12\n", TV_CI: flow}))
+
+    def test_text_that_sets_no_version_passes(self):
+        run = ('      - run: echo "# python-version: 3.9"\n      - run: |\n          cat <<EOF\n'
+               "          uses: actions/setup-python@v5\n          python-version: '3.9'\n          EOF\n")
+        for case, step in (("a commented-out line", tv_step(python_version='"3.15"') + "          # python-version: '3.9'\n"),
+                           ("inside a run text and a quoted #", run),
+                           ("a dispatch input", tv_step(python_version="${{ inputs.python }}")),
+                           ("an event input", tv_step(python_version="${{ github.event.inputs.python }}"))):
+            with self.subTest(case=case):
+                self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(step)}))
+
+    def test_a_repo_with_no_such_tool_is_not_applicable(self):
+        got, lines = self.tv({"src/a.sh": "true\n", TV_CI: tv_flow("      - run: true\n")})
+        self.assertEqual((got, lines), (0, ["tool-versions: n/a - no version file and no setup step"]))
+
+    def test_an_empty_home(self):
+        line = self.found(self.tv({".tool-versions": ""}), 1, ".tool-versions: gap - ")[0]
+        self.assertIn("no pin was read", line)
+        self.assertNotIn("tv-parent-", line)
+        self.assertNotIn("probes-", line, "the message holds the child's full path")
+        self.found(self.tv({".nvmrc": ""}), 1, ".nvmrc: gap - it holds no version - write one, such as 22")
+
+    def test_a_file_that_is_not_utf8_is_unknown(self):
+        for rel in (".nvmrc", ".tool-versions", TV_CI):
+            with self.subTest(file=rel):
+                self.found(self.tv({}, raw={rel: b"\xff\xfe\n"}), 2, "%s: unknown - cannot be read as UTF-8" % rel)
+
+    def test_a_version_that_is_not_read_is_unknown(self):
+        matrix = "    strategy:\n      matrix:\n        v: ${{ fromJSON(needs.a.outputs.v) }}\n"
+        for case, flow, start in (
+                ("fromJSON", tv_flow(tv_node("${{ matrix.v }}"), strategy=matrix),
+                 "node in CI: unknown - the version is an expression that is not read - state it in a version file and "
+                 "use node-version-file (.github/workflows/ci.yml:12)"),
+                ("an untracked version file", tv_flow(tv_step(TV_NODE, node_version_file="app/.nvmrc")),
+                 "node in CI: unknown - it reads app/.nvmrc, which is no tracked file (.github/workflows/ci.yml:9)"),
+                ("a flow step", tv_flow('      - {uses: %s, with: {node-version: "22"}}\n' % TV_NODE),
+                 "node in CI: unknown - its step or its with: is not read (.github/workflows/ci.yml:7)")):
+            with self.subTest(case=case):
+                self.found(self.tv({".nvmrc": "22\n", TV_CI: flow}), 2, start)
+        with self.subTest(case="a tool whose setup action has no version-file input"):
+            flow = tv_flow(tv_step("maxim-lobanov/setup-xcode@v1", xcode_version="${{ matrix.v }}"), strategy=matrix)
+            line = self.found(self.tv({TV_CI: flow}), 2, "xcode in CI: unknown - ")[0]
+            self.assertNotIn("xcode-version-file", line, "the remedy names an input that setup-xcode does not have")
+
+    def test_a_strict_run_counts_each_breach_as_a_miss(self):
+        repo = Repo(self, origin=True)
+        # 3.0 is older than any python the real parent can pin, so this case holds no version of it
+        repo.write(".tool-versions", "python 3.0\n").write(TV_CI, tv_flow(tv_node('"22"')))
+        code, lines, _ = self.strict(self.child(repo=repo), real=("tool-versions",))
+        self.assertEqual(code, 1, lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown;"), lines)
+        for start in ("node home: gap - ", "python newest: gap - "):
+            self.assertTrue(any(start in line for line in lines[:-1]), "no miss line holds %r: %r" % (start, lines))
+
+
 class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
     """`strict <child>`: every group but scorecard, and find_copies, over one child; a miss or an unknown is one line, then a
     last line. It runs in this process with each probe of GROUPS stubbed, so a case states what a probe printed. A case that
