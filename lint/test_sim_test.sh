@@ -1191,6 +1191,7 @@ disable_call() { echo "simctl spawn $DUO1 launchctl disable user/foreground/$1";
 # spawn_count: the logged launchctl disable calls, the noise step's only. The pref step's calls are counted by keys_reads and keys_writes.
 spawn_count() { grep -c '^simctl spawn [^ ]* launchctl disable ' "$calls"; }
 no_spawn() { [[ "$(spawn_count)" -eq 0 ]]; }
+no_size_call() { ! grep -Eq '^simctl ui [^ ]+ content_size' "$calls"; }
 # keys_calls: every logged defaults call on any device, the pref step's read and write alike. no_keys: none was made.
 keys_calls() { grep -Ec '^simctl spawn [^ ]+ defaults ' "$calls"; }
 no_keys() { [[ "$(keys_calls)" -eq 0 ]]; }
@@ -1852,7 +1853,6 @@ bootstatus_before_size() {
   s=$(first_line '^simctl ui [^ ]+ content_size')
   [[ -n $b && -n $s && $b -lt $s ]]
 }
-no_size_call() { ! grep -Eq '^simctl ui [^ ]+ content_size' "$calls"; }
 size_named() { grep -Fq accessibility-medium "$work/run.out"; }
 
 # Case 118: own boot, answer 1. bootstatus comes first; the read comes after the boot; one write follows, before xcodebuild.
