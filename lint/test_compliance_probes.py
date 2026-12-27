@@ -9932,14 +9932,17 @@ TEXT_STALE = "hand: %s: unknown - stale: the row's text changed since parent %s"
 KEPT = re.compile(r"hand: (\d+) row\(s\) kept, no file they read changed since child ([0-9a-f]{7}): (.+)")
 # Each shipped row that names the files it reads, with sample paths that can each break its answer. A row that is not
 # here must name none: a list too narrow is a false pass.
-# WHOLE_REPO_SAMPLES holds rows whose words reach code, so they name no list, with a code file that can break each.
-WHOLE_REPO_SAMPLES = {"design-records": "src/routes.tsx", "cited-id-names": "tools/added.py"}
+# WHOLE_REPO_SAMPLES holds rows that no list can cover, so they name none, with a file that can break each: a script
+# outside .github that starts tests or stops reading history, and a CLAUDE.md that makes sessions wait on CI.
+WHOLE_REPO_SAMPLES = {"design-records": "src/routes.tsx", "cited-id-names": "tools/added.py",
+                      "ci-rollup-needs": "scripts/checks.sh", "ci-fetch-depth": "tools/history.sh",
+                      "ci-done": "CLAUDE.md"}
 WORKFLOW_SAMPLE = ".github/workflows/added.yml"
 ACTION_SAMPLE = "actions/x/action.yml"
 CODE_SAMPLE = "scripts/run.sh"
 SHIPPED_SAMPLES = {
-    **dict.fromkeys(("label-runs", "ci-rollup-job", "ci-rollup-needs", "ci-pr-types", "ci-run-groups", "ci-token-scope",
-                     "ci-pr-target", "ci-job-ifs", "ci-done", "ci-audit-step", "ci-fetch-depth"), (WORKFLOW_SAMPLE,)),
+    **dict.fromkeys(("label-runs", "ci-rollup-job", "ci-pr-types", "ci-run-groups", "ci-token-scope", "ci-pr-target",
+                     "ci-job-ifs", "ci-audit-step"), (WORKFLOW_SAMPLE,)),
     "ci-action-pins": (ACTION_SAMPLE, "docs/decisions/pin-exemption.md"),
     "ci-checkout-creds": (ACTION_SAMPLE,),
     "ci-hang-unread": (ACTION_SAMPLE,),
