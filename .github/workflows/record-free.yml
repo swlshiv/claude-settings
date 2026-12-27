@@ -31,7 +31,7 @@ jobs:
   record-free:
     runs-on: ubuntu-latest
     steps:
-      # full history: a suite may read it
+      # full history: a suite may read it. no blob filter: testing/record_free.py clones this checkout, and those clones could not fetch a missing old file
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
