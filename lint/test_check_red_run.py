@@ -1116,6 +1116,37 @@ SLEEPS = WAITING_HEAD + """with open(%(pid)r + ".part", "w") as handle:
 os.replace(%(pid)r + ".part", %(pid)r)
 wait(lambda: False, 60)
 """
+# The script with a TERM that lands after a worker takes a run and before that run's process starts. The worker sends the TERM
+# from its `run start:` line and goes on to start the run only once the main thread has made its first stop_runs call.
+TERM_AS_A_RUN_STARTS = """import importlib.util
+import os
+import signal
+import sys
+import threading
+
+spec = importlib.util.spec_from_file_location("pending_red_runs", os.path.abspath(%(script)r))
+script = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(script)
+emit, stop_runs, stopped = script.emit, script.stop_runs, threading.Event()
+
+
+def emit_then_term(text):
+    emit(text)
+    if text.startswith("run start:") and not os.path.exists(%(sent)r):
+        open(%(sent)r, "w").close()
+        os.kill(os.getpid(), signal.SIGTERM)
+        stopped.wait(%(cap)d)
+
+
+def stop_then_release():
+    stop_runs()
+    stopped.set()
+
+
+script.emit, script.stop_runs = emit_then_term, stop_then_release
+script._nowindow.end_on_signals()
+sys.exit(script.main(sys.argv[1:]))
+"""
 # A suite that writes `overlap` when another run of such a suite is live beside it. It stays live for up to 3 s to be seen.
 SEEKS_A_SECOND_RUN = WAITING_HEAD + """live = %(live)r
 own = os.path.join(live, str(os.getpid()))
@@ -1208,10 +1239,10 @@ class PendingRedRunsCase(Fixture):
         with open(path, encoding="utf-8", errors="replace") as handle:
             return handle.read()
 
-    def start_script(self, jobs=4):
-        """The script, running, with both streams in one file. The case's end stops what is left of its process group."""
+    def start_script(self, jobs=4, argv=None):
+        """The script (or `argv`), running, with both streams in one file. The case's end stops what is left of its process group."""
         with open(self.named("script.out"), "wb") as out:
-            proc = subprocess.Popen(self.script_argv(), cwd=self.tree, env=self.script_env(jobs), stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen(argv or self.script_argv(), cwd=self.tree, env=self.script_env(jobs), stdin=subprocess.DEVNULL,
                                     stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
 
         def stop():
@@ -1548,6 +1579,25 @@ class PendingRedRunsCase(Fixture):
             time.sleep(0.05)
         self.assertFalse(_nowindow.pid_running(suite), "the suite still runs after the script ended:\n" + out)
         self.assertFalse(self.ran(BETA), "a queued run started after the TERM:\n" + out)
+        self.assertEqual(rc, 2, "a TERM did not end the script as UNKNOWN, exit 2:\n" + out)
+
+    @unittest.skipUnless(os.name == "posix", "TERM is POSIX only")
+    def test_term_as_a_run_starts_still_stops_that_run(self):
+        """A TERM that stop_runs cannot see yet: the run's process starts after it. The sleeping suite must not run out."""
+        self.start()
+        self.pend(ALPHA, text=SLEEPS % {"pid": self.named("pid")} + MARKED_SUITE % self.mark(ALPHA))
+        sent, driver = self.named("sent"), self.named("driver.py")
+        with open(driver, "w", encoding="utf-8") as handle:
+            handle.write(TERM_AS_A_RUN_STARTS % {"script": os.path.join(*PENDING_REL.split("/")), "sent": sent, "cap": SUITE_HANG_CAP})
+        proc = self.start_script(jobs=1, argv=[sys.executable, driver, *self.script_argv()[2:]])
+        try:
+            rc = proc.wait(timeout=TERM_HANG_CAP)
+        except subprocess.TimeoutExpired:
+            self.assertTrue(os.path.exists(sent), "scope: no TERM was sent:\n" + self.read(self.named("script.out")))
+            self.fail("a run that started just after the TERM was not stopped, so the script waits for its whole suite:\n"
+                      + self.read(self.named("script.out")))
+        out = self.read(self.named("script.out"))
+        self.assertTrue(os.path.exists(sent), "scope: no TERM was sent:\n" + out)
         self.assertEqual(rc, 2, "a TERM did not end the script as UNKNOWN, exit 2:\n" + out)
 
     def test_control_no_pending_commit_starts_no_test(self):
