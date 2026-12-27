@@ -5,6 +5,7 @@
   - `s36081-fail-closed.py:238-241`: the real date and time-zone offset in the verdict.
   - `s35192-mask-script.py:160`: a 2.0 s wall-clock bound.
   - `s00442-misc.py`: a fake `gh` that sleeps 3.5 s, two compare delays of 13 s, and 4 `time.time` reads.
+  - Outside `tests/guard/`: `lint/test_guard_log_report.py`, 9 asserts that read the real date.
   - Fixtures from the real clock: `s41900-simulator.py` (2) and `s25010-impeccable.py:313`.
   
   Allowed, not verdicts: hang-guard timeouts (about 100 in `s05163-kill.py`) and 95 wait caps. Not violations: 102 `sleep` and 48 `date` strings in command text that the guard judges.

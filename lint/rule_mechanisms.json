@@ -1105,9 +1105,6 @@
       "child": {
         "rows": [
           "suites"
-        ],
-        "open": [
-          "child-zero-cases"
         ]
       }
     },

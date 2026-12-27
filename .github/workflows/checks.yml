@@ -386,6 +386,14 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_other == 'true') }}
         run: python3 lint/check_artifact_cites.py --steps list
 
+      # Every group of compliance_probes.py on this tree, as on a child (decision strict-run). No scope flag: a change to any file
+      # can break one. The token is for a `Facts:` claim.
+      - name: Our own tree judged as a child is
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 lint/compliance_probes.py parent .
+
       - name: Layout readers hold no record path
         background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}

@@ -136,7 +136,7 @@ CHILD_NONE = ("parent-only", "no-file", "same-as", "owner")
 CHILD_SECTIONS = ("checks", "actions", "rows", "decisions", "rules")
 CHILD_FORMS = ('Give it `child` in lint/rule_mechanisms.json: `rows` (strict rows that read it, such as the group `ci`, '
                'the group item `ci: hang-stop` or the hand row `hand:tests-first`), `open` (slugs of files in %s/, such '
-               'as `child-zero-cases`), or `none` (%s) with `names` and `why`.')
+               'as `child-secret-values`), or `none` (%s) with `names` and `why`.')
 # Files a child repo holds under the same name as this one, so a path to one does not tie a source to the parent. A
 # workflow is one more: any file of .github/workflows/.
 EVERY_CHILD_HAS = ("CLAUDE.md", "GLOSSARY.md", "README.md", ".github/stamp.json")
