@@ -1069,6 +1069,9 @@
       "child": {
         "rows": [
           "hand:silent-undo"
+        ],
+        "open": [
+          "child-silent-undo-reads"
         ]
       }
     },
@@ -1130,7 +1133,8 @@
           "copies"
         ],
         "open": [
-          "child-own-tool-copies"
+          "child-own-tool-copies",
+          "child-old-copied-tools"
         ]
       }
     },
@@ -1161,9 +1165,9 @@
     },
     "branch-sweep": {
       "child": {
-        "none": "no-file",
-        "names": "",
-        "why": "A leftover merged branch lives in the GitHub repo and in no tracked file."
+        "open": [
+          "child-branch-sweep"
+        ]
       }
     },
     "ci-alarm": {
@@ -1262,14 +1266,17 @@
       "child": {
         "rows": [
           "ci: queue-ready"
+        ],
+        "open": [
+          "child-queue-split"
         ]
       }
     },
     "readme-links": {
       "child": {
-        "none": "no-file",
-        "names": "",
-        "why": "A dead link shows only when the address is fetched, so no tracked file shows it."
+        "open": [
+          "child-readme-links"
+        ]
       }
     },
     "ruling-kind": {
@@ -1283,6 +1290,9 @@
       "child": {
         "rows": [
           "hand:silent-undo"
+        ],
+        "open": [
+          "child-silent-undo-reads"
         ]
       }
     },
