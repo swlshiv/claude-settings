@@ -4,6 +4,7 @@
 # mail take [--addr <addr>] <id> [--store-branch <branch>]     move one open message to done/; act on it only after this exits 0
 # A page mail of kind answer, ask, read or undo is first written to the waiting store on <branch>, in the checkout you stand in; with no flag it is refused
 # and stays open, as is one whose address is not this checkout's repo/ address (decision page-moves-off-claude-artifacts, "Capture"; skills/waiting-page/store_write.py).
+# mail status <id>   the receipt of a send: print `<id> open`, `<id> taken <time> by <addr>` or `<id> unknown` (exit 1)
 # mail wait [--interval <s>] [--max-seconds <s>] [--also <addr>]...   block until new mail for the session's address, then print one line per new message
 # --also adds one address to the wait, after the session's own; the wait lock stays on the first own address.
 # A role's mail goes to repo/<owner>-<repo>/<coordinator|triage|consultant>: read, take and wait in that repo's checkout
@@ -51,6 +52,8 @@ def send(env, args, addrs):
         commit = mail.commit_tree(env, tip, {"mail/%s/%s.md" % (args.to, mid): text}, [], "mail %s" % mid)
         if mail.push(env, commit):
             print("sent %s to %s" % (mid, args.to))
+            # A push is no receipt: only a take moves the message (decision session-messages, "Receipt").
+            print("not received until taken: `mail status %s`" % mid)
             return 0
     print("not sent: the mail ref kept moving, %d tries" % TRIES, file=sys.stderr)
     return 1
@@ -188,6 +191,15 @@ def take(env, addrs, mid, store_branch=None, named=False, taker=None):
     return 1
 
 
+def status(env, mid):
+    state, taker = mail.message_status(env, mid)
+    if state == "taken":
+        print("%s taken %s" % (mid, "%s by %s" % (taker[1], taker[0]) if taker else "(taker unknown)"))
+    else:
+        print("%s %s" % (mid, state))
+    return 1 if state == "unknown" else 0
+
+
 def main(argv):
     # The tool reads and prints UTF-8 whatever the locale: a Windows pipe defaults to cp1252 and fails on "→".
     utf8_streams.force_utf8_streams(stdin=True)  # a test's redirect_stdout swaps in a StringIO; the helper skips it
@@ -205,6 +217,8 @@ def main(argv):
     one.add_argument("--addr")
     one.add_argument("id")
     one.add_argument("--store-branch")
+    one = sub.add_parser("status")
+    one.add_argument("id")
     one = sub.add_parser("wait")
     one.add_argument("--interval", type=int, default=mail.WAIT_INTERVAL)
     one.add_argument("--max-seconds", type=int, default=mail.WAIT_MAX_SECONDS)
@@ -253,13 +267,16 @@ def main(argv):
     if mail.held(env):
         print("mail is held on this platform until its round trip passes (step mail-mac-unhold)", file=sys.stderr)
         return 2
-    addrs = [args.addr] if getattr(args, "addr", None) else mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env)
-    if not addrs:
+    own = args.command != "status"  # status looks under every folder, so it needs no address of its own
+    addrs = [args.addr] if getattr(args, "addr", None) else (
+        mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env) if own else [])
+    if own and not addrs:
         print("no address: set CLAUDE_CODE_REMOTE_SESSION_ID or run inside a git repo with an origin", file=sys.stderr)
         return 2
     named = [value for value in (getattr(args, "to", None), getattr(args, "re", None), getattr(args, "id", None),
                                getattr(args, "addr", None)) if value]
-    if not all(mail.safe(value) for value in named):
+    bad_id = args.command == "status" and (not args.id or "/" in args.id)  # one bare id; "" is not in `named`
+    if bad_id or not all(mail.safe(value) for value in named):
         print("bad address or id", file=sys.stderr)
         return 2
     named_addr = bool(getattr(args, "addr", None))
@@ -269,6 +286,8 @@ def main(argv):
                 print("not sent: no role %s (coordinator, triage or consultant)" % args.to, file=sys.stderr)
                 return 1
             return send(env, args, addrs)
+        if args.command == "status":
+            return status(env, args.id)
         if args.command == "read":
             return show(env, addrs, args.id, named_addr)
         # A role address names no session, so Taken-by names the taker's own.

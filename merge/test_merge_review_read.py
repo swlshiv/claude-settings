@@ -532,6 +532,20 @@ class LintCleanMainMergeCarry(tm.ReviewEnv, tm.RecordsEnv):
         self.assertTrue(self.carry(fx, fx.clean), "a lane-lint PASS on the reviewed head does not carry across one clean merge of main")
         self.assertTrue(self.carry(fx, fx.clean2), "a lane-lint PASS on the reviewed head does not carry across two clean merges of main")
 
+    def test_a_under_none_with_ready_checks_only_a_pass_that_says_they_ran_is_carried(self):
+        tm.put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none", readyChecks=["Unit tests"]))), takes_head=False)
+        fx = self.real_commits()
+        for ran, joins in ((True, True), (False, False)):
+            with self.subTest(ran=ran):
+                host = self.reviewed_host(fx, fx.clean, comments=[tm.lint_comment(2, fx.fixed, ready=ran)])
+                host.cwd = self.co
+                try:
+                    merge.lint_check(host, 7, dict(host.pr(7), branch="feat"), self.co, merge.DEFAULT_CONFIG)
+                    refused = ""
+                except merge.Stop as e:
+                    refused = str(e)
+                self.assertEqual(not refused, joins, "the join %s a PASS carried over a clean merge of main: %s" % ("refused" if refused else "took", refused))
+
     def test_b_a_claim_after_clean_merges_is_carried(self):
         fx = self.real_commits()
         self.assertEqual(fx.parents[fx.clean], [fx.fixed, fx.main], "fixture: the clean merge's parents are not the reviewed head and main")
@@ -1005,6 +1019,15 @@ class ReplacementCarry(tm.ReviewEnv):
         own = review_comment(2, 7, record_text(head=REVIEW_HEAD, rounds=REVIEW_PASS))
         self.reviewed_line(self.carry_host(own, per_issue=self.source_issue(self.source_lint())), REVIEW_HEAD, "done",
                            "a same-tree source's lane-lint PASS did not count for the replacement's head")
+
+    def test_replacement_6c_under_none_with_ready_checks_a_source_pass_counts_only_when_it_says_they_ran(self):
+        tm.put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none", readyChecks=["Unit tests"]))), takes_head=False)
+        own = review_comment(2, 7, record_text(head=REVIEW_HEAD, rounds=REVIEW_PASS))
+        ran = tm.lint_comment(601, SOURCE_HEAD, n=REPLACES_SOURCE, ready=True)
+        for label, source, state in (("not said", self.source_lint(), "no lint"), ("said", ran, "done")):
+            with self.subTest(label):
+                self.reviewed_line(self.carry_host(own, per_issue=self.source_issue(source)), REVIEW_HEAD, state,
+                                   "the source's PASS, ready checks %s" % label)
 
     def test_replacement_6b_a_different_tree_source_lint_pass_does_not_count(self):
         own = review_comment(2, 7, record_text(head=REVIEW_HEAD, rounds=REVIEW_PASS))

@@ -24,6 +24,7 @@ Pins the contract that lint/check_no_window_spawn.py relies on:
 """
 import ast
 import contextlib
+import errno
 import functools
 import importlib.util
 import json
@@ -45,6 +46,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)  # hooks/_nowindow.py imports git_bash by name
 sys.path.append(os.path.join(ROOT, "lint"))  # appended: a module already in sys.modules wins
+sys.path.append(os.path.join(ROOT, "testing"))
+import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import guard_paths  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard_paths.py)
 from git_bash import find_git_bash  # noqa: E402  the Git Bash that the ShellJob cases run the rewrite in
@@ -1240,6 +1243,55 @@ class HookReadHang(unittest.TestCase):
         with self.git_is("silent", 4):
             got = self.reads.branch_ancestry(self.tmp, "base", "tip", hang=helper.hang_seconds_default())
         self.assertEqual(got, (True, ""), "the hook window cut a caller that gave its own hang=")
+
+
+class PidRunning(unittest.TestCase):
+    """_nowindow.pid_running(pid): True, False, or None when the read proves nothing."""
+
+    PID = 4242
+
+    def read(self, pid):
+        pid_running = getattr(load_helper(), "pid_running", None)
+        self.assertIsNotNone(pid_running, "hooks/_nowindow.py has no pid_running: there is no one answer to read")
+        return pid_running(pid)
+
+    def test_on_windows_only_error_87_and_a_read_exit_code_prove_a_pid_gone(self):
+        for label, answer, expected in (
+                ("error 87, no such process", {"opened": False, "error": 87}, False),
+                ("error 5, access denied", {"opened": False, "error": 5}, True),
+                ("another open error", {"opened": False, "error": 31}, None),
+                ("a failed exit-code read", {"opened": True, "exit_read_fails": True}, None),
+                ("still active", {"opened": True, "exit_code": 259}, True),
+                ("exited", {"opened": True, "exit_code": 0}, False)):
+            with self.subTest(label), fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(**answer)) as kernel:
+                got = self.read(self.PID)
+                self.assertEqual(kernel.asked, [self.PID], "scope: the faked OpenProcess was never asked for this pid")
+                self.assertIs(got, expected, "%s read %r, expected %r" % (label, got, expected))
+
+    def test_on_posix_only_no_such_process_proves_a_pid_gone(self):
+        for label, error, expected in (
+                ("the signal is taken", None, True),
+                ("no such process", ProcessLookupError(), False),
+                ("another user's process", PermissionError(), True),
+                ("another OS error", OSError(errno.EINVAL, "odd"), None),
+                ("a pid too big for the call", OverflowError(), None)):
+            with self.subTest(label), fake_kernel32.faked_posix(mock.Mock(side_effect=error)):
+                got = self.read(self.PID)
+                self.assertIs(got, expected, "%s read %r, expected %r" % (label, got, expected))
+
+    def test_a_pid_of_zero_or_less_is_unknown_and_never_signalled(self):
+        for pid in (0, -1):
+            kill = mock.Mock()
+            with self.subTest(pid=pid), fake_kernel32.faked_posix(kill):
+                self.assertIsNone(self.read(pid), "pid %d read as a process" % pid)
+                self.assertEqual(kill.call_args_list, [], "pid %d was signalled: it names a process group" % pid)
+
+    def test_this_system_reads_its_own_process_as_running_and_an_ended_child_as_gone(self):
+        """No fake: the Linux and Windows CI legs run this against their own process table."""
+        self.assertIs(self.read(os.getpid()), True, "this running process does not read as running")
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        self.assertIs(self.read(child.pid), False, "an ended, waited-for child does not read as gone")
 
 
 if __name__ == "__main__":

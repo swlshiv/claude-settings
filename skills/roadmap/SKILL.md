@@ -46,7 +46,7 @@ This skill never calls `Artifact` for a page.
 
 On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), the Status tab takes a file, not a page write:
 
-1. Build to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live <live file> --items-from <scratch>/waiting --status-json <scratch file>`. `<scratch>/waiting` is the `waiting` folder of `origin/roadmap`, from `git archive` (skill waiting-page, "On a moved repo: git in place of ArtifactData"). `--items-from` needs `--live`. Leave `items` out of the live file: the store's items replace it.
+1. Build to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live <live file> --items-from <scratch>/waiting --status-json <scratch file>`. `<scratch>/waiting` is the `waiting` folder of `origin/roadmap`, from `git archive` (skill waiting-page, "On a moved repo: git in place of ArtifactData"). `--items-from` needs `--live`. `<live file>` is what `live_file.py` writes ("Live work"). Add `sessions` and `landedPulls` to it as "Live work" says, or the stalled steps and lane holds read unknown. It holds no `items`: the store's items take that place.
 2. The lease holder commits it: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --status <scratch file>`. It commits `waiting/status.json` only when a field other than `build.builtAt` changed.
 
 Neither step calls ArtifactData.
@@ -84,14 +84,17 @@ home yet, and the session board's store lives on one machine, so both read "unkn
 The Status tab's Live work line, inside Work in progress, shows each open project thread's state (asking in its chat, working,
 ready for review, failed, stopped) and the open pull requests, folded to one line of counts. Its body
 lists the threads, the pull requests and the branches. The roadmap build script cannot reach project threads or
-GitHub, so the publisher reads them just before the build and passes one file:
+GitHub, so the publisher reads them just before the build and passes one file. `live_file.py` writes its
+`readAt`, `pulls` and `ledger`; add the other keys you read, and set `reviewLog` on each pull row that has a posted
+review log. Run in order, in `<checkout>`:
 
-    merge --reviewed --json     # one run before the build; its whole output goes under live.json's "ledger" key
+    merge --reviewed --json > ledger.json
+    python3 ~/.claude/skills/roadmap/live_file.py --repo <checkout> --ledger ledger.json --out live.json
     python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live live.json --block --out FILE
 
     {"readAt": "<ISO time of the reads>",
      "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
-     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?}],
+     "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?, "session"?}],
      "branches": [{"name", "updatedAt"?}],
      "sessions": [{"id", "session_status", "tags", "status_bucket"?}],
      "items": [{"n", "status", "home", "lane"?}],

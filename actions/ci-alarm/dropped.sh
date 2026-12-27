@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Alarm on an open pull request whose head commit has no real CHECK run: a dropped `pull_request` event
-# leaves the required check never started, and nothing says so. Lists open pull requests (one read per 100), skips
-# drafts and any updated 300 s ago or less, reads the check runs of the head sha for CHECK (a skipped run
-# counts as absent, since a draft's run skips every job), then reads the PR's comments (one read per 100) for the marker
-# `<!-- dropped-start-alarm:<sha> -->`. With no run and no marker it posts one comment holding the marker and
-# the remedy. Nothing is cancelled, re-run or pushed, and no empty commit is suggested. Env: GH_TOKEN,
-# GITHUB_REPOSITORY, CHECK (default all-jobs-passed, DRAFT_SKIP_CHECK in merge/merge.py), NOW (epoch
+# Alarm on an open pull request whose head commit has no real CHECK run and no run of checks.yml still going: a
+# dropped `pull_request` event leaves the required check never started, and nothing says so. Lists open pull requests
+# (one read per 100), skips drafts and any updated 300 s ago or less, then per pull request reads the checks.yml runs of
+# the head sha (one read; a run not completed, or completed with action_required, ends the look), then its check runs
+# for CHECK (one read; a skipped run counts as absent, since a draft's run skips every job), then the PR's comments
+# (one read per 100) for the marker `<!-- dropped-start-alarm:<sha> -->`. With no run and no marker it posts one comment
+# holding the marker and the remedy. Nothing is cancelled, re-run or pushed, and no empty commit is suggested. Env:
+# GH_TOKEN, GITHUB_REPOSITORY, CHECK (default all-jobs-passed, DRAFT_SKIP_CHECK in merge/merge.py), NOW (epoch
 # seconds, default the clock). Exit 0 always. Prints "green" (nothing posted), "red" (a comment posted) or
 # "unknown"; a failed read or write is unknown, never red, and nothing is posted after it. It starts no
 # long-lived process and writes no file.
@@ -13,6 +14,9 @@ set -o pipefail
 repo="${GITHUB_REPOSITORY:?}"
 # The default equals DRAFT_SKIP_CHECK in merge/merge.py; test_action.sh pins the two equal.
 check="${CHECK:-all-jobs-passed}"
+# The workflow that holds CHECK. dropped.sh reads only checks.yml; a repo without that file reads unknown.
+# test_action.sh pins it to DEFAULT_WORKFLOW in actions/push-skip/push-skip.py.
+flow=checks.yml
 now="${NOW:-$(date -u +%s)}"
 unknown() { echo unknown; echo "::warning::ci-alarm dropped-start: $1"; exit 0; }
 [[ "$now" =~ ^[0-9]+$ ]] || unknown "NOW is not an epoch in seconds"
@@ -25,6 +29,14 @@ ready="$(jq -r -s --argjson now "$now" 'if all(.[]; type == "array") then .[][]
 flagged=0
 while IFS=$'\t' read -r number sha; do
   [ -n "$number" ] || continue
+  # Runs before check runs: GitHub makes the check run only when the jobs before it end, so a run still going has
+  # none, and a run that ends between the two reads shows its check run in the second. A run that GitHub has not yet
+  # let start reads completed with action_required.
+  going="$(gh api "repos/$repo/actions/workflows/$flow/runs?head_sha=$sha&per_page=100" \
+    --jq '[.workflow_runs[] | select(.status != "completed" or .conclusion == "action_required")] | length')" \
+    || unknown "gh api runs of $flow failed for #$number"
+  [[ "$going" =~ ^[0-9]+$ ]] || unknown "runs of $flow for #$number gave no count"
+  [ "$going" = 0 ] || continue
   real="$(gh api "repos/$repo/commits/$sha/check-runs?check_name=$check" \
     --jq '[.check_runs[] | select(.conclusion != "skipped")] | length')" || unknown "gh api check-runs failed for #$number"
   [[ "$real" =~ ^[0-9]+$ ]] || unknown "check-runs of #$number gave no count"

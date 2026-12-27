@@ -10,7 +10,7 @@ actions/stamp/stamp.mjs, and a fake Host for the git half. The lock backend is
 GitLock against that origin. The GitHub half (Host) is covered with a fake `gh` on PATH. The lock cases, GhLock's among them, are in
 merge/test_merge_lock.py.
 """
-import argparse, ast, atexit, calendar, contextlib, inspect, io, pathlib, json, os, re, shutil, signal, socket, stat, subprocess, sys, tempfile, threading, time, tokenize, types, unittest, unittest.mock
+import argparse, ast, atexit, calendar, contextlib, errno, inspect, io, pathlib, json, os, re, shutil, signal, socket, stat, subprocess, sys, tempfile, threading, time, tokenize, types, unittest, unittest.mock
 import ctypes  # the Windows-branch test patches os.name; ctypes' own import would then take the Windows path on Linux, so it loads here first
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -208,6 +208,7 @@ class FakeHost:
         self.readies, self.ready_refuse = [], None  # readies: each n a draft confirm asked to mark ready; ready_refuse: the reason the host refuses
         self.batch_pulls, self.batch_pr_calls = {}, []  # batch_pulls: the pull requests add_pr holds, by number; batch_pr_calls: each branch batch_pr read
         self.posted = []  # (n, body) of each comment post_comment was asked to make: a lane-lint PASS
+        self.comments = []  # the repo's issue comments a case scripts, as lint_comment gives them: what issue_comments reads
         self.state_sets = []  # (n, state) of each set_pr_state call
         self.pulls, self.pull_list_reads = None, 0  # pulls: {number: REST row} of the other PRs a case scripts (None: the own PR only); pull_list_reads: each open_pulls call
         self.changed, self.files_error = [("README.md", "modified", 0)], None  # changed: the (path, status, additions) triples pr_files reports; files_error: raised by pr_files instead
@@ -232,6 +233,12 @@ class FakeHost:
 
     def pr_paths(self, n, changed=None):  # the new path of each changed file, as Host.pr_paths reports them; it reads pr_files, so a files_error raises here too
         return [p for p, _, _ in self.pr_files(n, changed)]
+
+    def issue_comments(self, since, status=None):  # Host.issue_comments over self.comments, sorted by the tool's own sorter
+        records, lints = {}, {}
+        for c in self.comments:
+            merge.sort_comment(c, records, lints)
+        return records, lints, {}, {}
 
     def review_comments(self, since):  # {PR number: [review record bodies]}: none here, so a record run reads no earlier record; the record cases pass theirs through PullsHost
         return {}
@@ -1201,6 +1208,23 @@ class Flow(Env):
                     self.assertIn("no higher code applies", out + err, "the `fin` line may hide a waiting question")
                 if rival_holds:
                     self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
+
+    def test_a_merged_pr_that_still_reads_as_a_draft_runs_the_after_merge_steps(self):
+        # A pull request merged inside another one can keep its draft flag. It is merged, so confirm runs the after-merge steps.
+        merged_as = self.land_queue_merge()
+        self.host.draft = True
+        info = self.host.pr(7)
+        self.assertEqual((info["state"], info["draft"]), ("MERGED", True), "scope: the pull request does not read merged and draft")
+        rc, out, err = self.run_args("7", "--confirm")
+        self.assertEqual(rc, 0, "a confirm on a merged draft was refused:\n" + out + err)
+        self.assertEqual(self.host.readies, [], "the draft step ran on a merged pull request:\n" + out + err)
+        self.assertNotIn("is ready now", out + err, "the draft step's answer was printed for a merged pull request")
+        after = os.path.join(self.co, "after.txt")
+        self.assertTrue(os.path.isfile(after), "the afterMerge tail did not run:\n" + out + err)
+        self.assertEqual(open(after).read().splitlines(), ["ran"], "the afterMerge tail did not run exactly once")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
+        self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
+        self.assertEqual(self.host.enqueued, [], "a merged pull request was enqueued")
 
     def test_ff_main_refuses_a_commit_origin_main_does_not_hold(self):
         feat = self.head("feat")  # on origin, but never merged into origin/main
@@ -7237,7 +7261,6 @@ class ResolveProgram(unittest.TestCase):
             self.assertEqual(merge.resolve_program("bash", env), git_bash)
 
 @windows_slice
-@unittest.skipUnless(os.name == "nt", "pid_alive's kernel32 branches exist only on Windows")
 class PidAlive(unittest.TestCase):
     """pid_alive (merge.py) on Windows, with kernel32 faked so it runs on any OS."""
     def probe(self, handle, last_error=0, exit_code=259):
@@ -7245,6 +7268,7 @@ class PidAlive(unittest.TestCase):
         k.OpenProcess.return_value = handle
         k.GetExitCodeProcess.side_effect = lambda h, ref: (setattr(ref._obj, "value", exit_code), 1)[1]
         with unittest.mock.patch.object(merge.os, "name", "nt"), \
+             unittest.mock.patch.object(sys, "platform", "win32"), \
              unittest.mock.patch("ctypes.WinDLL", create=True, return_value=k) as k_loader, \
              unittest.mock.patch("ctypes.get_last_error", create=True, return_value=last_error):
             result = merge.pid_alive(1234)
@@ -7252,9 +7276,32 @@ class PidAlive(unittest.TestCase):
         return result, k
 
     def test_access_denied_reads_alive(self):
-        alive, k = self.probe(0, last_error=5)
-        self.assertTrue(alive)
-        k.GetExitCodeProcess.assert_not_called()
+        for label, error, expected in (("access denied", 5, True), ("an error that proves nothing", 31, True),
+                                       ("control: no such process", 87, False)):
+            with self.subTest(label):
+                alive, k = self.probe(0, last_error=error)
+                self.assertIs(alive, expected, "OpenProcess error %d read alive=%r, expected %r" % (error, alive, expected))
+                k.GetExitCodeProcess.assert_not_called()
+
+    def test_an_odd_posix_signal_error_reads_alive(self):
+        with unittest.mock.patch.object(merge.os, "name", "posix"), unittest.mock.patch.object(sys, "platform", "linux"), \
+             unittest.mock.patch.object(merge.os, "kill", side_effect=OSError(errno.EINVAL, "odd")) as kill:
+            try:
+                alive = merge.pid_alive(1234)
+            except OSError as error:
+                alive = "raised %r" % (error,)
+        kill.assert_called_once_with(1234, 0)
+        self.assertIs(alive, True, "an OSError that proves nothing did not read as alive: %r" % (alive,))
+
+    def test_a_helper_with_no_pid_running_reads_alive(self):
+        for label, helper, expected in (("the helper did not load", subprocess, True), ("an older helper", types.SimpleNamespace(), True),
+                                        ("control: a helper that reads it dead", types.SimpleNamespace(pid_running=lambda pid: False), False)):
+            with self.subTest(label), unittest.mock.patch.object(merge, "_nowindow", helper):
+                try:
+                    alive = merge.pid_alive(1234)
+                except AttributeError as error:
+                    alive = "raised %r" % (error,)
+                self.assertIs(alive, expected, "%s: pid_alive read %r, expected %r" % (label, alive, expected))
 
     def test_a_process_that_exited_reads_dead_and_its_handle_is_closed(self):
         alive, k = self.probe(77, exit_code=1)
@@ -7296,9 +7343,11 @@ class SliceSelector(unittest.TestCase):
             "LockHolder.test_the_lock_records_the_holder_and_a_second_run_sees_it_alive",
             "LockHolder.test_the_same_host_name_on_another_platform_reads_cannot_tell_never_dead",
             "LockHolder.test_windows_liveness_never_calls_os_kill",
+            "PidAlive.test_a_helper_with_no_pid_running_reads_alive",
             "PidAlive.test_a_process_that_exited_reads_dead_and_its_handle_is_closed",
             "PidAlive.test_a_still_active_process_reads_alive_and_its_handle_is_closed",
             "PidAlive.test_access_denied_reads_alive",
+            "PidAlive.test_an_odd_posix_signal_error_reads_alive",
             "ResolveProgram.test_a_bare_name_finds_its_cmd_shim",
             "ResolveProgram.test_bash_skips_system32",
             "ResolveProgram.test_the_program_files_git_bash_wins_over_system32"})
@@ -10319,9 +10368,11 @@ SHIVINATE_COLLABORATOR = {"login": "shivinate7", "association": "COLLABORATOR"} 
 FALLBACK_COLLABORATOR = {"login": GH_FALLBACK_LOGIN, "association": "COLLABORATOR"}  # the owner's fallback login, given access the same way
 OTHER_COLLABORATOR = {"login": "someone", "association": "COLLABORATOR"}  # another collaborator
 
-def lint_body(head, verdict="PASS", n=7):
-    """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
-    return "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {verdict}"]) + "\n"
+READY_RAN_LINE = "Ready checks: PASS"  # the line a lane-lint PASS carries when it ran the ready checks too
+
+def lint_body(head, verdict="PASS", n=7, ready=False):
+    """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict. ready: it says the ready checks ran."""
+    return "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {verdict}", *([READY_RAN_LINE] if ready else [])]) + "\n"
 
 def assert_shared_proof_wording(test, out):
     """A remedy that names the lane lint says first that a green CI run of the head is the proof, and that with no merge queue, on a computer,
@@ -10336,10 +10387,10 @@ def assert_shared_proof_wording(test, out):
     test.assertTrue(any("lint" in s and "on a computer" not in s for s in only),
                     "the sentence for a head that no CI run can prove does not name the lane lint, or limits it to a computer: " + out)
 
-def lint_comment(cid, head, verdict="PASS", n=7, by=OWNER):
+def lint_comment(cid, head, verdict="PASS", n=7, by=OWNER, ready=False):
     """A comment on pull request n as the repo-wide issue comment list gives it: its body and its author."""
     return {"id": cid, "created_at": "2026-10-02T00:00:00Z", "issue_url": f"https://api.github.com/repos/o/r/issues/{n}",
-            "body": lint_body(head, verdict, n), "user": {"login": by["login"]}, "author_association": by["association"]}
+            "body": lint_body(head, verdict, n, ready), "user": {"login": by["login"]}, "author_association": by["association"]}
 
 def lint_of(n, head):
     """The lane-lint PASS of pull request n at `head`, as the comment list gives it. A done pull request needs one (decision lanes-run-no-full-ci-job)."""

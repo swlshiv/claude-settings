@@ -987,11 +987,11 @@
         ]
       }
     },
-    "check_one_utf8_home": {
+    "check_one_home": {
       "child": {
         "none": "parent-only",
-        "names": "hooks/utf8_streams.py",
-        "why": "It holds the tools of this repo to one stream switch helper of this repo."
+        "names": "hooks/shared_names.py",
+        "why": "It holds this repo's tools to its own one home for stream encoding, process probe and cloud read."
       }
     },
     "check_plan_refuter": {
@@ -1098,6 +1098,9 @@
     },
     "check_suites_have_main": {
       "child": {
+        "rows": [
+          "suites"
+        ],
         "open": [
           "child-zero-cases"
         ]
@@ -1194,9 +1197,6 @@
           "supersede",
           "slugs",
           "hookpaths"
-        ],
-        "open": [
-          "child-shared-check-idle"
         ]
       }
     },
@@ -1206,8 +1206,6 @@
           "ci: shared-checks"
         ],
         "open": [
-          "child-shared-check-idle",
-          "child-shared-check-narrow",
           "child-unread-is-clear",
           "child-exempts-itself",
           "child-scope-assert"
@@ -1318,8 +1316,6 @@
           "design: ui copy"
         ],
         "open": [
-          "child-shared-check-idle",
-          "child-shared-check-narrow",
           "child-prose-ste",
           "child-screen-copy",
           "child-stale-cites",
@@ -1341,8 +1337,7 @@
           "hand:ci-audit-step"
         ],
         "open": [
-          "child-shared-check-idle",
-          "child-shared-check-narrow"
+          "child-exempts-itself"
         ]
       }
     }

@@ -139,7 +139,7 @@ CHILD_FORMS = ('Give it `child` in lint/rule_mechanisms.json: `rows` (strict row
                'as `child-zero-cases`), or `none` (%s) with `names` and `why`.')
 # Files a child repo holds under the same name as this one, so a path to one does not tie a source to the parent. A
 # workflow is one more: any file of .github/workflows/.
-EVERY_CHILD_HAS = ("CLAUDE.md", "GLOSSARY.md", "README.md")
+EVERY_CHILD_HAS = ("CLAUDE.md", "GLOSSARY.md", "README.md", ".github/stamp.json")
 # The line by which a debt says that it stands outside the child table.
 OUTSIDE_LINE = re.compile(r"(?m)^- \*\*Outside the table\.\*\* (.*)$")
 # A case-registering call whose first argument is a literal case name.
@@ -953,6 +953,33 @@ def names_in_code(source: str, own: str, path: str) -> bool:
     return any(shape.search(line) for line in lines if own not in line)
 
 
+def run_by_action(root: str, key: str) -> bool:
+    """True when a code file of a shared action runs lint/<key>.py: it imports the check, holds its file name as a
+    value, or names its path outside a comment."""
+    own = key + ".py"
+    for path in glob.glob(os.path.join(glob.escape(root), "actions", "*", "*")):
+        name = os.path.basename(path)
+        if not os.path.isfile(path) or name.startswith("test_") or name.endswith(".md"):
+            continue
+        if not name.endswith(".py"):
+            if names_in_code(read(path), name, "lint/" + own):
+                return True
+            continue
+        try:
+            tree = ast.parse(read(path))
+        except (SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import) and any(a.name == key for a in node.names):
+                return True
+            if isinstance(node, ast.ImportFrom) and node.module == key:
+                return True
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                    and (node.value == own or node.value.endswith("lint/" + own)):
+                return True
+    return False
+
+
 def child_problems(root: str = ROOT) -> List[str]:
     """What is wrong with the `child` answers of `root`'s lint/rule_mechanisms.json, one line for each cause."""
     import layout
@@ -1003,25 +1030,20 @@ def child_problems(root: str = ROOT) -> List[str]:
         if len(why.split()) < REASON_MIN_WORDS:
             return "`why` holds under %d words" % REASON_MIN_WORDS
         if reason == "parent-only":
+            if section == "actions":
+                return "parent-only: a shared action is made for a child to call, so it takes another answer"
+            if section == "checks" and run_by_action(root, key):
+                return "parent-only: a shared action runs this check, so it reaches a child"
             if names != posixpath.normpath(names) or not os.path.isfile(os.path.join(root, names)):
                 return "parent-only: `names` is `%s`, which is no file" % names
-            if posixpath.basename(names) in EVERY_CHILD_HAS or names.startswith(".github/workflows/"):
+            if (names in EVERY_CHILD_HAS or posixpath.basename(names) in EVERY_CHILD_HAS
+                    or names.startswith(".github/workflows/")):
                 return "parent-only: every child has a file like `%s` too" % names
-            if section == "actions" and names.startswith("actions/%s/" % key):
-                return "parent-only: `%s` is a file of the action's own folder" % names
             if section == "checks":
                 if names in ["lint/%s.py" % key] + own_suites(key):
                     return "parent-only: `%s` is the check itself or its test" % names
-            if section in ("checks", "actions"):
-                if section == "checks":
-                    sources, spoken = [os.path.join(root, "lint", key + ".py")], "lint/%s.py" % key
-                else:
-                    sources = [p for p in glob.glob(os.path.join(glob.escape(root), "actions", glob.escape(key), "*"))
-                               if os.path.isfile(p) and not os.path.basename(p).startswith("test_")]
-                    spoken = "no file of actions/%s" % key
-                if not any(names_in_code(_read_or_empty(p), os.path.basename(p), names) for p in sources):
-                    return ("parent-only: %s never names `%s` in code or a docstring" % (spoken, names)
-                            if section == "checks" else "parent-only: %s names `%s`" % (spoken, names))
+                if not names_in_code(_read_or_empty(os.path.join(root, "lint", key + ".py")), key + ".py", names):
+                    return "parent-only: lint/%s.py never names `%s` in code or a docstring" % (key, names)
         if reason == "no-file" and section == "checks":
             return "no-file: a check reads files, so it takes another answer"
         if reason == "same-as":
@@ -1045,8 +1067,12 @@ def child_problems(root: str = ROOT) -> List[str]:
             return ["`rows` and `open` are lists of names"]
         if not rows and not open_slugs:
             return ["the answer is empty. " + forms]
+        # A row or a decision has an entry only for its gap, so the close of its only debt frees the entry too.
+        freed = (". It was the entry's only debt, so the entry may be deleted too"
+                 if section in ("rows", "decisions") and len(open_slugs) == 1 else "")
         return (["row `%s` is no strict row that reads a child" % row for row in rows if not resolves(row)]
-                + ["`open` names `%s`, and %s/%s.md is no debt file" % (slug, debts, slug) for slug in open_slugs
+                + ["`open` names `%s`, and %s/%s.md is no debt file%s" % (slug, debts, slug, freed)
+                   for slug in open_slugs
                    if "/" in slug or "\\" in slug or slug == "README"
                    or not os.path.isfile(os.path.join(root, debts, slug + ".md"))])
 

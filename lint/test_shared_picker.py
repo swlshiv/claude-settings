@@ -3,11 +3,14 @@
 
     python3 lint/test_shared_picker.py
 
-Each case plants a small git repo and drives the command line on it, with the profile `ios_adblock`, so the suite names are
-ones that profile's parts match: chrome/test/*.test.mjs, tests/*.test.mjs, tests/test_strict_sync.mjs and the listed
-tests/test_<name>.sh. The scanner, declared-read and empty-answer cases are those of ios-adblock's tests/test_tests_for.sh.
+Each case plants a small git repo and drives the command line on it. Most use the profile `ios_adblock`, so the suite
+names are ones that profile's parts match: chrome/test/*.test.mjs, tests/*.test.mjs, tests/test_strict_sync.mjs and the
+listed tests/test_<name>.sh. The scanner, declared-read and empty-answer cases are those of ios-adblock's
+tests/test_tests_for.sh. The Python cases use the profile `home`: tools/test_*.py, web/*.test.js and the add-ons'
+tests/test_*.py.
 """
 import os
+import posixpath
 import shutil
 import subprocess
 import sys
@@ -51,8 +54,8 @@ def plant(files):
     return root
 
 
-def pick(root, *paths, env=None, cwd=None):
-    argv = [sys.executable, TOOL, "--profile", "ios_adblock"]
+def pick(root, *paths, env=None, cwd=None, profile="ios_adblock"):
+    argv = [sys.executable, TOOL, "--profile", profile]
     if root is not None:
         argv += ["--root", root]
     return subprocess.run(argv + list(paths), cwd=cwd or RUN_FOLDER, env=env or ENV, capture_output=True, text=True)
@@ -167,16 +170,148 @@ TABLE = {
 }
 
 
+def py(name):
+    return f"tools/test_{name}.py"
+
+
+ADDON = "addon/homeapp-push"
+ADDON_TEST = ADDON + "/tests/test_push.py"
+MOD = "tools/pkg/mod.py"
+PKG = {"tools/pkg/__init__.py": "", MOD: "leaf = 1\n"}
+DATA = "data/list.json"
+BY_PATH = "open('data/list.json')\n"
+
+
+def two_named(name):
+    """Two tracked files that bear `name`, neither in a folder above a suite in tools/."""
+    return {f"addon/homeapp-push/{name}": "x\n", f"addon/adlist-publish/{name}": "x\n"}
+
+
+def one_py(files, path, direct=(py("a"),), indirect=()):
+    return (files, path, list(direct), list(indirect))
+
+
+def trap(text, path=DATA, extra=None):
+    """`text` names nothing in one suite, and a control suite beside it names `path`."""
+    files = {path: "x\n", py("trap"): text, py("ok"): "open(%r)\n" % path}
+    return one_py(dict(files, **(extra or {})), path, [py("ok")])
+
+
+# The rows of TABLE for Python suites, under the profile `home`.
+PY_TABLE = {
+    # 1. imports
+    "py_import_of_a_dotted_module": one_py(dict(PKG, **{py("a"): "import pkg.mod\n"}), MOD),
+    "py_import_of_a_package_names_its_init": one_py(
+        dict(PKG, **{py("a"): "import pkg.mod\n"}), "tools/pkg/__init__.py"),
+    "py_from_package_import_module": one_py(dict(PKG, **{py("a"): "from pkg import mod\n"}), MOD),
+    "py_from_module_import_name": one_py(
+        {"tools/mod.py": "leaf = 1\n", py("a"): "from mod import leaf\n"}, "tools/mod.py"),
+    "py_relative_import": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", ADDON_TEST: "from ..app import push\n"},
+        f"{ADDON}/app/push.py", [ADDON_TEST]),
+    "py_import_from_a_parent_folder": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", ADDON_TEST: "from app import push\n"},
+        f"{ADDON}/app/push.py", [ADDON_TEST]),
+    "py_import_from_the_root": one_py(
+        {"tools/util.py": "leaf = 1\n", ADDON_TEST: "from tools import util\n"}, "tools/util.py", [ADDON_TEST]),
+    "py_import_by_an_os_path_on_sys_path": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", ADDON_TEST:
+         "import os\nimport sys\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+         "sys.path.insert(0, os.path.join(HERE, '..', 'app'))\nimport push\n"},
+        f"{ADDON}/app/push.py", [ADDON_TEST]),
+    "py_import_by_a_pathlib_folder_on_sys_path": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", ADDON_TEST:
+         "import sys\nfrom pathlib import Path\nAPP = Path(__file__).resolve().parent.parent / 'app'\n"
+         "sys.path.insert(0, str(APP))\nimport push\n"},
+        f"{ADDON}/app/push.py", [ADDON_TEST]),
+    "py_import_by_an_annotated_folder_name_on_sys_path": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", py("a"):
+         "import sys\nfrom pathlib import Path\n"
+         "APP: str = str(Path(__file__).parent.parent / 'addon' / 'homeapp-push' / 'app')\n"
+         "sys.path.insert(0, APP)\nimport push\n"},
+        f"{ADDON}/app/push.py"),
+    "py_import_by_a_folder_added_to_sys_path": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", py("a"):
+         "import os\nimport sys\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+         "sys.path += [os.path.join(HERE, '..', 'addon', 'homeapp-push', 'app')]\nimport push\n"},
+        f"{ADDON}/app/push.py"),
+    "py_import_by_a_folder_that_extends_sys_path": one_py(
+        {f"{ADDON}/app/push.py": "leaf = 1\n", py("a"):
+         "import os\nimport sys\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+         "sys.path.extend([os.path.join(HERE, '..', 'addon', 'homeapp-push', 'app')])\nimport push\n"},
+        f"{ADDON}/app/push.py"),
+    "py_module_that_a_suite_starts_with_dash_m": one_py(
+        {"app/__init__.py": "", "app/n.py": "leaf = 1\n", py("a"):
+         "import subprocess\nimport sys\nsubprocess.run([sys.executable, '-m', 'app.n'], check=True)\n"},
+        "app/n.py"),
+    # 2. strings and joined paths
+    "py_string_path_from_the_root": one_py({DATA: "x\n", py("a"): BY_PATH}, DATA),
+    "py_string_path_from_the_suite_folder": one_py(
+        {"web/app.js": LEAF, py("a"): "SCRIPT = '../web/app.js'\n"}, "web/app.js"),
+    "py_os_path_join_of_literals": one_py(
+        dict(two_named("run.sh"), **{py("a"):
+             "import os\nROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+             "SH = os.path.join(ROOT, 'addon', 'homeapp-push', 'run.sh')\n"}),
+        f"{ADDON}/run.sh"),
+    "py_pathlib_join_from_a_root_name": one_py(
+        dict(two_named("run.sh"), **{py("a"):
+             "from pathlib import Path\nROOT = Path(__file__).resolve().parent.parent\n"
+             "SH = ROOT / 'addon' / 'homeapp-push' / 'run.sh'\n"}),
+        f"{ADDON}/run.sh"),
+    "py_pathlib_join_from_the_file_itself": one_py(
+        dict(two_named("run.sh"), **{py("a"):
+             "from pathlib import Path\n"
+             "SH = Path(__file__).parent.parent / 'addon' / 'homeapp-push' / 'run.sh'\n"}),
+        f"{ADDON}/run.sh"),
+    # 3. a file name alone
+    "py_bare_name_of_one_tracked_file": one_py(
+        {f"{ADDON}/config.yaml": "x\n", py("a"): "NAME = 'config.yaml'\n"}, f"{ADDON}/config.yaml"),
+    "py_bare_word_is_no_name": one_py(
+        {"notes": "x\n", "other.txt": "x\n", py("a"): "KIND = 'notes'\n", py("ok"): "# reads: notes\n"},
+        "notes", [py("ok")]),
+    # 4. declared reads
+    "py_declared_read": one_py({"data/d1.txt": "x\n", py("a"): "# reads: data/*.txt\n"}, "data/d1.txt"),
+    "py_reads_in_a_string_or_after_code_declares_nothing": trap(
+        "S = \"\"\"\n# reads: data/list.json\n\"\"\"  # reads: data/list.json\n"),
+    # traps
+    "py_docstring_names_nothing": trap(
+        "\"\"\"data/list.json\"\"\"\n\n\ndef f():\n    \"\"\"data/list.json\"\"\"\n"),
+    "py_comment_names_nothing": trap("# open('data/list.json')\nX = 1  # 'data/list.json'\n"),
+    "py_hash_in_a_string_is_no_comment": one_py({DATA: "x\n", py("a"): "S = '#'; " + BY_PATH}, DATA),
+    "py_lone_apostrophe_in_a_comment": one_py(
+        {DATA: "x\n", py("a"): "# the browser's copy, not a string\n" + BY_PATH}, DATA),
+    "py_import_inside_a_triple_quoted_string_names_nothing": one_py(
+        {"tools/mod.py": "leaf = 1\n", py("a"): "SAMPLE = \"\"\"\nimport mod\n\"\"\"\n",
+         py("ok"): "import mod\n"}, "tools/mod.py", [py("ok")]),
+    "py_f_string_with_a_field_names_nothing": trap("name = 'x'\nP = f\"{name}/data/list.json\"\n"),
+    # reach
+    "py_import_is_followed_and_the_namer_comes_first": one_py(
+        {"tools/base.py": "leaf = 1\n", "tools/mid.py": "import base\n",
+         py("aaa"): "import mid\n", py("zzz"): "import base\n"},
+        "tools/base.py", [py("zzz")], [py("aaa")]),
+    "py_helper_string_names_a_data_file": one_py(
+        {DATA: "x\n", "tools/test_support/load.py": BY_PATH, py("a"): "from test_support import load\n"},
+        DATA, [], [py("a")]),
+    "py_file_that_a_js_suite_names_is_code": one_py(
+        {"tools/dep.py": "leaf = 1\n", "tools/gen.py": "import dep\n",
+         "web/a.test.js": "const gen = '../tools/gen.py';\n"},
+        "tools/dep.py", [], ["web/a.test.js"]),
+    "py_suite_that_names_a_js_file_follows_it": one_py(
+        {"web/dep.js": LEAF, "web/app.js": "import './dep.js';\n", py("a"): "SCRIPT = '../web/app.js'\n"},
+        "web/dep.js", [], [py("a")]),
+}
+
+
 class PickCase(unittest.TestCase):
     def answer(self, run):
         self.assertEqual(run.returncode, 0, "the picker did not exit 0:\n" + run.stderr[-2000:])
         return run.stdout.splitlines()
 
-    def check(self, files, path, direct, indirect):
+    def check(self, files, path, direct, indirect, profile="ios_adblock"):
         root = plant(files)
         missing = [p for p in direct + indirect if not os.path.isfile(os.path.join(root, p))]
         self.assertEqual(missing, [], "scope: an expected suite is not planted")
-        got = self.answer(pick(root, path))
+        got = self.answer(pick(root, path, profile=profile))
         self.assertEqual(sorted(got), sorted(direct + indirect), "wrong suites for " + path)
         self.assertEqual(sorted(got[:len(direct)]), sorted(direct), "a suite that does not name the file came first")
 
@@ -195,11 +330,12 @@ class PickCase(unittest.TestCase):
         self.assertEqual(self.answer(run), [], "a file no part matches was picked as a suite")
         self.assertIn(stray, run.stderr, "the test outside every part is not named on stderr")
 
-    def unparsable(self, broken, text):
-        root = plant({src("a"): LEAF, suite("a"): imports("a"), broken: text, "README.md": "x\n"})
-        got = self.answer(pick(root, src("a"), "README.md"))
+    def unparsable(self, broken, text, good=None, profile="ios_adblock"):
+        namer, named = good or (suite("a"), imports("a"))
+        root = plant({src("a"): LEAF, namer: named, broken: text, "README.md": "x\n"})
+        got = self.answer(pick(root, src("a"), "README.md", profile=profile))
         self.assertIn("== README.md", got, "two paths got no == heading")
-        self.assertEqual(sorted(got[1:got.index("== README.md")]), sorted([suite("a"), broken]),
+        self.assertEqual(sorted(got[1:got.index("== README.md")]), sorted([namer, broken]),
                          "the unparsable suite is not beside the suite that names the file")
         self.assertEqual(got[got.index("== README.md") + 1:], [broken], "the unparsable suite is not picked for every path")
 
@@ -208,6 +344,69 @@ class PickCase(unittest.TestCase):
 
     def test_shell_suite_that_does_not_parse_is_always_picked(self):
         self.unparsable("tests/test_strictmode.sh", SH_HEAD + 'echo "never closed\n')
+
+    def test_python_suite_that_does_not_parse_is_always_picked(self):
+        self.unparsable(py("broken"), "def f(:\n", (py("a"), "P = '../chrome/src/a.js'\n"), "home")
+
+    def test_home_kit_manifest_and_sources_pick_every_kit_test(self):
+        kit = "ios/HomeAppKit/"
+        tests = [kit + "Tests/HomeAppKitTests/%sTests.swift" % name for name in ("One", "Two")]
+        sources = [kit + "Package.swift", kit + "Sources/HomeAppKit/Replies.swift"]
+        app = "ios/HomeApp/Bare.swift"
+        root = plant({path: "let x = 1\n" for path in tests + sources + [app]})
+        for path, want in [(source, tests) for source in sources] + [(app, [])]:
+            with self.subTest(path):
+                self.assertEqual(sorted(self.answer(pick(root, path, profile="home"))), want,
+                                 "wrong kit suites for " + path)
+
+    def test_py_name_with_no_extension_that_joins_words(self):
+        for script in ("tools/run-feed", "tools/run_feed"):
+            with self.subTest(script):
+                files = {script: "x\n", py("a"): "SH = %r\n" % posixpath.basename(script)}
+                self.check(files, script, [py("a")], [], profile="home")
+
+    def test_py_bare_name_that_two_files_bear(self):
+        files = dict(two_named("run.sh"), **{py("a"): "NAME = 'run.sh'\n",
+                                             py("ok"): "SH = 'addon/homeapp-push/run.sh'\n"})
+        # one call asks both: a picker that takes either bearer takes one by set order, which differs per process
+        pushed, listed = "addon/homeapp-push/run.sh", "addon/adlist-publish/run.sh"
+        got = self.answer(pick(plant(files), pushed, listed, profile="home"))
+        self.assertNotIn(py("a"), got, "the picker took a bearer of an ambiguous name")
+        self.assertEqual(got, ["== " + pushed, py("ok"), "== " + listed], "wrong suites beside the bare name")
+
+    def test_py_a_folder_name_given_twice_joins_by_the_value_at_each_use(self):
+        files = {"app/a.txt": "x\n", "tools/fixtures/b.txt": "x\n", py("a"):
+                 "from pathlib import Path\n"
+                 "base = Path(__file__).parents[1] / 'app'\nopen(base / 'a.txt')\n"
+                 "base = Path(__file__).parent / 'fixtures'\nopen(base / 'b.txt')\n"}
+        for path in ("app/a.txt", "tools/fixtures/b.txt"):
+            with self.subTest(path):
+                self.check(files, path, [py("a")], [], profile="home")
+
+    def test_a_stale_reads_entry_in_a_python_suite(self):
+        root = plant({py("a"): "# reads: data/gone.txt\n", "data/d1.txt": "x\n"})
+        run = pick(root, "data/d1.txt", profile="home")
+        self.assertEqual(run.returncode, 1, "a stale reads: entry did not exit 1:\n" + run.stdout + run.stderr[-2000:])
+        self.assertIn("data/gone.txt", run.stderr, "the entry is not named")
+        self.assertIn(py("a"), run.stderr, "the suite is not named")
+
+    def test_a_dynamic_python_import_prints_nothing_by_itself(self):
+        files = {"tools/mod.py": "leaf = 1\n", py("dyn"): "import importlib\nname = 'm' + 'od'\n"
+                 "importlib.import_module(name)\n", py("ok"): "import mod\n"}
+        self.check(files, "tools/mod.py", [py("ok")], [], profile="home")
+
+    def test_a_python_file_that_cannot_be_read_says_all(self):
+        files = {"tools/base.py": "leaf = 1\n", "tools/mid.py": "import base\n", py("a"): "import mid\n"}
+        self.assertEqual(self.answer(pick(plant(files), "tools/base.py", profile="home")), [py("a")],
+                         "scope: the readable suite is not picked alone")
+        for label, locked in (("suite", py("a")), ("loaded file", "tools/mid.py")):
+            with self.subTest(label):
+                root = plant(files)
+                make_unreadable(os.path.join(root, *locked.split("/")))
+                got = self.answer(pick(root, "tools/base.py", profile="home"))
+                self.assertEqual(len(got), 1, "want one all: line alone, got %r" % got)
+                self.assertTrue(got[0].startswith("all: ") and locked in got[0],
+                                "want all: with the file's name, got %r" % got[0])
 
     def test_no_node_says_all(self):
         root = plant({src("a"): LEAF, suite("a"): imports("a")})
@@ -286,12 +485,13 @@ class PickCase(unittest.TestCase):
                                 "want all: with the file's name, got %r" % got[0])
 
 
-def table_case(row):
-    return lambda self: self.check(*row)
+def table_case(row, profile):
+    return lambda self: self.check(*row, profile=profile)
 
 
-for _name, _row in TABLE.items():
-    setattr(PickCase, "test_" + _name, table_case(_row))
+for _table, _profile in ((TABLE, "ios_adblock"), (PY_TABLE, "home")):
+    for _name, _row in _table.items():
+        setattr(PickCase, "test_" + _name, table_case(_row, _profile))
 
 
 if __name__ == "__main__":

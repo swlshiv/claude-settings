@@ -8,14 +8,15 @@ Read this when the writer role moves to a new session, when an ask arrives, when
 
 The receiver of an answer is the roadmap step in its item's `home`, and the address is that step's `lane` (roadmap `SKILL.md`, "Lane and grants"). Two readers print these lines. A write through `store_write.py` prints them for the items it touched, after the write lands. It reads the steps from the same store commit, so it needs no env. At each wake the writer runs `--unread` with the env `ROADMAP_STEPS_FOLDER` for every open item (SKILL.md, "Read the answers").
 
-- `notify-step-lane <addr> (item <n>, <id>, step <step>)`: an unread answer. Send it before the close batch when `--unread` prints it. A write prints it after the write lands: send it, then record the send by the update in "Record with no close batch" below.
+- `notify-step-lane <addr> (item <n>, <id>, step <step>)`: an unread answer. Send it before the close batch when `--unread` prints it. A write prints it after the write lands: send it, then record the send by the update in "Record with no close batch" below. A mail is recorded only once taken ("The id" below).
 - `answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item with no recorded send to the step's lane now. A write that closes an item with no recorded send prints it. A retried lane has a new address, so it is named again.
 - `unknown:` on a step file: fetch the record branch or fix the file, then run `--unread` again. Write no `woke` while it prints. A write that prints `unknown:` has still landed, and nothing is undone.
 - `note:` from a write: its commit holds no step file, so no step lane was checked.
 - Send: `mail send --to cloud/<addr> --kind inform --body-file <file>`, where `<addr>` is the step's `session_<id>` ("Message another session" holds the mailbox rules). The body holds the page URL, the item id and the act, never the answer text. Send one message per lane and item.
 - The id: on exit 0 it prints `sent <id> to cloud/<addr>`. That `<id>` is `--msg`. Any other exit is not sent and is not recorded.
+- Record a mail only once `mail status <id>` prints `taken`: a `sent` line proves a push, not receipt. Until then it is not recorded and not sent again. A lane that never takes it is told by another route.
 - A `local_<id>` lane takes no mail: send the same body with the desktop tool `mcp__ccd_session_mgmt__send_message`. Its result ends `(delivery: <state>; message_id: <id>)`, and that `message_id` is `--msg`. Record a `delivered` state. A `queued` state counts only as decision `questions-go-to-owner` says for a queued send. An `undelivered` state is not sent and is not recorded. A writer with no such tool tells the coordinator and records that send's id with `--delivered-to` the step's lane, as for an ended lane.
-- An ended lane: `mail send` checks no session, so it exits 0 for an ended one too. Read the lane with `get_session`, as SKILL.md "Never-ending wait" does. When it has ended, mail the coordinator instead (`lease show coordinator` names it), and record that mail's `<id>` with `--delivered-to <addr>`, the step's lane.
+- An ended lane: `mail send` checks no session, so it exits 0 for an ended one too. Read the lane with `get_session`, as SKILL.md "Never-ending wait" does. When it has ended, mail the coordinator instead (`lease show coordinator` names it), and, once that mail is taken, record its `<id>` with `--delivered-to <addr>`, the step's lane.
 - Record with the close: `stale_pages.py --close-batch ... --receipt <file> --delivered-to <addr> --msg <id>`. Pass `--receipt` whenever `receipts/<id>` exists: the write is a set, so without it the earlier sends are lost.
 - Record with no close batch (a closed item, a chat answer, or an answer that stays open): read `receipts/<id>`, then write it with `ArtifactData update`, or `set` when it does not exist (on a moved repo, both are one store write in the same batch form; the table in `SKILL.md`, "On a moved repo: git in place of ArtifactData", gives each row). `delivered` is the list already there plus `{addr, msg, at}`, with `at` the time now (ISO UTC, trailing `Z`). A later close batch passes `--receipt`, so the entries stay.
 
@@ -57,7 +58,8 @@ An ask with `re` is a reply to an answer. The writer routes it to the `owner` of
 If that session has ended, the writer takes it. The reply ask is answered like any ask, with steps 1 and 2.
 
 The owner reads an answered ask by opening it on the page. That sets `dismissed` on its root ask, when no record in the thread
-waits. The writer never rewrites `dismissed`, and a record with it is routed and answered as any other, with `update`.
+waits. "That answers it" sets it on any ask, a waiting one too. A closed ask is still answered: the writer never rewrites `dismissed`,
+and a record with it is routed and answered as any other, with `update`. Its answer brings the ask back.
 
 ## Message another session
 

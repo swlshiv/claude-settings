@@ -13,7 +13,6 @@ The host raises on an empty branch list (merge.Host.queue_branches), so a list t
 
 A cloud session makes no call. No file is written, no timer, no process is kept. The cost in calls is decision run-cancel's.
 """
-import os
 import re
 
 QUEUE_BRANCH = re.compile(r"gh-readonly-queue/(.+)/pr-(\d+)-")  # the base, which may hold a slash, and the pull request number
@@ -43,7 +42,8 @@ def job_failed(job):
 
 def cancel_replaced(host, say, errors):
     """Cancel each replaced run, one printed line each."""
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+    from shared_names import is_cloud  # here: the cancel script imports this module with only merge/ on sys.path
+    if is_cloud():
         return
     reading = "the unfinished runs"
     try:

@@ -40,6 +40,7 @@ def pid_alive(pid):
         k.CloseHandle(h)
         return not ok or code.value == 259  # STILL_ACTIVE
     try:
+        # system-home: a test helper that imports no hooks module; a pid it cannot tell reads alive, so its folder keeps the day limit
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
