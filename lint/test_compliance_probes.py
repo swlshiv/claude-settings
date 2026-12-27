@@ -4549,13 +4549,15 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
 
     def test_a_job_that_runs_the_action_on_a_draft_passes(self):
         blocks = snippet_blocks("### Child's edited-tests job")
-        self.assertEqual([re.findall(r"runs-on: (\S+)", block) for block in blocks], [["ubuntu-latest"], ["windows-latest"]],
-                         "the skill no longer publishes a Linux and then a Windows edited-tests job")
-        # The Windows form keeps the triggers and permissions of the Linux one, so it publishes neither.
-        linux, windows = (block.replace("<REPLAY_PROFILES name>", "q_max") for block in blocks)
+        self.assertEqual([re.findall(r"runs-on: (\S+)", block) for block in blocks],
+                         [["ubuntu-latest"], ["windows-latest"], ["ubuntu-latest", "ubuntu-latest"]],
+                         "the skill no longer publishes a Linux, a Windows and then a sharded edited-tests job")
+        # The Windows and sharded forms keep the triggers and permissions of the Linux one, so they publish neither.
+        linux, windows, sharded = (block.replace("<REPLAY_PROFILES name>", "q_max") for block in blocks)
         for case, text in (
                 ("the published Linux job", linux),
                 ("the published Windows job", linux.split("jobs:\n", 1)[0] + windows),
+                ("the published sharded jobs", linux.split("jobs:\n", 1)[0] + sharded),
                 ("the fixture job", self.flow()),
                 ("another ref", self.flow(self.job(steps=self.STEP.replace("@stable", "@0123abc")))),
                 ("a quoted ref with a comment", self.flow(self.job(steps=self.STEP.replace(self.ACTION, '"%s"  # run them' % self.ACTION)))),
@@ -8455,6 +8457,17 @@ class ClaudeMdCitesAction(unittest.TestCase):
                 runs = re.findall(r"(?m)^      run:(.*)$", self.step(group))
                 self.assertEqual(len(runs), 1, "the %s step has %d run lines, not one" % (group, len(runs)))
                 self.assertRegex(runs[0].strip(), one_line_run(group, "--report-only"))
+
+    def test_an_added_files_step_runs_on_a_pull_request_from_its_base(self):
+        with open(ACTION_YML, encoding="utf-8") as handle:
+            found = [block for block in re.split(r"(?m)^    - name:", handle.read())[1:] if "added_files.py" in block]
+        self.assertEqual(len(found), 1, "the action holds %d steps that run lint/added_files.py, not one" % len(found))
+        runs = re.findall(r"(?m)^      run:(.*)$", found[0])
+        self.assertEqual([run.strip() for run in runs],
+                         ['python3 "${{ github.action_path }}/../../lint/added_files.py" "$GITHUB_WORKSPACE"'])
+        self.assertIn("\n      if: github.event_name == 'pull_request'\n", found[0], "the step runs off a pull request")
+        self.assertIn("\n        BASE_SHA: origin/${{ github.base_ref }}\n", found[0], "the step has no base")
+        self.assertNotIn("continue-on-error", found[0], "a refusing check could not fail the job")
 
     def test_step_two_has_no_export(self):
         self.assertNotIn("export", self.step(), "step two still exports a variable")

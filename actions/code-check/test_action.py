@@ -17,6 +17,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
+import _test_blobless  # noqa: E402  the one home of a `filter: blob:none` clone
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
@@ -124,13 +125,15 @@ def head(d):
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
 
 
-def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), repo=True, **env):
+def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), repo=True, blobless=False, reachable=True, fetched=(), **env):
     """Commit base_files (when given) as the base, then files on top (None deletes); run the runner.
     main_files (when given) are a commit on top of the base that the PR does not hold, passed as --main;
     the PR's files then go on the base. `base` and `main` name a ref outright; send_base=False omits --base.
     extra is more argv for the runner, such as a flag. unset names are dropped from the run env; env adds or
     replaces variables there. repo=False makes the root no repo at all (no init, no head commit),
-    so git ls-files fails there. Pass no base_files or main_files with it: their git add raises there. Returns (exit, output)."""
+    so git ls-files fails there. Pass no base_files or main_files with it: their git add raises there.
+    blobless=True runs on a `filter: blob:none` clone of the repo, checked out at the head. The clone first fetches main's copy (the base's, with no main_files) of
+    each path of `fetched`; reachable=False then cuts its origin, so no other old file can be read. Returns (exit, output)."""
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
         if repo:
             git(d, "init", "-q", "-b", "main")
@@ -146,7 +149,15 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
         put(d, files)
         if repo:
             git(d, "add", "-A"); git(d, "commit", "-qm", "head", "--allow-empty")
-        args = [sys.executable, RUNNER, "--root", d] + (["--base", base] if base and send_base else []) + (["--main", main] if main else []) + list(extra)
+        root = d
+        if blobless:
+            root = d + "-clone"
+            _test_blobless.blobless_clone(d, root)
+            for path in fetched:
+                git(root, "cat-file", "blob", "%s:%s" % (main or base, path))
+            if not reachable:
+                _test_blobless.cut_origin(root)
+        args = [sys.executable, RUNNER, "--root", root] + (["--base", base] if base and send_base else []) + (["--main", main] if main else []) + list(extra)
         run_env = dict(os.environ, **env)
         for name in unset:
             run_env.pop(name, None)
@@ -258,6 +269,33 @@ class CodeCheck(unittest.TestCase):
         self.assertNotEqual(rc, 0, out)
         self.assertIn("b.py", out)
         self.assertIn("shrank", out)
+
+    def test_shrunk_list_whose_base_file_cannot_be_fetched_is_red(self):
+        base = {".code-check.json": config(["a.py", "b.py"]), "a.py": GOOD_PY, "b.py": GOOD_PY}
+        shrunk = {".code-check.json": config(["a.py"])}
+        rc, out = check(shrunk, base_files=base, blobless=True)
+        self.assertIn("shrank", out, "the control, a blobless clone whose origin answers, did not judge the list:\n" + out)
+        rc, out = check(shrunk, base_files=base, blobless=True, reachable=False)
+        self.assertNotEqual(rc, 0, "the base's list could not be read, and the check passed as if the base had none:\n" + out)
+        self.assertIn("unknown", out)
+        # The merge-base's copy alone cannot be read: main's was fetched before the origin was cut.
+        moved = {".code-check.json": config(["a.py", "b.py"], note="main moved")}
+        rc, out = check(shrunk, base_files=base, main_files=moved, send_base=False, blobless=True, reachable=False,
+                        fetched=(".code-check.json",))
+        self.assertNotEqual(rc, 0, "the merge-base's list could not be read, and the shrink against main passed:\n" + out)
+        self.assertIn("unknown", out)
+        # A base that lacks the file is a first adoption, not a failed read, even with no origin.
+        rc, out = check({".code-check.json": config(["a.py"])}, base_files={"a.py": GOOD_PY}, blobless=True, reachable=False)
+        self.assertEqual(rc, 0, "a base with no list file is a first adoption:\n" + out)
+        # Both lists read, but rename detection cannot fetch the old module: no answer is not "no renames".
+        only_base = GOOD_PY + "y: int = 2\n"  # its own blob: the head's checkout holds none of it
+        base = {**base, "b.py": only_base}
+        renamed = {".code-check.json": config(["a.py"]), "b.py": None, "c.py": only_base + "x: int = 1\n"}
+        rc, out = check(renamed, base_files=base, blobless=True, fetched=(".code-check.json",))
+        self.assertIn("renamed to c.py", out, "the control, a blobless clone whose origin answers, did not see the rename:\n" + out)
+        rc, out = check(renamed, base_files=base, blobless=True, reachable=False, fetched=(".code-check.json",))
+        self.assertNotEqual(rc, 0, "renames could not be read, and the check passed as if there were none:\n" + out)
+        self.assertIn("renames since", out)
 
     def test_grown_list_is_green(self):
         base = {".code-check.json": config(["a.py"]), "a.py": GOOD_PY}
