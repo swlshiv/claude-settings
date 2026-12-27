@@ -3297,6 +3297,21 @@ class CheckToolBaseModeTest(BaseModeCase):
                          | pinned("bin/screen-check", tool, ("command(", "sleep")), out)
         self.assertEqual(self.old_count(out), 1, out)
 
+    def test_a_new_retry_fails_with_the_keep_marker_too_and_an_old_one_passes(self):
+        old = src("e2e:", "\tnpx playwright test --retries=2")
+        self.base({"Makefile": old})
+        text = old + src("\txcodebuild test -retry-tests-on-failure  # time-pinned-ok: flaky")
+        plan = src("{", '  "testRepetitionMode" : "retryOnFailure"', "}")
+        self.change({"Makefile": text, "App.xctestplan": plan})
+        new = {("Makefile", lineno(text, "-retry-tests"), "retry"),
+               ("App.xctestplan", lineno(plan, "testRepetitionMode"), "retry")}
+        code, out = self.new_mode()
+        self.assertEqual(self.rows(out), new, "--check --base does not list exactly the added retries: " + out)
+        self.assertEqual(code, 1, "--check --base exits %d on an added retry, not 1" % code)
+        self.assertEqual(self.old_count(out), 1, "--check --base does not count the old retry as old")
+        self.assertIn("time-pinned-ok does not keep a retry", out,
+                      "the retry remedy does not say that the keep marker keeps no retry")
+
 
 class HangRemedyAndBinTest(BaseModeCase):
     """A new total-time limit on a subprocess is sent to the shared hang stop, in a bin/ Python script too (decision hang-stop)."""
@@ -3335,17 +3350,24 @@ class RetryTest(FinderCase):
         self.assertEqual(self.retry_rows(), {(rel, lineno(text, n)) for n in needles},
                          "the retry in %s is not listed as `retry`, line for line" % rel)
 
+    def assert_each(self, files):
+        """`files` is {path: (text, needle...)}. Every needle's line is listed, and no other line."""
+        for rel, (text, *_) in files.items():
+            self.put(rel, text)
+        self.assertEqual(self.retry_rows(),
+                         {(rel, lineno(text, n)) for rel, (text, *needles) in files.items() for n in needles},
+                         "the retries in these files are not listed as `retry`, line for line")
+
     def assert_clean(self, files, why):
         for rel, text in files.items():
             self.put(rel, text)
         self.assertEqual(self.retry_rows(), set(), why + " is listed as a test retry")
 
     def test_retries_with_a_colon_in_a_runner_config(self):
-        self.assert_listed("app/playwright.config.ts", src(
-            "export default defineConfig({",
-            "  retries: 2,",
-            "});",
-        ), "retries: 2")
+        self.assert_each({
+            "app/playwright.config.ts": (src("export default defineConfig({", "  retries: 2,", "});"), "retries: 2"),
+            "vitest.config.ts": (src("export default defineConfig({", "  test: { retry: 2 },", "});"), "retry: 2"),
+        })
 
     def test_retries_that_are_zero_on_one_branch_only(self):
         self.assert_listed("playwright.config.ts", src(
@@ -3358,10 +3380,21 @@ class RetryTest(FinderCase):
         self.assert_listed(".config/nextest.toml", src("[profile.ci]", "retries = 2"), "retries = 2")
 
     def test_retry_times_call(self):
-        self.assert_listed("tests/flaky.test.js", src(
-            "jest.retryTimes(3);",
-            'test("loads", () => {});',
-        ), "retryTimes")
+        self.assert_each({
+            "tests/flaky.test.js": (src("jest.retryTimes(3);", 'test("loads", () => {});'), "retryTimes"),
+            "e2e/load.spec.ts": (src(
+                'import { test } from "@playwright/test";',
+                "test.describe.configure({ retries: 2 });",
+            ), "describe.configure"),
+            "e2e/save.spec.ts": (src(
+                'import { test } from "./fixtures";',
+                'const glob = "**/*"; // Don\'t stop here',
+                "test.describe.configure({",
+                '  mode: "serial",',
+                "  retries: 1,",
+                "});",
+            ), "retries: 1"),
+        })
 
     def test_retry_tests_on_failure_switch_in_a_workflow(self):
         self.assert_listed(".github/workflows/ui.yml", src(
@@ -3377,8 +3410,49 @@ class RetryTest(FinderCase):
             "\txcodebuild test -scheme App -test-iterations 2",
         ), "-test-iterations")
 
+    def test_iterations_that_retry_on_failure_in_a_script(self):
+        self.assert_listed("scripts/ui.sh", SH_HEAD + src(
+            "xcodebuild test -test-iterations 3 -retry-tests-on-failure",
+        ), "-test-iterations")
+
     def test_reruns_switch_in_a_script(self):
-        self.assert_listed("scripts/ci-test.sh", SH_HEAD + src("python3 -m pytest --reruns 2 tests"), "--reruns")
+        self.assert_each({
+            "scripts/ci-test.sh": (SH_HEAD + src("python3 -m pytest --reruns 2 tests"), "--reruns"),
+            "scripts/e2e.sh": (SH_HEAD + src("npx playwright test --retries 2"), "--retries"),
+            ".github/workflows/e2e.yml": (src("jobs:", "  e2e:", "    steps:",
+                                              "      - run: npx playwright test --retries=2"), "--retries=2"),
+            "Makefile": (src("e2e:", "\tnpx vitest run --retries 2"), "--retries"),
+        })
+
+    def test_a_switch_as_a_list_item_in_a_script_that_starts_the_runner(self):
+        self.assert_each({
+            "scripts/run-ui.py": (src(
+                "import subprocess",
+                "",
+                'subprocess.run(["npx", "playwright", "test", "--retries=2"], check=True)',
+            ), "--retries=2"),
+            "scripts/ios.py": (src(
+                "import subprocess",
+                "",
+                'ARGS = ["xcodebuild", "test", "-retry-tests-on-failure"]',
+                "subprocess.run(ARGS, check=True)",
+            ), "-retry-tests-on-failure"),
+            "scripts/e2e.mjs": (src(
+                'import { spawnSync } from "node:child_process";',
+                'spawnSync("npx", ["playwright", "test", "--retries=2"], { stdio: "inherit" });',
+            ), "--retries=2"),
+        })
+
+    def test_a_retry_repetition_mode_in_an_xctestplan(self):
+        self.assert_listed("App/App.xctestplan", src(
+            "{",
+            '  "defaultOptions" : {',
+            '    "maximumTestRepetitions" : 3,',
+            '    "testRepetitionMode" : "retryOnFailure"',
+            "  },",
+            '  "version" : 1',
+            "}",
+        ), "testRepetitionMode")
 
     def test_reruns_switch_in_a_pytest_config(self):
         self.assert_listed("pytest.ini", src("[pytest]", "addopts = --reruns=3"), "--reruns")
@@ -3423,8 +3497,16 @@ class RetryTest(FinderCase):
                          "a comment opener in a string, a template literal or a lone quote hides a retry")
 
     def test_check_fails_on_a_retry(self):
-        text = src("export default { retries: 2 };")
-        self.put("playwright.config.ts", text)
+        files = {
+            "playwright.config.ts": (src("export default { retries: 2 }; // time-pinned-ok: flaky on CI"),
+                                     "retries"),
+            "Makefile": (src("ui:", "\txcodebuild test -retry-tests-on-failure  # time-pinned-ok: flaky"),
+                         "-retry-tests"),
+            "tests/test_load.py": (src("import pytest", "",
+                                       "@pytest.mark.flaky(reruns=3)  # time-pinned-ok: flaky",
+                                       "def test_load():", "    assert True"), "mark.flaky"),
+        }
+        self.assert_each(files)  # the keep marker holds no retry
         proc = run(self.root, "--check")
         self.assertEqual(proc.returncode, 1, "--check does not fail on a test retry: " + proc.stdout)
 
@@ -3433,7 +3515,20 @@ class RetryTest(FinderCase):
             "playwright.config.ts": src("export default { retries: 0 };"),
             ".config/nextest.toml": src("[profile.ci]", "retries = 0"),
             "Makefile": src("ui-test:", "\txcodebuild test -scheme App -test-iterations 1"),
+            "vitest.config.ts": src("export default { test: { retry: 0 } };"),
+            "e2e/load.spec.ts": src("test.describe.configure({ retries: 0 });"),
+            ".github/workflows/e2e.yml": src("jobs:", "  e2e:", "    steps:",
+                                             "      - run: npx playwright test --retries=0"),
+            "scripts/run-ui.py": src("import subprocess", "",
+                                     'subprocess.run(["npx", "playwright", "test", "--retries=0"])'),
         }, "a retry count of 0, or one iteration,")
+
+    def test_a_stress_run_that_repeats_a_test_to_find_a_flake_is_clean(self):
+        self.assert_clean({
+            "Makefile": src("stress:", "\tnpx playwright test --repeat-each=20",
+                            "\txcodebuild test -test-iterations 20 -run-tests-until-failure"),
+            "App/Stress.xctestplan": src('{ "defaultOptions" : { "testRepetitionMode" : "untilFailure" } }'),
+        }, "a stress run")
 
     def test_a_comment_is_clean(self):
         self.assert_clean({
@@ -3442,6 +3537,12 @@ class RetryTest(FinderCase):
             "scripts/ci-test.sh": SH_HEAD + src("pytest tests  # no -test-iterations 3 here"),
             "playwright.config.ts": src("// retries: 2", "/* retries: 3 */", "export default {};"),
             "tests/test_load.py": src("# @pytest.mark.flaky(reruns=3)", "def test_load():", "    assert True"),
+            "e2e/load.spec.ts": src("// test.describe.configure({ retries: 2 });"),
+            "scripts/run-ui.py": src('"""Never add "--retries=2" here."""', "import subprocess", "",
+                                     '# subprocess.run(["npx", "playwright", "test", "--retries=2"])',
+                                     'subprocess.run(["npx", "playwright", "test"])'),
+            "scripts/e2e.mjs": src('// spawnSync("npx", ["playwright", "test", "--retries=2"]);',
+                                   'spawnSync("npx", ["playwright", "test"]);'),
         }, "a comment")
 
     def test_a_retry_spelled_in_a_string_of_a_test_is_clean(self):
@@ -3450,6 +3551,7 @@ class RetryTest(FinderCase):
                                       'CONFIG = """', "retries = 4", '"""'),
             "tests/fixture.test.ts": src("const config = `", "  retries: 2,", "  // jest.retryTimes(3)", "`;",
                                          "const note = 'jest.retryTimes(3)';"),
+            "tests/configure.test.ts": src("const spec = `", "  test.describe.configure({ retries: 2 });", "`;"),
         }, "text in a string of a test")
 
     def test_a_retry_after_header_is_clean(self):
@@ -3464,6 +3566,8 @@ class RetryTest(FinderCase):
             ".github/workflows/get.yml": src("jobs:", "  get:", "    steps:",
                                              "      - run: curl -fsS --retry 3 https://example.invalid/x"),
             "scripts/check-tools.sh": SH_HEAD + src("curl -fsSL --retry 3 -o x.zip https://example.invalid/x.zip"),
+            "scripts/get.py": src("import subprocess", "", 'subprocess.run(["yt-dlp", "--retries=3", URL])'),
+            "tests/client.test.ts": src("const client = makeClient({ retries: 3 });"),
         }, "a network retry of a download")
 
     def test_a_rerun_of_a_failed_ci_job_is_clean(self):
