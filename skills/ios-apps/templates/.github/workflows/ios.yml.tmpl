@@ -71,6 +71,7 @@ jobs:
     needs: [scope, macos]
     if: ${{ always() && github.event_name != 'push' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
+    permissions: {contents: read}
     steps:
       # macos may be skipped only when scope passed and ruled it out (docs-only change).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
