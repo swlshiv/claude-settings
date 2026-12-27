@@ -9932,6 +9932,8 @@ TEXT_STALE = "hand: %s: unknown - stale: the row's text changed since parent %s"
 KEPT = re.compile(r"hand: (\d+) row\(s\) kept, no file they read changed since child ([0-9a-f]{7}): (.+)")
 # Each shipped row that names the files it reads, with sample paths that can each break its answer. A row that is not
 # here must name none: a list too narrow is a false pass.
+# WHOLE_REPO_SAMPLES holds rows whose words reach code, so they name no list, with a code file that can break each.
+WHOLE_REPO_SAMPLES = {"design-records": "src/routes.tsx", "cited-id-names": "tools/added.py"}
 WORKFLOW_SAMPLE = ".github/workflows/added.yml"
 ACTION_SAMPLE = "actions/x/action.yml"
 CODE_SAMPLE = "scripts/run.sh"
@@ -9946,8 +9948,6 @@ SHIPPED_SAMPLES = {
     "ci-pipe-exit": ("docs/advisory.md", CODE_SAMPLE),
     "record-files": (".claude/added.json", "docs/added.txt"),
     "records-page": (".gitignore", WORKFLOW_SAMPLE),
-    "design-records": ("plans/added.txt",),
-    "cited-id-names": ("notes/added.md",),
     "child-prose-ste": ("added.ste.toml", ".ste-lint-exclude", WORKFLOW_SAMPLE),
 }
 
@@ -10154,15 +10154,20 @@ class HandFresh(HandSteps, unittest.TestCase):
             shipped.write(rel, text)
             listed.update(re.findall(r"<!-- hand:([\w.-]+)(?: n/a)?(?: w\d+)? reads: ", text))
         shipped.write("lint/keep.txt").commit("parent")
-        self.assertEqual((sorted(listed - set(SHIPPED_SAMPLES)), sorted(set(SHIPPED_SAMPLES) - listed)), ([], []),
-                         "(rows with a list and no sample here, rows with a sample here and no list)")
-        for sample in sorted({path for paths in SHIPPED_SAMPLES.values() for path in paths}):
+        samples = {path for paths in SHIPPED_SAMPLES.values() for path in paths} | set(WHOLE_REPO_SAMPLES.values())
+        for sample in sorted(samples):
             with self.subTest(changed=sample):
                 repo, result = self.judged(shipped)
                 repo.write(sample).commit()
                 _, lines, stale, _ = self.said(repo, shipped)
+                for line in lines:  # the rows with no list share one stale line
+                    if line.startswith("hand: unknown - stale:"):
+                        stale.update(line.split("; read again: ")[1].split(", "))
                 rows = {rid for rid, paths in SHIPPED_SAMPLES.items() if sample in paths}
+                rows.update(rid for rid, path in WHOLE_REPO_SAMPLES.items() if path == sample)
                 self.assertEqual(sorted(rows - stale), [], "a change of %s kept these rows fresh: %r" % (sample, lines))
+        self.assertEqual((sorted(listed - set(SHIPPED_SAMPLES)), sorted(set(SHIPPED_SAMPLES) - listed)), ([], []),
+                         "(rows with a list and no sample here, rows with a sample here and no list)")
 
 
 class StrictExceptions(StrictSteps, unittest.TestCase):
