@@ -4367,14 +4367,42 @@ def ci_gated(flow, job, inner, event, refs):
                for picked in itertools.product(values, repeat=len(refs)))
 
 
+def ci_conjuncts(inner):
+    """The tests that `&&` joins in the expression `inner`, through enclosing parentheses, each as written."""
+    text = inner.strip()
+    parts, depth, start, enclosed = [], 0, 0, text.startswith("(") and text.endswith(")")
+    for found in re.finditer(r"'[^']*'|\(|\)|&&|\|\|", text):
+        token = found.group(0)
+        if token in ("(", ")"):
+            depth += 1 if token == "(" else -1
+            enclosed = enclosed and (depth > 0 or found.end() == len(text))
+        elif depth == 0 and token == "||":
+            return [text]
+        elif depth == 0 and token == "&&":
+            parts.append(text[start:found.start()])
+            start = found.end()
+    if parts:
+        return [test for part in (*parts, text[start:]) for test in ci_conjuncts(part)]
+    return ci_conjuncts(text[1:-1]) if enclosed else [text]
+
+
+def ci_failing_test(flow, job, inner, event, values):
+    """The test of the `if:` `inner` that reads an output and is not shown to hold on `values`, an unread one as empty. A
+    widening of this test alone keeps each comparison as written. `inner` when no one test is it."""
+    empty = {ref: value or "" for ref, value in values.items()}
+    return next((test for test in ci_conjuncts(inner) if CI_OUTPUT_REF.search(test)
+                 and (ci_unread(test, event) or ci_scope_eval(flow, job, test, event, empty) is not True)), inner)
+
+
 def ci_scope_judge(flow, job, inner, event):
-    """(grade, ref, what the ref holds, pushed off, unread refs) of one `if:` of `job` on a run of `event`, or None when it
-    reads no output. `pushed off`: the outputs that a push branch of the scope script sets to 'false'."""
+    """(grade, ref, what the ref holds, pushed off, unread refs, failing test) of one `if:` of `job` on a run of `event`, or
+    None when it reads no output. `pushed off`: the outputs that a push branch of the scope script sets to 'false'."""
     refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
     if not refs:
         return None
     if ci_unread(inner, event):
-        return "unknown", refs[0], None, [], []
+        test = ci_failing_test(flow, job, inner, event, {})
+        return "unknown", CI_OUTPUT_REF.findall(test)[0], None, [], [], test
     if not ci_gated(flow, job, inner, event, refs):
         return None
     read_as = {ref: ci_flag_default(flow, ref, job, event) for ref in refs}
@@ -4385,15 +4413,17 @@ def ci_scope_judge(flow, job, inner, event):
         pushed = [ref for ref, (value, explicit, _) in read_as.items() if value == "false" and explicit]
         values.update(dict.fromkeys(pushed, "true"))
     answer = ci_scope_eval(flow, job, inner, event, values)
+    test = ci_failing_test(flow, job, inner, event, values)
+    named = CI_OUTPUT_REF.findall(test)
     if answer is None:  # an unread output stands as empty: what the test reads when nothing sets it
         answer = ci_scope_eval(flow, job, inner, event, {ref: "" if value is None else value for ref, value in values.items()})
         if answer is not True:
-            ref = next((ref for ref, value in values.items() if value is None), refs[0])
-            return "unknown", ref, None, pushed, unread
+            ref = next((ref for ref in named if values[ref] is None), named[0])
+            return "unknown", ref, None, pushed, unread, test
     if answer:
-        return "pass", None, None, pushed, unread
-    ref = next((ref for ref, value in values.items() if value is not None and value != "true"), refs[0])
-    return "gap", ref, values[ref], pushed, unread
+        return "pass", None, None, pushed, unread, None
+    ref = next((ref for ref in named if values[ref] not in (None, "true")), named[0])
+    return "gap", ref, values[ref], pushed, unread, test
 
 
 def ci_scope_flags(flow, needed, events, rollup):
@@ -4424,11 +4454,11 @@ def ci_scope_flags(flow, needed, events, rollup):
                     if step is None:
                         break
                     continue
-                grade, ref, value, pushed, unread = found
+                grade, ref, value, pushed, unread, test = found
                 pushed_off += [name.split(".")[3] for name in pushed]
                 unread_scripts += [name.split(".")[3] for name in unread]
                 if grade != "pass":
-                    jobs, when = lines.setdefault((grade, ref, value), ({}, []))
+                    jobs, when = lines.setdefault((grade, ref, value, test), ({}, []))
                     jobs.setdefault(job, None if step is None else ci_label(step)[:40])
                     when.append(said[event])
                     if step is None:
@@ -4453,12 +4483,12 @@ def ci_scope_flags(flow, needed, events, rollup):
                                    "green; add %s to its `needs:`" % (job, ci_label(step)[:40], scope, rollup, scope, scope)))
                     break
     found = []
-    for (grade, ref, value), (jobs, when) in lines.items():
+    for (grade, ref, value, test), (jobs, when) in lines.items():
         job, label = next(iter(jobs.items()))
         start = "job %s" % job if label is None else "job %s: step %s" % (job, label)
         if len(jobs) > 1:
             start = "%d jobs, the first %s," % (len(jobs), start)
-        edit = "write that test as `(%s == 'true' || github.event_name != 'pull_request')`" % ref
+        edit = "write that test as `(%s || github.event_name != 'pull_request')`" % test
         when = " and ".join(dict.fromkeys(when))
         if grade == "gap":
             held = "is empty there" if value == "" else "is '%s' there by default" % value
