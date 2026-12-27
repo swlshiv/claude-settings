@@ -174,7 +174,7 @@ def prove(lines, runs):
         # name: a TERM inside `submit` leaves a started worker that the pool has not recorded, so its shutdown would not wait for it.
         while any(thread.name.startswith(WORKER) for thread in threading.enumerate()):
             stop_runs()
-            time.sleep(0.2)
+            time.sleep(0.2)  # time-pinned-ok: how often the TERM pass repeats; it is no time limit on a run
         raise
     finally:
         pool.shutdown()
