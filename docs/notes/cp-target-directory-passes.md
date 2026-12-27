@@ -1,0 +1,1 @@
+- cp-target-directory-passes: `cp --target-directory=<other checkout> a.md`, and `cp a.md <other checkout>/ &`, pass `other-checkout` (the write scan in hooks/guard_frozen.py, read by `other_checkout_hit`), while `cp -t <other checkout>` is refused. A review found it on main.

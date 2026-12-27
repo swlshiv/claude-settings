@@ -1028,16 +1028,52 @@ def _script_bodies_as_text(cmd: str) -> str:
     return cmd
 
 
-# A `.` that opens a glob in a script's text, as in a regex, and a line whose call globs on purpose.
+# A `.` that opens a glob in a script's text, as in a regex, and a call that globs on purpose.
 _DOT_GLOB = re.compile(r"\.(?=[*?\[])")
+_INNER_DOT_GLOB = re.compile(r"(?<!\s)\.(?=[*?\[])")   # not one that opens a word, as a shell dot glob does
 _GLOB_CALL = re.compile(r"(?<![\w$])(?:i?glob|rglob|globSync|fnmatch(?:case)?|fnmatch\.filter)\s*\(")
+# What writes in a script: a python method, and a node name (read anywhere in the body, so a mention counts).
+_PY_WRITES = frozenset(("write", "writelines", "write_text", "write_bytes", "dump", "writerow", "writerows", "copy",
+                        "copy2", "copyfile", "copytree", "move", "rename", "symlink", "link"))
+_JS_WRITES = re.compile(r"[wW]rite|append|copyFile|cpSync|rename|[lL]ink")
+# A script's output that leaves it: substituted, redirected to a file, or piped to more than a filter.
+_OUTPUT_ON = re.compile(
+    r"(?:\$\(|<\(|`)\s*(?:python|node)|\b(?:python[\d.]*|node(?:js)?|bun|deno)\b[^;&\n]*?(?:&>|"
+    r"(?:(?<!\|)\|(?!\|)\s*(?:%s|grep)\b[^;&|>\n]*)*"   # through any filters
+    r"(?:>(?!\s*/dev/null)|(?<!\|)\|(?!\|)(?!\s*(?:%s|grep)\b)))" % (("|".join(ENV_FIND_FILTERS),) * 2))
 
 
-def _script_as_lines(body: str, lang: str) -> str:
-    """A quoted python or node script body without what only the script's own language reads: its comments and
-    prose strings, a backtick or `$( )` inside a quoted string, an escaped quote or backtick, and the `.` of a
-    regex's wildcard. The texts that stay shell follow it: each shell call (`script_spots`), and each line the
-    script runs that holds a substitution. A body that python cannot parse comes back as written."""
+def _script_writes(body: str, python: bool) -> bool:
+    """True when the script may write a file, so a later command may run its text."""
+    if not python:
+        return bool(_JS_WRITES.search(body))
+    import ast
+    for node in ast.walk(ast.parse(body)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        if name == "open":
+            modes = [kw.value for kw in node.keywords if kw.arg == "mode"]
+            modes += node.args[1:2] if isinstance(func, ast.Name) else [
+                arg for arg in node.args[:2]
+                if isinstance(arg, ast.Constant) and re.fullmatch(r"[rwaxbtU+]+", str(arg.value))]
+            if any(not isinstance(mode, ast.Constant) or set("wax+") & set(str(mode.value)) for mode in modes):
+                return True
+        elif name in _PY_WRITES:
+            return True
+    return False
+
+
+def _script_as_lines(body: str, lang: str, output_on: bool) -> str:
+    """A quoted python or node script body as the shell reader may take it, by what the script can do with its text.
+
+    A script with a shell or process call, and one python cannot parse, comes back as written. So does every script
+    for its comments and strings when it writes a file or its output goes on (`output_on`): that text may run later.
+    Only a script that can do neither loses its comments, its prose strings, a backtick or `$( )` inside a quoted
+    string and its escaped quotes and backticks, with each line it runs that holds a substitution added after it.
+    Unless the script globs, the `.` of a regex wildcard drops from each script with no call. From a script that may
+    pass its text on, a `.` that opens a word stays."""
     from guard_frozen import _js_shell_lines, py_spots   # the home of both readings; it imports this module
     python = lang == "py"
     if python:
@@ -1046,13 +1082,18 @@ def _script_as_lines(body: str, lang: str) -> str:
             ast.parse(body)
         except (SyntaxError, ValueError):
             return body
-    text = _ESCAPED_QUOTE.sub(lambda m: m.group(0) if m.group(0) == "\\\\" else "_", body).replace("\\`", "_")
-    text = _blank_code_prose(text, python)
-    text = re.sub(_STRING, lambda m: m.group(0) if m.group(0)[0] == "`" else _elide_substitutions(m.group(0)), text)
-    text = "\n".join(line if _GLOB_CALL.search(line) else _DOT_GLOB.sub("_", line) for line in text.split("\n"))
-    ran = py_spots(body, lines=True) if python else _js_shell_lines(body)
-    spots = script_spots(body, lang, files=False)
-    return "\n".join([text] + spots + [line for line in ran if "$(" in line or "`" in line])
+    if script_spots(body, lang, files=False):
+        return body
+    text, ran = body, []
+    passes_on = output_on or _script_writes(body, python)
+    if not passes_on:
+        text = _ESCAPED_QUOTE.sub(lambda m: m.group(0) if m.group(0) == "\\\\" else "_", body).replace("\\`", "_")
+        text = _blank_code_prose(text, python)
+        text = re.sub(_STRING, lambda m: m.group(0) if m.group(0)[0] == "`" else _elide_substitutions(m.group(0)), text)
+        ran = py_spots(body, lines=True) if python else _js_shell_lines(body)
+    if not _GLOB_CALL.search(body):
+        text = (_INNER_DOT_GLOB if passes_on else _DOT_GLOB).sub("_", text)
+    return "\n".join([text] + [line for line in ran if "$(" in line or "`" in line])
 
 
 def written_scripts_as_lines(raw: str) -> str:
@@ -1068,13 +1109,14 @@ def written_scripts_as_lines(raw: str) -> str:
         spans = []
         bodies = _walk_heredocs(raw, spans=spans)[1]
         text = _without_message_values(_drop_heredoc_bodies(raw))
+        output_on = bool(_OUTPUT_ON.search(re.sub(r"\d?>&\d", "", text)))
         lines = raw.split("\n")
         for (quote, body, header), (start, end) in reversed(list(zip(bodies, spans))):
             header = _without_message_values(header)
             if (quote and body in scripts and _feeds_data(header, False) and not SHELL_HEREDOC(header)
                     and _runs_written_file(text, [header], _SCRIPT_RUNNER)
                     and not _runs_written_file(text, [header], _SHELL_RUNNER)):
-                lines[start:end] = [_script_as_lines(body, scripts[body])]
+                lines[start:end] = [_script_as_lines(body, scripts[body], output_on)]
         return "\n".join(lines)
     except Exception:
         return raw
