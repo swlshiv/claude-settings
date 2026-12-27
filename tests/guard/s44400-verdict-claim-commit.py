@@ -2,7 +2,8 @@
 FAMILY = "verdict-claim-needs-run"  # a commit's passing `Verified:` line needs its command's latest run to have passed
 # The commit side of rule verdict-claim-needs-run (a commit whose proof line names a
 # refused, failed or still running check is stopped). Only a `Verified:` verdict that opens with a pass word is judged. The
-# command it names is matched, less wrappers, a leading `cd x &&`, pipes, redirects and the runner word, against the
+# command it names is matched, less wrappers, a leading `cd x &&`, pipes, redirects and the runner word, with its
+# `VAR=x` assignments kept, against the
 # session's shell calls (an agent's own transcript), and the latest match decides. No match allows. Each payload is the
 # whole PreToolUse payload, and each transcript ends with the commit's own call, which has no result yet, as the harness
 # has it. The record builders (role_said, role_use, role_result) are the shared ones; vc_guard_run is section 43896's.
@@ -153,9 +154,12 @@ for _name, _line in (
 
 # REFUSED: the named command matches the run through wrappers, a cd, a pipe, a redirect and the runner word.
 for _ran in ("verdict " + PL_CHECK, "~/.claude/bin/verdict " + PL_CHECK, "compile-queue run -- " + PL_CHECK,
-             "compile-queue run " + PL_CHECK, "env MODE=full " + PL_CHECK, "MODE=full " + PL_CHECK,
+             "compile-queue run " + PL_CHECK,
              "cd /repo && " + PL_CHECK, PL_CHECK + " 2>&1 | tail -5", PL_CHECK + " > out.log", "lint/x.py"):
     pl_case("a refused run written %r matches the line" % _ran, pl_hook_refused(_ran))
+for _ran in ("env MODE=full " + PL_CHECK, "MODE=full " + PL_CHECK, "compile-queue run -- env MODE=full " + PL_CHECK):
+    pl_case("a refused run written %r matches a line with the same assignment" % _ran, pl_hook_refused(_ran),
+            line="Verified: MODE=full %s -> PASS" % PL_CHECK)
 pl_case("a line that names the bare script matches the runner's run", pl_hook_refused(), line="Verified: lint/x.py -> PASS")
 pl_case("a wrapped line matches the bare run", pl_hook_refused(),
         line="Verified: compile-queue run -- verdict %s -> PASS" % PL_CHECK)
@@ -190,6 +194,22 @@ for _ran in (PL_CHECK + " && ls missing", PL_CHECK + "; git diff --exit-code", "
 pl_allow("both of two named commands passed", pl_passed() + pl_passed("python3 lint/y.py"),
          line="Verified: %s; python3 lint/y.py -> PASS" % PL_CHECK)
 
+# An assignment is part of the command: a run under another value, or under none, is another command.
+_FAMILY_A = "GUARD_FAMILY=a python3 hooks/test_guard.py"
+_FAMILY_B = "GUARD_FAMILY=b python3 hooks/test_guard.py"
+pl_allow("a later failure under another assignment does not block the pass claim",
+         pl_passed(_FAMILY_A) + pl_failed(_FAMILY_B), line="Verified: %s -> PASS" % _FAMILY_A)
+pl_allow("a failed run under an assignment the line does not name", pl_failed("MODE=full " + PL_CHECK))
+
+# A refused call that also holds a `git commit` says nothing about the check: the refusal is about the commit.
+for _git in ("git commit -m x", "git -C /repo commit -m x"):
+    pl_allow("after a pass, a refused chain with %r is ignored" % _git,
+             pl_passed() + pl_hook_refused(PL_CHECK + " && " + _git))
+pl_case("an ignored commit chain leaves the earlier failure deciding",
+        pl_failed() + pl_hook_refused(PL_CHECK + " && git commit -m x"))
+pl_case("a refused chain that only quotes git commit is not ignored",
+        pl_passed() + pl_hook_refused(PL_CHECK + " && echo 'git commit'"))
+
 # ALLOWED: the commit's own call is never counted.
 pl_allow("a check chained before its own commit", [],
          command="%s && %s" % (PL_CHECK, pl_commit_command(PL_PASS_LINE)))
@@ -201,6 +221,10 @@ pl_case("an agent's own refused run", pl_passed(), agent=PL_AGENT, agent_records
 pl_allow("an agent's own pass, whatever the main session's run did", pl_hook_refused(), agent=PL_AGENT,
          agent_records=pl_passed())
 pl_allow("an agent whose own transcript cannot be read", pl_hook_refused(), agent=PL_AGENT, agent_records=None)
+# An agent's own transcript records a background job's completion notice, so a run with none is refused there too.
+pl_case("an agent's background run with no completion", [], agent=PL_AGENT, agent_records=pl_running())
+pl_allow("an agent's background run with its completion notice", [], agent=PL_AGENT,
+         agent_records=pl_running() + pl_notice("attachment"))
 pl_allow("a main session commit, whatever an agent's run did", pl_passed(), agent_records=pl_hook_refused())
 pl_allow("a payload with no transcript path", pl_hook_refused(), transcript=False)
 
