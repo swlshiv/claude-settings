@@ -4554,6 +4554,16 @@ class ChildCiCommandCaps(ChildCiSteps, unittest.TestCase):
                  "timeout 1200 make check"),
                 ("a script retried", "for i in 1 2 3; do timeout 600 ./scripts/e2e.sh && break; sleep 5; done",
                  "timeout 600 ./scripts/e2e.sh"),
+                ("a curl redirected to a file, retried",
+                 "for i in 1 2 3; do timeout 600 curl -fsSL URL > t.tgz && break; sleep 5; done",
+                 "timeout 600 curl -fsSL URL"),
+                ("a curl piped into an unpack, retried",
+                 "for i in 1 2 3; do timeout 600 curl -fsSL URL | tar xz && break; sleep 5; done",
+                 "timeout 600 curl -fsSL URL"),
+                ("a curl redirected to a file in a wait loop",
+                 "timeout 600 bash -c 'until curl -fsSL URL > t.tgz; do sleep 5; done'", "timeout 600"),
+                ("a test run in a container, in a wait loop",
+                 "timeout 600 bash -c 'until docker compose exec -T app npm test; do sleep 5; done'", "timeout 600"),
                 ("under xvfb-run", "xvfb-run -a timeout 600 npm test", "timeout 600 npm test"),
                 ("under stdbuf", "stdbuf -oL timeout 600 npm test", "timeout 600 npm test"),
                 ("in bash with options before -c", 'bash -euo pipefail -c "timeout 9 x"', "timeout 9")):
@@ -4631,6 +4641,16 @@ class ChildCiCommandCaps(ChildCiSteps, unittest.TestCase):
                 ("a database probe retried with `while !`", "while ! timeout 5 pg_isready; do sleep 1; done", None),
                 ("a port probe in sh -c in a loop",
                  'for i in 1 2 3; do timeout 2 sh -c "nc -z localhost 3000" && break; sleep 1; done', None),
+                ("a curl read through `grep -q`",
+                 "timeout 60 bash -c 'until curl -s URL | grep -q ok; do sleep 2; done'", None),
+                ("a database probe in a container",
+                 "timeout 60 bash -c 'until docker compose exec -T db pg_isready; do sleep 2; done'", None),
+                ("a ping with flags after it",
+                 "timeout 60 bash -c 'until mysqladmin ping -h 127.0.0.1 --silent; do sleep 2; done'", None),
+                ("a test of what a curl answers",
+                 """timeout 60 bash -c 'until [ -n "$(curl -sf URL)" ]; do sleep 2; done'""", None),
+                ("a curl sent to /dev/null, retried",
+                 "for i in 1 2 3; do timeout 5 curl -sf URL > /dev/null 2>&1 && break; sleep 1; done", None),
                 ("an empty script", "bash tools/a.sh", {"tools/a.sh": ""}),
                 ("a script that nothing calls", "echo x", {"tools/a.sh": "timeout 600 npm test\n"}),
                 ("an install case in a test script", "bash tests/run.sh",
@@ -4753,7 +4773,9 @@ class ChildCiScopeFlag(ChildCiSteps, unittest.TestCase):
                 ("a `case` on the event", ("full=false", 'case "$EVENT" in',
                                            '  pull_request) git diff --quiet "$BASE" -- src || full=true ;;',
                                            "  *) full=true ;;", "esac", out)),
-                ("an `if` on the ref", ("full=false", 'if [ "$GITHUB_REF" = refs/heads/main ]; then full=true; fi', out))):
+                ("an `if` on the ref", ("full=false", 'if [ "$GITHUB_REF" = refs/heads/main ]; then full=true; fi', out)),
+                ("a `case` behind `do`",
+                 ("full=false", 'for f in $files; do case "$f" in src/*) full=true ;; esac; done', out))):
             with self.subTest(case=case):
                 self.flagged(self.scoped(script=script), "unknown", "job reads", "needs.s.outputs.full", self.ESCAPE)
 
@@ -4809,6 +4831,14 @@ class ChildCiScopeFlag(ChildCiSteps, unittest.TestCase):
                 ("`!= 'false'`", {"test": "needs.s.outputs.full != 'false'"}),
                 ("or not a pull request", {"test": "%s || github.event_name != 'pull_request'" % self.FULL}),
                 ("true by default, a diff sets false", {"script": narrowed}),
+                ("a `case` behind `do` in the pull_request arm", {"script": (
+                    "full=true",
+                    'if [ "$EVENT" = pull_request ]; then full=false; for f in $files; do case "$f" in a) : ;; esac; done; '
+                    "full=false; fi", out)}),
+                ("a `case` behind `then` in the pull_request arm", {"script": (
+                    "full=true",
+                    'if [ "$EVENT" = pull_request ]; then if [ -n "$B" ]; then case "$B" in a) : ;; esac; fi; '
+                    "full=false; fi", out)}),
                 ("an event if-chain with else true", {"script": chain}),
                 ("a failed scope job or true", {
                     "script": narrowed, "test": "env.WORK == 'true'",
