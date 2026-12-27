@@ -556,6 +556,29 @@ def fixture_log():
 class ChangedTests(unittest.TestCase):
     """`--changed`: the share, the untested lines, the lines it mutates, the suites it runs, the log."""
 
+    def test_each_suite_run_and_clean_run_prints_a_line_of_its_own(self):
+        """A reader sees the run move: one line for each suite run on a mutant, one for each clean run, and no two alike
+        once the hang stop has replaced numbers (bin/verdict VARIES)."""
+        repo = partial_repo()
+        folder, log = fixture_log()
+        code, out, err = changed_run(repo, CHANGED, log=log)
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        made = read_log(log)["made"]
+        self.assertGreater(made, 1, "scope: more than one mutant")
+        kind = r"(?:green|red|crashed|build error|timeout|stopped)"
+        lines = [line for line in out.split("\n") if line.startswith("  suite run ")]
+        shape = re.compile(r"^  suite run [a-p]+: %s  test_calc\.py  on calc\.py:\d+, [\d.]+s, \d+ of \d+ runs left$" % kind)
+        self.assertEqual(len(lines), made, "one suite and %d mutants make %d suite runs, a line each:\n%s"
+                         % (made, made, out))
+        self.assertEqual([line for line in lines if not shape.match(line)], [], "a suite line has another shape")
+        clean = [line for line in out.split("\n") if line.startswith("  clean run ")]
+        self.assertEqual(len(clean), 1, "one suite went red, so one clean run line:\n%s" % out)
+        self.assertRegex(clean[0], r"^  clean run [a-p]+: green  test_calc\.py, [\d.]+s$")
+        import _nowindow  # the loader of bin/verdict
+        varies = _nowindow.load_verdict().VARIES
+        alike = [varies.sub(b"#", line.encode()) for line in lines + clean]
+        self.assertEqual(len(set(alike)), len(alike), "two lines read alike once numbers are replaced:\n%s" % out)
+
     def test_exit_is_0_at_a_partial_share(self):
         repo = partial_repo()
         code, out, err = changed_run(repo, CHANGED)

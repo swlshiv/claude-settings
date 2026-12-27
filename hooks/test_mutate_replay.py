@@ -2054,6 +2054,179 @@ class EarlyStopTests(unittest.TestCase):
         self.assertEqual(runs, 1 + row["made"], "the second suite must run on each mutant, plus the clean source")
 
 
+# The `--changed` mode (`select_all`): a suite runs on the clean source only after it went red on a mutant, the suite
+# named after the file runs first, the (mutant, suite) pairs run side by side, and a mutant's first confirmed kill stops
+# its other suites. Each suite here logs each of its starts, and whether the source it reads is a mutant.
+WAIT_JS = """const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const until = (done, ms) => {
+  const end = Date.now() + ms;
+  while (!done() && Date.now() < end) nap(20);
+  return done();
+};
+"""
+KILLS = "test('band', () => {\n  assert.equal(band(95), 'A');\n  assert.equal(band(89), 'B');\n});\n"
+MISSES = "test('pass', () => {\n  assert.equal(pass(60), true);\n});\n"
+
+
+def logged_suite(log, name, tests=MISSES, body=""):
+    """A suite of src/band.mjs: each start appends `name clean` or `name mutant` to `log`, then `body` runs (it reads
+    `src` and `mutant`, and may call `until`), then `tests`."""
+    return (JS_HEAD + "import fs from 'node:fs';\nimport os from 'node:os';\nimport path from 'node:path';\n"
+            "import { band, pass } from '../src/band.mjs';\n" + WAIT_JS
+            + "const src = fs.readFileSync(new URL('../src/band.mjs', import.meta.url), 'utf8').replace(/\\r/g, '');\n"
+            + "const mutant = src !== %s;\n" % json.dumps(JS_BAND_SRC)
+            + "fs.appendFileSync(%s, %s + (mutant ? ' mutant\\n' : ' clean\\n'));\n" % (json.dumps(log), json.dumps(name))
+            + body + tests)
+
+
+def starts_in(log):
+    """[(suite name, "clean" or "mutant")], one for each start a logged suite made, in order."""
+    if not os.path.exists(log):
+        return []
+    with open(log, encoding="utf-8") as handle:
+        return [tuple(line.split()) for line in handle.read().splitlines()]
+
+
+def changed_mode(repo, sha, profile=JS_PROFILE, **options):
+    """`replay_pr` as `--changed` calls it."""
+    options = dict(dict(limit=50, seed=0, suite_timeout=200, jobs=1, select_all=True), **options)
+    return api("replay_pr")(repo, sha, profile, **options)
+
+
+class ChangedModeSpreadTests(unittest.TestCase):
+
+    def test_the_files_own_suite_runs_first_and_only_the_suite_that_went_red_runs_clean(self):
+        """Eight suites, one mutant, and the file's own suite, last by name, kills it: two starts."""
+        log = os.path.join(fresh(), "starts.txt")
+        suites = {"test/a%d.test.mjs" % n: logged_suite(log, "a%d" % n) for n in range(1, 8)}
+        suites["test/band.test.mjs"] = logged_suite(log, "band", KILLS)
+        repo, sha = band_pr("own-first", 50, suites)
+        row = changed_mode(repo, sha, limit=1)
+        self.assertEqual((row["status"], row["made"], row["killed"], row["unusable"]), ("OK", 1, 1, {}), row)
+        self.assertEqual(starts_in(log), [("band", "mutant"), ("band", "clean")],
+                         "want the file's own suite on the mutant, then its one clean run, and no other start")
+
+    def test_a_family_suite_of_the_files_own_name_runs_first(self):
+        """`select` lists the file's own suite as `file::family`: its name is read from the file part."""
+        log = os.path.join(fresh(), "starts.txt")
+        lists = "console.log('test/band.test.mjs::zz');\nconsole.log('test/band-extra.test.mjs');\n"
+        suites = {"harness/tests-for.mjs": lists,
+                  "test/band.test.mjs": logged_suite(log, "band", KILLS, "nap(800);\n"),
+                  "test/band-extra.test.mjs": logged_suite(log, "extra", KILLS)}
+        repo, sha = band_pr("own-family", 51, suites)
+        row = changed_mode(repo, sha, SELECT_PROFILE, limit=1)
+        self.assertEqual((row["status"], row["killed"], row["unusable"]), ("OK", 1, {}), row)
+        self.assertEqual(starts_in(log), [("band", "mutant"), ("band", "clean")],
+                         "the family suite of the file's own name did not run first")
+
+    def test_a_suite_that_names_most_of_the_others_runs_after_them(self):
+        log = os.path.join(fresh(), "starts.txt")
+        hub = logged_suite(log, "hub", KILLS, "// runs mid.test.mjs and zz.test.mjs\n")
+        repo, sha = band_pr("hub-last", 52, {
+            "test/hub.test.mjs": hub, "test/mid.test.mjs": logged_suite(log, "mid", KILLS, "nap(800);\n"),
+            "test/zz.test.mjs": logged_suite(log, "zz", KILLS, "nap(800);\n")})
+        row = changed_mode(repo, sha, limit=1)
+        self.assertEqual((row["status"], row["killed"], row["unusable"]), ("OK", 1, {}), row)
+        self.assertEqual(starts_in(log), [("mid", "mutant"), ("mid", "clean")],
+                         "the suite that names the other two must run after them")
+
+    def test_one_mutants_suites_run_side_by_side_each_in_its_own_temp_folder(self):
+        """Two suites, one mutant, two jobs. Each waits for the other, then writes and reads one fixed name in the temp
+        folder. A shared temp folder turns one of them red on the mutant only, which would read as a kill."""
+        folder = fresh()
+        log, met = os.path.join(folder, "starts.txt"), os.path.join(folder, "met.txt")
+
+        def suite(me, peer):
+            body = ("""const at = (name) => path.join(%s, name);
+let fixed = null;
+if (mutant) {
+  fs.writeFileSync(at('ready-%s'), '');
+  if (until(() => fs.existsSync(at('ready-%s')), 20000)) {
+    fs.appendFileSync(%s, '%s\\n');
+    const one = path.join(os.tmpdir(), 'band-fixed-name');
+    fs.writeFileSync(one, '%s');
+    fs.writeFileSync(at('wrote-%s'), '');
+    until(() => fs.existsSync(at('wrote-%s')), 20000);
+    fixed = fs.existsSync(one) ? fs.readFileSync(one, 'utf8') : 'gone';
+    fs.rmSync(one, { force: true });
+  }
+}
+""" % (json.dumps(folder), me, peer, json.dumps(met), me, me, me, peer))
+            own = "test('own temp', () => {\n  if (fixed !== null) assert.equal(fixed, '%s');\n});\n" % me
+            return logged_suite(log, me, own, body)
+
+        repo, sha = band_pr("side-by-side", 53, {"test/band.test.mjs": suite("a", "b"),
+                                                 "test/other.test.mjs": suite("b", "a")})
+        row = changed_mode(repo, sha, limit=1, jobs=2)
+        said = []
+        if os.path.exists(met):
+            with open(met, encoding="utf-8") as handle:
+                said = sorted(handle.read().split())
+        self.assertEqual(said, ["a", "b"], "the two suites of one mutant did not run at the same time")
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["unusable"]), ("OK", 0, 1, {}),
+                         "a suite read what the other suite wrote in the temp folder: %r" % row)
+
+    def test_a_kill_stops_the_mutants_other_suites_and_leaves_no_file_of_theirs(self):
+        """Mutant 1 alone is killed, while `slow` runs on it. `slow` has written an untracked file in its checkout, which
+        turns any later suite in that checkout red."""
+        folder = fresh()
+        log = os.path.join(folder, "starts.txt")
+        started, finished = os.path.join(folder, "started"), os.path.join(folder, "finished")
+        first = "const first = src.includes('!(score >= 90)');\n"
+        dirty = "test('no file left over', () => {\n  assert.equal(fs.existsSync('leftover'), false);\n});\n"
+        killer = first + ("if (first) until(() => fs.existsSync(%s), 30000);\n" % json.dumps(started))
+        kills = dirty + "test('first', () => {\n  assert.equal(first, false);\n});\n"
+        slow = first + ("""if (first) {
+  fs.writeFileSync('leftover', '');
+  fs.writeFileSync(%s, String(process.pid));
+  nap(60000);
+  fs.writeFileSync(%s, '');
+}
+""" % (json.dumps(started), json.dumps(finished)))
+        repo, sha = band_pr("stop-others", 54, {"test/band.test.mjs": logged_suite(log, "band", kills, killer),
+                                                "test/slow.test.mjs": logged_suite(log, "slow", dirty, slow)})
+        mutants = expected_mutants(repo, sha, "src/band.mjs", lines=changed(repo, sha, "src/band.mjs"))
+        self.assertEqual([n for n, (_label, text) in enumerate(mutants) if "!(score >= 90)" in text], [0],
+                         "scope: the killable mutant must be the first one")
+        self.assertGreater(len(mutants), 3, "scope: mutants must run after the stop")
+        row = changed_mode(repo, sha, jobs=2)
+        self.assertTrue(os.path.exists(started), "the second suite never ran beside the first")
+        self.assertFalse(os.path.exists(finished), "the second suite ran to its end after the first had killed")
+        with open(started, encoding="utf-8") as handle:
+            self.assertNotIn(int(handle.read()), live_pids(), "the stopped suite's process is alive")
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["unusable"]),
+                         ("OK", 1, len(mutants) - 1, {}),
+                         "a file the stopped suite left turned a later run red: %r" % row)
+
+    def test_a_suite_red_on_the_clean_source_gets_one_clean_run_and_never_kills(self):
+        """A green suite that misses every mutant needs no clean run. A suite that fails on any source, and one that
+        throws on any source, each run clean once, and neither kills nor counts crashed."""
+        log = os.path.join(fresh(), "starts.txt")
+        red = "test('always red', () => {\n  assert.equal(1, 2);\n});\n"
+        repo, sha = band_pr("clean-red", 55, {
+            "test/band.test.mjs": logged_suite(log, "band"),
+            "test/yboom.test.mjs": logged_suite(log, "boom", body="throw new Error('boom');\n"),
+            "test/zred.test.mjs": logged_suite(log, "red", red)})
+        row = changed_mode(repo, sha)
+        made = row["made"]
+        self.assertGreater(made, 1, "scope: more than one mutant, so a second clean run would show")
+        self.assertEqual((row["status"], row["killed"], row["crashed"], row["survived"]), ("OK", 0, 0, made), row)
+        self.assertEqual(sorted(row["unusable"]), ["test/yboom.test.mjs", "test/zred.test.mjs"], row["unusable"])
+        clean = sorted(name for name, source in starts_in(log) if source == "clean")
+        self.assertEqual(clean, ["boom", "red"], "want one clean run for each suite that went red, and none for `band`")
+
+    def test_a_budget_that_ends_inside_a_clean_run_leaves_the_mutant_not_run(self):
+        """The suite kills at once and then hangs on the clean source, so the deadline falls inside its clean run."""
+        log = os.path.join(fresh(), "starts.txt")
+        repo, sha = band_pr("budget-clean", 56, {
+            "test/band.test.mjs": logged_suite(log, "band", KILLS, "if (!mutant) nap(120000);\n")})
+        row = changed_mode(repo, sha, limit=2, pr_budget=15, wall_deadline=True)
+        self.assertEqual(starts_in(log)[:2], [("band", "mutant"), ("band", "clean")],
+                         "scope: the deadline must fall inside the clean run that follows a red mutant run")
+        self.assertEqual((row["killed"], row["crashed"], row["survived"], row["not_run"], row["unusable"]),
+                         (0, 0, 0, 2, {}), "a clean run the deadline killed proves nothing either way: %r" % row)
+
+
 # Selectors with an `all: <reason>` line: alone, and beside a list of suites.
 ALL_REASON = "cannot read x.toml"
 SELECTOR_SAYS_ALL = "console.log('all: %s');\n" % ALL_REASON
@@ -2325,6 +2498,8 @@ class ProgressTests(unittest.TestCase):
         self.assertGreater(row["made"], 0)
         self.assertEqual(len(progress), row["made"],
                          "want one progress line per finished mutant for PR 41, before its row")
+        self.assertEqual([line for line in lines if line.startswith(("  suite run", "  clean run"))], [],
+                         "`--replay` prints no suite line: only `--changed` does")
 
     def test_no_two_progress_lines_read_alike_once_numbers_are_replaced(self):
         """The hang stop ignores numbers when it asks whether a line is new (bin/verdict VARIES), so a long report whose lines
