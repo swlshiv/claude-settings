@@ -2070,7 +2070,7 @@ _QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
 _JS_RETRY_KEY = re.compile(r"""(?<![\w$.])(?:retries|retry)\s*(?::|=(?![=>]))|(["'])(?:retries|retry)\1\s*:""")
 
 
-_ZERO_MODES = re.compile(r"\{(?:\s*(?:runMode|openMode)\s*:\s*0\s*,?)+\s*\}")  # cypress, both modes off
+_ZERO_MODES = re.compile(r"\{\s*(?:(?:runMode|openMode)\s*:\s*0\s*(?:,\s*)?)+\}")  # cypress, both modes off
 _DESCRIBE_CONFIGURE = re.compile(r"(?<![\w$])describe\s*\.\s*configure\s*\(")
 _PLAN_RETRY = re.compile(r'"testRepetitionMode"\s*:\s*"retryOnFailure"')
 # A script's switch is read only where the script also starts a process and names a runner.
