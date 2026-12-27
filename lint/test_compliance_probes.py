@@ -8,6 +8,7 @@ folder, a vendored screenshot script, a generated token file, a cited cap and an
 PROBES_UNDER_TEST names the script under test (default: the one beside this file).
 """
 import contextlib
+import glob
 import http.server
 import importlib.util
 import io
@@ -146,10 +147,13 @@ class FixtureRepo(unittest.TestCase):
 
 class Layout(unittest.TestCase):
     def test_not_rolled_out_previews_and_passes(self):
-        code, out = Repo(self).write("src/a.py").run("layout")
+        repo = Repo(self).write("src/a.py")
+        many = layout.folders(repo.root, "record")[0] + "/many.md"  # this child's own record folder
+        code, out = repo.write(many, "# One\n\n# Two\n").run("layout")
         self.assertEqual(code, 0, out)
         self.assertIn("not rolled out", out)
         self.assertIn("preview folder src/", out)
+        self.assertIn("  preview %s: holds many records" % many, out.splitlines(), "no preview line for the file: " + out)
 
     def test_stray_folder_and_missing_core_kind_are_red(self):
         repo = Repo(self).write(EXTRAS, '{"kinds": {}, "rolled-out": true}').write("src/a.py").write("CLAUDE.md")
@@ -5259,22 +5263,68 @@ class RecordRows(unittest.TestCase):
 
     TWO = "# One\n\nDon't stop at `/*` or `<!--`, and a lone \" here.\n\n# Two\n"
 
+    @staticmethod
+    def crlf(text):
+        return text.replace("\n", "\r\n")
+
+    def recorded(self, texts):
+        """(exit code, out, items) of one `layout` run on a rolled-out child that holds `texts`, {path: text}."""
+        repo = self.shaped()
+        for rel, text in texts.items():
+            repo.write(rel, text)
+        code, out = repo.run("layout")
+        return code, out, self.items(out)
+
     def test_one_file_that_holds_many_records_is_a_gap(self):
-        for folder in self.records():
-            for rel, text in ((folder + ".md", "# Records\n"), (folder + "/many.md", self.TWO)):
-                with self.subTest(rel=rel):
-                    code, out = self.shaped().write(rel, text).run("layout")
-                    self.assertEqual(code, 1, "many records in one file pass: " + out)
-                    self.assertEqual(self.items(out), [self.MANY % rel], out)
+        folder, debts = self.records()
+        shapes = {
+            "setext": "One\n===\n\nTwo\n===\n",
+            "setext-crlf": self.crlf("One\n===\n\nTwo\n===\n"),
+            "crlf": self.crlf(self.TWO),
+            "bom": "\ufeff# One\n\n# Two\n",
+            "comments-closed": "# One\n\ntext <!-- a --> and <!-- b -->\n# Two\n",
+            "openers-in-inline-code": "# One\n\nWrite `<!--` or ``<pre>`` here.\n# Two\n",
+            "openers-in-a-fence": "# One\n\n```\ntext <!--\n<pre>\n```\n\n# Two\n",
+            "pre-in-a-comment": "# One\n\n<!--\n<pre>\n-->\n\n# Two\n",
+            "pre-closed-on-its-line": "# One\n\n<pre>x</pre>\n\n# Two\n",
+            "after-a-pre": "# One\n\n<pre>\n# no\n</pre>\n\n# Two\n",
+            "comment-after-the-heading": "# One\n\n# Two <!--\n# Hidden\n-->\n",
+        }
+        texts = {"%s/%s.md" % (folder, name): text for name, text in shapes.items()}
+        texts.update({folder + ".md": "# Records\n", debts.upper().replace("DOCS/", "docs/") + ".MD": "# Records\n",
+                      folder + "/many.md": self.TWO, folder + "/upper.MD": self.TWO})
+        code, out, items = self.recorded(texts)
+        self.assertEqual(code, 1, "many records in one file pass: " + out)
+        for rel in texts:
+            with self.subTest(rel=rel):
+                self.assertIn(self.MANY % rel, items, "%s holds many records and is no gap" % rel)
+        self.assertEqual(len(items), len(texts), out)
 
     def test_fenced_headings_and_files_outside_the_record_folders_hold_one_record(self):
         folder = self.records()[0]
         fenced = ("# One\n\n## Part\n\n```sh\n# a comment\n```\n\n~~~\n# another\n~~~\n\n"
                   "````md\n```\n# inside the longer fence\n```\n````\n\n#hashtag\n")
-        for rel, text in ((folder + "/one.md", fenced), (kind_path("todo"), self.TWO), ("docs/index.md", self.TWO)):
+        comment = "# One\n\n<!--\n# Hidden\n-->\n"
+        mid = "# One\n\ntext <!--\n# Hidden\n-->\n"
+        pre = '# One\n\n<pre lang="sh">\n# Hidden\n</pre>\n'
+        front = "---\n# a YAML comment\n---\n# One\n"
+        shapes = {
+            "fenced": fenced, "fenced-crlf": self.crlf(fenced),
+            "unclosed-fence": "# One\n\n```\n# Two\n",
+            "comment": comment, "comment-crlf": self.crlf(comment),
+            "comment-mid-line": mid, "comment-mid-line-crlf": self.crlf(mid),
+            "comment-reopened": "# One\n\n<!-- a --> b <!--\n# Hidden\n-->\n",
+            "pre": pre, "pre-crlf": self.crlf(pre),
+            "front-matter": front, "front-matter-crlf": self.crlf(front),
+            "front-matter-bom": "\ufeff" + front,
+        }
+        texts = {"%s/%s.md" % (folder, name): text for name, text in shapes.items()}
+        texts.update({kind_path("todo"): self.TWO, "docs/index.md": self.TWO})
+        code, out, items = self.recorded(texts)
+        for rel in texts:
             with self.subTest(rel=rel):
-                code, out = self.shaped().write(rel, text).run("layout")
-                self.assertEqual((code, out.strip()), (0, "layout: in shape"))
+                self.assertNotIn(self.MANY % rel, items, "%s holds one record and is a gap" % rel)
+        self.assertEqual((code, out.strip()), (0, "layout: in shape"))
 
     ENTRY = {"name": "box", "owner": "me/child", "preflight": "scripts/preflight.sh"}
 
@@ -5296,11 +5346,15 @@ class RecordRows(unittest.TestCase):
 
     def test_a_shared_resources_entry_the_layout_refuses_is_a_gap(self):
         for case, repo in (("no preflight", self.shared(preflight=None)),
-                           ("preflight file absent in the owner repo", self.shared())):
+                           ("preflight file absent in the owner repo", self.shared()),
+                           ("preflight outside the repo", self.shared(preflight="../out.sh"))):
             with self.subTest(case=case):
                 with self.assertRaises(layout.LayoutError) as refused:
                     layout.shared_resources(repo.root)
-                self.assertEqual(self.extras_gap(repo), self.EXTRAS_GAP + " ".join(str(refused.exception).split()))
+                line = self.extras_gap(repo)
+                reason = " ".join(str(refused.exception).split()).split(os.path.basename(EXTRAS) + ": ", 1)[1]
+                self.assertTrue(line.endswith(reason), "the item does not give the layout's reason: " + line)
+                self.assertNotIn(os.path.basename(repo.root), line, "the item prints the machine's path to the child")
 
     def test_a_holds_path_the_owner_repo_lacks_is_a_gap(self):
         line = self.extras_gap(self.shared(files=("scripts/preflight.sh",), holds="scripts/gone"))
@@ -5309,6 +5363,7 @@ class RecordRows(unittest.TestCase):
     def test_a_good_entry_and_paths_of_another_repo_print_nothing(self):
         both = ("scripts/preflight.sh", "scripts/held/a.sh")
         for case, repo in (("owner with both paths", self.shared(files=both, holds="scripts/held")),
+                           ("holds written with a backslash", self.shared(files=both, holds="scripts\\held\\a.sh")),
                            ("another repo owns them", self.shared(owner="me/other", holds="scripts/held"))):
             with self.subTest(case=case):
                 code, out = repo.run("layout")
@@ -6313,6 +6368,19 @@ class ProbesText(unittest.TestCase):
         self.assertTrue(git_rows and all("compliance_probes.py slugs" in row for row in git_rows), git_rows)
         # A file list makes check_record_slugs.py skip git, so it fails every old slug.
         self.assertEqual(re.findall(r"check_record_slugs\.py[^\n|]*\*\.md", text), [])
+
+    def test_a_role_or_skill_that_judges_one_change_runs_slugs_and_layout_report_only(self):
+        root = os.path.dirname(os.path.dirname(PROBES_MD))  # skills/
+        paths = glob.glob(os.path.join(os.path.dirname(root), "agents", "*.md")) + glob.glob(os.path.join(root, "*", "SKILL.md"))
+        runs = []
+        for path in paths:
+            with open(path, encoding="utf-8") as handle:
+                # A command ends at its code span's backtick or at the end of its line.
+                runs += [(os.path.basename(path), found) for found in
+                         re.findall(r'compliance_probes\.py"? (?:slugs|layout)\b[^`\n]*', handle.read())]
+        self.assertIn("record-writer.md", [name for name, _ in runs], "the scan finds no run of slugs or layout")
+        bare = [run for run in runs if "--report-only" not in run[1]]
+        self.assertEqual(bare, [], "a run that judges one change fails on the child's old names without --report-only")
 
     def test_probes_fall_back_to_python(self):
         text = self.text()
