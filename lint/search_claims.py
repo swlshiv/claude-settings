@@ -284,12 +284,23 @@ def _pr_all_listing(tokens):
     if rest[:2] == ["search", "prs"]:
         return not re.search(r"(?:--state[= ]|is:)(?:open|closed)\b", joined)
     if rest[:1] == ["api"]:
+        if _rest_search_states(joined) == []:
+            return True
         return bool(re.search(r"pulls\S*[?&]state=all\b|state=all\S*pulls", joined))
     return False
 
 
+def _rest_search_states(joined):
+    """The state terms of a `gh api` REST search of pull requests (`search/issues` with is:pr), each as (negation,
+    state), or None when `joined` is no such search. No term means every state."""
+    if "search/issues" not in joined or not re.search(r"(?:is|type):pr(?![\w-])", joined):
+        return None
+    return re.findall(r"(-?)\b(?:is|state):(open|closed|merged|unmerged)\b", joined)
+
+
 def _pr_state_listing(tokens):
-    """"open" or "closed" when the call is a `gh pr list` or `gh search prs` of that one state, else None. A `merged` state
+    """"open" or "closed" when the call is a `gh pr list`, a `gh search prs` or a REST pull-request search of that one
+    state, else None. A `merged` state
     (`--state merged`, `is:merged`) gives None, so it counts toward neither half of an open and closed pair; _pr_all_listing
     still reads a `gh search prs` with no open or closed term, `is:merged` included, as every state."""
     if os.path.basename(tokens[0]).lower() not in ("gh", "gh.exe"):
@@ -300,6 +311,10 @@ def _pr_state_listing(tokens):
         found = re.search(r"(?:--state[= ]|-s[= ]?)(open|closed)(?!\w)", joined)
     elif rest[:2] == ["search", "prs"]:
         found = re.search(r"(?:--state[= ]|is:)(open|closed)(?!\w)", joined)
+    elif rest[:1] == ["api"]:
+        states = set(_rest_search_states(joined) or ())
+        negation, state = states.pop() if len(states) == 1 else ("-", "")
+        return state if not negation and state in ("open", "closed") else None
     else:
         return None
     return found.group(1) if found else None
@@ -1258,7 +1273,7 @@ HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a h
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
 # The stores a --prior-work run adds to the repo's own: the concept pages, the glossary and the child list, each read when it exists.
 PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
-PR_LIMIT = 1000  # GitHub search returns at most this many results, whatever --limit says (measured Dec 11, 2026: `gh pr list --state all --search a --limit 5000` printed 1000 of 4657); a search that returns this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
+PR_LIMIT = 1000  # GitHub search returns at most this many results (measured Dec 11, 2026: a search that 4657 matched returned 1000); a search that matches this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
 INDEX_FILE = "prior-work-index.json.gz"  # the saved prior-work index, one per repo, in its git folder (never tracked, so never pushed)
 INDEX_VERSION = 1
 # hits: the lines to print; why: None, or what stopped the read; closest: [(id, text)] of the roadmap steps nearest the words (the
@@ -1441,19 +1456,34 @@ def _shown(lines):
 
 
 def _prior_pull_requests(words, repo):
-    """Every pull request, in every state, that gh's search of `words` returns (pull requests, a read of GitHub)."""
-    done = _child(["gh", "pr", "list", "--state", "all", "--search", " ".join(words), "--limit", str(PR_LIMIT),
-                   "--json", "number,title,state,headRefName"], repo)
+    """Every pull request, in every state, that GitHub's REST search finds for `words` in the repo of the origin: one gh
+    call. REST, since a cloud session is refused GraphQL. `words` are query_words runs, so none reads as a qualifier."""
+    def unknown(why):
+        return PriorSource(SRC_PULL_REQUESTS, [], 0, why)
+
+    slug = layout.repo_name(repo)  # the git config's origin, with no process
+    if not slug:
+        return unknown("no GitHub repo to search: the checkout has no origin remote, or one that is not GitHub")
+    done = _child(["gh", "api", "-X", "GET", "search/issues", "-f", "q=repo:%s is:pr %s" % (slug, " ".join(words)),
+                   "-f", "per_page=100", "--paginate"], repo)
     if isinstance(done, str):
-        return PriorSource(SRC_PULL_REQUESTS, [], 0, done)
+        return unknown(done)
+    text, at, pages, rows = done.stdout.strip(), 0, [], []
     try:
-        rows = json.loads(done.stdout or "[]")
-        if len(rows) >= PR_LIMIT:
-            return PriorSource(SRC_PULL_REQUESTS, [], 0, "capped at %d rows" % PR_LIMIT)
-        lines = ["pull request #%s (%s): %s [%s]" % (row["number"], str(row["state"]).lower(), row["title"], row["headRefName"])
+        while at < len(text):  # --paginate prints one JSON object a page, end to end
+            page, at = json.JSONDecoder().raw_decode(text, at)
+            pages.append(page)
+            rows += page["items"]
+        total_count = max(page["total_count"] for page in pages)
+        if total_count >= PR_LIMIT:
+            return unknown("capped: %d match, and GitHub returns at most %d" % (total_count, PR_LIMIT))
+        if any(page["incomplete_results"] for page in pages):
+            return unknown("GitHub marked the results incomplete")
+        lines = ["pull request #%s (%s): %s" % (row["number"],
+                                                "merged" if row["pull_request"]["merged_at"] else row["state"], row["title"])
                  for row in rows]
     except (ValueError, KeyError, TypeError):
-        return PriorSource(SRC_PULL_REQUESTS, [], 0, "gh printed rows that could not be read")
+        return unknown("gh printed rows that could not be read")
     shown, total = _shown(lines)
     return PriorSource(SRC_PULL_REQUESTS, shown, total, None)
 
