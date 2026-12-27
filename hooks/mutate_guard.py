@@ -2025,6 +2025,28 @@ MUTATIONS = [
      '    return "git" in command and any(',
      '    return False and "git" in command and any(',
      "guard", "a git -C commit into a separate clone of the same repo is refused"),
+    # A `for` loop over literal words read as its passes (`unrolled_loops`), the destination a refused cp names, and a
+    # written script that runs, read as its language (`written_scripts_as_lines`).
+    ("other-checkout: the write scan reads a loop as written, so a looped copy out to a variable target is refused",
+     '        passes = unrolled_loops(raw)\n        looped =',
+     '        passes = raw\n        looped =',
+     "guard", "other-checkout: a loop that copies from a separate clone to a variable target outside"),
+    ("other-checkout: a refused cp is logged with its source, not its destination",
+     '        hit = destination(hit, judge) if hit else hit',
+     '        hit = hit',
+     "guard", "other-checkout: the logged detail of a refused cp names the destination"),
+    ("rm-var: no for loop is read as its passes",
+     '    if "for" not in cmd or is_powershell(cmd):',
+     '    if True:',
+     "guard", "handoff-sections: a loop that copies handoffs and inboxes out to a variable folder passes"),
+    ("handoff-shell-write: a loop over literal words is read as written, so a looped copy out is refused",
+     '    passes = unrolled_loops(raw)\n    found = _handoff_shell_reading(passes, cwd, tool)',
+     '    passes = raw\n    found = _handoff_shell_reading(passes, cwd, tool)',
+     "guard", "handoff-sections: a loop that copies handoffs and inboxes out to a variable folder passes"),
+    ("env-file: a written script that runs is read as shell, so its prose is refused",
+     '    if "<<" not in raw:\n        return raw\n    try:\n        scripts =',
+     '    if True:\n        return raw\n    try:\n        scripts =',
+     "guard", "env: run-file: a Python string with a Markdown sentence"),
     # RULE 0, session-home: the `session_home_*_case` log checks.
     ("session-home: an agent call writes the session's record",
      '        return\n    where = drive_form_cwd(cwd)\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
@@ -4293,7 +4315,7 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
     # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",
-                               "handoff-lost-ask"],
+                               "handoff-lost-ask", "handoff-sections"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
