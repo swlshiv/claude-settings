@@ -3300,16 +3300,29 @@ class CheckToolBaseModeTest(BaseModeCase):
 
     def test_a_new_retry_fails_with_the_keep_marker_too_and_an_old_one_passes(self):
         old = src("e2e:", "\tnpx playwright test --retries=2")
-        self.base({"Makefile": old})
+        def workflow(attempts, command, before="echo a", after="echo b"):
+            return src("jobs:", "  e2e:", "    steps:", "      - run: " + before,
+                       "      - uses: nick-fields/retry@v3", "        with:",
+                       "          max_attempts: %d" % attempts, "          command: " + command,
+                       "      - run: " + after)
+
+        count, put_in, kept = (".github/workflows/%s.yml" % n for n in ("count", "command", "kept"))
+        self.base({"Makefile": old, count: workflow(1, "npm test"), put_in: workflow(3, "npm ci"),
+                   kept: workflow(3, "npm test")})
         text = old + src("\txcodebuild test -retry-tests-on-failure  # time-pinned-ok: flaky")
         plan = src("{", '  "testRepetitionMode" : "retryOnFailure"', "}")
-        self.change({"Makefile": text, "App.xctestplan": plan})
+        # a step is new by its own added lines only, not by those of the steps beside it
+        self.change({"Makefile": text, "App.xctestplan": plan, count: workflow(3, "npm test"),
+                     put_in: workflow(3, "npm test"), kept: workflow(3, "npm test", "echo c", "echo d")})
+        step = workflow(3, "npm test")
         new = {("Makefile", lineno(text, "-retry-tests"), "retry"),
-               ("App.xctestplan", lineno(plan, "testRepetitionMode"), "retry")}
+               ("App.xctestplan", lineno(plan, "testRepetitionMode"), "retry"),
+               (count, lineno(step, "nick-fields/retry"), "retry"),
+               (put_in, lineno(step, "nick-fields/retry"), "retry")}
         code, out = self.new_mode()
         self.assertEqual(self.rows(out), new, "--check --base does not list exactly the added retries: " + out)
         self.assertEqual(code, 1, "--check --base exits %d on an added retry, not 1" % code)
-        self.assertEqual(self.old_count(out), 1, "--check --base does not count the old retry as old")
+        self.assertEqual(self.old_count(out), 2, "--check --base does not count the two untouched retries as old")
         self.assertIn("time-pinned-ok does not keep a retry", out,
                       "the retry remedy does not say that the keep marker keeps no retry")
 
@@ -3372,6 +3385,8 @@ class RetryTest(FinderCase):
                                   "export default defineConfig({ retries: 3 });"), "retries: 3"),
             "cypress.config.js": (src("module.exports = {", "  retries: { runMode: 2, openMode: 0 },", "};"),
                                   "runMode"),
+            "web/vitest.workspace.ts": (src('import { defineWorkspace } from "vitest/config";',
+                                            "export default defineWorkspace([{ test: { retry: 4 } }]);"), "retry: 4"),
         })
 
     def test_retries_that_are_zero_on_one_branch_only(self):
@@ -3401,6 +3416,28 @@ class RetryTest(FinderCase):
                 "  retries: 1,",
                 "});",
             ), "retries: 1"),
+        })
+
+    def test_a_retry_in_the_options_of_a_vitest_test(self):
+        self.assert_each({
+            "web/load.test.ts": (src(
+                'import { it } from "vitest";',
+                'const banner = `',
+                '  it("in a template", { retry: 9 }, fn);',
+                '`;',
+                '// it("in a comment", { retry: 9 }, fn);',
+                'const client = makeClient({ retry: 9 });',
+                "const note = \"Don't /* stop\";",
+                'it("loads // all", { retry: 2 }, async () => {});',
+                'it("saves", async () => {}, { retry: 3 });',
+                'it("sends", {',
+                '  retry: 4,',
+                '}, async () => {});',
+                'it("once", { retry: 0 }, async () => {});',
+                'it("calls", async () => {',
+                '  await client.get("/x", { retry: 9 });',
+                '});',
+            ), "retry: 2", "retry: 3", "retry: 4"),
         })
 
     def test_retry_tests_on_failure_switch_in_a_workflow(self):
@@ -3440,8 +3477,28 @@ class RetryTest(FinderCase):
                 "jobs:", "  e2e:", "    steps:",
                 '      - run: playwright test --grep "a;b" --retries=2',
                 '      - run: playwright test --grep "@a && @b" --retries=2',
-                "      - run: playwright test --shard=$(cat s | head -1) --retries=2"),
-                '"a;b"', "@a && @b", "--shard="),
+                "      - run: playwright test --shard=$(cat s | head -1) --retries=2",
+                '      - run: playwright test --grep "curl|wget" --retries=2'),
+                '"a;b"', "@a && @b", "--shard=", '"curl|wget"'),
+            # a folded block is one command; a literal block's lines and the next step are not
+            ".github/workflows/folded.yml": (src(
+                "jobs:", "  e2e:", "    steps:",
+                "      - run: >",
+                "          npx playwright test",
+                "          --retries=2",
+                "      - name: unit",
+                "        run: >-",
+                "          npx playwright test",
+                "          --retries=3",
+                "      - run: >+",
+                "          npx playwright test",
+                "          --retries=4",
+                "      - run: ./sync-tool --retries=5",
+                "      - run: |",
+                "          npx playwright test",
+                "          ./sync-tool --retries=6"),
+                "--retries=2", "--retries=3", "--retries=4"),
+            "scripts/venv.sh": (SH_HEAD + src('"${VENV}/bin/pytest" --retries 2'), "--retries 2"),
             "plugin.mk": (src("unit:", "\tpytest --retries 2"), "pytest --retries"),
         })
 
@@ -3450,7 +3507,16 @@ class RetryTest(FinderCase):
             "jobs:", "  e2e:", "    steps:",
             "      - run: npm run e2e -- --retries=2",
             "      - run: npm test -- --retry=3",
-        ), "--retries=2", "--retry=3")
+            "      - run: npm --prefix app test -- --retries=4",
+            "      - run: npm --prefix app run e2e -- --retries=5",
+            "      - run: pnpm --filter web test --retries=6",
+            "      - run: npm run -w web e2e -- --retries=7",
+            "      - run: yarn workspace web e2e --retries=8",
+            "      - run: npm --prefix app run build -- --retries=9",
+            "      - run: pnpm --filter web build --retries=9",
+            "      - run: npm run -w web build -- --retries=9",
+            "      - run: yarn workspace web build --retries=9",
+        ), "--retries=2", "--retry=3", "--retries=4", "--retries=5", "--retries=6", "--retries=7", "--retries=8")
 
     def test_a_test_command_run_again_when_it_fails(self):
         self.assert_listed("Makefile", src("test:", "\tnpm test || npm test"), "||")
@@ -3465,6 +3531,12 @@ class RetryTest(FinderCase):
         self.assertIn(self.retry_rows(), [{(".github/workflows/again.yml", lineno(text, n))}
                                           for n in ("nick-fields/retry", "command:")],
                       "a retry action round a test command is not listed once, at its `uses:` or `command:` line")
+        flagged = text.replace("npm test", "npm --prefix app test")
+        self.put(".github/workflows/again.yml", flagged)
+        self.put(".github/workflows/built.yml", text.replace("npm test", "npm --prefix app run build"))
+        self.assertIn(self.retry_rows(), [{(".github/workflows/again.yml", lineno(flagged, n))}
+                                          for n in ("nick-fields/retry", "command:")],
+                      "a retry action round `npm --prefix app test` is not the one retry listed")
 
     def test_the_docstring_names_each_blind_spot(self):
         with open(MODULE, encoding="utf-8") as f:
@@ -3472,7 +3544,7 @@ class RetryTest(FinderCase):
         spots = doc.partition("Test retries, read apart")[2].partition("Blind spots")[2].split("\n\n")[0]
         spots = " ".join(spots.split())
         forms = (r"if ! npm test", r"npm test \|\| \{", r"shell loop", r"--rerun-fails", r"NEXTEST_RETRIES", r"number_of_retries", r"\bvite\b",
-                 r"mark\.flaky")
+                 r"mark\.flaky", r"npm test \|\| \(sleep", r"\$ARGS")
         self.assertEqual([p for p in forms if not re.search(p, spots)], [],
                          "the docstring's Blind spots does not name these forms that are left out")
 
@@ -3603,6 +3675,9 @@ class RetryTest(FinderCase):
             "Makefile": src("stress:", "\tnpx playwright test --repeat-each=20",
                             "\txcodebuild test -test-iterations 20 -run-tests-until-failure"),
             "App/Stress.xctestplan": src('{ "defaultOptions" : { "testRepetitionMode" : "untilFailure" } }'),
+            ".github/workflows/stress.yml": src("jobs:", "  stress:", "    steps:", "      - run: >",
+                                                "          xcodebuild test -test-iterations 20",
+                                                "          -run-tests-until-failure"),
         }, "a stress run")
 
     def test_a_comment_is_clean(self):
@@ -3666,6 +3741,8 @@ class RetryTest(FinderCase):
                             "\tnpm --prefix web install --retries 5 vitest",
                             "\tyarn global add --retries 5 playwright",
                             "\tpip install --retries 10 pytest-retry"),
+            "scripts/venv-deps.sh": SH_HEAD + src('"$PIP" install --retries 10 pytest',
+                                                  '"${VENV}/bin/pip" install --retries 10 playwright'),
             "scripts/deps.mjs": src('import { spawnSync } from "node:child_process";',
                                     'spawnSync("npm", ["install", "--retries", "5", "vitest"]);'),
             "scripts/push.py": src("import subprocess", "",
