@@ -932,9 +932,13 @@ MIXED_FILES = {**BASE_FILES, "src/clean.py": "z = 0\n"}
 
 
 def _put_commit(where, files, message):
-    """Write each (path, text) of `files` under `where`, and commit them in one commit."""
+    """Write each (path, text) of `files` under `where`, and commit them in one commit. A text of None deletes
+    the path."""
     for rel, text in files:
-        write(os.path.join(where, rel), text)
+        if text is None:
+            os.remove(os.path.join(where, rel))
+        else:
+            write(os.path.join(where, rel), text)
     _must(where, "add", "-A")
     _must(where, *IDENT, "commit", "-q", "-m", message)
 

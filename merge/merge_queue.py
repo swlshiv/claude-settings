@@ -39,7 +39,7 @@ def take_out_refusal(info, h, repo_dir=None):
     """-> why this session may not take `info`'s pull request out of the queue (it is not its own), or None. A lane: lane_own_pr_refusal. A session with a merge role or a cloud
     session id: the body holds its own link (own_session_link). A cloud session with no readable id cannot be shown to own any pull request, so it is refused. A local session with no cloud id is unjudged, as --confirm and --ready leave it."""
     from override import remote_session_id
-    if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true" and remote_session_id() is None:
+    if _m.is_cloud() and remote_session_id() is None:
         return "this cloud session's id cannot be read, so it cannot be shown to own this pull request and may not take it out of the queue."
     record = _m.read_merge_record(repo_dir)
     if record and record["role"] == _m.LANE_ROLE:
@@ -53,7 +53,7 @@ def take_out(n, host, lock, info, session="", repo_dir=None):
     The queue read and the removal run under the merge lock, as an enqueue does, so no enqueue of this tool slips between them.
     An entry that is being built stays in. On a computer those are the first max_entries_to_build entries of the queue; the number is the base's merge_queue rule's, never one of this code's.
     A cloud session has no GraphQL, so it reads no queue order: Host.cloud_dequeue judges the entry and sends the removal by REST."""
-    cloud = _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+    cloud = _m.is_cloud()
     if info["state"] != "OPEN":
         raise _m.Stop(f"the pull request is {info['state']}. Nothing was taken out {_m.QUEUE_CITE}")
     why = take_out_refusal(info, host, repo_dir)
@@ -139,7 +139,7 @@ def queue_clash(host, wt, n, sha, base_ref):
         entries = [(m, head) for m, head in queued if m != n]
     except _m.Stop as e:  # an unreadable queue refuses: a clash with an entry ahead cannot be ruled out (READ_CITE)
         raise type(e)(f"cannot read the merge queue, so a clash of #{n} with an entry ahead cannot be ruled out {_m.READ_CITE}. Nothing was enqueued. Run again.\n{e}") from e
-    if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # the REST read sees the entries that have a branch and those the newest events name
+    if _m.is_cloud():  # the REST read sees the entries that have a branch and those the newest events name
         window = ((host.queue_rule() or {}).get("parameters") or {}).get("max_entries_to_build")
         if not isinstance(window, int) or len(queued) >= window:
             _m.say(f"merge: the merge queue fills its build window ({len(queued)} entries read), and a cloud session cannot see a later entry that an old event added, so a clash with one is unread.")
@@ -178,7 +178,7 @@ def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
                 host.post_comment(n, "Checks lifted for the enqueue of this pull request (merge tool):\n\n" + "\n".join(f"- {line}" for line in body.splitlines()))
             except _m.Stop as e:
                 _m.say(f"merge: #{n} UNKNOWN: the comment that names the lifted checks was not posted: {e}")
-    cloud = _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+    cloud = _m.is_cloud()
     ok, why = host.cloud_enqueue(n, sha) if cloud else host.enqueue(n, sha)
     if ok is None:
         note_lifts()  # the queue may still merge it on this run's proof
