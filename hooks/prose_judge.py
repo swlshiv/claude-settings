@@ -55,7 +55,7 @@ COMMON = (
     "and no superseded ruling kept beside the new one). "
 )
 ONE_TIME = (
-    "Rule: one-time yes (the owner's yes to one act that ends, such as one merge, build, edit, session or run, "
+    "Rule: questions-go-to-owner (a one-time yes, the owner's yes to one act that ends, such as one merge, build, edit, session or run, "
     "never goes in a decision record. Refuse only new text that adds one; its homes are an entry in "
     "roadmap/rulings/ that names its step, or `once:<act>` in the session's feedback log, and the reason names "
     "both. Allow: a standing grant (what any session may do, again and again); a rule or choice about how things "
