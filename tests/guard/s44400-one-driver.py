@@ -298,7 +298,10 @@ def od_interrupt(story):
 def od_interrupt_not_last(story):
     story.sim("allow", "a1")
     story.sim("deny", "a2")  # no transcript on disk
-    for last, earlier in ((OD_DONE, ()), (OD_DONE, (od_said(OD_INTERRUPT),)), (od_said("go on"), ())):
+    # The last shape is an agent's own reply that quotes the note: only the harness's user record ends a hold.
+    quoted = {"type": "assistant", "isSidechain": True,
+              "message": {"role": "assistant", "content": [{"type": "text", "text": OD_INTERRUPT}]}}
+    for last, earlier in ((OD_DONE, ()), (OD_DONE, (od_said(OD_INTERRUPT),)), (od_said("go on"), ()), (quoted, ())):
         path = story.agent_transcript("a1", last, earlier=earlier)
         story.sim("deny", "a2")
         story.sim("deny", "main")
@@ -333,13 +336,20 @@ def od_session_kept(story):
     # A start time far from the live process's own reads "cannot tell", not dead.
     unsure = dict(story.live(OD_S2), startedAt=story.live(OD_S2)["startedAt"] - 999999999)
     for what, records in (("cannot tell", (unsure,)), ("one dead and one live", (gone, story.live(OD_S2))),
-                          ("an unparsable record file", ("{not json",))):
+                          ("an unparsable record file", ("{not json",)), ("a record file that holds a list", ("[]",))):
         story.records(OD_S2, *records)
         story.sim("deny", "main")
         story.sim("deny", "a1")
         if story.fault:
             return "%s: %s" % (what, story.fault)
     story.records(OD_S2)
+    # The caller's own session needs no record to keep its agent's hold.
+    story.records(OD_S1)
+    story.sim("allow", "a1", device=OD_V)
+    story.sim("deny", "a2", device=OD_V)
+    story.sim("deny", "main", device=OD_V)
+    if story.fault:
+        return "the caller's own session has no record: %s" % story.fault
     folder = os.path.join(story.config, "sessions")
     if os.name != "nt" and os.geteuid() != 0:
         os.chmod(folder, 0)
@@ -380,6 +390,9 @@ def od_restart(story):
 @od_case("idle", "another session's main-loop hold is dropped when that session reads idle")
 def od_idle(story):
     story.sim("allow", "other")
+    story.sim("deny", "a1")
+    # One busy record of two keeps it: every live record must read idle.
+    story.records(OD_S2, story.live(OD_S2, "idle"), story.live(OD_S2))
     story.sim("deny", "a1")
     story.records(OD_S2, story.live(OD_S2, "idle"))
     story.sim("allow", "a1")
