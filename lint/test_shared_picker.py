@@ -741,6 +741,24 @@ class HelperNamesCase(Answers):
                 ("__getattr__", USE_ONE, "def __getattr__(name):\n    return two\n", ""),
                 ("a star import in the helper", USE_ONE, "", "from os.path import *\n"),
                 ("a decorator the helper defines", USE_ONE, "@mark\ndef three():\n    pass\n", mark),
+                ("a decorator the helper binds by another call", USE_ONE, "@needs\ndef three():\n    pass\n",
+                 mark + "needs = mark(print)\n"),
+                ("a skip name that is bound again", USE_ONE, "@needs\ndef three():\n    pass\n",
+                 mark + "import unittest\nneeds = unittest.skip('x')\nneeds = mark\n"),
+                ("a decorator on a method", USE_ONE, "class Jobs:\n    @mark\n    def job(self):\n        pass\n", mark),
+                ("a metaclass", USE_ONE, "class Job(metaclass=Meta):\n    pass\n", "class Meta(type):\n    pass\n\n\n"),
+                ("__init_subclass__", USE_ONE, "class Job(Base):\n    pass\n",
+                 "class Base:\n    def __init_subclass__(cls):\n        pass\n\n\n"),
+                ("__init_subclass__ of an imported base", USE_ONE, "class Job(Base):\n    pass\n",
+                 "from tests.base import Base\n"),
+                ("a product decorator", USE_ONE, "@register\ndef job():\n    pass\n", "from app import register\n"),
+                ("an atexit decorator", USE_ONE, "@atexit.register\ndef job():\n    pass\n", "import atexit\n"),
+                ("an annotation that calls", USE_ONE, "def three(x: mark(print)):\n    pass\n", mark),
+                ("a name bound twice", "from tests.rig import parse\n",
+                 "def parse():\n    pass\n\n\nfrom tests.marks import mark as parse\n", ""),
+                ("a global that a function changes", USE_ONE, "def arm():\n    global HOOK\n    HOOK = two\n",
+                 "HOOK = None\n"),
+                ("a value that a function mutates", USE_ONE, "def arm():\n    REG.append(two)\n", "REG = []\n"),
                 ("a decorator another helper defines", USE_ONE, "@mark\ndef three():\n    pass\n",
                  "from tests.marks import mark\n"),
                 ("globals()", "from tests.rig import find\n", "def find():\n    return globals()['two']\n", ""),
@@ -749,6 +767,8 @@ class HelperNamesCase(Answers):
             with self.subTest(label):
                 files = rig_files(more, head, a=text)
                 files["tools/tests/marks.py"] = mark
+                files["tools/tests/base.py"] = "class Base:\n    def __init_subclass__(cls):\n        pass\n"
+                files["tools/app.py"] = "def register(f):\n    return f\n"
                 self.picks(files, {TWO: ["a"]}, label)
 
     def test_what_runs_when_a_helper_is_imported_always_counts(self):
@@ -780,6 +800,53 @@ class HelperNamesCase(Answers):
                  "class T:\n    pass\n")):
             with self.subTest(label):
                 self.picks(rig_files(more, cond, a=text), {TOP: ["a"], TWO: []}, label)
+
+    def test_a_helper_that_applies_a_skip_condition_still_reads_by_name(self):
+        # A skip condition registers nothing, so it hides no name of the helper that applies it.
+        use = "@needs\nclass Three:\n    pass\n"
+        for label, call in (("skip", "skip('x')"), ("skipIf", "skipIf(False, 'x')"),
+                            ("skipUnless", "skipUnless(True, 'x')")):
+            bound = "import unittest\nneeds = unittest.%s\n" % call
+            for home, head in (("its own", bound), ("another helper's", "from tests.marks import needs\n")):
+                with self.subTest(label, home=home):
+                    files = rig_files(use, head, a=USE_ONE)
+                    files["tools/tests/marks.py"] = bound
+                    self.picks(files, {ONE: ["a"], TWO: []}, "%s, %s" % (label, home))
+
+    def test_a_decorator_that_registers_nothing_keeps_the_helper_read_by_name(self):
+        method = "class Three:\n    @%s\n    def go(cls):\n        pass\n"
+        function = "@%s\ndef three():\n    pass\n"
+        for label, head, more in (
+                ("staticmethod", "", method % "staticmethod"),
+                ("classmethod", "", method % "classmethod"),
+                ("property", "", method % "property"),
+                ("functools", "import functools\n", function % "functools.lru_cache(None)"),
+                ("contextmanager", "import contextlib\n", function % "contextlib.contextmanager"),
+                ("dataclass", "from dataclasses import dataclass\n", "@dataclass\nclass Three:\n    x: int = 0\n"),
+                ("skip on a method", "import unittest\n", method % "unittest.skip('x')"),
+                ("mock.patch", "from unittest import mock\n", function % "mock.patch('os.sep', '/')"),
+                ("a plain base", "class Base:\n    pass\n\n\n", "class Three(Base):\n    pass\n")):
+            with self.subTest(label):
+                self.picks(rig_files(more, head, a=USE_ONE), {ONE: ["a"], TWO: []}, label)
+
+    def test_the_module_fixtures_of_a_helper_count_though_no_name_reads_them(self):
+        # unittest runs them for a test class that a suite borrows. A function of any other name is the control.
+        for name, want in (("setUpModule", ["a"]), ("tearDownModule", ["a"]), ("unused", [])):
+            with self.subTest(name):
+                files = rig_files("def %s():\n    mod.start()\n" % name, "import mod\n", a=USE_ONE)
+                files["tools/mod.py"] = "leaf = 1\n"
+                self.picks(files, {"tools/mod.py": want}, name)
+        prep = "import mod\n\n\ndef start():\n    mod.start()\n\n\nsetUpModule = start\n"
+        for label, head, more in (
+                ("setUpModule assigned", "import mod\n", "def _prep():\n    mod.start()\n\n\nsetUpModule = _prep\n"),
+                ("tearDownModule assigned", "import mod\n",
+                 "def _prep():\n    mod.stop()\n\n\ntearDownModule = _prep\n"),
+                ("setUpModule imported", "from tests.prep import setUpModule\n", ""),
+                ("imported under the name", "from tests.prep import start as setUpModule\n", "")):
+            with self.subTest(label):
+                files = rig_files(more, head, a=USE_ONE)
+                files.update({"tools/mod.py": "leaf = 1\n", "tools/tests/prep.py": prep})
+                self.picks(files, {"tools/mod.py": ["a"]}, label)
 
     def test_a_suite_that_a_suite_imports_is_given_only_the_names_used(self):
         for label, text in (("from import", "from test_a import one\n"),
