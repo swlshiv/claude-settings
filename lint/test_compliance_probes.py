@@ -9915,7 +9915,8 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
         for text in ('server &\nP=$!\nsleep 1\nkill "$P"\n',
                      "trap 'kill $(jobs -p)' EXIT\nserver &\nwait\n",
                      'server &\nP=$!\n(sleep 5; kill "$P") &\n',
-                     'PIDS=""\nserver &\nPIDS="$PIDS $!"\nworker &\nPIDS="$PIDS $!"\nkill $PIDS\n'):
+                     'PIDS=""\nserver &\nPIDS="$PIDS $!"\nworker &\nPIDS="$PIDS $!"\nkill $PIDS\n',
+                     'server &\nPID=$!\nstop() { kill "$PID"; }\n'):
             with self.subTest(script=text):
                 self.passes(self.repo({"serve.sh": PORT_CHECK + text}))
 
@@ -9926,6 +9927,7 @@ class ScriptsRows(ChildFileSteps, unittest.TestCase):
         for text in ("kill $(lsof -t -i:3000)\n", 'P=$(lsof -t -i:3000); kill "$P"\n',
                      'server &\nP=$!\nQ=$(lsof -t -i:3000)\nkill "$P" "$Q"\n', 'pkill -P "$SERVER_PID"\n',
                      "command pkill node\n", "kill $(pgrep node)\n",
+                     "ctl() { pkill node; }\n", "ctl () { killall node; }\n", "function ctl { pkill node; }\n",
                      "trap 'kill $(jobs -p) $(lsof -t -i:3000)' EXIT\n",
                      PORT_CHECK + '(sleep 5; kill $(lsof -t -i:3000)) &\n',
                      PORT_CHECK + 'server &\nPIDS="$OTHER $!"\nkill $PIDS\n',
