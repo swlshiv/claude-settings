@@ -186,9 +186,10 @@ class Row(str):
 class Lst:
     """One list: where its opener is, the last line it spans, and its distinct strings."""
 
-    def __init__(self, path, line, end, strings, key=None):
+    def __init__(self, path, line, end, strings, key=None, call=False):
         self.path, self.line, self.end, self.strings = path, line, end, frozenset(strings)
         self.key = key  # a JSON array's `<file>#<json path>`, the key of its JSON_KEPT row
+        self.call = call  # the argument vector of a program: a call, no list of facts
 
 
 class Const:
@@ -229,10 +230,108 @@ def parse_python(path, text):
         raise Unread("%s: does not parse: %s" % (path, e))
 
 
+# The programs a list may start with, and the callables that start a program. `run` and `call` are too common a name to
+# count unless `subprocess` or `_nowindow` owns them.
+PROGRAMS = frozenset(("ffmpeg", "ffprobe", "git", "gh", "python", "python3", "node", "npm", "npx", "xcodebuild", "xcrun",
+                      "swift", "bash", "sh", "pwsh", "powershell", "docker", "curl", "rsync", "ssh", "osascript",
+                      "codesign", "launchctl", "magick", "brew", "pip", "uv", "cargo", "sips", "plutil"))
+SPAWNS = frozenset(("Popen", "check_output", "check_call", "run_until_hang", "spawn", "spawnSync", "execFile",
+                    "execFileSync", "Process", "create_subprocess_exec", "execv", "execve", "execvp", "execvpe"))
+SPAWN_OWNERS = frozenset(("subprocess", "_nowindow"))
+
+
+def starts_program(items):
+    """True when `items`, the values of a list in order (None for one that is no literal), start with a program's name and
+    hold an option word."""
+    head = items[0] if items else None
+    return (isinstance(head, str) and head.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".exe") in PROGRAMS
+            and any(isinstance(i, str) and len(i) > 1 and i.startswith("-") for i in items[1:]))
+
+
+def called_name(func):
+    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+
+
+def spawn_argument(call, helpers):
+    """The expression `call` hands to a program as its argument vector, or None. `helpers` is {name: (parameter,
+    position)} of the file's own functions that hand a parameter on."""
+    name, func = called_name(call.func), call.func
+    owned = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in SPAWN_OWNERS
+    param, position = helpers.get(name, (None, 0))
+    if param is None and not (name in SPAWNS or (owned and name in ("run", "call"))):
+        return None
+    for keyword in call.keywords:
+        if keyword.arg == (param or "args"):
+            return keyword.value
+    return call.args[position] if len(call.args) > position else None
+
+
+def argv_parts(expr):
+    """The nodes that make up an argument vector: `expr`, and each operand, star and branch of it."""
+    yield expr
+    if isinstance(expr, (ast.List, ast.Tuple)):
+        for element in expr.elts:
+            if isinstance(element, ast.Starred):
+                yield from argv_parts(element.value)
+    elif isinstance(expr, ast.BinOp):
+        yield from argv_parts(expr.left)
+        yield from argv_parts(expr.right)
+    elif isinstance(expr, ast.IfExp):
+        yield from argv_parts(expr.body)
+        yield from argv_parts(expr.orelse)
+
+
+def scope_nodes(scope):
+    """Each node of a module or a function, without the functions and classes inside it."""
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            stack.extend(ast.iter_child_nodes(node))
+
+
+def argv_nodes(tree):
+    """The ids of the list nodes of a module that are an argument vector: handed to a spawn, directly, through a function
+    of this file, or through a name of the same scope that is built up first."""
+    scopes = [tree] + [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    bodies = [(scope, list(scope_nodes(scope))) for scope in scopes]
+    helpers, out = {}, set()
+    while True:
+        before = len(helpers)
+        for scope, nodes in bodies:
+            handed = [a for n in nodes if isinstance(n, ast.Call) for a in [spawn_argument(n, helpers)] if a is not None]
+            parts = [part for a in handed for part in argv_parts(a)]
+            names = {p.id for p in parts if isinstance(p, ast.Name)}
+            for node in nodes:
+                if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    if node.value is not None and any(isinstance(t, ast.Name) and t.id in names for t in targets):
+                        parts.extend(argv_parts(node.value))
+                elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args
+                      and node.func.attr in ("extend", "append", "insert") and isinstance(node.func.value, ast.Name)
+                      and node.func.value.id in names):
+                    parts.extend(argv_parts(node.args[-1]))
+            out.update(id(p) for p in parts if isinstance(p, (ast.List, ast.Tuple)))
+            if scope is not tree:
+                params = [a.arg for a in scope.args.posonlyargs + scope.args.args]
+                skip = 1 if params[:1] in (["self"], ["cls"]) else 0
+                spread = [scope.args.vararg.arg] if scope.args.vararg else []
+                for part in parts:
+                    if isinstance(part, ast.Name) and part.id in params[skip:]:
+                        helpers[scope.name] = (part.id, params.index(part.id) - skip)
+                    elif isinstance(part, ast.Name) and part.id in spread:
+                        out.update(id(a) for _, other in bodies for n in other if isinstance(n, ast.Call)
+                                   and called_name(n.func) == scope.name for a in n.args
+                                   if isinstance(a, (ast.List, ast.Tuple)))
+        if len(helpers) == before:
+            return out
+
+
 def python_lists(path, text):
     """Every list, set, tuple and dict display of a Python file, with the str constants it holds directly."""
     tree = parse_python(path, text)
-    out = []
+    out, argv = [], argv_nodes(tree)
     for node in ast.walk(tree):
         if isinstance(node, (ast.List, ast.Set, ast.Tuple)):
             items = node.elts
@@ -242,7 +341,9 @@ def python_lists(path, text):
             continue
         strings = {i.value for i in items if isinstance(i, ast.Constant) and isinstance(i.value, str) and i.value}
         if len(strings) >= FLOOR:
-            out.append(Lst(path, node.lineno, node.end_lineno, strings))
+            call = id(node) in argv or (isinstance(node, (ast.List, ast.Tuple)) and starts_program(
+                [i.value if isinstance(i, ast.Constant) else None for i in items]))
+            out.append(Lst(path, node.lineno, node.end_lineno, strings, call=call))
     return out
 
 
@@ -308,7 +409,7 @@ def json_lists(path, text):
         strings = {v for v in values if isinstance(v, str) and v}
         if len(strings) >= FLOOR:
             out.append(Lst(path, bisect.bisect_left(newlines, start) + 1, bisect.bisect_left(newlines, end) + 1, strings,
-                           "%s#%s" % (path, where.get(id(values), ""))))
+                           "%s#%s" % (path, where.get(id(values), "")), call=starts_program(values)))
     return out
 
 
@@ -948,11 +1049,13 @@ def value_homes(root, by_path, texts, candidates, named):
     return unknown
 
 
-def scan_all(root, keep=None):
+def scan_all(root, keep=None, calls=True):
     """(rows, unknown lines, number of copied values) on the whole tree of `root`, printing nothing. `keep(path)`, when
-    given, limits the files that are judged and that may be a home."""
+    given, limits the files that are judged and that may be a home. `calls` false leaves out each list that is the
+    argument vector of a program (`Lst.call`)."""
     paths = [p for p in tracked(root) if keep is None or keep(p)]
     lists, unknown = read_tree(root, paths)
+    lists = [lst for lst in lists if calls or not lst.call]
     comments = {}
 
     def comments_of(path):

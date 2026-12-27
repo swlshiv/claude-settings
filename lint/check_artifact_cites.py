@@ -75,14 +75,22 @@ def record_files(root, kind):
     """[(path relative to root with `/`, text)] of each .md under the folders of layout kind `kind`: a repo that is not
     rolled out to the layout may keep its records at either of `layout.candidates`."""
     found = []
+
+    def unread(err):
+        if not isinstance(err, (FileNotFoundError, NotADirectoryError)):  # a folder that is not there holds no record
+            raise Unknown("%s cannot be read (%s)" % (err.filename, err.strerror))
+
     for place in layout.candidates(root, kind):
-        for folder, names, files in os.walk(os.path.join(root, *place.split("/"))):
+        for folder, names, files in os.walk(os.path.join(root, *place.split("/")), onerror=unread):
             names.sort()
             for name in sorted(files):
                 if name.endswith(".md"):
                     full = os.path.join(folder, name)
-                    with open(full, encoding="utf-8", errors="replace") as handle:
-                        found.append((os.path.relpath(full, root).replace(os.sep, "/"), handle.read()))
+                    try:
+                        with open(full, encoding="utf-8", errors="replace") as handle:
+                            found.append((os.path.relpath(full, root).replace(os.sep, "/"), handle.read()))
+                    except OSError as err:
+                        raise Unknown("%s cannot be read (%s)" % (full, err.strerror))
     return found
 
 

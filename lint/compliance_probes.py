@@ -258,14 +258,15 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
   file, or one built from parts that are not in the file.
 stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
   one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
-  new place the checker names (STALE003 <cite> moved to <path>). Not counted: a path with `...`, a new place named
-  notes.md or README.md, and a dead path with no new place. n/a: no tracked .md. A git or file read that fails is unknown.
+  new place the checker names (STALE003 <cite> moved to <path>) and is that file: git renamed the one into the other, or
+  both sit in a folder of one name. Not counted: a path with `...`, a new place named notes.md or README.md, and a dead
+  path with no new place. n/a: no tracked .md. A git or file read that fails is unknown.
 artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cite in a decision or a debt, by
   lint/check_artifact_cites.py `check`, one item per find. A find in a roadmap step is shown and not counted. With no
   record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
 lists: a list or a value that two product files of the child spell, by lint/check_copied_lists.py `scan_all`, one
   `  <path> line <n>: gap - held by <home>:<line>` item each. A test, fixture, snapshot or records/ file is neither copy
-  nor home. A name of GitHub's workflow syntax is none. A copy-of marker or a JSON_KEPT row that no longer holds is
+  nor home. A name of GitHub's workflow syntax is none, nor is the argument vector of a program. A copy-of marker or a JSON_KEPT row that no longer holds is
   not read. n/a: no tracked .py, .json or workflow file. A file that
   does not read is unknown.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
@@ -5059,6 +5060,36 @@ def graded(group, items, notes):
     return finish(group, notes, "in shape", 0)
 
 
+def renames(root):
+    """{old path: {each path git's rename detection says it became}} over the history of HEAD."""
+    done = git_ok(root, "-c", "core.quotepath=off", "log", "-M", "--diff-filter=R", "--name-status", "--format=", "-z", "HEAD")
+    if done is None or done.returncode != 0:
+        raise CannotRun("git log: the renames cannot be read")
+    fields = (f.lstrip("\n") for f in done.stdout.decode("utf-8", "replace").split("\0"))
+    fields = [f for f in fields if f]
+    found = {}
+    for old, new in zip(fields[1::3], fields[2::3]):
+        found.setdefault(old, set()).add(new)
+    return found
+
+
+def is_move(cite, new, renamed):
+    """True when the gone path `cite` and `new`, the one tracked file of its name, are one file: git renamed the one into
+    the other, in one step or more (like content), or both sit in a folder of one name."""
+    if posixpath.basename(posixpath.dirname(cite)) == posixpath.basename(posixpath.dirname(new)):
+        return True
+    seen, left = set(), [cite]
+    while left:
+        path = left.pop()
+        if path == new:
+            return True
+        for after in renamed().get(path, ()):
+            if after not in seen:
+                seen.add(after)
+                left.append(after)
+    return False
+
+
 def probe_stale_cites(root):
     if not any(rel.endswith(".md") for rel in tracked(root)):
         return finish("stale-cites", [], "n/a - no tracked .md file", 0)
@@ -5068,13 +5099,15 @@ def probe_stale_cites(root):
     except (stale_cites.Unknown, OSError) as err:
         raise CannotRun(one_line(err))
     items = []
+    renamed = functools.lru_cache(maxsize=1)(lambda: renames(root))  # one git log, and none without a dead path to judge
     for (rel, number, code), messages in sorted(found.items()):
         for message in messages:
             if code == "STALE003":
                 # Only a move counts. A record may speak of a file that is gone, `...` elides a path, and a file name
                 # as common as these two says nothing about where this one went.
                 moved = message.moved_to
-                if not moved or "..." in message.cite or posixpath.basename(moved) in ("notes.md", "README.md"):
+                if not moved or "..." in message.cite or posixpath.basename(moved) in ("notes.md", "README.md") \
+                        or not is_move(message.cite, moved, renamed):
                     continue
                 message = "%s moved to %s" % (message.cite, moved)
             items.append("  %s line %d: gap - %s %s" % (rel, number, code, message))
@@ -5106,7 +5139,8 @@ def probe_lists(root):
     try:
         if not copies.tracked(root):
             return finish("lists", [], "n/a - no tracked .py, .json or workflow file", 0)
-        rows, unread, _ = copies.scan_all(root, lambda rel: not (copies.is_test(rel) or NOT_PRODUCT.search(rel)))
+        rows, unread, _ = copies.scan_all(root, lambda rel: not (copies.is_test(rel) or NOT_PRODUCT.search(rel)),
+                                          calls=False)
     except (copies.Unread, OSError) as err:
         raise CannotRun(one_line(err))
     items = []
