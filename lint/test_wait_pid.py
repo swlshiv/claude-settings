@@ -25,6 +25,8 @@ a fake `ps` first on PATH. The fake sends the ownership reads (`ppid=`, `comm=`)
 """
 import ast
 import contextlib
+import importlib.machinery
+import importlib.util
 import io
 import os
 import re
@@ -538,7 +540,12 @@ class T(unittest.TestCase):
         self.assertEqual(r.rc, 124, r.out)
         with open(polls, encoding="utf-8") as handle:
             count = len(handle.read().splitlines())
-        self.assertEqual(count, 4, "--timeout 1 at a 0.25 s poll is 4 polls on the fake clock: " + r.out)
+        # the helper's own interval: it polls slower off Linux, where each poll starts `ps`
+        loader = importlib.machinery.SourceFileLoader("wait_pid_helper", WP)
+        helper = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(helper)
+        self.assertEqual(count, round(1 / helper.POLL),
+                         "--timeout 1 at a %s s poll, on the fake clock: %s" % (helper.POLL, r.out))
         self.assertTrue(alive(pid), "wait-pid must not stop the pid it waits on")
 
     # Arguments.
