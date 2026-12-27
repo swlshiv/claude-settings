@@ -121,7 +121,7 @@ def _locked(judge):
 
 def _interrupted(transcript, agent: str) -> bool:
     """True when the last record of the agent's transcript says the harness ended it: the interrupt note (TaskStop or
-    Esc), or a terminal API error. An agent goes on after any other API error."""
+    Esc), or a terminal API error. Any other API error keeps the hold."""
     if not isinstance(transcript, str) or not transcript:
         return False
     import override

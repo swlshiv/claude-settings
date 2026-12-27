@@ -44,7 +44,7 @@ Two sessions or agents tap, type or click the same device, tab or screen, and ea
 - After an Esc of the main loop while background work keeps the session `busy`, the hold stays until the next turn end.
 - Whether a session's status turns `idle` after Esc is unmeasured.
 - Whether a stopped workflow's agents end on the interrupt note is unmeasured.
-- An API error with any other `error` value keeps the hold, `server_error` included: an agent goes on after a lost connection or a sleep.
+- An API error with any other `error` value keeps the hold, `server_error` included, since an agent can go on after a lost connection or a sleep. An agent which does die on such an error keeps its hold.
 - Whether SubagentStop fires after an API error is unmeasured.
 - A separate config folder has its own hold file, so its holds and another folder's do not see each other.
 - A session that writes no session record reads as gone to another session. Which kinds of session write none is unmeasured.
