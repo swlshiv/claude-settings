@@ -26,7 +26,7 @@ Read on 2026-12-27: claude-settings main 9f3d5e3e1d; degen `roadmap` 7cb0bf9c7 a
 
 He sends or drops any unsent words on degen's old page before step 5. He uses no degen page on another account from then on.
 
-Refuter: a70706c50f90fb223, 2026-12-27, revise. Its changes are in this text.
+Refuter: refuter opus, 2026-12-27, revise (run a70706c50f90fb223). It read the first draft, not this text; its changes are in this text.
 
 ## Steps
 
