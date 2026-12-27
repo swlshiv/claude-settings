@@ -4293,6 +4293,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
     # hooks/guard_agent_tools.py holds the agent-mcp-kind rule. Its mutants meet that family's section.
     "hooks/guard_agent_tools.py": ["agent-mcp-kind"],
+    # hooks/guard_holder.py holds the one-driver rule. Its mutants meet that family's section.
+    "hooks/guard_holder.py": ["one-driver"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
 # source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each

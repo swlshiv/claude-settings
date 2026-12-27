@@ -1,0 +1,38 @@
+# Mutant rows for the one-driver rule (hooks/guard_holder.py, decision one-driver): one holder per simulator, Chrome tab
+# and screen, a read takes no hold, and a hold ends.
+# Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
+
+ROWS = [
+    ('one-driver: the refusal is never printed',
+     'if held:   # refused with the lock given back',
+     'if False:',
+     'guard', "a simulator an agent drives is refused to every other holder"),
+    ('one-driver: the session\'s hold blocks its own agent',
+     ' and not (agent and hold[:2] == [session, ""])',
+     '',
+     'guard', "the session's own hold passes to its own agent"),
+    ('one-driver: an agent\'s stop drops no hold',
+     'kept = {key: hold for key, hold in holds.items() if hold[:2] != [session, agent]}',
+     'kept = dict(holds)',
+     'guard', "a hold ends at its own agent's"),
+    ('one-driver: a hold never ages out',
+     'if now - hold[2] < HOLD_SECONDS}',
+     '}',
+     'guard', "a hold ends 600 s after its holder's last input"),
+    ('one-driver: an agent\'s unnamed simulator input passes',
+     'if not names or not all(isinstance(v, str) and UDID_RE.fullmatch(v) for v in names):',
+     'if False:',
+     'guard', "an agent's simulator input must name its device"),
+    ('one-driver: a simulator read takes a hold',
+     'if tool_input.get("action") not in SIM_INPUT_ACTIONS:',
+     'if False:',
+     'guard', "a screenshot, inspect or attach takes no hold"),
+    ('one-driver: a Chrome screenshot takes a hold',
+     'if name == "computer" and given.get("action") in CHROME_READ_ACTIONS:',
+     'if False:',
+     'guard', "a Chrome tab an agent drives is refused to every other holder"),
+    ('one-driver: every input call rewrites the state',
+     'or now - holds[key][2] >= REWRITE_SECONDS]',
+     'or True]',
+     'guard', "a read writes no hold, and a hold is rewritten at most about once a minute"),
+]
