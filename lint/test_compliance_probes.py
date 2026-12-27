@@ -11548,7 +11548,18 @@ class ChildCiAuditItems(ChildCiSteps, unittest.TestCase):
                 ("pipefail turned off again", "set -euo pipefail\nset +o pipefail\nnpm test | tail -5", "tail"),
                 ("head", "make test | head -5", "head"),
                 ("zizmor", "zizmor .github | tail -5", "tail"),
-                ("zizmor through pipx", "pipx run zizmor .github | tail -5", "tail")):
+                ("zizmor through pipx", "pipx run zizmor .github | tail -5", "tail"),
+                ("zizmor pinned by ==", "pipx run zizmor==1.11.0 .github | tail -5", "tail"),
+                ("zizmor pinned by @", "pipx run zizmor@1.11.0 .github | tail -5", "tail"),
+                ("zizmor pinned by --spec", "pipx run --spec zizmor==1.11.0 zizmor . | tail -5", "tail"),
+                ("a brace group", "{ npm run build; npm test; } 2>&1 | tail -50", "tail"),
+                ("a loop body", "for d in a b; do npm test; done | tail -5", "tail"),
+                ("through npx", "npx eslint . | tail -5", "tail"),
+                ("through uvx", "uvx zizmor .github | tail -5", "tail"),
+                ("through sudo", "sudo make check | tail -5", "tail"),
+                ("pnpm run", "pnpm run lint | tail -5", "tail"),
+                ("-v of a check that is not make", "pytest -v | tail -5", "tail"),
+                ("-n of a check that is not make", "pytest -n 4 | tail -5", "tail")):
             with self.subTest(case=case):
                 self.graded(self.other(self.run_step(script)), "pipe-exit", "gap", "job x, step Check",
                             "is piped into %s, %s" % (into, lost), "(%s)" % self.OTHER)
@@ -11572,7 +11583,10 @@ class ChildCiAuditItems(ChildCiSteps, unittest.TestCase):
                 ("the step's working directory",
                  {self.OTHER: self.workflow("      - working-directory: tools\n        run: bash run.sh\n"),
                   "tools/run.sh": piped}, "tools/run.sh"),
-                ("a script of an action", {self.ACTION: action, "actions/build/run.sh": piped}, "actions/build/run.sh")):
+                ("a script of an action", {self.ACTION: action, "actions/build/run.sh": piped}, "actions/build/run.sh"),
+                ("sourced with no pipefail",
+                 {self.OTHER: self.workflow(self.run_step("source tools/run.sh")), "tools/run.sh": piped},
+                 "tools/run.sh")):
             with self.subTest(case=case):
                 self.graded(self.files(files), "pipe-exit", "gap", " runs %s, where " % script,
                             "is piped into head, so its failure is lost")
@@ -11585,6 +11599,10 @@ class ChildCiAuditItems(ChildCiSteps, unittest.TestCase):
         with self.subTest(case="a shell text that does not parse"):
             self.graded(self.other(self.run_step("npm test 'left open | tail -5")), "pipe-exit", "unknown",
                         "a command piped into tail or head does not parse as shell; put set -o pipefail above it")
+        with self.subTest(case="a `shell:` written as a block scalar"):
+            # Folding it gives `sh`, a gap; not folding it is unknown. Neither is a pass.
+            _, lines, out = self.lines(self.other(self.run_step("npm test | tail -1", shell=">-\n          sh")), "pipe-exit")
+            self.assertFalse([line for line in lines if line.startswith("  pipe-exit: pass")], out)
 
     def test_a_pipe_that_keeps_the_exit_code_or_decides_nothing_passes(self):
         for case, script, shell in (
@@ -11596,13 +11614,18 @@ class ChildCiAuditItems(ChildCiSteps, unittest.TestCase):
                 ("a help print", "zizmor --help | head -1", None),
                 ("reads", "git log --oneline | head -3\ngrep -r TODO src | tail -5", None),
                 ("an install", "npm ci | tail -5", None),
+                ("make -v", "make -v | head -1", None),
+                ("make -n", "make -n build | head -5", None),
+                ("xcodebuild -showdestinations", "xcodebuild -showdestinations -scheme X | tail -3", None),
+                ("sourced under set -o pipefail", "set -o pipefail\n. ./tools/piped.sh", None),
+                ("sourced under a hang-shell line that names bash", "source tools/piped.sh", hang_line(shell="bash")),
                 ("a captured repo script", "first=\"$(bash tools/list.sh | head -1)\"", None),
                 ("only in a comment, a string and a heredoc",
                  "# npm test | tail -5\necho \"don't /* # npm test | tail -5\"\ncat <<'END'\nnpm test | tail -5\nEND", None),
                 ("a multi-line string", "echo \"a /* b\nnpm test | tail -5\n// c\"", None)):
             with self.subTest(case=case):
                 repo = self.files({self.OTHER: self.workflow(self.run_step(script, shell=shell)),
-                                   "tools/list.sh": "#!/bin/sh\nls\n"})
+                                   "tools/list.sh": "#!/bin/sh\nls\n", "tools/piped.sh": "npm test | tail -5\n"})
                 self.passes(repo, "pipe-exit")
         with self.subTest(case="shell bash"):
             # The group verdict is left open: `hang-stop` refuses a bare `shell: bash` in a child.
