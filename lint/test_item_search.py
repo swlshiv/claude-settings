@@ -620,7 +620,7 @@ while True:
 if slurp:
     sys.stdout.write(json.dumps(pages))
 else:
-    sys.stdout.write("".join(json.dumps(one) for one in pages))
+    sys.stdout.write(os.environ.get("PRIOR_STUB_GH_BETWEEN", "").join(json.dumps(one) for one in pages))
 '''
 # The git stand-in: logs its argv, refuses the network verbs, and runs every other verb with the real git (REAL_GIT).
 GIT_SHIM = '''#!/usr/bin/env python3
@@ -652,7 +652,7 @@ def stub_env(gh_out="[]", gh_fail=False, gh_rows=None, **answers):
     """(env, log, folder): the environment with a gh and a git stand-in first on PATH, the calls they log to `log`, and the
     folder they are written in (a folder of the run folder, removed by the caller's cleanup). `gh_rows` makes gh answer that
     many pull requests, each holding the search words, paged as GitHub pages them. `answers` sets PRIOR_STUB_GH_<NAME>:
-    error (gh fails with that message), total (total_count), incomplete (incomplete_results), repo (the one repo it holds)."""
+    error (gh fails with that message), total (total_count), incomplete (incomplete_results), repo (the one repo it holds), between (text between two pages)."""
     folder = tempfile.mkdtemp(dir=RUN)
     stubs = os.path.join(folder, "stubs")
     _test_standin.write_standin(stubs, "gh", GH_SHIM)
@@ -1102,25 +1102,30 @@ class PriorWorkTests(unittest.TestCase):
 
     def test_prior_work_counts_every_pull_request_row_the_read_returns(self):
         # Catches: a pull-request read that keeps one page (30 or 100) of 250 matching rows, so the run's count misses the
-        # rest. The count of a run with 250 rows is the count of a run with none, plus 250.
+        # rest. The count of a run with 250 rows is the count of a run with none, plus 250. White space between two pages
+        # counts the same.
         self.assert_tool()
         none_env, _, none_folder = stub_env(gh_rows=0)
         self.addCleanup(shutil.rmtree, none_folder, True)
-        rows_env, _, rows_folder = stub_env(gh_rows=250)
-        self.addCleanup(shutil.rmtree, rows_folder, True)
         _, none_lines, _ = run_with(self.repo, none_env, "--prior-work", PRIOR_WORD)
-        _, rows_lines, _ = run_with(self.repo, rows_env, "--prior-work", PRIOR_WORD)
-        without, with_rows = hit_count(none_lines), hit_count(rows_lines)
-        self.assertEqual(with_rows - without, 250,
-                         "the run counts %d pull-request hits for 250 matching rows" % (with_rows - without))
+        without = hit_count(none_lines)
+        for label, answers in (("pages end to end", {}), ("a newline between pages", {"between": "\n"})):
+            with self.subTest(pages=label):
+                rows_env, _, rows_folder = stub_env(gh_rows=250, **answers)
+                self.addCleanup(shutil.rmtree, rows_folder, True)
+                _, rows_lines, _ = run_with(self.repo, rows_env, "--prior-work", PRIOR_WORD)
+                with_rows = hit_count(rows_lines)
+                self.assertEqual(with_rows - without, 250, "%s: the run counts %d pull-request hits for 250 matching rows"
+                                 % (label, with_rows - without))
 
     def test_prior_work_at_the_pull_request_cap_says_unknown_capped_and_leaves_a_gap(self):
-        # Catches: a pull-request search that fills its cap, holds more than it returns, or that GitHub marks
+        # Catches: a pull-request search that fills its cap, returns fewer rows than its total, or that GitHub marks
         # incomplete_results, read as complete, so the sources line reads N/N over a list cut short.
         self.assert_tool()
         for label, cause, rows, answers in (("1000 rows", "capped", 1000, {}),
                                             ("4657 matches", "capped", 1000, {"total": 4657}),
-                                            ("incomplete results", "incomplete", 2, {"incomplete": 1})):
+                                            ("incomplete results", "incomplete", 2, {"incomplete": 1}),
+                                            ("2 rows of 5 matches", "", 2, {"total": 5})):
             with self.subTest(search=label):
                 env, _, folder = stub_env(gh_rows=rows, **answers)
                 self.addCleanup(shutil.rmtree, folder, True)
