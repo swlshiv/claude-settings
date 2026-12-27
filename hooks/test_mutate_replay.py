@@ -2324,18 +2324,18 @@ class SelectTests(unittest.TestCase):
                                suite_timeout=60, jobs=2, select_all=True)
         return row, {suite: runs_in(path) for suite, path in fixture["logs"].items()}, fixture
 
-    def assert_every_suite_ran(self, row, runs, fixture):
-        """Both changed suites ran their clean run and every mutant of both files, and a note of each file gives the reason."""
+    def assert_every_suite_ran(self, row, runs, fixture, clean_runs):
+        """Both changed suites ran their `clean_runs` clean runs and every mutant of both files, and a note of each file gives the reason."""
         made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", "an `all:` line ran no suite: %s %r" % (row["reason"], row["notes"]))
-        self.assertEqual(runs, dict.fromkeys(fixture["logs"], 1 + made), "an `all:` line must run every suite on "
+        self.assertEqual(runs, dict.fromkeys(fixture["logs"], clean_runs + made), "an `all:` line must run every suite on "
                          "each of the %d mutants" % made)
         for path in ("src/x.mjs", "src/y.mjs"):
             self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
                             "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
 
     def test_a_selector_that_says_all_runs_every_changed_suite_and_names_why(self):
-        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL))
+        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL), clean_runs=1)
 
     def test_an_all_line_beside_one_suite_leaves_the_list_standing(self):
         row, runs, fixture = select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A)
@@ -2348,7 +2348,7 @@ class SelectTests(unittest.TestCase):
     def test_a_list_then_an_all_line_in_select_all_mode_runs_only_the_listed_suites(self):
         row, runs, fixture = self.replay_select_all("hub-mode", SELECTOR_LISTS_THEN_HUB)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 0},
+        self.assertEqual(runs, {"a": made_x, "b": made_y, "unchanged": 0},
                          "a list followed by an `all:` line did not run as the list: %r" % row["notes"])
         self.assertTrue([note for note in row["notes"] if "src/x.mjs is a hub" in note],
                         "no note gives the reason of the `all:` line: %r" % row["notes"])
@@ -2357,20 +2357,20 @@ class SelectTests(unittest.TestCase):
         row, runs, fixture = self.replay_select_all("all-mode", SELECTOR_SAYS_ALL)
         self.assertFalse([note for note in row["notes"] if "reaches it" in note],
                          "an `all:` line reads as no tests needed: %r" % row["notes"])
-        self.assert_every_suite_ran(row, runs, fixture)
+        self.assert_every_suite_ran(row, runs, fixture, clean_runs=0)
 
     def test_a_plain_list_in_select_all_mode_runs_only_the_listed_suites(self):
         row, runs, fixture = self.replay_select_all("plain-mode", SELECTOR_LISTS)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", row["reason"])
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 1 + made_x},
+        self.assertEqual(runs, {"a": made_x, "b": made_y, "unchanged": made_x},
                          "a plain list no longer runs exactly the suites it names for each file")
 
     def test_an_all_line_for_one_file_leaves_another_file_its_narrow_list_in_select_all_mode(self):
         row, runs, fixture = self.replay_select_all("all-for-x", SELECTOR_SAYS_ALL_FOR_X)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", "%s %r" % (row["reason"], row["notes"]))
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_x + made_y, "unchanged": 1 + made_x},
+        self.assertEqual(runs, {"a": made_x, "b": made_x + made_y, "unchanged": made_x},
                          "the `all:` line of src/x.mjs changed the suites of src/y.mjs, whose list names one")
 
     def test_a_selector_that_lists_nothing_runs_no_suite_on_a_file(self):

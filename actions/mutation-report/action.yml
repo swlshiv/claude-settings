@@ -3,7 +3,8 @@ description: >
   Reports how well the suites catch a wrong edit in the lines a change adds, then replays the known defects of the
   caller's repository. Runs hooks/mutate_guard.py from this repo against the caller's checkout.
   `--changed` mutates the lines the checkout adds past its merge base with the pull request base, runs the suites
-  the profile selects for each file, and writes the catch share, the untested lines and the not scored lines (their
+  the profile selects for each file (a suite runs on the clean source only after it went red on a mutant, and a
+  mutant's first confirmed kill stops its other suites), and writes the catch share, the untested lines and the not scored lines (their
   suites are in no part that scores the file) to the job summary. A low
   share never fails the action. A run in which no mutant ran exits 1 with a `no mutant ran: <cause>` line: mutants made and none
   ran, or an unreadable diff, an unparsable change, a refused install or checkout, or a raised replay. A change with no
