@@ -301,7 +301,8 @@ stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_ci
   whose only match is a file of its name (shown as `no such file`), a line that also names the new path or its folder, a
   dead path on a line marked `ste-disable-line STALE001` or STALE003, a cite in a code fence or a CHANGELOG, and a cite on
   a page under a dated folder, save a cite of a file moved in that page's own folder (a file there of the cite's name is
-  its new place with no move in git only where the cite names that folder or holds its date). n/a: no tracked .md. A git or file read that fails is unknown.
+  its new place with no move in git only where the cite names that folder or holds its date, or the page is its notes,
+  `<name>-notes.md`). n/a: no tracked .md. A git or file read that fails is unknown.
 artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cite in a decision or a debt, by
   lint/check_artifact_cites.py `check`, one item per find. A find in a roadmap step is shown and not counted. With no
   record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
@@ -6198,10 +6199,13 @@ def probe_stale_cites(root):
                 if "..." in message.cite or "STALE001" in stale_cites.disabled(rows[number - 1]):
                     continue
                 # A dated page's own file, cited by a wrong path, needs no move in git to be the place meant.
-                # Its name alone may be another file's, so the cite names the page's folder or holds that folder's date.
+                # Its name alone may be another file's, so the cite names the page's folder or holds that folder's date, or
+                # the page is that file's notes, as `x-notes.md` is of `x.html`.
                 beside = None
                 if own is not None and (posixpath.basename(posixpath.dirname(message.cite)) == posixpath.basename(own)
-                                        or re.findall(DAY, own)[-1] in message.cite):
+                                        or re.findall(DAY, own)[-1] in message.cite
+                                        or posixpath.basename(rel) == "%s-notes.md" % posixpath.splitext(
+                                            posixpath.basename(message.cite))[0]):
                     beside = posixpath.join(own, posixpath.basename(message.cite))
                 new = beside if beside in files else new_home(root, message.cite, message.moved_to, renamed, files)
                 # A file name as common as these two says nothing about where this one went.
