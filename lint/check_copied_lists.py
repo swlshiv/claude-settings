@@ -267,15 +267,13 @@ def spawn_argument(call, helpers):
 
 
 def argv_parts(expr):
-    """The nodes that make up an argument vector: `expr`, and each operand, star and branch of it."""
+    """The nodes that are the argument vector `expr` itself: a branch of it, and the pieces `+` joins it from. What is
+    starred into it, or added after its head by name, is a list of its own that goes to the program."""
     yield expr
-    if isinstance(expr, (ast.List, ast.Tuple)):
-        for element in expr.elts:
-            if isinstance(element, ast.Starred):
-                yield from argv_parts(element.value)
-    elif isinstance(expr, ast.BinOp):
+    if isinstance(expr, ast.BinOp):
         yield from argv_parts(expr.left)
-        yield from argv_parts(expr.right)
+        if not isinstance(expr.right, ast.Name):
+            yield from argv_parts(expr.right)
     elif isinstance(expr, ast.IfExp):
         yield from argv_parts(expr.body)
         yield from argv_parts(expr.orelse)
@@ -316,14 +314,9 @@ def argv_nodes(tree):
             if scope is not tree:
                 params = [a.arg for a in scope.args.posonlyargs + scope.args.args]
                 skip = 1 if params[:1] in (["self"], ["cls"]) else 0
-                spread = [scope.args.vararg.arg] if scope.args.vararg else []
-                for part in parts:
+                for part in (p for a in handed for p in argv_parts(a)):
                     if isinstance(part, ast.Name) and part.id in params[skip:]:
                         helpers[scope.name] = (part.id, params.index(part.id) - skip)
-                    elif isinstance(part, ast.Name) and part.id in spread:
-                        out.update(id(a) for _, other in bodies for n in other if isinstance(n, ast.Call)
-                                   and called_name(n.func) == scope.name for a in n.args
-                                   if isinstance(a, (ast.List, ast.Tuple)))
         if len(helpers) == before:
             return out
 

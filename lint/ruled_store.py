@@ -90,7 +90,8 @@ RULING_CUT = 100
 REF_CUT = 80
 # What git prints for a folder that is no repository, or has no such ref or step folder. git words a `.git` file that
 # points nowhere in one of the first two ways, by version.
-NO_STEPS_STDERR = (b"not a git repository", b"gitfile does not point to a valid repository", b"Not a valid object name")
+NOT_AN_OBJECT = b"Not a valid object name"
+NO_STEPS_STDERR = (b"not a git repository", b"gitfile does not point to a valid repository", NOT_AN_OBJECT)
 # The two step-read states that mean git gave no answer at all.
 TIMED_OUT, NOT_STARTED = "unreadable: git timed out", "unreadable: git did not start"
 _fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
@@ -1010,6 +1011,21 @@ def _step_git(repo_dir, args, text=None):
     return None, NOT_STARTED if isinstance(why[0], OSError) else "unreadable: " + type(why[0]).__name__
 
 
+def _unread_ref(repo_dir, ref):
+    """Why the steps of `ref` cannot be read, or None when `ref` is not there or its tree holds no steps folder."""
+    done, why = _step_git(repo_dir, ["for-each-ref", "--format=%(objectname)", ref])
+    if why:
+        return why
+    if done.returncode != 0 or done.stderr.strip():  # a ref to a lost object, or a ref file git skips as broken
+        return "unreadable: git cannot read " + ref
+    if not done.stdout.strip():
+        return None
+    done, why = _step_git(repo_dir, ["ls-tree", "--full-tree", ref, "--", STEP_DIR.rstrip("/")])
+    if why:
+        return why
+    return None if done.returncode == 0 and not done.stdout.strip() else "unreadable: git gave no tree of " + ref
+
+
 def _read_step_bytes(repo_dir):
     """({file name: raw bytes}, state) for each `*.json` file in STEP_DIR on origin's record branch: the one reader
     below step_records and step_texts. state is as step_records gives it; the dict is empty unless it is "ok"."""
@@ -1022,10 +1038,15 @@ def _read_step_bytes(repo_dir):
         if why:
             return {}, why
         if done.returncode != 0:
-            # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder.
-            if any(words in done.stderr for words in NO_STEPS_STDERR):
-                return {}, "absent"
-            return {}, "unreadable: git gave no tree"
+            # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder. git says the
+            # same of a ref that is there and cannot be read, so the last answer is asked for again.
+            if not any(words in done.stderr for words in NO_STEPS_STDERR):
+                return {}, "unreadable: git gave no tree"
+            if NOT_AN_OBJECT in done.stderr:
+                why = _unread_ref(repo_dir, refs[0])
+                if why:
+                    return {}, why
+            return {}, "absent"
         entries = []
         for row in done.stdout.split(b"\0"):
             meta, _, raw_name = row.partition(b"\t")
