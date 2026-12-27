@@ -43,6 +43,9 @@ PR 5987 merged at 23:29 CST Dec 26 and is closed out. Pace, not yet reported: 2 
 ## Other sessions
 
 - The compliance session leads the list of unchecked shared rules. Leave ios-adblock, home, degen and mailaudit alone until it says that its own pass there has ended.
-- banchi: the cloud session "Guards Tell True" was parked; the local lead session works on the product, and the preference is to take CI and compliance load off it.
+- banchi: the cloud session "Guards Tell True" is parked, all its code is on banchi's main (last: PR 1410 there, c2fe19179, a finished trial run removes its own
+  throwaway branch). Its open items, from its report of 22:46 CST Dec 26: read the logs of the first clean-up runs (that workflow is always green, so only the log shows
+  what it did); one pull request with the scorecard and the janitor name, once claude-settings 5982 is on `stable`; a small gap, scripts/docs_audit/registry_scopes.py does
+  not read "if make x", "while ! make x" or "timeout 60 make x"; and one for us: the merge tool left its own checkout /tmp/merge-wt-peci5n62/tree behind. The local lead session works on the product, and the preference is to take CI and compliance load off it.
 - q_max and banchi's first cloud session are finished.
 - The scripts in `qs/` that start with `edit`, `fix` or `join` were used once. `lane-*.js`, `round2.js`, `smallfix.js`, `mkdebt.py` and `mksmall.py` are the lane tools.
