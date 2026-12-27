@@ -102,12 +102,14 @@ class Repo:
     def commit(self, message="change"):
         return self.git("commit", "-q", "-m", message)
 
-    def write(self, rel, text="x\n"):
+    def write(self, rel, text="x\n", stage=True):
+        """`stage=False` leaves the change out of the index."""
         full = os.path.join(self.root, *rel.split("/"))
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "w", encoding="utf-8") as handle:
             handle.write(text)
-        subprocess.run(["git", "-C", self.root, "add", "-f", rel], check=True)
+        if stage:
+            subprocess.run(["git", "-C", self.root, "add", "-f", rel], check=True)
         return self
 
     def core(self):
@@ -8549,6 +8551,100 @@ class AlignedLines(AlignedSteps, unittest.TestCase):
         self.assertNotIn("Rules checked:", out, "an unreadable base prints lines a session would paste: %s" % out)
 
 
+class LinesUncommitted(AlignedSteps, unittest.TestCase):
+    """The lines mode reads commits only, so it must not stay silent on a change that no commit holds: a changed file it
+    would judge (staged, not staged, or new and not ignored) is named on one stderr line, with exit 2."""
+
+    RULE = "docs/rules/review.md"
+    UNTOUCHED = "docs/rules/other.md"
+    TEST = "lint/test_thing.py"
+    NOTE = "docs/notes/a-note.md"
+
+    def clean(self):
+        """A PR branch that owes no line, with nothing uncommitted. Its base holds two rule files, the record, a test, a
+        note and a .gitignore."""
+        base, _ = self.cited()
+        base.update({self.RULE: "- A rule.\n", self.UNTOUCHED: "- Another rule.\n", self.TEST: "x = 1\n",
+                     self.NOTE: "- a-note: text\n", ".gitignore": "docs/rules/scratch*\n"})
+        return self.pr(base, {"code.py": "y = 1\n"})
+
+    def assert_named(self, repo, *paths, lines=""):
+        """Exit 2, one stderr line that names each of `paths`, and `lines` as the whole of stdout."""
+        code, out, err = lines_run(repo.root, repo.base_sha)
+        said = err.splitlines()
+        self.assertEqual(len(said), 1, "stderr is not one line for the uncommitted %s: exit %d, %r" % (paths, code, err))
+        self.assertIn("not committed", said[0], "the line does not say the change is not committed")
+        for path in paths:
+            self.assertIn(path, said[0], "the line does not name the uncommitted file")
+        self.assertNotIn(self.UNTOUCHED, said[0], "the line names a rule file with no change")
+        self.assertNotIn(self.TEST, said[0], "the line names a file the mode does not judge")
+        self.assertEqual(code, 2, "an uncommitted rule file does not exit 2")
+        self.assertEqual(out, lines, "stdout is not the lines of the commits")
+        return said[0]
+
+    def test_a_staged_rule_file_is_named(self):
+        repo = self.clean().write(self.RULE, "- A changed rule.\n")
+        repo.write(self.TEST, "x = 2\n")  # beside it, a changed test that the line leaves out
+        self.assert_named(repo, self.RULE)
+
+    def test_an_unstaged_change_of_a_rule_file_and_a_record_names_both(self):
+        repo = self.clean().write(self.RULE, "- A changed rule.\n", stage=False)
+        repo.write(ALIGNED_RECORD, aligned_record(ALIGNED_LINE38_NEW), stage=False)
+        self.assert_named(repo, self.RULE, ALIGNED_RECORD)
+
+    def test_a_deleted_record_is_named(self):  # its removal, once committed, owes the lines of the files that cite it
+        repo = self.clean()
+        os.remove(os.path.join(repo.root, *ALIGNED_RECORD.split("/")))
+        self.assert_named(repo, ALIGNED_RECORD)
+
+    def test_a_new_rule_file_in_a_new_folder_is_named(self):
+        new = kind_path("rules") + "/new.md"
+        repo = self.clean().write(new, "- A new rule.\n", stage=False)
+        self.assert_named(repo, new)
+
+    def test_a_path_with_a_space_is_named_without_quotes(self):
+        new = "docs/rules/my review.md"
+        repo = self.clean().write(new, "- A new rule.\n", stage=False)
+        self.assertNotIn('"', self.assert_named(repo, new), "the line holds git's quoting of the path")
+
+    def test_a_staged_rename_of_a_rule_file_names_the_new_path(self):
+        new = "docs/rules/renamed.md"
+        repo = self.clean().git("mv", self.RULE, new)
+        self.assertNotIn("->", self.assert_named(repo, new), "the line holds git's rename arrow, not a path")
+
+    def test_the_lines_of_the_commits_still_print(self):
+        base, _ = self.cited()
+        base[self.RULE] = "- A rule.\n"
+        repo = self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        repo.write(self.RULE, "- A changed rule.\n", stage=False)
+        self.assert_named(repo, self.RULE, lines=LINES_CHECKED + "\n")
+
+    def test_a_merge_in_progress_names_no_file_only_the_base_changed(self):
+        """Once the merge commit is made, base...HEAD does not hold such a file, so it owes no line."""
+        repo = self.clean()
+        repo.git("checkout", "-q", "main").write(self.RULE, "- The base's changed rule.\n").commit("base moves")
+        repo.git("push", "-q", "origin", "main")
+        repo.base_sha = commit_sha(repo.root, "HEAD")
+        repo.git("checkout", "-q", "pr").git("merge", "-q", "--no-commit", "--no-ff", "main")
+        self.assertEqual(lines_run(repo.root, repo.base_sha), (0, "", ""),
+                         "a rule file that only the base changed is named during its merge")
+        new = "docs/rules/in-merge.md"  # control: the branch's own new file is still named during the merge
+        repo.write(new, "- A new rule.\n", stage=False)
+        self.assertNotIn(self.RULE, self.assert_named(repo, new), "the line names the file that only the base changed")
+
+    def test_nothing_uncommitted_that_the_mode_judges_stays_silent(self):  # green controls
+        for label, change in (
+                ("a clean checkout", lambda repo: None),
+                ("a changed test", lambda repo: repo.write(self.TEST, "x = 2\n", stage=False)),
+                ("a changed note", lambda repo: repo.write(self.NOTE, "- a-note: new text\n")),
+                ("an ignored rule file", lambda repo: repo.write("docs/rules/scratch 1.md", "- Scratch.\n", stage=False)),
+                ("a renamed test", lambda repo: repo.git("mv", self.TEST, "lint/test_renamed thing.py"))):
+            with self.subTest(label):
+                repo = self.clean()
+                change(repo)
+                self.assertEqual(lines_run(repo.root, repo.base_sha), (0, "", ""), "the lines mode is not silent for %s" % label)
+
+
 class AlignedTemplate(AlignedSteps, unittest.TestCase):
     """The PR template that a PR body starts from names the lines command on one line, and holds a live `Rules checked:`
     stub. The stub is a placeholder, so an untouched one clears no record."""
@@ -9424,8 +9520,9 @@ class TestPick(unittest.TestCase):
         self.unknown(out, code, "mystery")
 
 
-HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)? -->")
-ANY_MARK = re.compile(r"<!-- (?:hand:[\w.-]+(?: n/a)?|probe:([\w-]+)|none) -->")
+HAND_PARTS = r"(?: w\d+)?(?: reads:(?: [^\s>]+)+)?"  # what a hand marker may hold after its id and n/a
+HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)?%s -->" % HAND_PARTS)
+ANY_MARK = re.compile(r"<!-- (?:hand:[\w.-]+(?: n/a)?%s|probe:([\w-]+)|none) -->" % HAND_PARTS)
 SKILL_FILES = ("skills/compliance-check/probes.md", "skills/ci-hygiene/SKILL.md")  # the two files that mark the rows
 EVIDENCE = "docs/evidence.md"
 EVIDENCE_QUOTE = "evidence line for this row"
@@ -9446,16 +9543,20 @@ def parent_sha(parent):
     return done.stdout.strip() if done.returncode == 0 else "0" * 40  # a red-run copy is no git checkout
 
 
-def read_by_hand(repo, parent=None, change=None, extra=(), score="in shape"):
+def read_by_hand(repo, parent=None, change=None, extra=(), score="in shape", head=None, named=None, later=()):
     """Write the child's scorecard with the real `scorecard` command, one reading for each hand marker of `parent`, and
     commit it. The group line names the child's HEAD and the parent's. `change`: {id: reading, or None to leave the id
-    out}. `extra`: more (id, reading) pairs. `score`: the group line's own score. The default reading cites one line of EVIDENCE, committed first."""
+    out}. `extra`: more (id, reading) pairs. `score`: the group line's own score. The default reading cites one line of EVIDENCE, committed first.
+    `head` and `named`: the group line's first child and parent commit, when not the two HEADs. `later`: (child, parent,
+    [id]) of each further pair on that line, for the rows read later."""
     parent = parent or CHECKOUT
     if not os.path.exists(os.path.join(repo.root, *EVIDENCE.split("/"))):
         repo.write(EVIDENCE, EVIDENCE_QUOTE + "\n").commit("evidence")
     readings = dict.fromkeys(marked(parent), READING)
     readings.update(change or {})
-    lines = ["hand: %s - child %s, parent %s" % (score, commit_sha(repo.root, "HEAD"), parent_sha(parent))]
+    pairs = "".join("; child %s, parent %s: %s" % (child, at, ", ".join(ids)) for child, at, ids in later)
+    lines = ["hand: %s - child %s, parent %s%s" % (score, head or commit_sha(repo.root, "HEAD"),
+                                                   named or parent_sha(parent), pairs)]
     lines += ["  - %s: %s" % pair for pair in list(readings.items()) + list(extra) if pair[1] is not None]
     subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=("\n".join(lines) + "\n").encode("utf-8"),
                    check=True, capture_output=True)
@@ -10019,9 +10120,8 @@ def job_routes(**changed):
     return routes
 
 
-class HandRows(StrictSteps, unittest.TestCase):
-    """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
-    checks. Most cases read a fixture parent, so a case states which rows exist."""
+class HandSteps(StrictSteps):
+    """The steps of the cases that read a parent's hand rows."""
 
     def parent(self, probes_md=FIXTURE_PROBES_MD, ci_skill=FIXTURE_CI_SKILL):
         repo = Repo(self)
@@ -10052,6 +10152,11 @@ class HandRows(StrictSteps, unittest.TestCase):
         self.assertIn(rid, lines[0], lines)
         self.assertRegex(lines[0].lower(), reason, lines)
         self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
+
+
+class HandRows(HandSteps, unittest.TestCase):
+    """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
+    checks. Most cases read a fixture parent, so a case states which rows exist."""
 
     def test_a_child_with_every_row_read_passes(self):
         real = Repo(self)
@@ -10370,13 +10475,270 @@ def shared_pick(*paths, skips="1 of 2"):
             % (skips, shown, count), 1)
 
 
+def fresh_texts(rows):
+    """The two skill files of a fixture parent. `rows`: (id, the row's words, what its marker holds after the id). The
+    first is the one item of the audit list, each other one a table row."""
+    (first, words, parts), rest = rows[0], rows[1:]
+    table = "".join("| Roles | none | %s <!-- hand:%s%s --> |\n" % (text, rid, more) for rid, text, more in rest)
+    return ("# probes\n\n## Probes per group\n\n| Group | Probe | In shape when |\n| --- | --- | --- |\n" + table,
+            "# ci-hygiene\n\n## Audit a repo\n\n1. %s <!-- hand:%s%s -->\n" % (words, first, parts))
+
+
+GH_ROW = ("gh-row", "the workflows are in shape", " reads: .github")
+APP_ROW = ("app-row", "the app is in shape", " reads: app")
+FILES_STALE = "hand: %s: unknown - stale: files this row reads changed since child %s: "
+TEXT_STALE = "hand: %s: unknown - stale: the row's text changed since parent %s"
+KEPT = re.compile(r"hand: (\d+) row\(s\) kept, no file they read changed since child ([0-9a-f]{7}): (.+)")
+# Each shipped row that names the files it reads, with sample paths that can each break its answer. A row that is not
+# here must name none: a list too narrow is a false pass.
+# WHOLE_REPO_SAMPLES holds rows that no list can cover, so they name none, with a file that can break each: a script
+# outside .github that starts tests or stops reading history, and a CLAUDE.md that makes sessions wait on CI.
+WHOLE_REPO_SAMPLES = {"design-records": "src/routes.tsx", "cited-id-names": "tools/added.py",
+                      "ci-rollup-needs": "scripts/checks.sh", "ci-fetch-depth": "tools/history.sh",
+                      "ci-done": "CLAUDE.md"}
+WORKFLOW_SAMPLE = ".github/workflows/added.yml"
+ACTION_SAMPLE = "actions/x/action.yml"
+CODE_SAMPLE = "scripts/run.sh"
+SHIPPED_SAMPLES = {
+    **dict.fromkeys(("label-runs", "ci-rollup-job", "ci-pr-types", "ci-run-groups", "ci-token-scope", "ci-pr-target",
+                     "ci-job-ifs", "ci-audit-step"), (WORKFLOW_SAMPLE,)),
+    "ci-action-pins": (ACTION_SAMPLE, "docs/decisions/pin-exemption.md"),
+    "ci-checkout-creds": (ACTION_SAMPLE,),
+    "ci-hang-unread": (ACTION_SAMPLE,),
+    **dict.fromkeys(("own-ports-data", "waiter-loops", "module-tests", "ci-heavy-on-draft", "ci-shard-guard",
+                     "ci-coverage"), (CODE_SAMPLE,)),
+    "ci-pipe-exit": ("docs/advisory.md", CODE_SAMPLE),
+    "record-files": (".claude/added.json", "docs/added.txt"),
+    "records-page": (".gitignore", WORKFLOW_SAMPLE),
+    "child-prose-ste": ("added.ste.toml", ".ste-lint-exclude", WORKFLOW_SAMPLE),
+}
+
+
+class HandFresh(HandSteps, unittest.TestCase):
+    """A hand reading goes stale only when what it judged changed: a file that its row lists under `reads:` or that the
+    reading cites, or the row's question (a new row text with no raised `w` number)."""
+
+    def fresh(self, *rows, change=None):
+        """(parent, child) of a fixture parent with `rows`, every reading proven against both HEADs."""
+        parent = self.parent(*fresh_texts(rows))
+        repo, result = self.judged(parent, change)
+        self.passed(result, len(rows))  # control: nothing but the scorecard changed since the named commit
+        return parent, repo
+
+    def said(self, repo, parent):
+        """(exit code, lines, {id whose own line says stale}, {id the kept note names})."""
+        code, lines, _ = self.strict(repo, parent=parent.root)
+        stale = {found.group(1) for found in (re.match(r"hand: ([\w.-]+): unknown - stale:", line) for line in lines)
+                 if found}
+        kept = set()
+        for found in filter(None, map(KEPT.fullmatch, lines)):
+            names = found.group(3).split(", ")
+            self.assertEqual(int(found.group(1)), len(names), "the kept note's count is not its ids: %r" % lines)
+            kept.update(names)
+        return code, lines, stale, kept
+
+    def only_stale(self, repo, parent, stale, kept):
+        code, lines, got, held = self.said(repo, parent)
+        self.assertEqual((got, held), (set(stale), set(kept)), "(stale rows, kept rows) of %r" % lines)
+        self.assertEqual(code, 2 if stale else 0, lines)
+        return lines
+
+    def test_only_a_row_whose_list_holds_a_changed_file_goes_stale(self):
+        workflow = ".github/workflows/checks.yml"
+        for case, act, named in (
+                ("no list holds the file", lambda repo: repo.write("src/later.py"), None),
+                ("a changed file", lambda repo: repo.write(workflow, "on:\n  push:\n"), workflow),
+                ("a new file", lambda repo: repo.write(".github/workflows/new.yml"), ".github/workflows/new.yml"),
+                ("a deleted file", lambda repo: repo.git("rm", "-q", workflow), workflow),
+                ("a file renamed out of the list", lambda repo: repo.git("mv", workflow, "moved.yml"), workflow),
+                ("a path with a space", lambda repo: repo.write(".github/my flows/a.yml"), ".github/my flows/a.yml")):
+            with self.subTest(case=case):
+                parent, repo = self.fresh(GH_ROW, APP_ROW)
+                child = commit_sha(repo.root, "HEAD~1")
+                act(repo).commit()
+                if named is None:
+                    lines = self.only_stale(repo, parent, (), ("gh-row", "app-row"))
+                    self.passed((0, lines), 2, "row(s) kept")
+                    continue
+                lines = self.only_stale(repo, parent, ("gh-row",), ("app-row",))
+                self.assertIn(FILES_STALE % ("gh-row", child[:7]) + named, lines)
+
+    def test_a_cited_file_outside_the_list_makes_its_row_stale(self):
+        # The list excludes every .md file, and the cited file is one: only an exact match of the cited path finds it.
+        code_row = ("code-row", "no script polls", " reads: * :!*.md")
+        other = "docs/other.md"
+        parent = self.parent(*fresh_texts((GH_ROW, code_row)))
+        repo = Repo(self, origin=True).write(other, EVIDENCE_QUOTE + "\n")
+        repo, result = self.judged(parent, {"gh-row": 'pass - "%s" (%s:1)' % (EVIDENCE_QUOTE, other)}, repo=repo)
+        self.passed(result, 2)
+        repo.write(EVIDENCE, EVIDENCE_QUOTE + "\nmore\n").commit()
+        lines = self.only_stale(repo, parent, ("code-row",), ("gh-row",))
+        self.assertTrue([line for line in lines if "code-row: unknown" in line and EVIDENCE in line], lines)
+
+    def test_the_scorecard_never_makes_a_listed_row_stale(self):
+        md_row = ("md-row", "the records are in shape", " reads: *.md docs")
+        parent, repo = self.fresh(GH_ROW, md_row)
+        self.assertRegex(kind_path("scorecard"), r"^docs/.*\.md$", "the scorecard left the files that this list holds")
+        repo.write("src/later.py").commit()
+        self.only_stale(repo, parent, (), ("gh-row", "md-row"))
+        repo.write("notes/added.md").commit()
+        lines = self.only_stale(repo, parent, ("md-row",), ("gh-row",))
+        self.assertFalse([line for line in lines if kind_path("scorecard") in line], lines)
+
+    def test_a_row_with_no_list_is_stale_after_any_change(self):
+        parent, repo = self.fresh(GH_ROW, ("any-row", "tests land first", ""))
+        child = commit_sha(repo.root, "HEAD~1")
+        repo.write("src/later.py").commit()
+        code, lines, stale, kept = self.said(repo, parent)
+        self.assertIn("hand: unknown - stale: 1 row(s) list no files they read, and files changed since child %s: "
+                      "src/later.py; read again: any-row" % child[:7], lines)
+        self.assertEqual((code, stale, kept), (2, set(), {"gh-row"}), lines)
+
+    def test_a_list_that_git_cannot_compare_makes_its_row_stale(self):
+        parent = self.parent(*fresh_texts((GH_ROW, ("bad-row", "a list git refuses", " reads: :(nope)src"))))
+        repo, result = self.judged(parent)
+        repo.write("src/later.py").commit()
+        code, lines, stale, kept = self.said(repo, parent)
+        self.assertIn('hand: bad-row: unknown - stale: git cannot compare child %s with HEAD for its list ":(nope)src"'
+                      % commit_sha(repo.root, "HEAD~2")[:7], lines)
+        self.assertEqual((code, stale, kept), (2, {"bad-row"}, {"gh-row"}), lines)
+
+    def test_a_marker_that_does_not_parse_keeps_its_row_with_no_reading(self):
+        for case, parts in (("a w with no number", " w"), ("reads with no path", " reads:")):
+            with self.subTest(case=case):
+                parent = self.parent(*fresh_texts((GH_ROW, ("bad-row", "a mistyped marker", parts))))
+                code, lines, _ = self.judged(parent)[1]
+                self.assertEqual(code, 2, "a row with a marker that does not parse was dropped: %r" % lines)
+                self.assertTrue([line for line in lines if "bad-row" in line and "no reading" in line], lines)
+
+    def reworded(self, parent, words, parts, commit=True):
+        """Give the parent's `gh-row` the text `words` and the marker parts `parts`, committed unless `commit` is False."""
+        for rel, text in zip(SKILL_FILES, fresh_texts((("gh-row", words, parts), APP_ROW))):
+            parent.write(rel, text)
+        if commit:
+            parent.git("commit", "-q", "--allow-empty", "-m", "row")
+
+    def test_only_a_raised_w_number_keeps_a_reading_through_a_new_row_text(self):
+        words = "the workflow files are all in shape"
+        for case, text, parts, commit, fresh in (
+                ("a marker part added, the text unchanged", GH_ROW[1], " reads: .github app", True, True),
+                ("new words and a raised w", words, " w1 reads: .github", True, True),
+                ("new words and a raised w, not yet committed", words, " w1 reads: .github", False, True),
+                ("new words and no w", words, " reads: .github", True, False),
+                ("new words and no w, not yet committed", words, " reads: .github", False, False)):
+            with self.subTest(case=case):
+                parent, repo = self.fresh(GH_ROW, APP_ROW)
+                named = parent_sha(parent.root)
+                self.reworded(parent, text, parts, commit)
+                if fresh:
+                    self.passed(self.strict(repo, parent=parent.root), 2)
+                    continue
+                lines = self.only_stale(repo, parent, ("gh-row",), ())
+                self.assertIn(TEXT_STALE % ("gh-row", named[:7])
+                              + ", and no raised w number marks each change as words only", lines)
+
+    def test_each_step_of_the_parent_history_must_raise_w(self):
+        for case, steps, fresh in (
+                ("two rewordings that each raise w", (("words one", " w1"), ("words two", " w2")), True),
+                ("a new question, then a rewording that raises w", (("is it new?", ""), ("is it new now?", " w1")), False),
+                ("a rewording that raises w, then a new question", (("words one", " w1"), ("is it new?", " w1")), False),
+                ("one step raises w and the next lowers it", (("words one", " w2"), ("words two", " w1")), False)):
+            with self.subTest(case=case):
+                parent, repo = self.fresh(GH_ROW, APP_ROW)
+                named = parent_sha(parent.root)
+                for words, parts in steps:
+                    self.reworded(parent, words, parts + " reads: .github")
+                if fresh:
+                    self.passed(self.strict(repo, parent=parent.root), 2)
+                    continue
+                lines = self.only_stale(repo, parent, ("gh-row",), ())
+                self.assertTrue([line for line in lines if line.startswith(TEXT_STALE % ("gh-row", named[:7]))], lines)
+        with self.subTest(case="the named parent is off the first-parent line"):
+            parent = self.parent(*fresh_texts((GH_ROW, APP_ROW)))
+            main = subprocess.run(["git", "-C", parent.root, "symbolic-ref", "--short", "HEAD"], capture_output=True,
+                                  text=True, check=True).stdout.strip()
+            parent.branch("side")
+            self.reworded(parent, "words on a side branch", " reads: .github")
+            repo, result = self.judged(parent)
+            self.passed(result, 2)
+            named = parent_sha(parent.root)
+            parent.git("checkout", "-q", main).git("merge", "-q", "--no-ff", "-m", "merge", "side")
+            self.reworded(parent, "words after the merge", " w1 reads: .github")
+            lines = self.only_stale(repo, parent, ("gh-row",), ())
+            self.assertTrue([line for line in lines if line.startswith(TEXT_STALE % ("gh-row", named[:7]))], lines)
+
+    def test_a_later_pair_on_the_group_line_reads_only_the_rows_it_names(self):
+        rows = (("any-row", "tests land first", ""), ("old-row", "main moves by pull request", ""))
+        parent, repo = self.fresh(*rows)
+        first, named = commit_sha(repo.root, "HEAD~1"), parent_sha(parent.root)
+        repo.write("src/later.py").commit()
+        second = commit_sha(repo.root, "HEAD")
+
+        def read(*ids, **pairs):
+            pairs = {"head": first, "named": named, "later": [(second, named, ids)], **pairs}
+            read_by_hand(repo, parent.root, **pairs)
+            return self.strict(repo, parent=parent.root)[:2]
+
+        with self.subTest(case="both rows read later"):
+            self.passed(read("any-row", "old-row"), 2)
+        with self.subTest(case="a row the pair does not name keeps the first pair"):
+            code, lines = read("any-row")
+            self.assertIn("hand: unknown - stale: 1 row(s) list no files they read, and files changed since child %s: "
+                          "src/later.py; read again: old-row" % first[:7], lines)
+            self.assertEqual(code, 2, lines)
+        with self.subTest(case="an id named twice"):
+            later = [(second, named, ["any-row", "old-row"]), (second, named, ["any-row"])]
+            code, lines = read(later=later)
+            self.assertIn("hand: any-row: unknown - the group line names it twice", lines)
+            self.assertEqual(code, 2, lines)
+        with self.subTest(case="an id that no marker has"):
+            code, lines = read("any-row", "old-row", "gone-row")
+            self.assertIn("hand: gone-row: unknown - no marker has this id", lines)
+            self.assertEqual(code, 2, lines)
+        for case, pairs, said in (
+                ("a later pair with a short sha", {"later": [(second[:7], named, ["any-row"])]}, "needs one group line"),
+                ("a first child commit that git cannot read", {"head": "f" * 40, "later": []}, "git cannot compare child"),
+                ("a later child commit that git cannot read", {"later": [("f" * 40, named, ["any-row", "old-row"])]},
+                 "git cannot compare child"),
+                ("a later parent commit that git cannot read", {"later": [(second, "e" * 40, ["any-row", "old-row"])]},
+                 "cannot be read at parent")):
+            with self.subTest(case=case):
+                code, lines = read(**pairs)
+                self.assertEqual(code, 2, lines)
+                self.assertTrue([line for line in lines if said in line], lines)
+
+    def test_a_shipped_row_goes_stale_when_a_file_that_can_break_it_changes(self):
+        shipped = Repo(self)
+        listed = set()
+        for rel in SKILL_FILES:
+            with open(os.path.join(CHECKOUT, *rel.split("/")), encoding="utf-8") as handle:
+                text = handle.read()
+            shipped.write(rel, text)
+            listed.update(re.findall(r"<!-- hand:([\w.-]+)(?: n/a)?(?: w\d+)? reads: ", text))
+        shipped.write("lint/keep.txt").commit("parent")
+        samples = {path for paths in SHIPPED_SAMPLES.values() for path in paths} | set(WHOLE_REPO_SAMPLES.values())
+        for sample in sorted(samples):
+            with self.subTest(changed=sample):
+                repo, result = self.judged(shipped)
+                repo.write(sample).commit()
+                _, lines, stale, _ = self.said(repo, shipped)
+                for line in lines:  # the rows with no list share one stale line
+                    if line.startswith("hand: unknown - stale:"):
+                        stale.update(line.split("; read again: ")[1].split(", "))
+                rows = {rid for rid, paths in SHIPPED_SAMPLES.items() if sample in paths}
+                rows.update(rid for rid, path in WHOLE_REPO_SAMPLES.items() if path == sample)
+                self.assertEqual(sorted(rows - stale), [], "a change of %s kept these rows fresh: %r" % (sample, lines))
+        self.assertEqual((sorted(listed - set(SHIPPED_SAMPLES)), sorted(set(SHIPPED_SAMPLES) - listed)), ([], []),
+                         "(rows with a list and no sample here, rows with a sample here and no list)")
+
+
 class StrictExceptions(StrictSteps, unittest.TestCase):
     """The named exceptions of `strict`: rows of the parent's lint/compliance_exceptions.json. Each case reads a fixture
     parent, so it states the list and the registered children."""
 
-    def parent(self, *rows, raw=None):
+    def parent(self, *rows, raw=None, texts=(FIXTURE_PROBES_MD, FIXTURE_CI_SKILL)):
         repo = Repo(self)
-        for rel, text in zip(SKILL_FILES, (FIXTURE_PROBES_MD, FIXTURE_CI_SKILL)):
+        for rel, text in zip(SKILL_FILES, texts):
             repo.write(rel, text)
         repo.write("docs/children.txt", "# name since\nswlshiv/degen 2026-10-10\nswlshiv/home 2026-10-28\n")
         repo.write(EXCEPTIONS, json.dumps(list(rows)))
@@ -10386,9 +10748,9 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             repo.git("add", EXCEPTIONS)
         return repo.commit("parent")
 
-    def degen(self, *rows, change=None, raw=None, files=()):
+    def degen(self, *rows, change=None, raw=None, files=(), **texts):
         """(child, parent): a child whose origin names swlshiv/degen, every hand row of the parent read."""
-        parent, repo = self.parent(*rows, raw=raw), Repo(self, origin=True)
+        parent, repo = self.parent(*rows, raw=raw, **texts), Repo(self, origin=True)
         repo.write("src/a.py")
         for rel, text in files:
             repo.write(rel, text)
@@ -10600,6 +10962,19 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             code, lines = self.judge(repo, parent, ci=("ci: unknown\n  queue-ready: pass - ok\n", 2))
             self.assertEqual(code, 2, lines)
             self.assertNotIn("delete the row", "\n".join(lines))
+        for case, parts, said in (
+                ("a listed hand row whose files changed", " reads: src", "files this row reads changed"),
+                ("a listed hand row whose list git cannot compare", " reads: :(nope)src", "git cannot compare child")):
+            with self.subTest(case=case):
+                repo, parent = self.degen(exception("hand: gh-row", "gap"),
+                                          texts=fresh_texts((("gh-row", "the code is in shape", parts), APP_ROW)))
+                if "nope" not in parts:  # control: a fresh `pass` reading does make the row stale
+                    self.still_missed(self.judge(repo, parent), "hand: gh-row", "delete the row")
+                repo.write("src/later.py").commit()
+                code, lines = self.judge(repo, parent)
+                self.assertTrue([line for line in lines if line.startswith("hand: gh-row: unknown - stale: " + said)], lines)
+                self.assertNotIn("delete the row", "\n".join(lines), "a stale reading proves no pass")
+                self.assertEqual(code, 2, lines)
         with self.subTest(case="control: a row of another repo is not stale here"):
             repo, parent = self.degen(exception("ci: queue-ready", "gap", repo="swlshiv/home"))
             code, lines = self.judge(repo, parent)
