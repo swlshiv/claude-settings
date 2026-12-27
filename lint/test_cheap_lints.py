@@ -1278,6 +1278,7 @@ def ready_run(case, repo, tools, pipx=None, keep_path=False):
     for a case whose checks need no pipx and no stand-in tool: no_pipx_dir reads POSIX folders. -> (exit code, output lines)."""
     env = git_env(case)
     env.pop("CODE_CHECK_TOOLS", None)
+    env["CI"] = ""  # the ready run is a lane's run: with CI set the Code check reds on a helper the fixture tree lacks
     env["PR_BODY"] = "a pull request body"  # the records stub runs only with a body; cheap-lints drops it without one
     if tools or pipx is not None:
         bin_dir = os.path.join(case, "ruff-bin")
