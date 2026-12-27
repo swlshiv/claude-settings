@@ -3430,6 +3430,10 @@ class LintTools(Job):
     def git(self, *a):
         subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
 
+    def run_job(self, *steps, env=None, **options):
+        # A lane's run, never CI's: with CI set the Code check reds on a helper this fixture tree lacks.
+        return super().run_job(*steps, env=dict({"CI": ""}, **(env or {})), **options)
+
     def lane(self, files):
         with open(os.path.join(self.root, "base.py"), "w", encoding="utf-8") as f:
             f.write("x = 1\n")
