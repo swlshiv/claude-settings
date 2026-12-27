@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""List the tests whose verdict depends on wall-clock speed. Read-only. Standard library only.
+"""List the tests and check tools whose verdict depends on wall-clock speed. Read-only. Standard library only.
 
     python3 lint/find_time_pinned.py <root> [--json] [--check [--base REF]]
 
-Decision test-strategy-reset, point 2: no test waits on a fixed sleep or a wall-clock bound. This
-tool lists the tests that do. It fixes none, and it writes nothing. Each finding has one category:
-- sleep: a real wait in a test file. Not a poll interval: a `sleep` in a Python loop that has both a
+Decision test-strategy-reset, point 2: no test or check tool waits on a fixed sleep or a wall-clock bound.
+This tool lists the ones that do. It fixes none, and it writes nothing. Each finding has one category:
+- sleep: a real wait in a test file or a check tool. Not a poll interval: a `sleep` in a Python loop that has both a
   condition and a cap is a wait-cap. A condition is a while-test term other than a bare `True` and a
   clock comparison, or an `if` in the body that returns or breaks and tests something
   other than a clock. A cap is a clock compared in the while test or in such an `if`, or, when the while
@@ -20,11 +20,27 @@ tool lists the tests that do. It fixes none, and it writes nothing. Each finding
 - fixed-number: a number written in code, outside the tests, that is neither an outsider's limit nor the owner's
   (decision outsider-fixed-numbers). Only `--check --base REF` reads it. See "Fixed numbers" below.
 
-Scanned: test files only. Python is `test_*.py`, `*_test.py`, `conftest.py` or any `.py` under a
+Scanned: test files, shell tests and check tools. Of test files, Python is `test_*.py`, `*_test.py`, `conftest.py` or any `.py` under a
 `tests` or `test` folder. JS and TS (`.js .mjs .cjs .jsx .ts .tsx .mts .cts`) is a `.test.` or
 `.spec.` name, a `test_` or `test-` name, or any file under `__tests__`, `tests` or `test`. Swift is
-`*Tests.swift`, `*Test.swift` or any file under a folder whose name ends `Tests`. Blind spot, by
-design: shell, PowerShell and YAML tests are never read, so a sleep there is not listed.
+`*Tests.swift`, `*Test.swift` or any file under a folder whose name ends `Tests`. A shell test is a `.sh`,
+`.bash` or `.zsh` file named `test_*`, `*_test` or `*-selftest`, or under a `tests` or `test` folder. A check tool is a
+script whose base name, split at `-`, `_` and `.`, holds a word of CHECK_WORDS: a `.py`, shell, JS or TS file, or a file
+with no extension whose `#!` line names python, sh, bash, zsh or node. Top-level docs/, a vendor/ or node_modules/
+folder at any depth, `*.min.js` and the paths in SKIP of check_retired_names.py hold no check tool. Blind spot, by design: PowerShell and YAML are never read, so a sleep there is not listed.
+
+A `sleep` child process is a sleep: in Python, a call other than `Popen` or an assert whose first argument is a list
+or tuple that starts with "sleep", or a `sleep` command in a string or f-string handed to `os.system` or with
+`shell=True`; in JS, such a string
+in `execSync`, or "sleep" as the program of `spawnSync` or `execFileSync`.
+
+Shell: a `sleep` with an argument, in command position, not ended by `&` and in no `( )` or `{ }` group ended by `&`.
+It is a wait-cap in a `while`, `until` or
+`for` loop with both a condition (a test that is no counter or clock comparison) and a cap (such a comparison, or a
+`for` over literal words or a literal range). An `exit` or `return` after `||` with no status or `$?` hands an error
+on, so it is no condition. A `$( )` is read as commands, also inside double quotes. Blind spots: other text inside
+quotes, and text inside backticks and here-documents, is never read as commands, and a loop around a `$( )` does not
+reach a sleep inside it.
 
 Reading code, rule building-scanner-respects-strings: Python goes through `ast`, so a pattern
 inside a comment or a string is never a call. This tool runs from `~/.claude/lint` against any
@@ -48,7 +64,7 @@ it still counts when it is an operand of `-` or the receiver or argument of `.ti
 `.duration(to:`: that is a measured duration. An assert's message argument is not read. Clock reads inside a Swift interpolation
 hole are masked.
 
-Keep marker: a comment on the finding's own line, `# time-pinned-ok: <reason>` (Python) or
+Keep marker: a comment on the finding's own line, `# time-pinned-ok: <reason>` (Python, shell) or
 `// time-pinned-ok: <reason>` (JS, TS, Swift), keeps that finding out of the listing. It keeps every
 category except an elapsed-assert, which stays listed: a timed test uses a synthetic clock, and the marker
 never keeps a hang guard's elapsed read. The reason must not be blank. A marker on another line, or marker text inside a string,
@@ -90,8 +106,9 @@ number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. The number
 category. The listing and `--check` without `--base` read no source file, so an old number never fails; a changed line
 does. YAML, JSON and shell constants are out of step one. Limit: a number reached through another name or a helper
 (`n = 30; timeout = n`) is not read.
-Cost: one `git ls-files` (or one folder walk outside a git tree) and one read of each test file. No
-process stays running.
+Cost: one `git ls-files` (or one folder walk outside a git tree), one read of each scanned file, and one first-line
+read of each file with no extension that is named as a check tool. `--base` reads a touched Python check tool once more
+for fixed numbers. No process starts per file and none stays running.
 """
 import argparse
 import ast
@@ -558,6 +575,15 @@ def py_number(node):
             and not isinstance(node.value, bool))
 
 
+def command_text(node):
+    """The text of a string or f-string argument, each hole read as one shell variable; None for any other node."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.JoinedStr):
+        return "".join(part.value if isinstance(part, ast.Constant) else "${X}" for part in node.values)
+    return None
+
+
 def target_names(t):
     if isinstance(t, ast.Name):
         return [t.id]
@@ -872,6 +898,18 @@ def scan_python(text):
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
         names = names_of(call)
         first = call.args[0] if call.args else None
+        # `["sleep", X]` handed to any call but Popen, which starts a stand-in process and waits for nothing, or an
+        # assert, which compares the list and runs nothing
+        callee = getattr(call.func, "attr", getattr(call.func, "id", ""))
+        if (callee != "Popen" and not callee.startswith("assert") and isinstance(first, (ast.List, ast.Tuple)) and first.elts
+                and isinstance(first.elts[0], ast.Constant) and first.elts[0].value == "sleep"):
+            found.add((call.lineno, "wait-cap" if is_hang_guard_poll(call) else "sleep"))
+        command = command_text(first)
+        if (command is not None
+                and (names & {"os.system"} or any(k.arg == "shell" and isinstance(k.value, ast.Constant)
+                                                  and k.value.value is True for k in call.keywords))):
+            for category in shell_string_sleeps(command):
+                found.add((call.lineno, "wait-cap" if is_hang_guard_poll(call) else category))
         if names & PY_SLEEPS:
             if not (isinstance(first, ast.Constant) and not isinstance(first.value, bool)
                     and isinstance(first.value, (int, float)) and first.value == 0):
@@ -1395,6 +1433,18 @@ def scan_js(text):
             if got and is_num(m[got[1][-1][0]:got[1][-1][1]], True):
                 hits.add(mm.start(), "sleep")
 
+    # A `sleep` child waits for real, also under a fake clock. `spawn` is async and starts a stand-in: no hit.
+    for mm in re.finditer(r"(?<![\w$])(execSync|spawnSync|execFileSync)\s*\(", m):
+        got = args_of(mm.end() - 1)
+        if not got:
+            continue
+        s, e = got[1][0]
+        literal = text[s:e].strip()
+        if len(literal) < 2 or literal[0] not in "'\"`" or literal[-1] != literal[0]:
+            continue
+        if (shell_string_sleeps(literal[1:-1]) if mm.group(1) == "execSync" else literal[1:-1] == "sleep"):
+            hits.add(mm.start(), "sleep")
+
     tainted = clock_taint(m, JS_DECL, JS_CLOCK, JS_PASS_THROUGH, js_function_returns)
     for mm in JS_ASSERT.finditer(m):
         got = args_of(mm.end() - 1)
@@ -1629,6 +1679,346 @@ def scan_swift(text):
     return hits.found, kept_lines(text, comments, KEEP_MARKER["swift"])
 
 
+# ---- shell: a token walk over guard_core's heredoc and quote walks ---------------------------------
+
+SHELL_EXTS = (".sh", ".bash", ".zsh")
+# A script whose base name holds one of these words is a check tool: its job is to judge, so a fixed wait in it goes red for no fault.
+CHECK_WORDS = frozenset("check checks test tests smoke shoot shot shots screen screens screenshot verify lint audit "
+                        "e2e sim selftest probe".split())
+CHECK_SKIP_DIRS = {"vendor", "node_modules"}  # other people's code, at any depth
+SHEBANGS = {"python": "python", "node": "js", "bash": "shell", "zsh": "shell", "sh": "shell"}
+_SH_OP = re.compile(r";;&|&>>|<<<|<<-|;;|;&|&&|\|\||\|&|&>|>>|<<|>&|<&|>\||<>|[;&|<>\n()]")
+_SH_REDIRECTS = {"&>>", "<<<", "<<-", "&>", ">>", "<<", ">&", "<&", ">|", "<>", "<", ">"}
+_SEQ_LIST = re.compile(r"\$\(\s*seq(?:\s+-?\d+){1,3}\s*\)|\{-?\d+\.\.-?\d+(?:\.\.-?\d+)?\}")
+_COUNTER_OPS = {"-lt", "-le", "-gt", "-ge"}
+_CLOCK_WORD = re.compile(r"SECONDS|EPOCHREALTIME|\bdate\s+[\"']?\+%s")
+
+
+def arithmetic_end(text, i):
+    """Index after the `))` that closes the `((` at text[i], or -1: then it is two subshells."""
+    depth = 0
+    for k in range(i, len(text)):
+        if text[k] == "(":
+            depth += 1
+        elif text[k] == ")":
+            depth -= 1
+            if depth == 1:
+                return k + 2 if text[k + 1:k + 2] == ")" else -1
+    return -1
+
+
+def shell_tokens(text, core, comments):
+    """One token list for the script and one per `$( )` in it. A token is (is operator, raw text, offset). Comments
+    are dropped and their spans appended to `comments`. A quote or a bracket that never closes is a ValueError."""
+    lists = []
+    n = len(text)
+
+    def never_closed():
+        raise ValueError("a quote or a bracket is never closed")
+
+    def quoted(i):
+        """Index after the string that opens at text[i]. A `$( )` inside double quotes is shell again."""
+        if text[i] != '"':
+            width, quote = core.quote_advance(text, i, "")
+            i += width
+            while quote and i < n:
+                width, quote = core.quote_advance(text, i, quote)
+                i += width
+            return never_closed() if quote else i
+        i += 1
+        while i < n:
+            if text[i] == "\\":
+                i += 2
+            elif text[i] == '"':
+                return i + 1
+            elif text.startswith("$(", i) and not text.startswith("$((", i):
+                i = run(i + 2, True)
+            else:
+                i += 1
+        return never_closed()
+
+    def closing(i):
+        """Index after the `)` that closes the `(` at text[i]."""
+        depth = 0
+        while i < n:
+            if text[i] in "'\"":
+                i = quoted(i)
+                continue
+            depth += {"(": 1, ")": -1}.get(text[i], 0)
+            i += 1
+            if not depth:
+                return i
+        return never_closed()
+
+    def run(i, nested):
+        tokens, word, depth, test = [], [], 0, False
+        start = i
+
+        def flush():
+            nonlocal test
+            if word:
+                raw = "".join(word)
+                tokens.append((False, raw, start))
+                test = raw == "[[" or (test and raw != "]]")
+                del word[:]
+
+        def take(end):
+            nonlocal start
+            if not word:
+                start = i
+            word.append(text[i:end])
+            return end
+
+        while i < n:
+            c = text[i]
+            arithmetic = c == "$" and text.startswith("$((", i) or not word and text.startswith("((", i)
+            if nested and c == ")" and depth == 0 and not test:
+                flush()
+                lists.append(tokens)
+                return i + 1
+            if c in " \t\r":
+                flush()
+                i += 1
+            elif c == "#" and not word:
+                end = text.find("\n", i)
+                end = n if end < 0 else end
+                comments.append((i, end))
+                i = end
+            elif c == "\\":
+                i = i + 2 if text[i + 1:i + 2] == "\n" else take(i + 2)
+            elif c in "'\"" or text.startswith("$'", i):
+                i = take(quoted(i))
+            elif c == "`":
+                end = text.find("`", i + 1)
+                i = never_closed() if end < 0 else take(end + 1)
+            elif arithmetic and arithmetic_end(text, i + (c == "$")) > 0:
+                i = take(arithmetic_end(text, i + (c == "$")))
+            elif text.startswith("$(", i):
+                i = take(run(i + 2, True))
+            elif c == "(" and word and word[-1].endswith("="):  # an array literal holds words, not commands
+                i = take(closing(i))
+            elif test and c in "()<>&|":
+                flush()
+                i = take(i + 1)
+                flush()
+            else:
+                op = _SH_OP.match(text, i)
+                if not op:
+                    i = take(i + 1)
+                    continue
+                if op.group()[0] in "<>" and word and "".join(word).isdigit():
+                    del word[:]  # the `2` of `2>`
+                flush()
+                depth = max(depth + {"(": 1, ")": -1}.get(op.group(), 0), 0)
+                tokens.append((True, op.group(), i))
+                i = op.end()
+        if nested:
+            never_closed()
+        flush()
+        lists.append(tokens)
+        return i
+
+    run(0, False)
+    return lists
+
+
+def shell_commands(tokens):
+    """[(words as (raw, offset), the operator that ends the command)]. A redirection and its target are dropped."""
+    commands, words, skip = [], [], False
+    for is_op, raw, pos in tokens:
+        if not is_op:
+            if not skip:
+                words.append((raw, pos))
+            skip = False
+        elif raw in _SH_REDIRECTS:
+            skip = True
+        else:
+            skip = False
+            commands.append((words, raw))
+            words = []
+    commands.append((words, ""))
+    return commands
+
+
+class Block:
+    """One open `if`, `case`, `{ }` or loop. `conds` are the commands that decide whether its body runs, and `exits`
+    (loops only) the (guard commands, ends the wait normally) of each `break`, `return` and `exit` in it."""
+
+    def __init__(self, kind, conds=()):
+        self.kind, self.in_cond, self.conds, self.exits = kind, kind in ("if", "while"), list(conds), []
+        self.literal = False
+
+
+def counter_test(words):
+    """True for a comparison of a counter or a clock."""
+    head = words[0]
+    if head.startswith("(("):
+        return bool(re.search(r"(?<![<>])[<>]=?(?![<>])", head) or _CLOCK_WORD.search(head))
+    return head in ("[", "[[", "test") and bool(_COUNTER_OPS & set(words) or _CLOCK_WORD.search(" ".join(words)))
+
+
+def shell_poll(loop):
+    """True when the loop has both a condition and a cap, the same rule as for Python: its sleep is a poll interval."""
+    tests = [(g, True) for g in loop.conds] + [(g, normal) for found, normal in loop.exits for g in found]
+    cap = loop.literal or any(counter_test(g) for g, _ in tests)
+    condition = any(normal and not counter_test(g) and g not in (["true"], [":"], ["false"], ["((1))"])
+                    for g, normal in tests)
+    return condition and cap
+
+
+def shell_for(words):
+    """The Block of a `for` header. A literal word list or range, or `((...; i < n; ...))`, is a cap."""
+    loop = Block("for")
+    raw = [w for w, _ in words[1:]]
+    items = raw[raw.index("in") + 1:] if "in" in raw else []
+    loop.literal = bool(items) and all(_SEQ_LIST.fullmatch(w) or not re.search(r"[$*?\[`]", w) for w in items)
+    loop.literal = loop.literal or any(counter_test([w]) for w in raw if w.startswith("(("))
+    return loop
+
+
+def shell_sleeps(commands, core):
+    """(offset, loop or None) for each `sleep` in command position that the script waits on."""
+    stack, chain, sleeps = [], [], []
+    groups, previous = [], ""  # per open `( )` or `{ }`: (sleeps found before it, `case` blocks around it)
+
+    def cases():
+        return sum(b.kind == "case" for b in stack)
+
+    for i, (words, end) in enumerate(commands):
+        after_or, previous = previous == "||", end
+        while words:  # the keywords ahead of the command open, move and close blocks
+            first = words[0][0]
+            if first in ("if", "while", "until"):
+                stack.append(Block("if" if first == "if" else "while"))
+            elif first in ("for", "select"):
+                stack.append(shell_for(words))
+                words = []
+                continue
+            elif first == "case":
+                stack.append(Block("case", [["case"] + [w for w, _ in words[1:2]]]))
+                words = []
+                continue
+            elif first == "{":
+                stack.append(Block("group", chain))
+                groups.append((len(sleeps), cases()))
+            elif first in ("then", "else", "elif", "do"):
+                if stack:
+                    stack[-1].in_cond = first == "elif"
+                    if first == "elif":
+                        stack[-1].conds = []
+            elif first in ("fi", "done", "esac", "}"):
+                if first == "}" and groups:
+                    mark = groups.pop()[0]
+                    if end == "&":  # a background group, such as a watchdog: the script waits on none of it
+                        del sleeps[mark:]
+                if stack:
+                    stack.pop()
+            elif first != "!":
+                break
+            words = words[1:]
+        if words:
+            read_command(words, end, after_or, stack, chain, sleeps, core)
+            chain = chain + [[w for w, _ in words]] if end in ("&&", "||") else []
+        if end == "(":
+            groups.append((len(sleeps), cases()))
+        elif end == ")" and groups and groups[-1][1] == cases():  # the `)` of a case pattern closes no subshell
+            mark = groups.pop()[0]
+            if commands[i + 1] == ([], "&"):  # redirections are dropped, so `) >log &` reads the same
+                del sleeps[mark:]
+    return sleeps
+
+
+def read_command(words, end, after_or, stack, chain, sleeps, core):
+    """Note what one command adds: a test of the block that holds it, a sleep, or a way out of its loop."""
+    raw = [w for w, _ in words]
+    loops = [k for k, b in enumerate(stack) if b.kind in ("while", "for")]
+    holder = next((b for b in reversed(stack) if b.kind != "group"), None)  # `while { a || b; } && c`
+    if holder and holder.in_cond:
+        holder.conds.append(raw)
+    index = core.resolve_command(raw)
+    if index is not None:
+        name = core.basename(raw[index])
+        lookup = "command" in raw[:index] and bool({"-v", "-V"} & set(raw[:index]))
+        if name == "sleep" and index + 1 < len(raw) and end != "&" and not lookup:
+            sleeps.append((words[index][1], stack[loops[-1]] if loops else None))
+        elif name in ("break", "return", "exit") and loops:
+            status = raw[index + 1] if index + 1 < len(raw) else "0"
+            guards = chain + [g for b in stack[loops[-1] + 1:] for g in b.conds]
+            # `|| exit $?`, or a bare one there, only hands the failure on: it is not what the loop waits for
+            error = after_or and name != "break" and (index + 1 == len(raw) or status.strip('"') == "$?")
+            normal = name == "break" or not status.isdigit() or status == "0"
+            stack[loops[-1]].exits.append((guards, normal and not error))
+
+
+def scan_shell(text):
+    import guard_core  # the one home of the heredoc and quote walks; loaded only when a shell text is read
+    spans = []
+    if guard_core._walk_heredocs(text, spans=spans)[2]:
+        raise ValueError("a here-document is never closed")
+    lines = text.split("\n")
+    for start, end in spans:  # a body is data: blank it, and keep the line numbers
+        for k in range(start, min(end + 1, len(lines))):
+            lines[k] = ""
+    text = "\n".join(lines)
+    comments = []
+    hits = Hits(text)
+    for tokens in shell_tokens(text, guard_core, comments):
+        for pos, loop in shell_sleeps(shell_commands(tokens), guard_core):
+            hits.add(pos, "wait-cap" if loop and shell_poll(loop) else "sleep")
+    return hits.found, kept_lines(text, comments, KEEP_MARKER["python"])
+
+
+def shell_string_sleeps(command):
+    """The categories of the sleeps in a command line handed to a shell. A line that is no shell has none."""
+    if "sleep" not in command:
+        return set()
+    try:
+        return {category for _, category in scan_shell(command)[0]}
+    except ValueError:
+        return set()
+
+
+# ---- which other files are read: check tools and shell tests ----------------------------------------
+
+def check_tool_name(rel):
+    """True for a path whose name or place makes it a check tool or a shell test. finder_kind settles its language."""
+    import check_retired_names  # the one home of the vendored paths (SKIP); loaded only for a path that is no test file
+    if check_retired_names.skipped(rel):
+        return False
+    parts = rel.split("/")
+    base, folders = parts[-1], parts[:-1]
+    stem, ext = os.path.splitext(base)
+    if ext and ext not in SHELL_EXTS + JS_EXTS + (".py",):
+        return False
+    if (ext in SHELL_EXTS or not ext) and {"tests", "test"} & set(folders):
+        return True
+    if ext in SHELL_EXTS and (stem.startswith("test_") or stem.endswith(("_test", "-selftest"))):
+        return True
+    if rel.startswith("docs/") or CHECK_SKIP_DIRS & set(folders) or base.endswith(".min.js"):
+        return False
+    return bool(CHECK_WORDS & set(re.split(r"[-_.]", base)))
+
+
+def finder_kind(root, rel):
+    """The language this tool reads `rel` as for a fixed wait, or None when it does not read it. A file with no
+    extension is told by its `#!` line; one that cannot be read comes back as a kind, so scan_file lists it unread."""
+    kind = kind_of(rel)
+    if kind is not None or not check_tool_name(rel):
+        return kind
+    ext = os.path.splitext(rel.rsplit("/", 1)[-1])[1]
+    if ext:
+        return "python" if ext == ".py" else "shell" if ext in SHELL_EXTS else "js"
+    try:
+        with open(os.path.join(root, rel), "rb") as f:
+            first = f.readline(200)
+    except OSError:
+        return "shell"
+    if not first.startswith(b"#!"):
+        return None
+    words = [w.rsplit("/", 1)[-1] for w in first[2:].decode("ascii", "replace").split()]
+    return next((kind for w in words for name, kind in SHEBANGS.items() if re.fullmatch(name + r"[\d.]*", w)), None)
+
+
 # ---- driver ------------------------------------------------------------------------------------------
 
 def scan_file(root, rel, kind):
@@ -1650,7 +2040,7 @@ def scan_file(root, rel, kind):
         return None, "not UTF-8", set()
     try:
         found, kept = {"python": scan_python, "js": scan_js, "swift": scan_swift,
-                       "python-source": scan_fixed_numbers}[kind](text)
+                       "shell": scan_shell, "python-source": scan_fixed_numbers}[kind](text)
     except SyntaxError as e:
         return None, f"syntax error at line {e.lineno}: {e.msg}", set()
     except (ValueError, RecursionError, MemoryError) as e:
@@ -1663,7 +2053,8 @@ def read_added(root, base):
     """--check --base: -> (added, None) from check_comment_narration.added_lines, the one home of the added-line reader (loaded only by this mode), or (None, 2) after the `unknown` line when `base` cannot be read."""
     import check_comment_narration as narration
     try:
-        return narration.added_lines(base, None, cwd=root, classify=lambda rel: kind_of(rel) or source_kind(rel)), None
+        return narration.added_lines(base, None, cwd=root, classify=lambda rel: (
+            kind_of(rel) or source_kind(rel) or ("tool" if check_tool_name(rel) else None))), None
     except narration.Unread as e:
         print(f"unknown: base {base} cannot be read ({' '.join(str(e).split())})")
         return None, 2
@@ -1676,7 +2067,8 @@ def report_new_only(root, added, findings, unread, counts, kept_total):
             continue
         found, detail, held = scan_file(root, rel, "python-source")
         if found is None:
-            unread.append({"path": rel, "reason": detail})
+            if all(u["path"] != rel for u in unread):  # a check tool was already tried as one
+                unread.append({"path": rel, "reason": detail})
             continue
         kept_total += len(held)
         for line, category in sorted(found):
@@ -1730,7 +2122,7 @@ def main(argv=None):
     findings = []
     kept_total = 0
     for rel in files:
-        kind = kind_of(rel)
+        kind = finder_kind(root, rel)
         if kind is None:
             continue
         found, detail, held = scan_file(root, rel, kind)

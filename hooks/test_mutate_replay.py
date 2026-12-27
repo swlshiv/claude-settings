@@ -52,6 +52,7 @@ import tempfile
 import threading
 import unittest
 import uuid
+import venv
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -738,6 +739,32 @@ BANCHI_SKIP = ("from harness.tests import Result\n\n\ndef run():\n"
                "    return Result(True, 'all checks passed', (('live-store', 'no store on this machine'),))\n")
 BANCHI_RAISE = "def run():\n    raise RuntimeError('boom')\n"
 BANCHI_NONE = "def run():\n    return None\n"
+# A suite that starts `python3` from PATH, and needs a package that only the runner's venv holds.
+BANCHI_STARTS_PYTHON3 = """import subprocess
+
+from harness.tests import Result
+
+
+def run():
+    done = subprocess.run(['python3', '-c', 'import banchi_venv_only'], capture_output=True, text=True)
+    return Result(done.returncode == 0, done.stdout + done.stderr)
+"""
+# A suite that needs BANCHI_HARNESS=1 in the home helper's import, at its own import and in a child process.
+BANCHI_READS_HARNESS = """import os
+import subprocess
+import sys
+
+from harness.tests import Result, home
+
+AT_IMPORT = os.environ.get('BANCHI_HARNESS')
+
+
+def run():
+    child = subprocess.run([sys.executable, '-c', "import os; print(os.environ.get('BANCHI_HARNESS'))"],
+                           capture_output=True, text=True).stdout.strip()
+    seen = (home.AT_IMPORT, AT_IMPORT, child)
+    return Result(seen == ('1', '1', '1'), 'home import, suite import, child: %r' % (seen,))
+"""
 BANCHI_METHOD = ("class Odd:\n    detail = 'odd'\n\n    def passed(self):\n        return True\n\n\n"
                  "def run():\n    return Odd()\n")
 
@@ -1461,8 +1488,8 @@ SELFTEST_BODIES = {  # suite: (green text, red text)
 
 def banchi_picks(paths):
     """{part name: the suites it picks} for a change that edits `paths`, as the edited-tests action picks them
-    (mutate_shared.edited_suites on each part). A part that picks nothing is left out. No path here is one a
-    suite_filter reads, so no repository is needed."""
+    and banchi's run summary does (mutate_shared.edited_suites on every part). A part that picks nothing is left out. No
+    path here is one a suite_filter reads, so no repository is needed."""
     parts = mutate_guard.REPLAY_PROFILES["banchi"]["parts"]
     files = {path: "M" for path in paths}
     found = {name: mutate_shared.edited_suites(None, "HEAD", part, files) for name, part in parts.items()}
@@ -1474,7 +1501,8 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
 
     def test_an_edited_selftest_is_picked_and_no_other_script(self):
         others = ["app/tests/unit/a.unit.ts", "harness/tests/t1_a.py"]
-        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others, *NOT_SELFTESTS, *LEFT_OUT])
+        spec = "app/tests/pricing.spec.ts"  # a pick_only part's test, which no run of this pick starts
+        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others, *NOT_SELFTESTS, *LEFT_OUT, spec])
         self.assertEqual(sorted(suite for suites in picks.values() for suite in suites),
                          sorted([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others]),
                          "the banchi profile does not pick exactly the edited tests")
@@ -1508,17 +1536,46 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
                     self.assertEqual(code == 0, wanted == "pass", "%s exited %s" % (suite, code))
 
 
+class BanchiPickOnlyTests(unittest.TestCase):
+    """banchi's browser specs and script self-tests cover a path for the pick check, and no replay runs them."""
+
+    def covered(self, name, paths):
+        """The paths that the `pick_only` banchi part `name` names as its tests, or None when there is no such part."""
+        part = mutate_guard.REPLAY_PROFILES["banchi"]["parts"].get(name)
+        if not part or part.get("pick_only") is not True:
+            return None
+        self.assertEqual(part.get("select"), BANCHI_SELECT, "the %s part has no per-file selector" % name)
+        return [path for path in paths if re.search(part["tests"], path)]
+
+    def test_a_browser_spec_is_a_test_that_covers(self):
+        specs = ["app/tests/pricing.spec.ts"]
+        others = ["app/tests/unit/a.unit.ts", "app/tests/unit/a.spec.ts", "app/tests/helpers.ts", "app/src/a.spec.ts"]
+        self.assertEqual(self.covered("browser", specs + others), specs,
+                         "the pick_only browser part does not name exactly the specs")
+
+    def test_a_script_selftest_is_a_test_that_covers(self):
+        tests = [SELFTEST_PY, SELFTEST_SH, "scripts/docs_audit/selftest_records.py", "scripts/map-check-selftest.py"]
+        # selftest_data.py holds fixture lines and no case, and no banchi CI target runs the worktree self-test.
+        others = ["scripts/docs_audit/selftest.py", "scripts/status.py", "scripts/githooks/pre-commit",
+                  "scripts/sub/x-selftest.py", "scripts/docs_audit/selftest_data.py",
+                  "scripts/worktree-provision-selftest.sh"]
+        self.assertEqual(self.covered("scripts", tests + others), tests,
+                         "the pick_only scripts part does not name exactly the self-tests")
+
+
 # The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous, degen and
 # tile_windows. A row is
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
 # classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows and
-# tile_windows, select (home keeps its selector at tools/tests-for.mjs, tile_windows at test/tests-for.py).
+# tile_windows, select (home's is the shared picker, tile_windows keeps its selector at test/tests-for.py).
 # home's add-on part installs inside its argv, not by `install`: a home head with no requirements file must still run
 # the other parts, and a missing lockfile stops every part of a touched-tests run.
 # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+HOME_SELECT_PIN = ["python3", "{settings}/lint/shared_picker.py", "--profile", "home", "{path}"]
+# copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
 HOME_ADDON_PINS = {
-    "classify": "fail_line", "install": None, "lockfile": None, "select": ["node", "tools/tests-for.mjs", "{path}"],
+    "classify": "fail_line", "install": None, "lockfile": None, "select": HOME_SELECT_PIN,
     "argv": ["sh", "-c", """set -e
 req=addon/homeapp-push/tests/requirements.txt
 py=python3
@@ -1541,10 +1598,10 @@ CHILD_ROWS = [
         "lockfile": "package-lock.json", "link": "node_modules"}),
     ("home", "js", "web/model.js", "web/model.test.js", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
-        "install": None, "lockfile": None, "select": ["node", "tools/tests-for.mjs", "{path}"]}),
+        "install": None, "lockfile": None, "select": HOME_SELECT_PIN}),
     ("home", "py", "tools/switchbot-ble-gaps.py", "tools/test_switchbot_ble_gaps.py", {
         "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None,
-        "select": ["node", "tools/tests-for.mjs", "{path}"]}),
+        "select": HOME_SELECT_PIN}),
     ("home", "addon", "addon/homeapp-push/app/push.py", "addon/homeapp-push/tests/test_push.py", HOME_ADDON_PINS),
     ("home", "addon", "addon/homeapp-push/app/main.py", "addon/adlist-publish/tests/test_run_sh.py", HOME_ADDON_PINS),
     # copy-of: hooks/mutate_guard.py: a pin of the literal profile; test_each_child_profile_pins_its_literal_values keeps them equal
@@ -1644,7 +1701,7 @@ def known_profile_keys():
     banchi = mutate_guard.REPLAY_PROFILES.get("banchi", {})
     entries = [mutate_guard.REPLAY_PROFILES.get("claude_settings", {}), mutate_guard.REPLAY_PROFILES.get("q_max", {}),
                banchi, *banchi.get("parts", {}).values()]
-    return set().union(*entries, {"pick_only"})
+    return set().union(*entries, {"pick_only", "picks"})
 
 
 def child_pattern(profile, field, label):
@@ -1742,6 +1799,9 @@ class ChildProfileTests(unittest.TestCase):
                 with self.subTest(profile=label, field=field):
                     got = replay_value(profile, field)
                     self.assertEqual(got, want, "%s: %s is %r, want %r" % (label, field, got, want))
+        for part, profile in mutate_guard.REPLAY_PROFILES["home"]["parts"].items():  # the parts with no row above too
+            with self.subTest(profile="home " + part, field="select of every part"):
+                self.assertEqual(profile.get("select"), HOME_SELECT_PIN, "home %s does not pick by the shared picker" % part)
 
     def test_each_swift_suite_sits_in_a_pick_check_only_part(self):
         # A Swift suite cannot run on the replay's Linux, so no part that the mutation report runs may name one.
@@ -2432,6 +2492,59 @@ class BanchiRunnerTests(unittest.TestCase):
 
     def test_a_passed_that_is_a_method_does_not_read_green(self):
         self.assertEqual(self.kind(BANCHI_METHOD), "crash")
+
+    def started(self, files):
+        """The runner's (code, output) on a banchi tree with `files` laid over it, once for a caller that sets neither
+        the harness variable nor the suite's python, and once for one that sets both its own way. The runner's python is
+        a venv's link, in a folder with a space, and only that venv holds the package `banchi_venv_only`."""
+        root = os.path.join(fresh(), "the venv")
+        venv.create(root, symlinks=True)
+        python = os.path.join(root, "bin", "python")
+        site = subprocess.run([python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+                              capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+        put(site, {"banchi_venv_only.py": ""})
+        decoy = fresh()
+        put(decoy, {"python3": "#!/bin/sh\necho 'the caller python3'\nexit 7\n"})
+        os.chmod(os.path.join(decoy, "python3"), 0o755)
+        folder, argv = banchi_suite(BANCHI_GREEN)
+        put(folder, files)
+        plain = {key: value for key, value in os.environ.items() if key != "BANCHI_HARNESS"}
+        callers = {"a caller with neither": plain,
+                   "a caller with its own": dict(plain, BANCHI_HARNESS="0",
+                                                 PATH=decoy + os.pathsep + os.environ.get("PATH", os.defpath))}
+        for caller, env in callers.items():
+            done = subprocess.run([python, *argv[1:]], cwd=folder, env=env, capture_output=True, text=True, timeout=60)
+            yield caller, (done.returncode, done.stdout + done.stderr)
+
+    @unittest.skipIf(os.name == "nt", "a POSIX venv layout; banchi's suites run on Linux")
+    def test_a_suite_that_starts_python3_reaches_the_runners_own_interpreter(self):
+        for caller, (code, output) in self.started({BANCHI_SUITE: BANCHI_STARTS_PYTHON3}):
+            with self.subTest(caller=caller):
+                self.assertEqual(code, 0, "the suite's python3 is not the runner's interpreter:\n" + output)
+
+    @unittest.skipIf(os.name == "nt", "a POSIX venv layout; banchi's suites run on Linux")
+    def test_a_suite_reads_the_harness_variable_from_its_first_import_on(self):
+        files = {"harness/tests/home.py": BANCHI_HOME + "\nimport os\nAT_IMPORT = os.environ.get('BANCHI_HARNESS')\n",
+                 BANCHI_SUITE: BANCHI_READS_HARNESS}
+        for caller, (code, output) in self.started(files):
+            with self.subTest(caller=caller):
+                self.assertEqual(code, 0, "BANCHI_HARNESS is not 1 for the suite:\n" + output)
+
+    def test_the_py_part_checks_out_the_demo_assets_and_the_ts_part_does_not(self):
+        repo = new_repo("banchi-assets")
+        assets = ["demo-assets/cards.json", "demo-assets/extra/photos/0000.jpg"]
+        put(repo, {path: "data\n" for path in [*assets, "vendor/lib.py", "app/src/a.ts"]})
+        sha = commit(repo, "assets")
+        for part, want in (("py", assets), ("ts", [])):
+            with self.subTest(part=part):
+                dest = os.path.join(fresh(), "checkout")
+                profile = banchi_part(part)
+                mutate_shared._make_checkout(repo, sha, dest, set(profile["sparse_skip"]), {}, None, profile)
+                self.addCleanup(mutate_shared._drop_checkout, repo, dest)
+                self.assertTrue(os.path.isfile(os.path.join(dest, "app/src/a.ts")), "the checkout holds no source")
+                self.assertEqual([path for path in [*assets, "vendor/lib.py"]
+                                  if os.path.isfile(os.path.join(dest, path))], want,
+                                 "the %s part's checkout holds the wrong files" % part)
 
 
 class BanchiT7GroupTests(unittest.TestCase):

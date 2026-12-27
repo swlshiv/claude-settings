@@ -12,6 +12,7 @@ import importlib
 import os
 import collections
 import json
+import random
 import re
 import shlex
 import stat
@@ -35,8 +36,8 @@ from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 # explicit background Agent or Task call. An Agent or Task call passes at busy only when it leaves
 # run_in_background out or sets it false. (In the desktop harness a left-out call still runs in the background
 # and the field is not offered, so busy does not slow an Agent call there.) Full (memory over its Full point, row memory-full, disk free
-# under the smaller of 15% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. Only an
-# agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
+# under the smaller of 15% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. A shell
+# or file write also reads load (RUNNING_AGENT_TOOLS, below) when an agent makes it, or on a Mac a session with a desktop id. A cloud session (CLAUDE_CODE_REMOTE
 # "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy memory,
 # busy disk and every running-agent call. A cloud start and a cloud heavy shell command are also judged on the CPU, by the
 # "cloud" row of hooks/limits.json (decision machine-load-brake, "Cloud sessions").
@@ -426,7 +427,7 @@ def _wait_row(text):
 
 
 def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=None, poll=CPU_POLL_S, limit_s=None, lift=None,
-                 read_critical=None):
+                 read_critical=None, judge=None):
     """The one wait for the CPU and for critical memory (owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU";
     the lane lint, the ready checks and the compile queue all call it). -> True when the owner's grant lifted it, else False.
     Returns at once when the caller's word for the CPU is not "wait" (judge_cpu: under the limit, an unread load, a platform with
@@ -438,20 +439,22 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     than `limit_s` plus one poll (a read that would end past that is not started). `say`, `sleep`, `read`, `platform`, `lift` and
     `read_critical` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads the machine's CPU
     (_cpu_reader: the 5-minute load per CPU, or on Windows the busy share over CPU_WINDOW_S), and `read_critical` left out reads
-    _read_memory_critical. The wait takes no lock and writes only its guard.log rows."""
+    _read_memory_critical. `judge` is the verdict on one reading, judge_cpu (the Busy limit) when left out: a caller that waits on
+    another limit passes its own (wait_out_full_cpu). The wait takes no lock and writes only its guard.log rows."""
     start = time.monotonic()  # the limit counts from the call, so a first read's window counts against it
     # What one read costs in seconds: the Windows window when the default reader sleeps it, else nothing.
     read_s = CPU_WINDOW_S if read is None and _is_windows(platform) else 0.0
     read = read or _cpu_reader(platform)
     read_critical = read_critical or (lambda: _read_memory_critical())
     lift = lift or _owner_lift
+    judge = judge or (lambda per_cpu: judge_cpu(per_cpu, caller, platform))
     # The latest poll: the mode it judged under (each poll reads the mode file once, in judge_cpu) and what holds the wait.
     seen = {"mode": MODE_NORMAL, "per_cpu": None, "cpu": False, "memory": False}
 
     def over():
         try:  # the brake's rule: a reading that fails counts as normal
             per_cpu = read()
-            verdict = judge_cpu(per_cpu, caller, platform)
+            verdict = judge(per_cpu)
             seen.update(mode=verdict["mode"], per_cpu=per_cpu, cpu=verdict["action"] == "wait")
         except Exception:
             seen["cpu"] = False
@@ -775,8 +778,8 @@ def load_hit(tool: str, tool_input) -> tuple:
 
 # A RUNNING AGENT (decision machine-load-brake, "Running agents"). An agent's own call that can fill a disk (a shell or
 # a file write) reads the load once, inside this hook that already runs for the call. Full refuses it, so an agent
-# stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. The orchestrator's own calls read nothing,
-# so the session that frees the disk is never braked by the full disk.
+# stops even while its orchestrator waits on the owner. Critical memory pressure alone stops no running agent. Busy lets it run. An orchestrator the owner opened from
+# nothing or forked himself, or one with a hat of lease.BRAKE_HATS, is never braked by the full disk, so it can free it; started_session_hit judges the other sessions.
 RUNNING_AGENT_TOOLS = SHELL_TOOLS + WRITE_TOOLS
 LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
                            "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
@@ -784,8 +787,8 @@ LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you 
 
 
 def _runs_a_substitution(text: str) -> bool:
-    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, or a quote left open. The first two run inside
-    double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
+    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, a comment, or a quote left open. A quote in a comment
+    would hide what follows it from this reader. The first two run inside double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
     reader and shlex would take for its end, so it is never read."""
     quote, at = "", 0
     while at < len(text):
@@ -796,6 +799,8 @@ def _runs_a_substitution(text: str) -> bool:
             at += 1
         elif char == "`" or text.startswith("$(", at) or (not quote and text.startswith("$'", at)):
             return True
+        elif char == "#" and not quote and (not at or text[at - 1] in " \t\n;&|()"):
+            return True
         elif char == quote:
             quote = ""
         elif not quote and char in "'\"":
@@ -804,11 +809,43 @@ def _runs_a_substitution(text: str) -> bool:
     return bool(quote)
 
 
+# A commit message as a heredoc: `<<'EOF'` or `<<EOF` at the end of a line, alone (read from stdin) or as `"$(cat <<'EOF'`.
+MESSAGE_HEREDOC = re.compile(r"""(?P<cat>(?<=[\s=])"\$\(cat )?(?<=\s)<<[ \t]*(?P<quote>['"]?)(?P<word>\w+)(?P=quote)[ \t]*\n""")
+
+
+def _without_message_heredocs(command: str) -> str:
+    """`command` with each heredoc of the two forms above taken out, so that what is left is the commands bash runs. A heredoc whose text
+    bash could run, or whose place or end is in doubt, stays in, and the caller refuses it: one inside a quote or a comment, one with
+    no quote on its word whose text holds `$`, a backtick or a backslash, and one in `$(cat` whose text holds a `)` and also a `$`, a
+    backtick or a double quote: macOS bash 3.2 ends the `$(` at that `)` and runs what follows it."""
+    while True:
+        head = MESSAGE_HEREDOC.search(command)
+        if not head:
+            return command
+        before, rest = command[:head.start()], command[head.end():]
+        end = re.search(r"(?m)^%s$" % head["word"], rest)
+        if not end or _runs_a_substitution(before):
+            return command
+        text, after = rest[:end.start()], rest[end.end():]
+        if not head["quote"] and re.search(r"[$`\\]", text) or head["cat"] and ")" in text and re.search(r"[$`\"]", text):
+            return command
+        if head["cat"]:
+            close = re.match(r'\s*\)"', after)
+            if not close:
+                return command
+            command = before + "'message'" + after[close.end():]
+        else:
+            command = before + after
+
+
 def last_commit_call(tool: str, tool_input) -> bool:
-    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. A pipe, a
-    redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
+    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. The message may
+    be a heredoc (_without_message_heredocs). A pipe, any other redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if tool != "Bash" or not isinstance(command, str) or _runs_a_substitution(command):   # bash-only: read with bash's shlex; fails closed
+    if tool != "Bash" or not isinstance(command, str):   # bash-only: read with bash's shlex; fails closed
+        return False
+    command = _without_message_heredocs(command)
+    if _runs_a_substitution(command):
         return False
     ends = []
     segments = [s for s in split_segments(command, ends) if s.strip()]
@@ -831,9 +868,84 @@ def last_commit_call(tool: str, tool_input) -> bool:
     return True
 
 
+# THE PAUSE AT CPU FULL (owner, 14:42 CST Dec 26 2026, "Yes, build it"; decision machine-load-brake, "Pause in place"). A shell or
+# file write that the CPU alone would stop waits inside this hook, then goes on to the later rules when the CPU is under Full. The
+# app cuts a hook at the command-hook-timeout row and then lets the call through unjudged, so the wait ends well before that.
+CPU_HOLD_ROW = "cpu-full-hold-seconds"
+CPU_HOLD_POLL_S = (10.0, 20.0)   # time-pinned-ok: only how soon a held call sees the load fall; a random gap, so held calls do not all go at once
+LOAD_HELD_REASON = (
+    "the machine is still full (%s) after a wait of %d minutes. Send the same call again to go on waiting: it runs when the load drops. "
+    "If your work can stop here, keep it instead: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
+    "(in another folder, `git -C <dir>` on each). %s (decision machine-load-brake, a full CPU pauses a call in place)")
+# How a caller whose work can stop ends its turn after a wait that ran out: an agent, and a session that another session started.
+LOAD_HELD_AGENT_END = "Then end your turn and report the reading."
+LOAD_STARTED_END = ("Write your own handoff too: that passes. Then set one one-time check-in to go on, tell the session that started you the "
+                    "reading, and end your turn.")
+
+
+def cpu_hold_seconds() -> float:
+    """How long one call waits at CPU Full. 0, or a row that cannot be read, holds nothing, and the call is refused at once."""
+    try:
+        return max(0.0, float(limits.limit(CPU_HOLD_ROW)))
+    except Exception:
+        return 0.0
+
+
+CPU_FELL, CPU_LIFTED, CPU_STAYED = "fell", "lifted", "stayed"   # how a wait at CPU Full ended
+
+
+def wait_out_full_cpu() -> str:
+    """Wait while the CPU is at Full (wait_for_cpu). CPU_FELL when the load fell or could not be read, CPU_LIFTED when the owner's
+    override ended the wait (the grant is spent), CPU_STAYED when the time ran out. Each poll is one read_load."""
+    latest = {}
+
+    def read():
+        latest.clear()
+        latest.update(read_load())
+        return _load_value(latest, "load_per_cpu")
+
+    def judge(per_cpu):
+        return _judge(per_cpu, _load_value(latest, "cpu_full_limit"), "full-cpu", latest.get("brake_mode") or MODE_NORMAL)
+    try:
+        lifted = wait_for_cpu("this call", say=lambda text: None, sleep=time.sleep, read=read, poll=random.uniform(*CPU_HOLD_POLL_S),
+                              limit_s=cpu_hold_seconds(), read_critical=lambda: False, judge=judge)
+    except CpuWaitTimeout:
+        return CPU_STAYED
+    return CPU_LIFTED if lifted else CPU_FELL
+
+
+def full_machine_hit(payload, tool: str, reading, stop_reason: str, held_end: str) -> tuple:
+    """(rule reason, matched) for a shell or file write that `reading` stops, else ("", ""). At CPU Full alone the call waits first,
+    and the machine is read again after the wait: it goes on when nothing is Full. Memory and disk never wait, because a wait frees
+    neither. A command that a later rule of the brake refuses at any such load (a heavy one, or a build or test outside the compile
+    queue) gets that refusal at once: its wait would end in it. `held_end` is what the caller does when the wait ran out."""
+    other, cpu = load_full(reading, critical=False), cpu_full(reading)
+    if cpu and not other and cpu_hold_seconds():
+        given = payload.get("tool_input")
+        reason, matched = queue_required_hit(tool, given)
+        if not reason:
+            reason, matched = cpu_shell_hit(tool, given, payload.get("agent_id"))
+        if reason:
+            return reason, matched
+        ended = wait_out_full_cpu()
+        if ended == CPU_LIFTED:   # the grant is spent, so no second rule of the brake may ask for it
+            return "", ""
+        try:
+            reading = read_load()
+        except Exception:
+            reading = None
+        other, cpu = load_full(reading, critical=False), cpu_full(reading)
+        if not other and (ended == CPU_FELL or not cpu):
+            return "", ""
+        if not other:
+            return LOAD_HELD_REASON % (", ".join(cpu), round(cpu_hold_seconds() / 60), held_end), ", ".join(cpu)
+    full = other + cpu
+    return (stop_reason % ", ".join(full), ", ".join(full)) if full else ("", "")
+
+
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
-    per such call; none for the orchestrator, and none for a
+    per such call, and one per poll of a wait at CPU Full (full_machine_hit); none for a session's own call, which started_session_hit judges, and none for a
     start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
@@ -842,17 +954,102 @@ def running_agent_hit(payload, tool: str) -> tuple:
         reading = read_load()
     except Exception:
         return "", ""
-    full = load_full(reading, critical=False) + cpu_full(reading)
-    if not full:
+    if not load_full(reading, critical=False) + cpu_full(reading):
         return "", ""
     if last_commit_call(tool, payload.get("tool_input")):
         return "", ""
-    return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
+    return full_machine_hit(payload, tool, reading, LOAD_LANE_FULL_REASON, LOAD_HELD_AGENT_END)
+
+
+# A SESSION THAT ANOTHER SESSION STARTED (owner, 17:47 CST Dec 24 2026, card 1361; decision machine-load-brake, "Started sessions").
+# Its own shell and file writes stop at Full as a running agent's do. The desktop app's record of the session names the one that
+# started it. A session that holds a hat of lease.BRAKE_HATS goes on: it is the one that frees the machine.
+LOAD_STARTED_FULL_REASON = (
+    "the machine is full (%s), and another session started this one, so its commands and file writes stop until the load drops. "
+    "If you changed files, first keep your work: one Bash call of only `git add <paths> && git commit -m '<message>'` passes "
+    "(in another folder, `git -C <dir>` on each). " + LOAD_STARTED_END +
+    " (decision machine-load-brake, a full machine stops a session that another session started)")
+
+
+STARTED_STOP_PLATFORM = "darwin"   # the ruling names a full Mac
+
+
+def started_session_ids():
+    """The ids this session goes by (its desktop id, its current chat and its earlier chats) when the desktop app's record says another
+    session started it (`spawnedFrom`), else None. A card the owner clicked counts as started. None for a session the owner opened from nothing or forked himself (`userFork`), for a fork the
+    record does not say who made, for one with no desktop id, and for a record that cannot be read. One glob and one file read."""
+    import lease   # here, not at the top: most calls never reach this read
+    import override
+    host = lease.host_local_id()
+    record, _why = override.desktop_record(host[len(override.DESKTOP_PREFIX):]) if host else (None, "")
+    parent = record.get("spawnedFrom") if record else None
+    if not isinstance(parent, dict) or not parent.get("sessionId"):
+        return None
+    if record.get("forkedFromSessionId") and parent.get("userFork") is not False:
+        return None
+    prior = record.get("priorCliSessionIds")
+    return [host, record.get("cliSessionId")] + (prior if isinstance(prior, list) else [])
+
+
+def holds_standing_hat(payload, ids):
+    """Whether a live hat that goes on at Full (lease.BRAKE_HATS) names one of `ids` or this session's holder id. It reads the lease refs of the
+    project's checkout, of the cwd, and of the clone that the config folder's hooks link into: a hat holder may work in another repo, whose
+    refs hold no such lease. True at the first match, False when a read found none, None when no lease refs could be read. One local
+    git start per checkout, no network."""
+    import lease
+    import own_session
+    from shared_names import config_dir
+    holders = [one for one in ids if isinstance(one, str)] + [lease.holder_id(os.environ, payload.get("session_id"))]
+    answer = None
+    clone = os.path.dirname(os.path.realpath(os.path.join(config_dir(), "hooks", "guard.py")))   # each installed hook links into it
+    for where in dict.fromkeys((os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd"), clone)):
+        held = own_session.lease_held_by(where, lease.BRAKE_HATS, holders)
+        if held:
+            return True
+        answer = held if answer is None else answer
+    return answer
+
+
+def own_record_write(payload, tool: str) -> bool:
+    """True when this Write or Edit has one target, the session's own handoff or its own feedback log. Those two files hold what the
+    session must not lose, and the Stop hooks ask for both. No file is read."""
+    given, session = payload.get("tool_input"), payload.get("session_id")
+    path = given.get("file_path") if isinstance(given, dict) else None
+    if tool not in ("Write", "Edit", "MultiEdit") or not isinstance(path, str) or not isinstance(session, str) or not session:
+        return False
+    import swlshiv_precompaction
+    own = swlshiv_precompaction.handoff_path(session)
+    return os.path.realpath(os.path.expanduser(path)) in (os.path.realpath(own), os.path.realpath(own[:-3] + ".inbox.md"))
+
+
+def started_session_hit(payload, tool: str) -> tuple:
+    """(rule reason, matched) when the own shell or file-write call of a session that another session started meets a full machine,
+    else ("", ""). An agent's call is running_agent_hit's. The load is read first, so the record and the lease are read only at
+    Full. An unread record, no lease refs that can be read (holds_standing_hat) or any error stops nothing. The last commit passes (last_commit_call), and so do a
+    disk cleanup (audit_cleanup_form) and a write of its own handoff or feedback log (own_record_write)."""
+    if (not isinstance(payload, dict) or sys.platform != STARTED_STOP_PLATFORM or is_cloud() or tool not in RUNNING_AGENT_TOOLS
+            or payload.get("agent_id")):
+        return "", ""
+    try:
+        import lease
+        if not lease.host_local_id():
+            return "", ""
+        reading = read_load()
+        full = load_full(reading, critical=False) + cpu_full(reading)
+        given = payload.get("tool_input")
+        if not full or last_commit_call(tool, given) or audit_cleanup_form(tool, given) or own_record_write(payload, tool):
+            return "", ""
+        ids = started_session_ids()
+        if ids is None or holds_standing_hat(payload, ids) is not False:
+            return "", ""
+        return full_machine_hit(payload, tool, reading, LOAD_STARTED_FULL_REASON, LOAD_STARTED_END)
+    except Exception:
+        return "", ""
 
 
 def cpu_full(reading) -> list:
     """The CPU reading as text when it is at or over the Full limit, else []. A start call's Full (load_full) leaves the CPU out:
-    the CPU Full limit stops a running agent's shell and file writes only (owner, 22:05 CST Dec 6 2026).
+    the CPU Full limit stops the shell and file writes of a running agent (owner, 22:05 CST Dec 6 2026) and of a started session.
     An unread or malformed reading counts as normal."""
     if not isinstance(reading, dict):
         return []
@@ -956,7 +1153,7 @@ def cpu_shell_hit(tool: str, tool_input, agent_id=None) -> tuple:
     """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, or, for an
     agent's call (`agent_id`), while the memory pressure is critical; else ("", "").
     A build or a test the queue requires is left to queue_required_hit, which guard.py asks after the other shell rules, so a
-    narrower refusal wins. A platform with no CPU row, an unread load and a call that cannot be read are never refused.
+    narrower refusal wins (a call that CPU Full would hold gets it at once, full_machine_hit). A platform with no CPU row, an unread load and a call that cannot be read are never refused.
     Never raises."""
     try:
         segments = _shell_segments(tool, tool_input)

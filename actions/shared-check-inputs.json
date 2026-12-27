@@ -1,0 +1,18 @@
+{
+  "claude-md-cites": {},
+  "code-check": {
+    "base": "needed"
+  },
+  "ste-lint": {
+    "changed_paths": "default-only",
+    "decisions-dir": "free",
+    "exclude": "vendored-only",
+    "fail": "true-only",
+    "paths": "free",
+    "scope": "changed-only",
+    "tree-cites": "free"
+  },
+  "zizmor": {
+    "paths": "covers-default"
+  }
+}

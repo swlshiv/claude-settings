@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status tab: open pull requests, one heading per session</title>
+<style>
+/* Harness only: the toolbar and the frames around the drawn screen. The screen itself is #pagecss (the page's own CSS) and #newcss. */
+:root { --h-bg: #eef0f3; --h-ink: #161b22; --h-muted: #565f6b; --h-line: #cfd5dd; --h-btn: #ffffff; --h-on: #161b22; --h-on-ink: #ffffff; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; } }
+:root[data-theme="dark"] { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.sample { background: #5b21b6; color: #fff; font-weight: 700; text-align: center; padding: 8px 16px; }
+.tool { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--h-line); }
+.tool h1 { margin: 0; font-size: 17px; }
+.tool .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tool .row > span { color: var(--h-muted); font-size: 13px; min-width: 96px; }
+.tool button { min-height: 32px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--h-line); background: var(--h-btn); color: var(--h-ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.tool button[aria-pressed="true"] { background: var(--h-on); color: var(--h-on-ink); border-color: var(--h-on); }
+.tool p { margin: 0; font-size: 13.5px; color: var(--h-muted); max-width: 90ch; }
+.tool code { overflow-wrap: anywhere; }
+@media (pointer: coarse) { .tool button { min-height: 44px; } }
+#stage { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px; justify-content: center; align-items: flex-start; }
+.fr { display: grid; gap: 6px; max-width: 100%; }
+.fr > b { font-size: 13px; color: var(--h-muted); }
+.fw { overflow: hidden; border: 1px solid var(--h-line); border-radius: 8px; background: var(--h-btn); max-width: 100%; }
+.fw iframe { border: 0; display: block; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<div class="sample">Sample. A frozen copy of the list, read Dec 26, 13:32 CST. No figure here is live.</div>
+<header class="tool">
+  <h1>Status tab: every open pull request, one heading per owning session</h1>
+  <div class="row"><span>State</span>
+    <button data-s="normal">Normal</button><button data-s="unread">Every act unknown</button><button data-s="lanes">Lanes not read</button><button data-s="empty">No open pull requests</button><button data-s="today">Today's flat list</button>
+  </div>
+  <div class="row"><span>No session named</span>
+    <button data-nos="rise">Rises when it holds a marked pull</button><button data-nos="last">Always last, with a jump line</button>
+  </div>
+  <div class="row"><span>Parts</span>
+    <button data-hide="acts" data-name="acts on a folded line"></button><button data-hide="openall" data-name="Open all groups"></button><button id="labBtn"></button>
+  </div>
+  <div class="row"><span>Size</span>
+    <button data-w="all">All</button><button data-w="390">Phone 390</button><button data-w="800">Mid 800</button><button data-w="1280">Wide 1280</button>
+  </div>
+  <div class="row"><span>Theme</span>
+    <button data-t="both">Both</button><button data-t="light">Light</button><button data-t="dark">Dark</button>
+  </div>
+  <p>Deep links: <code>#s=normal|unread|lanes|empty|today&amp;nos=rise|last&amp;w=all|390|800|1280&amp;t=both|light|dark&amp;lab=off&amp;hide=acts,openall</code>. The groups fold and open here as they will on the page.</p>
+</header>
+<main id="stage"></main>
+
+<script type="text/plain" id="pagecss">
+/* Excerpt of skills/waiting-page/page.html at 8a98e627d1, verbatim but for the dark set, which is keyed on data-theme alone, and the body's bottom padding. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
+  --good: var(--r-good-l, #1d7445); --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: var(--r-ground-l, #f3f4f6); --hdr: var(--r-hdr-l, #4b5a6b); --on-hdr: var(--r-on-hdr-l, #ffffff);
+  --acc: var(--r-ink-l, #4b5a6b); --on-acc: #ffffff; --acc-soft: var(--r-soft-l, #eceff3);
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.in { max-width: 1160px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+.svwrap { container-type: inline-size; padding-block: 18px 40px; }
+.sv { display: grid; gap: 16px; min-width: 0; }
+.sv h2, .sv h3, .sv h4, .sv p { margin: 0; }
+:where(.sv) button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.sv .id, .sv .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.unk { color: var(--due); font-weight: 600; }
+.sv summary { list-style: none; }
+.sv summary::-webkit-details-marker { display: none; }
+.sv summary::before { content: "\25B8"; flex: none; width: 1em; color: var(--muted); }
+.sv details[open] > summary::before { content: "\25BE"; }
+.rg.unk { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; border: 2px dashed var(--due); border-radius: 50%; }
+.live { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.live summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; min-height: 44px; font-size: 14.5px; }
+.live summary .lh { font-weight: 700; }
+.live summary .asof { margin-left: auto; font-size: 13px; color: var(--muted); padding: 0; }
+.live h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
+.live ul { list-style: none; margin: 0; padding: 0; }
+.live li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.live li .nm { display: block; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.live a { color: var(--acc); text-decoration: none; }
+.live a:hover { text-decoration: underline; }
+.live h4.prh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.live h4.prh .cts { font-weight: 400; }
+.live h4.prh .cts .rd { color: var(--holds); font-weight: 600; }
+.live .prwhy { padding: 0 14px 8px; font-weight: 600; color: var(--due); }
+.live li .act { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.live li .act b { color: var(--ink); font-weight: 600; }
+.live li .act .tag { margin-right: 6px; vertical-align: 1px; }
+.live li.red { box-shadow: inset 3px 0 0 var(--holds); }
+.live li .tag.redm { color: var(--holds); }
+.live summary .tag.redm { display: inline-flex; align-items: center; gap: 4px; color: var(--holds); vertical-align: -2px; }
+.live summary .tag.redm svg { width: 12px; height: 12px; }
+@container (max-width: 559px) { .live li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+.tag { font-size: 12.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; border: 1.5px solid currentColor; line-height: 19px; white-space: nowrap; }
+.tag.ic { display: inline-grid; place-items: center; min-width: 26px; padding: 0 4px; }
+.tag.ic svg { width: 12px; height: 12px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.asof { font-size: 13px; color: var(--muted); padding: 0 14px 8px; }
+.morelink { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--acc); }
+.lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@container (min-width: 1000px) { .lists { grid-template-columns: minmax(0, 1fr) 380px; } .lists > .oi { grid-column: 1 / -1; } }
+.sv h2 { font: 700 16px/1.3 var(--body); }
+.wip .whead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px 4px; }
+@media (forced-colors: active) { .live li.red { border-inline-start: 3px solid CanvasText; } }
+.wip details.live { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+</script>
+
+<script type="text/plain" id="newcss">
+/* New. The list head and its one control sit side by side; the head keeps today's words. */
+.live .prtop { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-top: 1px solid var(--line); }
+.live .prtop h4 { border-top: 0; padding-block: 12px 8px; }
+.live .foldall { min-height: 44px; padding: 0 14px; font-size: 13.5px; font-weight: 600; color: var(--acc); }
+.live .jump { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 14px 4px; font-size: 13.5px; font-weight: 600; color: var(--acc); }
+
+/* New. One group is one list item: its session link, then a disclosure whose summary is the heading. */
+.live li.grp { display: block; position: relative; padding: 0; }
+.live li.grp summary { flex-wrap: nowrap; align-items: flex-start; gap: 6px; padding: 10px 52px 10px 14px; line-height: 24px; }
+.live li.grp details[open] > summary { background: var(--chip); }
+.live .gh { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.live .gn { margin: 0; font: 600 14.5px/24px var(--body); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.live .gn.anon, .live .gk { font-weight: 400; }
+.live .gk { color: var(--muted); font-size: 13.5px; }
+.live .gk .id { font-size: 13px; }
+.live .gs { color: var(--muted); font-size: 13.5px; line-height: 20px; }
+.live details[open] > summary .gs { display: none; }
+.live .gs .num { font-size: 13px; }
+.live .gc { flex: none; min-width: 2ch; text-align: end; font-size: 13.5px; color: var(--muted); }
+.live .tag.you { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
+.live .gopen { position: absolute; z-index: 1; inset: 0 0 auto auto; width: 44px; height: 44px; display: grid; place-items: center; }
+.live .gopen svg { width: 16px; height: 16px; }
+
+/* New. A row starts under its heading's words; an act that waits on him has an edge, as a red row has. */
+.live .grp li, .live .grp .morelink { padding-left: 34px; }
+.live .grp li.yours { box-shadow: inset 3px 0 0 var(--acc); }
+@media (forced-colors: active) { .live .grp li.yours { border-inline-start: 3px solid CanvasText; } }
+@container (max-width: 559px) { .live .gs { flex-basis: 100%; } }
+</script>
+
+<script type="text/plain" id="labcss">
+/* Harness only: the dashed "Today:" and "New:" marks, and the words that stand for parts of the screen that do not change. */
+.stub { padding: 8px 14px; font-size: 13px; font-style: italic; color: var(--muted); }
+.live .stub { border-top: 1px solid var(--line); }
+[data-new], [data-today] { outline: 2px dashed #7c3aed; outline-offset: -2px; }
+[data-new]:not(.gopen), [data-today] { position: relative; }
+[data-today] { outline-color: #0f766e; }
+[data-new]::after, [data-today]::after { position: absolute; z-index: 6; right: 48px; top: -8px; padding: 0 6px; border-radius: 4px; font: 600 10.5px/1.5 system-ui, sans-serif; color: #fff; white-space: nowrap; pointer-events: none; }
+[data-new]::after { content: "New: " attr(data-new); background: #6d28d9; }
+[data-today]::after { content: "Today: " attr(data-today); background: #0f766e; }
+html.nolab [data-new], html.nolab [data-today] { outline: none; }
+html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
+</script>
+
+<script>
+/* Real rows, joined by number: [number, draft, title, branch, owning session id, act, owner role, ageHours, red]. A row that ends at the id has no ledger row. */
+const PULLS = [
+[5908, 1, "Mail to a role reaches whoever holds the role's lease", "lane/mail-to-a-role", "session_01MVD32PEtkCzzQvhetBYWFq"],
+[5907, 1, "Mail: a send is claimed received only once it is taken", "lane/mail-sent-claim-receipt", "session_01MVD32MbRxjgsx7BQUgQtKb"],
+[5906, 1, "A full Mac stops a session that another session started", "brake-stops-started", "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d"],
+[5905, 1, "The daily sweep leaves pull requests alone in a repo you cannot push to", "idle-red-skips-foreign-repos", "local_9e33becf-4e29-4348-888a-7b9b0a72b339", "lane round 1", "lane", 0.1, 0],
+[5904, 0, "Debt: the merge title line asks a role session for the work form", "lane/merge-title-line-role-title", "session_01MVD32Pwmdqr1jzU14LvwCN", "lane round 1", "lane", 0.3, 0],
+[5903, 1, "The page's written steps fit a repo that moved to the hosted page", "lane/hosted-page-words", "session_01MVD32Mzvq3Vxr3hmJF6ibV", "merge --ready", "lane", 0.3, 0],
+[5902, 0, "One command shows what the hosted page's keeper must still answer", "lane/page-checks-read-git", "session_01MVD32Mzvq3Vxr3hmJF6ibV", "batch", "lane", 0.3, 0],
+[5901, 0, "The sweep no longer takes a reused process number for its own parent", "lane/sweep-parent-pid-reuse", "session_01MVD32Mzvq3Vxr3hmJF6ibV", "batch", "lane", 0.3, 0],
+[5900, 0, "The settings of the page switch: only a repo that has moved can send", "lane/switch-deploy-settings", "session_01MVD32Mzvq3Vxr3hmJF6ibV", "merge --ready", "lane", 0.2, 0],
+[5887, 0, "sim-test suite: no build is slowed, so main's macOS jobs go green", "lane/sim-test-one-run", "session_01MVD32QKcn3ygdg22XRABNc", "batch", "lane", 31.2, 1],
+[5885, 1, "Say what git's silence stop really ends, and make slow checkouts smaller", "lane/slow-checkout-facts", "session_01MVD32QKcn3ygdg22XRABNc", "merge --ready", "lane", 0.0, 0],
+[5884, 0, "Cut the merge queue run again: sweep in three shards, its mutation test in two, compliance suite in four", "lane/queue-speed-2", "session_01MVD32QKcn3ygdg22XRABNc", "fresh full review", "lane", 31.2, 0],
+[5883, 0, "The strict check finds a CI job that GitHub would fail at its start", "lane/ci-group-clash", "session_01MVD32NLHAXBGF4Fui7Xisg", "fresh full review", "lane", 31.7, 0],
+[5882, 1, "The shared checks judge a queue gate fairly and run from an installed copy", "lane/fair-gates", "session_01MVD32QKcn3ygdg22XRABNc", "merge --ready", "lane", 0.3, 0],
+[5879, 0, "Three refusals name an act that works the first time", "lane/guard-remedies", "session_01MVD32QKcn3ygdg22XRABNc", "merge --ready", "lane", 0.1, 0],
+[5871, 1, "One shared test picker, with ios-adblock as its first user", "lane/shared-test-picker", "session_01MVD32NLHAXBGF4Fui7Xisg", "fresh full review", "lane", 32.6, 0],
+[5867, 0, "A pinned checkout refuses lane work", "lane/pin-refuses-lane-work", "session_01MVD32NLHAXBGF4Fui7Xisg", "fresh full review", "lane", 33.2, 0],
+[5802, 1, "Merge lock and pushed-head wait end on events, not clocks", "lane/merge-lock-liveness", "session_01MVD32Q2uwer74RiXSS4a5Y", "new pull request", "lane", 38.4, 0],
+[5566, 1, "Say agent starts do not wait, by the owner's Dec 11 pick", "brake-cites-start-pick", null, "lane round 1", "lane", 69.3, 0],
+[5524, 1, "Keep the gh token out of process arguments", "gh-token-out-of-args", "local_0103ac24-c4b3-41b1-a738-dbeed00fec6b", "lane round 2", "lane", 44.4, 0],
+[5459, 1, "Let a cloud session lift a hat lease in auto mode", "claude/lease-lift-cloud-allow", null, "lane round 1", "lane", 83.4, 0],
+[5256, 1, "A data file narrows CI when a Python module names it and nothing else does", "picker-data-hop", "local_d8ecd140-203a-4c69-b1a8-fb90afe7e7b9", "lane round 1", "lane", 84.8, 0],
+[5082, 1, "HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue)", "msg-mailbox-core-hold", null, "fresh full review", "lane", 141.4, 0],
+[4624, 1, "Decision: code scanning on files that never ship", "code-scanning-non-shipped", null, "lane round 1", "lane", 360.1, 0],
+[4623, 1, "Hidden-start scan: one shared module and a hidden-starts action (replay)", "hidden-start-scan-2", "local_81934ecf-d4fd-492c-9b17-ba572cf67acf", "fix verifier", "lane", 349.9, 0],
+[4589, 0, "Excel on Windows: records, excel-windows skill, excel concept page", "excel-records", null, "none", "triage", 349.4, 1],
+[4588, 1, "Layout: add the excel app kind with two screens", "excel-layout-kind", null, "lane round 1", "lane", 383.5, 0],
+[4123, 1, "chore(deps): update dependency anthropics/claude-code to v2.1.346", "renovate/anthropics-claude-code-2.x", null, "lane round 1", "lane", 10.2, 0],
+[3986, 1, "A CI run on a draft PR starts no job", "draft-run-starts-no-job", null, "lane round 1", "lane", 588.8, 0],
+[3982, 1, "macOS jobs do not start on a skipped daily", "macos-jobs-skip-on-skipped-daily", null, "lane round 1", "lane", 588.8, 0],
+[3973, 1, "ci: run the Linux merge suite as four shard jobs", "linux-merge-shards", null, "waits on page:1064", "owner", 449.9, 0],
+[3968, 1, "tool pins: run the checker in CI and the lane lint", "tool-pins-wiring", null, "lane round 1", "lane", 588.8, 0],
+[3953, 1, "Record prose: one sentence per line in a decision record", "record-prose-one-sentence-line", null, "lane round 1", "lane", 588.8, 0],
+[3952, 1, "Scope lists go one entry per line", "scope-lists-one-per-line", null, "lane round 1", "lane", 588.8, 0],
+[3925, 1, "A name before its path shows the prose judge that name's definition", "cite-name-before-path", null, "lane round 1", "lane", 588.8, 0],
+[3924, 1, "Brief guard: a brief that forbids or reports a tree-discarding act is not refused", "brief-quote-not-order", null, "lane round 1", "lane", 588.8, 0],
+[3918, 1, "The stand-in signature check runs in CI and as a ready check", "ci-steps-for-test-checks", null, "lane round 1", "lane", 588.8, 0],
+[3793, 1, "Test: a commit whose tree equals its parent's keeps the review record and carries", "same-tree-commit-keeps-record", null, "merge --ready", "lane", 815.2, 0],
+[3789, 1, "Refuse a lane lint started detached from the harness", "lints-start-as-tracked", "session_013NEJKz5AWFJhGvmCUoi6wQ", "merge --ready", "lane", 825.7, 0],
+[3787, 1, "Order a clashing pair of open PRs by number", "lint-clash-orders-pair", "session_013NEJKz5AWFJhGvmCUoi6wQ", "merge --ready", "lane", 826.0, 0],
+[3778, 1, "merge --lane-lint prints how to resume when stopped at its cap", "lint-cap-kill-says-resume", "session_013NEJKz5AWFJhGvmCUoi6wQ", "merge --ready", "lane", 827.4, 0],
+[3751, 1, "File review nits from fix-check reviews as notes", "review-nits-nov20", null, "waits on page:1064", "owner", 449.9, 0],
+[3702, 1, "A stale live file is rebuilt on the page build, or prints its age and stale", "live-file-rebuild-on-read-build3", "session_013NEJKzyLYRTQKeLpis8JKJ", "merge --ready", "lane", 904.8, 0],
+[3699, 1, "A stale live file or a closed-unmerged PR fails a doing step", "step-state-stale-and-closed-pr-build2", "session_013NEJKzyLYRTQKeLpis8JKJ", "merge --ready", "lane", 905.1, 0],
+[3674, 1, "Merge lock lost-race refusal names the holder and expiry (step lock-refusal-names-holder)", "lock-refusal-names-holder", "session_013NEJL2f1YCYsvLdpFqtWP3", "merge --ready", "lane", 909.4, 0],
+[3660, 1, "Review-layer recall eval: fixture and tests, scorer on r2", "reviewer-eval-cases", "session_013NEJKz5AWFJhGvmCUoi6wQ", "fix verifier", "lane", 913.9, 0],
+[3659, 1, "Pin a write-time log for a line added to the old notes file", "note-form-at-write", "session_013NEJKz5AWFJhGvmCUoi6wQ", "fix verifier", "lane", 914.0, 0],
+[3656, 0, "Add red tests for guard cases compared with the base branch", "guard-cases-from-base", "session_013NEJKz5AWFJhGvmCUoi6wQ", "fix verifier", "lane", 909.1, 0],
+[3653, 1, "Add decision guard-observe-mode: new guard rules ship log-only first", "guard-observe-mode", null, "fix verifier", "lane", 914.5, 0],
+[3617, 1, "Triage outbox: file 28 notes from lines 848-1346", "triage-outbox-notes", null, "waits on page:1064", "owner", 449.9, 0],
+[3582, 1, "Read a page task with options for its Departs from line", "task-options-departs", "session_013NEJL2kLm8c5qDhosD6Nqb", "lane round 1", "lane", 588.8, 0],
+[3581, 1, "A lane's plain acknowledgement is not an answer to its question (revive)", "lane-ack-question-revive", "session_013NEJL2kLm8c5qDhosD6Nqb", "lane round 1", "lane", 588.8, 0],
+[3580, 1, "Force-push guard: remedy names the sha lease form (replaces #2724)", "lease-remedy-form-d", "session_013NEJL2kLm8c5qDhosD6Nqb", "lane round 1", "lane", 588.8, 0],
+[3579, 1, "check_layout: keep the two PR template copies byte-equal (revives #2708)", "pr-tmpl-copies-equal-2", "session_013NEJL2kLm8c5qDhosD6Nqb", "lane round 1", "lane", 588.8, 0],
+[3575, 1, "The cap-lift end joins the model-cap ask; the 24 h limit is gone (census row H12)", "h12-deadline-ask-census-3", "session_013NEJL2yZF4msU7yNVTgeiC", "merge --ready", "lane", 963.7, 0],
+[3572, 1, "Delete the 200-path cap in the pushed-copy proof; bound it by the hook's own timeout (census row H17)", "h17-path-cap-census-2", "session_013NEJL2yZF4msU7yNVTgeiC", "merge --ready", "lane", 973.4, 0],
+[3519, 1, "Lane lint carries a claim or page commit made after a clean merge", "rct-lint-after-claim", "session_013NEJKzVWixDqQgAjMzTCgV", "merge --ready", "lane", 984.9, 0],
+[3489, 1, "Lane lint carries a generated page commit with no stamp kinds", "rct-lint-page-nostamp", "session_013NEJKzVWixDqQgAjMzTCgV", "merge --ready", "lane", 994.7, 0],
+[3478, 1, "A --base-red-ok merge must be the exact revert of the breaking merge", "base-red-ok-checks-revert", "session_013NEJKzCZ1krtxV8AmLaddU", "merge --ready", "lane", 995.2, 0],
+[3471, 1, "Rewrite stale switch and stable claims to what is live", "lane/repo-claims-live", "session_013NEJKyxhKQHRJ7JPchUovk", "merge --ready", "lane", 993.6, 0],
+[3470, 1, "The glossary check finds GLOSSARY.md from an installed copy", "check-glossary-installed-root", "session_013NEJL1oobXZgc2mWEpajTn", "merge --ready", "lane", 996.4, 0],
+[3458, 1, "Combine docs notes: three lanes (2)", "combine-g1r", "session_013NEJKyzAd4y5QxKdrkvHxt", "merge --ready", "lane", 997.0, 0],
+[3421, 1, "Root clause roles-review-cap-three: done at a passing fix check", "root-clause-done-at-fix-check", "session_013NEJL11cEDaHwwwcz1qaQt", "merge --ready", "lane", 1005.1, 0],
+[3415, 1, "The debt-close lint prints a heartbeat while a Retire test runs", "debt-retire-heartbeat", "session_013NEJL2HtXsQVvQJNn6Ygq9", "merge --ready", "lane", 974.8, 0],
+[3409, 1, "ci: batch macOS jobs run on the owner's Mac, fall back to macos-latest (R58)", "ci-batch-mac-runner-3", "session_013NEJL3p6m46HW5oZR9Mrze", "fresh full review", "lane", 1006.3, 0],
+[3380, 1, "Allow entries name [--priority-rows <file>] on the runner's merge (owner ruling own-817-a-priority-rows)", "priority-rows-allow-entries", "session_013NEJKzPki46QeHmV8zxLAh", "merge --ready", "lane", 1020.0, 0],
+[3370, 1, "Warn once when a cloud snapshot's settings.json still runs stale startup hooks", "cloud-snapshot-age-check-v4", "session_013NEJL3nsbMvrAgxfXv4x51", "merge --ready", "lane", 974.8, 0],
+[3319, 1, "Steps may carry done_check and ci_only; upkeep lists unreadable ones (step step-done-check-field)", "worktree-step-done-check-field", "session_013NEJL1bHGk79VLSp3tcLEi", "merge --ready", "lane", 974.8, 0],
+[3304, 1, "Rule git-red-main-reverts: merges resume when the revert merges", "rules-revert-merges-resume", "session_013NEJL3KFBPuQT45U4xo8mE", "merge --ready", "lane", 1026.9, 0],
+[3244, 1, "Report guard: a pre-existing claim names a run on the base, read on the shared clause parser (replaces #2826, #2892)", "pre-existing-reads-clause", "session_013NEJL22VKusY3CbN7Te35s", "merge --ready", "lane", 1029.3, 0],
+[3231, 1, "Lane lint refuses a PR whose commits name two sessions (step one-owner-per-pr)", "lane/one-owner-per-pr", "session_013NEJL27Zw8otLsDBqaNN61", "merge --ready", "lane", 1025.1, 0],
+[3222, 1, "Run the lane lint before merge --review-record prints a record (rebuild)", "record-lint-gate-2", "session_013NEJL2Cw94Wfw4xZUeRJwA", "merge --ready", "lane", 1022.5, 0],
+[3097, 0, "Allow the merge tool with --confirm, --head and --base-red-ok", "allow-merge-base-red-ok", null, "fix verifier", "lane", 1045.5, 0],
+[2933, 1, "Guard tests: fake clock for the page-item budget case, reasons on kill poll sleeps", "lane/timing-tests-guard", "session_013NEJL4PjaEKZtDccHU8fNp", "lane round 1", "lane", 588.9, 0],
+[2928, 1, "One override route, part 2: the Opus keyword is gated, a no-length Opus ask has no end, a one-act override ends at the next typed prompt", "owner-override-opus-route", "session_013NEJL1ymdMFYoj4wQG9oUR", "merge --ready", "lane", 1024.0, 0],
+[2884, 1, "Retire the rule-audit count pins and the 8-word reason floor; add a move-off-mechanism check (census rows L6-L8)", "lint-counts-census", "session_013NEJL2f1YCYsvLdpFqtWP3", "merge --ready", "lane", 973.9, 0],
+[2869, 1, "PR ledger: set round-age limits from measured ages", "pr-ledger-round-ages", "session_013NEJKyyBbKpddy7P4E8zBf", "merge --ready", "lane", 1055.7, 0],
+[2861, 1, "State why four hook bounds stay (census rows H4, H6, H7, H8)", "hook-bounds-reasons-census", "session_013NEJL2f1YCYsvLdpFqtWP3", "merge --ready", "lane", 974.9, 0],
+[2851, 0, "A pass claim cites its verdict line; a bare lint run is refused (step pass-claim-cites-verdict)", "pass-claim-cites-verdict", "session_013NEJKzT3Q2wV34EZTGF4mX", "fresh full review", "lane", 888.9, 0]
+];
+const READ_AT = "2026-12-26T19:32:30Z", REPO = "https://github.com/swlshiv/claude-settings/pull/";
+const LEDGER_WHY = "unknown (the live file has no ledger, so no act is known)", LANE_WHY = "unknown (the live file has no sessions list)";
+
+/* ---------- the page's own helpers, verbatim ---------- */
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function fmt(iso) {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).formatToParts(new Date(iso));
+  const g = (t) => (p.find((x) => x.type === t) || {}).value;
+  return g("month") + " " + g("day") + ", " + g("hour") + ":" + g("minute") + " " + g("timeZoneName");
+}
+const span = (ms) => { const hrs = Math.round(Math.abs(ms) / 36e5); if (hrs < 1) return "under an hour"; if (hrs < 24) return hrs + (hrs === 1 ? " hour" : " hours"); const d = Math.round(hrs / 24); return d + (d === 1 ? " day" : " days"); };
+const PR_RED_GLY = '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.5" fill="currentColor"/><path d="M7 3.4v4.4" stroke="var(--surface)" stroke-width="1.9" stroke-linecap="round"/><circle cx="7" cy="10.3" r="1.1" fill="var(--surface)"/></svg>';
+const RING = '<span class="rg unk" aria-hidden="true"></span>';
+const unwrap = (r) => String(r).replace(/^unknown \(([\s\S]*)\)$/, "$1");
+/* New glyph: leaves this page for the session's own. */
+const GO_GLY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.2 2.8 7.5 8.5"/></svg>';
+
+/* ---------- the feed, as the build would bake it, in each drawn state ---------- */
+function feed(s) {
+  const pulls = s === "empty" ? [] : PULLS.map(([number, draft, title, branch, session, act, owner, ageHours, red]) => {
+    const p = { number, draft: !!draft, title, branch, session, url: REPO + number, act: act || "act unknown", owner: owner || null, ageHours, red: !!red };
+    if (s === "lanes" && p.draft && act === "lane round 1") Object.assign(p, { act: "lane unknown", owner: "unknown" });
+    return p;
+  });
+  return { pulls, ledgerWhy: s === "unread" ? LEDGER_WHY : null, laneWhy: s === "lanes" ? LANE_WHY : null, ledgerAt: s === "unread" ? null : READ_AT };
+}
+
+/* ---------- the list ---------- */
+let label = {};                                  // each harness mark shows once per frame
+const mark = (kind, k, text) => (label[k] ? "" : ((label[k] = 1), ` data-${kind}="${text}"`));
+
+function prList(w, o) {
+  const known = !w.ledgerWhy, pulls = w.pulls;
+  const missing = (p) => !known || p.act === "act unknown";
+  const red = (p) => !missing(p) && p.red === true, yours = (p) => !missing(p) && p.owner === "owner";
+  const ownerWord = (p) => (p.owner === "owner" && !o.flat ? "you" : p.owner || "unknown");
+  const waits = (p) => typeof p.ageHours === "number" && p.ageHours >= 0;
+
+  const act = (p) => {
+    if (missing(p)) return `<span class="act"><span class="unk">${RING} act unknown${known ? ": no ledger row for this pull request" : ""}</span></span>`;
+    const parts = [p.act === "lane unknown" ? `<span class="unk" title="${esc(unwrap(w.laneWhy))}">${RING} lane unknown</span>` : `<b>${esc(p.act)}</b>`, "owner " + esc(ownerWord(p))];
+    if (waits(p)) parts.push("waited " + span(p.ageHours * 36e5));
+    return `<span class="act">${red(p) ? `<span class="tag ic redm" role="img" aria-label="Red" title="Red">${PR_RED_GLY}</span>` : ""}${parts.join(", ")}</span>`;
+  };
+  const row = (p, late) => `<li class="${red(p) ? "red" : yours(p) && !o.flat ? "yours" : ""}"${late ? " hidden data-late" : ""}${mark("today", "row", "the row, unchanged")}><span class="num">#${p.number}${p.draft ? " draft" : ""}</span><span><a href="${p.url}" target="_blank" rel="noopener">${esc(p.title)}</a><span class="nm">${esc(p.branch)}</span>${act(p)}</span></li>`;
+
+  let cts = "";
+  if (pulls.length && !known) cts = '<span class="cts unk">owners unknown</span>';
+  else if (pulls.length) {
+    const by = {}, nred = pulls.filter(red).length;
+    pulls.forEach((p) => { const k = missing(p) ? "unknown" : ownerWord(p); by[k] = (by[k] || 0) + 1; });
+    cts = `<span class="cts">${nred ? `<span class="rd">${nred} red</span>; ` : ""}${Object.entries(by).sort((a, b) => (a[0] === "unknown") - (b[0] === "unknown") || b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${esc(k)} ${n}`).join(", ")}</span>`;
+  }
+  const head = `<h4 class="prh"><span>Open pull requests</span>${cts}</h4>`;
+  const why = !pulls.length ? "" : !known ? `<p class="asof unk prwhy">Every act is unknown: ${esc(unwrap(w.ledgerWhy))}.</p>`
+    : pulls.some((p) => p.act === "lane unknown") ? `<p class="asof unk prwhy">Lane holds unknown: ${esc(unwrap(w.laneWhy))}.</p>` : "";
+  if (!pulls.length) return head + "<ul><li><span></span><span>No pull request is open.</span></li></ul>";
+  if (o.flat) return head + why + `<ul>${[...pulls.filter(red), ...pulls.filter((p) => !red(p))].map((p) => row(p)).join("")}</ul>`;
+
+  /* Group in GitHub's order, so a group stands where its newest pull stood. Marked groups first; the group with no session is last of its part. */
+  const by = new Map();
+  pulls.forEach((p) => { const k = p.session || ""; if (!by.has(k)) by.set(k, []); by.get(k).push(p); });
+  const hot = (p) => red(p) || yours(p);
+  const groups = [...by].map(([id, rows]) => ({ id, rows: [...rows.filter(red), ...rows.filter((p) => !red(p) && yours(p)), ...rows.filter((p) => !hot(p))], hot: rows.filter(hot).length }));
+  const place = (g) => (g.id ? (g.hot ? 0 : 2) : g.hot && o.nos === "rise" ? 1 : 3);
+  groups.sort((a, b) => place(a) - place(b));
+
+  const folded = (rows) => {                      // what a folded group still says: its next acts and its longest wait
+    const n = {}; rows.forEach((p) => { const k = missing(p) ? "act unknown" : p.act; n[k] = (n[k] || 0) + 1; });
+    const acts = Object.entries(n).sort((a, b) => / unknown$/.test(a[0]) - / unknown$/.test(b[0]) || b[1] - a[1]);
+    const said = acts.map(([k, c]) => { const t = esc(k) + (acts.length > 1 ? " " + c : ""); return / unknown$/.test(k) ? `<span class="unk">${RING} ${t}</span>` : t; });
+    const age = Math.max(...rows.filter((p) => !missing(p) && waits(p)).map((p) => p.ageHours));
+    if (age >= 0) said.push(`waited ${rows.length > 1 && age >= 1 ? "up to " : ""}${span(age * 36e5)}`);
+    return (rows.length === 1 ? `<span class="num">#${rows[0].number}</span> ` : "") + said.join(", ");
+  };
+  const group = (g) => {
+    const n = g.rows.length, nred = g.rows.filter(red).length, ny = g.rows.filter(yours).length, cloud = g.id.startsWith("session_");
+    const kind = cloud ? "Cloud session" : "Local session", tail = g.id.slice(-4);
+    const lead = g.hot ? g.rows[0] : g.rows.reduce((a, p) => (p.number > a.number ? p : a)), branch = g.id ? String(lead.branch || "").replace(/^lane\//, "") : "";
+    const title = g.id ? lead.sessionTitle || "" : "", plain = !g.id ? "No session named" : title || branch || `${kind} ${tail}`;
+    const name = !g.id ? '<h5 class="gn anon">No session named</h5>' : (title || branch ? `<h5 class="gn">${esc(title || branch)}</h5> ` : "") + `<span class="gk">${kind} <span class="id">${esc(tail)}</span></span>`;
+    const tags = (nred ? `<span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span></span>` : "") + (ny ? `<span class="tag you">${ny} ${ny === 1 ? "waits" : "wait"} on you</span>` : "");
+    const shown = g.hot || n;                     // a marked group opens to its marked rows; the rest are one press away
+    const ring = known ? "" : `<span role="img" aria-label="acts unknown" title="acts unknown">${RING}</span>`;
+    const fold = !known || o.hide.includes("acts") ? "" : `<span class="gs"${g.hot ? "" : mark("new", "gs", "acts and longest wait")}>${folded(g.rows)}</span>`;
+    return `<li class="grp"${g.id ? "" : ' id="pick-nosession"'}>`
+      + `<details${g.hot ? " open" : ""}><summary${mark("new", "head", "one heading per session")}><span class="gh">${name}${tags}${fold}</span>${ring}<span class="gc num" role="img" aria-label="${n} pull request${n === 1 ? "" : "s"}">${n}</span></summary>`
+      + `<ul>${g.rows.map((p, i) => row(p, i >= shown)).join("")}</ul>${shown === n ? "" : `<button type="button" class="morelink" data-more${mark("new", "more", "the rest of a marked group")}>Show the other ${n - shown}</button>`}</details>`
+      + (cloud ? `<a class="gopen" href="https://claude.ai/code/${esc(g.id)}" target="_blank" rel="noopener" aria-label="Open ${esc(plain)}" title="Open ${esc(plain)}">${GO_GLY}</a>` : "")
+      + "</li>";
+  };
+  const last = groups[groups.length - 1], jump = !last.id && last.hot && o.nos === "last"
+    ? `<button type="button" class="jump" data-jump>The last group holds ${[last.rows.filter(red).length, last.rows.filter(yours).length].map((n, i) => (n ? (i ? `${n} that ${n === 1 ? "waits" : "wait"} on you` : `${n} red`) : "")).filter(Boolean).join(" and ")}</button>` : "";
+  const all = o.hide.includes("openall") ? "" : `<button type="button" class="foldall" data-all${mark("new", "all", "open or fold all")}>Open all groups</button>`;
+  return `<div class="prtop">${head}${all}</div>${why}${jump}<ul class="grps">${groups.map(group).join("")}</ul>`;
+}
+
+function screen() {
+  label = {};
+  const w = feed(P.s), n = w.pulls.length, nred = w.ledgerWhy ? 0 : w.pulls.filter((p) => p.red).length;
+  const stub = (t) => `<p class="stub">${t}</p>`;
+  return `<main class="in svwrap"><div class="sv"><div class="lists"><section class="box wip"><div class="whead"><h2>Work in progress</h2></div>${stub("The steps list stays as it is.")}`
+    + `<details class="live" open><summary><span class="lh">Live work</span><span>${n} open pull requests${nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span> red</span>` : ""}</span><span class="asof">read <span class="num">${fmt(READ_AT)}</span>${w.ledgerAt ? `; acts read <span class="num">${fmt(w.ledgerAt)}</span>` : ""}</span></summary>`
+    + stub("The threads list stays as it is.") + prList(w, { nos: P.nos, hide: P.hide, flat: P.s === "today" }) + stub("Branches and skipped rows stay as they are.")
+    + `</details></section><section class="box">${stub("Recently landed stays as it is.")}</section></div></div></main>`;
+}
+
+/* ---------- the drawn screen's own script ---------- */
+function wire(doc) {
+  const groups = () => [...doc.querySelectorAll(".grp > details")], all = doc.querySelector("[data-all]");
+  const say = () => { if (all) all.textContent = groups().every((d) => d.open && !d.querySelector("[data-late][hidden]")) ? "Fold all groups" : "Open all groups"; };
+  doc.addEventListener("toggle", say, true);
+  doc.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const rest = (m, show) => {
+      const late = [...m.previousElementSibling.querySelectorAll("[data-late]")];
+      late.forEach((li) => { li.hidden = !show; }); m.textContent = show ? "Show fewer" : `Show the other ${late.length}`;
+    };
+    if (b.dataset.all != null) {                  // open means every row, so nothing stays behind a second press
+      const open = b.textContent.startsWith("Open");
+      groups().forEach((d) => { d.open = open; }); doc.querySelectorAll("[data-more]").forEach((m) => rest(m, open)); say();
+    }
+    if (b.dataset.more != null) {
+      const show = !!b.previousElementSibling.querySelector("[data-late][hidden]");
+      rest(b, show); say();
+      if (!show) b.scrollIntoView({ block: "nearest" });
+    }
+    if (b.dataset.jump != null) { const g = doc.getElementById("pick-nosession"); g.querySelector("details").open = true; g.scrollIntoView(); g.querySelector("summary").focus(); }
+  });
+}
+
+/* ---------- harness ---------- */
+const WNAME = { 390: "Phone", 800: "Mid", 1280: "Wide" };
+const OK = { s: ["normal", "unread", "lanes", "empty", "today"], nos: ["rise", "last"], w: ["all", "390", "800", "1280"], t: ["both", "light", "dark"], lab: ["on", "off"] };
+const P = {}, HIDE = ["acts", "openall"];
+function readHash() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  Object.keys(OK).forEach((k) => { P[k] = OK[k].includes(q.get(k)) ? q.get(k) : OK[k][0]; });
+  P.hide = (q.get("hide") || "").split(",").filter((x) => HIDE.includes(x));
+}
+function frame(w, th) {
+  const box = document.createElement("div"); box.className = "fr";
+  box.innerHTML = `<b>${WNAME[w]} ${w}, ${th}</b><div class="fw"><iframe title="Status tab at ${w} wide, ${th}"></iframe></div>`;
+  const wrap = box.querySelector(".fw"), f = box.querySelector("iframe"); f.style.width = w + "px"; f.style.height = "600px";
+  document.getElementById("stage").append(box);
+  const fit = () => {
+    const doc = f.contentDocument; if (!doc || !doc.body) return;
+    const sc = Math.min(1, (document.getElementById("stage").clientWidth - 34) / w), h = Math.ceil(doc.body.getBoundingClientRect().height);
+    f.style.height = h + "px"; f.style.transform = sc < 1 ? `scale(${sc})` : "none";
+    wrap.style.width = Math.floor(w * sc) + 2 + "px"; wrap.style.height = Math.ceil(h * sc) + 2 + "px";
+  };
+  f.addEventListener("load", () => { wire(f.contentDocument); fit(); new ResizeObserver(fit).observe(f.contentDocument.body); });
+  const css = (id) => document.getElementById(id).textContent;
+  f.srcdoc = `<!doctype html><html lang="en" data-theme="${th}" class="${P.lab === "off" ? "nolab" : ""}"><head><meta charset="utf-8"><title>Status tab</title><style>${css("pagecss")}${css("newcss")}${css("labcss")}</style></head><body>${screen()}</body></html>`;
+}
+function render() {
+  const q = new URLSearchParams(); Object.keys(OK).forEach((k) => { if (P[k] !== OK[k][0]) q.set(k, P[k]); }); if (P.hide.length) q.set("hide", P.hide.join(","));
+  history.replaceState(null, "", "#" + decodeURIComponent(q.toString()));
+  if (P.t === "both") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = P.t;
+  ["s", "nos", "w", "t"].forEach((k) => document.querySelectorAll(`button[data-${k}]`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset[k] === P[k]))));
+  document.querySelectorAll("button[data-hide]").forEach((b) => { b.textContent = (P.hide.includes(b.dataset.hide) ? "Show " : "Hide ") + b.dataset.name; });
+  document.getElementById("labBtn").textContent = P.lab === "off" ? "Show labels" : "Hide labels";
+  document.getElementById("stage").replaceChildren();
+  (P.w === "all" ? [390, 800, 1280] : [Number(P.w)]).forEach((w) => (P.t === "both" ? ["light", "dark"] : [P.t]).forEach((t) => frame(w, t)));
+}
+document.querySelector(".tool").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  ["s", "nos", "w", "t"].forEach((k) => { if (b.dataset[k]) P[k] = b.dataset[k]; });
+  if (b.dataset.hide) P.hide = P.hide.includes(b.dataset.hide) ? P.hide.filter((x) => x !== b.dataset.hide) : [...P.hide, b.dataset.hide];
+  if (b.id === "labBtn") P.lab = P.lab === "off" ? "on" : "off";
+  render();
+});
+addEventListener("hashchange", () => { readHash(); render(); });
+readHash(); render();
+</script>
+</body>
+</html>

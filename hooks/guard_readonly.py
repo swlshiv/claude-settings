@@ -10,6 +10,9 @@ through `guard`. The rule index, in check order:
                        where no scratchpad path is exempt. A relative write inside the copy a `red-run` with no
                        `--link` runs passes. A `>` in quotes, a comment or a heredoc body is text.
                        The reason gives the scratchpad remedy. An override lifts it. (guard-guards-mistakes-only)
+                       The same rule also refuses a git option that writes a file outside the scratchpad or runs a
+                       program (`_git_option_hit`): --output, format-patch without --stdout, archive -o, bundle
+                       create, grep -O, --ext-diff and `-c diff.external=` on diff.
                        The same rule also refuses, from `shell_hit`, a git verb of SESSION_HOME_GIT_VERBS that
                        changes files or a branch, or `gh pr checkout`, run by such an agent in a folder that is not
                        its own recorded home, its own red-run folder, the temp folder or its own session's
@@ -22,9 +25,10 @@ import shlex
 
 import guard_core
 from guard_core import (
-    POWERSHELL_CALL, REDIRECTION, SILENT_WRITE_REDIRECT, _REDIRECT_OPERATOR, basename, command_indexes,
-    dir_before_segment, inner_commands, path_is_inside, primary_checkout, runner_at, segment_tokens, shell_abs,
-    split_segments, ssh_remote_script, strip_heredoc_bodies, strip_redirections, walk_quotes, wrapped_commands,
+    GIT_OPT_WITH_VALUE, POWERSHELL_CALL, REDIRECTION, SILENT_WRITE_REDIRECT, _REDIRECT_OPERATOR,
+    _segment_git_c_target, basename, command_indexes, dir_before_segment, inner_commands, long_flag_abbrev,
+    path_is_inside, primary_checkout, resolve_command, runner_at, segment_tokens, shell_abs, split_segments,
+    ssh_remote_script, strip_heredoc_bodies, strip_redirections, walk_quotes, without_closers, wrapped_commands,
 )
 from guard_frozen import _resolve_vars
 from guard_shared_tree import under_session_scratchpad
@@ -209,6 +213,128 @@ def _verb_written_paths(verb: str, args):
     return [path for path in paths if not _null_device(path)]
 
 
+# Rule readonly-shell-write, the git options that write a file or run a program. The verbs that take git's diff
+# options, so `--output` and `--ext-diff`; `archive` and `format-patch` take `--output` too.
+GIT_DIFF_OPTION_VERBS = ("show", "diff", "log", "diff-tree", "diff-index", "diff-files", "stash", "whatchanged",
+                         "range-diff", "reflog", "shortlog", "rev-list", "blame",
+                         "annotate", "format-patch", "archive")
+GIT_TEXT_VALUE_FLAGS = ("--grep", "-S", "-G", "--author", "--committer")   # the next word is text to search
+GREP_VALUE_LETTERS = "efABCm"   # a short `git grep` flag whose value is the rest of the word, or the next word
+# The short `-o` of each verb, alone or after flags that take no value, its file joined or the next word.
+GIT_SHORT_OUTPUT = {"archive": re.compile(r"-[v0-9]*o(.*)"), "format-patch": re.compile(r"-[knspq]*o(.*)")}
+
+
+class _GitHit(str):
+    """What a git option writes or runs, with the words that name the option in its refusal."""
+
+    def __new__(cls, matched: str, does: str, remedy: str):
+        hit = super().__new__(cls, matched)
+        hit.detail = (does, remedy)   # fills READONLY_GIT_OPTION_REASON
+        return hit
+
+
+def _grep_runs_pager(args) -> bool:
+    """True when `git grep` args hold `-O`, alone or in a flag cluster, or `--open-files-in-pager`."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg.startswith("--"):
+            if long_flag_abbrev(arg, "--open-files-in-pager", "--op"):
+                return True
+        elif arg.startswith("-"):
+            for at, letter in enumerate(arg[1:], 1):
+                if letter == "O":
+                    return True
+                if letter in GREP_VALUE_LETTERS:
+                    skip = at == len(arg) - 1
+                    break
+    return False
+
+
+def _git_options(verb: str, args):
+    """(flags, outputs) of one git call: `flags` is the name of each long option, `outputs` the (spelling, path) of
+    each option that names an output. Text after `--` and the value of a GIT_TEXT_VALUE_FLAGS word are skipped."""
+    from guard_checkout import GIT_ACTING_OPTIONS   # loads after this family
+    output = GIT_ACTING_OPTIONS[0]
+    flags, outputs, index = [], [], 0
+    while index < len(args) and args[index] != "--":
+        arg, index = args[index], index + 1
+        if arg in GIT_TEXT_VALUE_FLAGS:
+            index += 1
+            continue
+        name, joined, value = arg.partition("=")
+        short = GIT_SHORT_OUTPUT[verb].fullmatch(arg) if verb in GIT_SHORT_OUTPUT else None
+        directory = verb == "format-patch" and long_flag_abbrev(name, "--output-directory", "--output-")
+        if short:
+            spelled, joined, value = "-o", short.group(1), short.group(1)
+        elif directory or long_flag_abbrev(name, output, "--ou"):
+            spelled = "--output-directory" if directory else output
+        else:
+            if name.startswith("--"):
+                flags.append(name)
+            continue
+        if not joined and index < len(args):
+            value, index = args[index], index + 1
+        outputs.append((spelled, value))
+    return flags, outputs
+
+
+def _git_option_hit(words, folder, outside):
+    """The _GitHit of one git call, `words` being those after `git`, that writes a file `outside` accepts or runs a
+    program, else ''. `folder` is where git runs, None when the call does not name it."""
+    from guard_checkout import GIT_ACTING_OPTIONS
+    ext_diff = GIT_ACTING_OPTIONS[1]
+    words, configs, index = without_closers(words), [], 0
+    while index < len(words) and words[index].startswith("-"):
+        if words[index] == "-c" and index + 1 < len(words):
+            configs.append(words[index + 1])
+        index += 2 if words[index] in GIT_OPT_WITH_VALUE else 1
+    if index >= len(words):
+        return ""
+    verb, args = words[index], words[index + 1:]
+    if args in (["-h"], ["--help"]):
+        return ""
+
+    def writes(path: str) -> bool:
+        return not _null_device(path) and outside(path, folder)
+
+    if verb == "grep" and _grep_runs_pager(args):
+        return _GitHit("git grep -O", "runs a pager program through -O (--open-files-in-pager)",
+                       "drop the option and read the matches git prints")
+    if verb == "bundle":
+        named = [arg for arg in args if arg == "-" or not arg.startswith("-")]
+        if named[:1] == ["create"] and named[1:2] and named[1] != "-" and writes(named[1]):
+            return _GitHit(named[1], "writes a file through `bundle create`",
+                           "name `-` to print the bundle, or a file under your session's scratchpad folder")
+        return ""
+    if verb not in GIT_DIFF_OPTION_VERBS:
+        return ""
+    flags, outputs = _git_options(verb, args)
+    if any(long_flag_abbrev(flag, ext_diff, "--ext") for flag in flags):
+        return _GitHit("git %s %s" % (verb, ext_diff), "runs a program through --ext-diff",
+                       "drop --ext-diff, or pass --no-ext-diff")
+    external = any(key.lower() == "diff.external" and value
+                   for key, _, value in (config.partition("=") for config in configs))
+    if verb == "diff" and external and "--no-ext-diff" not in flags:
+        return _GitHit("git -c diff.external", "runs a program through `-c diff.external=`, the --ext-diff program",
+                       "drop the -c setting, or pass --no-ext-diff")
+    if verb == "format-patch":
+        remedy = "print with format-patch --stdout, or give -o a folder under your session's scratchpad folder"
+        # With no output option and no --stdout, the patches land in the folder git runs in.
+        landed = outputs or ([] if "--stdout" in flags else [("", "0001.patch")])
+    else:
+        remedy = "drop the option and read what git prints, or name a file under your session's scratchpad folder"
+        landed = outputs
+    for spelled, path in landed:
+        if writes(path):
+            through = "through " + spelled if spelled else "as patch files (format-patch without --stdout)"
+            return _GitHit("git %s %s %s" % (verb, spelled, path), "writes a file " + through, remedy)
+    return ""
+
+
 def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = False, depth: int = 0,
                        copy: bool = False) -> str:
     """The path (or the verb) a read-only agent's shell command writes outside its own scratchpad, else ''.
@@ -250,6 +376,14 @@ def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = Fals
             for path in _verb_written_paths(verb, tokens[at + 1:]):
                 if outside(path, where):
                     return path or verb
+            if verb not in ("git", "git.exe"):
+                continue
+            # `-C`, and an `env -C` ahead of the segment's own command, name where git runs.
+            named = _segment_git_c_target(tokens if at == resolve_command(tokens) else tokens[at:])
+            folder = where if named is None else None if "$" in named else shell_abs(named, where)
+            hit = _git_option_hit(tokens[at + 1:], folder, outside)
+            if hit:
+                return hit
         remote_text = ssh_remote_script(tokens)
         copied = _red_run_texts(tokens)
         for text in inner_commands(tokens):
@@ -267,6 +401,14 @@ READONLY_SHELL_WRITE_REASON = (
     "Remedy: read with the shell, and write notes only to a file under your session's scratchpad folder; "
     "put any other finding in your report, and the orchestrator assigns the change to a builder. "
     "(decision guard-guards-mistakes-only, guards stop the mistakes Claude makes in normal work)"
+)
+
+
+READONLY_GIT_OPTION_REASON = (
+    "Rule (readonly-shell-write): a read-only agent changes no file outside its own session's scratchpad folder and "
+    "runs no program through a git option, and this git call %s. "
+    "Remedy: %s. "
+    "(decision readonly-agent-moves-no-checkout, a read-only agent writes no file in a checkout through git)"
 )
 
 

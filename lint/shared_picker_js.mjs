@@ -42,6 +42,7 @@ function substitutions(text, file, out) {
 }
 
 function declared(src, file) {
+  if (!src.includes('reads:')) return []; // no entry can be there, and a scan costs as much as reading the strings
   const blank = blankComments(src, file);
   const out = [];
   for (let i = 0; i < src.length; i++) {

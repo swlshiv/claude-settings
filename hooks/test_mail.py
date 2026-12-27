@@ -2513,6 +2513,47 @@ class SettingsDefault(unittest.TestCase):
                          "settings.json env has no MAILBOX_REPO default, so a session reads no mail: %r" % env.get("MAILBOX_REPO"))
 
 
+class ReceiptStatus(MailCase):
+    """`mail status <id>` is the receipt: only a take moves a message out of mail/, and a read writes nothing."""
+
+    def one_send(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        sent = self.send(sender, "cloud/sess-b", "request", "receipt")
+        self.assertEqual(sent.returncode, 0, combined(sent))
+        mid = message_id(store.files("mail/cloud/sess-b/")[0])
+        return store, sender, sent, mid
+
+    def test_send_says_the_message_is_not_received(self):
+        _, _, sent, mid = self.one_send()
+        self.assertEqual(sent.stdout.splitlines(),
+                         ["sent %s to cloud/sess-b" % mid, "not received until taken: `mail status %s`" % mid])
+
+    def test_open_after_a_read_and_taken_after_a_take(self):
+        store, sender, _, mid = self.one_send()
+        taker = self.machine("b", store, session="sess-b")
+        run_cli(taker, "read", mid)
+        self.assertEqual(run_cli(sender, "status", mid).stdout.strip(), "%s open" % mid)
+        self.assertEqual(run_cli(taker, "take", mid).returncode, 0)
+        status = run_cli(sender, "status", mid)
+        self.assertRegex(status.stdout.strip(), r"^%s taken \S+ by cloud/sess-b$" % mid)
+        self.assertEqual(status.returncode, 0, combined(status))
+
+    def test_an_unknown_id_is_never_open(self):
+        _, sender, _, mid = self.one_send()
+        status = run_cli(sender, "status", mid[:-1])
+        self.assertEqual(status.stdout.strip(), "%s unknown" % mid[:-1])
+        self.assertEqual(status.returncode, 1)
+
+    def test_a_bad_id_is_refused(self):
+        sender = self.machine("a", self.store(), session="sess-a")
+        for bad in ("", "a/b"):
+            with self.subTest(bad=bad):
+                status = run_cli(sender, "status", bad)
+                self.assertIn("bad address or id", combined(status))
+                self.assertEqual(status.returncode, 2)
+
+
 if __name__ == "__main__":
     try:
         program = unittest.main(exit=False)

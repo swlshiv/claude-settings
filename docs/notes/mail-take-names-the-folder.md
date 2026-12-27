@@ -1,0 +1,1 @@
+- mail-take-names-the-folder: `mail take --addr <addr>` writes that folder address in `Taken-by`, so any session, the sender included, can take for another (decision `session-messages`, "Receipt"). Seen: 2026-12-26 x1

@@ -516,7 +516,7 @@ CHILD_PICKS = [
          "native/ManifestKit/Tests/ManifestKitTests/AssignTests.swift"),
         ("native/Manifest/Views/Shell.swift", "native/ManifestUITests/ShellUITests.swift"),
         ("native/ManifestKit/Sources/ManifestKit/Bare.swift", None)]),
-    ("home", "tools/tests-for.mjs", "web/a.test.js", [
+    ("home", None, "web/a.test.js", [  # its select is the shared picker, which runs for real
         ("ios/HomeApp/Climate.swift", "ios/HomeAppTests/tests/ClimateTests.swift"),
         ("ios/HomeApp/Bare.swift", None)]),
     ("degen", "scripts/tests-for.py", "tests/server/test_a.py", [
@@ -914,9 +914,10 @@ class ProfileParts(unittest.TestCase):
             with self.subTest(profile=name):
                 self.parts_of(name)
 
-    def test_banchi_reads_as_its_two_product_parts(self):
+    def test_banchi_reads_without_its_no_product_parts(self):
         parts = mutate_guard.REPLAY_PROFILES["banchi"]["parts"]
-        self.assertEqual(self.parts_of("banchi"), [parts["ts"], parts["py"]], "banchi's parts read are not ts and py")
+        self.assertEqual(self.parts_of("banchi"), [parts.get(name) for name in ("ts", "py", "browser", "scripts")],
+                         "banchi's parts read are not ts, py, browser and scripts")
 
     def test_a_product_part_without_select_is_unread(self):
         good = {"code": r"\.py$", "tests": TESTS_PATTERN, "select": ["true"]}
