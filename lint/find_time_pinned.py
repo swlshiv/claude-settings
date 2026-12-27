@@ -303,6 +303,21 @@ def find_close(m, i):
     return -1
 
 
+def bracket_pairs(m):
+    """({open: close}, {open: its top-level commas}) of every bracket of the masked m, paired in one pass as
+    find_close pairs them. A reader of many brackets asks this, so an unclosed one is not scanned to the end each time."""
+    closes, commas, open_at = {}, {}, []
+    for tok in _ARG_TOKEN.finditer(m):
+        if tok.group() in "([{":
+            open_at.append(tok.start())
+        elif open_at:
+            if tok.group() == ",":
+                commas.setdefault(open_at[-1], []).append(tok.start())
+            else:
+                closes[open_at.pop()] = tok.start()
+    return closes, commas
+
+
 def split_args(m, a, b):
     """Spans of the top-level arguments in m[a:b]. A trailing comma adds no empty argument."""
     spans, depth, start = [], 0, a
@@ -2374,9 +2389,10 @@ def scan_js(text):
     for mm in re.finditer(r"(?<![\w$])testTimeout\s*:", m):
         if not any(a <= mm.start() < b for a, b in claimed):
             hits.add(mm.start(), "test-cap")
+    closes = bracket_pairs(m)[0]
     for head in JS_TEST_HEAD.finditer(m):
         open_idx = parse_test_head(m, head.end())
-        got = args_of(open_idx) if open_idx is not None else None
+        got = args_of(open_idx) if open_idx in closes else None
         if not got:
             continue
         spans = got[1]
@@ -2972,7 +2988,7 @@ _SCRIPT_RUN = re.compile(r"(?<![\w.-])(?:npm|pnpm|yarn|bun)\s+" + _SCRIPT_FLAGS
 # A command that downloads or installs: its retries are network retries, and a runner it names is a package.
 _FETCH = re.compile(r"(?<![\w.-])(?:(?:curl|wget|yt-dlp)(?![\w.-])"
                     r"|(?:pip[\d.]*|\$\{?PIP3?\}?|npm|pnpm|yarn|bun|brew|apt|apt-get|cargo|gem|poetry|uv)[\"']?"  # "$PIP", "${VENV}/bin/pip"
-                    r"(?:\s+(?:global(?![\w.:-])|-\S+(?:\s+(?!(?:global|install|add|i|ci|download)(?![\w.:-]))[^-\s]\S*)?))*"
+                    r"(?:\s+(?:global(?![\w.:-])|-\S+(?:\s+(?!(?:global|install|add|i|ci|download)(?![\w.:-]))[^-\s]\S*)?)){0,32}"  # bounded as _SCRIPT_FLAGS is
                     r"\s+(?:install|add|i|ci|download)(?![\w.:-]))")
 _TEST_COMMAND = re.compile(r"(?<![\w.-])(?:pytest|unittest|playwright\s+test|vitest|jest|mocha|xcodebuild\b.*\stest"
                            r"|(?:swift|go|cargo)\s+(?:test|nextest)|make\s+[\w.-]*test[\w.-]*)(?![\w.-])|"
@@ -3071,15 +3087,7 @@ def vitest_retries(rel, text):
         return set()
     m = mask_js(text)
     hits = Hits(m)
-    closes, commas, open_at = {}, {}, []  # one pass pairs every bracket, so nested calls are not read once per level
-    for tok in _ARG_TOKEN.finditer(m):
-        if tok.group() in "([{":
-            open_at.append(tok.start())
-        elif open_at:
-            if tok.group() == ",":
-                commas.setdefault(open_at[-1], []).append(tok.start())
-            else:
-                closes[open_at.pop()] = tok.start()
+    closes, commas = bracket_pairs(m)
 
     def args(i):
         """(start, end) of each top-level argument or property inside the bracket at m[i], outer space left out."""
