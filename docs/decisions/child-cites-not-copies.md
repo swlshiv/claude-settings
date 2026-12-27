@@ -54,8 +54,9 @@ Step 7, `python3 lint/added_files.py <root>`, is a check on the files a pull req
 - The judge is the report of `pick_check.py`: an added file is named only on its `no-rule` or `missing-test` line, so what the `test-pick` row excuses is not named. It runs on a throwaway clone whose origin/HEAD is one commit that adds exactly those files, so a checkout with no origin/HEAD, or behind it, is judged too, and no ref of the checkout moves.
 - One PR body line per file lets it pass: `No test of its own: <path> -- <reason>`. The reviewer reads the reason.
 - No added file starts no picker. A repo with no picker profile passes with one line. A picker that cannot run is one warning, "not judged", and passes.
-- It warns only while `REFUSES` in that file is false. The flip to true is its own pull request, after a real lane in mailaudit and one in ios-adblock showed no false alarm.
+- `REFUSES` in that file says whether a gap fails the step. It becomes true only in its own pull request, after a real lane in mailaudit and one in ios-adblock showed no false alarm.
 - Cost: with no added file, it reads git and starts no picker. When a file is added, it makes a temporary clone that shares the checkout's objects, asks the `test-pick` row's report about the added files alone, which also replays the child's stored red runs, and removes the clone. It starts no timer and no long-lived process.
+- Measured time for one added file, on a loaded machine of 4 cores: 2 to 3 s on ios-adblock, 2 to 6 s on mailaudit, 2 to 10 s on home and 20 to 46 s on degen. Each time, `pick_check.py` also replays the child's stored red runs and planted defects.
 
 ### Report-only steps
 

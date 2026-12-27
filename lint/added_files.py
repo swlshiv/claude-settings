@@ -8,7 +8,7 @@ change of origin's default branch, so it runs on a throwaway clone whose origin/
 the pull request's added files. The row's own exemptions then apply, the child's checkout keeps its refs, and a
 checkout with no origin/HEAD, or behind it, is judged too.
 
-Exit 1 only for a gap when REFUSES is true. A repo with no origin or no picker profile, and a picker that cannot run, exit 0.
+It warns while `REFUSES` is false. Exit 1 only for a gap when it is true. A repo with no origin or no picker profile, and a picker that cannot run, exit 0.
 """
 import argparse
 import os
@@ -20,18 +20,19 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.dirname(HERE)
 PICK_FOLDER = os.path.join(HOME, "skills", "ci-hygiene")
-sys.path[:0] = [PICK_FOLDER, os.path.join(HOME, "hooks"), os.path.join(HOME, "testing")]
+sys.path[:0] = [PICK_FOLDER, os.path.join(HOME, "hooks")]
 import _nowindow  # noqa: E402
+import _test_temp  # noqa: E402  rmtree_quiet clears read-only git objects
 import mutate_shared  # noqa: E402
 try:
     import pick_check  # noqa: E402  the one home of which file needs a test
-    import tracked_tree  # noqa: E402  rm_tree clears read-only git objects
+    import mutate_guard  # noqa: E402  stop_on_signals; pick_check imports it too, so it costs nothing more
     ABSENT = None
 except ImportError as error:  # a copied install may hold hooks and lint alone
     pick_check, ABSENT = None, str(error)
 
-REFUSES = False  # warn only until real lanes in two child repos show no false alarm
-EXCUSE = re.compile(r"^No test of its own: (.+?) -- (\S.*)$")
+REFUSES = False  # true only after real lanes in two child repos show no false alarm
+EXCUSE = re.compile(r"^No test of its own: (.+?) -- (.*[^.\u2026\s].*)$")  # a reason of dots alone is no reason
 NO_PROFILE = "no profile named "  # how pick_check.profile_of says that the repo has no picker
 git = mutate_shared._git
 
@@ -72,20 +73,25 @@ def judge(root, added):
             [sys.executable, os.path.join(PICK_FOLDER, "pick_check.py"), "--root", clone, "--count", "1"],
             stdin=subprocess.DEVNULL)
     finally:
-        tracked_tree.rm_tree(temp)
+        _test_temp.rmtree_quiet(temp)
+    # The report is one item per line, so a name that holds a line end is put back on one line before the read.
+    shown = {path: path.replace("\r", "\\r").replace("\n", "\\n") for path in added}
+    for path in sorted(added, key=len, reverse=True):
+        output = output.replace(path, shown[path]) if shown[path] != path else output
     report = [line.partition(": ")[::2] for line in output.splitlines()]
     if hung or not any(kind == "changes" for kind, _ in report):
         errors = [line for line in output.splitlines() if line.startswith("ERROR ")]
         return {}, "pick_check.py %s" % ("hung" if hung else "exited %d: %s" % (code, errors[0] if errors else "no report"))
     gaps, broken = {}, None
     for path in added:
-        missing = [rest[len(path) + 2:] for kind, rest in report if kind == "missing-test" and rest.startswith(path + ": ")]
-        failed = [rest for kind, rest in report if kind == "select-failed" and rest.startswith(path + " ")]
+        name = shown[path]
+        missing = [rest[len(name) + 2:] for kind, rest in report if kind == "missing-test" and rest.startswith(name + ": ")]
+        failed = [rest for kind, rest in report if kind == "select-failed" and rest.startswith(name + " ")]
         if missing:
             gaps[path] = "missing test " + ", ".join(missing)
         elif failed:
             broken = broken or "the picker failed on " + failed[0]
-        elif ("no-rule", path) in report:
+        elif ("no-rule", name) in report:
             gaps[path] = "no rule"
     return gaps, broken
 
@@ -100,9 +106,10 @@ def warn(text):
 
 
 def excused():
-    """{path: reason} of the pull request body's `No test of its own:` lines."""
+    """{path: reason} of the pull request body's `No test of its own:` lines outside a code fence or an HTML comment."""
+    from check_skill_model_rows import live_lines  # the one read of what markdown hides; lazy, as is pr_body
     from compliance_probes import pr_body  # the one read of the body; lazy, since only a gap needs it
-    found = (EXCUSE.match(line.strip()) for line in (pr_body() or "").splitlines())
+    found = (EXCUSE.match(line.strip()) for line in live_lines(pr_body() or ""))
     return {m.group(1): m.group(2) for m in found if m}
 
 
@@ -134,7 +141,8 @@ def main(argv=None):
                 raise
             print("added-files: n/a, pick_check has no picker profile for this repository")
             return 0
-        gaps, broken = judge(root, added)
+        with mutate_guard.stop_on_signals():  # a stopped run still removes its clone
+            gaps, broken = judge(root, added)
     except ((pick_check.Unread,) if pick_check else ()) + (OSError, ValueError) as error:
         warn("not judged: %s" % error)
         return 0
