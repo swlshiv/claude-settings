@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-27T21:46:01.029Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-27T21:57:57.937Z",
+  "choice": "a",
   "item": "idle-sweep-other-authors",
-  "label": "comment",
+  "label": "A: Only your accounts",
   "n": 1416,
-  "note": "I am a one person worker if that helps give you context"
+  "note": "",
+  "optionId": "yours-only"
 }

@@ -1,13 +1,25 @@
 {
   "added": "2026-12-24T19:54:00-06:00",
   "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-27T21:46:01.029Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Send two refuters on this idea"
+      },
+      "replied": "2026-12-27T21:51:42Z",
+      "reply": "Two refuters: it holds with a fix. One line was wrong: the merge tool does not name a red daily run here. Neither way tells you while no session is awake. I still say A, flagging a newest daily run that failed or is over a day old; the alarm issue still covers idle time."
+    }
+  ],
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:46:01.029Z",
+    "at": "2026-12-27T21:58:42.693Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Send two refuters on this idea"
+    "note": "could claude in CI be of benefit here?"
   },
   "n": 1388,
   "options": [
@@ -33,8 +45,8 @@
   "rankWhy": "It holds only the second half of one plan.",
   "recommended": "a",
   "ref": "the plan you asked for on card 1385 (the failed daily run)",
-  "replied": "2026-12-27T21:51:42Z",
-  "reply": "Two refuters: it holds with a fix. One line was wrong: the merge tool does not name a red daily run here. Neither way tells you while no session is awake. I still say A, flagging a newest daily run that failed or is over a day old; the alarm issue still covers idle time.",
+  "replied": "2026-12-27T21:59:20Z",
+  "reply": "Little for this one: the gap is getting the news to you, and CI can open an issue with no Claude. Simpler: have the red-run alarm that already exists assign you, so GitHub mails you with no session awake. Claude in CI could help diagnose a red run, at a cost I have not measured.",
   "repo": "swlshiv/claude-settings",
   "short": "Look instead of note",
   "shown": [

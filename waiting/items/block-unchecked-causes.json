@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T22:07:50Z",
+  "closed": "2026-12-27T22:00:00Z",
   "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
   "earlier": [
     {
@@ -21,15 +22,19 @@
       },
       "replied": "2026-12-26T20:05:00Z",
       "reply": "Checked: nothing is building this block. Your Dec 6 pick for it is still on file and not built. Two merged changes only note such claims. Dropping it means rewriting that record."
+    },
+    {
+      "replied": "2026-12-27T21:51:42Z",
+      "reply": "Yes, related: the checker that only notes claims is the one card 1405 asks about. The block on this card would be a separate new check, so your 1405 answer neither builds nor drops it. That checker does not look for causes as such."
     }
   ],
   "home": "report-claim-from-unchecked-premise",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:46:01.029Z",
+    "at": "2026-12-27T21:57:57.937Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "is this related to #1405?"
+    "note": "Merge them into one conceptual question then ? "
   },
   "n": 1349,
   "options": [
@@ -54,8 +59,8 @@
   "rankAt": "2026-12-24T22:07:50Z",
   "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
   "recommended": "a",
-  "replied": "2026-12-27T21:51:42Z",
-  "reply": "Yes, related: the checker that only notes claims is the one card 1405 asks about. The block on this card would be a separate new check, so your 1405 answer neither builds nor drops it. That checker does not look for causes as such.",
+  "replied": "2026-12-27T22:00:00Z",
+  "reply": "Merged into card 1405, one question about the reply checker.",
   "repo": "swlshiv/claude-settings",
   "short": "Block unchecked causes?",
   "shown": [
@@ -70,7 +75,7 @@
       "label": "Block, skipping known false matches"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Still want a reply blocked when it names an unchecked cause?",
   "why": "The word match mostly misfired when measured, and a lighter check now exists."
 }

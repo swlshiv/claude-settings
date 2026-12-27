@@ -6,15 +6,25 @@
     {
       "replied": "2026-12-27T21:48:52Z",
       "reply": "Noted: it goes to the grants review session to build that way, one area for one-time yeses and a check that clears them. Say so if I read you wrong."
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T21:46:01.029Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Fix this mechanically, keep them in one area, if we don't have an area for it, we need to set up an area. "
+      },
+      "replied": "2026-12-27T21:55:30Z",
+      "reply": "The grants review session is building it: one-time yeses go to one list that already clears an entry when its job is done, and a check then refuses a new one in a lasting record."
     }
   ],
   "home": "step used-up-grants-sweep",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:46:01.029Z",
+    "at": "2026-12-27T21:57:57.937Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Fix this mechanically, keep them in one area, if we don't have an area for it, we need to set up an area. "
+    "note": "ok so this is answered then ya?"
   },
   "n": 1427,
   "options": [
@@ -43,8 +53,8 @@
   "rankWhy": "The sweep you asked for waits on this.",
   "recommended": "b",
   "ref": "step:used-up-grants-sweep, a used-up one-time grant leaves the records",
-  "replied": "2026-12-27T21:55:30Z",
-  "reply": "The grants review session is building it: one-time yeses go to one list that already clears an entry when its job is done, and a check then refuses a new one in a lasting record.",
+  "replied": "2026-12-27T21:59:20Z",
+  "reply": "Yes, it is answered and the grants session is building it. Press \"That answers it\" to clear the card.",
   "repo": "swlshiv/claude-settings",
   "short": "Where one-time yes goes",
   "shown": [

@@ -49,15 +49,25 @@
       },
       "replied": "2026-12-24T02:27:51-06:00",
       "reply": "Not resolved: nothing is built. You ruled out building nothing and a count of 30 commits. Still yours: should a lane be warned once its starting point is more than a day behind stable, or another limit?"
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T21:46:01.029Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "aren't they told upcon compaction? "
+      },
+      "replied": "2026-12-27T21:51:42Z",
+      "reply": "Partly: your own lane is told how far behind it is at compaction; a helper agent is not. Between compactions and restarts, a lane with its own commits hears nothing. Should the line at a prompt start when a lane is 1 day behind, or later?"
     }
   ],
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:46:01.029Z",
+    "at": "2026-12-27T21:57:57.937Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "aren't they told upcon compaction? "
+    "note": "Ok let's definitely execute so not B, kinda A, but Have the plan run through 2-3 refuters first and then we go from there "
   },
   "n": 1108,
   "options": [
@@ -84,8 +94,8 @@
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
   "recommended": "a",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-27T21:51:42Z",
-  "reply": "Partly: your own lane is told how far behind it is at compaction; a helper agent is not. Between compactions and restarts, a lane with its own commits hears nothing. Should the line at a prompt start when a lane is 1 day behind, or later?",
+  "replied": "2026-12-27T21:59:20Z",
+  "reply": "Started: a session writes the plan, runs 2 to 3 refuters on it and brings it back to you before anything is built.",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [

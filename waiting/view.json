@@ -9,15 +9,6 @@
       "n": 1108,
       "note": "aren't they told upcon compaction? "
     },
-    "block-unchecked-causes": {
-      "at": "2026-12-27T21:46:01.029Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "block-unchecked-causes",
-      "label": "comment",
-      "n": 1349,
-      "note": "is this related to #1405?"
-    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -26,15 +17,6 @@
       "label": "comment",
       "n": 1388,
       "note": "Send two refuters on this idea"
-    },
-    "idle-sweep-other-authors": {
-      "at": "2026-12-27T21:46:01.029Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "idle-sweep-other-authors",
-      "label": "comment",
-      "n": 1416,
-      "note": "I am a one person worker if that helps give you context"
     },
     "lanes-clash-planned-files": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -50,15 +32,6 @@
       "item": "put-checks-key-on-windows-and-cloud",
       "n": 1389,
       "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
-    },
-    "refuse-false-verified-line": {
-      "at": "2026-12-27T21:46:01.029Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "refuse-false-verified-line",
-      "label": "comment",
-      "n": 1420,
-      "note": "Is A a time saver or is having it stop at review technically better time wise? "
     },
     "reply-checker-remaining-limits": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -77,26 +50,6 @@
       "label": "comment",
       "n": 1347,
       "note": "The mechanical gap has since been fixed, correcT?"
-    },
-    "terminal-checks-main": {
-      "at": "2026-12-27T21:46:01.029Z",
-      "choice": "a",
-      "followup": true,
-      "item": "terminal-checks-main",
-      "label": "A: Yes",
-      "messages": [
-        {
-          "at": "2026-12-27T21:46:01.029Z",
-          "text": "I had no idea terminal is so unregulated?! "
-        },
-        {
-          "at": "2026-12-27T21:51:40.148Z",
-          "text": "definitely get that parity resolved"
-        }
-      ],
-      "n": 1422,
-      "note": "I had no idea terminal is so unregulated?! ",
-      "optionId": "yes-check"
     },
     "typed-message-lifts-handoff-stop": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -885,15 +838,25 @@
           },
           "replied": "2026-12-24T02:27:51-06:00",
           "reply": "Not resolved: nothing is built. You ruled out building nothing and a count of 30 commits. Still yours: should a lane be warned once its starting point is more than a day behind stable, or another limit?"
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:46:01.029Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "aren't they told upcon compaction? "
+          },
+          "replied": "2026-12-27T21:51:42Z",
+          "reply": "Partly: your own lane is told how far behind it is at compaction; a helper agent is not. Between compactions and restarts, a lane with its own commits hears nothing. Should the line at a prompt start when a lane is 1 day behind, or later?"
         }
       ],
       "home": "step lane-brings-main-in-when-behind",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
+        "at": "2026-12-27T21:57:57.937Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "aren't they told upcon compaction? "
+        "note": "Ok let's definitely execute so not B, kinda A, but Have the plan run through 2-3 refuters first and then we go from there "
       },
       "n": 1108,
       "options": [
@@ -920,8 +883,8 @@
       "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
       "recommended": "a",
       "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-      "replied": "2026-12-27T21:51:42Z",
-      "reply": "Partly: your own lane is told how far behind it is at compaction; a helper agent is not. Between compactions and restarts, a lane with its own commits hears nothing. Should the line at a prompt start when a lane is 1 day behind, or later?",
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Started: a session writes the plan, runs 2 to 3 refuters on it and brings it back to you before anything is built.",
       "repo": "swlshiv/claude-settings",
       "short": "Behind-main line for lanes",
       "shown": [
@@ -940,92 +903,28 @@
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
     },
-    "block-unchecked-causes": {
-      "added": "2026-12-24T22:07:50Z",
-      "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-24T23:51:09.987Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "do a prior work scna on this "
-          },
-          "replied": "2026-12-25T00:03:44Z",
-          "reply": "Nothing blocks a reply for naming an unchecked cause, and I found no work that builds that block. Background notes now cover unbacked claims about tools, stores and the repo (pull requests 4680 and 4748), but not causes as such. You picked the block on Dec 6; a Dec 7 test found 2 real matches in 15, or 2 in 6 after skipping known harmless lines. So if you drop it, a wrong cause has no check of its own."
-        },
-        {
-          "answer": {
-            "at": "2026-12-26T19:59:28.413Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "Do a proper bin prior work first to verify nothing is on this "
-          },
-          "replied": "2026-12-26T20:05:00Z",
-          "reply": "Checked: nothing is building this block. Your Dec 6 pick for it is still on file and not built. Two merged changes only note such claims. Dropping it means rewriting that record."
-        }
-      ],
-      "home": "report-claim-from-unchecked-premise",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "is this related to #1405?"
-      },
-      "n": 1349,
-      "options": [
-        {
-          "gain": "No reply is held up by a false match.",
-          "how": "No block is built, so a wrong cause has no check of its own.",
-          "id": "drop-block",
-          "key": "a",
-          "label": "Drop the block",
-          "lose": "Some unchecked causes will still reach you as fact."
-        },
-        {
-          "gain": "More unchecked causes are stopped before they stand.",
-          "how": "A reply naming a cause without saying how it was checked is refused, except on known harmless lines.",
-          "id": "build-narrow-block",
-          "key": "b",
-          "label": "Block, skipping known false matches",
-          "lose": "In a small sample, most of the remaining matches were still false."
-        }
-      ],
-      "rank": 25,
-      "rankAt": "2026-12-24T22:07:50Z",
-      "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
-      "recommended": "a",
-      "replied": "2026-12-27T21:51:42Z",
-      "reply": "Yes, related: the checker that only notes claims is the one card 1405 asks about. The block on this card would be a separate new check, so your 1405 answer neither builds nor drops it. That checker does not look for causes as such.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Block unchecked causes?",
-      "shown": [
-        {
-          "id": "drop-block",
-          "key": "a",
-          "label": "Drop the block"
-        },
-        {
-          "id": "build-narrow-block",
-          "key": "b",
-          "label": "Block, skipping known false matches"
-        }
-      ],
-      "status": "open",
-      "title": "Still want a reply blocked when it names an unchecked cause?",
-      "why": "The word match mostly misfired when measured, and a lighter check now exists."
-    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-27T21:46:01.029Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "Send two refuters on this idea"
+          },
+          "replied": "2026-12-27T21:51:42Z",
+          "reply": "Two refuters: it holds with a fix. One line was wrong: the merge tool does not name a red daily run here. Neither way tells you while no session is awake. I still say A, flagging a newest daily run that failed or is over a day old; the alarm issue still covers idle time."
+        }
+      ],
       "home": "step messaging-via-git-goes-to-the-ro",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
+        "at": "2026-12-27T21:58:42.693Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Send two refuters on this idea"
+        "note": "could claude in CI be of benefit here?"
       },
       "n": 1388,
       "options": [
@@ -1051,8 +950,8 @@
       "rankWhy": "It holds only the second half of one plan.",
       "recommended": "a",
       "ref": "the plan you asked for on card 1385 (the failed daily run)",
-      "replied": "2026-12-27T21:51:42Z",
-      "reply": "Two refuters: it holds with a fix. One line was wrong: the merge tool does not name a red daily run here. Neither way tells you while no session is awake. I still say A, flagging a newest daily run that failed or is over a day old; the alarm issue still covers idle time.",
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Little for this one: the gap is getting the news to you, and CI can open an issue with no Claude. Simpler: have the red-run alarm that already exists assign you, so GitHub mails you with no session awake. Claude in CI could help diagnose a red run, at a cost I have not measured.",
       "repo": "swlshiv/claude-settings",
       "short": "Look instead of note",
       "shown": [
@@ -1071,65 +970,6 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
-    "idle-sweep-other-authors": {
-      "added": "2026-12-26T21:07:00Z",
-      "alone": true,
-      "context": "Goal: your merge queue stays clear of failing pull requests without touching work that is not yours\nProblem (goal): the daily pass drafts any long-failing pull request in a repo you can push to, whoever opened it\nBased on (read): merge/idle_prs.py:12\nDeparts from: main drafts and comments on any author's idle failing pull request \u2014 only pull requests from your accounts\nWaiting on: nothing stopped; a session builds it after your answer",
-      "home": "idle-sweep-other-authors",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "I am a one person worker if that helps give you context"
-      },
-      "n": 1416,
-      "options": [
-        {
-          "gain": "Nobody else gets their pull request drafted or commented on.",
-          "how": "The pass leaves a pull request alone when someone else opened it.",
-          "id": "yours-only",
-          "key": "a",
-          "label": "Only your accounts",
-          "lose": "Another person's failing pull request stays ready.",
-          "source": "merge/idle_prs.py:12"
-        },
-        {
-          "gain": "Every failing pull request leaves the ready list.",
-          "how": "No change to the pass.",
-          "id": "everyone",
-          "key": "b",
-          "label": "Keep drafting all",
-          "lose": "Other people's pull requests are changed without them asking.",
-          "source": "merge/idle_prs.py:12"
-        }
-      ],
-      "port": false,
-      "rank": 45,
-      "rankAt": "2026-12-26T21:07:00Z",
-      "rankWhy": "It touches other people's work every day it runs.",
-      "recommended": "a",
-      "ref": "step:idle-sweep-other-authors, the daily pass that drafts idle failing pull requests",
-      "replied": "2026-12-27T21:51:42Z",
-      "reply": "I still say A. In this repo the other open pull requests are from your work login and the update bot. I couldn't open q_max, so whether coworkers have pull requests there is unchecked; A would leave theirs alone.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Others' red PRs",
-      "shown": [
-        {
-          "id": "yours-only",
-          "key": "a",
-          "label": "Only your accounts"
-        },
-        {
-          "id": "everyone",
-          "key": "b",
-          "label": "Keep drafting all"
-        }
-      ],
-      "status": "open",
-      "title": "Should the daily cleanup also draft other people's failing pull requests?",
-      "why": "Other people's work should not change under them."
-    },
     "lanes-clash-planned-files": {
       "added": "2026-12-26T21:07:00Z",
       "alone": true,
@@ -1138,15 +978,25 @@
         {
           "replied": "2026-12-27T20:01:04Z",
           "reply": "The planning session ended with the account switch on Dec 27, so its chat is gone. Answer here; a new session takes it from there."
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:46:01.029Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "definitely not B but maybe A's not rihgt, but the goal is correct and i thought step leases were supposed to tackle this, is it falling short? "
+          },
+          "replied": "2026-12-27T21:51:42Z",
+          "reply": "It does fall short: a step lock only stops two sessions taking the same step, records no files, and is asked for rather than forced. In today's mail clash one session never took one. A fix inside it: require the lock and write the folders on it. Is that what you want?"
         }
       ],
       "home": "lanes-clash-same-files",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
+        "at": "2026-12-27T21:57:57.937Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "definitely not B but maybe A's not rihgt, but the goal is correct and i thought step leases were supposed to tackle this, is it falling short? "
+        "note": "Let's spawn a session get 2-3 planners and refuters on it and go from there. I definitely want this addressed."
       },
       "n": 1414,
       "options": [
@@ -1175,8 +1025,8 @@
       "rankWhy": "A plan stops until you answer.",
       "recommended": "a",
       "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
-      "replied": "2026-12-27T21:51:42Z",
-      "reply": "It does fall short: a step lock only stops two sessions taking the same step, records no files, and is asked for rather than forced. In today's mail clash one session never took one. A fix inside it: require the lock and write the folders on it. Is that what you want?",
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Started: a session is running planners and refuters on it, and brings you the result before anything is built.",
       "repo": "swlshiv/claude-settings",
       "short": "Planned folders",
       "shown": [
@@ -1203,15 +1053,25 @@
         {
           "replied": "2026-12-27T21:48:52Z",
           "reply": "Noted: it goes to the grants review session to build that way, one area for one-time yeses and a check that clears them. Say so if I read you wrong."
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:46:01.029Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "Fix this mechanically, keep them in one area, if we don't have an area for it, we need to set up an area. "
+          },
+          "replied": "2026-12-27T21:55:30Z",
+          "reply": "The grants review session is building it: one-time yeses go to one list that already clears an entry when its job is done, and a check then refuses a new one in a lasting record."
         }
       ],
       "home": "step used-up-grants-sweep",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
+        "at": "2026-12-27T21:57:57.937Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Fix this mechanically, keep them in one area, if we don't have an area for it, we need to set up an area. "
+        "note": "ok so this is answered then ya?"
       },
       "n": 1427,
       "options": [
@@ -1240,8 +1100,8 @@
       "rankWhy": "The sweep you asked for waits on this.",
       "recommended": "b",
       "ref": "step:used-up-grants-sweep, a used-up one-time grant leaves the records",
-      "replied": "2026-12-27T21:55:30Z",
-      "reply": "The grants review session is building it: one-time yeses go to one list that already clears an entry when its job is done, and a check then refuses a new one in a lasting record.",
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Yes, it is answered and the grants session is building it. Press \"That answers it\" to clear the card.",
       "repo": "swlshiv/claude-settings",
       "short": "Where one-time yes goes",
       "shown": [
@@ -1297,69 +1157,10 @@
       ],
       "title": "Add the checks key on the Windows PC"
     },
-    "refuse-false-verified-line": {
-      "added": "2026-12-26T23:18:00Z",
-      "alone": true,
-      "context": "Goal: a commit's proof line is true, so a reviewer and a later session can trust it\nProblem (rule): your record on this proof line says a refusal needs its own ruling, so may a guard refuse such a commit\nBased on (read): the record says no commit-time check refuses a commit over this line, and a refusal needs your ruling (docs/decisions/verified-trailer.md:21)\nBased on (read): a commit said a check passed when the check had been refused and never ran (docs/debts/act-beside-its-refused-check.md:3)\nThe session that built it measured 249 past commits with such a claim: it would have refused 3, all false.\nDeparts from: main reads the proof line and refuses nothing \u2014 a commit whose line the session's own record proves false is refused, with a note to read the check first\nWaiting on: nothing but this guard; the building session acts next",
-      "home": "verdict-claim-needs-run",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "Is A a time saver or is having it stop at review technically better time wise? "
-      },
-      "n": 1420,
-      "options": [
-        {
-          "gain": "A false proof never lands, and the session learns at once which check did not pass.",
-          "how": "A commit whose proof line names a refused, failed or still running check is stopped.",
-          "id": "refuse",
-          "key": "a",
-          "label": "Yes, refuse it",
-          "lose": "A new way of writing a check could stop an honest commit until it is reworded.",
-          "source": "(measured 2026-12-26, 0 of 249 honest commits refused)"
-        },
-        {
-          "gain": "No new guard and no new way to be stopped.",
-          "how": "Commits go through as today.",
-          "id": "no-guard",
-          "key": "b",
-          "label": "No guard",
-          "lose": "A false proof line is found only when a reviewer checks it.",
-          "source": "docs/debts/act-beside-its-refused-check.md:3"
-        }
-      ],
-      "port": false,
-      "rank": 49,
-      "rankAt": "2026-12-26T23:18:00Z",
-      "rankWhy": "A new guard is built and waits only for this answer.",
-      "recommended": "a",
-      "ref": "docs/debts/act-beside-its-refused-check.md, a commit said a check passed that was refused",
-      "replied": "2026-12-27T21:51:42Z",
-      "reply": "A is faster. A refusal costs one retried commit (seconds, unmeasured). Catching it at review costs a new commit and another online check run, typically 11 minutes, plus reviewer time. How often A would refuse wrongly is unmeasured; I found only 5 bad commits.",
-      "repo": "swlshiv/claude-settings",
-      "short": "False proof lines",
-      "shown": [
-        {
-          "id": "refuse",
-          "key": "a",
-          "label": "Yes, refuse it"
-        },
-        {
-          "id": "no-guard",
-          "key": "b",
-          "label": "No guard"
-        }
-      ],
-      "status": "open",
-      "title": "Should a commit be refused when its proof line names a check that did not pass?",
-      "why": "It stops a mistake that happened four times in three days and refused no honest commit in the replay."
-    },
     "reply-checker-remaining-limits": {
       "added": "2026-12-26T19:28:30Z",
       "alone": true,
-      "context": "Goal: no limit in the reply checker stands without your yes\nProblem (rule): four limits that save cost remain, and only you can name one as an exception\nBased on (notes): the checker reads every reply, but runs all 13 rules on only 1 reply in 5 or on a reply with a warning sign\nBased on (notes): one warning sign, a search word beside a total, counts only when the two are within 120 characters of each other\nBased on (notes): you approved the 1 in 5 share on Oct 13, and no record shows a yes for the other three limits\nDeparts from: main keeps all four limits \u2014 the recommended pick removes only the 120 character distance\nWaiting on: nothing stopped; a later pull request acts on your answer\nThe second limit: after the checker restarts a stopped session once, it does not restart it again until a new prompt arrives.\nThe fourth limit: the checker's log cuts each line short, to 120, 64 or 200 characters.",
+      "context": "Goal: no limit in the reply checker stands without your yes\nProblem (rule): four limits that save cost remain, and only you can name one as an exception\nBased on (notes): the checker reads every reply, but runs all 13 rules on only 1 reply in 5 or on a reply with a warning sign\nBased on (notes): one warning sign, a search word beside a total, counts only when the two are within 120 characters of each other\nBased on (notes): you approved the 1 in 5 share on Oct 13, and no record shows a yes for the other three limits\nDeparts from: main keeps all four limits \u2014 the recommended pick removes only the 120 character distance\nWaiting on: nothing stopped; a later pull request acts on your answer\nThe second limit: after the checker restarts a stopped session once, it does not restart it again until a new prompt arrives.\nThe fourth limit: the checker's log cuts each line short, to 120, 64 or 200 characters.\nAlso on this card (was card 1349): should a reply that names an unchecked cause be blocked? My pick is no.",
       "earlier": [
         {
           "answer": {
@@ -1370,15 +1171,25 @@
           },
           "replied": "2026-12-26T20:35:00Z",
           "reply": "Yes. Each thing it finds is one line in guard.log in the .claude folder, and it keeps a small count and note file per session."
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:46:01.029Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "Ok so let's review the log first before deciding?"
+          },
+          "replied": "2026-12-27T21:51:42Z",
+          "reply": "I read the log here: one session, about 2 hours, 19 replies, 2 notes, no restarts, so it settles none of the four. Your computer's log could show skipped restarts and cut lines. It cannot show what the 1 in 5 share or the 120-character distance missed."
         }
       ],
       "home": "fixed-number-limits-census",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
+        "at": "2026-12-27T21:57:57.937Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Ok so let's review the log first before deciding?"
+        "note": "ok give me a prompt to carry into a local sesison to read far more logs on this question"
       },
       "n": 1405,
       "options": [
@@ -1416,8 +1227,8 @@
       "rankWhy": "You asked to see every limit nobody approved.",
       "recommended": "a",
       "ref": "step:fixed-number-limits-census, the census of fixed limits",
-      "replied": "2026-12-27T21:51:42Z",
-      "reply": "I read the log here: one session, about 2 hours, 19 replies, 2 notes, no restarts, so it settles none of the four. Your computer's log could show skipped restarts and cut lines. It cannot show what the 1 in 5 share or the 120-character distance missed.",
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Merged: card 1349's question now sits on this card. Paste this into a local session:\n\nRead the reply checker's logs on this computer for claude-settings waiting-page card 1405. Change nothing. Read every guard.log under ~/.claude, old copies too, and ~/.claude/state/reply-judge/. For each of the four limits (all 13 rules run on only 1 reply in 5; the 120-character distance for a search word beside a total; a stopped session is restarted once per prompt; log lines cut short) say how often it bit, with counts and dates, and what it hid. Where the log cannot show it, replay saved replies from the session transcripts. Also count how often a reply named a cause it never checked (card 1349). Give one line per limit, keep or remove.",
       "repo": "swlshiv/claude-settings",
       "short": "Reply checker limits",
       "shown": [
@@ -1517,81 +1328,6 @@
       "title": "Start tagging why recently closed pull requests closed?",
       "why": "You asked for this, and the first set shows the cost before more is spent."
     },
-    "terminal-checks-main": {
-      "added": "2026-12-27T02:32:00Z",
-      "alone": true,
-      "context": "Goal: helpers get every tool, with guardrails\nProblem (rule): this changes what your own sessions may run in the terminal panel, so it needs your word\nBased on (measured): in a replay, 119 of 562 past terminal commands of main sessions would newly be refused, 118 of them for skipping the queue that runs one code build at a time (builder replay, Dec 26)\nDeparts from: main, where no check judges a terminal panel command \u2014 your main sessions' terminal commands get the same checks as shell commands\nWaiting on: nothing stopped; the guard session acts next",
-      "earlier": [
-        {
-          "replied": "2026-12-27T21:48:09Z",
-          "reply": "Yes: the terminal panel is a separate tool, and no check reads it on main today. Your yes is filed; the change is queued, and I see no session on it now."
-        }
-      ],
-      "home": "terminal-checks-main-sessions",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
-        "choice": "a",
-        "followup": true,
-        "messages": [
-          {
-            "at": "2026-12-27T21:46:01.029Z",
-            "text": "I had no idea terminal is so unregulated?! "
-          },
-          {
-            "at": "2026-12-27T21:51:40.148Z",
-            "text": "definitely get that parity resolved"
-          }
-        ],
-        "note": "I had no idea terminal is so unregulated?! "
-      },
-      "n": 1422,
-      "options": [
-        {
-          "gain": "A command cannot skip the checks by going to the terminal panel.",
-          "how": "A separate pull request adds the shell checks to the terminal panel.",
-          "id": "yes-check",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Code builds typed in the terminal must go through the build queue.",
-          "source": "(measured 2026-12-26, 118 of 562 past commands)"
-        },
-        {
-          "gain": "Your terminal panel works as today.",
-          "how": "Nothing changes for your main sessions.",
-          "id": "no-check",
-          "key": "b",
-          "label": "No",
-          "lose": "A session can still run in the panel what the shell check refuses.",
-          "source": "hooks/guard.py on main judges no terminal tool"
-        }
-      ],
-      "port": false,
-      "rank": 52,
-      "rankAt": "2026-12-27T02:32:00Z",
-      "rankWhy": "A guard change waits on this answer.",
-      "recommended": "a",
-      "ref": "step:terminal-checks-main-sessions, commands typed into the terminal panel tool",
-      "replied": "2026-12-27T21:53:40Z",
-      "reply": "Started: a new session is building it now, so the terminal panel gets the same checks as shell commands.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Terminal checks",
-      "shown": [
-        {
-          "id": "yes-check",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no-check",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the shell checks also judge your main sessions' terminal panel commands?",
-      "why": "A check that one tool can skip does not protect you."
-    },
     "typed-message-lifts-handoff-stop": {
       "added": "2026-12-25T09:45:30Z",
       "alone": true,
@@ -1616,15 +1352,25 @@
           },
           "replied": "2026-12-26T20:57:00Z",
           "reply": "What the check holds is already narrowed. The speed work, a script that prepares the list it checks, was not started. I am starting a session to plan it now, with one trial check before any build."
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:46:01.029Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "Has the speed work occured? "
+          },
+          "replied": "2026-12-27T21:51:42Z",
+          "reply": "No. The list script isn't built, and I found no plan or pull request for it; a planning session was due Dec 26 and I can't tell if it ran. One speed change did ship Dec 25: most reading carries on while the check runs."
         }
       ],
       "home": "typed-message-lifts-handoff-stop",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:46:01.029Z",
+        "at": "2026-12-27T21:58:42.693Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Has the speed work occured? "
+        "note": "Ok so make a session to tackle that first?"
       },
       "n": 1398,
       "options": [
@@ -1651,8 +1397,8 @@
       "rankWhy": "A session reported that your own request had to wait.",
       "recommended": "b",
       "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-      "replied": "2026-12-27T21:51:42Z",
-      "reply": "No. The list script isn't built, and I found no plan or pull request for it; a planning session was due Dec 26 and I can't tell if it ran. One speed change did ship Dec 25: most reading carries on while the check runs.",
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Started: a session plans the speed work, refutes the plan and runs one trial check, then brings it to you before building.",
       "repo": "swlshiv/claude-settings",
       "short": "Typed message and stop",
       "shown": [
@@ -1673,7 +1419,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-27T21:55:26.536Z",
+    "lastSend": "2026-12-27T21:58:42.693Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {
@@ -1691,41 +1437,28 @@
       "read": "2026-12-27T21:53:10Z"
     },
     "behind-main-line-for-lanes": {
-      "read": "2026-12-27T21:51:42Z"
-    },
-    "block-unchecked-causes": {
-      "read": "2026-12-27T21:51:42Z"
+      "read": "2026-12-27T21:59:20Z"
     },
     "failed-run-read-instead-of-note": {
-      "read": "2026-12-27T21:51:42Z"
-    },
-    "idle-sweep-other-authors": {
-      "read": "2026-12-27T21:51:42Z"
+      "read": "2026-12-27T21:59:20Z"
     },
     "lanes-clash-planned-files": {
-      "read": "2026-12-27T21:51:42Z"
+      "read": "2026-12-27T21:59:20Z"
     },
     "one-time-yes-home": {
-      "read": "2026-12-27T21:48:52Z"
+      "read": "2026-12-27T21:59:20Z"
     },
     "put-checks-key-on-windows-and-cloud": {
       "read": "2026-12-26T20:57:00Z"
     },
-    "refuse-false-verified-line": {
-      "read": "2026-12-27T21:51:42Z"
-    },
     "reply-checker-remaining-limits": {
-      "read": "2026-12-27T21:51:42Z"
+      "read": "2026-12-27T21:59:20Z"
     },
     "start-pr-reason-tagging": {
       "read": "2026-12-27T21:51:42Z"
     },
-    "terminal-checks-main": {
-      "filed": "2026-12-27T21:48:09Z",
-      "read": "2026-12-27T21:53:40Z"
-    },
     "typed-message-lifts-handoff-stop": {
-      "read": "2026-12-27T21:51:42Z"
+      "read": "2026-12-27T21:59:20Z"
     }
   },
   "v": 1

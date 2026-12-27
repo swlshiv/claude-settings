@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-27T21:46:01.029Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-27T21:57:57.937Z",
+  "choice": "a",
   "item": "refuse-false-verified-line",
-  "label": "comment",
+  "label": "A: Yes, refuse it",
   "n": 1420,
-  "note": "Is A a time saver or is having it stop at review technically better time wise? "
+  "note": "",
+  "optionId": "refuse"
 }
