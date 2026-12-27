@@ -3125,7 +3125,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
     def test_a_narrowing_that_an_empty_or_unmade_scope_answer_would_skip_stays_unknown(self):  # control: green on the old code
         mac = {"step_if": "env.WORK == 'true'"}
         for case, how in (
-                ("an empty output skips it", {"step_if": "needs.scope.outputs.slow == 'true'"}),
+                # The rollup needs `scope` here, so a failed scope job is no gap and only queue-ready is in doubt.
+                ("an empty output skips it", {"step_if": "needs.scope.outputs.slow == 'true'", "needed": True}),
                 ("mailaudit's WORK, which an empty output leaves false",
                  dict(mac, work="needs.scope.result != 'success' || needs.scope.outputs.slow == 'true'")),
                 ("a second part that is not read", {"step_if": self.NARROW_IF + " && steps.x.outputs.y == 'true'"}),
@@ -4538,7 +4539,24 @@ class ChildCiCommandCaps(ChildCiSteps, unittest.TestCase):
                 ("after a lone &", "serve & timeout 9 x", "timeout 9"),
                 ("after comment openers in a string", "echo '/* // #'; timeout 9 x", "timeout 9"),
                 ("after a lone quote in text", "echo '<p>Don'\\''t</p>'; timeout 9 x", "timeout 9"),
-                ("a test run in a wait loop", "timeout 600 bash -c 'until npm test; do sleep 5; done'", "timeout 600")):
+                ("a test run in a wait loop", "timeout 600 bash -c 'until npm test; do sleep 5; done'", "timeout 600"),
+                ("an install that a sleeping loop retries",
+                 "for i in 1 2 3; do timeout 600 npm ci && break; sleep 5; done", "timeout 600 npm ci"),
+                ("an install retried with `while !`", "while ! timeout 60 npm ci; do sleep 5; done", "timeout 60 npm ci"),
+                ("a fetch retried", "for i in 1 2 3; do timeout 300 git fetch origin main && break; sleep 5; done",
+                 "timeout 300 git fetch"),
+                ("a package install retried in sh -c",
+                 'for i in 1 2 3; do timeout 130 sh -c "apt-get update && apt-get install -y make" && break; sleep 5; done',
+                 "timeout 130 sh -c"),
+                ("an image pull retried", "for i in 1 2 3; do timeout 600 docker pull img && break; sleep 5; done",
+                 "timeout 600 docker pull"),
+                ("a make check retried", "for i in 1 2 3; do timeout 1200 make check && break; sleep 5; done",
+                 "timeout 1200 make check"),
+                ("a script retried", "for i in 1 2 3; do timeout 600 ./scripts/e2e.sh && break; sleep 5; done",
+                 "timeout 600 ./scripts/e2e.sh"),
+                ("under xvfb-run", "xvfb-run -a timeout 600 npm test", "timeout 600 npm test"),
+                ("under stdbuf", "stdbuf -oL timeout 600 npm test", "timeout 600 npm test"),
+                ("in bash with options before -c", 'bash -euo pipefail -c "timeout 9 x"', "timeout 9")):
             with self.subTest(case=case):
                 self.capped(self.ran(script), "probed", "extra.yml", shown)
 
@@ -4547,7 +4565,9 @@ class ChildCiCommandCaps(ChildCiSteps, unittest.TestCase):
                 ("an interpreter's operand", "bash tools/a.sh", "tools/a.sh", ""),
                 ("a path", "./tools/a.sh", "tools/a.sh", ""),
                 ("under working-directory", "./a.sh", "tools/a.sh", "        working-directory: tools\n"),
-                ("a quoted path with a space", 'bash "my tools/a b.sh"', "my tools/a b.sh", "")):
+                ("a quoted path with a space", 'bash "my tools/a b.sh"', "my tools/a b.sh", ""),
+                ("an operand after shell options", "bash -euo pipefail tools/a.sh", "tools/a.sh", ""),
+                ("under a wrapper", "xvfb-run -a tools/a.sh", "tools/a.sh", "")):
             with self.subTest(case=case):
                 repo = self.ran(call, {path: "#!/bin/sh\ntimeout 600 npm test\n"}, more)
                 self.capped(repo, "probed", path, "timeout 600 npm test")
@@ -4587,6 +4607,9 @@ class ChildCiCommandCaps(ChildCiSteps, unittest.TestCase):
             self.hang(self.config("  globalTimeout: LIMIT,"), "unknown", "`globalTimeout: LIMIT`", self.CONFIG)
         with self.subTest(case="a script that does not parse as shell"):
             self.hang(self.ran('bash "tools/a.sh'), "unknown", "probed")
+        with self.subTest(case="a called script with a command that does not parse"):
+            script = "echo '<p>Don'\\''t</p> # //'\ntimeout 600 npm test\n"
+            self.hang(self.ran("bash tools/a.sh", {"tools/a.sh": script}), "unknown", "tools/a.sh")
 
     def test_timeout_words_that_cap_nothing_pass(self):
         fn = 'timeout -k 5 30 sh -c "$fn"'
@@ -4603,6 +4626,11 @@ class ChildCiCommandCaps(ChildCiSteps, unittest.TestCase):
                 ("a warm-up loop under timeout", "timeout 60 bash -c 'until curl -sf URL; do sleep 1; done'", None),
                 ("a probe in a loop that sleeps",
                  "for i in 1 2 3; do timeout 2 bash -c '</dev/tcp/localhost/3000' && break; sleep 1; done", None),
+                ("a wget probe in a loop that sleeps",
+                 "for i in 1 2 3; do timeout 5 wget -q --spider URL && break; sleep 1; done", None),
+                ("a database probe retried with `while !`", "while ! timeout 5 pg_isready; do sleep 1; done", None),
+                ("a port probe in sh -c in a loop",
+                 'for i in 1 2 3; do timeout 2 sh -c "nc -z localhost 3000" && break; sleep 1; done', None),
                 ("an empty script", "bash tools/a.sh", {"tools/a.sh": ""}),
                 ("a script that nothing calls", "echo x", {"tools/a.sh": "timeout 600 npm test\n"}),
                 ("an install case in a test script", "bash tests/run.sh",
@@ -4719,6 +4747,40 @@ class ChildCiScopeFlag(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 self.flagged(self.scoped(**kwargs), "unknown", "job reads", "needs.s.outputs.full", self.ESCAPE)
 
+    def test_a_flag_that_a_skipped_block_may_set_true_is_unknown(self):
+        out = 'echo "full=$full" >> "$GITHUB_OUTPUT"'
+        for case, script in (
+                ("a `case` on the event", ("full=false", 'case "$EVENT" in',
+                                           '  pull_request) git diff --quiet "$BASE" -- src || full=true ;;',
+                                           "  *) full=true ;;", "esac", out)),
+                ("an `if` on the ref", ("full=false", 'if [ "$GITHUB_REF" = refs/heads/main ]; then full=true; fi', out))):
+            with self.subTest(case=case):
+                self.flagged(self.scoped(script=script), "unknown", "job reads", "needs.s.outputs.full", self.ESCAPE)
+
+    def test_text_in_a_scope_script_that_looks_like_shell_is_not_read(self):
+        for case, text in (
+                ("comment openers in a string", ("echo '/* // #'",)),
+                ("a lone quote in text", ("echo '<p>Don'\\''t</p>'",)),
+                ("a string of several lines that holds an `if`",
+                 ('notes="first', 'if [ "$EVENT" = push ]; then', 'last"'))):
+            with self.subTest(case=case, flag="only a pull request sets it"):
+                self.flagged(self.scoped(script=text + self.PR_ONLY), "gap", "job reads", "needs.s.outputs.full")
+            with self.subTest(case=case, flag="true by default"):
+                script = ("full=true", *text, 'echo "full=$full" >> "$GITHUB_OUTPUT"')
+                self.fine(self.scoped(script=script))
+
+    def test_one_line_names_a_flag_that_many_jobs_read(self):
+        repo = self.scoped(detect=self.SHELL + "          python3 pick.py\n")
+        with open(os.path.join(repo.root, *self.WORKFLOW.split("/")), encoding="utf-8") as handle:
+            text = handle.read()
+        for name in ("reads-two", "reads-three"):
+            text = self.job(text, name, "    needs: s\n" + self.GUARD, run=None,
+                            more=HANG_DOWNLOAD + "      - if: %s\n        run: npm test\n" % self.FULL)
+        out = repo.write(self.WORKFLOW, text).run("ci")[1]
+        lines = [line for line in out.splitlines() if line.startswith("  scope-flag: ")]
+        self.assertEqual(len(lines), 1, "one flag, more than one `scope-flag` line: %r" % out)
+        self.assertRegex(lines[0], r"unknown.*\b3\b", "the line gives no count of the 3 jobs: %r" % out)
+
     def test_a_scope_test_that_runs_the_check_on_other_events_passes(self):
         out = 'echo "full=$full" >> "$GITHUB_OUTPUT"'
         narrowed = ("full=true", 'if [ "$EVENT" = pull_request ]; then git diff --quiet "$BASE" -- src && full=false; fi',
@@ -4736,7 +4798,14 @@ class ChildCiScopeFlag(ChildCiSteps, unittest.TestCase):
                    'echo "readers=$readers" >> "$GITHUB_OUTPUT"')
         cache = ("      - id: c\n        uses: actions/cache@v4\n"
                  "      - if: steps.c.outputs.cache-hit != 'true'\n        run: npm test\n")
+        other = 'if [ "$EVENT" != pull_request ] || [ -z "$BASE" ]; then '
+        either = ("full=false", other + "full=true; fi", out)
+        early = (other + 'echo "full=true" >> "$GITHUB_OUTPUT"; exit 0; fi', 'echo "full=false" >> "$GITHUB_OUTPUT"')
+        hung = ("full=false", '[ "$EVENT" != pull_request ] || [ -z "$BASE" ] && full=true', out)
         for case, kwargs in (
+                ("an `||` with a second test", {"script": either}),
+                ("the same, as an early exit", {"script": early}),
+                ("the same, on one line with `&&`", {"script": hung}),
                 ("`!= 'false'`", {"test": "needs.s.outputs.full != 'false'"}),
                 ("or not a pull request", {"test": "%s || github.event_name != 'pull_request'" % self.FULL}),
                 ("true by default, a diff sets false", {"script": narrowed}),
