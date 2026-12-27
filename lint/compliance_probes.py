@@ -5074,9 +5074,13 @@ JS_ENDS = sorted(guard_browser._JS_EXT)  # what a relative import may leave off
 MAP_SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "plain-english-map", "scripts")
 # The `pattern)` that opens a `case` arm, with the `case ... in` before it on a one-line case. Something must follow
 # it, so the end of a subshell or a substitution is left alone. An alternative arm is split at its bar before this.
-CASE_ARM = re.compile(r"""^\s*(?:case\s+(?:"[^"\n]*"|\S+)\s+in\s+)?\(?(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s()"'`$\\;&|<>])+"""
-                      r"""\s*\)(?=\s*[^\s)])""")
-SHELL_SET = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
+CASE_ARM = re.compile(r"""^\s*(?:(?:do|then|else|\{)\s+)*"""  # the word that opens a body may stand before it
+                      r"""(?:case\s+(?:"[^"\n]*"|(?:\$\([^()\n]*\)|`[^`\n]*`|\$(?!\()|[^\s$`])+)\s+in\s+)?"""
+                      r"""\(?(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s()"'`$\\;&|<>])+\s*\)(?=\s*[^\s)])""")
+SHELL_SET = re.compile(r"([A-Za-z_]\w*)(\+?)=(.*)", re.S)
+JOB_LIST = re.compile(r"\$\(\s*jobs\s+-[rs]*p[rs]*\s*\)|`\s*jobs\s+-[rs]*p[rs]*\s*`")  # the script's own jobs, as `$!`
+# Only the `.launch...(` half of a launch: a comment may stand between it and the browser's name.
+LAUNCH_GATE = re.compile(r"\.\s*(?:launch|launchPersistentContext|launch_persistent_context)\s*\(")
 
 
 def tracked_bytes(root, rel):
@@ -5176,7 +5180,7 @@ def browser_hits(root, rel, text, lang, files, unread):
     that file's own hit, so it is taken off here."""
     # The scan is slow, and it can hit only a launch call, or a spawn call in a file that names a Chrome.
     spawn = guard_browser._JS_SPAWN if lang == "js" else guard_browser._PY_SPAWN
-    if not (guard_browser._LAUNCH.search(text) or guard_browser._REQUIRE_LAUNCH.search(text)
+    if not (LAUNCH_GATE.search(text)
             or guard_browser._CHROME_NAME.search(text) and spawn.search(text)):
         return []
     if not guard_browser.file_hits(rel, text):
@@ -5194,20 +5198,42 @@ def browser_hits(root, rel, text, lang, files, unread):
 
 
 def job_pid_refs(calls):
-    """The words that expand to the pid of a job the script started: each variable that is set from `$!` and from
-    nothing else (an empty value aside), and that no `for` or `read` sets."""
-    values, other = collections.defaultdict(set), set()
+    """The words that expand to pids of jobs the script started: each variable that only `=` sets, to words that are
+    each `$!` or such a variable (itself included, as in a list that grows), and that no `for`, `read`, `+=` or
+    `printf -v` sets."""
+    parts, other = collections.defaultdict(set), set()
     for tokens in calls:
         for word in tokens:
             found = SHELL_SET.fullmatch(word)
             if found:
-                values[found.group(1)].add(found.group(2))
+                name, added, value = found.groups()
+                parts[name].update(value.split())
+                if added:
+                    other.add(name)
         other.update(tokens[at + 1] for at, word in enumerate(tokens[:-1]) if word == "for")
         index = resolve_command(tokens)
         if index is not None and tokens[index] == "read":
             other.update(tokens[index + 1:])
-    mine = [name for name, set_to in values.items() if "$!" in set_to and set_to <= {"$!", ""} and name not in other]
-    return {form % name for name in mine for form in ("$%s", "${%s}")}
+        if index is not None and tokens[index] == "printf":
+            flag, name = (tokens[index + 1:index + 3] + ["", ""])[:2]
+            if flag.startswith("-v"):
+                other.add(flag[2:] or name)
+    mine, refs = set(), {"$!"}
+    while True:  # one more round for each variable that takes another's pids
+        new = [name for name, words in parts.items() if name not in mine | other and words & refs
+               and words <= refs | {"$%s" % name, "${%s}" % name}]
+        if not new:
+            return refs - {"$!"}
+        mine.update(new)
+        refs.update(form % name for name in new for form in ("$%s", "${%s}"))
+
+
+def bare_word(word):
+    """`word` less the `&` and the closing brackets of a subshell that are glued to its end."""
+    word = word.rstrip("&")
+    while word.endswith(")") and word.count(")") > word.count("("):
+        word = word[:-1].rstrip("&")
+    return word
 
 
 def kills_own_jobs_only(tokens):
@@ -5225,7 +5251,7 @@ def kills_own_jobs_only(tokens):
                 skip = False
             elif word in guard_kill.KILL_SIGNAL_ARG_FLAGS or word.endswith((">", "<")):
                 skip = True
-            elif not (word.startswith("-") or ">" in word or "<" in word):
+            elif bare_word(word) and not (word.startswith("-") or ">" in word or "<" in word):
                 targets.append(word)
     else:
         return False
@@ -5237,7 +5263,7 @@ def kill_reads(script):
     `case` and the script of a `trap` are commands too, and a kill of the script's own jobs is none.
 
     Known limit: a variable is judged by all its assignments in the script, not by the one in force at the kill."""
-    stripped = strip_heredoc_bodies(script)
+    stripped = JOB_LIST.sub("$!", strip_heredoc_bodies(script))
     texts = [stripped, *substitution_commands(script, stripped)]
     texts += guard_kill.nested_kill_texts(texts)
     read = []  # one list of (tokens, the separator that ends them) for each text
@@ -5269,7 +5295,7 @@ def kill_reads(script):
                 if not (piped and end != "|"):  # a line may end at a pipe, and the next line goes on with it
                     previous, piped = None, []
                 continue
-            tokens = ["$!" if word in jobs else word for word in tokens]
+            tokens = ["$!" if bare_word(word) in jobs | {"$!"} else word for word in tokens]
             if not kills_own_jobs_only(tokens):
                 every.append(tokens)
             hit = (guard_kill.kill_hit(tokens) or guard_kill.kill_fed_by_name(tokens)
