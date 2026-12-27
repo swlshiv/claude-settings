@@ -237,7 +237,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   A missing action file or a `uses:` expression is unknown. A time cap in a command is a gap too: a `timeout` or `gtimeout`
   with a duration other than 0 before a command, in a `run:` step (a local action's too) or in a tracked shell script that
   the step names, one level down; `--global-timeout` of a Playwright command; and `globalTimeout` in a tracked Playwright
-  config. A probe or a loop that sleeps to wait for a server, and that neither tests nor builds, is no cap. In a file that
+  config. A server probe (curl that keeps nothing, `wget --spider`, nc, /dev/tcp, pg_isready, a ping) that a loop which
+  sleeps tries again, or that waits in an inline loop, is no cap. In a file that
   TEST_PATH matches, only a cap on a command that tests or builds counts. Not read: caps in make recipes, npm scripts and
   Python or Node `timeout=`, scripts that scripts call, scripts named through a variable (`$GITHUB_WORKSPACE/x.sh`,
   `$GITHUB_ACTION_PATH/x.sh`), a cap held in a variable (`$TMO cmd`) and a PowerShell step. Unknown: a shell that is an
@@ -248,7 +249,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   scope-flag (skill ci-hygiene, steps 3, 16 and 19), in the needed jobs of a workflow that holds the rollup: a job or a
   step that runs a check, whose `if:` reads a step or job output, on a push, a `schedule` run and a `workflow_dispatch`
   run of a workflow that has that trigger. A gap when the value the scope script leaves there by default turns it off.
-  ci_written_flag reads that value: only an `if` on the event's name picks its arm, and any other block is skipped. A push
+  ci_written_flag reads that value: only an `if` on the event's name picks its arm, and any other block is skipped, which
+  leaves the value unread where the block may change one that is off. A push
   branch that sets 'false' passes and is named. A test that stays off for every value but 'false' is off by the event and
   is not judged. An output that nothing shows how to read is unknown, unless the test runs when it is empty: then the
   pass line says so. A step or job that a failed scope job turns off is a gap where the rollup does not need that job; a
@@ -345,7 +347,8 @@ from ui_suffixes import SCREEN_SUFFIXES, app_files, has_reader, screen_files  # 
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
-from guard_core import _walk_wrappers, _wrapper_flags  # noqa: E402  the one home of a command wrapper's flags
+from guard_core import WRAPPER_VALUE_FLAGS, _walk_wrappers, _wrapper_flags  # noqa: E402  the one home of a command wrapper's flags
+from guard_paths import WORKFLOW_WRAPPERS  # noqa: E402  the one home of `xvfb-run`'s value flags
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
 from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy command (the CPU brake's read)
 from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
@@ -2102,6 +2105,18 @@ HOOK_SETTINGS = ".claude/settings.json"
 ANCHORED = ("/", "~", "$", "`")  # a path that starts so does not hang on the current folder, or cannot be read
 
 
+def ci_unwrap(words):
+    """`words` without each leading `xvfb-run` or `stdbuf` and its flags: wrappers that `resolve_command` does not see
+    through."""
+    while words and basename(words[0]) in ("xvfb-run", "stdbuf"):
+        name, at = basename(words[0]), 1
+        takes = WORKFLOW_WRAPPERS.get(name) or WRAPPER_VALUE_FLAGS[name]
+        while at < len(words) and words[at].startswith("-"):
+            at += 2 if words[at] in takes else 1
+        words = words[at:]
+    return words
+
+
 def relative_scripts(command, files, folder=""):
     """The files of `files` that shell text `command` runs by a relative path. `folder` is the current folder
     against the hook's own: "" at the start, None once a `cd` leaves it for a place a relative path may be right in."""
@@ -2110,6 +2125,7 @@ def relative_scripts(command, files, folder=""):
         tokens = segment_tokens(strip_redirections(segment))
         if tokens is None:
             raise CannotRun("a hook command does not parse as shell (%s)" % HOOK_SETTINGS)
+        tokens = ci_unwrap(tokens)
         inner = nested_script(tokens)  # before the command word: `env -S STRING` names none
         if inner:
             found += relative_scripts(inner, files, folder)
@@ -4129,7 +4145,8 @@ def ci_event_test(words, names, event):
 def ci_written_flag(script, env, output, event):
     """(value, set by a branch that names the event) of the output `output` after `script` runs on `event`. The value: the
     text written, "" when nothing writes it, None when that cannot be read. Only an `if` on the event's name picks its arm:
-    any other block is skipped, so the assignment above it stands. `env`: {name: value or None} at the start."""
+    any other block is skipped. The assignment above it stands, unless the block may change an off value: then the value
+    cannot be read. `env`: {name: value or None} at the start."""
     if "GITHUB_OUTPUT" not in script or ("<<" in script and re.search(r"<<-?\s*[\"']?\w+[^\n]*GITHUB_OUTPUT|GITHUB_OUTPUT[^\n]*<<", script)):
         return None, False
     ends = []
@@ -4137,17 +4154,23 @@ def ci_written_flag(script, env, output, event):
     segments = [segment.strip() for segment in split_segments(text, ends)]
     names = {"GITHUB_EVENT_NAME"} | {name for name, value in env.items() if value == event}
     values = dict(env)
-    frames = []  # [kind "event" or "other", this arm runs, an arm ran, this arm names the event]
+    frames = []  # [kind "event", "case" or "other", this arm runs, an arm ran, this arm names the event]
     value, explicit, written, maybe = "", False, False, False
     explicits = set()
     condition = None  # [the keyword, its tests so far, only `||` joins them]
-    chain = None  # the answer of an event test that `&&` or `||` hangs the next command on: True, False or "unread"
+    chain = None  # (the status of an `&&` and `||` list so far: True, False or "unread"; the operator before the next command)
 
     def reading(word):
         return re.sub(r"\$\{(\w+)\}|\$(\w+)", lambda m: values.get(m.group(1) or m.group(2)) or "\0", word)
 
     for segment, end in zip(segments, ends):
+        case = re.match(r"case\s+.*?\sin(?=\s|$)\s*", segment)
+        if case:
+            frames.append(["case", True, True, False])
+            segment = segment[case.end():]
         while True:
+            if any(frame[0] == "case" for frame in frames):
+                segment = re.sub(r"^\(?[^\s()\"'$=]*\)(?:\s+|$)", "", segment)  # an arm's pattern
             head = re.match(r"(then|do|else|fi|done|esac|\{|\})(?:\s+|$)", segment)
             if not head:
                 break
@@ -4156,7 +4179,7 @@ def ci_written_flag(script, env, output, event):
                 frames.pop()
             elif word == "else" and frames:
                 frames[-1][1], frames[-1][3] = not frames[-1][2], False
-        opens = re.match(r"(if|elif|while|until|for|case)\s+", segment)
+        opens = re.match(r"(if|elif|while|until|for)\s+", segment)
         if opens or condition:
             if opens:
                 condition = [opens.group(1), [], True]
@@ -4168,8 +4191,11 @@ def ci_written_flag(script, env, output, event):
                 continue
             keyword, tests, joined = condition
             condition = None
-            known = keyword in ("if", "elif") and joined and all(tests)
-            holds, named = known and any(test[0] for test in tests), known and any(test[1] for test in tests)
+            events = [test for test in tests if test]
+            holds = any(test[0] for test in events)
+            # In an `||` list, one event test that holds is enough, whatever the other tests say.
+            known = keyword in ("if", "elif") and joined and (holds or len(events) == len(tests))
+            holds, named = known and holds, known and any(test[1] for test in events)
             if keyword != "elif":
                 frames.append(["event" if known else "other", holds, holds, named])
             elif frames:
@@ -4182,9 +4208,12 @@ def ci_written_flag(script, env, output, event):
         if not segment:
             continue
         hung, chain = chain, None
-        unread = any(frame[0] == "other" for frame in frames) or hung == "unread"
-        if any(frame[0] == "event" and not frame[1] for frame in frames) or hung is False:
-            chain = hung if end in ("&&", "||") else None
+        status, operator = hung or (None, None)
+        runs = True if not hung else "unread" if status == "unread" else status == (operator == "&&")
+        blind = any(frame[0] in ("other", "case") for frame in frames)
+        unread = blind or runs == "unread"
+        if any(frame[0] == "event" and not frame[1] for frame in frames) or runs is False:
+            chain = (status, end) if hung and end in ("&&", "||") else None
             continue
         words = segment_tokens(strip_redirections(segment))
         if words is None:
@@ -4192,17 +4221,25 @@ def ci_written_flag(script, env, output, event):
             continue
         test = ci_event_test(words, names, event)
         if end in ("&&", "||"):
-            chain = "unread" if test is None or unread else test[0] == (end == "&&")
+            answer = "unread" if test is None or blind else test[0]
+            # A command that may not run leaves the status known only when both ways give it.
+            if runs == "unread" and answer is not (operator == "||"):
+                answer = "unread"
+            chain = (answer, end)
         if test is not None:
             continue
         if words[:1] in (["export"], ["local"], ["readonly"]):
             words = words[1:]
         if words and all(ASSIGNMENT.match(word) for word in words):
-            if not unread:
-                for word in words:
-                    name, _, raw = word.partition("=")
-                    read_value = None if "$(" in raw or "`" in raw else reading(raw)
-                    values[name] = None if read_value is None or "\0" in read_value else read_value
+            for word in words:
+                name, _, raw = word.partition("=")
+                read_value = None if "$(" in raw or "`" in raw else reading(raw)
+                read_value = None if read_value is None or "\0" in read_value else read_value
+                if unread:
+                    if values.get(name) not in ("true", read_value):
+                        values[name] = None
+                else:
+                    values[name] = read_value
                     if any(frame[0] == "event" and frame[3] for frame in frames):
                         explicits.add(name)
                     else:
@@ -4227,6 +4264,8 @@ def ci_written_flag(script, env, output, event):
             continue
         if unread:
             maybe = True
+            if written and value != "true" and (opaque or found[-1] != value):
+                value = None
             continue
         if opaque:
             value, explicit, written = None, False, True
@@ -4388,8 +4427,9 @@ def ci_scope_flags(flow, needed, events, rollup):
                 pushed_off += [name.split(".")[3] for name in pushed]
                 unread_scripts += [name.split(".")[3] for name in unread]
                 if grade != "pass":
-                    key = (grade, job, ref, step is None, value)
-                    lines.setdefault(key, (None if step is None else ci_label(step)[:40], []))[1].append(said[event])
+                    jobs, when = lines.setdefault((grade, ref, value), ({}, []))
+                    jobs.setdefault(job, None if step is None else ci_label(step)[:40])
+                    when.append(said[event])
                     if step is None:
                         break
         # A failed scope job: only where the rollup does not need it does the run stay green.
@@ -4412,8 +4452,11 @@ def ci_scope_flags(flow, needed, events, rollup):
                                    "green; add %s to its `needs:`" % (job, ci_label(step)[:40], scope, rollup, scope, scope)))
                     break
     found = []
-    for (grade, job, ref, whole, value), (label, when) in lines.items():
-        start = "job %s" % job if whole else "job %s: step %s" % (job, label)
+    for (grade, ref, value), (jobs, when) in lines.items():
+        job, label = next(iter(jobs.items()))
+        start = "job %s" % job if label is None else "job %s: step %s" % (job, label)
+        if len(jobs) > 1:
+            start = "%d jobs, the first %s," % (len(jobs), start)
         edit = "write that test as `(%s == 'true' || github.event_name != 'pull_request')`" % ref
         when = " and ".join(dict.fromkeys(when))
         if grade == "gap":
@@ -4729,6 +4772,7 @@ def ci_silence_stop(levels):
 
 # A time cap in a command (decision hang-stop). `0` is no cap: `timeout 0` never ends the command.
 CI_TIMEOUTS = ("timeout", "gtimeout")
+CI_CAP_WORD = re.compile(r"\bg?timeout\b")
 CI_NO_CAP = re.compile(r"0*\.?0+[smhd]?")
 CI_LOOP_STARTS = ("for", "while", "until")
 CI_GLOBAL_FLAG = "--global-timeout"
@@ -4736,6 +4780,9 @@ CI_PLAYWRIGHT_CONFIG = re.compile(r"(^|/)playwright(\.[\w-]+)*\.config\.[cm]?[jt
 CI_GLOBAL_KEY = re.compile(r"\bglobalTimeout[ \t]*:[ \t]*")
 CI_SYNTAX_ONLY = re.compile(r"\b(?:ba|da|z)?sh[ \t]+-[a-z]*n[a-z]*[ \t]+[^;&|\n]*")  # `bash -n x.sh` runs nothing of x.sh
 CI_NUMBERS = re.compile(r"[\d_.]+(\s*\*\s*[\d_.]+)*")
+CI_PROBES = ("nc", "ncat", "netcat", "pg_isready")  # commands that only ask a server whether it answers
+CI_PINGS = (("mysqladmin", ["ping"]), ("redis-cli", ["ping"]))
+CI_IDLE = ("sleep", "echo", "printf", "true", ":", "break", "exit", "done")  # what a wait loop does besides asking
 
 
 def ci_words(part):
@@ -4753,7 +4800,40 @@ def ci_words(part):
             words = words[1:]
         else:
             break
-    return [GLUED_OPEN.sub("", words[0]), *words[1:]] if words else words
+    return ci_unwrap([GLUED_OPEN.sub("", words[0]), *words[1:]]) if words else words
+
+
+def ci_is_probe(words, depth=0):
+    """True when `words` only asks whether a server answers, itself or in the script it hands to another shell."""
+    words = ci_unwrap(words)
+    at = resolve_command(words)
+    if at is None:
+        return False
+    inner = "" if depth else nested_script(words)
+    if inner:
+        asked = "/dev/tcp/" in inner
+        for _, more in ci_commands(inner):
+            while more and more[0] in (*CI_LOOP_STARTS[1:], "!"):
+                more = more[1:]
+            if more is None:
+                return False
+            if not more or more[0] in CI_IDLE:
+                continue
+            if not ci_is_probe(more, 1):
+                return False
+            asked = True
+        return asked
+    name, rest = basename(words[at]), words[at + 1:]
+    if any("/dev/tcp/" in word for word in words):
+        return True
+    if name == "curl":  # a curl that keeps what it reads is a download
+        kept = [rest[n + 1:n + 2] for n, word in enumerate(rest) if word == "--output" or re.fullmatch(r"-[A-Za-z]*o", word)]
+        glued = [m.group(1) for m in (re.match(r"(?:--output=|-[fsSLkIv]*o)(.+)", word) for word in rest) if m]
+        return all(path == ["/dev/null"] for path in kept + [[path] for path in glued]) \
+            and not any(word == "--remote-name" or re.fullmatch(r"-[A-Za-z]*O[A-Za-z]*", word) for word in rest)
+    if name == "wget":
+        return "--spider" in rest
+    return name in CI_PROBES or (name, rest[-1:]) in CI_PINGS
 
 
 def ci_cap_in(words):
@@ -4767,14 +4847,24 @@ def ci_cap_in(words):
     return None
 
 
-def ci_commands(script):
+def ci_capped_command(capped):
+    """The command after `timeout`, its flags and its number in the words `capped`."""
+    after, _ = _wrapper_flags("timeout", capped, 1)
+    return capped[after + 1:]
+
+
+def ci_commands(script, unread=None):
     """[(text number, words or None)] of each simple command of `script` and of its substitutions, comments and heredoc bodies
-    aside."""
+    aside. `unread`, a list, gets the text of each command that does not parse."""
     texts, too_deep = _substitutions("\n".join(uncommented(strip_heredoc_bodies(script))), arithmetic=False)
     found = [(0, None)] if too_deep else []
     for number, (text, _) in enumerate(texts):
         for segment in split_segments(text):
-            found += [(number, ci_words(part)) for part in _ampersand_split(CI_FD_AMP.sub("", segment))]
+            for part in _ampersand_split(CI_FD_AMP.sub("", segment)):
+                words = ci_words(part)
+                if words is None and unread is not None:
+                    unread.append(part)
+                found.append((number, words))
     return found
 
 
@@ -4786,12 +4876,13 @@ def ci_tests_or_builds(words, depth=0):
     return bool(inner) and any(more and ci_tests_or_builds(more, 1) for _, more in ci_commands(inner))
 
 
-def ci_command_caps(script, depth=0):
+def ci_command_caps(script, depth=0, unread=None):
     """[(capped words, warm-up)] of the shell `script`, None in place of the words of a command that does not parse.
-    A probe that a loop which sleeps tries again, and an inline loop that sleeps, wait for a server: no cap on work."""
-    found, loops = [], []  # a loop: [its caps, it sleeps, it tests or builds]
+    A server probe that a loop which sleeps tries again, and an inline loop of probes that sleeps, wait for a server: no cap
+    on work."""
+    found, loops = [], []  # a loop: [its caps, it sleeps]
     number = 0
-    for text, words in ci_commands(script):
+    for text, words in ci_commands(script, unread):
         if text != number:
             found += [cap for loop in loops for cap in loop[0]]
             number, loops = text, []
@@ -4799,12 +4890,12 @@ def ci_command_caps(script, depth=0):
             found.append((None, False))
             continue
         if words[:1] and words[0] in CI_LOOP_STARTS:
-            loops.append([[], False, False])
+            loops.append([[], False])
         if words[:1] == ["done"]:
             if loops:
-                caps, sleeps, heavy = loops.pop()
+                caps, sleeps = loops.pop()
                 target = loops[-1][0] if loops else found
-                target += [] if sleeps and not heavy else caps
+                target += [cap for cap in caps if not (sleeps and ci_is_probe(ci_capped_command(cap[0])))]
             continue
         while words and words[0] in CI_LOOP_STARTS[1:]:
             words = words[1:]
@@ -4812,12 +4903,11 @@ def ci_command_caps(script, depth=0):
             continue
         if loops:
             loops[-1][1] = loops[-1][1] or basename(words[0]) == "sleep"
-            loops[-1][2] = loops[-1][2] or ci_tests_or_builds(words)
         inner = "" if depth else nested_script(words)
         capped = ci_cap_in(words)
         if capped:
             waits = bool(inner) and re.search(r"\b(until|while)\b", inner) and re.search(r"\bsleep\b", inner)
-            if not (waits and not ci_tests_or_builds(capped)):
+            if not (waits and ci_is_probe(ci_capped_command(capped))):
                 (loops[-1][0] if loops else found).append((capped, False))
         elif inner:
             (loops[-1][0] if loops else found).extend(ci_command_caps(inner, 1))
@@ -4871,12 +4961,16 @@ def ci_run_findings(root, files, step, label, folder, rel):
         if text is None:
             found.append(("unknown", "%s runs %s, which cannot be read as UTF-8" % (label, path), path))
             continue
-        for words, _ in ci_command_caps(text):
+        unread = []
+        caps = ci_command_caps(text, unread=unread)
+        # A script holds forms that this line reader does not take apart. One may hide a cap where its text holds the word.
+        if any(CI_CAP_WORD.search(part) for part in unread):
+            found.append(("unknown", "%s runs %s, where a command does not parse as shell" % (label, path), path))
+        for words, _ in caps:
             if words is None:
-                continue  # a script file holds forms that this line reader does not take apart
-            after, _ = _wrapper_flags("timeout", words, 1)
+                continue
             # In a test file, a cap on one case is a hang guard (skill test-practices, P5).
-            if TEST_PATH.search(path) and not ci_tests_or_builds(words[after + 1:]):
+            if TEST_PATH.search(path) and not ci_tests_or_builds(ci_capped_command(words)):
                 continue
             found.append(("gap", "%s runs %s, where `%s` caps its total time; delete `timeout` and its number: the hang stop "
                           "ends a hung step" % (label, path, ci_shown(words)), path))
