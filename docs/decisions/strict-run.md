@@ -9,9 +9,11 @@ slug: strict-run
 
 Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hosted CI", holds them: the 2026-12-22 23:34 CST ruling on "brought to compliance" and the 2026-12-23 00:43 CST ruling on a strict run.
 
-Two rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
+Three rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
+
+Owner, 14:57 CST Dec 26, 2026, on a list of holes through which a child repo reads in shape while a check is off: "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone.
 
 ## Status
 
@@ -22,7 +24,7 @@ Limits of the command:
 - A hang in a probe other than `words` and `test-pick` stalls the command.
 - A hung git inside `words` also stalls it: `git` in `lint/check_glossary.py` takes no hang stop.
 - A child's `known exemption` text counts as a miss only where the supersede probe prints it.
-- claude-settings' own jobs still read unknown in the `ci` probe: their scope comes from its own script, and the probe reads only the shared `queue-scope` action.
+- claude-settings' own jobs still read unknown in the `ci` probe: their scope comes from its own script. The probe reads the shared `queue-scope` action, and, on `merge_group`, a test in an `env:` value that a step's script writes as an output.
 
 ## Picks
 
@@ -64,6 +66,8 @@ Session picks, 2026-12-23 12:00 CST. Not owner rulings.
 - The readings are the `hand` group of the child's scorecard. The skill holds their form and what strict checks.
 - The row `hand:silent-undo` asks for no unjudged hit, not for no hit: nothing can remove a hit of an old merge. Session pick, 2026-12-24 01:29 CST, after a refuter's read.
 - A reading is stale, and unknown, when the child changed a file but the scorecard since the commit it names, or the row's text changed since the parent commit it names. An unrelated parent commit keeps it fresh.
+
+The `ci` probe reads one hand reading itself. A committed, fresh `pass` reading of `hand:ci-heavy-on-draft` clears a `run:` step of `draft-skip` that the probe could not weigh. The finding holds one or more quotes joined by `" and "`. A step is cleared only when the quotes hold each line of its script, blank and comment lines aside; a leading `run:` may stand in a quote. A job's unknown line goes when each such step is cleared. A step read as heavy and a macOS job stay a gap. A job whose `runs-on:` is not shown to be off macOS is cleared by no reading and by no list. A job that `merge.lintJobs` of `.github/stamp.json` lists needs no reading. Cost: the reading is read at most once per workflow, and only when a step is not weighed.
 
 On a `runs` source, `hand:ci-longest-job` also reads each cited run's jobs, one page of 100 per run. The quote names the job that ends last in each cited run, the `all-jobs-passed` rollup aside. It may name any number of jobs. A run that ends on an unnamed job is unknown. For each run, strict prints that job's seconds and its lead over the next job. A job list past one page is unknown. Session pick, 2026-12-24, by a refuter's smaller route; ruling `own-skills-ensure-tests-mapped`. Cost: at most one jobs read per cited run, on a strict run only, and no file written.
 

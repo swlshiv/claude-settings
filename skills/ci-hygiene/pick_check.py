@@ -10,9 +10,9 @@ profile of hooks/mutate_guard.py. The tests of its `pick_only` parts cover a pat
 `shared` and `skip-any`. A path of `NEEDS_NO_TEST`, a profile's own lockfile aside, is no `no-rule`.
 `--also PATH` picks a path whether or not a change holds it, once, and judges it as `shared` does: `also: <path>
 <picked>/<total> wide` or `narrow`, `also: <path> no rule` when the path runs every test because no part names a test
-for it or the picker answers `all:`, or `also: <path> gone` when HEAD does not hold it. A listed test that does not
-exist gives `missing-test`, as for a changed path. It changes no other line. A failed select gives `select-failed` and
-no `also` line.
+for it or the picker answers `all:`, or `also: <path> gone` when HEAD does not hold it. An `all:` answer also gives
+`note: <path> all: <reason>`. A listed test that does not exist gives `missing-test`, as for a changed path. It changes
+no other line. A failed select gives `select-failed` and no `also` line.
 It also replays the stored red runs of that profile, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`:
 `pick-miss` when today's pick of the run's changes leaves a failed test out, `stale-case` when a stored test or
 changed path is gone. claude_settings picks by the checkout's `queue_pick`, any other profile by its `select`,
@@ -46,6 +46,10 @@ sys.dont_write_bytecode = True  # the check writes no file
 # The skill folder is a link into the checkout, so the hooks and lint sit beside its real path.
 HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path[:0] = [os.path.join(HOME, "hooks"), os.path.join(HOME, "lint")]
+import guard_pointer  # noqa: E402  the one reader of the pointer checkout
+
+if __name__ == "__main__":
+    guard_pointer.run_from_pointer(__file__)  # before the imports that an installed copy cannot make
 import _nowindow  # noqa: E402
 from all_jobs_passed_rules import job_key, needs_of, steps_part, unwrap, yaml_scalar  # noqa: E402
 from guard_core import basename, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections  # noqa: E402
@@ -331,17 +335,17 @@ def test_reader(root, parts):
 
 
 def needs_no_test(root, path):
-    """True for a path of NEEDS_NO_TEST, or a file of a `mockups` folder under the layout's design folder. A layout that
-    cannot be read excuses no mockup."""
+    """True for a path of NEEDS_NO_TEST, or a mockup: an .html file, or a file of a `mockups` folder, under the layout's
+    design folder. A layout that cannot be read excuses no mockup."""
     if re.fullmatch(NEEDS_NO_TEST, path):
         return True
-    if "mockups/" not in path:
+    if "mockups/" not in path and not path.endswith(".html"):
         return False
     try:
         designs = layout.candidates(root, "design")
     except layout.LayoutError:
         return False
-    return any(re.fullmatch(re.escape(design) + r"/(?:.*/)?mockups/.*", path) for design in designs)
+    return any(re.fullmatch(re.escape(design) + r"/(?:(?:.*/)?mockups/.*|.*\.html)", path) for design in designs)
 
 
 class Selects:
@@ -729,7 +733,7 @@ def judge(args, selects):
         if path in picks:
             chosen, broke = picks[path], path in failed_paths
         else:
-            tests, why, lost = path_tests(args.root, parts, path, is_test, selects.answer)
+            tests, why, lost = path_tests(args.root, parts, path, is_test, selects.answer, said)
             chosen, broke = None if tests is None else tests & every, bool(why)
             also_failed += why
             missing |= lost

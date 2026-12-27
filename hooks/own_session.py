@@ -72,6 +72,18 @@ def own_session_link(body):
     return own in re.findall(r"https://claude\.ai/code/(session_[A-Za-z0-9_-]+)", body, re.ASCII)
 
 
+def body_session(body):
+    """The session a pull request body names: the one on its `Session:` line, else its first plain
+    https://claude.ai/code/session_<x> link (the create guard accepts either), else None."""
+    if not isinstance(body, str):
+        return None
+    found = BODY_LINE.search(body)
+    if found:
+        return found.group(0)[len(BODY_LINE_LEAD):]
+    found = re.search(re.escape(SESSION_LINK_BASE) + _SESSION_ID.pattern, body, re.ASCII)
+    return found.group(0) if found else None
+
+
 def _created_session_id(body, is_error=False):
     """The id a successful create_session result names: the `id` or `session_id` string of a JSON object or of its
     top-level `ccr` object, or a `Created session <id>` line. None for an errored result, and for any other text, so
@@ -278,14 +290,15 @@ def record_send_id(fields):
 
 def _live_leases(where, hats=None):
     """[(hat, role, record)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a live
-    lease, in hat order; record is the parsed lease record. A released record, a record that names an act's pid or child (an
+    lease, in the order asked; a hat with no role word gives its own name. record is the parsed lease record. A released record, a record that names an act's pid or child (an
     act's lease is no standing session), a hat with no ref, and a record that cannot be judged (lease.Unknown) are left out.
     None when the refs cannot be read (no folder, git did not start or failed), so a caller can tell that from no live lease.
     Cost: one `git for-each-ref` start, local; no network, no file written."""
     import lease
     if not isinstance(where, str) or not where or not os.path.isdir(where):
         return None
-    named = [(hat, role) for hat, role in LEASE_ROLE_WORDS if hats is None or hat in hats]
+    known = dict(LEASE_ROLE_WORDS)
+    named = list(LEASE_ROLE_WORDS) if hats is None else [(hat, known.get(hat, hat)) for hat in hats]
     if not named:
         return []
     from git_reads import _git
@@ -333,14 +346,14 @@ def _lease_rows(where, hats=None):
 
 
 def lease_held_by(where, hat, holders):
-    """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
-    None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
-    send id, which is "" for a holder of another shape. One local git read."""
-    leases = _live_leases(where, (hat,))
+    """Whether a live lease on `hat` (one name, or a tuple of names) in the checkout `where` names one of `holders` on its `holder:`
+    or `local:` line: True or False, None when the refs cannot be read. It compares the lines themselves (lease.holder_id forms the
+    session's own id), not the send id, which is "" for a holder of another shape. One local git read."""
+    leases = _live_leases(where, (hat,) if isinstance(hat, str) else hat)
     if leases is None:
         return None
     wanted = {h for h in holders if h}
-    return any(record.fields.get("holder", "") in wanted for _hat, _role, record in leases)
+    return any(record.fields.get(line, "") in wanted for _hat, _role, record in leases for line in ("holder", "local"))
 
 
 def _asked_leases(where):

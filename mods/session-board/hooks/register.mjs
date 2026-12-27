@@ -10,6 +10,7 @@ import {
   accountReading, readSaved, resumeMessage, isPersonPrompt,
   INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, matchCounts, intercomList, INTERCOM_STATES, activeText, byRepo, clockText, intercomClock, intercomLate, intercomState, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
+  MAIL_FRESH_MS, MAIL_TIMEOUT_MS, MAIL_TIP_KEY, mailText,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
@@ -46,6 +47,10 @@ let windFor = '' // the id whose wind-down marker (store key brake:<id>) is know
 let windClear = '' // the id whose wind-down marker is known to be absent
 let winding = false // a wind-down is being sent
 let delivering = false // an intercom message is being sent
+let mailing = false // a mail check is running
+let watchesMail = false // a local session with a mailbox, read once at session start: a beat reads no variable for it
+let mailTip = '' // the mail tip this session last dealt with
+let mailFor = '' // the id mailTip belongs to
 let intercomOpen = false // the /intercom pane is open: a command and a beat redraw it
 let intercomData = null // the pane's one read of the store, as a promise: null reads again at the next render
 let intercomPending = false // that read held a message with a state that can still change
@@ -115,6 +120,7 @@ export function register(on) {
     const result = await next(e)
     if (!e.agentId) {
       gen++
+      mailTip = '' // a turn can change the folder or a lease: the next mail check reads the mailbox whole
       tracker.turnStart() // working first: the clock read below can wait, and a beat in between must not write waiting
       tracker.touch(await clockAt($))
       // All run on their own; the hook waits at most GRACE_MS.
@@ -1122,6 +1128,60 @@ async function deliverIntercom($) {
   } catch (err) { note($, 'intercom failed: ' + (err && err.message)) } finally { delivering = false }
 }
 
+// The git mailbox of a local session (decision session-messages, "The doorbell: mail wait"): the beat is its watcher, so no
+// session has to start one again. The tip is shared in the store, so an unmoved mailbox costs one check per beat for the
+// whole machine. A session that is working, stopped, or at or over the wind-down line checks nothing. A cloud session keeps
+// `mail wait`. Ids are marked only after the host takes the prompt, so a failed send is tried again.
+async function deliverMail($) {
+  if (mailing || !tracker.isIdle()) return
+  mailing = true
+  try {
+    if (!watchesMail) return
+    const id = await ident($)
+    if (ended || !isSessionId(id) || id === staleId) return
+    if (id !== mailFor) { mailFor = id; mailTip = '' }
+    const now = await $.clock.now()
+    const shared = await bounded($, $.store.get(MAIL_TIP_KEY))
+    if (mailTip && shared && shared.tip === mailTip && now - shared.at >= 0 && now - shared.at < MAIL_FRESH_MS) return
+    if (await bounded($, $.store.get('stopped:' + id))) return
+    await readLines($)
+    // A session with no reading of its own yet takes its peers' newest: a limit is the account's.
+    let windows = usageWindows
+    if (!windows.length) windows = [...(await savedReadings($)).values()].sort((a, b) => b.at - a.at)[0]?.windows ?? []
+    const { level } = brakeLevelAt(windows, now)
+    if (level !== null && level >= brakeWindDown(brake.rows)) return
+    const found = await mailRun($, ['peek', '--session', id, ...(mailTip ? ['--tip', mailTip] : [])])
+    if (!found) return
+    const { tip, lines, keys } = JSON.parse(found)
+    if (tip) await bounded($, $.store.set(MAIL_TIP_KEY, { tip, at: now }))
+    if (keys.length) {
+      if (ended || !tracker.isIdle()) return
+      const sent = await $.prompt.submit({ text: mailText(lines) })
+      if (sent && sent.drop) return note($, 'mail prompt dropped: ' + clean(sent.drop, 80))
+      await mailRun($, ['mark', '--session', id, ...keys])
+    }
+    mailTip = tip || ''
+  } catch (err) { note($, 'mail check failed: ' + (err && err.message)) } finally { mailing = false }
+}
+
+// bin/mail's stdout, or null when it did not exit 0 (exit 3: this session's own `mail wait` watches).
+async function mailRun($, args) {
+  const { config, win } = await configFolder($)
+  if (!config) return null
+  const sep = win ? '\\' : '/'
+  const cwd = await $.session.cwd()
+  for (const py of win ? ['python', 'python3'] : ['python3', 'python']) {
+    try {
+      const r = await bounded($, $.process.run([py, '-I', '-B', config + sep + 'bin' + sep + 'mail', ...args], { cwd, timeoutMs: MAIL_TIMEOUT_MS }), MAIL_TIMEOUT_MS + 1000)
+      if (r.exitCode === 0) return String(r.stdout)
+      if (r.exitCode === 3) return null
+      note($, 'mail unknown: ' + clean(String(r.stderr).trim().split('\n').pop(), 120))
+      if (r.exitCode === 2) return null
+    } catch (err) { note($, 'mail did not run: ' + clean(err && err.message, 100)) }
+  }
+  return null
+}
+
 // The stop mark (stopped:<id>) the board reads. A new stop drops an older resume request.
 async function markStopped($, id) {
   try {
@@ -1220,6 +1280,7 @@ async function startUp($) {
   await $.command.register({ name: 'safe-stop', description: 'Reach a stopping point and write this session\'s handoff', argumentHint: '[plan]' })
   await $.command.register({ name: 'intercom', description: 'Tell every other local session something, now or at a time', argumentHint: '[at 7am | in 30m] [to repo:a,waiting,active:30m,skip:a3f1] [wind down] <text> | confirm | cancel' })
   await setRepo($)
+  try { watchesMail = (await $.env.get('CLAUDE_CODE_REMOTE')) !== 'true' && !!(await $.env.get('MAILBOX_REPO')) } catch (err) { note($, 'mailbox not read: ' + (err && err.message)) }
   if (beat) beat.cancel()
   beat = $.clock.every(HEARTBEAT_MS, () => { void tick($) })
   // The first reading reads the start record back first. It and the sweep of killed sessions'
@@ -1298,6 +1359,7 @@ async function tick($) {
     await resume($)
     await deliverIntercom($)
     if (intercomPending) redrawIntercom($) // the open pane's states can still change
+    await deliverMail($) // last: it may wait on the network
   } catch { /* the next beat tries again */ }
 }
 

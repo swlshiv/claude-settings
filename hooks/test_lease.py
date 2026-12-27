@@ -1167,6 +1167,14 @@ class LeaseHatTrackingRefTest(LeaseCase):
                 self.assertIn("UNKNOWN", run.stderr, "scope: the %s did not read UNKNOWN" % verb)
                 self.assert_current("a %s that read UNKNOWN left the hat's tracking ref missing" % verb)
 
+    def test_a_take_of_each_hat_the_load_brake_spares_writes_its_tracking_ref(self):
+        """The brake reads the tracking ref only, so a hat that no take refreshes would spare nobody."""
+        self.need()
+        for hat in lease.BRAKE_HATS:
+            with self.subTest(hat=hat):
+                self.ran(0, "take", hat, "--holder", ALPHA)
+                self.assertIs(own_session.lease_held_by(self.repo, hat, (ALPHA,)), True, "the take left the hat unread here")
+
     def test_the_ref_fetch_starts_no_auto_maintenance(self):
         """Git's auto maintenance detaches, so it would outlive the command. The env turns it on last, over a CI job that turns it off."""
         self.need()
@@ -1214,6 +1222,12 @@ class LeaseHatTrackingRefTest(LeaseCase):
 
 
 class LeaseCommandTest(LeaseCase):
+    def test_a_take_of_a_hat_says_to_read_the_role_mail_and_another_take_does_not(self):
+        self.need()
+        line = "mail to this role: `~/.claude/bin/mail read`"
+        self.assertIn(line, self.command("take", "triage", "--holder", ALPHA).stdout.splitlines())
+        self.assertNotIn(line, self.command("take", "pr-1", "--holder", ALPHA).stdout)
+
     def test_take_exits_0_when_taken_and_again_when_it_is_the_holders_own(self):
         self.need()
         first = self.command("take", NAME, "--holder", ALPHA)

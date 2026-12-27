@@ -170,6 +170,8 @@ def _guard_constant(name, path=GUARD):
 # starts the run.
 AGENT_SPAWN = os.path.join(os.path.dirname(GUARD), "guard_agent_spawn.py")
 os.environ.pop(_guard_constant("ROLE_WORKFLOW_MODEL_ENV", AGENT_SPAWN), None)
+# A cloud session's own id would bind cases to a lane; a case that needs one sets it through its own `env`.
+os.environ.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
 
 # An `added` before the placement cutoff, so a section's item is not judged as a new set (rule item-placed). The sections run
 # in this module's globals, and test_guard does not import test_call_judge (an import there makes and sweeps a run folder).
@@ -303,6 +305,7 @@ FAMILIES = {
     "refuter-line-unread": "rule refuter-line-unread: a git commit that adds a `Refuter: <role> <model>, <date>, <verdict>` line to a plan in the plans home is refused unless one finished refuter run of the session gives that line's US Central date and verdict word; a plan moved with its line, a run from before a compaction, and an unreadable transcript pass",
     "hook-timeout": "the PreToolUse guard.py hook's timeout, and each judge hook's (the command hooks the model table names, except local_time on UserPromptSubmit), equal the command-hook-timeout row in hooks/limits.json (rulings 58b, 86e); the SubagentStop entry is not judged",
     "run-cancel": "a cancel of a CI run (gh run cancel, gh api POST to .../cancel or .../force-cancel, or the MCP cancel_workflow_run call) is refused while the run's jobs show it moving: a job in progress whose step finished within the last few minutes, a run on the default branch, or a run whose jobs are all completed; a job in progress whose last step finished 2 h before passes; a failed jobs read passes (rests on owner question 95); quoted or heredoc text passes; a cancel makes exactly one gh call",
+    "pr-close-needs-reason": "a call that closes a pull request unmerged (gh pr close, gh issue close, a gh api PATCH or graphql close, or the connector's update_pull_request or issue_write) is refused unless its own literal --comment, or the newest status line in the pull request's comments, names why; a failed read and an unloadable merge tool refuse; a real issue, a reopen, a body edit and quoted text pass",
     "waiting-raw-commit": "a hand-made change to the record branch's waiting/ store: a Write or Edit whose path is under waiting/, and a Bash git add, git rm, git commit -a or git mv that names a path under it, is refused in a checkout that holds the store; a script run, a path outside waiting/, a read, a string or comment, and a checkout with no store pass",
     "shape-variants": "each rule's one canonical deny row, re-run as a mistake shape: a command wrapper, eval, a shell's -c or -Command, an env prefix, a chain; the shape words are read from guard_core's lists, and each variant must print the canonical's rule; ANSI-C and nested bash -c are pinned open (allowed) where the guard lets them through, and denied where its own rule refuses them; the real gaps stay failing for the builder",
     "verdict-claim-needs-run": "a send that forecasts a check's verdict (SendMessage, the two send_message tools, a Bash or PowerShell mail send) is refused unless this turn ran the file it names or the send carries a test or read cite that backs it; questions, past tense, quoted and fenced text, other subjects, a bare verb followed by a word, a read or cat that is no run, an earlier turn's run and a send with no forecast word pass; an unreadable transcript allows with one stderr line",
@@ -1309,6 +1312,8 @@ LOG_RULE_FAMILY = (
     ("merge-checks: a merge tool that exits at import", "merge"),
     ("merge-checks: a gh that never answers", "merge"),
     ("powershell: a backslash path survives", "paths"),
+    ("drive-path: off Windows", "paths"),
+    ("drive-path: on Windows", "paths"),
     ("wsl: a PowerShell script tag keeps its backslashes", "wsl"),
     ("wsl: a split segment keeps the PowerShell tag", "wsl"),
     ("log: an unreadable subject", "shared-tree"),

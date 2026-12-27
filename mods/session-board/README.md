@@ -1,6 +1,6 @@
 # session-board
 
-A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, sets either one, and opens a pane with a bar for the usage brake and a switch for the load brake. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. Beyond the two panes it draws nothing. It calls no model.
+A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, sets either one, and opens a pane with a bar for the usage brake and a switch for the load brake. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. It also watches a local session's git mail. Beyond the two panes it draws nothing. It calls no model.
 
 ## /board
 
@@ -188,6 +188,10 @@ On a subscription account, the level is the higher of the all-models `five_hour`
 - At 96%, the hardstop: every call is refused, the git lines and the handoff too. Only the typed override lifts it.
 - Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). For this brake, nothing starts while nothing is refused, except the python the wind-down prompt runs once per crossing.
 - Not known: whether a refusal reaches workflow agents and engine forks. One Haiku run saw it reach an Explore agent. See decision `usage-brake`.
+
+## Git mail
+
+A local session needs no `mail wait`. On each beat of an idle session the mod checks the git mailbox and sends new mail to the session as one prompt. It needs `MAILBOX_REPO`. A cloud session, a working or stopped session, and one over the wind-down line check nothing. Decision `session-messages`, "Local: the mod", holds the addresses and the cost.
 
 ## /intercom
 

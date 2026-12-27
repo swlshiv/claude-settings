@@ -37,7 +37,6 @@ Contract the builder codes against. The names are pinned in this block, and each
   During a poll nothing is written, and no listing-*.json file is ever written.
 """
 import contextlib
-import ctypes
 import io
 import json
 import os
@@ -45,15 +44,19 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from collections import Counter
+from pathlib import Path
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import test_mail  # noqa: E402  the mailbox suite's fixtures; only the helpers imported below are used
-from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git_subcommand,  # noqa: E402
+from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git, git_subcommand,  # noqa: E402
                        in_folder, program_name, run_cli, snapshot, turn)
 
 mail_mod = test_mail.MAIL_MODULE
@@ -244,6 +247,55 @@ class WaitCase(MailCase):
         self.assertIn("mail wait: ended, no mail", text, "the ended waiter printed no 'ended, no mail' line: %r" % text)
 
 
+class RoleWait(WaitCase):
+    """`mail wait` and role mail: only the lease holder wakes, and mail that waited wakes the next holder."""
+
+    ROLE = "repo/swlshiv-widgets/triage"
+
+    def role_fixture(self):
+        store = self.store()
+        store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
+        origin = os.path.join(self.case, "o", "swlshiv", "widgets.git")
+        os.makedirs(origin)
+        git(origin, ["init", "--bare", "-q"], fixture_env(os.path.join(self.case, "fixture-home")))
+        machine = self.machine("b", store, session="cse_b", origin=Path(origin).as_uri())
+        store.seed(self.ROLE, "0a1b2c3d4e74", "request", SENDER, "Body marker: role-wake\n")
+        return store, machine
+
+    def take(self, machine):
+        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "lease"), "take", "triage"],
+                              cwd=machine.checkout, env=machine.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, combined(done))
+
+    def wait_once(self, machine):
+        fake = FakeTime()
+        with mock.patch.dict(os.environ, machine.env, clear=True):
+            return run_wait(machine.env, fake, Procs(), cwd=machine.checkout, max_seconds=60)
+
+    def test_a_non_holder_does_not_wake_and_wakes_after_it_takes_the_lease(self):
+        _store, machine = self.role_fixture()
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 3, "a session with no lease woke for role mail: %r" % text)
+        self.take(machine)
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 0, "role mail that waited did not wake the new holder: %r" % text)
+        self.assertIn("0a1b2c3d4e74", text)
+
+    def test_an_unreadable_lease_says_unknown(self):
+        _store, machine = self.role_fixture()
+        self.take(machine)
+        git(machine.checkout, ["remote", "set-url", "origin", Path(self.case, "gone", "swlshiv", "widgets.git").as_uri()],
+            fixture_env(os.path.join(self.case, "fixture-home")))
+        _code, text = self.wait_once(machine)
+        self.assertIn("mail unknown: lease triage", text, "an unreadable lease read as no mail: %r" % text)
+
+    def test_a_first_waiter_of_a_holder_wakes_for_role_mail_already_open(self):
+        _store, machine = self.role_fixture()
+        self.take(machine)
+        code, text = self.wait_once(machine)
+        self.assertEqual(code, 0, "the first waiter took open role mail as a quiet baseline: %r" % text)
+
+
 class WaitControls(WaitCase):
     roomy_bounds = True  # a turn start: it checks what is listed, not how long it may take
 
@@ -310,6 +362,88 @@ class TwoWaiters(WaitCase):
                          "a lock whose start time differs from its pid's was not replaced: it still names pid %r"
                          % (probe["holder"],))
         self.assert_ended_quiet(code, text)
+
+
+class Peek(WaitCase):
+    """`mail peek` and `mail mark`: the one check the session-board mod runs for a local session (decision
+    session-messages, "The doorbell: mail wait"). peek writes only a shared address's quiet baseline to the seen
+    file; mark records what the host took as a prompt."""
+    SID = "S1"
+
+    def local(self):
+        host = mock.patch("socket.gethostname", return_value=test_mail.PC_HOST)
+        host.start()
+        self.addCleanup(host.stop)
+        store = self.store()
+        store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
+        box = self.machine("pc", store, origin=test_mail.ORIGIN)
+        env = dict(box.env)
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        return store, box, env
+
+    def peek(self, env, cwd, tip=None):
+        return mail_mod.peek(env, self.SID, cwd, 0.0, known_tip=tip)
+
+    def test_peek_finds_session_mail_from_a_folder_with_no_repo_until_it_is_marked(self):
+        store, box, env = self.local()
+        addr = PC_BASE + "/" + self.SID
+        store.seed(addr, "0a1b2c3d4ef1", "inform", SENDER, "Body marker: peek-one\n")
+        first = self.peek(env, self.case)
+        self.assertEqual(first["keys"], [addr + "/0a1b2c3d4ef1"])
+        self.assertIn("peek-one", first["lines"][0])
+        self.assertEqual(self.peek(env, self.case)["keys"], first["keys"], "an unmarked message is offered again")
+        mail_mod.mark(env, self.SID, first["keys"])
+        self.assertEqual(self.peek(env, self.case)["keys"], [], "a marked message must not wake twice")
+        store.seed(addr, "0a1b2c3d4ef2", "inform", SENDER, "Body marker: peek-two\n")
+        self.assertEqual(self.peek(env, self.case)["keys"], [addr + "/0a1b2c3d4ef2"])
+
+    def test_an_unmoved_tip_reads_nothing_more(self):
+        store, box, env = self.local()
+        tip = self.peek(env, self.case)["tip"]
+        calls = []
+        real = mail_mod.git
+
+        def spy(args, *rest, **kwargs):
+            calls.append(args[0])
+            return real(args, *rest, **kwargs)
+
+        with mock.patch.object(mail_mod, "git", spy):
+            self.assertEqual(self.peek(env, self.case, tip), {"tip": tip, "lines": [], "keys": []})
+        self.assertEqual(calls, ["ls-remote"])
+
+    def test_open_mail_on_the_shared_repo_address_is_a_quiet_baseline(self):
+        store, box, env = self.local()
+        store.seed(PC_BASE, "0a1b2c3d4ef3", "inform", SENDER, "Body marker: shared-old\n")
+        self.assertEqual(self.peek(env, box.checkout)["keys"], [])
+        store.seed(PC_BASE, "0a1b2c3d4ef4", "inform", SENDER, "Body marker: shared-new\n")
+        self.assertEqual(self.peek(env, box.checkout)["keys"], [PC_BASE + "/0a1b2c3d4ef4"])
+
+    def test_a_live_waiter_keeps_peek_quiet_and_its_seen_ids_stay_quiet_after(self):
+        store, box, env = self.local()
+        addr = PC_BASE + "/" + self.SID
+        store.seed(addr, "0a1b2c3d4ef5", "inform", SENDER, "Body marker: waited\n")
+        lock = mail_mod._wait_stem(env, addr) + ".lock"
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        with open(lock, "w", encoding="utf-8") as handle:
+            json.dump({"pid": os.getpid(), "deadline": FAR}, handle)
+        self.assertIsNone(self.peek(env, self.case), "a session with a live waiter has a watcher already")
+        os.remove(lock)
+        mail_mod.write_json(mail_mod._wait_stem(env, addr) + ".seen", {addr: ["0a1b2c3d4ef5"]})
+        self.assertEqual(self.peek(env, self.case)["keys"], [])
+
+    def test_a_role_that_cannot_be_judged_gives_no_tip_to_skip_by(self):
+        store, box, env = self.local()
+        with mock.patch.object(mail_mod, "keep_own_roles", lambda env, sid, cwd, found: (found, "lease unread")):
+            self.assertIsNone(self.peek(env, box.checkout, "0" * 40)["tip"])
+
+    def test_the_page_address_wakes_the_holder_of_triage_only(self):
+        store, box, env = self.local()
+        page = mail_mod.page_addr(box.checkout)
+        store.seed(page, "0a1b2c3d4ef6", "inform", "page/phone", "Body marker: page\n")
+        with mock.patch.object(mail_mod, "_holds_role", lambda env, sid, cwd, hat: False):
+            self.assertEqual(self.peek(env, box.checkout)["keys"], [])
+        with mock.patch.object(mail_mod, "_holds_role", lambda env, sid, cwd, hat: hat == "triage"):
+            self.assertEqual(self.peek(env, box.checkout)["keys"], [page + "/0a1b2c3d4ef6"])
 
 
 class Wake(WaitCase):
@@ -472,84 +606,100 @@ class Windows(MailCase):
     """A git call with a named bound ends at it, and reads as a timeout. The child is a fake, run through CPython's own
     run(), so nothing waits."""
 
-    def test_control_timed_out_git_on_posix_returns_timeout_without_communicate_after_kill(self):
-        made = []
+    def timed_out_git(self, windows):
+        """mail.git with a named bound on a child that outlives it. -> (the fake children, the pids whose tree was ended, the error text)."""
+        made, trees, env, error = [], [], fixture_env(self.case), None
 
         def factory(args, *rest, **kwargs):
-            child = FakeChild(args, *rest, **kwargs)
-            made.append(child)
-            return child
+            made.append(FakeChild(args, *rest, **kwargs))
+            return made[-1]
 
-        error = None
         with mock.patch.object(subprocess, "Popen", factory), \
                 mock.patch.object(subprocess, "_mswindows", False), \
-                mock.patch.object(mail_mod, "WINDOWS", False):
+                mock.patch.object(mail_mod, "WINDOWS", windows), \
+                mock.patch.object(mail_mod._nowindow, "taskkill_tree", lambda pid, *a, **k: trees.append(pid)), \
+                mock.patch.object(os, "name", "nt" if windows else "posix"):
             try:
-                mail_mod.git(["ls-remote", "file:///nowhere", mail_mod.REF], fixture_env(self.case), timeout=3)
+                mail_mod.git(["ls-remote", "file:///nowhere", mail_mod.REF], env, timeout=3)
             except mail_mod.MailError as caught:
-                error = caught
-        self.assertEqual(len(made), 1, "control: the helper started no child, so the timeout path never ran")
+                error = str(caught)
+        self.assertEqual(len(made), 1, "scope: the helper started %d children, so the timeout path is not the one read" % len(made))
+        return made, trees, error
+
+    def test_control_timed_out_git_on_posix_returns_timeout_without_communicate_after_kill(self):
+        made, trees, error = self.timed_out_git(windows=False)
         events = made[0].events
         self.assertIn(("kill", None), events, "control: the timed-out child was never killed")
         after_kill = [name for name, _ in events[events.index(("kill", None)) + 1:]]
         self.assertNotIn("communicate", after_kill, "control: the POSIX path called communicate() after kill")
-        self.assertEqual(str(error), "timeout in ls-remote",
+        self.assertEqual(trees, [], "control: the POSIX path ended a process tree with taskkill")
+        self.assertEqual(error, "timeout in ls-remote",
                          "control: the POSIX timeout raised %r, expected MailError('timeout in ls-remote')" % (error,))
 
+    def test_on_windows_a_timed_out_git_ends_its_whole_process_tree(self):
+        made, trees, error = self.timed_out_git(windows=True)
+        self.assertEqual(error, "timeout in ls-remote", "scope: the Windows timeout raised %r" % (error,))
+        self.assertEqual(trees, [FAKE_PID],
+                         "a timed-out git on Windows ended no process tree, so git's own child lives on and holds the pipe")
 
-class FakeKernel32:
-    """kernel32 as `_pid_alive` sees it for one Windows answer. `opened` False is a refused OpenProcess with the Windows
-    error `error`; else the process has the exit code `exit_code`. As in ctypes, the error is readable only through a
-    library loaded with use_last_error=True."""
+    @unittest.skipUnless(os.name == "nt", "a real Windows process tree: the Windows CI job runs this")
+    def test_on_windows_a_real_grandchild_of_a_timed_out_git_is_ended(self):
+        """git runs an alias that starts Python. That grandchild writes its pid, sleeps 60 s, marks its own end and ends.
 
-    def __init__(self, opened, error=0, exit_code=0):
-        self.opened, self.error, self.exit_code = opened, error, exit_code
-        self.keeps_error, self.last_error, self.asked = False, 0, []
-
-    def load(self, name, *args, use_last_error=False, **kwargs):
-        self.keeps_error = use_last_error
-        return self
-
-    def OpenProcess(self, access, inherit, pid):
-        self.asked.append(pid)
-        if self.opened:
-            return 88  # any nonzero handle
-        if self.keeps_error:
-            self.last_error = self.error
-        return 0
-
-    def GetExitCodeProcess(self, handle, code_ref):
-        code_ref._obj.value = self.exit_code
-        return 1
-
-    def CloseHandle(self, handle):
-        return 1
+        Two faults, one assert each: a git call that waits the grandchild out, and one that returns while it still runs."""
+        script, started, outlived = (os.path.join(self.case, name).replace("\\", "/") for name in ("hang.py", "started", "outlived"))
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("import os, sys, time\nwith open(sys.argv[1], 'w') as f:\n    f.write(str(os.getpid()))\n"
+                         "time.sleep(60)\nopen(sys.argv[2], 'w').close()\n")
+        alias = "alias.hang=!'%s' '%s' '%s' '%s'" % (sys.executable.replace("\\", "/"), script, started, outlived)
+        with self.assertRaisesRegex(mail_mod.MailError, "timeout in"):
+            mail_mod.git(["-c", alias, "hang"], fixture_env(self.case), timeout=20)
+        self.assertTrue(os.path.exists(started), "scope: the grandchild never started, so no tree was there to end")
+        self.assertFalse(os.path.exists(outlived),
+                         "git's grandchild ran to its own end: the timeout on git waited for it")
+        with open(started, encoding="utf-8") as handle:
+            pid = int(handle.read())
+        end = time.monotonic() + 10  # the tree stop may return before the process is gone; far under its 60 s sleep
+        while mail_mod._nowindow.pid_running(pid) is not False and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertIs(mail_mod._nowindow.pid_running(pid), False,
+                      "git's grandchild still runs: the timeout on git did not end the process tree")
 
 
 class PidAliveWindows(unittest.TestCase):
     """`_pid_alive` on Windows, on faked kernel32 answers, so it runs on any platform."""
 
-    def alive(self, kernel):
+    def alive(self, **answer):
         with mock.patch.object(mail_mod, "WINDOWS", True), \
-                mock.patch.object(ctypes, "WinDLL", kernel.load, create=True), \
-                mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True), \
-                mock.patch.object(ctypes, "get_last_error", lambda: kernel.last_error, create=True):
-            answer = mail_mod._pid_alive(PARENT_PID)
+                fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(**answer)) as kernel:
+            alive = mail_mod._pid_alive(PARENT_PID)
         self.assertEqual(kernel.asked, [PARENT_PID], "scope: the faked OpenProcess was never asked for this pid")
-        return answer
+        return alive
 
     def test_a_denied_open_of_a_process_reads_as_alive(self):
-        self.assertIs(self.alive(FakeKernel32(opened=False, error=5)), True,
-                      "an access-denied OpenProcess reads as a dead process, so a waiter ends while its parent lives")
+        for label, answer, words in (
+                ("access denied", {"opened": False, "error": 5},
+                 "an access-denied OpenProcess reads as a dead process, so a waiter ends while its parent lives"),
+                ("odd open error", {"opened": False, "error": 31},
+                 "an OpenProcess error that proves nothing reads as a dead process"),
+                ("failed exit read", {"opened": True, "exit_read_fails": True},
+                 "a failed exit-code read reads as a dead process")):
+            with self.subTest(label):
+                self.assertIs(self.alive(**answer), True, words)
+        with self.subTest("control: the lock deadline still ends a waiter whose holder reads unknown"):
+            with mock.patch.object(mail_mod, "WINDOWS", True), \
+                    fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(opened=False, error=31)):
+                stale = mail_mod._lock_is_stale({"pid": PARENT_PID, "deadline": 100}, 101, mail_mod._pid_alive, lambda pid: None)
+            self.assertIs(stale, True, "a lock past its deadline is held for as long as its holder reads unknown")
 
     def test_control_no_such_pid_reads_as_dead(self):
-        self.assertIs(self.alive(FakeKernel32(opened=False, error=87)), False, "a pid with no process reads as alive")
+        self.assertIs(self.alive(opened=False, error=87), False, "a pid with no process reads as alive")
 
     def test_control_an_exited_process_reads_as_dead(self):
-        self.assertIs(self.alive(FakeKernel32(opened=True, exit_code=0)), False, "an exited process reads as alive")
+        self.assertIs(self.alive(opened=True, exit_code=0), False, "an exited process reads as alive")
 
     def test_control_a_live_process_reads_as_alive(self):
-        self.assertIs(self.alive(FakeKernel32(opened=True, exit_code=259)), True, "a live process reads as dead")
+        self.assertIs(self.alive(opened=True, exit_code=259), True, "a live process reads as dead")
 
 
 class Routes(MailCase):

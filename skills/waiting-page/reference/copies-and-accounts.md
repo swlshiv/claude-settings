@@ -2,11 +2,15 @@
 
 Read this when the writer keeps the page's copy in the repo, when a repo registers an artifact, or before the Claude account, the org or the machine changes.
 
+On a moved repo, each `ArtifactData`, `ArtifactComments` and `Artifact` step here has its git form, or none, in the table in `SKILL.md` ("On a moved repo: git in place of ArtifactData"). The store is the copy there.
+
 ## Keep a copy in the repo
 
 A page that is lost or moved to another org takes its items with it. So the writer keeps a copy of the page's data in the repo (decision
 `waiting-data-in-repo`). The copy lives on the repo's record branch, never on main. Main moves only by pull
 request. The record branch (`roadmap` by default, `~/.claude/lint/layout.py` `record_branch()`) takes a direct push.
+
+On a moved repo no export runs: the record branch already holds each store write, one commit per write.
 
 The writer runs this at each wake, as step 3 of "Keep the page on main's code", before any republish. A lane
 never runs it. There is one path: the record branch's own worktree. Never write the copy anywhere else.

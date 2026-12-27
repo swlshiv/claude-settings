@@ -14,8 +14,8 @@ Measured, 2026-12-24: each picker ran on its repo's planted defects (`.github/kn
 
 ## The parts
 
-- **One home.** `lint/shared_picker.py`, with `lint/shared_picker_js.mjs` for JavaScript. The tool has no Python reader yet: a `.py` suite answers `all: no reader for the suite`. A child takes it through the `select` entry of its `REPLAY_PROFILES` row, so there is no new action and no installer change. A child keeps only that row and the `reads:` lines in its suites.
-- **Readers.** Python: none yet. The first repo with Python suites, home, brings an `ast` reader in lane 5. JavaScript and TypeScript: the tokenizer of the map skill (`source-text.mjs`), which needs no install. Shell: the splitter in `hooks/guard_core.py`, with new code that follows `$root/` paths. Data files: a string or path that names the file. Swift: a folder-to-suites row in the profile, with no name matching. Reads that no reader sees: a `reads:` line, and an entry that matches no file is an error.
+- **One home.** `lint/shared_picker.py`, with `lint/shared_picker_js.mjs` for JavaScript and `lint/shared_picker_py.py` for Python. A child takes it through the `select` entry of its `REPLAY_PROFILES` row, so there is no new action and no installer change. A child keeps only that row and the `reads:` lines in its suites.
+- **Readers.** Python: `ast` and `tokenize`, which follow imports, strings and paths joined from literals. JavaScript and TypeScript: the tokenizer of the map skill (`source-text.mjs`), which needs no install. Shell: the splitter in `hooks/guard_core.py`, with new code that follows `$root/` paths. Data files: a string or path that names the file. Swift: a folder-to-suites row in the profile, with no name matching. Reads that no reader sees: a `reads:` line, and an entry that matches no file is an error.
 - **Unknown is said.** A suite that does not parse is always picked. Any other unknown prints `all: <reason>` alone and exits 0, never nothing. An exit code other than 0 reads as a failed picker, which under `--changed` runs only the changed suites. Every reader takes an `all:` line with no suite beside it as every test, and keeps a list that has one: `_select_suites` in `hooks/mutate_shared.py` and `path_tests` in `pick_check.py`.
 - **The proof.** `pick_check.py` also asks whether the pick for each planted defect's file holds the suite that catches it. If not, it prints `pick-miss`, which the strict check grades as a gap. It reads a catcher named with dots (a unittest name) too. It runs only inside a `ci-hygiene` or strict run: no timer and no hook.
 - **The test list.** The profile's `tests` list is derived, or each tracked test outside it is reported. A list typed by hand would hide a new test.
@@ -30,7 +30,7 @@ Measured, 2026-12-24: each picker ran on its repo's planted defects (`.github/kn
 6. Degen, after its test split. Its gap report moves into the shared tool as a mode run by hand. Its own Python picker goes only if every pick is equal or wider. Its Swift picker stays, because it answers in test classes for a Mac run.
 7. q_max, banchi, joyous and tile_windows get a plan of their own after mailaudit.
 
-In each of lanes 4 to 6, no path names fewer tests after the switch than before it.
+In each of lanes 4 to 6, no path loses a test that can catch a mistake in it. Read each path that names fewer tests after the switch than before it.
 
 ## Left out
 

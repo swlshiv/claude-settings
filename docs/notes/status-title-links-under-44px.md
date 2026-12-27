@@ -1,0 +1,1 @@
+- status-title-links-under-44px: At 390 px wide, the title links of pull requests in the Status list are under the 44 px touch height: 39 px in skills/waiting-page/page.html, down to 16 px in skills/roadmap/page/index.html. Measured by a design review on 2026-12-26; not re-measured in the lane that filed it. Seen: 2026-12-26 x1
