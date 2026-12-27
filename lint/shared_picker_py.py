@@ -13,8 +13,11 @@ path `path`:
   setup    (entry, words) of each entry of the `# setup only: <entry> ...; words: <word>, ...` comments alone on their
            line. What they mean: lint/shared_picker.py.
   loaders  {name: position} of each top-level function that hands that parameter to `import_module` or `__import__`.
+  skips    the top-level names that only a `unittest.skip`, `skipIf` or `skipUnless` call binds: such a decorator
+           registers nothing.
   parts    the file cut by top-level statement, so that a test helper is read by the names used from it. Each is
-           {"defines": the names it binds but by an import, "base": runs when the file is imported, "top_import": is
+           {"defines": the names it binds but by an import, "base": runs when the file is imported, or is a `setUpModule` or
+           `tearDownModule`, which unittest runs for a borrowed test class too, "top_import": is
            an import statement, "strings", "paths", "imports" (dynamic ones), "binds": (level, module, name or None,
            alias) of each import statement, "uses": dotted names read other than as a call, "calls": (dotted name,
            [literal argument or None]), "decorators", "opaque": imports or looks up what no literal gives}. A
@@ -114,6 +117,8 @@ class Paths:
 
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 IMPORTERS = ("importlib.import_module", "import_module", "__import__")
+MODULE_FIXTURES = {"setUpModule", "tearDownModule"}
+SKIPS = {"unittest.skip", "unittest.skipIf", "unittest.skipUnless"}
 
 
 def loader(node):
@@ -136,6 +141,15 @@ def stored(node):
             found.add(current.id)
         todo.extend(ast.iter_child_nodes(current))
     return found
+
+
+def skip_names(body):
+    """The names that only a skip condition of `unittest` binds at the top level."""
+    skips, others = set(), set()
+    for top in body:
+        skip = isinstance(top, ast.Assign) and isinstance(top.value, ast.Call) and dotted(top.value.func) in SKIPS
+        (skips if skip else others).update(stored(top))
+    return skips - others
 
 
 def runs_on_import(node):
@@ -215,7 +229,7 @@ def declared(src):
 
 def read(src, path):
     found = {"strings": [], "paths": [], "imports": [], "folders": [], "reads": [], "setup": [], "loaders": {},
-             "parts": [], "broken": False}
+             "skips": set(), "parts": [], "broken": False}
     src = src.lstrip("\ufeff")
     try:
         with warnings.catch_warnings():
@@ -225,6 +239,7 @@ def read(src, path):
     except (SyntaxError, ValueError, RecursionError, tokenize.TokenError):
         found["broken"] = True
         return found
+    found["skips"] = skip_names(tree.body)
     nodes = list(ast.walk(tree))  # outermost first
     paths = Paths(path)
     bindings = [n for n in nodes if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value]
@@ -252,7 +267,8 @@ def read(src, path):
 
     for top in tree.body:
         imported = isinstance(top, (ast.Import, ast.ImportFrom))
-        cut(part(() if imported else stored(top), runs_on_import(top), imported), [top])
+        fixture = isinstance(top, DEFS) and top.name in MODULE_FIXTURES
+        cut(part(() if imported else stored(top), fixture or runs_on_import(top), imported), [top])
         if isinstance(top, DEFS):
             cut(part(base=True), header(top))
             found["parts"][-1]["decorators"] = [dotted(d.func if isinstance(d, ast.Call) else d)

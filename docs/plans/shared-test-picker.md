@@ -28,6 +28,9 @@ Measured, 2026-12-24: each picker ran on its repo's planted defects (`.github/kn
 4. The shared picker, with ios-adblock as its first user. Then an ios-adblock pull request deletes its own picker and the CI step that tests it, and moves its cases to the shared table.
 5. Home, then mailaudit, the same way. mailaudit's `test/tests-for-real.json` goes with its picker, and its rule for `app.test.mjs` stays as a profile key.
 6. Degen, after its test split. Its gap report moves into the shared tool as a mode run by hand. Its own Python picker goes only if every pick is equal or wider. Its Swift picker stays, because it answers in test classes for a Mac run.
+   - **In the shared Python reader, for every repo.** A loader call: a function that hands a parameter to `import_module` or `__import__` imports the literal a call gives it. A test helper counts by the names a suite uses (module docstring of `lint/shared_picker.py`).
+   - **Measured, 2026-12-27.** Files that pick over half of a repo's suites (Swift suites aside), before and after: degen 50 and 46 of 320 (under `server/` 47 and 43; its own picker 7 on 2026-12-26), home 2 and 2, mailaudit 1 and 1, ios-adblock 0 and 0. No path of the four lost its last suite.
+   - **Left before degen's own picker goes.** degen is still far wider. A measured, unbuilt setting that does not follow a product file's imports gives 12 wide files (10 under `server/`).
 7. q_max, banchi, joyous and tile_windows get a plan of their own after mailaudit.
 
 In each of lanes 4 to 6, no path loses a test that can catch a mistake in it. Read each path that names fewer tests after the switch than before it.

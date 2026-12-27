@@ -16,7 +16,7 @@ A test helper (a .py file that is no suite, under a `test` or `tests` folder or 
 helper imports names from counts only for what those names use: their definitions, the names of the helper those use,
 and the code that runs when it is imported. So does a suite that another one imports. The whole file counts when its use
 cannot be followed: a star import, the module itself used other than as `module.name`, a name it does not bind, a star
-import of its own, `__getattr__`, a decorator that a test file defines, or a reached definition that imports or looks up
+import of its own, `__getattr__`, a decorator that a test file defines (but for a `unittest` skip condition), or a reached definition that imports or looks up
 a module by no literal. A top-level import of product code counts only for a name that uses it.
 A suite may declare the files it reads in comments alone on their line: `// reads: a/b.sh src/**/*.astro` (`#` in
 shell and Python). `*` stays in one folder, `**/` is zero or more folders, a last `/**` is every file below, `[` and `]`
@@ -476,9 +476,10 @@ class Repo:
         binds = [bind for part in parts for bind in part["binds"]]
         if "__getattr__" in defined or any(bind[2] == "*" for bind in binds):
             return True
+        defined -= self.python(name)["skips"]
         for bind in binds:
-            alias, _, main, _, _ = self.bound(name, bind)
-            if main and self.helper(main):
+            alias, _, main, item, _ = self.bound(name, bind)
+            if main and self.helper(main) and item not in self.python(main)["skips"]:
                 defined.add(alias)
         return any(used.split(".")[0] in defined for part in parts for used in part["decorators"] if used)
 
