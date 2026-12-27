@@ -4,6 +4,12 @@
   "context": "Goal: your merge queue stays clear of failing pull requests without touching work that is not yours\nProblem (goal): the daily pass drafts any long-failing pull request in a repo you can push to, whoever opened it\nBased on (read): merge/idle_prs.py:12\nDeparts from: main drafts and comments on any author's idle failing pull request \u2014 only pull requests from your accounts\nWaiting on: nothing stopped; a session builds it after your answer",
   "home": "idle-sweep-other-authors",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:46:01.029Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "I am a one person worker if that helps give you context"
+  },
   "n": 1416,
   "options": [
     {
@@ -31,6 +37,8 @@
   "rankWhy": "It touches other people's work every day it runs.",
   "recommended": "a",
   "ref": "step:idle-sweep-other-authors, the daily pass that drafts idle failing pull requests",
+  "replied": "2026-12-27T21:51:42Z",
+  "reply": "I still say A. In this repo the other open pull requests are from your work login and the update bot. I couldn't open q_max, so whether coworkers have pull requests there is unchecked; A would leave theirs alone.",
   "repo": "swlshiv/claude-settings",
   "short": "Others' red PRs",
   "shown": [

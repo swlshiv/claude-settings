@@ -12,15 +12,25 @@
       },
       "replied": "2026-12-25T10:50:00Z",
       "reply": "Holding less is built and in review. Prepared list: fix three gaps, then try one audit with a hand-made list before building. Read less: no foolproof version exists and it saves 3 to 11 percent, so I recommend not building it."
+    },
+    {
+      "answer": {
+        "at": "2026-12-26T20:56:18.541Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "what about the work to improve the audit agent's speed itself? ie pre auditing, determining what needs tob e held, etc?"
+      },
+      "replied": "2026-12-26T20:57:00Z",
+      "reply": "What the check holds is already narrowed. The speed work, a script that prepares the list it checks, was not started. I am starting a session to plan it now, with one trial check before any build."
     }
   ],
   "home": "typed-message-lifts-handoff-stop",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-26T20:56:18.541Z",
+    "at": "2026-12-27T21:46:01.029Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "what about the work to improve the audit agent's speed itself? ie pre auditing, determining what needs tob e held, etc?"
+    "note": "Has the speed work occured? "
   },
   "n": 1398,
   "options": [
@@ -47,8 +57,8 @@
   "rankWhy": "A session reported that your own request had to wait.",
   "recommended": "b",
   "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-  "replied": "2026-12-26T20:57:00Z",
-  "reply": "What the check holds is already narrowed. The speed work, a script that prepares the list it checks, was not started. I am starting a session to plan it now, with one trial check before any build.",
+  "replied": "2026-12-27T21:51:42Z",
+  "reply": "No. The list script isn't built, and I found no plan or pull request for it; a planning session was due Dec 26 and I can't tell if it ran. One speed change did ship Dec 25: most reading carries on while the check runs.",
   "repo": "swlshiv/claude-settings",
   "short": "Typed message and stop",
   "shown": [

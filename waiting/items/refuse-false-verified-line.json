@@ -4,6 +4,12 @@
   "context": "Goal: a commit's proof line is true, so a reviewer and a later session can trust it\nProblem (rule): your record on this proof line says a refusal needs its own ruling, so may a guard refuse such a commit\nBased on (read): the record says no commit-time check refuses a commit over this line, and a refusal needs your ruling (docs/decisions/verified-trailer.md:21)\nBased on (read): a commit said a check passed when the check had been refused and never ran (docs/debts/act-beside-its-refused-check.md:3)\nThe session that built it measured 249 past commits with such a claim: it would have refused 3, all false.\nDeparts from: main reads the proof line and refuses nothing \u2014 a commit whose line the session's own record proves false is refused, with a note to read the check first\nWaiting on: nothing but this guard; the building session acts next",
   "home": "verdict-claim-needs-run",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:46:01.029Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "Is A a time saver or is having it stop at review technically better time wise? "
+  },
   "n": 1420,
   "options": [
     {
@@ -31,6 +37,8 @@
   "rankWhy": "A new guard is built and waits only for this answer.",
   "recommended": "a",
   "ref": "docs/debts/act-beside-its-refused-check.md, a commit said a check passed that was refused",
+  "replied": "2026-12-27T21:51:42Z",
+  "reply": "A is faster. A refusal costs one retried commit (seconds, unmeasured). Catching it at review costs a new commit and another online check run, typically 11 minutes, plus reviewer time. How often A would refuse wrongly is unmeasured; I found only 5 bad commits.",
   "repo": "swlshiv/claude-settings",
   "short": "False proof lines",
   "shown": [

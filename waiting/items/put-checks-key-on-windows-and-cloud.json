@@ -5,6 +5,12 @@
     "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host \"saved $($p.Length) characters\"; Remove-Variable p, s"
   },
   "context": "Why yours: only you can paste a key, and no session may hold it (measured 2026-12-24, this cloud session has no key stored).",
+  "earlier": [
+    {
+      "replied": "2026-12-26T20:57:00Z",
+      "reply": "Done: the cloud steps are gone. Only the Windows step is left."
+    }
+  ],
   "home": "step headless-api-key",
   "kind": "task",
   "lastAnswer": {
@@ -18,8 +24,8 @@
   "rankAt": "2026-12-24T19:54:00-06:00",
   "rankWhy": "Money: the checks spend from another login where there is no key.",
   "ref": "your pick on card 1355 (the checks key on Windows and in the cloud)",
-  "replied": "2026-12-26T20:57:00Z",
-  "reply": "Done: the cloud steps are gone. Only the Windows step is left.",
+  "replied": "2026-12-27T21:53:00Z",
+  "reply": "On your earlier question: neither box, those were for the cloud. On Windows, the command in the step saves the key where the checker reads it.",
   "repo": "swlshiv/claude-settings",
   "short": "Add the checks key",
   "status": "open",

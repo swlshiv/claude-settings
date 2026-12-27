@@ -4,6 +4,16 @@
   "followup": true,
   "item": "terminal-checks-main",
   "label": "A: Yes",
+  "messages": [
+    {
+      "at": "2026-12-27T21:46:01.029Z",
+      "text": "I had no idea terminal is so unregulated?! "
+    },
+    {
+      "at": "2026-12-27T21:51:40.148Z",
+      "text": "definitely get that parity resolved"
+    }
+  ],
   "n": 1422,
   "note": "I had no idea terminal is so unregulated?! ",
   "optionId": "yes-check"

@@ -2,8 +2,20 @@
   "added": "2026-12-26T21:07:00Z",
   "alone": true,
   "context": "Goal: a new session sees who is already in its files\nProblem (goal): a check of pushed work alone would not have seen today's two sessions, and seeing more goes past your note that this is only a remold\nBased on (notes): the planning session reports that a session's lock on a step records a topic line and no file list\nBased on (notes): today two sessions changed the mail code at once, and one had to wait for the other\nDeparts from: main records only a topic for a step's lock \u2014 it also records the folders the session plans to change\nWaiting on: the planning session finishes its plan after your answer; it acts next\nAn answer in the planning session's chat closes this too.",
+  "earlier": [
+    {
+      "replied": "2026-12-27T20:01:04Z",
+      "reply": "The planning session ended with the account switch on Dec 27, so its chat is gone. Answer here; a new session takes it from there."
+    }
+  ],
   "home": "lanes-clash-same-files",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:46:01.029Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "definitely not B but maybe A's not rihgt, but the goal is correct and i thought step leases were supposed to tackle this, is it falling short? "
+  },
   "n": 1414,
   "options": [
     {
@@ -31,8 +43,8 @@
   "rankWhy": "A plan stops until you answer.",
   "recommended": "a",
   "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
-  "replied": "2026-12-27T20:01:04Z",
-  "reply": "The planning session ended with the account switch on Dec 27, so its chat is gone. Answer here; a new session takes it from there.",
+  "replied": "2026-12-27T21:51:42Z",
+  "reply": "It does fall short: a step lock only stops two sessions taking the same step, records no files, and is asked for rather than forced. In today's mail clash one session never took one. A fix inside it: require the lock and write the folders on it. Is that what you want?",
   "repo": "swlshiv/claude-settings",
   "short": "Planned folders",
   "shown": [

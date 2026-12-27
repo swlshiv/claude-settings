@@ -11,15 +11,25 @@
       },
       "replied": "2026-12-25T00:03:44Z",
       "reply": "Nothing blocks a reply for naming an unchecked cause, and I found no work that builds that block. Background notes now cover unbacked claims about tools, stores and the repo (pull requests 4680 and 4748), but not causes as such. You picked the block on Dec 6; a Dec 7 test found 2 real matches in 15, or 2 in 6 after skipping known harmless lines. So if you drop it, a wrong cause has no check of its own."
+    },
+    {
+      "answer": {
+        "at": "2026-12-26T19:59:28.413Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Do a proper bin prior work first to verify nothing is on this "
+      },
+      "replied": "2026-12-26T20:05:00Z",
+      "reply": "Checked: nothing is building this block. Your Dec 6 pick for it is still on file and not built. Two merged changes only note such claims. Dropping it means rewriting that record."
     }
   ],
   "home": "report-claim-from-unchecked-premise",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-26T19:59:28.413Z",
+    "at": "2026-12-27T21:46:01.029Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Do a proper bin prior work first to verify nothing is on this "
+    "note": "is this related to #1405?"
   },
   "n": 1349,
   "options": [
@@ -44,8 +54,8 @@
   "rankAt": "2026-12-24T22:07:50Z",
   "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
   "recommended": "a",
-  "replied": "2026-12-26T20:05:00Z",
-  "reply": "Checked: nothing is building this block. Your Dec 6 pick for it is still on file and not built. Two merged changes only note such claims. Dropping it means rewriting that record.",
+  "replied": "2026-12-27T21:51:42Z",
+  "reply": "Yes, related: the checker that only notes claims is the one card 1405 asks about. The block on this card would be a separate new check, so your 1405 answer neither builds nor drops it. That checker does not look for causes as such.",
   "repo": "swlshiv/claude-settings",
   "short": "Block unchecked causes?",
   "shown": [

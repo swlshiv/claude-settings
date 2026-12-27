@@ -39,15 +39,25 @@
     {
       "replied": "2026-12-11T20:16:11-06:00",
       "reply": "Answer to your second point from the session-start lane (read from the settings and the start hook; \"head\" itself is harness behaviour, so unmeasured): a new lane or agent worktree is cut from the HEAD of the checkout it starts from. For a lane started in the clone's main checkout that is local main; for an agent started inside a lane worktree it is that worktree's own branch, not main. The \"N commits behind\" lines count against origin/main (lane and default-branch lines) or origin/stable (the pin line), not against HEAD. On claude-settings always on main, stable only for other repos: possible. Today the two halves split: the rules and the merge tool a session obeys are stable's code, while new lanes are cut from main, so a lane can be ahead of its rules by a median 35 minutes, max 10 hours (measured Dec 1 to 11). The switch exists: setting CLAUDE_SETTINGS_REF=main makes the install pin follow main (unset on this Mac). What stable buys: stable moves only on green, so the pin never runs a red main's hooks. Pointing at main gives zero lag but a bad merge would break every session's hooks at once until reverted. Not measured: how often main has been red on a merge. It is a rule change, so your pick; this card stays on a and b until then."
+    },
+    {
+      "answer": {
+        "at": "2026-12-11T23:22:27.518Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I need someone on top of fixing the red shards. Ask windows consultant what work it's still got going on ideally it winds down for the weekend so i gotta know what's been in iits radar. and then tell the coordinator we need to address the full run being red right now and why is that and how to fix it. \n\n2. Calling checkout's head is local main or that worktree's main?\nMaybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split"
+      },
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Not resolved: nothing is built. You ruled out building nothing and a count of 30 commits. Still yours: should a lane be warned once its starting point is more than a day behind stable, or another limit?"
     }
   ],
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:22:27.518Z",
+    "at": "2026-12-27T21:46:01.029Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I need someone on top of fixing the red shards. Ask windows consultant what work it's still got going on ideally it winds down for the weekend so i gotta know what's been in iits radar. and then tell the coordinator we need to address the full run being red right now and why is that and how to fix it. \n\n2. Calling checkout's head is local main or that worktree's main?\nMaybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split"
+    "note": "aren't they told upcon compaction? "
   },
   "n": 1108,
   "options": [
@@ -74,8 +84,8 @@
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
   "recommended": "a",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-24T02:27:51-06:00",
-  "reply": "Not resolved: nothing is built. You ruled out building nothing and a count of 30 commits. Still yours: should a lane be warned once its starting point is more than a day behind stable, or another limit?",
+  "replied": "2026-12-27T21:51:42Z",
+  "reply": "Partly: your own lane is told how far behind it is at compaction; a helper agent is not. Between compactions and restarts, a lane with its own commits hears nothing. Should the line at a prompt start when a lane is 1 day behind, or later?",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [
