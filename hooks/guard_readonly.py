@@ -224,11 +224,11 @@ GIT_SHORT_OUTPUT = {"archive": re.compile(r"-[v0-9]*o(.*)"), "format-patch": re.
 
 
 class _GitHit(str):
-    """What a git option writes or runs, with the reason that names the option."""
+    """What a git option writes or runs, with the words that name the option in its refusal."""
 
     def __new__(cls, matched: str, does: str, remedy: str):
         hit = super().__new__(cls, matched)
-        hit.reason = READONLY_GIT_OPTION_REASON % (does, remedy)
+        hit.detail = (does, remedy)   # fills READONLY_GIT_OPTION_REASON
         return hit
 
 

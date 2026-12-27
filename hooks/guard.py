@@ -862,6 +862,7 @@ while True:
             _mktemp_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _verb_written_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             readonly_write_hit,
+            READONLY_GIT_OPTION_REASON,
             READONLY_SHELL_WRITE_REASON,
         )
         _loading = "guard_model_cap"
@@ -2124,8 +2125,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
             matched = readonly_write_hit(text, cwd, session_id)
             if matched:
-                reason = getattr(matched, "reason", READONLY_SHELL_WRITE_REASON)   # a git option names its own
-                refuse(tool, "deny", "readonly-shell-write", reason, matched)
+                detail = getattr(matched, "detail", None)   # a git option's refusal names the option
+                readonly_reason = READONLY_GIT_OPTION_REASON % detail if detail else READONLY_SHELL_WRITE_REASON
+                refuse(tool, "deny", "readonly-shell-write", readonly_reason, matched)
 
     # 8. The agent model cap. The PATH comes from `shell_write_hit`, the same reader the frozen path
     # uses, so a redirect, a `tee`, a `sed -i` and a heredoc header all read as writes, while the text
