@@ -26,6 +26,7 @@
     python3 lint/compliance_probes.py scripts <child root>
     python3 lint/compliance_probes.py markers <child root>
     python3 lint/compliance_probes.py map <child root>
+    python3 lint/compliance_probes.py tool-versions <child root>
     python3 lint/compliance_probes.py suites <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py lifts <child root>
@@ -354,6 +355,15 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   One line per miss or unknown, then one per `n/a` and `ran` reading, then `strict: fail - ...` (exit 1, any miss),
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
+tool-versions: the versions a child states, against what its CI sets (debt child-tool-versions, decision tool-pins). Homes
+  are the root `.tool-versions`, `.python-version`, `.nvmrc` and `.node-version`; a root package.json `engines.node` is a
+  floor that must allow the node home. It reads `<tool>-version` and `<tool>-version-file` on each step's `with:` and each
+  job's workflow call, in workflows and action files: a literal, a list, `matrix.K`, `env.K`, an input's `default:`; an
+  input with no default passes, and a `null` or block default is unknown. Gaps: two homes that disagree, a value that
+  differs from the home, a value with no home, an unquoted 3.10 (YAML reads it as 3.1), and a python older than the one
+  this checkout's `.tool-versions` pins. A comment `pinned: <reason>` at the pin, or at the key of its matrix list, clears
+  a difference and an old version, never a missing home. n/a with no home and no setup step. Not read: a setup step with
+  no version, the runner's own python3, a version file in a subfolder, a Dockerfile, a Makefile, `requires-python`.
 
 lifts: the child's tracked .claude/settings.json and settings.local.json lift no guard. A gap: `disableAllHooks` true,
   a `permissions.defaultMode` of bypassPermissions or acceptEdits, a `permissions.allow` of every Bash command, an
@@ -408,6 +418,7 @@ import guard_pointer  # noqa: E402  the one reader of the pointer checkout
 
 if __name__ == "__main__":
     guard_pointer.run_from_pointer(__file__)  # before the reads that an installed copy cannot make
+import check_tool_pins  # noqa: E402  the one home of the `.tool-versions` reader and of `matches`
 import children  # noqa: E402  the one reader of the child list
 import layout  # noqa: E402  the one home of every kind's path
 import git_reads  # noqa: E402  the one home of the shallow probe (hooks/git_reads.py)
@@ -434,6 +445,7 @@ import guard_browser  # noqa: E402  the one home of a browser launch with no moc
 import guard_kill  # noqa: E402  the one home of a machine-wide kill
 import guard_merge  # noqa: E402  the one home of the conflict-marker reads
 import guard_rm_var  # noqa: E402  the one home of a delete after a cd
+from workflow_steps import BLOCK_HEADER  # noqa: E402  the same home: a line that opens a block scalar
 from workflow_steps import FOLD_MARK as CI_FOLD_MARK, scalar_value as ci_scalar, step_inputs  # noqa: E402  the same home: a step's values
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
@@ -3082,10 +3094,41 @@ def probe_aligned(root):
 def probe_lines(root, base):
     """Prints, one per line and once per record, the `Rules checked:` lines that probe_aligned would demand for base...HEAD,
     in record order. It prints nothing when none is owed. It reads no PR body, so a line a body already holds is printed
-    again. The gaps come from aligned_gaps, the one reader the aligned group uses."""
+    again. The gaps come from aligned_gaps, the one reader the aligned group uses.
+
+    An empty answer with exit 0 means that the commits owe no line and no rule file or decision record is uncommitted.
+    A staged, unstaged or new (not ignored) rule file, or such a record or a deleted record, is named on one stderr line
+    with exit 2: its lines are missing until it is committed. A deleted rule file owes no line, so it is not named, and
+    neither is a tracked file equal to the base's copy, such as one a merge of the base brings in before its commit."""
     hits, _, _ = aligned_gaps(root, base, "HEAD")
     for slug in sorted({slug for slug, _ in hits}):
         print(RULES_CHECKED_LINE % slug)
+    done = git_ok(root, "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all")
+    if done is None or done.returncode != 0:
+        raise CannotRun("git status cannot be read")
+    wheres, in_scope, found = decision_records(root)[0], rule_scope(root), set(walked(root))
+
+    def record(rel):
+        return rel.endswith(".md") and os.path.dirname(rel) in wheres
+
+    fields, dirty = iter(done.stdout.decode("utf-8", "replace").split("\0")), []
+    for field in fields:
+        if field:
+            state, path = field[:2], field[3:]
+            # A rename or copy carries its old path in the next field.
+            old = next(fields, "") if "R" in state or "C" in state else ""
+            if record(path) or record(old) or (path in found and in_scope(path)):
+                dirty.append((state, path))
+    if dirty:
+        done = git_ok(root, "--no-optional-locks", "diff", "--name-only", "-z", "--no-renames", base, "--")
+        if done is None or done.returncode != 0:
+            raise CannotRun("git diff against the base cannot be read")
+        differs = set(done.stdout.decode("utf-8", "replace").split("\0"))
+        # git diff does not list an untracked file, so one is never taken as equal to the base's copy.
+        dirty = [path for state, path in dirty if state == "??" or path in differs]
+    if dirty:
+        print("lines: not committed, so the lines for these changed files are missing: %s" % ", ".join(sorted(dirty)), file=sys.stderr)
+        return 2
     return 0
 
 
@@ -6658,6 +6701,616 @@ def probe_map(root):
     return finish("map", [file_item("map.config.json", detail)], "out - the map check fails", 1)
 
 
+TV_ALIASES = {"nodejs": "node", "golang": "go"}
+TV_HOME_FILES = (".nvmrc", ".node-version", ".python-version", ".tool-versions")  # root files only
+TV_PLAIN_HOMES = {".nvmrc": "node", ".node-version": "node", ".python-version": "python"}
+TV_KNOWN = {"python", "node", "go"}  # read on any step, beside each tool a home or a setup action names
+TV_READS_TOOL_VERSIONS = {"python", "node"}  # setup-go reads a `golang` line there and no `go` line, so no edit tells it to
+TV_ACTION = re.compile(r"(^|/)action\.ya?ml$")
+TV_SETUP = re.compile(r"(?:^|/)setup-([a-z0-9]+)(?:@|$)")
+TV_USES = re.compile(r"""^([ ]*(?:-[ ]+)?)(["']?)uses\2[ ]*:[ ]*(.*)$""")
+TV_FLOW = re.compile(r"""^\s*(?:-\s*|[\w-]+:\s*)\{.*\buses["']?\s*:""")
+TV_INPUT = re.compile(r"\b([a-z][a-z0-9]*)-version(?:-file)?\b", re.I)
+TV_EXPRESSION = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
+TV_LITERAL = re.compile(r"v?(\d+(?:\.\d+)*)((?:\.[xX*])*)")
+TV_ENGINE = re.compile(r"\s*(>=|<=|>|<|\^|~|)\s*v?(\d+(?:\.\d+)*)(?:\.[xX*])*(?=\s|$|[<>^~])")
+TV_VERSION_FILE = {"python", "node", "go", "java"}  # the tools whose setup action has a `<tool>-version-file` input
+TV_NO_EXPRESSION = "the version is an expression that is not read - %s"
+TV_NO_STEP = "its step or its with: is not read"
+
+
+def tv_indent(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def tv_rows(root, rel):
+    """[(code, comment) per line] of a tracked file, or None when it is not UTF-8 text."""
+    text = read(root, rel)
+    if text is None:
+        return None
+    return [lag_code_line(rel, line) for line in text.lstrip("\ufeff").split("\n")]
+
+
+def tv_views(rows):
+    """(full, blank): each line without its comment. A block scalar's body is kept whole in `full` and emptied in
+    `blank`, so no `uses:` or key inside a `run:` text is read."""
+    full, blank, column = [], [], None
+    for code, comment in rows:
+        line = code + comment
+        if column is not None and (not line.strip() or tv_indent(line) > column):
+            full.append(line.rstrip())
+            blank.append("")
+            continue
+        column = len(re.match(r"[ -]*", code).group(0)) if BLOCK_HEADER.search(code) else None
+        full.append(code.rstrip())
+        blank.append(code.rstrip())
+    return full, blank
+
+
+def tv_under(blank, at):
+    """The indexes of the lines under the key at line `at`: deeper lines, and `- ` items at the key's own column."""
+    column = len(re.match(r"[ -]*", blank[at]).group(0))
+    under = []
+    for number in range(at + 1, len(blank)):
+        line = blank[number]
+        if line and not (tv_indent(line) > column or tv_indent(line) == column and line.lstrip().startswith("- ")):
+            break
+        under.append(number)
+    return under
+
+
+def tv_step_lines(blank, start):
+    """The line indexes of the step whose `- ` is on line `start`."""
+    dash = tv_indent(blank[start])
+    return [start] + list(itertools.takewhile(lambda n: not blank[n] or tv_indent(blank[n]) > dash, range(start + 1, len(blank))))
+
+
+def tv_children(blank, at):
+    """{key: (the value as written, line index)} of the direct keys under line `at`."""
+    under = [number for number in tv_under(blank, at) if blank[number]]
+    pad = min((tv_indent(blank[number]) for number in under), default=0)
+    keys = {}
+    for number in under:
+        found = re.match(r" {%d}([\w.-]+):(.*)$" % pad, blank[number])
+        if found:
+            keys[found.group(1)] = (found.group(2).strip(), number)
+    return keys
+
+
+def tv_parent(blank, at):
+    for number in range(at - 1, -1, -1):
+        if blank[number] and tv_indent(blank[number]) < tv_indent(blank[at]):
+            return number
+    return None
+
+
+def tv_job(blank, at):
+    """The line of the job that holds line `at`, or None."""
+    while at is not None:
+        above = tv_parent(blank, at)
+        if above is not None and blank[above].rstrip() == "jobs:":
+            return at
+        at = above
+    return None
+
+
+def tv_values(text):
+    """The version texts of one YAML value: a scalar, a flow list, or the lines of a block scalar."""
+    if "\n" in text:
+        return [word for line in text.split("\n") for word in [line.strip()] if word and not word.startswith("#")]
+    try:
+        value = ci_scalar(text)
+    except ValueError:
+        return [text]
+    if value.startswith("[") and value.endswith("]"):
+        return ci_list(value, [], r".*") or [value]
+    return [value]
+
+
+def tv_matrix(blank, at, name):
+    """[(value text, line indexes where a reason may sit, its own first)] of `matrix.<name>` in the job of line `at`, its include legs too; None when not read."""
+    job = tv_job(blank, at)
+    strategy = tv_children(blank, job).get("strategy") if job is not None else None
+    matrix = tv_children(blank, strategy[1]).get("matrix") if strategy else None
+    if not matrix or matrix[0]:
+        return None
+    keys = tv_children(blank, matrix[1])
+    found = []
+    if name in keys:
+        inline, line = keys[name]
+        if inline:
+            found += [(value, [line]) for value in tv_values(inline)]
+        else:
+            for number in tv_under(blank, line):
+                item = re.match(r"\s*- (.*)$", blank[number])
+                if item:
+                    found += [(value, [number, line]) for value in tv_values(item.group(1))]
+                elif blank[number]:
+                    return None
+    if "include" in keys:
+        inline, line = keys["include"]
+        if inline:
+            return None
+        for number in tv_under(blank, line):
+            leg = re.match(r"\s*(?:- )?%s:(.*)$" % re.escape(name), blank[number])
+            if leg:
+                found += [(value, [number]) for value in tv_values(leg.group(1).strip())]
+            elif re.match(r"\s*- \{", blank[number]) and name in blank[number]:
+                return None
+    return found or None
+
+
+def tv_env(blank, start, at, name):
+    """(value text, line index) of `env.<name>` for a step that starts at `start`: the step's, the job's, then the
+    workflow's `env:`. None when no map states it."""
+    levels = []
+    if start is not None:
+        key = len(re.match(r"[ -]*", blank[start]).group(0))
+        for number in tv_step_lines(blank, start):
+            if re.match(r"[ -]{%d}env:\s*$" % key, blank[number]):
+                levels.append(number)
+    job = tv_job(blank, at)
+    if job is not None and "env" in tv_children(blank, job):
+        levels.append(tv_children(blank, job)["env"][1])
+    levels += [number for number, line in enumerate(blank) if re.match(r"env:\s*$", line)]
+    for level in levels:
+        keys = tv_children(blank, level)
+        if name in keys:
+            return keys[name]
+    return None
+
+
+def tv_resolve(blank, start, at, text):
+    """[(version text, line indexes where a reason may sit, its definition first)] for the input text `text` at line
+    `at`. [] for a dispatch or call input. None for an expression that is not read."""
+    found = TV_EXPRESSION.fullmatch(text)
+    if not found:
+        return None if "${{" in text else [(text, [at])]
+    name = found.group(1)
+    if re.fullmatch(r"(?:github\.event\.)?inputs\.[\w-]+", name):
+        return []
+    values = None
+    if re.fullmatch(r"matrix\.[\w-]+", name):
+        values = tv_matrix(blank, at, name[len("matrix."):])
+    elif re.fullmatch(r"env\.\w+", name):
+        hit = tv_env(blank, start, at, name[len("env."):])
+        values = [(value, [hit[1]]) for value in tv_values(hit[0])] if hit and hit[0] else None
+    if values is None or any("${{" in value for value, _ in values):
+        return None
+    return values
+
+
+def version_uses(root, rel, known):
+    """(uses, unread, saw a setup action) of one workflow or action file, or None when it is not UTF-8. A use is
+    (tool, is a version file, version text, [(comment rows, line index)] where a reason may sit, place). An unread is
+    (tool, why, place). `known`: the tools read on a step that is no setup action."""
+    rows = tv_rows(root, rel)
+    if rows is None:
+        return None
+    full, blank = tv_views(rows)
+    uses, unread, setup = [], [], False
+    for at, line in enumerate(blank):
+        found = TV_USES.match(line)
+        flow = not found and TV_FLOW.match(line)
+        if not found and not flow:
+            continue
+        action = found.group(3).strip() if found else re.search(r"""uses["']?\s*:\s*["']?([^,"'}\s]*)""", line).group(1)
+        hit = TV_SETUP.search(action.strip("\"'"))
+        tool = hit.group(1) if hit else None
+        tool = TV_ALIASES.get(tool, tool)
+        setup = setup or bool(hit)
+
+        def refuse(text, number):
+            for name in {tool} if tool else {TV_ALIASES.get(n.lower(), n.lower()) for n in TV_INPUT.findall(text)} & known:
+                unread.append((name, TV_NO_STEP, "%s:%d" % (rel, number + 1)))
+
+        if flow:
+            if tool or TV_INPUT.search(line):
+                refuse(line, at)
+            continue
+        column = len(found.group(1))
+        start = lag_step_start(blank, at)
+        if start is not None:
+            dash = tv_indent(blank[start])
+            numbers = tv_step_lines(blank, start)
+            if len(re.match(r"[ -]*", blank[start]).group(0)) != dash + 2:
+                refuse("\n".join(full[number] for number in numbers), start)
+                continue
+        else:  # a job that calls a workflow: the keys beside its `uses:`
+            dash = column - 2
+            numbers = [at]
+            for step in (-1, 1):
+                number = at + step
+                while 0 <= number < len(blank) and (not blank[number] or tv_indent(blank[number]) >= column):
+                    numbers.append(number)
+                    number += step
+            numbers.sort()
+        if dash < 0:
+            continue
+        # step_inputs reads a step whose `- ` sits at column 6, so the lines move there.
+        block = [full[number][dash:] if full[number][:dash].isspace() or not dash else full[number].lstrip(" ")
+                 for number in numbers]
+        block = [" " * 6 + text if text else "" for text in block]
+        if start is None:
+            block = ["      - uses: x"] + block
+        inputs = step_inputs("\n".join(block))
+        with_at = next((n for n in numbers if re.match(r"[ -]{%d}with:" % (dash + 2), blank[n])), at)
+        if inputs is None:
+            refuse("\n".join(full[number] for number in numbers), start if start is not None else at)
+            continue
+        for key, value in inputs.items():
+            named = re.fullmatch(r"([a-z][a-z0-9]*)-version(-file)?", key)
+            if not named:
+                continue
+            name = TV_ALIASES.get(named.group(1), named.group(1))
+            if name != tool and name not in known:
+                continue
+            number = next((n for n in numbers if n >= with_at
+                           and re.match(r"""\s*["']?%s["']?\s*:""" % re.escape(key), blank[n], re.I)), with_at)
+            place = "%s:%d" % (rel, number + 1)
+            if value is None:
+                unread.append((name, TV_NO_STEP, place))
+                continue
+            for text in tv_values(value):
+                resolved = tv_resolve(blank, start, number, text)
+                if resolved is None:
+                    unread.append((name, tv_no_expression(name), place))
+                    continue
+                for version, defined in resolved:
+                    at_rows = [(rows, at) for at in defined + [number]] + ([(rows, start)] if start is not None else [])
+                    uses.append((name, bool(named.group(2)), version, at_rows, place))
+    for name, value, number, head in tv_defaults(blank, rel):
+        if name not in known:
+            continue
+        place = "%s:%d" % (rel, number + 1)
+        if value is None:
+            unread.append((name, TV_NO_STEP, place))
+            continue
+        for text in tv_values(value):
+            resolved = tv_resolve(blank, None, number, text) if text else []
+            if resolved is None:
+                unread.append((name, tv_no_expression(name), place))
+                continue
+            for version, defined in resolved:
+                uses.append((name, False, version, [(rows, at) for at in defined + [number, head]], place))
+    return uses, unread, setup
+
+
+def tv_no_expression(tool):
+    remedy = ("state it in a version file and use %s-version-file" % tool if tool in TV_VERSION_FILE
+              else "write it as a literal")
+    return TV_NO_EXPRESSION % remedy
+
+
+def tv_defaults(blank, rel):
+    """[(tool, value text, line index, line index of the input)] of each `<tool>-version` input's `default:`, in an
+    action file or a called or dispatched workflow. The value is None for a flow map, which is not read."""
+    found = []
+    for at, line in enumerate(blank):
+        key = re.match(r"\s*inputs:(.*)$", line)
+        if not key:
+            continue
+        above = tv_parent(blank, at)
+        if not (TV_ACTION.search(rel) if above is None else
+                blank[above].strip() in ("workflow_call:", "workflow_dispatch:")):
+            continue
+        inline = key.group(1).strip()
+        entries = tv_children(blank, at).items() if not inline else [(n + "-version", (inline, at))
+                                                                     for n in TV_INPUT.findall(inline)]
+        for name, (value, head) in entries:
+            named = re.fullmatch(r"([a-z][a-z0-9]*)-version", name)
+            if not named:
+                continue
+            tool = TV_ALIASES.get(named.group(1), named.group(1))
+            if value or inline:
+                if "default" in value:
+                    found.append((tool, None, head, head))
+                continue
+            default = tv_children(blank, head).get("default")
+            if default and default[0]:
+                found.append((tool, default[0], default[1], head))
+    return found
+
+
+def tv_unquoted(version, rows, at):
+    """True when line `at` states `version` as a plain YAML scalar that YAML reads as a shorter number (`3.10` -> 3.1)."""
+    return bool(re.fullmatch(r"\d+\.\d*0", version)
+                and re.search(r"(?:[:\[,{]|^\s*-)\s*%s\s*(?=$|[,\]}])" % re.escape(version), rows[at][0].rstrip()))
+
+
+def version_reason(rows, at):
+    """True when a `pinned: <reason>` comment sits on line `at` or directly above it."""
+    block, above = [rows[at][1]], at - 1
+    while above >= 0 and not rows[above][0].strip() and rows[above][1]:
+        block.insert(0, rows[above][1])
+        above -= 1
+    return bool(LAG_STATED.search(" ".join(part.strip().lstrip("# ") for part in block)))
+
+
+def tv_reasoned(at_rows):
+    return any(version_reason(rows, at) for rows, at in at_rows)
+
+
+def tv_plain_file(rows):
+    """[(version text, line index)] of a one-version file."""
+    return [(word, at) for at, (code, _) in enumerate(rows) for word in code.split()]
+
+
+def version_homes(root, files):
+    """({tool: [(version, file, line index, rows)]}, [(label, grade, why)]) of the root home files."""
+    homes, faults = {}, []
+    for rel in (rel for rel in TV_HOME_FILES if rel in files):
+        rows = tv_rows(root, rel)
+        if rows is None:
+            faults.append((rel, "unknown", "cannot be read as UTF-8"))
+            continue
+        if rel == ".tool-versions":
+            path = os.path.join(root, rel)
+            try:
+                pins = check_tool_pins.parse(path)[0]
+            except check_tool_pins.PinFileError as err:
+                faults.append((rel, "gap", one_line(str(err).replace(path, "").lstrip(" :"))))
+                continue
+            for tool, version, line in pins:
+                homes.setdefault(TV_ALIASES.get(tool, tool), []).append((version, rel, line - 1, rows))
+            continue
+        tool = TV_PLAIN_HOMES[rel]
+        stated = tv_plain_file(rows)
+        if not stated:
+            faults.append((rel, "gap", "it holds no version - write one, such as %s" % ("22" if tool == "node" else "3.14")))
+        for text, at in stated:
+            literal = TV_LITERAL.fullmatch(text)
+            if literal:
+                homes.setdefault(tool, []).append((literal.group(1), rel, at, rows))
+            else:
+                faults.append((rel, "unknown", "%s is an alias or a form that is not read" % text))
+    return homes, faults
+
+
+def tv_numbers(version):
+    return [int(part) for part in re.match(r"\d+(?:\.\d+)*", version).group(0).split(".")]
+
+
+def tv_agree(one, other):
+    """True when two versions are equal at the shorter precision."""
+    return all(a == b for a, b in zip(tv_numbers(one), tv_numbers(other)))
+
+
+def engines_fault(spec, pin):
+    """None when the `engines` range `spec` allows `pin`, compared at the shorter precision. Else "excludes", or
+    "unread" for a form that is not read."""
+    if not isinstance(spec, str):
+        return "unread"
+    have, unread = tv_numbers(pin), False
+
+    def holds(operator, bound):
+        want = tv_numbers(bound)
+        size = min(len(have), len(want))
+        mine, theirs = have[:size], want[:size]
+        open_above = mine == theirs and len(have) < len(want)  # pin 22 installs the newest 22.x
+        if operator == ">=":
+            return mine >= theirs
+        if operator == ">":
+            return mine > theirs or open_above
+        if operator == "<=":
+            return mine <= theirs
+        if operator == "<":
+            return mine < theirs
+        if operator == "^":
+            same = 2 if want[0] == 0 else 1
+            return mine[:same] == theirs[:same] and mine >= theirs
+        if operator == "~":
+            same = min(2, size)
+            return mine[:same] == theirs[:same] and mine >= theirs
+        return mine == theirs
+
+    for part in spec.split("||"):
+        text, clauses, at = part.strip(), [], 0
+        while at < len(text):
+            found = TV_ENGINE.match(text, at)
+            if not found:
+                break
+            clauses.append(found.groups())
+            at = found.end()
+        if text in ("*", "x"):
+            return None
+        if at < len(text) or not clauses:
+            unread = True
+        elif all(holds(*clause) for clause in clauses):
+            return None
+    return "unread" if unread else "excludes"
+
+
+def tv_parent_pin():
+    """The python that claude-settings pins, read now from this checkout, or None."""
+    try:
+        pins = check_tool_pins.parse(os.path.join(HERE, "..", check_tool_pins.PIN_FILE))[0]
+    except (OSError, check_tool_pins.PinFileError):
+        return None
+    return next((version for tool, version, _ in pins if tool == "python"), None)
+
+
+def tv_older(version, newest):
+    size = min(len(tv_numbers(version)), len(tv_numbers(newest)))
+    return tv_numbers(version)[:size] < tv_numbers(newest)[:size]
+
+
+def tv_file_versions(root, files, tool, path, reads):
+    """What a `<tool>-version-file` input names: ([(version text, line index, rows, file)], why it is not read)."""
+    rel = posixpath.normpath(path)
+    if rel not in files:
+        return [], "it reads %s, which is no tracked file" % path
+    rows = tv_rows(root, rel)
+    if rows is None:
+        return [], "%s cannot be read as UTF-8" % rel
+    name = posixpath.basename(rel)
+    if name == ".tool-versions":
+        stated = [(words[1], at) for at, (code, _) in enumerate(rows) for words in [code.split()]
+                  if len(words) == 2 and TV_ALIASES.get(words[0], words[0]) == tool]
+        if not stated:
+            return [], "it reads %s, which states no %s" % (rel, tool)
+    elif name == "package.json":
+        try:
+            manifest = json.loads(read(root, rel))
+            spec = manifest.get("volta", {}).get("node") or manifest.get("engines", {}).get("node")
+        except (ValueError, AttributeError):
+            spec = None
+        if not isinstance(spec, str) or not TV_LITERAL.fullmatch(spec):
+            return [], "it reads %s, a form that is not read" % rel
+        stated = [(spec, 0)]
+    elif name.endswith((".toml", ".mod", ".work", ".json")) or name == "Pipfile":
+        return [], "it reads %s, a form that is not read" % rel
+    else:
+        stated = tv_plain_file(rows)
+        if not stated:
+            return [], "it reads %s, which holds no version" % rel
+    reads.add(rel)
+    return [(text, at, rows, rel) for text, at in stated], None
+
+
+def probe_tool_versions(root):
+    """The versions a child states against what its CI sets and the python claude-settings pins (debt child-tool-versions)."""
+    files = tracked(root)
+    listed = set(files)
+    homes, faults = version_homes(root, listed)
+    items = ["  %s: %s - %s" % fault for fault in faults]
+    uses, unread, setup = [], [], False
+    rels = [rel for rel in files if WORKFLOW.match(rel) or TV_ACTION.search(rel)]
+    known = set(TV_KNOWN) | set(homes)
+    for rel in rels:  # first pass: the tools a setup action names count on any other step too
+        for line in tv_rows(root, rel) or []:
+            found = TV_USES.match(line[0].rstrip())
+            hit = found and TV_SETUP.search(found.group(3).strip("\"' "))
+            if hit:
+                known.add(TV_ALIASES.get(hit.group(1), hit.group(1)))
+    for rel in rels:
+        got = version_uses(root, rel, known)
+        if got is None:
+            items.append("  %s: unknown - cannot be read as UTF-8" % rel)
+            continue
+        uses += got[0]
+        unread += got[1]
+        setup = setup or got[2]
+
+    # [(tool, version, [(rows, line)], place, file it was read from)] of each version CI sets
+    values, readers = [], {}
+    for tool, is_file, text, at_rows, place in uses:
+        if not is_file:
+            values.append((tool, text, at_rows, [place], None))
+            continue
+        reads = set()
+        stated, why = tv_file_versions(root, listed, tool, text, reads)
+        if why:
+            unread.append((tool, why, place))
+            continue
+        for rel in reads:
+            readers.setdefault((tool, rel), []).extend(at_rows)
+        for version, at, rows, rel in stated:
+            if rel not in TV_HOME_FILES:  # a root home is compared as a home
+                values.append((tool, version, [(rows, at)] + at_rows, ["%s:%d" % (rel, at + 1), place], rel))
+
+    newest = tv_parent_pin()
+    parts = {}  # tool -> [(label, grade, why)]
+    for tool, why, place in unread:
+        parts.setdefault(tool, []).append(("%s in CI" % tool, "unknown", "%s (%s)" % (why, place)))
+    package = None
+    if "package.json" in listed and "node" in homes:
+        try:
+            package = json.loads(read(root, "package.json")).get("engines", {}).get("node")
+        except (TypeError, ValueError, AttributeError):
+            items.append("  package.json: unknown - cannot be read as UTF-8 JSON")
+
+    for tool in sorted(set(homes) | {value[0] for value in values} | set(parts)):
+        found = parts.setdefault(tool, [])
+        stated = sorted(homes.get(tool, []), key=lambda home: home[1] != ".tool-versions")
+        literals = []  # (version, wild, at_rows, places, file)
+        for _, text, at_rows, places, source in (value for value in values if value[0] == tool):
+            literal = TV_LITERAL.fullmatch(text)
+            if literal:
+                if source is None and tv_unquoted(text, *at_rows[0]):
+                    found.append(("%s in CI" % tool, "gap", '%s is unquoted, and YAML reads it as %s - quote it, as "%s" '
+                                  "(%s)" % (text, text.rstrip("0").rstrip("."), text, ", ".join(places))))
+                literals.append((literal.group(1), bool(literal.group(2)), at_rows, places, source))
+            else:
+                found.append(("%s in CI" % tool, "unknown", "%s is an alias or a range that is not read (%s)"
+                              % (text, ", ".join(places))))
+        if stated:
+            home, home_file, home_at, home_rows = stated[0]
+            for version, rel, _, _ in stated[1:]:
+                if not tv_agree(home, version):
+                    found.append(("%s homes" % tool, "gap", "%s says %s and %s says %s - keep one: delete the other, "
+                                  "or make them equal" % (rel, version, home_file, home)))
+            if tool == "node" and package is not None:
+                fault = engines_fault(package, home)
+                if fault == "excludes":
+                    found.append(("node homes", "gap", 'package.json engines "%s" does not allow %s of %s - change one '
+                                  "of them" % (package, home, home_file)))
+                elif fault:
+                    found.append(("node homes", "unknown", 'package.json engines "%s" is a form that is not read' % package))
+            differ, excused = {}, []
+            for version, wild, at_rows, places, _ in literals:
+                if tv_agree(home, version) if wild else check_tool_pins.matches(home, version):
+                    continue
+                if tv_reasoned(at_rows):
+                    excused += places
+                else:
+                    differ.setdefault(version, []).extend(places)
+            remedy = ("use %s-version-file: %s" % (tool, home_file) if home_file != ".tool-versions"
+                      or tool in TV_READS_TOOL_VERSIONS else "set it to %s" % home)
+            for version, places in differ.items():
+                found.append(("%s in CI" % tool, "gap", '%s differs from %s of %s - %s, or put a comment "pinned: '
+                              '<reason>" on that line or above it (%s)'
+                              % (version, home, home_file, remedy, ", ".join(dict.fromkeys(places)))))
+        elif literals:
+            versions = list(dict.fromkeys(literal[0] for literal in literals))
+            keep = max(versions, key=tv_numbers)
+            places = ", ".join(dict.fromkeys(place for literal in literals for place in literal[3]))
+            where = "no root file" if any(literal[4] for literal in literals) else "no file"
+            line = 'add the line "%s %s" to a root .tool-versions' % (tool, keep)
+            if tool == "python":
+                if newest and tv_older(keep, newest):
+                    line += (', with a comment "pinned: <reason>" on the line above it, or move to %s, the newest that '
+                             "claude-settings pins" % newest)
+            if tool in TV_READS_TOOL_VERSIONS:
+                line += ", and give each step %s-version-file: .tool-versions" % tool
+            else:
+                line += ", and keep each step equal to it"
+            if len(versions) > 1:
+                line += ', or a comment "pinned: <reason>" on a step that keeps another version'
+            found.append(("%s home" % tool, "gap", "CI sets %s and %s states it - %s (%s)"
+                          % (", ".join(versions), where, line, places)))
+        faulted = bool(found)
+        if tool == "python" and (stated or literals):
+            if newest is None:
+                found.append(("python newest", "unknown", "claude-settings' own python pin cannot be read"))
+                continue
+            if stated:
+                home, home_file, home_at, home_rows = stated[0]
+                if tv_older(home, newest):
+                    at_rows = [(home_rows, home_at)] + readers.get((tool, home_file), [])
+                    place = "%s:%d" % (home_file, home_at + 1)
+                    if not tv_reasoned(at_rows):
+                        found.append(("python newest", "gap", "%s is older than %s, the python that claude-settings pins, "
+                                      'and no reason is stated - move to the newest that passes, or put a comment "pinned: '
+                                      '<reason>" on the line above the pin (%s)' % (home, newest, place)))
+                    elif not faulted:
+                        found.append(("python", "pass", "%s is older than %s, with its reason (%s)" % (home, newest, place)))
+                        continue
+        if not found and stated and (tool in TV_KNOWN or any(use[0] == tool for use in uses)):
+            text = ("%s in %s, and another version states its reason (%s)" % (home, home_file, ", ".join(dict.fromkeys(excused)))
+                    if excused else "%s in %s, and each setup step matches it" % (home, home_file))
+            found.append((tool, "pass", text))
+
+    items += ["  %s: %s - %s" % item for tool in sorted(parts) for item in dict.fromkeys(parts[tool])]
+    if any(": gap - " in item for item in items):
+        return finish("tool-versions", items, "out", 1)
+    if any(": unknown - " in item for item in items):
+        return finish("tool-versions", items, "unknown", 2)
+    if not (setup or uses or any(rel in listed for rel in TV_HOME_FILES)):
+        return finish("tool-versions", items, "n/a - no version file and no setup step", 0)
+    return finish("tool-versions", items, "in shape", 0)
+
+
 def probe_suites(root):
     """Decision zero-cases-fail in a child: a Python test file that runs no case, and a runner flag that lets
     a run of zero cases pass. lint/check_suites_have_main.py reads the files and how each is started."""
@@ -6760,7 +7413,7 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
           "secrets": probe_secrets, "scripts": probe_scripts, "markers": probe_markers, "map": probe_map,
           "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard,
           "stale-cites": probe_stale_cites, "artifacts": probe_artifacts, "lists": probe_lists,
-          "suites": probe_suites}
+          "suites": probe_suites, "tool-versions": probe_tool_versions}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
 
@@ -7130,14 +7783,16 @@ def report_only(group, root):
 
 def main_lines(argv):
     """The lines mode: `lines <root> [--base <ref>]`. An unreadable base exits 2 and names it."""
+    usage = ("usage: compliance_probes.py lines <child root> [--base <ref>]\n"
+             "An empty answer with exit 0: the commits owe no line, and no rule file or decision record is uncommitted.")
     base = LINES_BASE
     if len(argv) == 3 and argv[1] == "--base" and argv[2] and not argv[2].startswith("-"):
         base = argv[2]
     elif len(argv) != 1:
-        print("usage: compliance_probes.py lines <child root> [--base <ref>]", file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 2
     if argv[0].startswith("-") or not os.path.isdir(argv[0]):
-        print("usage: compliance_probes.py lines <child root> [--base <ref>]", file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 2
     try:
         return probe_lines(os.path.abspath(argv[0]), base)
