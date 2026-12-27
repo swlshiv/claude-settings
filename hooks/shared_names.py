@@ -132,7 +132,10 @@ AGENT_ACTS = {
     "ccd_turn": ("update_plan", "wrap_up"),
     # Reads that AGENT_READ_SHAPE misses, listed on their own server only.
     "github": ("pull_request_read", "issue_read", "actions_get", "actions_list"),
+    "rea": ("inspect_android_class", "inspect_android_package", "trace_android_references"),
 }
+# The app raises its own card for each of these, so an agent is refused it though its name has the shape of a read.
+AGENT_CARD_TOOLS = ("mcp__ccd_session_mgmt__read_cloud_session",)
 # The short name of a listed act that runs other tools by name; each item is judged too.
 AGENT_BATCH_TOOL = "browser_batch"
 # A listed tool's `action` values that stay refused. set_clipboard raises a card.
@@ -165,13 +168,18 @@ CHROME_INPUT_TOOLS = (
 CHROME_READ_ACTIONS = ("screenshot", "zoom", "wait")
 # The computer-use calls that act on the screen.
 SCREEN_INPUT_TOOLS = tuple("mcp__computer-use__" + short for short in (
-    "computer_batch", "open_application", "switch_display", "release_full_control", "teach_batch", "teach_step",
+    "computer_batch", "open_application", "switch_display", "teach_batch", "teach_step",
     "write_clipboard", "mouse_move", "left_click", "double_click", "triple_click", "right_click", "middle_click",
     "left_click_drag", "left_mouse_down", "left_mouse_up", "hold_key", "key", "type", "scroll", "app_batch",
-    "app_bring_to_current_space", "app_click", "app_drag", "app_focus", "app_key", "app_menu", "app_release",
+    "app_bring_to_current_space", "app_click", "app_drag", "app_focus", "app_key", "app_menu",
     "app_scroll", "app_type"))
+# The batches among them, and the item `action` values that only read: a batch of reads alone takes no hold.
+SCREEN_BATCH_TOOLS = ("mcp__computer-use__computer_batch", "mcp__computer-use__app_batch")
+SCREEN_READ_ACTIONS = CHROME_READ_ACTIONS + ("cursor_position",)
+# The computer-use calls that give the screen back: they drop the caller's own hold and are never refused.
+SCREEN_RELEASE_TOOLS = ("mcp__computer-use__release_full_control", "mcp__computer-use__app_release")
 # The tools settings.json's guard matcher names for one-driver. The session's own call to one meets that rule alone.
-DRIVER_TOOLS = SCREEN_INPUT_TOOLS + tuple(
+DRIVER_TOOLS = SCREEN_INPUT_TOOLS + SCREEN_RELEASE_TOOLS + tuple(
     CHROME_PREFIX + short for short in CHROME_INPUT_TOOLS + (AGENT_BATCH_TOOL,))
 
 # THE SESSION SENDS. The one home of the tools that send a message to a session, each with its (target field, text field).

@@ -7,6 +7,8 @@ Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in 
 - One holder drives each iOS simulator (by UDID), each claude-in-chrome tab (by tabId) and the screen (computer-use, one per machine). Rule `one-driver` refuses an input action on a target that another live holder has. It refuses the main session too.
 - A holder is the session and the `agent_id`, empty for the main loop. The main loop's hold never blocks its own session's agents, so a session hands its device to an agent. The agent's input then takes the hold. An agent's hold blocks every other holder, its own session included.
 - Only an input action takes a hold and is checked: the simulator `control` actions in `SIM_INPUT_ACTIONS`, the Chrome tools in `CHROME_INPUT_TOOLS` (each item of a `browser_batch` too), and the computer-use calls in `SCREEN_INPUT_TOOLS`. All three lists are in `hooks/shared_names.py`. A read takes no hold and is never refused, the simulator `screenshot`, `inspect` and `attach` included.
+- A `computer_batch` or `app_batch` whose every item is in `SCREEN_READ_ACTIONS` is a read. A batch with one input item, or with no items, is input.
+- `release_full_control` and `app_release` (`SCREEN_RELEASE_TOOLS`) take no hold and are never refused by this rule. Each drops the caller's own screen hold, and leaves another holder's in place.
 - An agent's simulator input with no `device` or `udid`, or with one that is no UDID (a device name, `booted`), is refused: it names the UDID. The session's own call passes.
 - A hold ends at the agent's SubagentStop, or 600 s after its last input. A stop that the guard refuses keeps the hold. Nothing handles `TaskStop`.
 - The judgment is `hooks/guard_holder.py`. The guard runs it after every other rule, so a call another rule refuses records no hold. The session's own Chrome and computer-use calls meet this rule alone.
@@ -16,8 +18,8 @@ Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in 
 Lane picks the owner may reverse:
 
 - The 600 s. The owner has not ruled the number.
-- Counted as input: `mouse_move`, `switch_display`, `release_full_control`, `write_clipboard`, `teach_batch`, `teach_step`, `app_focus`, `app_release`, `app_bring_to_current_space` and the Chrome `resize_window`.
-- Counted as reads: the Chrome `computer` actions `screenshot`, `zoom` and `wait`.
+- Counted as input: `mouse_move`, `switch_display`, `write_clipboard`, `teach_batch`, `teach_step`, `app_focus`, `app_bring_to_current_space` and the Chrome `resize_window`.
+- Counted as reads: the Chrome `computer` actions `screenshot`, `zoom` and `wait`, and the same three and `cursor_position` in a screen batch.
 
 ## The mistake it stops
 

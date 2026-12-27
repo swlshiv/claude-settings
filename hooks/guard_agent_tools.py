@@ -5,7 +5,7 @@ for every other MCP call of an agent. Both read `judgment`, and the lists it rea
 
 Rule index:
   agent-mcp-kind       deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that is neither
-                       a read nor an act on shared_names.AGENT_ACTS, judged on the name as sent. The claude-code-remote
+                       a read nor an act on shared_names.AGENT_ACTS, or is on AGENT_CARD_TOOLS, judged on the name as sent. The claude-code-remote
                        outward tools stay with agent-no-remote-tools. The session's own call passes. Judged before
                        agent-no-mcp-tools. An override lifts it.
 """
@@ -18,7 +18,7 @@ import re
 import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from shared_names import (
-    AGENT_ACTS, AGENT_BATCH_TOOL, AGENT_READ_COMPOUND, AGENT_READ_NAMES, AGENT_READ_SHAPE, AGENT_REFUSED_ACTIONS,
+    AGENT_ACTS, AGENT_BATCH_TOOL, AGENT_CARD_TOOLS, AGENT_READ_COMPOUND, AGENT_READ_NAMES, AGENT_READ_SHAPE, AGENT_REFUSED_ACTIONS,
     REMOTE_OUTWARD_TOOLS, install_root,
 )
 
@@ -36,7 +36,10 @@ def _is_read(short: str) -> bool:
 
 
 def _allowed(tool: str, tool_input) -> bool:
-    """True when the call is a read or a listed act. A browser batch passes only when each item it names does."""
+    """True when the call is a read or a listed act. A browser batch passes only when each item it names does.
+    A tool that raises a card passes as neither."""
+    if tool in AGENT_CARD_TOOLS:
+        return False
     server, _, short = tool.rpartition("__")
     acts = AGENT_ACTS.get(server[len("mcp__"):], ())
     if short not in acts:

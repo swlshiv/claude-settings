@@ -19,7 +19,7 @@ Lane picks the owner may reverse:
 
 ## The agent-mcp-kind rule
 
-- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of the exact names in `AGENT_READ_NAMES`. No suffix pattern counts. The GitHub reads that the shape misses are listed in `AGENT_ACTS` under `github`.
+- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of the exact names in `AGENT_READ_NAMES`. No suffix pattern counts. The GitHub reads and the APK reads that the shape misses are listed in `AGENT_ACTS` under `github` and `rea`. A tool in `AGENT_CARD_TOOLS` is refused though its name has the shape of a read: the app raises its own card for `mcp__ccd_session_mgmt__read_cloud_session`.
 - An act: `AGENT_ACTS`, by server:
   - the built-in browser and preview tools (not `request_access` or `file_upload`), and the same browser of the `remote-devices` server;
   - the iOS Simulator `control` (not action `set_clipboard`) and `build`;
@@ -96,9 +96,10 @@ The PermissionRequest entry stays.
 
 - The mod fails open: a python run that fails or takes too long lets the call through. It judges only where the `session-board` mod is loaded. Home Assistant writes and any unknown connector write rest on the mod alone, since the matcher does not name them.
 - A read is judged by its name. A tool that writes under a read name passes, and a read that returns a secret passes.
-- Cards: `mcp__ccd_session_mgmt__read_cloud_session` passes as a read by its name. Unchecked: whether the app raises its own card for that call. If it does, the call breaks the card guardrail of the grant. A listed act can raise a card of the app's own, such as the built-in browser's prompts on outside sites (decision `browser-prompts-are-the-apps`). Unmeasured: whether the mod's refusal comes before the app's card for a session tool.
+- Cards: the matcher does not name `mcp__ccd_session_mgmt__read_cloud_session`, so its refusal rests on the mod. A listed act can raise a card of the app's own, such as the built-in browser's prompts on outside sites (decision `browser-prompts-are-the-apps`). Unmeasured: whether the mod's refusal comes before the app's card for a session tool.
 - Writes by other routes stay: clicks or script on a signed-in site, computer use, shell commands beyond today's guards, artifact database rows and publishing, and Claude Docs edits.
 - Terminal: text typed into a running program is judged as a shell command. A call with no `cwd` runs in the tab's folder, which the guard cannot read. Only the guard's rules run: the other shell hooks of settings.json (`stall_watch.py`, `sim_boot_record.py` and the rest) do not see a terminal call. A Windows terminal is judged as bash.
+- A guard that fails to load now also refuses a main session's `run_in_terminal`, computer-use and claude-in-chrome input calls, since the matcher names them.
 - The mod has not been measured inside a Workflow agent.
 - In Bypass mode no prompt is raised, so the PermissionRequest entry never runs. An agent's MCP call that the PreToolUse matcher does not name then meets only the mod's `agent-mcp-kind`: a read or a listed act passes. When the mod's run fails, only the agent files stop such a call, for the twelve roles above.
 - The remote-session read tools that are not outward pass the guard. Outside Bypass mode, a prompt for one that no allow entry covers is refused.

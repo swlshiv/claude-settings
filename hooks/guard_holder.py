@@ -8,7 +8,8 @@ Rule index:
                        (computer-use) that another live holder drives, and an agent's simulator input whose device is
                        missing or no UDID. A holder is the session and the agent_id, empty for the main loop. The main loop's hold
                        never blocks its own session's agents. A hold ends at SubagentStop, or 600 s after the last
-                       input. A read takes no hold and is never refused. An unreadable state allows. An override lifts it.
+                       input. A read takes no hold and is never refused, a screen batch of reads alone included. A screen release
+                       drops the caller's own screen hold and is never refused. An unreadable state allows. An override lifts it.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -18,8 +19,8 @@ import os
 import guard_core
 from guard_simulator import SIM_MCP
 from shared_names import (
-    AGENT_BATCH_TOOL, CHROME_INPUT_TOOLS, CHROME_PREFIX, CHROME_READ_ACTIONS, SCREEN_INPUT_TOOLS, SIM_INPUT_ACTIONS,
-    UDID_RE,
+    AGENT_BATCH_TOOL, CHROME_INPUT_TOOLS, CHROME_PREFIX, CHROME_READ_ACTIONS, SCREEN_BATCH_TOOLS, SCREEN_INPUT_TOOLS,
+    SCREEN_READ_ACTIONS, SCREEN_RELEASE_TOOLS, SIM_INPUT_ACTIONS, UDID_RE,
 )
 
 HOLD_SECONDS = 600  # time-pinned-ok: the case one-driver `age` pins it on both sides
@@ -64,7 +65,15 @@ def targets(tool: str, tool_input: dict) -> dict:
             if isinstance(tab, (int, str)) and str(tab):
                 found["chrome:%s" % tab] = "Chrome tab"
         return found
-    return {"screen": "screen"} if tool in SCREEN_INPUT_TOOLS else {}
+    if tool not in SCREEN_INPUT_TOOLS or (tool in SCREEN_BATCH_TOOLS and _reads_only(tool_input.get("actions"))):
+        return {}
+    return {"screen": "screen"}
+
+
+def _reads_only(actions) -> bool:
+    """True for a screen batch whose every item reads. A batch with no items counts as input."""
+    return isinstance(actions, list) and bool(actions) and all(
+        isinstance(item, dict) and item.get("action") in SCREEN_READ_ACTIONS for item in actions)
 
 
 def _state_path(name: str) -> str:
@@ -118,6 +127,9 @@ def hold_check(payload) -> None:
     session, agent = _holder(payload)
     if not session or not isinstance(tool_input, dict):
         return
+    if tool in SCREEN_RELEASE_TOOLS:
+        _drop(session, agent, "screen")
+        return
     # A device name or `booted` would be a second key for a device that another holder drives.
     if agent and tool == SIM_MCP and tool_input.get("action") in SIM_INPUT_ACTIONS:
         names = [v for v in map(tool_input.get, ("device", "udid")) if v]
@@ -147,14 +159,22 @@ def hold_check(payload) -> None:
 
 
 def release(payload) -> None:
-    """Drop every hold of the agent that stops. No state file means no hold, and nothing is written."""
+    """Drop every hold of the agent that stops."""
     session, agent = _holder(payload)
-    if not agent or not os.path.isfile(_state_path("one-driver.json")):
+    if agent:
+        _drop(session, agent)
+
+
+def _drop(session: str, agent: str, only: str = "") -> None:
+    """Drop the holder's holds, or its hold on `only` alone. No state file means no hold, and nothing is written."""
+    if not os.path.isfile(_state_path("one-driver.json")):
         return
 
     def drop(now):
         holds = _read(now)
         kept = {key: hold for key, hold in holds.items() if hold[:2] != [session, agent]}
+        if only:
+            kept.update((key, hold) for key, hold in holds.items() if key != only)
         if len(kept) != len(holds):
             _write(kept)
 
