@@ -27,8 +27,8 @@ inputs:
       run goes on. It never posts any other conclusion. It needs a merge queue, an `if:` that admits
       merge_group, `permissions: {checks: write, contents: read}`, and a job that the required check
       depends on: on any other job, an advisory one included, it would drop a green pull request.
-      In claude-settings each such job passes it, and the queue drops the pull request while the
-      required check's own job is still pending (decision run-cancel).
+      In claude-settings each such job that ends in the wake step passes it, and the queue drops
+      the pull request while the required check's own job is still pending (decision run-cancel).
     required: false
     default: "false"
 runs:
