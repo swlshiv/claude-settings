@@ -1471,7 +1471,7 @@ def _prior_pull_requests(words, repo):
     text, at, pages, rows = done.stdout.strip(), 0, [], []
     try:
         while at < len(text):  # --paginate prints one JSON object a page, end to end
-            page, at = json.JSONDecoder().raw_decode(text, at)
+            page, at = json.JSONDecoder().raw_decode(text, re.compile(r"\s*").match(text, at).end())
             pages.append(page)
             rows += page["items"]
         total_count = max(page["total_count"] for page in pages)
@@ -1479,6 +1479,8 @@ def _prior_pull_requests(words, repo):
             return unknown("capped: %d match, and GitHub returns at most %d" % (total_count, PR_LIMIT))
         if any(page["incomplete_results"] for page in pages):
             return unknown("GitHub marked the results incomplete")
+        if len(rows) < total_count:  # the pages stopped early
+            return unknown("short: %d of %d matches were read" % (len(rows), total_count))
         lines = ["pull request #%s (%s): %s" % (row["number"],
                                                 "merged" if row["pull_request"]["merged_at"] else row["state"], row["title"])
                  for row in rows]
