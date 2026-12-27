@@ -1785,6 +1785,9 @@ def ov_kill_all_acts(config, session):
         ("a kill of pid 1", "kill 1"),
         ("a kill of pid -1", "kill -9 -- -1"),
         ("a kill of pid -1 with a named signal", "kill -TERM -1"),
+        ("a trap that kills pid 0", "trap 'kill 0' EXIT"),
+        ("a case arm that kills pid 1", "case a in a) kill 1 ;; esac"),
+        ("sh -c that kills pid 1", "sh -c 'kill 1'"),
     ))
 
 

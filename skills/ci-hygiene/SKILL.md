@@ -306,7 +306,7 @@ lint is owed.
     A scope skip sits on the CI step that runs the suite or lint. A job that runs only on a daily or
     dispatch run carries its event guard in a job-level `if:`, because a step-level skip
     still starts a runner and bills its setup minutes (step 13), macOS most. A job that a PR can start on a Mac, or
-    as a large matrix, needs one of the three forms in `platforms.md`, Mac runners. The repo's CI rule names
+    as a large matrix, needs one of the two forms in `platforms.md`, Mac runners. The repo's CI rule names
     those jobs. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
     skipped job it needs, and it does not need those jobs.
@@ -498,8 +498,9 @@ The other composite actions in `actions/`, in the same home:
   a new run.
 - `code-check`: one type check and one lint for defects per language. The caller needs checkout at
   `fetch-depth: 0`, setup-python and Node. Pass
-  `base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}`. With
-  an empty base, the checks on added lines are skipped and the run stays green.
+  `base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}`. An
+  empty base on a dispatch, schedule or push run skips the checks on added lines and says so. An empty base on a
+  pull request or queue run is red. In CI a read that fails is red.
 - `zizmor`: audits the caller's workflows and actions with one pinned zizmor (input `paths`, default
   `.github/`). The caller needs checkout and pipx on PATH. `run.sh` holds the pin.
 - `playwright-setup`: installs the Playwright that a lockfile pins, and its browsers. No apt step by
@@ -528,7 +529,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    edited-tests job, which has a workflow file of its own and runs on drafts only. A workflow of its own that starts no
    test is no finding either: the `cancel-on-close` one (step 4) and the `claude-md-cites` one. Nor is a test job that
    only a label starts (step 4), when no rollup needs it.
-   A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
+   A job whose job-level `if:` ends in the `pr_full` clause stays in `needs:`, and `scope-skips` names it with `["pr_full"]`. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
    `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.

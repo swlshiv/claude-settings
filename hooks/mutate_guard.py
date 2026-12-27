@@ -343,6 +343,54 @@ MUTATIONS = [
      '                if first(header) or _PIPED_SHELL(header) or _runs_written_file(text, [header], runner)\n'
      '                or not _feeds_data(header, shells_only)]',
      '        keep = []', "guard", 'frozen shell: a heredoc body fed to bash, naming a cat-write onto the config settings'),
+    ("frozen-path: a relative target after an opening cd is judged in the session folder",
+     'predicate, _holds_frozen, leaves_cwd=True)', 'predicate, _holds_frozen)', "guard",
+     'frozen: from the pin, cd out and write a relative file is allowed'),
+    ("frozen-path: a cd followed by || moves the judged folder",
+     'and ends[0] in ("&&", ";", "\\n")', 'and True', "guard",
+     'frozen: from the pin, a write that runs when the cd fails is refused'),
+    ("frozen-path: a cd that does not open the command moves the judged folder",
+     'and parsed[0][0] in CD_WORDS', 'and True', "guard",
+     "frozen: from the pin, a cd inside a shell's heredoc moves no later write"),
+    ("frozen-path: a cd given two folders moves the judged folder",
+     'and len(bare[0]) == 2', 'and True', "guard",
+     'frozen: from the pin, a cd given two folders may fail, so the write stays refused'),
+    ("frozen-path: a sourced file cannot move the folder",
+     'word in (".", "source", "eval")', 'word in ()', "guard",
+     'frozen: from the pin, a sourced file may move back, so the write stays refused'),
+    ("frozen-path: a second folder move keeps the opening cd's folder",
+     'for word in words) == 1\n', 'for word in words) >= 1\n', "guard",
+     'frozen: from the pin, a second folder move keeps the write refused'),
+    ("frozen-path: the last segment's quoted text is read as code",
+     'or (last == len(kinds) - 1 and not _may_run_later(parsed, scans))):', '):', "guard",
+     'frozen: from the pin, a last printf whose text holds an arrow is allowed'),
+    ("frozen-path: any printer's quoted text is data, a later segment or not",
+     'or (last == len(kinds) - 1 and not _may_run_later(parsed, scans))):', 'or True):', "guard",
+     'frozen: a printed script that a later segment runs is still read'),
+    ("frozen-path: an opening cd moves a name the shell expands",
+     '_PLAIN_NAME.fullmatch(word) and ', '', "guard",
+     'frozen: from the pin, after an opening cd, a previous-folder tilde stays refused'),
+    ("frozen-path: an opening cd moves a child's own redirect",
+     '_only_redirected(raw, word)\n', 'True\n', "guard",
+     "frozen: from the pin, after an opening cd, a child shell's own redirect stays refused"),
+    ("frozen-path: a background job cannot run the last printf",
+     'any(_BACKGROUND.search(', 'any(False and _BACKGROUND.search(', "guard",
+     "frozen: a background job can run the last printf's script, so it is read"),
+    ("frozen-path: a trap cannot run the last printf",
+     'in ("trap", "coproc")', 'in ()', "guard",
+     "frozen: from the pin, a trap can run the last printf's script, so it is read"),
+    ("frozen-path: a background job keeps the opening cd's folder",
+     'and not _may_run_later(parsed, scans) and not _MAKES_LINK', 'and not _MAKES_LINK', "guard",
+     'frozen: an and-list in the background moves no later write'),
+    ("frozen-path: unread text keeps the opening cd's folder",
+     'leaves_cwd and not closed and', 'leaves_cwd and', "guard",
+     'frozen: a background job in text the scan cannot read moves no later write'),
+    ("frozen-path: a new link keeps the opening cd's folder",
+     'and not _MAKES_LINK.search(cmd)\n', '\n', "guard",
+     'frozen: from the pin, a link made after an opening cd keeps the write refused'),
+    ("frozen-path: PowerShell keeps the opening cd's folder",
+     'and not is_powershell(cmd) and _opens_with', 'and _opens_with', "guard",
+     'frozen: from the pin, a PowerShell write after an opening cd stays refused'),
     ("frozen-path: freeze nothing",
      '    if not path:\n        return False\n    try:\n        literal = _literal_resolved(path, cwd)\n'
      '        resolved = _resolved(path, cwd)',
@@ -3203,10 +3251,6 @@ MUTATIONS = [
      'rule.lower() in SERVICE_NEVER', 'False', "override", "in service: a guard.py grant lifts no handoff"),
     # THE VETO AND THE TAKE (decision owner-override). never_lifted names the acts an override may not lift, and
     # override.take reads the one-act override. A mutant that lifts a never-lifted act, or reads no override, must go red.
-    ("never-lifted: a shell kill of pid 1 is liftable, so an override reaches it",
-     'or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))',
-     'or False',
-     "guard", 'override: a kill of pid 1 ends with the no-override line'),
     ("never-lifted: a write of the frozen config settings is liftable, so an override reaches it",
      '            if is_frozen(target, cwd):\n                return True\n        if ((role',
      '        if ((role',
@@ -4415,7 +4459,7 @@ if not passed:
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
-MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+MAILAUDIT_SELECT = ["python3", SHARED_PICKER, "--profile", "mailaudit", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
@@ -4521,6 +4565,12 @@ REPLAY_PROFILES = {
             "argv": ["node", "{suite}"], "classify": "fail_line",
             "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
             "sparse_skip": [], "select": MAILAUDIT_SELECT,
+            # repo-config reads every file under both folders for a dialog call. extension-ui reads options.html by a
+            # name that two files bear.
+            "picks": {"src/": ["test/repo-config.test.mjs"], "extension/": ["test/repo-config.test.mjs"],
+                      "extension/options.html": ["test/extension-ui.test.mjs"]},
+            # It drives the whole app and runs past the suite timeout.
+            "last_resort": ["test/app.test.mjs"],
         },
         "swift": {
             "code": r"\.swift$", "tests": r"^native/(ManifestKit/Tests|ManifestUITests)/([^/]+/)*[^/]*Tests\.swift$",
