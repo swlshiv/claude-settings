@@ -971,10 +971,13 @@ class Ios(unittest.TestCase):
             self.assertEqual(self.grade(repo, "ci checks"), "pass")
 
     def test_a_compile_that_no_unlabeled_ready_pull_request_starts_is_no_ci_check(self):
-        job_if = "    if: ${{ needs.scope.outputs.macos == 'true' }}\n"
+        # The `if:` of the template's macos job, read by job and key, so a new condition needs no edit here.
+        found = re.search(r"^  macos:\n(?:    .*\n)*?(    if: \$\{\{ .+ \}\}\n)", self.text(self.gold(), self.FLOW), re.M)
+        self.assertIsNotNone(found, "the template's macos job has no one-line if: ${{ }}")
+        job_if = found.group(1)
         types = "    types: [opened, synchronize, reopened, ready_for_review]\n"
         label = "    if: ${{ contains(github.event.pull_request.labels.*.name, 'ios') }}\n"
-        ready = "    if: ${{ needs.scope.outputs.macos == 'true' && !github.event.pull_request.draft }}\n"
+        ready = job_if.replace(" }}\n", " && !github.event.pull_request.draft }}\n")
         with self.subTest(control="a ready pull request starts it"):
             self.assertEqual(self.grade(self.edit(self.gold(), self.FLOW, job_if, ready), "ci checks"), "pass")
         for case, edits in (("if: false", ((job_if, "    if: false\n"),)),
