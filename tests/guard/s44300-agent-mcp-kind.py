@@ -41,6 +41,9 @@ AMK_READS = tuple(AMK_CONNECTOR + short for short in (
 # Reads that agents make whose names the shape misses, so each passes by its exact name.
 AMK_READS += ("mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list") + tuple(
     "mcp__github__" + short for short in ("pull_request_read", "issue_read", "actions_get", "actions_list"))
+# The APK reads of the `rea` server, each by its exact name on that server alone.
+AMK_REA_READS = ("inspect_android_class", "inspect_android_package", "trace_android_references")
+AMK_READS += tuple("mcp__rea__" + short for short in AMK_REA_READS)
 # An act on the allowed list.
 AMK_ACTS = (
     # copy-of: hooks/shared_names.py: written out, so a tool dropped from AGENT_ACTS fails its allow case here
@@ -117,6 +120,9 @@ AMK_REFUSED = tuple((name, {}) for name in (
     AMK_CONNECTOR + "delete_saved_search", AMK_CONNECTOR + "find_and_replace", AMK_CONNECTOR + "getaway",
     AMK_CONNECTOR + "read_and_archive",
 ))
+# The app raises its own card for this one, though its name has the shape of a read.
+AMK_REFUSED += (("mcp__ccd_session_mgmt__read_cloud_session", {}),)
+AMK_REFUSED += tuple((AMK_CONNECTOR + short, {}) for short in AMK_REA_READS)
 # These inputs pass the page, merge and draft rules, so the session's control reads this rule alone.
 AMK_REFUSED += (("mcp__claude-artifacts__db_delete", AMK_PAGE),
                 ("mcp__ccd_pr__set_auto_merge", {"enabled": False}),
