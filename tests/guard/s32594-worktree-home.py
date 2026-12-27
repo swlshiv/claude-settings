@@ -357,7 +357,7 @@ LOG_CHECKS_EXTRA.append(("other-checkout: an owner override lifts a stranded cwd
 # own scratchpad worktree (an agent call gets no scratchpad exemption). Each row is one registered case,
 # so a failure names one form. An agent row first asserts its scope: the recording call from its own
 # lane is allowed and writes its home record, so the verdict read is the agent rule's, not a missing home.
-# Decision: an-agent-outside-its-home-tree-must-stop (other-checkout).
+# Decision: agent-outside-home-tree-stops (other-checkout).
 GCX_HOME = "gcxhome01"                 # the agent whose worktree is the recorded home
 GCX_SIB = "gcxsib02"                   # a sibling agent's worktree: another checkout of the same clone
 GCX_SESSION = "gcx-session-0001"       # a session id in the shape SESSION_ID_RE accepts

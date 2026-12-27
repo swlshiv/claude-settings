@@ -1052,7 +1052,7 @@ class Flow(Env):
     def test_afterMerge_runs_in_git_bash_not_the_wsl_stub(self):
         """after_merge() runs its commands in resolve_program("bash"). On Windows, CreateProcess
         searches C:\\Windows\\System32 before PATH, and that folder holds the WSL launcher stub,
-        not Git Bash (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub; the lookup's one
+        not Git Bash (decision windows-bash-may-be-wsl-stub; the lookup's one
         home is hooks/git_bash.py). A command that
         prints $OSTYPE tells the two apart: Git Bash (MSYS/MINGW) says "msys" or "msys-...", the
         WSL stub says "linux-gnu". The redirect target is a bare relative name so this case does
@@ -1135,7 +1135,7 @@ class Flow(Env):
     def test_after_merge_with_no_git_bash_reads_as_a_failed_command(self):
         """resolve_program names a path that holds no file when no Git Bash is found. The merge has landed, so a bash that cannot
         start is a failed command: after_merge returns False and prints the line, and never raises (decision
-        bare-bash-on-windows-can-resolve-to-the-wsl-stub)."""
+        windows-bash-may-be-wsl-stub)."""
         missing = os.path.join(self.t, "no-git-bash", "bash.exe")
         buf = io.StringIO()
         with unittest.mock.patch.object(merge, "resolve_program", lambda name, env=None: missing), contextlib.redirect_stdout(buf):

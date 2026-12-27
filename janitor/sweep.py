@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The machine-wide janitor sweep.
 
-Governed by the-janitor-is-one-machine-wide-sweep. Reaps local branches that hold no unique work
+Governed by janitor-one-machine-wide-sweep. Reaps local branches that hold no unique work
 (also an only-copy one, once origin holds it) and removes git worktrees that no session still uses, across every repository the sweep is
 pointed at, or discovers. Removal limits: when-a-worktree-may-be-removed. The orphan stop:
-unattended-sweep-stops-proven-orphans.
+sweep-stops-proven-orphans.
 
 Every keep-or-reap boolean comes from hooks/git_reads.py's own primitives (`resolve_default_base`,
 `session_is_live`, the `branch_*` tests, `worktree_locked`, `porcelain`): dirty, locked, live,
@@ -100,7 +100,7 @@ except ImportError:  # guard.py imports this file for its sim-boot refusal; a mi
 OPTOUT_FILENAME = os.path.join(".claude", "janitor.json")
 DEFAULT_PROTECTED_PREFIXES = ("backup/",)
 TOMBSTONE_REF_PREFIX = "refs/janitor/reaped/"
-TOMBSTONE_TTL_DAYS = 365  # time-pinned-ok: the owner's ruled restore window for a reaped branch (decision the-janitor-is-one-machine-wide-sweep); no outside system sets it
+TOMBSTONE_TTL_DAYS = 365  # time-pinned-ok: the owner's ruled restore window for a reaped branch (decision janitor-one-machine-wide-sweep); no outside system sets it
 TOMBSTONE_TTL_MS = TOMBSTONE_TTL_DAYS * 24 * 60 * 60 * 1000
 # The per-OS process reads the dead ref lock check shares (hooks/git_reads.py).
 _process_cwd_linux = git_reads._process_cwd_linux
@@ -873,7 +873,7 @@ def _hidden_edit_keep(path: str):
 
 def _merged_read(where: str, path: str, batch=None):
     """True when HEAD in PATH holds no commit the default branch lacks, by ancestry or by patch
-    (docs/decisions/a-branch-is-redundant-by-patch-not-by-ancestry.md). False when it holds one. None
+    (docs/decisions/branch-redundant-by-patch.md). False when it holds one. None
     when git could not tell. HEAD is read in the worktree itself, never in WHERE. One home: the
     strict keep and the unpushed keep both ask it. BATCH (`merged_batch`) holds the commits that
     are in the default branch: a HEAD in it is merged with no further read. Any other HEAD is
@@ -900,7 +900,7 @@ def _merged_read(where: str, path: str, batch=None):
 def _strict_keep(where: str, path: str, idle, batch=None, fast=False):
     """The keep decision a run adds unless a person passed --attended, or None when the tree is merged and idle.
     Merged: HEAD holds no commit the default branch lacks, by ancestry or by patch
-    (docs/decisions/a-branch-is-redundant-by-patch-not-by-ancestry.md). Pushed alone is not merged,
+    (docs/decisions/branch-redundant-by-patch.md). Pushed alone is not merged,
     except after STRICT_UNMERGED_IDLE_SECONDS: the caller already kept an unpushed tree, so an
     unmerged tree here is pushed. FAST: no push was read, so an unmerged tree is always kept."""
     merged = _merged_read(where, path, batch)
@@ -1280,7 +1280,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     # live Claude session is.
     #
     # A single PID whose own cwd read fails is OUT OF SCOPE, not a keep
-    # (unattended-sweep-stops-proven-orphans): keeping on it would refuse to reap anything on a
+    # (sweep-stops-proven-orphans): keeping on it would refuse to reap anything on a
     # machine where many processes belong to another account. Same on POSIX and Windows: both
     # dispatch through `process_cwd`. Only the WHOLE enumeration failing (`processes_in`
     # returning `(None, None)`) means keep-everything.
@@ -1953,7 +1953,7 @@ def _matching_checkout(cwd: str, checkout_paths):
 def _under_agent_worktree(cwd: str) -> bool:
     """True when CWD sits under a `.claude/worktrees/<name>` checkout. No session record names a
     agent, so the sweep cannot tell a running agent's worktree from an ended one. It leaves
-    those folders to janitor/agent_end_reap.py (agent-end-reap-stops-what-a-finished-agent-left),
+    those folders to janitor/agent_end_reap.py (agent-end-reap-stops-leftovers),
     which runs when the harness says the agent ended."""
     parts = os.path.normcase(os.path.realpath(cwd)).replace("\\", "/").split("/")
     claude, worktrees = os.path.normcase(".claude"), os.path.normcase("worktrees")
@@ -3103,7 +3103,7 @@ def processes_in(path: str):
     when the pid ENUMERATION itself failed: keep everything and remove no worktree.
 
     A single pid whose OWN cwd cannot be read is OUT OF SCOPE, never a reason to keep
-    (unattended-sweep-stops-proven-orphans). `unreadable_pids` is still returned, so a caller
+    (sweep-stops-proven-orphans). `unreadable_pids` is still returned, so a caller
     MAY report how many were skipped, but `decide_worktree` does not let it block a removal.
     Identical on POSIX and Windows: both dispatch through this same `process_cwd`."""
     if sys.platform == "darwin":

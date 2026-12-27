@@ -3145,7 +3145,7 @@ def case_bold_or_parenthesized_cost_question_is_not_judged_off_sample():
 
 # verification-report-unknown-reads: a reply that says a change matches main, is main's own, or is no worse than main is
 # judged, unless the reply cites a read of origin/main (a path:line on main or a main screenshot). The judge reads the
-# claim; a regex on reply prose cries wolf (decision reply-judge-samples-never-refuses).
+# claim; a regex on reply prose cries wolf (decision reply-judge-never-refuses).
 MAIN_RULE = "verification-report-unknown-reads"
 MAIN_CLAIM_REPLY = (  # the claim, with no read of main behind it
     "> **Done**\n> BUILT: the settings layout, commit abc1234. It is main's own layout, no worse than main.\n"
@@ -3456,7 +3456,7 @@ def case_the_prompt_does_not_keep_a_model_switch_for_the_owner():
 
 
 # --------------------------------------------------------------------------- the Reads list
-# The older prompt carries the reads the session made since its last compaction (decision reply-judge-samples-never-refuses,
+# The older prompt carries the reads the session made since its last compaction (decision reply-judge-never-refuses,
 # "Read list"), so verification-report-unknown-reads can flag a bare claim that no read backs. A transcript is JSON lines.
 # Each read is an assistant record holding one tool_use, and the tool_result that answers it follows.
 
@@ -3554,7 +3554,7 @@ def new_rules_and_claim_only(run):
 
 def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
     reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"}),
-             read_of("docs/decisions/reply-judge-samples-never-refuses.md")]
+             read_of("docs/decisions/reply-judge-never-refuses.md")]
     run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG}),
                    transcript=read_records(reads))
     check("bare claim: Stop 1 judges the older rules", carries_older_rules(run), run.calls)

@@ -227,6 +227,50 @@ LOG_CHECKS_EXTRA.append(("lane-closes-after-records: an archive copy of a strand
                          archive_copy_reads_case))
 
 
+def desk_cost_case():
+    """The git starts of the desktop arm, counted in process: a landed label branch that its folder has checked out costs
+    one; a landed label branch whose folder is gone costs at most three; a landed worktree- branch at most four; neither
+    reads origin. A lane cleared by an archive copy reads origin once. No call writes a file."""
+    guard_merge = _load_guard_merge()
+    materialize(DESK_MAIN)
+    held = desk_tree("cost-label")
+    if not os.path.isdir(held):
+        desk_git_at(DESK_MAIN, "worktree", "add", "-q", "-b", "cost-label", held, "main")
+        desk_git_at(DESK_MAIN, "branch", "cost-gone", "main")
+    real_popen = subprocess.Popen
+    starts = []
+
+    class CountingPopen(real_popen):
+        def __init__(self, args, *rest, **kwargs):
+            if isinstance(args, (list, tuple)) and os.path.basename(str(args[0])).lower() in ("git", "git.exe"):
+                starts.append([str(part) for part in args])
+            real_popen.__init__(self, args, *rest, **kwargs)
+
+    before = tree_files(DESK_MAIN, DESK_MAIN + "-origin")
+    notes = []
+    # (label, least and most git starts, ls-remote reads)
+    for label, least, most, remote in (("cost-label", 1, 1, 0), ("cost-gone", 1, 3, 0), ("r1-label", 1, 4, 0),
+                                       ("r4-label", 1, 8, 1)):
+        record = json.loads(desk_record(DESK_LANE, parent=DESK_PARENT, branch=label, worktree=desk_tree(label)))
+        del starts[:]
+        with mock.patch.object(subprocess, "Popen", CountingPopen):
+            hit = guard_merge._desktop_archive_hit([record])
+        if hit is not None:
+            return False, "%s: refused (%s), want allowed" % (label, hit[0])
+        remotes = sum("ls-remote" in argv for argv in starts)
+        if not least <= len(starts) <= most or remotes != remote:
+            return False, "%s: %d git starts and %d ls-remote, want %d to %d and %d" % (
+                label, len(starts), remotes, least, most, remote)
+        notes.append("%s: %d" % (label, len(starts)))
+    if tree_files(DESK_MAIN, DESK_MAIN + "-origin") != before:
+        return False, "the desktop arm wrote a file in the lane's clone or its origin"
+    return True, "git starts " + ", ".join(notes)
+
+
+LOG_CHECKS_EXTRA.append(("lane-closes-after-records: the desktop branch read costs its pinned git starts and writes no file",
+                         desk_cost_case))
+
+
 # The cost of archive_hit's transcript reads: one open of each transcript of the archive (the target's main transcript,
 # and for an agent's call the agent's own file beside it), each read once. The count is taken in process, on
 # builtins.open, so a second read of the same file shows as a second open of its path.
