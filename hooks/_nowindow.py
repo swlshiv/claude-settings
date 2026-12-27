@@ -369,7 +369,7 @@ def resolve_program(name, env=None):
     On Windows CreateProcess appends only .exe and never reads PATHEXT, so a bare `gh` misses a `gh.cmd` shim that is ahead on PATH (a test's stand-in
     gh): shutil.which covers that. A program found as a .cmd or .bat starts through cmd.exe, which reads & | < > ^ % in an argument as its own syntax:
     a caller that can meet such text in an argument quotes it itself. For `bash`, Windows also lists C:\\Windows\\System32 ahead of Git's own bin on PATH, and that folder holds the WSL launcher
-    stub, not Git Bash (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub), so bash comes from hooks/git_bash.py, the one home of that
+    stub, not Git Bash (decision windows-bash-may-be-wsl-stub), so bash comes from hooks/git_bash.py, the one home of that
     lookup. With no Git Bash, `bash` comes back as Git's usual install path, never the launcher. On POSIX this is plain shutil.which. For any other
     program `name` itself comes back when PATH holds no such program, so the start fails the way a bare name does."""
     env = env or os.environ

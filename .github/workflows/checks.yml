@@ -1795,6 +1795,8 @@ jobs:
     # The compliance probe suite of checks-5, split off for wall time, in four shards side by side (COMPLIANCE_SHARD).
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
+    outputs:
+      tree: ${{ steps.shard_tree.outputs.tree }}
     permissions:
       contents: read
       actions: read
@@ -1844,6 +1846,12 @@ jobs:
       - name: Wait for every suite
         wait-all:
 
+      # The tree the four shards tested (HEAD does not move while they run). The Debt retire check reads it for its proof; its if is the shards' own, so shards that skipped leave it empty, and an empty tree proves nothing.
+      - name: Record the tree the shards test
+        id: shard_tree
+        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_compliance_probes.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
         if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
@@ -1852,15 +1860,15 @@ jobs:
           job: checks-14
           early-red: true
 
-  # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard to read their results and trees
-  # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any shard result, and a shard that failed or skipped
-  # leaves the proof empty, so the check runs the guard suite itself. A comment-only run still starts it. lint/test_windows_split.py DebtRetireJob pins the needs and the if.
+  # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard, and for the compliance probe job
+  # (checks-14), to read their results and trees (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any
+  # result of theirs, and one that failed or skipped leaves its suite out of the proof, so the check runs that suite itself. A comment-only run still starts it. lint/test_windows_split.py DebtRetireJob pins the needs and the if.
   # The check runs on the merge queue's group run, and on a ready pull request run that is not the fast form (a base with no queue). A draft
   # never runs it: its guard shards skip, so the check would run the guard suite itself. The checkout and setup skip on any other event.
   checks-debt-retire:
     name: "Linux: debt retire check"
     runs-on: ubuntu-latest
-    needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
+    needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4, checks-14]
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     # The unproven path runs the whole guard suite itself, one process per CPU. In one process it took 102 min (decision debt-close-runs-retire).
     permissions:
@@ -1933,8 +1941,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # With no shard proof the guard suite runs here. Named as a shard, it takes one process per CPU; a suite that narrows it keeps one.
           GUARD_SHARD: 1/1
-          # The guard suite's path when all four guard shards succeeded, the scope flag says they ran (a shard whose steps all skip reads success), and every shard's tested tree equals the debt step's tree; else empty, and the check runs it.
-          DEBT_RETIRE_SHARD_PROVEN: ${{ needs.checks-guard.result == 'success' && needs.checks-guard-2.result == 'success' && needs.checks-guard-3.result == 'success' && needs.checks-guard-4.result == 'success' && needs.scope.outputs.checks_guard == 'true' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-guard.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-2.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-3.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-4.outputs.tree == steps.debt_proof_tree.outputs.tree && 'hooks/test_guard.py' || '' }}
+          # Each suite whose own jobs proved it, blank separated; a suite left out runs here. The guard suite: all four guard shards succeeded, the scope flag says they ran (a shard whose steps all skip reads success), and every shard's tested tree equals the debt step's tree.
+          # The compliance probe suite: checks-14 succeeded and its tested tree equals the debt step's tree (empty when its suite steps skipped).
+          DEBT_RETIRE_SHARD_PROVEN: ${{ needs.checks-guard.result == 'success' && needs.checks-guard-2.result == 'success' && needs.checks-guard-3.result == 'success' && needs.checks-guard-4.result == 'success' && needs.scope.outputs.checks_guard == 'true' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-guard.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-2.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-3.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-4.outputs.tree == steps.debt_proof_tree.outputs.tree && 'hooks/test_guard.py' || '' }}${{ needs.checks-14.result == 'success' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-14.outputs.tree == steps.debt_proof_tree.outputs.tree && ' lint/test_compliance_probes.py' || '' }}
         # Main's copy of the classifier and what it imports or runs (lint/, hooks/, and bin/verdict, which holds the hang stop for each Retire suite) runs, so a PR cannot rewrite the check that judges its own close.
         # The run is more than one lint command, so `ci-job checks --lint` (lane lint, the small base move) never runs it: it reads the PR body, which only CI has (decision debt-close-runs-retire).
         run: |
@@ -3546,6 +3555,10 @@ jobs:
       - name: Zsh variable modifier suite
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         run: python3 hooks/test_guard_zsh_var.py
+
+      - name: Amend suite
+        if: ${{ needs.scope.outputs.checks_guard == 'true' }}
+        run: python3 hooks/test_guard_amend.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)

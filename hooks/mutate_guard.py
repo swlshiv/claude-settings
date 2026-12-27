@@ -1780,7 +1780,7 @@ MUTATIONS = [
      "guard", "pointer: checkout of a branch in the pointer checkout is refused"),
 
     # RULE 0, worktree-home. Each mutant breaks one clause of
-    # docs/decisions/an-agent-outside-its-home-tree-must-stop.md. Each names the one case that kills it,
+    # docs/decisions/agent-outside-home-tree-stops.md. Each names the one case that kills it,
     # mostly `worktree_home_case`, the whole sequence: the bare family prefix ran every worktree-home case, 40 s a mutant.
     ("worktree-home: the first call from inside the worktree never writes the home record",
      '    if path_is_inside(cwd, candidate) is True:\n        write_agent_home(cwd, agent_id, candidate)',
@@ -4319,6 +4319,8 @@ GUARD_MODULE_DROPPED_SUITES = {
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
+    "hooks/guard_amend.py": "its cases are in hooks/test_guard_amend.py, which runs guard.py whole; no family of test_guard.py "
+                            "holds a case of its rule",
     "hooks/guard_zsh_var.py": "its cases are in hooks/test_guard_zsh_var.py, which runs guard.py whole; no family of test_guard.py "
                               "holds a case of its rule",
 }

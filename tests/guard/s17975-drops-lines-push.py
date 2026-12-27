@@ -127,6 +127,7 @@ def _build_dl_amend():
     _cmk_pushed(DL_AMEND, {"a.txt": "base\n"})
     _dl_commit(DL_AMEND, "m.txt", "m\n", "Tip commit", DL_WHY, DL_CO)
     _dl_must(DL_AMEND, "HEAD", False, "the unpushed tip is misplaced")
+    write(os.path.join(DL_AMEND, "msg.txt"), "subj\n\n" + DL_WHY + "\n\n" + DL_CO + "\n")
 
 
 def _build_dl_same():
@@ -241,7 +242,7 @@ sh("drops-lines-trailer: a push to main with a misplaced line is denied by force
 dl_allow("a commit from a message file, -F, then a push, whose message the guard cannot read",
          VCS + " commit -F msg.txt && " + VCS + " push", DL_SAME)
 dl_allow("an amend from a message file, --amend -F, then a push, whose message the guard cannot read",
-         VCS + " commit --amend -F msg.txt && " + VCS + " push", DL_SAME)
+         VCS + " commit --amend -F msg.txt && " + VCS + " push", DL_AMEND)
 
 # A7: an amend that gives the misplaced tip a clean message, then a push. The message the amend writes is the tip's.
 dl_allow("an amend that gives a misplaced tip a clean message, then a push",
