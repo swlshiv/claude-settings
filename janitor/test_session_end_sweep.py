@@ -1367,21 +1367,21 @@ def assert_process_ends(case, link, what):
         case.assertEqual(data, b"", "%s sent data, so its end is not proved" % what)
 
 
-STOPPED = set()  # beat paths already stopped, so kill_holder stops each holder once
+STOPPED = set()  # stem paths already stopped, so kill_holder stops each holder once
 
 
 def kill_holder(pid):
     """Stop each holder this suite started with `pid`, once. The stop file ends the holder's loop on every
     platform. Off Windows a shell `kill` also runs, since the pid is the shell's `$!`; a `kill` that finds
     no process does nothing. On Windows the MSYS pid is not a Windows pid, so only the stop file is used."""
-    beats = [beat for held, beat in HOLDERS if held == pid and beat not in STOPPED]
-    if not beats:
+    stems = [stem for held, stem in HOLDERS if held == pid and stem not in STOPPED]
+    if not stems:
         return
-    for beat in beats:
-        write(beat + ".stop", "")
+    for stem in stems:
+        write(stem + ".stop", "")
     if os.name != "nt":
         run_capped(["sh", "-c", 'kill "$1" 2>/dev/null; true', "sh", str(pid)], timeout=10)
-    STOPPED.update(beats)  # last: a stop that raised is retried by the next call, not skipped
+    STOPPED.update(stems)  # last: a stop that raised is retried by the next call, not skipped
 
 
 def spawn_orphan(cwd, env_entries=()):
@@ -1425,7 +1425,7 @@ def still_running(pid):
 
 def stop_holders():
     """At exit, stop each holder. Never raises, but a failed stop is printed, not hidden."""
-    for pid, _beat in HOLDERS:
+    for pid, _stem in HOLDERS:
         try:
             kill_holder(pid)
         except Exception as exc:
@@ -1530,7 +1530,7 @@ class SkippedCaseLeavesNoHolder(unittest.TestCase):
         with mock.patch.object(sys.modules[__name__], "run_capped", fake):
             result = spawn_orphan(os.path.join(ROOT, "scratch_" + name), [TAG + "=" + name])
         started = HOLDERS[before:]
-        for pid, _beat in started:
+        for pid, _stem in started:
             self.addCleanup(kill_holder, pid)
         self.assertEqual(len(started), 1, "spawn_orphan started no holder, so this case proved nothing")
         self.assertIsNone(result, "a case that skips must get None, not a pid")
@@ -1553,18 +1553,18 @@ class KillHolderStopsOnce(unittest.TestCase):
     belong to another process by then."""
 
     def test_a_second_kill_of_one_holder_sends_no_second_kill(self):
-        beat = os.path.join(ROOT, uuid.uuid4().hex + ".beat")
+        stem = os.path.join(ROOT, uuid.uuid4().hex + ".stem")
         sent = []
 
         def record(argv, timeout, **kwargs):
             sent.append(list(argv))
             return subprocess.CompletedProcess(argv, 0, "", "")
 
-        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4242, beat)]), \
+        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4242, stem)]), \
                 mock.patch.object(sys.modules[__name__], "run_capped", record):
             kill_holder(4242)
             kill_holder(4242)
-        self.assertTrue(os.path.exists(beat + ".stop"), "kill_holder wrote no stop file for its holder")
+        self.assertTrue(os.path.exists(stem + ".stop"), "kill_holder wrote no stop file for its holder")
         shell_kills = [argv for argv in sent if argv[:1] == ["sh"]]
         self.assertEqual(len(shell_kills), 0 if os.name == "nt" else 1,
                          "two kill_holder calls for one holder sent %d shell kills" % len(shell_kills))
@@ -1575,7 +1575,7 @@ class KillHolderRetriesAFailedStop(unittest.TestCase):
     Otherwise the at-exit stop skips the holder, and it runs on."""
 
     def test_a_failed_stop_file_write_is_retried(self):
-        beat = os.path.join(ROOT, uuid.uuid4().hex + ".beat")
+        stem = os.path.join(ROOT, uuid.uuid4().hex + ".stem")
         real_write = write
         calls = []
 
@@ -1588,19 +1588,19 @@ class KillHolderRetriesAFailedStop(unittest.TestCase):
         def no_kill(argv, timeout, **kwargs):
             return subprocess.CompletedProcess(argv, 0, "", "")
 
-        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4343, beat)]), \
+        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4343, stem)]), \
                 mock.patch.object(sys.modules[__name__], "write", flaky_write), \
                 mock.patch.object(sys.modules[__name__], "run_capped", no_kill):
             with self.assertRaises(OSError):
                 kill_holder(4343)
             kill_holder(4343)
-        self.assertTrue(os.path.exists(beat + ".stop"),
+        self.assertTrue(os.path.exists(stem + ".stop"),
                         "the retry after a failed stop write wrote no stop file, so the holder is never stopped")
 
     def test_a_failed_kill_is_retried(self):
         if os.name == "nt":
             self.skipTest("Windows sends no shell kill, so there is no kill to fail")
-        beat = os.path.join(ROOT, uuid.uuid4().hex + ".beat")
+        stem = os.path.join(ROOT, uuid.uuid4().hex + ".stem")
         sent = []
 
         def flaky_kill(argv, timeout, **kwargs):
@@ -1609,7 +1609,7 @@ class KillHolderRetriesAFailedStop(unittest.TestCase):
                 raise OSError("the first kill fails")
             return subprocess.CompletedProcess(argv, 0, "", "")
 
-        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4444, beat)]), \
+        with mock.patch.object(sys.modules[__name__], "HOLDERS", [(4444, stem)]), \
                 mock.patch.object(sys.modules[__name__], "run_capped", flaky_kill):
             with self.assertRaises(OSError):
                 kill_holder(4444)
@@ -1685,8 +1685,13 @@ class HookRunIsCapped(unittest.TestCase):
         """))
         server = listen()
         port = str(server.getsockname()[1])
-        self.addCleanup(lambda: assert_process_ends(self, accept_link(server), "the sweep the hook started"))  # runs last
-        self.addCleanup(kill_sweep, pid_path)  # runs first: the sweep this case started, by its own pid
+
+        def end_sweep():
+            link = accept_link(server)  # before the kill: Windows may drop a queued connection that is reset
+            kill_sweep(pid_path)  # the sweep this case started, by its own pid
+            assert_process_ends(self, link, "the sweep the hook started")
+
+        self.addCleanup(end_sweep)
         with self.assertRaises(AssertionError) as caught:
             run_hook({"hook_event_name": "SessionEnd", "cwd": repo},
                      env_extra={"JANITOR_SWEEP_PATH": patient, "FAKE_SWEEP_PID": pid_path, "FAKE_SWEEP_PORT": port},

@@ -1117,7 +1117,7 @@ run_hook() {
 # child exits. pull_lock prints its path for the fixture DIR $1.
 pull_lock() { printf '%s' "$1/home/.claude-cfg/.claude-settings-pull.lock"; }
 
-# Polls, up to 10 s, until the pull lock at $1 is gone. The child removes it at exit, which can come after settle returns.
+# Polls, up to 10 s, until the pull lock at $1 is gone. The child removes it at exit.
 wait_pull_lock_gone() {
   i=0
   while [ -e "$1" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
@@ -1302,7 +1302,7 @@ case29() {
   git -C "$d/clone" remote set-url origin "$d/no-such.git"
   # git's ls-remote waits for home/release; a wait that gives up leaves home/gate-expired.
   mkdir -p "$d/shim"
-  printf '#!/bin/sh\ncase " $* " in *" ls-remote "*) n=0; while [ ! -e "$HOME/release" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; [ -e "$HOME/release" ] || : > "$HOME/gate-expired" ;; esac\nexec "%s" "$@"\n' \
+  printf '#!/bin/sh\ncase " $* " in *" ls-remote "*) : > "$HOME/gated"; n=0; while [ ! -e "$HOME/release" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; [ -e "$HOME/release" ] || : > "$HOME/gate-expired" ;; esac\nexec "%s" "$@"\n' \
     "$(command -v git)" > "$d/shim/git"
   chmod +x "$d/shim/git"
   run_hook "$d" "" nowait || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
@@ -1310,6 +1310,7 @@ case29() {
   [ ! -e "$d/home/gate-expired" ] || why="$why; the hook waited for its detached work"
   : > "$d/home/release"
   settle
+  [ -e "$d/home/gated" ] || why="$why; the hook never reached the gate, so the case proves nothing about its return"
   [ "$hrc" -eq 0 ] || why="$why; hook exited $hrc: $hout"
   skip=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
   n=$(printf '%s\n' "$skip" | grep -c .)
