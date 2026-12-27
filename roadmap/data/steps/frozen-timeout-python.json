@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-27T14:02:00-06:00",
+ "id": "frozen-timeout-python",
+ "title": "A script that timeout hands to python3 is not read as shell commands",
+ "why": "Sessions run scratch scripts without a false refusal.",
+ "source": "Helper-guardrails lane, mail 0f7c556cd133, 13:54 CST Dec 27; note frozen-timeout-python-heredoc on pull request #5930.",
+ "note": "Waits on page item 1424. The answer goes to session local_4d5e8286-9e6f-43a3-b01f-95a8880b48ad."
+}
