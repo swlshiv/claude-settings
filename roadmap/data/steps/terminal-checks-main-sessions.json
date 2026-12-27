@@ -1,0 +1,12 @@
+{
+ "id": "terminal-checks-main-sessions",
+ "title": "The shell checks judge a main session's terminal panel commands too, if the owner says so",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T20:31:52-06:00",
+ "why": "A terminal panel command skips the checks every shell command gets.",
+ "source": "helper-guardrails lane, 20:31 CST Dec 26, a question for the owner.",
+ "note": "Waits on the owner's page answer. Would be its own pull request on lane/helper-guardrails."
+}
