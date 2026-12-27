@@ -5186,12 +5186,30 @@ class RecordRows(unittest.TestCase):
     def lines(repo, old, *lines):
         return repo.write(old, "".join(line + "\n" for line in lines)).publish()
 
+    def rolled_out(self, repo, old):
+        """The old notes file's new path, with the roll-out staged: the mark, and a `git mv` of the file."""
+        repo.write(EXTRAS, json.dumps({"kinds": {}, "rolled-out": True}))
+        new = layout.path(repo.root, "debt-notes")
+        self.assertNotEqual(new, old, "the roll-out moves the old notes file")
+        os.makedirs(os.path.join(repo.root, os.path.dirname(new)), exist_ok=True)
+        repo.git("mv", old, new)
+        return new
+
     def test_a_line_added_or_edited_after_the_first_note_is_a_gap(self):
         repo, old = self.noted()
         self.lines(repo, old, "- 1: one", "- 2: two, edited", "- 3: late")
         code, out = repo.run("slugs")
         self.assertEqual(code, 1, "a late line of the old notes file is not a gap: " + out)
         self.assertEqual(self.items(out), [self.LATE % (old, 2), self.LATE % (old, 3)], out)
+        for case, apart in (("added with the move", False), ("added after the move", True)):
+            with self.subTest(case=case):
+                repo, old = self.noted()
+                new = self.rolled_out(repo, old)
+                if apart:
+                    repo.commit("roll out")
+                self.lines(repo, new, "- 1: one", "- 2: two", "- 3: late")
+                code, out = repo.run("slugs")
+                self.assertEqual((code, self.items(out)), (1, [self.LATE % (new, 3)]), out)
 
     def test_a_late_line_stays_a_gap_when_every_note_file_is_gone(self):
         repo, old = self.noted()
@@ -5215,6 +5233,12 @@ class RecordRows(unittest.TestCase):
             repo.write("%s/first.md" % layout.path(repo.root, "notes"), "- first: a note\n").publish()
             code, out = repo.run("slugs")
             self.assertEqual((code, self.items(out)), (0, []), out)
+        with self.subTest(case="the file moved by the roll-out"):
+            repo, old = self.noted()
+            self.rolled_out(repo, old)
+            repo.publish()
+            code, out = repo.run("slugs")
+            self.assertEqual((code, self.items(out)), (0, []), "a move with no change reads as late lines: " + out)
 
     def test_a_child_with_no_record_and_no_note_file_is_na(self):
         repo = Repo(self, origin=True).write("src/a.py").publish()
