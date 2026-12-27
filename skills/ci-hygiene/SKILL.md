@@ -527,7 +527,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    edited-tests job, which has a workflow file of its own and runs on drafts only. A workflow of its own that starts no
    test is no finding either: the `cancel-on-close` one (step 4) and the `claude-md-cites` one. Nor is a test job that
    only a label starts (step 4), when no rollup needs it.
-   A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs reads: .github -->
+   A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
    `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.
@@ -583,7 +583,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     Any other scope flag or trigger guard at job level is a finding. It skips a needed job. A job that
     no rollup needs is judged by items 1 and 2 instead, so do not flag it here. <!-- hand:ci-job-ifs reads: .github -->
 13. If sessions wait on this repo's CI, is the last job `ci-done`, with `needs:` every other job and a
-    call to `ci-done-comment`? Read the last job block. A repo no session waits on answers n/a. <!-- hand:ci-done n/a reads: .github -->
+    call to `ci-done-comment`? Read the last job block. A repo no session waits on answers n/a. <!-- hand:ci-done n/a -->
 14. Can each check step turn its job red? Run `grep -nE "\| *(tail|head)" .github/workflows/*.y*ml`. A `run:` that pipes a
     check into `tail` or `head` without `set -o pipefail` is a no. Run `grep -nE -e "continue-on-error" -e "\|\| *true" .github/workflows/*.y*ml`.
     A check step with `continue-on-error`, or with a `|| true` that can hide the check's own failure, is a no, unless a
@@ -597,7 +597,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     `run.sh` holds the pin. No version and no shared action is a no. <!-- hand:ci-audit-step reads: .github -->
 16. Does each `fetch-depth: 0` name the step that reads history? Run
     `grep -n -B4 "fetch-depth: 0" .github/workflows/*.y*ml`. A checkout with no reader named is a no
-    (step 21). <!-- hand:ci-fetch-depth reads: .github -->
+    (step 21). <!-- hand:ci-fetch-depth -->
 17. Did this run of the skill run `pick_check.py` on the repo (step 22), with each finding fixed or
     recorded? A `missing-test` or `pick-miss` line is a finding. Any other non-zero exit is
     unknown. <!-- probe:test-pick -->
