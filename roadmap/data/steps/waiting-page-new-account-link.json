@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "status": "doing",
- "updatedAt": "2026-12-27T14:07:03-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-27T15:02:08-06:00",
  "id": "waiting-page-new-account-link",
  "title": "The waiting page is rebuilt on the new account and main points at it",
  "why": "The owner switched accounts and the old page is not readable there.",
  "source": "Owner, 13:50 CST Dec 27, triage takeover chat.",
- "note": "Page https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS. Open: pull request #5993 (link in the registry), then the export of the page copy."
+ "note": "Page https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS. Done check green on main: #5993 (b6ec7bbe6). Page copy exported, commit a88f6a2c81."
 }
