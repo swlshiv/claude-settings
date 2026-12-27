@@ -193,7 +193,7 @@ def queue_clash(host, wt, n, sha, base_ref):
         named = ", ".join(f"#{m} (head {head[:9]})" for m, head in held)
         entries_word = "a merge-queue entry ahead of it that has" if len(held) == 1 else "merge-queue entries ahead of it that have"
         carried = (f"the head {sha[:9]} of #{n} holds the commits of {entries_word} not merged: {named}. GitHub's queue has dropped such pull requests with no clear reason.{unread_text} "
-                   f"Nothing was enqueued. Run again once {' and '.join(f'#{m}' for m, _ in held)} {'has' if len(held) == 1 else 'have'} merged; the same head can be queued then {_m.QUEUE_CITE}")
+                   f"Nothing was enqueued. Run again once {' and '.join(f'#{m}' for m, _ in held)} {'has' if len(held) == 1 else 'have'} merged; the branch needs no new work {_m.QUEUE_CITE}")
     lines = []
     for m, head, files in clashes:
         pages = bool(files) and all(f in _m.GENERATED_PAGES for f in files)
