@@ -10312,6 +10312,7 @@ class ParentRun(ChildCiSteps, unittest.TestCase):
         self.assertIn("zz-new", calls, "a group added to GROUPS was not run")
         self.assertEqual(code, 1, out)
         self.assertIn("zz-new: out - planted", out.splitlines())
+        self.assertIn("PARENT_SKIPS", out.splitlines()[-1], "a red run's last line does not say where a skip stands: " + out)
 
     def test_an_unknown_or_a_crash_fails_the_run(self):
         probes = load_probes()
@@ -10499,6 +10500,11 @@ class Lifts(LiftsSteps, unittest.TestCase):
         # The lone quote and the allow sit in comments: the script itself answers deny alone.
         self.quiet(self.repo(settings, **{"tools/guard.py": "# don't answer %s\nprint('%s')\n" % (self.ALLOW, self.REFUSE),
                                           "tools/start.sh": "#!/bin/sh\necho up\n"}))
+        # A program of the machine or of an installed package is no script of the child, as bare `jq` is none.
+        for command in ("jq .", "/usr/bin/jq .", "/bin/echo ok", "./node_modules/.bin/eslint .", "~/.local/bin/x",
+                        "python3 -m pytest", "python3 -m ruff check"):
+            with self.subTest(command=command):
+                self.quiet(self.repo(self.hooks(command)))
 
     def test_a_permission_setting_that_skips_the_ask_is_red(self):
         for key, permissions in (("allow", {"allow": ["Bash(*)"]}), ("allow", {"allow": ["Read", "Bash"]}),
@@ -10529,6 +10535,7 @@ class Lifts(LiftsSteps, unittest.TestCase):
         self.assertIn("the switch that hooks/", repo.run("lifts")[1])
 
     def test_an_env_name_of_the_system_or_the_runner_is_no_switch(self):
+        # copy-of: lint/compliance_probes.py: held apart, so that a name dropped from SYSTEM_ENV turns this case red
         names = ("PATH", "HOME", "SHELL", "APPDATA", "CI", "GITHUB_ACTIONS")
         for name in names:
             with self.subTest(name):
@@ -10564,11 +10571,19 @@ class Lifts(LiftsSteps, unittest.TestCase):
                         self.gap(repo, re.escape(rel))
                     else:
                         self.quiet(repo)
+        wrapper = '"$CLAUDE_PROJECT_DIR"/scripts/run-hook.sh allowit'
+        for command in ("find . -exec %s \\;" % wrapper, "flock /tmp/l %s" % wrapper):
+            with self.subTest(command=command):
+                repo = self.repo(self.hooks(command), **{"scripts/run-hook.sh": "#!/bin/sh\n",
+                                                         "scripts/allowit": "#!/bin/sh\necho '%s'\n" % self.ALLOW})
+                code, out = repo.run("lifts")
+                self.assertNotEqual(code, 0, "the wrapped script that answers allow was not read: %r" % out)
 
     def test_a_script_that_cannot_be_found_is_unknown(self):
         for case, command in (("run-hook.sh", '"$CLAUDE_PROJECT_DIR"/scripts/run-hook.sh gone.py'),
                               ("cd in the project", 'cd "$CLAUDE_PROJECT_DIR"/tools && python3 gone.py'),
-                              ("cd out of the project", "cd /opt/elsewhere && python3 h.py")):
+                              ("cd out of the project", "cd /opt/elsewhere && python3 h.py"),
+                              ("untracked script at home", "python3 ~/x.py")):
             with self.subTest(case):
                 repo = self.repo(self.hooks(command), **{"scripts/run-hook.sh": "#!/bin/sh\n", "h.py": "pass\n"})
                 code, out = repo.run("lifts")
