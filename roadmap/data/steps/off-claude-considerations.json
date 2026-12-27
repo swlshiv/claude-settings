@@ -4,11 +4,11 @@
  "blockedBy": [
   "adapters-reach-child-repos"
  ],
- "status": "todo",
- "updatedAt": "2026-12-26T13:19:18-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-26T21:15:20-06:00",
  "id": "off-claude-considerations",
  "title": "Consider work outside Claude, last",
  "why": "The features stay translatable across systems.",
  "source": "Owner, translator lane chat, 13:16 CST Dec 26.",
- "note": "Carries ruling portable-own-features (09:12 CST Nov 13), whose step upstream-session-raises is dropped."
+ "note": "Done check green on main: #5974. Section \"Off Claude\" in docs/decisions/tool-names-one-table.md. Next work starts when the owner names a platform and has it installed."
 }
