@@ -204,6 +204,55 @@ sh("recovery: mv of an old stamped tree that no link points at is allowed",
    "mv " + OLD_PIN + " /tmp/aside", "allow", cwd=NOGIT)
 sh("recovery: rm -rf of an old stamped tree that no link points at is allowed",
    "rm -rf " + OLD_PIN, "allow", cwd=NOGIT)
+# A RELATIVE TARGET AFTER A `cd` BELONGS TO THE NEW FOLDER. A session that stands in the pin may `cd`
+# out and write. A write into the pin stays refused, and so does one after a `cd` that may not run.
+sh("frozen: from the pin, cd out and write a relative file is allowed",
+   "cd " + slash(NOGIT) + " && cat > coll.py <<'EOF'\nprint(1)\nEOF", "allow", cwd=LIVE_PIN)
+sh("frozen: from the pin, a relative write with no cd is refused",
+   "echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a relative write after a cd that may be skipped is refused",
+   "false && cd " + slash(NOGIT) + "; echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+# Only a `cd` that opens the command moves the judged folder. In each of these the write can still land in the pin.
+sh("frozen: from the pin, a write that runs when the cd fails is refused",
+   "cd " + slash(NOGIT) + " || echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a write after a negated cd is refused",
+   "! cd " + slash(NOGIT) + " && echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a cd inside a shell's heredoc moves no later write",
+   "bash <<'EOF'\ncd " + slash(NOGIT) + "\nEOF\necho x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a second folder move keeps the write refused",
+   "cd " + slash(NOGIT) + " && noglob cd " + slash(LIVE_PIN) + " && echo x > coll.py", "deny", "frozen-path",
+   cwd=LIVE_PIN)
+sh("frozen: from the pin, a cd given two folders may fail, so the write stays refused",
+   "cd " + slash(NOGIT) + " extra; echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a sourced file may move back, so the write stays refused",
+   "cd " + slash(NOGIT) + " && . ./back.sh && echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+# QUOTED TEXT THAT THE COMMAND CANNOT RUN LATER IS NOT A REDIRECT. The `->` sits in the last segment.
+sh("frozen: from the pin, a last printf whose text holds an arrow is allowed",
+   "git status; printf -- '- q -> answered\\n' >> " + slash(os.path.join(NOGIT, "inbox.md")),
+   "allow", cwd=LIVE_PIN)
+# Only the shell's own redirect onto a plain name is read in the cd's folder.
+for _label, _write in (("a previous-folder tilde", "echo x > ~-/coll.py"),
+                       ("a folder a substitution names", 'echo x > "$(git -C ' + slash(LIVE_PIN) + ' rev-parse --show-toplevel)/coll.py"'),
+                       ("a child shell's own redirect", "sh -c 'echo x > coll.py'"),
+                       ("a command that changes folder for its operand", "env -C " + slash(LIVE_PIN) + " tee coll.py"),
+                       ("a sourced file after a redirect", ">/dev/null . ./env.sh; echo x > coll.py")):
+    _name = "frozen: from the pin, after an opening cd, " + _label + " stays refused"
+    if os.name == "nt" and "~-" in _write:
+        # Windows Python expands `~-` as another user's home, so the guard reads no relative name there
+        skip_case(_name, "Windows expands ~- as a user's home")
+        continue
+    sh(_name, "cd " + slash(NOGIT) + " && " + _write, "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a trap can run the last printf's script, so it is read",
+   "trap 'sh s.sh' EXIT; printf 'echo x > " + CFG_SETTINGS + "' > " + slash(os.path.join(NOGIT, "s.sh")),
+   "deny", "frozen-path", cwd=LIVE_PIN)
+sh("frozen: from the pin, a link made after an opening cd keeps the write refused",
+   "cd " + slash(NOGIT) + " && ln -s " + slash(ROOT) + " " + slash(os.path.join(NOGIT, "up"))
+   + " && echo x > up/" + os.path.basename(LIVE_PIN) + "/coll.py",
+   "deny", "frozen-path", cwd=LIVE_PIN)
+add("frozen: from the pin, a PowerShell write after an opening cd stays refused", "deny", "frozen-path",
+    tool="PowerShell", cwd=LIVE_PIN, command="cd " + slash(NOGIT) + "; echo x > coll.py")
+sh("frozen: a printed script that a later segment runs is still read",
+   "printf 'echo x > " + CFG_SETTINGS + "' > s.sh; sh s.sh", "deny", "frozen-path", cwd=NOGIT)
 # A FOLDER IS A PIN ONLY WHEN ITS SIBLING CLONE HOLDS merge/install_from_main.sh, the script that
 # makes the pin (orchestrator call, 2026-10-17). The two marker files alone do not make one, so a
 # sibling with only settings.json, or only install.ps1, leaves `X-live` editable.
