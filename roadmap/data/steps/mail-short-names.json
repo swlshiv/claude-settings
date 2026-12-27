@@ -1,12 +1,12 @@
 {
  "id": "mail-short-names",
  "title": "Mail can be sent to a short role name, and an unknown address is refused",
- "status": "todo",
+ "status": "doing",
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "updatedAt": "2026-12-26T15:07:57-06:00",
+ "updatedAt": "2026-12-27T15:49:30-06:00",
  "why": "A full address is easy to get wrong, and mail to a wrong one is read by no one.",
  "source": "Lane mail-to-a-role, 15:03 CST Dec 26, a follow-up question for the owner.",
- "note": "Not built. Waits on the owner's page answer: mailbox work is held by decision mailbox-core-waits."
+ "note": "Not built. Waits on the owner's page answer: mailbox work is held by decision mailbox-core-waits. Dec 27 15:46 CST, page item 1415 b: build short names and step mail, in the page-move session, with the two mail parts of item 1426 a (hold lifted for those two; he also said \"Go\" in that chat, relayed; pull request 5082 is archived and closed once they are rebuilt)."
 }

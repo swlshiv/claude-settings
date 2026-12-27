@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "doing",
- "updatedAt": "2026-12-27T14:30:41-06:00",
+ "updatedAt": "2026-12-27T15:49:30-06:00",
  "id": "used-up-grants-sweep",
  "title": "A used-up one-time grant leaves the records by a check",
  "why": "Used-up grants go stale fast and stay on file.",
  "source": "Grants review session mail, 14:29 CST Dec 27. Owner, typed in that chat at 14:29 CST, relayed: \"yes these shoudl be mechanically swept out as they go stale fast\".",
- "note": "A check inside a process that already runs finds a used-up one-time grant. Lane: the grants review session (session_017No8scLxuhdPuf1ohSEEPn), planning now. Related: step prose-tending-contract, lint/check_debt_retire.py."
+ "note": "A check inside a process that already runs finds a used-up one-time grant. Lane: the grants review session (session_017No8scLxuhdPuf1ohSEEPn), planning now. Related: step prose-tending-contract, lint/check_debt_retire.py. Dec 27 15:46 CST, page item 1427, his comment: \"Fix this mechanically, keep them in one area, if we don't have an area for it, we need to set up an area.\" Told the grants session."
 }

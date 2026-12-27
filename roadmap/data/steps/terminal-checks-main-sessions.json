@@ -5,8 +5,8 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "updatedAt": "2026-12-26T20:31:52-06:00",
+ "updatedAt": "2026-12-27T15:49:30-06:00",
  "why": "A terminal panel command skips the checks every shell command gets.",
  "source": "helper-guardrails lane, 20:31 CST Dec 26, a question for the owner.",
- "note": "Waits on the owner's page answer. Would be its own pull request on lane/helper-guardrails."
+ "note": "Waits on the owner's page answer. Would be its own pull request on lane/helper-guardrails. Dec 27 15:46 CST, page item 1422 a: yes, add the shell checks to the terminal panel. No session is on it; queued."
 }
