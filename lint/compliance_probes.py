@@ -4164,11 +4164,12 @@ def ci_written_flag(script, env, output, event):
         return re.sub(r"\$\{(\w+)\}|\$(\w+)", lambda m: values.get(m.group(1) or m.group(2)) or "\0", word)
 
     for segment, end in zip(segments, ends):
-        case = re.match(r"case\s+.*?\sin(?=\s|$)\s*", segment)
-        if case:
-            frames.append(["case", True, True, False])
-            segment = segment[case.end():]
         while True:
+            case = re.match(r"case\s+.*?\sin(?=\s|$)\s*", segment)  # in this loop: it may follow `do` or `then`
+            if case:
+                frames.append(["case", True, True, False])
+                segment = segment[case.end():]
+                continue
             if any(frame[0] == "case" for frame in frames):
                 segment = re.sub(r"^\(?[^\s()\"'$=]*\)(?:\s+|$)", "", segment)  # an arm's pattern
             head = re.match(r"(then|do|else|fi|done|esac|\{|\})(?:\s+|$)", segment)
@@ -4781,7 +4782,12 @@ CI_GLOBAL_KEY = re.compile(r"\bglobalTimeout[ \t]*:[ \t]*")
 CI_SYNTAX_ONLY = re.compile(r"\b(?:ba|da|z)?sh[ \t]+-[a-z]*n[a-z]*[ \t]+[^;&|\n]*")  # `bash -n x.sh` runs nothing of x.sh
 CI_NUMBERS = re.compile(r"[\d_.]+(\s*\*\s*[\d_.]+)*")
 CI_PROBES = ("nc", "ncat", "netcat", "pg_isready")  # commands that only ask a server whether it answers
-CI_PINGS = (("mysqladmin", ["ping"]), ("redis-cli", ["ping"]))
+CI_PINGS = ("mysqladmin", "redis-cli")  # clients that only ask a server with their `ping` command
+CI_FILTERS = ("grep", "egrep", "fgrep", "jq", "head", "tail", "cut", "tr", "wc", "[", "[[", "test")  # only judge an answer
+# A quoted text or an escape, else a write of stdout (group 1 is its target); `2>` writes stderr.
+CI_STDOUT_TO = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<![\d<>])1?>>?\|?[ \t]*("[^"]*"|'[^']*'|[^\s;&|<>()]+)""")
+CI_NOT_KEPT = re.compile(r"""["']?(/dev/(null|stdout|stderr)|\d+|-)["']?""")  # a target that keeps nothing
+CI_EXEC_VALUE_FLAGS = ("-e", "--env", "--env-file", "-u", "--user", "-w", "--workdir", "--index", "--detach-keys")
 CI_IDLE = ("sleep", "echo", "printf", "true", ":", "break", "exit", "done")  # what a wait loop does besides asking
 
 
@@ -4791,11 +4797,11 @@ def ci_words(part):
     words = segment_tokens(strip_redirections(part))
     if words is None:
         return None
-    if words[:1] == ["case"] and "in" in words:
-        words = words[words.index("in") + 1:]
     while words:
         word = words[0]
-        if (word in CI_SHELL_WORDS and word not in (*CI_LOOP_STARTS, "done")) or word == "function" or ASSIGNMENT.match(word) or word.endswith("()") \
+        if word == "case" and "in" in words:
+            words = words[words.index("in") + 1:]
+        elif (word in CI_SHELL_WORDS and word not in (*CI_LOOP_STARTS, "done")) or word == "function" or ASSIGNMENT.match(word) or word.endswith("()") \
                 or (word.endswith(")") and "(" not in word):
             words = words[1:]
         else:
@@ -4803,8 +4809,9 @@ def ci_words(part):
     return ci_unwrap([GLUED_OPEN.sub("", words[0]), *words[1:]]) if words else words
 
 
-def ci_is_probe(words, depth=0):
-    """True when `words` only asks whether a server answers, itself or in the script it hands to another shell."""
+def ci_is_probe(words, depth=0, kept=False):
+    """True when `words` only asks whether a server answers, itself, in a container or in the script it hands to another
+    shell. `kept`: its stdout goes to a file or to a command that is no filter."""
     words = ci_unwrap(words)
     at = resolve_command(words)
     if at is None:
@@ -4812,28 +4819,33 @@ def ci_is_probe(words, depth=0):
     inner = "" if depth else nested_script(words)
     if inner:
         asked = "/dev/tcp/" in inner
-        for _, more in ci_commands(inner):
+        for _, more, keeps in ci_commands(inner):
             while more and more[0] in (*CI_LOOP_STARTS[1:], "!"):
                 more = more[1:]
             if more is None:
                 return False
-            if not more or more[0] in CI_IDLE:
+            if not more or more[0] in CI_IDLE or basename(more[0]) in CI_FILTERS:
                 continue
-            if not ci_is_probe(more, 1):
+            if not ci_is_probe(more, 1, keeps):
                 return False
             asked = True
         return asked
     name, rest = basename(words[at]), words[at + 1:]
     if any("/dev/tcp/" in word for word in words):
         return True
+    if name in ("docker", "docker-compose", "podman") and "exec" in rest:
+        more = rest[rest.index("exec") + 1:]
+        while more and more[0].startswith("-"):
+            more = more[2 if more[0] in CI_EXEC_VALUE_FLAGS else 1:]
+        return bool(more[1:]) and ci_is_probe(more[1:], depth, kept)  # the first word names the container
     if name == "curl":  # a curl that keeps what it reads is a download
-        kept = [rest[n + 1:n + 2] for n, word in enumerate(rest) if word == "--output" or re.fullmatch(r"-[A-Za-z]*o", word)]
+        saved = [rest[n + 1:n + 2] for n, word in enumerate(rest) if word == "--output" or re.fullmatch(r"-[A-Za-z]*o", word)]
         glued = [m.group(1) for m in (re.match(r"(?:--output=|-[fsSLkIv]*o)(.+)", word) for word in rest) if m]
-        return all(path == ["/dev/null"] for path in kept + [[path] for path in glued]) \
+        return not kept and all(path == ["/dev/null"] for path in saved + [[path] for path in glued]) \
             and not any(word == "--remote-name" or re.fullmatch(r"-[A-Za-z]*O[A-Za-z]*", word) for word in rest)
     if name == "wget":
         return "--spider" in rest
-    return name in CI_PROBES or (name, rest[-1:]) in CI_PINGS
+    return name in CI_PROBES or (name in CI_PINGS and "ping" in rest)
 
 
 def ci_cap_in(words):
@@ -4853,18 +4865,29 @@ def ci_capped_command(capped):
     return capped[after + 1:]
 
 
+def ci_keeps_stdout(part, piped_to):
+    """True when the command `part` writes its stdout to a file, or pipes it into `piped_to`, a command that is no filter."""
+    if any(found.group(1) and not CI_NOT_KEPT.fullmatch(found.group(1)) for found in CI_STDOUT_TO.finditer(part)):
+        return True
+    words = None if piped_to is None else ci_words(piped_to)
+    return piped_to is not None and not (words and basename(words[0]) in CI_FILTERS)
+
+
 def ci_commands(script, unread=None):
-    """[(text number, words or None)] of each simple command of `script` and of its substitutions, comments and heredoc bodies
+    """[(text number, words or None, its stdout is kept)] of each simple command of `script` and of its substitutions, comments and heredoc bodies
     aside. `unread`, a list, gets the text of each command that does not parse."""
     texts, too_deep = _substitutions("\n".join(uncommented(strip_heredoc_bodies(script))), arithmetic=False)
     found = [(0, None)] if too_deep else []
     for number, (text, _) in enumerate(texts):
-        for segment in split_segments(text):
-            for part in _ampersand_split(CI_FD_AMP.sub("", segment)):
+        ends = []
+        segments = split_segments(text, ends)
+        for segment, end, after in zip(segments, ends, [*segments[1:], ""]):
+            parts = _ampersand_split(CI_FD_AMP.sub("", segment))
+            for at, part in enumerate(parts, 1):
                 words = ci_words(part)
                 if words is None and unread is not None:
                     unread.append(part)
-                found.append((number, words))
+                found.append((number, words, ci_keeps_stdout(part, after if end == "|" and at == len(parts) else None)))
     return found
 
 
@@ -4873,16 +4896,16 @@ def ci_tests_or_builds(words, depth=0):
     if ci_hit_heavy(shlex.join(words)):
         return True
     inner = "" if depth else nested_script(words)
-    return bool(inner) and any(more and ci_tests_or_builds(more, 1) for _, more in ci_commands(inner))
+    return bool(inner) and any(more and ci_tests_or_builds(more, 1) for _, more, _ in ci_commands(inner))
 
 
 def ci_command_caps(script, depth=0, unread=None):
-    """[(capped words, warm-up)] of the shell `script`, None in place of the words of a command that does not parse.
+    """[(capped words, its stdout is kept)] of the shell `script`, None in place of the words of a command that does not parse.
     A server probe that a loop which sleeps tries again, and an inline loop of probes that sleeps, wait for a server: no cap
     on work."""
     found, loops = [], []  # a loop: [its caps, it sleeps]
     number = 0
-    for text, words in ci_commands(script, unread):
+    for text, words, kept in ci_commands(script, unread):
         if text != number:
             found += [cap for loop in loops for cap in loop[0]]
             number, loops = text, []
@@ -4895,7 +4918,7 @@ def ci_command_caps(script, depth=0, unread=None):
             if loops:
                 caps, sleeps = loops.pop()
                 target = loops[-1][0] if loops else found
-                target += [cap for cap in caps if not (sleeps and ci_is_probe(ci_capped_command(cap[0])))]
+                target += [cap for cap in caps if not (sleeps and ci_is_probe(ci_capped_command(cap[0]), kept=cap[1]))]
             continue
         while words and words[0] in CI_LOOP_STARTS[1:]:
             words = words[1:]
@@ -4908,7 +4931,7 @@ def ci_command_caps(script, depth=0, unread=None):
         if capped:
             waits = bool(inner) and re.search(r"\b(until|while)\b", inner) and re.search(r"\bsleep\b", inner)
             if not (waits and ci_is_probe(ci_capped_command(capped))):
-                (loops[-1][0] if loops else found).append((capped, False))
+                (loops[-1][0] if loops else found).append((capped, kept))
         elif inner:
             (loops[-1][0] if loops else found).extend(ci_command_caps(inner, 1))
     return found + [cap for loop in loops for cap in loop[0]]
@@ -4916,7 +4939,7 @@ def ci_command_caps(script, depth=0, unread=None):
 
 def ci_global_flag(script):
     """True when a Playwright command of `script` caps its whole run with CI_GLOBAL_FLAG."""
-    for _, words in ci_commands(script):
+    for _, words, _ in ci_commands(script):
         if words and any(basename(word) == "playwright" for word in words):
             for at, word in enumerate(words):
                 flag, glued, value = word.partition("=")
