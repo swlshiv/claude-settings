@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "id": "page-reply-matches-its-card",
+ "title": "A reply on a card does not contradict a figure the card already states",
+ "status": "todo",
+ "blockedBy": [],
+ "updatedAt": "2026-12-27T16:02:19-06:00",
+ "why": "A wrong reply can sway the owner's pick.",
+ "source": "Triage mistake, 15:52 CST Dec 27: the reply on card 1420 said the false refusal rate was unmeasured, while the card stated 0 of 249.",
+ "note": "Not built. No check reads a reply against its card."
+}
