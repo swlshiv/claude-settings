@@ -1,7 +1,7 @@
 {
   "added": "2026-12-26T21:07:00Z",
   "alone": true,
-  "context": "Goal: a new session is not started into files a live session is changing\nProblem (goal): when the planned files overlap, only you can say whether a start is told or held.\nBased on (notes): the planning session reports that 3 planners and 3 refuters ran and all said revise\nBased on (measured): on 2026-12-27, open pull requests that shared a file conflicted 6% to 20% of the time, across three replays\nDeparts from: main takes no file list and checks no overlap \u2014 a step lock lists files and a start reads them\nWaiting on: your pick; the planning session builds after it\nStep locks do fall short: one holder per step, few sessions take one, and they record no files.\nThe plan also makes a step lock required for a new session branch, so it cannot be skipped.\nIt is not shown to catch the two that clashed today, so the build first counts how often a brief names its files.",
+  "context": "Goal: a new session is not started into files a live session is changing\nProblem (goal): when the planned files overlap, only you can say whether a start is told or held.\nBased on (notes): the planning session reports that 3 planners and 3 refuters ran and all said revise\nBased on (measured): on 2026-12-27, open pull requests that shared a file conflicted 6% to 20% of the time, across three replays\nDeparts from: main takes no file list and checks no overlap \u2014 a step lock lists files and a start reads them\nWaiting on: your pick; the planning session builds after it\nStep locks do fall short: one holder per step, few sessions take one, and they record no files.\nThe plan also makes a step lock required for a new session branch, so it cannot be skipped.\nIt is not shown to catch the two that clashed today, so the build first counts how often a brief names its files.\nA first measure: only 5 of 58 changed files were named in step notes, so the starting session would have to write the list itself.",
   "earlier": [
     {
       "replied": "2026-12-27T20:01:04Z",
@@ -75,8 +75,8 @@
   "rankWhy": "A plan stops until you answer.",
   "recommended": "c",
   "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
-  "replied": "2026-12-27T22:13:00Z",
-  "reply": "Yes, step locks fall short: they were built for one holder per step and hold no files. The plan is ready after 3 refuters. Pick C (tell and go on) or D (hold the start).",
+  "replied": "2026-12-27T22:14:00Z",
+  "reply": "Yes, step locks fall short: they were built for one holder per step and hold no files. The plan is ready after 3 refuters. Pick C (tell and go on) or D (hold the start). First measure: step notes rarely name files, so the starter would have to write the list.",
   "repo": "swlshiv/claude-settings",
   "short": "Planned folders",
   "shown": [
