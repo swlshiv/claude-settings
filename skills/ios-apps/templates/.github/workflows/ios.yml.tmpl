@@ -27,7 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {contents: read}
     outputs:
-      macos: ${{ steps.d.outputs.macos }}
+      # false = this change needs no Mac run. The shared action accepts a skipped job by this name only.
+      pr_full: ${{ steps.d.outputs.macos }}
     steps:
       # Depth 2: the `d` step reads HEAD^1.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -49,7 +50,7 @@ jobs:
           echo "macos=$macos" >> "$GITHUB_OUTPUT"
   macos:
     needs: scope
-    if: ${{ needs.scope.outputs.macos == 'true' }}
+    if: ${{ needs.scope.result == 'success' && needs.scope.outputs.pr_full != 'false' }}
     runs-on: __RUNNER__
     permissions: {contents: read}
     steps:
@@ -68,10 +69,14 @@ jobs:
         run: make app-build
   all-jobs-passed:
     needs: [scope, macos]
-    if: ${{ always() && !github.event.pull_request.draft }}
+    if: ${{ always() && github.event_name != 'push' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      # macos may be skipped only when scope ruled it out (docs-only change); then judge scope alone.
+      # macos may be skipped only when scope passed and ruled it out (docs-only change).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false}
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
         with:
-          needs: ${{ needs.scope.outputs.macos == 'true' && toJSON(needs) || format('{{"scope":{0}}}', toJSON(needs.scope)) }}
+          workflow: .github/workflows/ios.yml
+          needs: ${{ toJSON(needs) }}
+          scope-skips: '{"macos":["pr_full"]}'

@@ -214,7 +214,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   rollup, on the raw text: each all_jobs_passed_rules.child_problems line is a gap, or unknown when child_unread holds it
   or `on:` cannot be read. The shared action's step with no `workflow:` is a gap: the child's own CI would not check its
   needs:. claude-settings is n/a. Not seen: a left-out job that runs only on merge_group, and a job written as
-  `name: {...}`. A literal `if: false` or a label-only job outside needs: reads unknown.
+  `name: {...}`. A literal `if: false` or a label-only job outside needs: reads unknown. A left-out job also passes when
+  its key line is `name: &anchor` or `name :`, or it is named `ci-done` or `queue-deferred`. `workflow: Null` or
+  `workflow: ${{ '' }}` passes, though the action then checks no needs:.
   edited-tests, over every tracked workflow: a job with a TOUCHED_TESTS_ACTION step (claude-settings: or its local
   action or draft selector) runs on a `synchronize` pull_request while a draft. The action's `profile:` is the child's
   replay profile: another or none is a gap, an expression unknown. One passing job passes. With none, an
