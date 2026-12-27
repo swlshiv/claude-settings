@@ -59,7 +59,8 @@ def print_owed_lines(_nowindow, root, top, base):
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print("not read owed Rules checked lines: %s" % type(e).__name__)
         return
-    if done.returncode != 0:
+    # Exit 2 with an uncommitted file still prints the lines of the commits.
+    if done.returncode != 0 and not (done.returncode == 2 and "not committed" in done.stderr):
         print("not read owed Rules checked lines: origin/%s cannot be read" % base)
         return
     owed = [line for line in done.stdout.splitlines() if line.startswith("Rules checked:")]

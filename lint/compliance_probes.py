@@ -2768,10 +2768,33 @@ def probe_aligned(root):
 def probe_lines(root, base):
     """Prints, one per line and once per record, the `Rules checked:` lines that probe_aligned would demand for base...HEAD,
     in record order. It prints nothing when none is owed. It reads no PR body, so a line a body already holds is printed
-    again. The gaps come from aligned_gaps, the one reader the aligned group uses."""
+    again. The gaps come from aligned_gaps, the one reader the aligned group uses.
+
+    An empty answer with exit 0 means that the commits owe no line and no rule file or decision record is uncommitted.
+    A staged, unstaged or new (not ignored) rule file, or such a record or a deleted record, is named on one stderr line
+    with exit 2: its lines are missing until it is committed. A deleted rule file owes no line, so it is not named."""
     hits, _, _ = aligned_gaps(root, base, "HEAD")
     for slug in sorted({slug for slug, _ in hits}):
         print(RULES_CHECKED_LINE % slug)
+    done = git_ok(root, "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all")
+    if done is None or done.returncode != 0:
+        raise CannotRun("git status cannot be read")
+    wheres, in_scope, found = decision_records(root)[0], rule_scope(root), set(walked(root))
+
+    def record(rel):
+        return rel.endswith(".md") and os.path.dirname(rel) in wheres
+
+    fields, dirty = iter(done.stdout.decode("utf-8", "replace").split("\0")), []
+    for field in fields:
+        if field:
+            state, path = field[:2], field[3:]
+            # A rename or copy carries its old path in the next field.
+            old = next(fields, "") if "R" in state or "C" in state else ""
+            if record(path) or record(old) or (path in found and in_scope(path)):
+                dirty.append(path)
+    if dirty:
+        print("lines: not committed, so the lines for these changed files are missing: %s" % ", ".join(sorted(dirty)), file=sys.stderr)
+        return 2
     return 0
 
 
@@ -6163,14 +6186,16 @@ def report_only(group, root):
 
 def main_lines(argv):
     """The lines mode: `lines <root> [--base <ref>]`. An unreadable base exits 2 and names it."""
+    usage = ("usage: compliance_probes.py lines <child root> [--base <ref>]\n"
+             "An empty answer with exit 0: the commits owe no line, and no rule file or decision record is uncommitted.")
     base = LINES_BASE
     if len(argv) == 3 and argv[1] == "--base" and argv[2] and not argv[2].startswith("-"):
         base = argv[2]
     elif len(argv) != 1:
-        print("usage: compliance_probes.py lines <child root> [--base <ref>]", file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 2
     if argv[0].startswith("-") or not os.path.isdir(argv[0]):
-        print("usage: compliance_probes.py lines <child root> [--base <ref>]", file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 2
     try:
         return probe_lines(os.path.abspath(argv[0]), base)
