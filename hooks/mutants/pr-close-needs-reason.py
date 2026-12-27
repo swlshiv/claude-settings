@@ -40,7 +40,7 @@ ROWS = [
     ("pr-close-needs-reason: a delete of a pull request's base branch is allowed",
      'own_head or row["base"]["ref"] in branches',
      'own_head',
-     "guard", "a delete of the base of an open pull request with no reason gives deny"),
+     "guard", "a delete of the base of an open pull request with no reason is refused"),
     ("pr-close-needs-reason: the connector's update_pull_request close is not judged",
      'key, issue_form = "pullNumber", False',
      'return',

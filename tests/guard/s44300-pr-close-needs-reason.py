@@ -343,7 +343,8 @@ for _branch, _what, _expected in (
         ("lane/none", "a branch with no pull request", "allow"),
         ("lane/shut", "the head of a closed pull request", "allow"),
         ("lane/forked", "a branch that only a fork's pull request is named after", "allow")):
-    pcnb_bash("a delete of %s gives %s" % (_what, _expected), VCS + " push origin --delete " + _branch, _expected)
+    pcnb_bash("a delete of %s is %s" % (_what, "refused" if _expected == "deny" else "allowed"),
+              VCS + " push origin --delete " + _branch, _expected)
 pcnb_bash("a delete of two branches is refused for the second", VCS + " push origin --delete lane/reason lane/open", "deny")
 pcnb_bash("a delete of a branch that is a variable is refused", VCS + " push origin --delete $b", "deny",
           says=("write the branch",))
