@@ -5497,7 +5497,7 @@ FUNCTION_HEAD = re.compile(r"^\s*(?:function\s+[\w.:-]+(?:\s*\(\s*\))?|[\w.:-]+\
 SHELL_SET = re.compile(r"([A-Za-z_]\w*)(\+?)=(.*)", re.S)
 JOB_LIST = re.compile(r"\$\(\s*jobs\s+-[rs]*p[rs]*\s*\)|`\s*jobs\s+-[rs]*p[rs]*\s*`")  # the script's own jobs, as `$!`
 # Only the `.launch...(` half of a launch: a comment may stand between it and the browser's name.
-LAUNCH_GATE = re.compile(r"\.\s*(?:launch|launchPersistentContext|launch_persistent_context)\s*\(")
+LAUNCH_CALL = re.compile(r"\.\s*(?:launch|launchPersistentContext|launch_persistent_context)\s*\(")
 
 
 def tracked_bytes(root, rel):
@@ -5597,7 +5597,7 @@ def browser_hits(root, rel, text, lang, files, unread):
     that file's own hit, so it is taken off here."""
     # The scan is slow, and it can hit only a launch call, or a spawn call in a file that names a Chrome.
     spawn = guard_browser._JS_SPAWN if lang == "js" else guard_browser._PY_SPAWN
-    if not (LAUNCH_GATE.search(text)
+    if not (LAUNCH_CALL.search(text)
             or guard_browser._CHROME_NAME.search(text) and spawn.search(text)):
         return []
     if not guard_browser.file_hits(rel, text):
