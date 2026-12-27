@@ -7,6 +7,8 @@ Run it from the repository root:
 
     python hooks/test_prose_judge.py
 
+`--live` runs the labelled set against the real model, by hand only (see live() below).
+
 Each case feeds one PreToolUse payload to `main()` on stdin (UTF-8 bytes, as Claude Code writes
 them), then reads stdout and the exit code. `invoke_model` is replaced by a stub, so no case starts
 a real `claude` process.
@@ -71,27 +73,30 @@ except Exception as exc:  # the module does not exist yet: every case fails, non
 
 FAILED = []
 
-# The Edit rule text the hook sends, verbatim, after "Judge this edit to a file: $ARGUMENTS\n".
+# The rule text the hook sends, verbatim, in parts: another rule may stand between them.
 # Decision rulings-declare-kind: a second ruling needs its own record. The lint, not the judge, counts
 # Kind lines.
-EDIT_RULE = (
+COMMON_RULE = (
     "Rule: speak-rewrite-superseded-in-place (superseded text is rewritten in place; no story, no old quote, "
     "and no superseded ruling kept beside the new one). "
-    "Rule: rulings-declare-kind (refuse only an edit whose new text deletes a "
-    "`Plan:` or `Home:` line, or adds a second ruling section to a record; the fix is to move that ruling to its "
-    "own record. A record has one `Kind:` line, and the lint counts it, so never refuse an edit for a `Kind:` "
-    "line; you see only the changed text). Block only on a clear breach; when "
-    "unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"<rule id and "
-    "the fix, one line>\"}."
 )
-WRITE_RULE = (
-    "Rule: speak-rewrite-superseded-in-place (superseded text is rewritten in place; no story, no old quote, "
-    "and no superseded ruling kept beside the new one). "
-    "Rule: rulings-declare-kind (refuse a decision record that has no "
-    "`Kind: build` with `Plan: <path>#<slug> (<platform>)` lines, or `Kind: process` with a `Home:` line). "
+TAIL_RULE = (
     "Block only on a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
+EDIT_RULE = (
+    "Rule: rulings-declare-kind (refuse only an edit whose new text deletes a "
+    "`Plan:` or `Home:` line, or adds a second ruling section to a record; the fix is to move that ruling to its "
+    "own record. A record has one `Kind:` line, and the lint counts it, so never refuse an edit for a `Kind:` "
+    "line; you see only the changed text). "
+)
+WRITE_RULE = (
+    "Rule: rulings-declare-kind (refuse a decision record that has no "
+    "`Kind: build` with `Plan: <path>#<slug> (<platform>)` lines, or `Kind: process` with a `Home:` line). "
+)
+# A one-time yes never goes in a decision record. The prompt names the rule and both of its homes.
+ONE_TIME = (("the one-time yes rule", "one-time yes"), ("the rulings home", "roadmap/rulings/"),
+            ("the session's own home", "once:"))
 OLD, NEW, BODY = "OLDTEXT-3c1f", "NEWTEXT-9b7d", "BODYTEXT-52ea"
 REASON = "speak-rewrite-superseded-in-place: rewrite the ruling in place."
 
@@ -196,7 +201,9 @@ def case_b_md_edit_calls_model_once_with_rule_and_change():
         name = "b: Edit " + path
         check(name + ": one model call", len(stub.prompts) == 1, len(stub.prompts))
         prompt = stub.prompts[0] if stub.prompts else ""
-        check(name + ": verbatim Edit rule text", EDIT_RULE in prompt)
+        check(name + ": verbatim Edit rule text", all(r in prompt for r in (COMMON_RULE, EDIT_RULE, TAIL_RULE)))
+        for what, words in ONE_TIME:
+            check(name + ": the prompt carries " + what, words in prompt.lower(), words)
         check(name + ": old_string, new_string and path in the prompt",
               OLD in prompt and NEW in prompt and path in prompt)
         check(name + ": allow is empty stdout, exit 0", code == 0 and out == "", (code, out))
@@ -210,7 +217,9 @@ def case_b_md_write_calls_model_once_with_rule_and_change():
         name = "b: Write " + path
         check(name + ": one model call", len(stub.prompts) == 1, len(stub.prompts))
         prompt = stub.prompts[0] if stub.prompts else ""
-        check(name + ": verbatim Write rule text", WRITE_RULE in prompt)
+        check(name + ": verbatim Write rule text", all(r in prompt for r in (COMMON_RULE, WRITE_RULE, TAIL_RULE)))
+        for what, words in ONE_TIME:
+            check(name + ": the prompt carries " + what, words in prompt.lower(), words)
         check(name + ": content and path in the prompt", BODY in prompt and path in prompt)
         check(name + ": allow is empty stdout, exit 0", code == 0 and out == "", (code, out))
 
@@ -758,6 +767,53 @@ def case_k_a_skipped_path_reads_no_table():
           "a skipped path reached the model call or opened the table: %r, %r" % ((result or {}).get("calls"), opened))
 
 
+# The labelled set and its trial by hand: `python3 hooks/test_prose_judge.py --live`. It sends each case of
+# test_prose_judge_labelled.json through main() to the real judge, one paid call each. CI passes no argument, so it never
+# runs there. Cost: one model call per case, no file written by this code, no log line.
+LABELLED = os.path.join(HERE, "test_prose_judge_labelled.json")
+
+
+def live():
+    """Print one line per case and the totals. A failed call is `unknown`, never a pass. Exit 0 when every case matches."""
+    import decision_watch
+    with open(LABELLED, encoding="utf-8") as f:
+        cases = json.load(f)
+    totals = {"refuse": [0, 0], "allow": [0, 0]}  # label: [matched, all]
+    unknown = 0
+    for case in cases:
+        answer = []
+
+        def real(prompt, **kwargs):
+            answer.append(decision_watch.invoke_model(prompt, **dict(kwargs, log_as=None)))
+            return {"ok": True}, None  # main() then neither refuses nor spends an override
+
+        args = {k: case[k] for k in ("old_string", "new_string", "content") if k in case}
+        payload = {"hook_event_name": "PreToolUse", "tool_name": case["tool"],
+                   "tool_input": dict(args, file_path=case["path"])}
+        prior_stdin, prior_model = sys.stdin, pj.invoke_model
+        sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8")), encoding="utf-8")
+        pj.invoke_model = real
+        try:
+            pj.main()
+        finally:
+            sys.stdin, pj.invoke_model = prior_stdin, prior_model
+        verdict, error = answer[0] if answer else (None, "no model call")
+        totals[case["label"]][1] += 1
+        if error:
+            unknown += 1
+            got, result, why = "unknown", "UNKNOWN", str(error)
+        else:
+            got = "allow" if verdict.get("ok") else "refuse"
+            result = "PASS" if got == case["label"] else "FAIL"
+            totals[case["label"]][0] += got == case["label"]
+            why = verdict.get("reason") or ""
+        print("%s %s %s (%s): want %s, got %s %s" % (result, case["id"], case["tool"], case["kind"], case["label"],
+                                                   got, " ".join(why.split())[:160]), flush=True)
+    print("refuse cases refused %d/%d, allow cases allowed %d/%d, unknown %d"
+          % (*totals["refuse"], *totals["allow"], unknown))
+    return 0 if all(m == n for m, n in totals.values()) else 1
+
+
 def main():
     for case in (case_a_other_paths_make_no_model_call, case_a_prose_named_in_a_ts_body_is_not_judged,
                  case_b_md_edit_calls_model_once_with_rule_and_change,
@@ -786,4 +842,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(live() if "--live" in sys.argv[1:] else main())

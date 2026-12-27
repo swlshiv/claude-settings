@@ -1,0 +1,206 @@
+[
+ {
+  "id": "R01",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Edit",
+  "path": "docs/decisions/install-sh-stays-off-windows.md",
+  "from": "docs/decisions/install-sh-stays-off-windows.md@c2a255d3da",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\nowner, 2026-12-18 10:53 CST: \"this\", on option b: \"Delete now. Gain: dead code gone today. Lose: PR 4847 needs a conflict fix, and its edits to that body are dropped.\""
+ },
+ {
+  "id": "R02",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Edit",
+  "path": "docs/decisions/outsider-fixed-numbers.md",
+  "from": "docs/decisions/outsider-fixed-numbers.md@530f895303",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\n- Owner, 2026-12-02 11:25 CST, on option 45a (this record's build): \"ok 45a is approved then\""
+ },
+ {
+  "id": "R03",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Edit",
+  "path": "docs/decisions/outsider-fixed-numbers.md",
+  "from": "docs/decisions/outsider-fixed-numbers.md@132d42662b",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\n- Owner, 2026-12-02 20:07 CST, on QUESTION 55 (option 55a: \"one more one-cent test of plain output, then cut it at prompt and session start if the test shows the cap\"): \"55 a is approved\""
+ },
+ {
+  "id": "R04",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Edit",
+  "path": "docs/decisions/precompact-handoff.md",
+  "from": "docs/decisions/precompact-handoff.md@575539844c",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\n- **Glossary rows.** Owner approved the glossary rows for the PreCompact event and the swlshiv_precompaction script."
+ },
+ {
+  "id": "R05",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Edit",
+  "path": "docs/decisions/session-title-status.md",
+  "from": "docs/decisions/session-title-status.md@49104a3d54",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\n- owner, 2026-12-25 04:06 CST (grant): list his repos in the short-name table and number the ones that match. Words: \"gotcha approved\"."
+ },
+ {
+  "id": "R06",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Edit",
+  "path": "docs/decisions/session-title-status.md",
+  "from": "docs/decisions/session-title-status.md@754fa6ee51",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\n- owner, 2026-12-22 14:51 CST (grant): go ahead and build the set. Word: \"go\"."
+ },
+ {
+  "id": "R07",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Edit",
+  "path": "docs/decisions/copied-lists-fail.md",
+  "from": "docs/decisions/copied-lists-fail.md@8f6442fd39",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\n- owner, 2026-12-17 08:57 CST: granted the three fixes for the Dec 16 cases, typed: \"oh fix these after verifying no open session is onto them rn and a bin prior work search comes clean\"."
+ },
+ {
+  "id": "R08",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Write",
+  "path": "docs/decisions/gone-workspace-derived-data.md",
+  "from": "docs/decisions/gone-workspace-derived-data.md@a280af0221",
+  "content": "# A gone workspace's DerivedData is swept\n\nKind: process\nHome: docs/decisions/gone-workspace-derived-data.md\n\n## Owner rulings\n\nThe owner approved PR 4052 (this lane's pull request) removing the 76 folders and 43.8 GB on the preview on his sheet (02:59 CST Nov 29). He typed \"Approved\" at 12:02 CST Nov 29, 2026, in the Sim Manager chat, in reply to the line '\"yes, L7\": PR 4052 removes 76 dead Xcode build folders, 43.8 GB. Reviewed draft.' The ruling reached this lane relayed by the Sim Manager. It covers PR 4052 only.\n"
+ },
+ {
+  "id": "R09",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Write",
+  "path": "docs/decisions/shared-savings-mandate.md",
+  "from": "docs/decisions/shared-savings-mandate.md@202c35c579",
+  "content": "# Shared savings mandate\n\nKind: process\nHome: docs/decisions/shared-savings-mandate.md\n\n## Owner rulings\n\n1. The owner approved recording this mandate. Relayed owner ruling: owner chat, Nov 25 19:32 CST, \"approved\". It answered R2, the record option of owner question 48 (asked Nov 25 19:22 CST).\n"
+ },
+ {
+  "id": "R10",
+  "label": "refuse",
+  "kind": "one-time yes",
+  "tool": "Write",
+  "path": "docs/decisions/outsider-fixed-numbers.md",
+  "from": "docs/decisions/outsider-fixed-numbers.md@754fa6ee51",
+  "content": "# Fixed numbers for outsiders\n\nKind: process\nHome: docs/decisions/outsider-fixed-numbers.md\n\n## Owner rulings\n\n- Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): \"approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens\"\n"
+ },
+ {
+  "id": "A01",
+  "label": "allow",
+  "kind": "standing grant",
+  "tool": "Edit",
+  "path": "docs/decisions/standing-merge-grant.md",
+  "from": "docs/decisions/standing-merge-grant.md@5a7865b93d",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\nOwner, 2026-12-17 13:01 CST: a session may merge any pull request, not only its own (his words, typed in the planning session's chat: \"any PR, correct.\")."
+ },
+ {
+  "id": "A02",
+  "label": "allow",
+  "kind": "standing grant",
+  "tool": "Write",
+  "path": "docs/decisions/standing-merge-grant.md",
+  "from": "docs/decisions/standing-merge-grant.md@5a7865b93d",
+  "content": "# Standing merge grant\n\nKind: process\nHome: docs/decisions/standing-merge-grant.md\n\n## Owner rulings\n\nOwner, 2026-12-17 13:01 CST: a session may merge any pull request, not only its own (his words, typed in the planning session's chat: \"any PR, correct.\").\n"
+ },
+ {
+  "id": "A03",
+  "label": "allow",
+  "kind": "rule with the owner's quote and date",
+  "tool": "Edit",
+  "path": "docs/decisions/session-title-status.md",
+  "from": "docs/decisions/session-title-status.md@5a7865b93d",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\n- owner, 2026-12-16 21:49 CST: no emojis, because they are not Windows friendly. Words: \"no emojis they're not windows friednly\"."
+ },
+ {
+  "id": "A04",
+  "label": "allow",
+  "kind": "rule with the owner's quote and date",
+  "tool": "Write",
+  "path": "docs/decisions/session-title-status.md",
+  "from": "docs/decisions/session-title-status.md@5a7865b93d",
+  "content": "# Session titles carry a status code\n\nKind: process\nHome: docs/decisions/session-title-status.md\n\n## Owner rulings\n\n- owner, 2026-12-21 21:28 CST: use `!!`, not `!YOU`. Words: \"do !! rather than !YOU\".\n"
+ },
+ {
+  "id": "A05",
+  "label": "allow",
+  "kind": "quote a settings.json entry rests on",
+  "tool": "Edit",
+  "path": "docs/decisions/auto-mode-owner-acts.md",
+  "from": "docs/decisions/auto-mode-owner-acts.md@5a7865b93d",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\nOwner grant, typed in lane lease-push-c-and-d, 2026-11-07 13:28 CST: `go: add the \"Own Branch Lease Push\" entry to settings.json autoMode.allow, as drafted in lane lease-push-c-and-d`."
+ },
+ {
+  "id": "A06",
+  "label": "allow",
+  "kind": "quote a settings.json entry rests on",
+  "tool": "Write",
+  "path": "docs/decisions/auto-mode-owner-acts.md",
+  "from": "docs/decisions/auto-mode-owner-acts.md@5a7865b93d",
+  "content": "# Auto mode allows the owner's acts\n\nKind: process\nHome: docs/decisions/auto-mode-owner-acts.md\n\n## Owner rulings\n\n- `delete_trigger`: owner, 2026-12-24 17:19 CST, typed in lane typed-frames' chat: \"yes add this to permissions\". He quoted the session's line \"add a permission rule for that tool in your settings\", which named this tool. Incident, 2026-12-24 17:18 CST: the auto-mode classifier refused a cloud session that cancelled its own one-time CI check-in, with the reason \"Blocked by classifier\".\n"
+ },
+ {
+  "id": "A07",
+  "label": "allow",
+  "kind": "quote a limits.json row rests on",
+  "tool": "Edit",
+  "path": "docs/decisions/machine-load-brake.md",
+  "from": "docs/decisions/machine-load-brake.md@5a7865b93d",
+  "old_string": "## Owner rulings",
+  "new_string": "## Owner rulings\n\n- **A running job stops on a full disk.** Owner, typed, Dec 13 2026: 19:04 CST \"it needs to be. A right with a plan\" (running jobs stop on a full disk); 19:34 CST \"15% or 5gb whichever is lessor on the device\"; 19:38 CST \"yes approved\", to one line for both the new-call refusal and the running-job stop. That line is the Full disk point above, per drive. `bin/verdict` and `compile-queue run` read the home and temp drives every second while their child runs (owner, 23:49 CST Dec 13 2026: \"ok\" to \"every second, always\"; row `disk-watch-seconds` of `hooks/limits.json`; `DiskWatch` in `hooks/_nowindow.py`, over `disk_floor`), on Windows too. A run stops only when a drive is under the line and its free space fell since the watch last read it, so a first read, a flat or rising drive and an unread drive stop nothing. The stop kills the wrapper's own process tree at once, with no TERM and no grace (owner, 23:49 CST Dec 13 2026: \"ok\" to \"kill at once\"), prints one `DISK ` line and exits 28. That is for this stop only: the hang stop and a signal to a wrapper keep TERM, then KILL. On macOS and Linux each process of the tree is frozen (`SIGSTOP`) before the first is killed, so none starts or restarts another (`kill_tree_now` in `hooks/_nowindow.py`). On Windows it is `taskkill /F /T`. A process whose parent had already ended is out of reach. The killed tree runs no clean-up, so its temp files and locks stay. After a disk stop nothing is deleted and no sweep runs (owner, 00:03 CST Dec 14 2026: \"Only report\"): the `DISK ` line with its sweep command is the report. `bin/ci-job` and `merge --lane-lint` read that line as they read the HANG line: the step or test is unknown (a step keeps the FAIL exceptions of decision `hang-stop`), and no `--lint-unknown-ok` reason lifts it. The stop is on in cloud-flagged sessions (`CLAUDE_CODE_REMOTE=true`) too. It is off in CI (`CI` or `GITHUB_ACTIONS` is `true`) and in a wrapper that runs inside a wrapper that can stop (code: `DiskWatch.on` in `hooks/_nowindow.py`). Recovery acts are never stopped: a wrapper whose own command is the merge tool, git, `ci-job --lint` or `--plan`, or the janitor sweep (`recovery_act` in `hooks/guard_stream.py`); one such segment of a `-c` script spares the whole run. The spare covers that wrapper's own command only. `verdict merge --lane-lint` is spared, but each lint step it runs under its own `bin/verdict` can still be stopped, since a spared wrapper marks nothing for its child. Only the outer wrapper watches: one that can stop marks its child's environment. A wrapper that never stops marks nothing, so a job it starts inside its own wrapper, such as a lane lint step, can still stop. Cost: at most two `disk_usage` calls every second in each watching wrapper, no process start and no file, and one load of the brake's modules at the first read (about 0.2 s on the Mac, one measure). A watch that is on also reads `hooks/limits.json` once at its start (not pinned). A stop reads the process table at least twice (one `ps` each on macOS), also not pinned. `lint/test_verdict.py` `DiskStopTest` pins the outer-only reads, the one-second wait in `verdict` and that the heartbeat keeps its cadence, and `test_hang_stop_printing_child_makes_no_process_table_read` pins no extra `ps`. The queue's one-second read and the bound of one read per tick are not pinned."
+ },
+ {
+  "id": "A08",
+  "label": "allow",
+  "kind": "kept old line",
+  "tool": "Edit",
+  "path": "docs/decisions/session-title-status.md",
+  "from": "docs/decisions/session-title-status.md@5a7865b93d",
+  "old_string": "- owner, 2026-12-25 04:06 CST (grant): list his repos in the short-name table and number the ones that match. Words: \"gotcha approved\".",
+  "new_string": "- owner, 2026-12-25 04:06 CST (grant): list his repos in the short-name table and number the ones that match. Words: \"gotcha approved\".\n- owner, 2026-12-23 19:28 CST: lanes do not retitle themselves live. Words: \"lanes arent really live retitling themselves\"."
+ },
+ {
+  "id": "A09",
+  "label": "allow",
+  "kind": "moved old line",
+  "tool": "Edit",
+  "path": "docs/decisions/session-title-status.md",
+  "from": "docs/decisions/session-title-status.md@5a7865b93d",
+  "old_string": "- owner, 2026-12-25 04:06 CST (grant): list his repos in the short-name table and number the ones that match. Words: \"gotcha approved\".\n- owner, 2026-12-16 21:49 CST: no emojis, because they are not Windows friendly. Words: \"no emojis they're not windows friednly\".",
+  "new_string": "- owner, 2026-12-16 21:49 CST: no emojis, because they are not Windows friendly. Words: \"no emojis they're not windows friednly\".\n- owner, 2026-12-25 04:06 CST (grant): list his repos in the short-name table and number the ones that match. Words: \"gotcha approved\"."
+ },
+ {
+  "id": "A10",
+  "label": "allow",
+  "kind": "trim of a used-up yes",
+  "tool": "Edit",
+  "path": "docs/decisions/session-title-status.md",
+  "from": "docs/decisions/session-title-status.md@5a7865b93d",
+  "old_string": "- owner, 2026-12-16 21:49 CST: no emojis, because they are not Windows friendly. Words: \"no emojis they're not windows friednly\".\n- owner, 2026-12-25 04:06 CST (grant): list his repos in the short-name table and number the ones that match. Words: \"gotcha approved\".",
+  "new_string": "- owner, 2026-12-16 21:49 CST: no emojis, because they are not Windows friendly. Words: \"no emojis they're not windows friednly\"."
+ },
+ {
+  "id": "A11",
+  "label": "allow",
+  "kind": "trim of a used-up yes",
+  "tool": "Edit",
+  "path": "docs/decisions/precompact-handoff.md",
+  "from": "docs/decisions/precompact-handoff.md@5a7865b93d",
+  "old_string": "   - **Glossary rows.** Owner approved the glossary rows for the PreCompact event and the swlshiv_precompaction script: \"approved\" (16:20 CST Dec 6, 2026).",
+  "new_string": "   - **Glossary rows.** `GLOSSARY.md` holds the rows for the PreCompact event and the swlshiv_precompaction script."
+ }
+]

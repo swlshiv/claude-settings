@@ -7453,6 +7453,11 @@ def case_one_shot_grant_reason_offers_the_once_home():
     reason = next((s for s in out if "has no home" in s), "")
     check("one-shot control, approved, merge PR 12: the reason offers the -> once: home",
           "-> once:" in reason, reason)
+    check("one-shot grant: the reason names roadmap/rulings/ for a yes that other sessions need",
+          "roadmap/rulings/" in reason, reason)
+    check("one-shot grant: the reason says a roadmap/rulings/ entry names its step", "step" in reason, reason)
+    check("one-shot grant: the reason lists the -> once: home before the [ruling] home",
+          -1 < reason.find("-> once:") < reason.find("[ruling]"), reason)
     check("one-shot control, approved, merge PR 12: no standing word bars the once: home",
           bool(reason) and "bars" not in reason and "standing" not in reason.lower(), reason)
 
