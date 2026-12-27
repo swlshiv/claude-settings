@@ -148,7 +148,7 @@ def refusal(stderr, env):
     repositories attached to it, and GitHub answers for any other one as for a wrong login or a missing repository."""
     text = reason(stderr)
     slug = shared_names.lane_source_repo({"source_url": env.get("MAILBOX_REPO")})
-    if env.get("CLAUDE_CODE_REMOTE") != "true" or not slug or not NO_ACCESS.search(stderr or ""):
+    if not shared_names.is_cloud(env) or not slug or not NO_ACCESS.search(stderr or ""):
         return text
     return "%s. This cloud session has no access to the mailbox: %s. Then start `~/.claude/bin/mail wait` in the background." % (
         text, shared_names.mailbox_attach(slug))

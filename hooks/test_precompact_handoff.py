@@ -6163,6 +6163,16 @@ def case_precompaction_writes_survive_a_reader():
                 _write_through_a_reader("swlshiv_precompaction %s file" % site, path, write, holds)
                 if site == "pointer":
                     _held_pointer_stops_inside_session_end(path, write)
+                    import git_reads
+                    cap = git_reads.READ_TOTAL_SECONDS
+                    del git_reads.READ_TOTAL_SECONDS
+                    os.remove(path)
+                    try:
+                        write()
+                        check("replace caller: a git_reads.py with no READ_TOTAL_SECONDS still gets the SessionEnd pointer",
+                              holds(_text_of(path) or "{}"), "file %r" % _text_of(path))
+                    finally:
+                        git_reads.READ_TOTAL_SECONDS = cap
         finally:
             c.cleanup()
 

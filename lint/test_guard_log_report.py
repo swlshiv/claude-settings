@@ -950,8 +950,9 @@ def fresh_log(lines=None):
 
 
 class CloudCheckOneHome(unittest.TestCase):
-    """The cloud check has one home, hooks/guard_core.py's is_cloud: True only for exactly "true". This report's n/a (cloud) check
-    and the brake guard in guard.py hold that one function (decision session-tiers: the brake is local-only)."""
+    """The cloud check has one home, hooks/shared_names.py's is_cloud: True only for exactly "true", read at each call from
+    the environment, or from the `env` a caller passes. guard_core re-exports it, and this report's n/a (cloud) check and the
+    brake guard in guard.py hold that one function (decision session-tiers: the brake is local-only)."""
 
     def helper(self):
         import guard_core
@@ -966,6 +967,14 @@ class CloudCheckOneHome(unittest.TestCase):
                 if value is not None:
                     os.environ["CLAUDE_CODE_REMOTE"] = value
                 self.assertIs(fn(), want)
+        import shared_names
+        self.assertIs(getattr(shared_names, "is_cloud", None), fn,
+                      "guard_core.is_cloud is not shared_names.is_cloud: a caller must load the guard to ask")
+        # A passed env is the only one read, an empty one too.
+        for env, process, want in (({"CLAUDE_CODE_REMOTE": "true"}, "", True), ({"CLAUDE_CODE_REMOTE": "1"}, "true", False),
+                                   ({}, "true", False)):
+            with self.subTest(env=env, process=process), mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": process}):
+                self.assertIs(fn(env), want)
 
     def test_the_report_check_holds_the_guard_core_is_cloud(self):
         fn = self.helper()

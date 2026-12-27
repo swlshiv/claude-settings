@@ -25,6 +25,7 @@ Owner, 13:16 CST Dec 26, 2026, on what comes next: "first just adapter capabilit
 - A pull request may move an older act to its home when that closes a gap or deletes a copy. It names each change of behaviour, per system. It moves nothing for looks.
 - A read that can fail answers unknown, and its caller says what unknown means. `pid_running` in `hooks/_nowindow.py` is the example.
 - A check in `lint/test_settings_matcher.py` fails on code that compares a tool name with Bash alone, or that writes the Bash and PowerShell pair outside its table. A real Bash-only line says `# bash-only: <reason>`.
+- A check in `lint/check_one_home.py` fails product Python that makes one of two named calls outside its home: `os.kill(pid, 0)` (home `pid_running`, `hooks/_nowindow.py`), and a read of `CLAUDE_CODE_REMOTE` (home `is_cloud`, `hooks/shared_names.py`). A real exception says `# system-home: <reason>`. It bans no other system test.
 
 ## The families
 
@@ -64,9 +65,10 @@ Owner, 13:16 CST Dec 26, 2026, on what comes next: "first just adapter capabilit
 - A stop by pid on Windows, and the forms that decision `a-kill-by-pid-needs-an-owned-pid` lists as limits.
 - A PowerShell write to the memory folder by a path with backslashes.
 - `sim_boot_record.py` reads Bash alone, because the settings send it no PowerShell call.
-- A lease keeps its own read of a dead holder. A lease has no expiry, so an unknown answer read as alive would hold it until someone lifts it.
-- Some files read a process their own way (the list: note `pid-alive-copies-differ`), and `bin/wait-pid` does not cover Windows.
-- Reads of a parent, a command line and a working folder still have copies in `hooks/guard_kill.py`, `hooks/git_reads.py` and `janitor/sweep.py`.
+- A raw process probe or cloud read in a shell or JavaScript file, through an alias, or with its signal or variable name held in a variable. An `in` test on any mapping but `os.environ`. Any of these in a test file, `tests/` or `testing/`.
+- A lease keeps its own read of a dead holder. A lease has no expiry, so an unknown answer read as alive would hold it until someone lifts it (read hooks/lease.py:303).
+- Some files read a process their own way (the list: note `pid-alive-copies-differ`), and `bin/wait-pid` does not cover Windows (read bin/wait-pid:16).
+- Reads of a parent, a command line and a working folder still have copies in `hooks/guard_kill.py`, `hooks/git_reads.py` and `janitor/sweep.py` (read hooks/guard_kill.py:211, hooks/git_reads.py:1437, janitor/sweep.py:572).
 
 ## Cost
 
