@@ -142,7 +142,13 @@ def od_parent(story):
 @od_case("unnamed", "an agent's simulator input must name its device, and the session's need not")
 def od_unnamed(story):
     story.sim("deny", "a1", device="", carries=("UDID",))
+    # A device name or "booted" is no UDID: it would be a second key for a device that another holder drives.
+    for key in ("device", "udid"):
+        for named in ("iPhone 17 Pro", "booted"):
+            story.sim("deny", "a1", device=named, carries=("UDID",), key=key)
+    story.sim("allow", "a1", device=OD_V.lower())
     story.sim("allow", "a1", "screenshot", device="")
+    story.sim("allow", "a1", "screenshot", device="booted")
     story.sim("allow", "main", device="")
 
 

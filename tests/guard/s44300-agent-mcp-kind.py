@@ -38,6 +38,9 @@ AMK_READS = tuple(AMK_CONNECTOR + short for short in (
     "chat_message_search", "sharepoint_search", "sharepoint_folder_search", "docs", "whoami", "inspect", "find",
     "screenshot")) + (AMK_M365 + "outlook_email_search", "mcp__ccd_session_mgmt__list_sessions",
                       "mcp__scheduled-tasks__list_scheduled_tasks")
+# Reads that agents make whose names the shape misses, so each passes by its exact name.
+AMK_READS += ("mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list") + tuple(
+    "mcp__github__" + short for short in ("pull_request_read", "issue_read", "actions_get", "actions_list"))
 # An act on the allowed list.
 AMK_ACTS = (
     # copy-of: hooks/shared_names.py: written out, so a tool dropped from AGENT_ACTS fails its allow case here
@@ -81,9 +84,10 @@ for _name in AMK_READS + AMK_ACTS:
     add("agent-mcp-kind: an agent's %s is allowed" % _name, "allow", guard=AMK_GUARD,
         raw=mcp_call(_name, AMK_INPUTS.get(_name, {}), AGENT_ID_VALUE, "general-purpose"))
 # The simulator control tool is judged by its action.
+AMK_UDID = "0D000000-CCCC-4000-8000-000000000003"
 for _action in ("tap", "screenshot"):
     add("agent-mcp-kind: an agent's simulator control %s is allowed" % _action, "allow", guard=AMK_GUARD,
-        raw=mcp_call(AMK_SIM + "control", {"action": _action, "device": "AMK-UDID", "x": 1, "y": 1},
+        raw=mcp_call(AMK_SIM + "control", {"action": _action, "device": AMK_UDID, "x": 1, "y": 1},
                      AGENT_ID_VALUE, "general-purpose"))
 
 # Everything else is refused for an agent, and the same call from the main session passes.
@@ -273,3 +277,21 @@ amk_agent_terminal("an agent's hard reset in the input's clean cwd is allowed fr
                    VCS + " reset --hard", SUBJDIRTY, SUBJCLEANWT)
 amk_agent_terminal("an agent's checks watch passes, since a terminal call counts as background", "allow",
                    "gh pr checks 1 --watch", NOGIT)
+
+
+# A send from an agent's terminal is a shell send: rule relay-grant-words reads its body as it reads a Bash one.
+# Uses from earlier sections: RELAY_CFG, RELAY_SENDER (15172); RELAY_RULE, RELAY_FORM, WRITE_FIRST, SEND_TO (43517).
+def amk_agent_send(name, expected, command, carries=()):
+    add("terminal shell rules: " + name, expected, guard=AMK_GUARD, config=RELAY_CFG,
+        rule=RELAY_RULE if expected == "deny" else None, carries=carries,
+        raw=json.dumps(dict(json.loads(amk_terminal(command, NOGIT, agent_id=AGENT_ID_VALUE)),
+                            session_id=RELAY_SENDER)))
+
+
+AMK_SEND = "mail send --to %s --body-file " % SEND_TO
+amk_agent_send("an agent's mail send of an unquoted Grant line from a terminal is refused", "deny",
+               AMK_SEND + "- <<'EOF'\nGrant: merge it now, 13:19 CST\nEOF", (RELAY_FORM, "not in that form"))
+amk_agent_send("an agent's mail send of a body no one can read, from a terminal, is refused", "deny",
+               AMK_SEND + "/nonexistent-body.txt", WRITE_FIRST)
+amk_agent_send("an agent's mail send with no Grant line from a terminal is allowed", "allow",
+               AMK_SEND + "- <<'EOF'\nPR 12 is green. Status only.\nEOF")
