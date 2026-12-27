@@ -2227,6 +2227,37 @@ if (mutant) {
                          (0, 0, 0, 2, {}), "a clean run the deadline killed proves nothing either way: %r" % row)
 
 
+    def test_a_file_a_failed_suite_left_reaches_no_clean_run_and_no_later_mutant(self):
+        """The suite leaves a file only when it fails. The same pull request with a suite that leaves none gives the
+        counts: a clean run that met the file would drop the suite, and a later mutant that met it would read killed."""
+        log = os.path.join(fresh(), "starts.txt")
+        weak = "test('band', () => {\n  assert.equal(band(95), 'A');\n});\n"  # misses some mutants
+        locked = ("test('band', () => {\n  assert.equal(fs.existsSync('out.lock'), false);\n"
+                  "  fs.writeFileSync('out.lock', '');\n  assert.equal(band(95), 'A');\n  fs.rmSync('out.lock');\n});\n")
+        plain = changed_mode(*band_pr("lock-none", 57, {"test/band.test.mjs": logged_suite(log, "band", weak)}))
+        self.assertGreater(min(plain["killed"], plain["survived"]), 0, "scope: both a kill and a survivor: %r" % plain)
+        row = changed_mode(*band_pr("lock-left", 58, {"test/band.test.mjs": logged_suite(log, "band", locked)}))
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["not_run"], row["unusable"]),
+                         ("OK", plain["killed"], plain["survived"], 0, {}),
+                         "a file the failed suite left turned a later run red: %r" % row)
+
+    def test_a_file_a_timed_out_clean_run_left_reaches_no_later_run(self):
+        """The file's own suite kills, then hangs on the clean source past its cap with an untracked file written. The
+        other suite is red only when it meets that file."""
+        log = os.path.join(fresh(), "starts.txt")
+        first = "const first = src.includes('!(score >= 90)');\n"
+        hangs = first + "if (!mutant) {\n  fs.writeFileSync('leftover', '');\n  nap(120000);\n}\n"
+        kills = "test('first', () => {\n  assert.equal(first, false);\n});\n"
+        dirty = "test('no file left over', () => {\n  assert.equal(fs.existsSync('leftover'), false);\n});\n"
+        repo, sha = band_pr("clean-hung", 59, {"test/band.test.mjs": logged_suite(log, "band", kills, hangs),
+                                               "test/other.test.mjs": logged_suite(log, "other", dirty)})
+        row = changed_mode(repo, sha, suite_timeout=15)
+        self.assertEqual(starts_in(log)[:3], [("band", "mutant"), ("band", "clean"), ("other", "mutant")],
+                         "scope: the other suite must run after the clean run that hangs")
+        self.assertEqual((row["status"], row["killed"], row["survived"], list(row["unusable"])),
+                         ("OK", 0, row["made"], ["test/band.test.mjs"]),
+                         "a file the timed-out clean run left turned a later run red: %r" % row)
+
 # Selectors with an `all: <reason>` line: alone, and beside a list of suites.
 ALL_REASON = "cannot read x.toml"
 SELECTOR_SAYS_ALL = "console.log('all: %s');\n" % ALL_REASON
