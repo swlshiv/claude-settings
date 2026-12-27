@@ -27,16 +27,6 @@
       "n": 1414,
       "note": "definitely not B but maybe A's not rihgt, but the goal is correct and i thought step leases were supposed to tackle this, is it falling short? "
     },
-    "one-time-yes-home": {
-      "at": "2026-12-27T22:11:14.942Z",
-      "choice": "b",
-      "followup": true,
-      "item": "one-time-yes-home",
-      "label": "B: Move and refuse",
-      "n": 1427,
-      "note": "it seems i had to select an optoin so i did thati didn't see that answers it yet ",
-      "optionId": "move-refuse"
-    },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
@@ -1206,92 +1196,6 @@
       "title": "Should a small scheduled job on your Mac fetch merged changes by itself?",
       "why": "Only the job lands a merge while no session is open."
     },
-    "one-time-yes-home": {
-      "added": "2026-12-27T20:37:00Z",
-      "alone": true,
-      "context": "Goal: a finished one-time permission leaves the records with nobody having to remember it, and no live rule is lost\nProblem (rule): your rules let sessions file a one-time yes in the lasting records and nothing removes it, so may I change where they go, as it narrows your rule on where grants land?\nBased on (ruling): owner, 2026-12-27 14:29 CST: \"yes these shoudl be mechanically swept out as they go stale fast\"\nDeparts from: main lets a one-time yes land in a lasting record \u2014 it goes to the short-term rulings list instead, and only standing grants stay in the records\nWaiting on: the automatic sweep; the grants review session acts next\nA better home alone has existed since Nov 7 and did not stop the pile-up.",
-      "earlier": [
-        {
-          "replied": "2026-12-27T21:48:52Z",
-          "reply": "Noted: it goes to the grants review session to build that way, one area for one-time yeses and a check that clears them. Say so if I read you wrong."
-        },
-        {
-          "answer": {
-            "at": "2026-12-27T21:46:01.029Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "Fix this mechanically, keep them in one area, if we don't have an area for it, we need to set up an area. "
-          },
-          "replied": "2026-12-27T21:55:30Z",
-          "reply": "The grants review session is building it: one-time yeses go to one list that already clears an entry when its job is done, and a check then refuses a new one in a lasting record."
-        },
-        {
-          "answer": {
-            "at": "2026-12-27T21:57:57.937Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "ok so this is answered then ya?"
-          },
-          "replied": "2026-12-27T21:59:20Z",
-          "reply": "Yes, it is answered and the grants session is building it. Press \"That answers it\" to clear the card."
-        }
-      ],
-      "home": "step used-up-grants-sweep",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T22:11:14.942Z",
-        "choice": "b",
-        "commentOnly": true,
-        "followup": true,
-        "note": "it seems i had to select an optoin so i did thati didn't see that answers it yet "
-      },
-      "n": 1427,
-      "options": [
-        {
-          "gain": "A yes tied to a roadmap step drops off the open list by itself when the step is done.",
-          "how": "A one-time yes goes to the rulings list.",
-          "id": "move",
-          "key": "a",
-          "label": "Move them",
-          "lose": "One written in the wrong place is not caught.",
-          "source": "hooks/feedback_guard.py:342"
-        },
-        {
-          "gain": "One written in the wrong place is stopped as it is written.",
-          "how": "A one-time yes goes to the rulings list, and writing one in a record is refused.",
-          "id": "move-refuse",
-          "key": "b",
-          "label": "Move and refuse",
-          "lose": "The checker could refuse a good record by mistake.",
-          "source": "unmeasured: checked hooks/prose_judge.py; the rule is not written yet, so no trial has run"
-        }
-      ],
-      "port": false,
-      "rank": 47,
-      "rankAt": "2026-12-27T20:37:00Z",
-      "rankWhy": "The sweep you asked for waits on this.",
-      "recommended": "b",
-      "ref": "step:used-up-grants-sweep, a used-up one-time grant leaves the records",
-      "replied": "2026-12-27T22:11:38Z",
-      "reply": "Filed: B, move and refuse, is what the grants session is building. Press \"That answers it\" to clear the card.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Where one-time yes goes",
-      "shown": [
-        {
-          "id": "move",
-          "key": "a",
-          "label": "Move them"
-        },
-        {
-          "id": "move-refuse",
-          "key": "b",
-          "label": "Move and refuse"
-        }
-      ],
-      "status": "open",
-      "title": "Where should a one-time yes from you be kept, so it clears itself out?",
-      "why": "A better home alone has existed since Nov 7 and did not stop the pile-up."
-    },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
       "command": {
@@ -1595,7 +1499,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-27T22:11:14.942Z",
+    "lastSend": "2026-12-27T22:24:15.881Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {
@@ -1620,10 +1524,6 @@
     },
     "lanes-clash-planned-files": {
       "read": "2026-12-27T21:59:20Z"
-    },
-    "one-time-yes-home": {
-      "filed": "2026-12-27T22:11:38Z",
-      "read": "2026-12-27T22:11:38Z"
     },
     "put-checks-key-on-windows-and-cloud": {
       "read": "2026-12-26T20:57:00Z"
