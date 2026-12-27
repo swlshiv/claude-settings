@@ -51,7 +51,8 @@ In the first pull request, rewrite decision `page-moves-off-claude-artifacts` in
 - owner, 2026-12-24 19:44 CST: one key, pasted once per device, opens every repo's page (ruling `own-one-page-key-all-repos`, card 1386), and the page may hold the shared read-only App's key (ruling `own-page-holds-shared-read-key`, card 1387).
 - Open: one grant for step 10, the roll-out to all repos, future ones included, in place of one per repo. Recommend yes.
 - Open: q_max, on the `compassdc` account, outside the org. Whether the shared App reaches it is unread. Its page needs a read App there and one config line, which is one deploy; until then "every repo" is not fully true. Recommend leaving it; ask whether step 11 may wait for it.
-- Still his: the deploy grant; his typed reword of the Relayed Grant entry (Q3) before slice 3; the grant for each repo's roll-out; the open questions above; the cloud access act, if step 9 shows it is needed. No second deploy and no roll-out is granted. His one command, step 6's first part, ran at 11:23 CST Dec 25, 2026 (the App key converted and put in as a secret).
+- Granted (15:38 CST Dec 27, 2026; words in decision `page-moves-off-claude-artifacts`, "Order of the switches"): the reword of the Relayed Grant entry (Q3), the second deploy, which he pastes, and degen's switch as the test.
+- Still his: each deploy after the second; the grant for each other repo's roll-out; the open questions above; the cloud access act, if step 9 shows it is needed. No roll-out but degen's is granted. His one command, step 6's first part, ran at 11:23 CST Dec 25, 2026 (the App key converted and put in as a secret).
 
 ## Risks
 

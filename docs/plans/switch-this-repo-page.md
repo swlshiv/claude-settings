@@ -107,7 +107,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 
 ## A6, Relayed Grant reads the mailbox (built after his typed message)
 
-- Files: `settings.json` (the Relayed Grant entry, only on his typed words), `hooks/test_auto_mode_allow.py` (pins that entry, near line 529), `skills/waiting-page/page_grant.py` (`NO_GRANT_YET`, the quoted command), `skills/waiting-page/test_page_grant.py`, and the existing decision `relayed-grant-read-from-page`.
+- Files: `settings.json` (the Relayed Grant entry, only on his typed words), `hooks/test_auto_mode_allow.py` (pins that entry, near line 529), `skills/waiting-page/page_grant.py` (`MAIL_COMMAND`, the quoted command), `skills/waiting-page/test_page_grant.py`, and the existing decision `relayed-grant-read-from-page`.
 - Red first: the entry does not quote the `--mail` command.
 - Red first: `--mail` counts only while the mark holds the key `hosted`, true or false. A repo with no key never counts by mail.
 - The reword's text is in decision `relayed-grant-read-from-page`.
@@ -161,7 +161,7 @@ Emergency route (not built, not tested):
 3. `export_page.py --rebuild` gives the batches. On the frozen old page, delete each doc the batches lack, then send the batches, with `meta/page` last and without its `hosted` key. That opens the old Send.
 4. Export and push. Git's mark is gone.
 
-It needs two small code changes: `refuse_switched` (`skills/waiting-page/export_page.py`) lets `false` pass when the listing has no key, and `--mail` as in A6. It needs one named exception to "Never write `answers/`": a restore of git's own records.
+It needs one small code change: `refuse_switched` (`skills/waiting-page/export_page.py`) lets `false` pass when the listing has no key. `--mail` counts under `false` already (A6). It needs one named exception to "Never write `answers/`": a restore of git's own records.
 
 ## (c) What waits
 
