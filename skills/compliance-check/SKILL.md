@@ -62,6 +62,7 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `Facts`: each `Facts:` line in the child's records, read against GitHub (`probes.md`, Facts).
 - `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
   Test pick). A repo it cannot grade is `unknown`.
+- `Tool versions`: the tool versions the child states, against what its CI sets (`probes.md`, Tool versions).
 - `Caution`: listing only, for the owner to prune. It has no grade, so it goes in the report and never into `scorecard`. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
   restricts what Claude does with a password, a token, a login, a secret or a private datum, as
@@ -142,14 +143,14 @@ The reviewer of the child's pull request runs strict again on the same head, and
 
 ## 4. Scorecard
 
-One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick and Facts:
+One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts:
 
 ```
 <Group>: <in shape | partial | out | parent-covered | not rolled out | n/a | unknown> - <finding> (<file:line or command>)
 ```
 
 Each finding cites a file or a command result. A group with mixed probes takes its worst
-known score, and lists each unknown probe after it. Layout, Design, iOS, Excel, Words, Supersede, CI, Test-pick and Facts list each item under the
+known score, and lists each unknown probe after it. Layout, Design, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts list each item under the
 group line, with its own grade, so one score never hides a finding. A child with no extras file, or one without `"rolled-out": true`,
 scores Layout `not rolled out`, not `out`, and its preview lines feed the roll-out lane. Under the group lines, name each parent rule
 that no probe and no mechanism covers.

@@ -17,10 +17,10 @@ Owner, 2026-11-25, typed in the consultant's chat unless said:
 
 The consultant reads the ruling this way; the owner's words are quoted above.
 
-- Each repo states each tool's version once, in its root `.tool-versions`.
+- Each repo states each tool's version once, in its root `.tool-versions`. A root `.python-version` or `.nvmrc` is a home too, and a `package.json` `engines` range is a floor that must allow the home.
 - `lint/check_tool_pins.py` compares the tools on the machine it runs on with that repo's own file.
 - A new tool is one line. A tool with odd output takes up to three: the pin, a `# read:` line, and a `# match:` line. Example, swift: `swift 6.4` and `# match: swift = Apple Swift version (\d+(?:\.\d+)*)`. Its default read, `swift --version`, needs no line.
-- Values belong to each repo. No shared values. No repo compares its pins with another repo.
+- Values belong to each repo. No shared values. No repo must hold another repo's value. A strict run uses claude-settings' python pin only to ask an older child for its reason.
 - The concept applies to every repo. It does not force 3.15 on any repo.
 
 ## The mistake and its harm
@@ -42,6 +42,8 @@ Reported, not read from a CI log or a run:
 - Precision: `lint/check_tool_pins.py` `matches` accepts a pin at the precision it states. `3.15` accepts 3.15.2. `3` accepts 3.2.1. `2.56` accepts 2.56.1. `2.105` rejects 2.10.5. A pre-release (3.15.0rc1) matches only a pin that states it.
 - `--local` prints a mismatch as a note and exits 0. A tool that is not found, whose command fails, or that prints no version reads `unknown` and exits 1, also with `--local`.
 - Cost: one version command per pin, per run, pinned by `test_one_process_per_pin_and_no_network` in `lint/test_check_tool_pins.py`. The case proves the process count, not the network. A version command has no time limit and is stopped only on a hang (decision `hang-stop`; the stop's temp files are removed). Runs only when invoked.
+
+- The strict run reads a child (group `tool-versions` of `lint/compliance_probes.py`): its homes, and the versions its workflows and action files set. A comment `pinned: <reason>` at a pin states why a value differs from the home, or why a python is older.
 
 ## State
 

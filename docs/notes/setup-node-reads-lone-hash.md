@@ -1,0 +1,1 @@
+- setup-node-reads-lone-hash: actions/setup-node (read at 49933ea and 949feb2) takes the first one-word line of a `.tool-versions` as the node version, so a comment line that is only `#` gives the version `#`. The `tool-versions` group tells a child to use `node-version-file: .tool-versions` and does not look for that line. setup-go reads no `.tool-versions` at all.
