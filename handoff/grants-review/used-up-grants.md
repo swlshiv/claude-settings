@@ -111,3 +111,19 @@ docs/design, docs/notes, docs/plans
 
 - Ten pull requests were read by REST: all as the list says.
 - copied-lists-fail.md:91-95 also records what landed, so cut it by hand, not whole.
+
+## The unknown rows, checked again 2026-12-27 (main e1ad55b80c)
+
+A second agent made these verdicts. Totals now: 23 DELETE, 43 REWORD, 5 KEEP.
+
+- ci-pins-newest-interpreter.md:13: DELETE. tool-pins.md:11 holds the same ruling.
+- gripe-loop.md:40: REWORD. The open sheet became roadmap steps (fb809fe8db).
+- guard-split-by-family.md:14: KEEP. Two pairs are left: verdict-pipe into check-tail, ask-alone into agent-model-cap.
+- outsider-fixed-numbers.md:31: REWORD to the hook-text-chars row of hooks/limits.json.
+- page-moves-off-claude-artifacts.md:45: REWORD to decision mockup-home. PR 5665 merged.
+- page-moves-off-claude-artifacts.md:188: REWORD, drop the grant. PRs 4652, 4667, 4668 and 5728 merged.
+- shared-savings-mandate.md:13,25: KEEP. Step shared-job-finder is todo.
+- stable-branch.md:39-41: REWORD, keep his purpose quote. PR 3964 merged.
+- design/intercom-pane-controls-notes.md:5: REWORD to decision intercom. PR 5420 merged.
+- notes/git-home-plan-12-16.md:1: DELETE. PRs 5728 and 5897. The Relayed Grant entry in settings.json still names the old page read; its reword needs the owner's typed words.
+- plans/coordinator-duty-sheet.md:5: REWORD, drop "unbacked, to be filed". PRs 4674 and 4952 merged.
