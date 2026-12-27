@@ -109,3 +109,12 @@ Only after he lifts the stop.
 - Export after every page write: six db_list as_file + read_file index.html, export_page.py --from-session --page <scratch index.html> --out <record worktree>/waiting --account outlook, git push origin roadmap.
 - Merge: merge <pr> --review-record --head <40hex> --round <n>:reviewer:sonnet:PASS|FAIL [--fix-check <head>:reviewer:sonnet:PASS] --post; --ready on green; --confirm --head <sha>, again after MERGED.
 - Session title `<code> [cs-c] Triage - C2`.
+
+## Where each parked or waiting child stood (read 13:49 CST Dec 27)
+The owner answers these on the rebuilt page or in the new triage chat. Start a fresh session only when an answer needs work, with the facts below as its brief.
+- Work Routing (step lanes-clash-same-files), card 1414: a) each session records its planned folders (its pick), b) the check sees only pushed work. Plan after refuting: at start show the new session who is in its files (`merge --touches`); same topic stops and the work goes to the holder; keep the clash check at mark-ready; rewrite the "no coded overlap check" lines in decision session-tiers. Nothing built.
+- Page Writes Allowed (step page-write-no-card), card 1418: PR #5920 open; auto mode refused the merge; waits on the owner's yes.
+- Easy Session Mail, card 1415: nothing built. Refuter: `--to step-<slug>|triage|coordinator|consultant` filling in the repo, lists print the short name, replies name `--from`. Held by decision mailbox-core-waits.
+- Faster Audit (step handoff-audit-prepared-list): advised not to build the prepared list and to skip the trial (searches about 10 s of a 323 s audit, 7 audits). Told the owner. Done unless he disagrees.
+- Finished Lanes Archive (step archive-refuses-finished-lane): stopped before any work; start again when he wants it.
+- Waiting on other cards: override build (card 1423), child-repo pushes by the adapters session (card 1421), page switch (card 1419).
