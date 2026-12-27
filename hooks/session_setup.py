@@ -61,7 +61,7 @@ class Tree:
         if os.path.normcase(git_dir) != os.path.normcase(common):
             self.kind = "worktree"
         else:
-            from guard_core import is_cloud  # loaded only for a checkout that is no worktree: it is a large module
+            from shared_names import is_cloud  # loaded only for a checkout that is no worktree
             self.kind = "cloud-clone" if is_cloud() else "main"
         # The main checkout that a worktree belongs to; None where the common git dir is not a checkout's `.git`.
         self.main = os.path.dirname(common) if os.path.basename(common) == ".git" else None

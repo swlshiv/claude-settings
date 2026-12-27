@@ -1,0 +1,1919 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>That answers it, on every ask</title>
+<style id="harnesscss">
+/* Harness only: the toolbar and frames around the drawn screen. The screen itself is page.html's own CSS (#pagecss) plus this step's changes (#newcss). */
+:root { --h-bg: #eef0f3; --h-ink: #161b22; --h-muted: #565f6b; --h-line: #cfd5dd; --h-btn: #ffffff; --h-on: #161b22; --h-on-ink: #ffffff; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; } }
+:root[data-theme="dark"] { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.sample { background: #5b21b6; color: #fff; font-weight: 700; text-align: center; padding: 8px 16px; }
+.tool { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--h-line); }
+.tool h1 { margin: 0; font-size: 17px; }
+.tool .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tool .row > span { color: var(--h-muted); font-size: 13px; min-width: 52px; }
+.tool button { min-height: 32px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--h-line); background: var(--h-btn); color: var(--h-ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.tool button[aria-pressed="true"] { background: var(--h-on); color: var(--h-on-ink); border-color: var(--h-on); }
+.tool button.hide { border-style: dashed; color: var(--h-muted); }
+.tool p { margin: 0; font-size: 13.5px; color: var(--h-muted); max-width: 90ch; }
+.tool code { overflow-wrap: anywhere; }
+#stage { display: grid; gap: 24px; padding: 16px; justify-items: center; }
+.fr { display: grid; gap: 6px; width: 100%; justify-items: center; }
+.fr > b { font-size: 13px; color: var(--h-muted); }
+.fw { overflow: hidden; border: 1px solid var(--h-line); border-radius: 8px; background: var(--h-btn); max-width: 100%; }
+.fw iframe { border: 0; display: block; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner">Sample. No ask, reply, name, home or time on this page is real.</div>
+<header class="tool">
+  <h1>Waiting page, step asks-can-be-closed: "That answers it" takes any ask off the list</h1>
+  <div class="row" id="rowS"><span>State</span>
+    <button data-s="page">At load</button>
+    <button data-s="opened">A line opened</button>
+    <button data-s="writing">Being saved</button>
+    <button data-s="pressed">Just pressed</button>
+    <button data-s="unread">Taken back</button>
+    <button data-s="failed">Save failed</button>
+    <button data-s="returned">A reply landed after</button>
+    <button data-s="unsent">With an unsent reply</button>
+    <button data-s="next-load">Next load</button>
+    <button data-s="today">Today (main), for comparison</button>
+  </div>
+  <div class="row" id="rowO"><span>Options</span>
+    <button data-s="row-beside">Phone fold: press beside</button>
+    <button data-s="row-under">Phone fold: press under</button>
+    <button data-s="words-read">Words after: Marked read</button>
+    <button data-s="words-closed">Words after: Closed</button>
+  </div>
+  <div class="row" id="rowH"><span>Hide</span>
+    <button class="hide" data-hide="row-beside" data-name="Press beside"></button>
+    <button class="hide" data-hide="row-under" data-name="Press under"></button>
+    <button class="hide" data-hide="words-read" data-name="Marked read"></button>
+    <button class="hide" data-hide="words-closed" data-name="Closed"></button>
+  </div>
+  <div class="row" id="rowW"><span>Size</span>
+    <button data-w="all">Both</button><button data-w="390">Phone 390</button><button data-w="1280">Desktop 1280</button>
+    <span></span><button data-t="light">Light</button><button data-t="dark">Dark</button><button id="labBtn"></button>
+  </div>
+  <p id="say"></p>
+</header>
+<main id="stage"></main>
+<div id="pics" hidden></div>
+
+<!-- page.html's own CSS, copied whole from main b56a04a52. -->
+<script type="text/plain" id="pagecss">
+/* Layout: one stable list in three tiers. A slim bar in the
+   repo's colour and a tinted ground carry the repo. Nothing on the page moves when an answer is picked or sent. */
+:root {
+  /* Neutrals and state colours. The script replaces the --r-* values when meta/page names a brand. */
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
+  --good: var(--r-good-l, #1d7445); --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: var(--r-ground-l, #f3f4f6); --hdr: var(--r-hdr-l, #4b5a6b); --on-hdr: var(--r-on-hdr-l, #ffffff);
+  --acc: var(--r-ink-l, #4b5a6b); --on-acc: #ffffff; --acc-soft: var(--r-soft-l, #eceff3);
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --wm: system-ui, sans-serif; --wmw: 700; --wmls: -0.01em;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark }
+
+* { box-sizing: border-box; }
+/* The fixed send bar covers the bottom of the viewport, so a focused or scrolled-to element stops above it. --bar-h is the bar's real height (set below), which grows with the receipts above its Send row. */
+html { scroll-padding-bottom: max(var(--bar-h, 0px), 96px + env(safe-area-inset-bottom, 0px)); }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); padding-bottom: calc(max(var(--bar-h, 0px), 96px + env(safe-area-inset-bottom, 0px)) + 72px); } /* 72px: the last line clears the Ask button */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--hdr); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.in { max-width: 1160px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+
+/* Repo bar: the repo's colour at full strength, one slim sticky band. */
+.hdr { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 7; background: var(--hdr); color: var(--on-hdr); box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent); }
+.hdr .in { padding-block: 6px; min-height: 44px; display: flex; align-items: center; gap: 12px; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 var(--wm); }
+/* The repo's own icon sits on a tile chosen so most of its drawn pixels stand out (applyIcon). */
+.mark.icon { background: var(--tile, var(--on-hdr)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-hdr) 28%, transparent); }
+.mark img { width: 22px; height: 22px; object-fit: contain; display: block; }
+.who { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.who .repo { margin: 0; font: var(--wmw) 18px/1.2 var(--wm); letter-spacing: var(--wmls); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The hosted page: the repo's name opens the repo list. The button is as tall as the bar and reaches 8px past its words, so nothing in the bar moves. */
+.hdr h1.who { font-size: inherit; flex: 0 1 auto; max-width: 100%; }
+.repobtn { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; margin: -6px -8px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.repobtn .chev { flex: none; width: 1em; margin-inline-start: -4px; text-align: center; font: 400 18px/1 var(--body); }
+.repobtn .chev::before { content: "\25B8"; }
+.repobtn[aria-expanded="true"] .chev::before { content: "\25BE"; }
+.repobtn:focus-visible { outline-color: var(--on-hdr); outline-offset: -4px; }
+@media (hover: hover) { .repobtn:hover:not(:disabled) { background: color-mix(in srgb, var(--on-hdr) 14%, transparent); } }
+.repobtn:disabled { cursor: default; }
+.repobtn:disabled .chev { display: none; }
+/* The list hangs from the header, over the page and the send bar, and leaves a strip free beside it. Its clear layer takes the tap outside, so that tap presses nothing under it. */
+.rlay { position: fixed; inset: calc(env(safe-area-inset-top, 0px) + 44px) 0 0; z-index: 9; --row: 44px; --room: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 44px - 20px); }
+.rpanel { position: relative; width: min(340px, 100% - 64px); margin-top: 4px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--ink) 45%, transparent); display: grid; justify-items: start; }
+.rpanel ul { list-style: none; margin: 0; padding: 8px; width: 100%; min-width: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: inherit; max-height: var(--room); }
+/* A list that does not fit ends in half a row, so it shows that it scrolls. */
+@supports (height: round(down, 10px, 4px)) { .rpanel ul { max-height: calc(round(down, var(--room) - 8px - var(--row) / 2, var(--row)) + 8px + var(--row) / 2); } }
+.rpanel ul:empty { display: none; }
+.rpanel li > a { display: flex; align-items: center; gap: 12px; min-height: var(--row); padding: 4px 8px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.rpanel li > a > .nm { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rpanel li > a:focus-visible { outline-offset: -2px; }
+@media (hover: hover) { .rpanel li > a:hover { background: var(--chip); } }
+.rpanel li > a[aria-current] { background: var(--acc-soft); font-weight: 700; }
+.rpanel li > a[aria-current]::after { content: ""; flex: none; width: 6px; height: 12px; margin-inline: 4px 6px; border: solid var(--acc); border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+/* With the key refused, the send bar holds the one way on, so a tap there works at once. */
+.rlay.through { pointer-events: none; }
+.rlay.through .rpanel { pointer-events: auto; }
+.rsays { margin: 0; padding: 16px; font-size: 15px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.rsays:empty { display: none; }
+.rsays b { display: block; color: var(--due); font-weight: 600; }
+.rpanel > .btn { margin: 0 16px 16px; }
+/* One repo: its row first, then why it is alone. */
+.rpanel.alone .rsays { order: 1; padding-top: 4px; }
+@media (min-width: 961px) and (pointer: fine) { .rlay { --row: 36px; } }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding-top: 10px; }
+.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+
+/* State shapes: a tier shows by shape and word, never by colour alone. */
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.g.done { background: var(--good); border-radius: 50%; position: relative; }
+.g.done::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* Main grid: the overview beside the list on wide screens, above it on a narrow one. */
+.main { --col: 50rem; --rail-w: 240px; --gap: 28px; padding-block: 18px 40px; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); display: grid; gap: 16px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+/* A sticky rail taller than the window would run off its bottom edge, so on the wide layout it scrolls on its own. The height is the window less the top offset above, the send bar and a 16px gap (vh first, dvh after it where supported).
+   --rail-room (fitRail) caps it further from where the rail stands now: lower at the page's top, and shorter at the page's end, where the row stops.
+   --rail-full (fitRail) holds the row at the uncapped rail's height beside a shorter list, so that cap does not move the page's end. */
+@media (min-width: 961px) {
+  .main { grid-template-rows: minmax(var(--rail-full, 0px), auto); }
+  /* The replies strip takes a row of its own, so the rail's height holds the rail and list row only. */
+  .main:has(> .replies:not(:empty)) { grid-template-rows: auto minmax(var(--rail-full, 0px), auto); }
+  /* The failed-read strip and the replies strip each take a row. */
+  .main:has(> .unread:not(:empty)):has(> #replies:not(:empty)) { grid-template-rows: auto auto minmax(var(--rail-full, 0px), auto); }
+  .rail { max-height: min(calc(100vh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100vh)); max-height: min(calc(100dvh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100dvh)); overflow-y: auto; overscroll-behavior: contain; }
+}
+.ov-prog { display: grid; gap: 8px; }
+.ov-prog .big { font: 700 15px/1.3 var(--body); }
+.ov-prog .big b { font: inherit; font-variant-numeric: normal; color: var(--acc); margin-right: 4px; }
+.ov-prog .sub { min-height: 22px; display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); }
+.ov-prog .sub.none { visibility: hidden; }
+.ov-prog .sw { width: 10px; height: 10px; border-radius: 3px; background: color-mix(in srgb, var(--acc) 55%, transparent); }
+.ov-prog .track { height: 6px; border-radius: 99px; background: var(--chip); overflow: hidden; display: flex; }
+.ov-prog .track i { display: block; height: 100%; }
+.ov-prog .track .s { background: var(--good); }
+.ov-prog .track .r { background: color-mix(in srgb, var(--acc) 55%, transparent); }
+.ov-tier { display: grid; gap: 8px; align-items: start; padding-top: 12px; border-top: 1px solid var(--line); }
+.ov-head { display: flex; align-items: center; gap: 7px; min-height: 32px; color: var(--ink); text-decoration: none; font: 700 16px var(--body); font-variant-numeric: tabular-nums; }
+.ov-head .ct { margin-left: auto; padding-left: 8px; color: var(--muted); font-weight: 600; }
+@media (pointer: coarse) { .ov-head { min-height: 44px; } }
+.chips-n { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; }
+.nchip { width: 56px; height: 32px; padding: 0; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 600 13.5px var(--mono); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.nchip:hover { border-color: var(--acc); }
+/* Triage's turn: the chip is quiet (not in the owner's hands), and the disc names why, so the turn never rests on colour alone. A ready chip keeps its accent fill. */
+.nchip.tri { background: var(--chip); border-color: transparent; color: var(--muted); }
+.nchip.tri:hover { border-color: var(--acc); }
+.nchip.ready { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.nchip.sent { background: var(--good-soft); border-color: transparent; color: var(--good); }
+.nchip.sent::before { content: "\2713"; margin-right: 3px; }
+.nchip.sent:not(.filed)::before { content: "\25CB"; margin-right: 0; }
+/* The frame keeps its padding and border, and centres its chips so a framed chip shares the row's centre line. */
+.pairchips { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; gap: 8px; padding: 4px; border: 1.5px dashed color-mix(in srgb, var(--acc) 60%, var(--line)); border-radius: 12px; }
+.pairchips .nchip { height: 32px; width: 56px; }
+.nchip .nt { display: none; }
+.ov-tier, .chips-n, .pairchips { min-width: 0; }
+.nchip { min-width: 0; overflow: hidden; }
+@media (min-width: 961px) {
+  .chips-n, .pairchips { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .chips-n { gap: 4px; }
+  /* The frame sits in the rail's padding, so a framed number starts on the same edge as an unframed one. */
+  .pairchips { display: flex; gap: 4px; margin-inline: -5.5px; }
+  .nchip.sent::before { flex: none; margin-right: 0; }
+  .nchip, .pairchips .nchip { width: 100%; height: 32px; justify-content: flex-start; gap: 8px; padding-inline: 8px; }
+  .nchip .no { flex: none; min-width: 2ch; text-align: end; font-variant-numeric: tabular-nums; }
+  .nchip .nt { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px var(--body); }
+}
+@media (pointer: coarse) { .nchip, .pairchips .nchip { height: 44px; } }
+@media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } .main > .rail { position: static; padding: 16px; gap: 16px; } .ov-tier { padding-top: 12px; gap: 12px; } }
+/* No number chips on a narrow screen, so the first question comes first: the overview is the progress and one line of tier names and counts. */
+@media (max-width: 960px) {
+  .rail .chips-n, .rail .tlegend { display: none; }
+  .main > .rail:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 0; }
+  .rail .ov-prog { flex-basis: 100%; margin-bottom: 6px; }
+  .rail .ov-tier { display: inline-flex; padding-top: 0; border-top: 0; gap: 0; }
+  .rail .ov-tier + .ov-tier::before { content: "\00B7"; align-self: center; margin: 0 10px; color: var(--muted); }
+  .rail .ov-head { gap: 6px; font-size: 15px; }
+  .rail .ov-head .ct { margin-left: 0; padding-left: 0; }
+}
+
+/* A long word wraps in every text a card holds, by this one inherited rule. Text meant for one line keeps its own nowrap. */
+.list { display: grid; gap: 30px; min-width: 0; grid-column: 2; overflow-wrap: anywhere; }
+@media (max-width: 960px) { .list { grid-column: 1; } }
+/* One reading column, about 75 characters (--col): every block of the list holds to it. A card with pictures, and a box around one, take the list's whole width, so its pictures still grow with the window. */
+.main :is(.list, .tier, .subgrp, .bundle, .rlist) > :not(:has(.opts.pics, .dprev)) { max-width: var(--col); }
+/* Beside the list, the strip spans the rail and ends where the cards end. Above the list, the rail and the strip hold the column too, and it is centred. */
+@media (min-width: 961px) { .main > .replies { max-width: calc(var(--rail-w) + var(--gap) + var(--col)); } }
+@media (max-width: 960px) { .main > :is(.rail, .replies), .main :is(.list, .tier, .subgrp, .bundle, .rlist) > :not(:has(.opts.pics, .dprev)) { max-width: var(--col); margin-inline: max(0px, calc((100% - var(--col)) / 2)); } }
+.main :is(p, li, .lab, .tsub) { text-wrap: pretty; }
+.whyhere .w { white-space: nowrap; }
+.tier { display: grid; gap: 12px; scroll-margin-top: 64px; }
+.tier > header { display: flex; align-items: center; }
+.tier > header h2 { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.tier > header .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.empty { color: var(--muted); overflow-wrap: anywhere; padding: 20px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); }
+
+/* Item card */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4vw, 24px); display: grid; gap: 14px; align-content: start; scroll-margin-top: 64px; min-width: 0; }
+.card.holds { border-left: 6px solid var(--holds); }
+.card.due { border-left: 6px solid var(--due); }
+.card.answered { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
+.top { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 14px; color: var(--muted); }
+.top .num { font: 600 15px var(--mono); color: var(--acc); }
+/* A card the owner answers on: the number and every small fact share the top row, and the title runs under them from the card's own left edge. */
+.card.twoline > .top { gap: 4px 12px; }
+.card.twoline > .title { margin-top: -6px; }
+.hline { display: contents; }
+.hline .stake { display: inline-flex; gap: 6px; align-items: baseline; min-width: 0; padding: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.hline .stake .g { align-self: center; }
+/* A bare turn mark keeps the line's height, so every mark starts where the line does. */
+.hline > .turn { min-height: 22px; }
+.hline .stake.holds { color: var(--holds); }
+.hline .stake.due { color: var(--due); background: none; box-shadow: none; }
+.title { font: 700 clamp(19px, 2vw, 22px)/1.3 var(--body); max-width: 40ch; }
+.stake { margin: 0; display: flex; gap: 10px; align-items: baseline; padding: 9px 12px; border-radius: 8px; font-size: 15px; }
+.stake.due { background: var(--due-soft); box-shadow: inset 0 0 0 1.5px var(--due); }
+.stake.due b { color: var(--due); }
+.ctx { margin: 0; max-width: 70ch; white-space: pre-line; overflow-wrap: anywhere; }
+.ctx.clamp, .msgtext.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* The context: its first paragraph, the Details control, then what the control opens. */
+.bg, .ctxall { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.bg > .morebtn { justify-self: start; }
+.morebtn { justify-self: start; background: none; border: 0; padding: 0; min-height: 32px; color: var(--acc); font-weight: 600; cursor: pointer; font-size: 14.5px; }
+.about { margin: 0; font-size: 14px; color: var(--muted); }
+/* Related items sit together in one frame, with one sentence on how they connect. */
+.bundle { display: grid; gap: 10px; padding: 12px; border: 1.5px solid color-mix(in srgb, var(--acc) 55%, var(--line)); border-radius: 16px; background: var(--acc-soft); scroll-margin-top: 64px; }
+.bundle > header { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 4px 6px 2px; align-items: start; }
+.bundle > header svg { grid-row: span 2; margin-top: 2px; color: var(--acc); }
+.bundle > header b { font-size: 16px; }
+.bundle > header p { margin: 0; font-size: 15px; max-width: 72ch; }
+.inbundle { font-weight: 600; color: var(--acc); }
+/* The lane the item waits on: the weight and colour of "goes with No. 4". It never holds the owner's answer, so it is no stake line. */
+.onlane { font-weight: 600; color: var(--acc); min-width: 0; overflow-wrap: anywhere; }
+/* A wait on a CI run or a PR extends the lane span: same weight and accent, and its link is the one target in it. */
+.onlane.waits a { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; border-radius: 4px; }
+.onlane.waits a:hover { text-decoration-thickness: 2.5px; }
+.onlane.waits a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+@media (pointer: coarse) { .onlane.waits a { min-height: 44px; } }
+@media (forced-colors: active) { .onlane.waits a { color: LinkText; } }
+
+/* Options side by side; each card's rows line up so lose sits beside lose. */
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+.opt { position: relative; display: grid; grid-template-rows: auto auto 1fr auto; gap: 8px; padding: 14px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; text-align: left; }
+@supports (grid-template-rows: subgrid) { .opts { grid-auto-rows: auto; } .opt { grid-row: span 4; grid-template-rows: subgrid; } }
+.opt:where(:not(.card.ro .opt)):hover { border-color: var(--faint); }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
+.opt.sel { border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.opt .head { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.key { flex: 0 1 auto; min-width: 26px; max-width: 45%; height: 26px; padding-inline: 6px; box-sizing: border-box; border-radius: 7px; border: 1.5px solid var(--line); display: block; text-align: center; line-height: 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 600 13px/23px var(--mono); color: var(--muted); }
+.opt .lab { min-width: 0; overflow-wrap: anywhere; }
+.opt .opic { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; position: relative; cursor: zoom-in; min-height: 44px; }
+.opt .opic .dfitwrap { justify-self: center; }
+.opt .opic .view { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 8px; background: var(--hdr); color: var(--on-hdr); font: 600 14px var(--body); }
+.opts.pics { grid-auto-rows: auto; }
+.opts.pics .opt { grid-template-rows: auto auto auto 1fr auto; }
+@supports (grid-template-rows: subgrid) { .opts.pics .opt { grid-row: span 5; grid-template-rows: subgrid; } }
+.opt .dwarn { margin: 0; font-size: 13.5px; }
+.opt.sel .dfitwrap { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.opt.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.opt .lab { font-weight: 700; line-height: 1.3; padding-top: 2px; }
+.opt .how { margin: 0; font-size: 14.5px; color: var(--muted); }
+.opt .how .optnote { display: block; margin-top: 4px; font-weight: 600; color: var(--ink); }
+.opt .tr { margin: 0; display: grid; gap: 4px; font-size: 14.5px; align-content: start; }
+.opt .tr div { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
+.opt .tr .s { font: 600 15px/1.4 var(--mono); }
+.opt .tr div > span:not(.s) { min-width: 0; overflow-wrap: anywhere; }
+.opt .tr .gain .s { color: var(--good); }
+.opt .tr .lose .s { color: var(--holds); }
+/* What sets an option apart: a bar on the row, a not-equal sign and hidden words. Shape, sign and words carry it; the accent colour only adds. */
+.opt .dif { position: relative; border-left: 3px solid var(--acc); margin-left: -11px; padding-left: 8px; padding-right: 20px; }
+.opt .tr .dif { grid-template-columns: 18px minmax(0, 1fr); }
+.opt .dif > .ne { position: absolute; right: 0; top: 0; }
+.ne { font: 700 15px/1.4 var(--mono); color: var(--acc); }
+.opt .opic.dif { border-left: 0; margin-left: 0; padding: 0; }
+.opt .opic.dif .view { position: relative; }
+.opt .opic.dif .dfitwrap { border-left: 3px solid var(--acc); }
+.opt .opic.dif .view .ne { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--on-hdr); }
+.difkey { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 14px; color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.opt .pick { align-self: end; display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--gold-soft); color: var(--ink); font-size: 14px; }
+.opt .pick b { display: inline-flex; padding-top: 1px; color: var(--gold-ink); }
+.opt .nopick { align-self: end; }
+/* The Recommended line: one gold panel at card level, above the options, with the tokens of .pick. The option card keeps only the star, so the why has one home. */
+.recline { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: start; padding: 8px 12px; border-radius: 8px; background: var(--gold-soft); color: var(--ink); max-width: 70ch; }
+.recline > .spark { display: inline-flex; padding-top: 2px; color: var(--gold-ink); }
+.recline p { margin: 0; }
+.recline .rechead { font-size: 15px; }
+.recline .rechead > b { font-weight: 700; }
+.recline .key { display: inline-block; max-width: none; vertical-align: 1px; border-color: var(--gold-ink); color: var(--gold-ink); background: transparent; }
+/* Inside a sentence the chip keeps the line's height, so the first line does not sit lower than the rest. */
+.recline .rechead.single .key { height: 20px; min-width: 22px; line-height: 17px; padding-inline: 4px; vertical-align: 2px; }
+.recline ol { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.recline li { display: flex; gap: 6px; align-items: baseline; }
+.recline li .ord { font: 600 13px var(--mono); color: var(--gold-ink); min-width: 3ch; }
+.recline .recwhy { font-size: 14.5px; overflow-wrap: anywhere; }
+/* The Waiting on line: parsed out of the context, so the context clamp never hides it. Shaped like .stake, neutral. */
+.waitline { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--chip); font-size: 15px; overflow-wrap: anywhere; max-width: 70ch; }
+.waitline > b { font-weight: 700; }
+.opt .pick.star { justify-self: start; grid-template-columns: auto auto; align-items: center; padding: 4px 8px; }
+.opt .pick.star .ord { font: 600 13px var(--mono); color: var(--gold-ink); }
+/* A multi item: the options are checkboxes. The tick box is one fixed square, so a tick moves nothing. */
+.multihint { margin: 0; font-size: 14.5px; color: var(--muted); }
+.tick { flex: none; width: 26px; height: 26px; border-radius: 6px; border: 2px solid var(--faint); background: var(--surface); display: grid; place-items: center; font: 700 14px/1 var(--mono); color: var(--on-acc); }
+.opt.sel .tick { background: var(--acc); border-color: var(--acc); }
+.opt.sel .tick.mark::before { content: ""; width: 6px; height: 12px; border: solid var(--on-acc); border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+/* Ranked: the card is a div, and its label stretches over it so a press anywhere ticks it. The rank number sits in the tick box. Up, Down, View and the marked rows sit above the label. */
+.opt.ranked { cursor: default; }
+.opt.ranked > label.head { cursor: pointer; }
+.opt.ranked > label.head::after { content: ""; position: absolute; inset: 0; border-radius: var(--r); z-index: 1; }
+.opt.ranked .rank, .opt.ranked .opic { position: relative; z-index: 2; }
+.opts.ranked .opt { grid-template-rows: auto auto 1fr auto auto; }
+.opts.ranked.pics .opt { grid-template-rows: auto auto auto 1fr auto auto; }
+@supports (grid-template-rows: subgrid) { .opts.ranked .opt { grid-row: span 5; grid-template-rows: subgrid; } .opts.ranked.pics .opt { grid-row: span 6; } }
+.opt .rank { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.opt .rank.gone { visibility: hidden; }
+.btn.mv { position: relative; min-height: 44px; min-width: 44px; padding: 8px 12px; background: var(--surface); color: var(--acc); }
+.btn.mv svg { flex: none; }
+/* At an end of the order the button stays in place and focusable. It is marked off by a dashed border, and the reason shows on hover and focus. */
+.btn.mv[aria-disabled="true"] { border-style: dashed; border-color: var(--faint); color: var(--muted); cursor: default; }
+.btn.mv[aria-disabled="true"] svg { opacity: .5; }
+.btn.mv[aria-disabled="true"]:is(:hover, :focus-visible)::after { content: attr(data-why); position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 2; white-space: nowrap; padding: 2px 8px; border-radius: 6px; background: var(--ink); color: var(--surface); font: 500 13px/1.5 var(--body); pointer-events: none; }
+/* Links on an option card: optCard puts <div class="links"> after .how and before .tr. A card with no links gets <span class="nolinks">,
+   as .nopick does, so the subgrid rows still line up. buildCard adds "olinks" to .opts only when some option has links. */
+.opts.olinks .opt { grid-template-rows: auto auto auto 1fr auto; }
+@supports (grid-template-rows: subgrid) { .opts.olinks .opt { grid-row: span 5; grid-template-rows: subgrid; } }
+.opts.pics.olinks .opt { grid-template-rows: auto auto auto auto 1fr auto; }
+@supports (grid-template-rows: subgrid) { .opts.pics.olinks .opt { grid-row: span 6; grid-template-rows: subgrid; } }
+/* A miss on a small link lands on the <label> and picks the option, so each link gets a 44px tap box. A flex item
+   is a block, and a screen reader puts a space between blocks, so the one span inside the link holds all its text:
+   the arrow's gap sits in CSS and the link's name is the label plus the hidden phrase. */
+.links a { display: inline-flex; align-items: center; min-height: 44px; }
+.links a [aria-hidden] { margin-inline-start: 4px; }
+/* A block-level .sr (position: absolute is one) gets a space before it in the link's name, so in a link it stays inline and takes no room. */
+.links a .sr, .bar .st .sr { position: static; display: inline; font-size: 0; }
+/* Links on a ranked card: one more row than the ranked rows above. The label's ::after overlay covers the card, so the links row sits above it as .rank and .opic do. */
+.opt.ranked .links { position: relative; z-index: 2; }
+/* A press anywhere on a ranked card ticks it, so only the link itself is raised above the overlay. */
+.opt.ranked .links { pointer-events: none; }
+.opt.ranked .links a { pointer-events: auto; }
+.opts.ranked.olinks .opt { grid-template-rows: auto auto auto 1fr auto auto; }
+.opts.ranked.pics.olinks .opt { grid-template-rows: auto auto auto auto 1fr auto auto; }
+@supports (grid-template-rows: subgrid) { .opts.ranked.olinks .opt { grid-row: span 6; grid-template-rows: subgrid; } .opts.ranked.pics.olinks .opt { grid-row: span 7; grid-template-rows: subgrid; } }
+
+/* Options with no picture are one list: thin dividers, one full-width row each, the name with the star, then how, gain and lose on one left edge.
+   The row is still the <label> (or, ranked, the label stretched over the row), so a press anywhere on it picks it. The .card prefix outranks the subgrid rows above. */
+.card .opts.rows { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.card .opts.rows > .opt { grid-row: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "head" "how" "links" "tr" "rank"; gap: 4px 8px; align-content: start; padding: 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.card .opts.rows > .opt + .opt { border-top: 1px solid var(--line); }
+.card .opts.rows > .opt:first-child { border-radius: var(--r) var(--r) 0 0; }
+.card .opts.rows > .opt:last-child { border-radius: 0 0 var(--r) var(--r); }
+.card .opts.rows > .opt:only-child { border-radius: var(--r); }
+.card .opts.rows > .opt:where(:not(.card.ro .opt)):hover { background: var(--chip); }
+/* Picked: the accent ground and a bar on the left edge, with the filled letter or tick, so it never rests on colour alone. */
+.card .opts.rows > .opt.sel { background: var(--acc-soft); box-shadow: inset 4px 0 0 var(--acc); }
+.card .opts.rows > .opt:has(input:focus-visible) { outline-offset: -3px; }
+.opts.rows .opt > .head { grid-area: head; }
+.opts.rows .opt > .how { grid-area: how; }
+.opts.rows .opt > :is(.links, .nolinks) { grid-area: links; }
+.opts.rows .opt > .tr { grid-area: tr; }
+.opts.rows .opt .lab .nw { display: inline-block; max-width: 100%; }
+.opts.rows .opt .lab .pick.star { display: inline-flex; vertical-align: -3px; margin-inline-start: 6px; padding: 1px 6px; }
+.opts.rows .opt > .rank { grid-area: rank; }
+/* An unticked ranked row has no Up and Down, and keeps no row for them. */
+.card .opts.rows > .opt:has(> .rank.gone) { grid-template-areas: "head" "how" "links" "tr"; }
+.opts.rows .opt > .rank.gone { grid-area: auto; position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden; }
+.opts.rows .opt.ranked > label.head::after { border-radius: 0; }
+
+.ready { min-height: 1.55em; margin: 0; overflow-wrap: anywhere; font-size: 14.5px; color: var(--muted); }
+.ready.on { color: var(--good); font-weight: 600; }
+/* A multi item names its picks, so its line may wrap. Hidden copies of its longest possible lines share the live line's grid cell,
+   so the cell is always as tall as the longest line at the current width: the tail is never cut and the cards never move. */
+.readybox { display: grid; }
+.readybox > * { grid-area: 1 / 1; min-width: 0; }
+/* The live line keeps the cell's full height (its box is what the reserved room is read from) and centres its text in it, which beside the buttons is their centre line. */
+.readybox > .ready { display: flow-root; align-content: center; }
+.readyfit { visibility: hidden; margin: 0; font-size: 14.5px; font-weight: 600; }
+.ready.on::before, .readyfit::before { content: "\2713  "; }
+/* The row under the thread: the one-press answers (None of these on a decision, Mark done on a task, then Park), the ready line and the card's own Send. */
+.sendrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; padding-bottom: 8px; }
+.alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sendrow > .ready, .sendrow > .readybox { flex: 1 1 0; min-width: 0; text-align: right; }
+.btn.csend { margin-left: auto; min-width: 88px; justify-content: center; }
+.btn.csend[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
+/* Why a card's Send has nothing to send. It floats over the card, so it takes no row, and shows on hover, focus or a tap of that Send. */
+.csend-why { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 3; width: max-content; max-width: min(320px, 100%); margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 14px; visibility: hidden; }
+.csend-why:empty { display: none; }
+.csend[aria-disabled="true"]:hover + .csend-why, .csend[aria-disabled="true"]:focus + .csend-why, .sendrow.tip .csend-why, .keptend.tip .csend-why { visibility: visible; }
+/* In a narrow card the three buttons keep one row, and the ready line takes the row under them. */
+@container (max-width: 699px) { .sendrow .btn { padding-inline: 10px; } .btn.csend { min-width: 64px; } .sendrow > .ready, .sendrow > .readybox { order: 2; flex-basis: 100%; text-align: left; } }
+/* The facts behind a card's Details. */
+.facts { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.facts > .dest { padding: 0; border: 0; }
+.departs { margin: 0; font-size: 14px; max-width: 70ch; overflow-wrap: anywhere; }
+.facts .about { overflow-wrap: anywhere; }
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; padding-inline: 10px; }
+.btn.dash { border: 1.5px dashed var(--faint); background: transparent; color: var(--muted); font-weight: 500; }
+.btn.dash[aria-pressed="true"] { border-style: solid; border-color: var(--ink); color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: default; }
+ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 15px; }
+/* A command on a task: a head row (status, then Copy), then the command in a closed disclosure. Copy works while it is closed. */
+.cmd { display: grid; gap: 8px; min-width: 0; }
+.cmd + .cmd { border-top: 1px solid var(--line); padding-top: 14px; }
+.cmd-head { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.cmd-say { flex: 1 1 0; min-width: 0; margin: 0; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.cmd.shell .cmd-say { color: var(--ink); font-weight: 600; }
+.cmd.failed .cmd-say { color: var(--due); font-weight: 600; }
+/* Both labels share one grid cell, so the button keeps the box of "Copied" in every state. */
+.btn.cmd-copy { flex: none; display: inline-grid; justify-items: center; }
+.cmd-copy > span { grid-area: 1 / 1; }
+.cmd-copy .ok, .cmd.copied .cmd-copy .go { visibility: hidden; }
+.cmd.copied .cmd-copy .ok { visibility: visible; }
+.cmd-more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--acc); font-weight: 600; font-size: 14.5px; }
+.cmd-more[open] > summary { margin-bottom: 8px; }
+.status .cmd-more { font-weight: 400; color: var(--ink); }
+/* Each written line is one block. A long line wraps in the block, and its wrapped part hangs 2ch in. */
+.cmd-text { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--ink); font: 14px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.cmd-text code { font: inherit; }
+.cmd-text .ln { display: block; padding-inline-start: 2ch; text-indent: -2ch; }
+.cmd-text .ln:empty::after { content: " "; }
+.dest { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.status.broken { padding: 9px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--due); background: var(--due-soft); }
+.status { font-size: 14px; color: var(--due); font-weight: 600; margin: 0; }
+/* Not placed: a dashed edge and no fill, so it never looks like .status.broken (which says "cannot be answered"). It blocks nothing. */
+.status.unplaced { padding: 9px 12px; border-radius: 8px; border: 1.5px dashed var(--due); display: grid; gap: 6px; }
+.status.unplaced ul { margin: 0; padding-left: 20px; font-weight: 500; color: var(--ink); }
+@media (forced-colors: active) { .status.unplaced { border-color: CanvasText; } }
+/* Why here: one muted line under the title. The words show on the first card only; the glyph carries it after that. */
+.whyhere { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 15px; color: var(--muted); max-width: 70ch; overflow-wrap: anywhere; }
+.whyhere svg, .alone svg, .placed svg { flex: none; align-self: center; color: var(--acc); }
+.whyhere .w { font-weight: 600; color: var(--ink); }
+.top .alone { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+/* One line above the tiers: when the page writer placed the list, and what arrived after. */
+.placed { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 15px; color: var(--muted); max-width: 72ch; overflow-wrap: anywhere; }
+.placed b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.placed a { display: inline-flex; align-items: center; min-height: 24px; font: 600 15px var(--mono); text-underline-offset: 3px; }
+.placed.unknown svg { color: var(--muted); }
+@media (pointer: coarse) { .placed a { min-height: 44px; } }
+/* The filter and order bar: native selects, one row, at the top of the list. */
+.fbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.fsel { display: grid; gap: 2px; flex: 1 1 10rem; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.fsel select { min-height: 44px; width: 100%; padding: 0 32px 0 10px; border-radius: var(--r); border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 500 15px var(--body); }
+/* A phone row is short of room for a 32-character step in a wide fallback font. The browser keeps its own room for the arrow, so little padding is needed beside it. */
+@media (max-width: 520px) { .fbar { padding-inline: 8px; } .fsel.fstep { flex-basis: 100%; } .fsel select { padding-inline: 8px 4px; } }
+.fsel.on select { border: 2.5px solid var(--acc); font-weight: 700; }
+.fcount { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; min-height: 44px; font-size: 14.5px; color: var(--muted); }
+.fcount b { color: var(--ink); font-variant-numeric: tabular-nums; }
+/* The Find box, its count and Clear are one kept block between the progress and the tiers. The parts before and after it are rebuilt; this one never is, so it keeps its caret. */
+.railpart { display: contents; }
+.rfind { display: grid; gap: 6px; min-width: 0; }
+.rfbox { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rfbox label { flex: none; font-size: 14px; font-weight: 600; }
+/* 16px text: an iPhone zooms the page into a field with less. */
+.rfbox input { flex: 1 1 0; width: 100%; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--ink); font: 400 16px var(--body); appearance: none; -webkit-appearance: none; }
+/* One Clear: the browser's own cross is off, because Clear sits right below. */
+.rfbox input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
+.rfbox input::placeholder { color: var(--muted); opacity: 1; }
+.rfind.on input { border: 2.5px solid var(--acc); padding: 5px 9px; }
+.rfind .fcount { flex-wrap: nowrap; justify-content: space-between; gap: 8px; line-height: 1.3; }
+/* At rest the line holds no words and takes no room, but stays in the page, so a screen reader hears its first count. */
+.rfind .fcount.rest { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+.rfind .fcount .btn { flex: none; padding-inline: 12px; }
+@media (min-width: 961px) {
+  .rfind { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  /* The rail's top padding moves to its first part. A stuck box stops at the rail's padding, so rows would show above it. */
+  .main > .rail:has(> .rfind:not([hidden])) { padding-top: 0; }
+  .rail:has(> .rfind:not([hidden])) .ov-prog { padding-top: 16px; }
+  .rail > .rfind:not([hidden]) + .railpart > .ov-tier:first-child { border-top: 0; padding-top: 0; }
+  .rail:has(> .rfind:not([hidden])) { scroll-padding-top: var(--find-h, 72px); }
+  /* While he searches, the row is at least a window tall, so a short result never pulls the box down the screen. */
+  .main.finding > .list { min-height: calc(100vh - 60px); min-height: calc(100dvh - 60px); align-content: start; }
+}
+@media (max-width: 960px) {
+  .main > .rail:not([hidden]) { row-gap: 8px; }
+  .rail .ov-prog { margin-bottom: 0; }
+  .rfind { position: relative; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+  .rfbox { flex: 1 1 16rem; max-width: 26rem; }
+  .rfind .fcount { flex: 1 1 14rem; justify-content: flex-start; gap: 12px; }
+}
+@media (max-width: 520px) { .rfbox { max-width: none; } .rfind .fcount { justify-content: space-between; } }
+@media (min-width: 961px) and (pointer: fine) { .rfind .fcount { min-height: 36px; } .rfind .fcount .btn { min-height: 32px; padding-block: 2px; } }
+/* A row in a search shows its whole title, and says where the words are when they are not in it. */
+@media (min-width: 961px) {
+  .nchip.hit, .pairchips .nchip.hit { height: auto; min-height: 32px; padding-block: 6px; align-items: flex-start; text-align: start; line-height: 1.35; }
+  @media (pointer: coarse) { .nchip.hit, .pairchips .nchip.hit { min-height: 44px; } }
+  .nchip.hit .nt { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.35; }
+}
+.nchip .nw { display: block; margin-top: 2px; font: 500 13px/1.35 var(--body); color: var(--muted); overflow-wrap: anywhere; }
+.nchip.ready .nw, .nchip.sent .nw { color: inherit; }
+.nchip.out { border-style: dashed; background: transparent; color: var(--muted); }
+/* The match is bold and underlined, never a colour alone, so it reads on each chip fill and in a contrast theme. A card's own words take the highlight, which can only underline. */
+mark.fm { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+::highlight(found) { text-decoration: underline; text-decoration-thickness: 2px; }
+/* The rows are hidden under 961px, so the card says where the words are. */
+.fwhy { display: block; margin: 0; font-size: 14.5px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+.frow .fwhy { grid-column: 2; }
+@media (min-width: 961px) { .fwhy { display: none; } }
+/* A group mate the filter does not match: shown with its group, muted, with the words. */
+.card.outside { background: transparent; border-style: dashed; }
+.card.outside .title { color: var(--muted); }
+.top .outtag { font-weight: 600; color: var(--muted); }
+
+/* Receipt: the card stays where it was and shows what happened to the answer. */
+.receipt { display: grid; gap: 8px; }
+.receipt .line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; min-height: 44px; font-size: 15.5px; }
+.receipt .line > .g { grid-column: 1; grid-row: 1; }
+.receipt .line b { grid-column: 2; grid-row: 1; }
+.receipt .line .read { grid-column: 2; grid-row: 2; }
+.receipt .line .changebtn { grid-column: 3; grid-row: 1; }
+.receipt .line:has(.read) .changebtn { grid-row: 1 / span 2; }
+.receipt .line b { overflow-wrap: anywhere; color: var(--good); }
+/* On a phone the age words run under Change, so the longer words of a failed read do not wrap onto another line. */
+@media (max-width: 520px) {
+  .receipt .line .read[data-age] { grid-column: 2 / -1; }
+  /* Change keeps its 44px tap height and gives it up in the layout, so the words sit under the choice. */
+  .receipt .line:has([data-age]) .changebtn { grid-row: 1; margin-block: -11px; }
+  .receipt .line:has([data-age]) .changebtn:focus-visible { outline-offset: -9px; }
+  .astate:has([data-age]), .msgrow.await:has([data-age]) > span { min-height: 2lh; }
+}
+.receipt .rnote, .foldbody > .rnote { margin: 0; color: var(--muted); font-size: 14.5px; }
+/* A multi answer lists each pick with its letter and title, in order. */
+.receipt .picks { margin: 0; padding: 0 0 0 20px; list-style: none; display: grid; gap: 6px; counter-reset: pk; }
+.receipt .picks li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; min-height: 32px; font-size: 15.5px; }
+.receipt ol.picks li { grid-template-columns: 2ch auto minmax(0, 1fr); }
+.receipt ol.picks li::before { counter-increment: pk; content: counter(pk) "."; font: 600 14px var(--mono); color: var(--muted); text-align: end; }
+.receipt .picks .key { color: var(--ink); }
+/* A thread on an answered line: the last answer, then the writer's reply, in one calm panel with the shape of .stake. A card's own thread is .thread.rows below. */
+.thread { display: grid; gap: 8px; padding: 12px; border-radius: 8px; background: var(--chip); min-width: 0; }
+/* The last answer extends the receipt: muted head, ink answer, no done mark, no Change button. */
+.receipt.last { gap: 4px; }
+.receipt.last .lhead { margin: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.receipt.last .line { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.receipt.last .line b { grid-column: 1; color: var(--ink); font-weight: 600; }
+.thread .reply { font-size: 15px; }
+/* A card's reply thread: one ruled list of the owner's and triage's messages, then the box he writes in. Who sits over the text at every width. With no message it is only that box, with no frame around it. */
+.thread.rows { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border: 1px solid var(--line); background: var(--surface); }
+.thread.rows:not(:has(> .msgrow:not(.msgbox))) { border: 0; background: none; }
+.thread.rows:not(:has(> .msgrow:not(.msgbox))) > .msgbox:not(.need) { padding: 0; }
+.thread.rows:not(:has(> .msgrow:not(.msgbox))) textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); }
+.msgrow { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px 16px; padding: 8px 12px; margin: 0; min-width: 0; }
+.msgrow + .msgrow { border-top: 1px solid var(--line); }
+.msgwho { margin: 0; line-height: 22px; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; align-self: start; font-size: 13px; color: var(--muted); }
+.msgwho b { color: var(--ink); font-size: 14px; }
+.msgrow.triage > .msgwho b { color: var(--acc); }
+.msgtext { margin: 0; min-width: 0; max-width: 72ch; overflow-wrap: anywhere; white-space: pre-line; }
+div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; justify-items: start; white-space: normal; }
+.msgtext > .receipt.last { width: 100%; }
+.msgtext > .reply { margin: 0; max-width: none; }
+/* Show more sits under an earlier reply's clamped lines. */
+.msgrow:not(.foldrow) > .morebtn { justify-self: start; margin-top: -4px; }
+@media (pointer: coarse) { .msgrow > .morebtn, .msgrow.foldrow .morebtn, .bg > .morebtn { min-height: 44px; } }
+/* Words with a time behind them: the age, the due line, a message's writer. The time shows over their row on hover, focus or a tap, in the shape of the Send reason, and takes no room.
+   The tip hangs from the row, not from the word, so it never leaves the card. A touch target of 44px reaches past the text. */
+.top, .msgwho { position: relative; }
+.age { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.agetip { display: none; position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 4; width: max-content; max-width: min(32ch, 100%); padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 13.5px; }
+.age:focus .agetip, .age[aria-expanded="true"] .agetip { display: block; }
+@media (hover: hover) { .age:hover .agetip { display: block; } }
+@media (pointer: coarse) { .age { padding: 12px 6px; margin: -12px -6px; } }
+.msgrow.foldrow { padding-block: 0; }
+.msgrow.foldrow .morebtn { justify-self: start; }
+.msgrow.await { display: flex; gap: 8px; align-items: baseline; color: var(--due); font-weight: 600; font-size: 13.5px; }
+.msgrow.await svg { flex: none; align-self: center; }
+/* The box the owner writes in is the last row. Its focus cue is an outline, which forced colours keep. */
+.msgrow.msgbox { padding-block: 0; gap: 0; font-size: 15px; }
+.msgbox textarea { display: block; width: 100%; min-height: 44px; resize: vertical; padding: 10px 0; border: 0; background: transparent; }
+@supports (field-sizing: content) { .msgbox textarea { field-sizing: content; max-height: 12lh; } }
+.msgbox textarea:focus-visible { outline: 0; }
+.msgrow.msgbox:focus-within { outline: 2px solid var(--acc); outline-offset: -2px; border-radius: var(--r); }
+.msgbox textarea:disabled { opacity: .45; cursor: default; }
+.needmsg { display: none; }
+.msgrow.msgbox.need { box-shadow: inset 4px 0 0 var(--due); background: var(--due-soft); }
+.msgrow.need > .needmsg { display: block; padding-bottom: 8px; font-size: 13.5px; font-weight: 600; color: var(--due); }
+.card.answered { border-left: 6px solid var(--good); }
+/* A card sent by its own Send folds in its slot until the Undo window ends, then moves to Answered. */
+.card.just { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
+.solo { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 14.5px; color: var(--muted); }
+.solo p { margin: 0; }
+.solo b { color: var(--ink); }
+.solo .btn { margin-left: auto; scroll-margin: 80px; }
+.ans { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 24px; padding: 0 8px; border-radius: 12px; border: 1.5px solid var(--good); color: var(--good); font-weight: 600; line-height: 20px; }
+.ans::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid currentColor; }
+.ans.filed { background: var(--good); color: var(--surface); }
+.ans.filed::before { content: "\2713"; width: auto; height: auto; border: 0; }
+.ans .t { white-space: nowrap; }
+.receipt .read { color: var(--muted); font-size: 14.5px; }
+.nchip.sent.filed { background: var(--good); color: var(--surface); }
+
+.checked { font: 13px var(--mono); color: var(--faint); margin: 0; }
+.parked { background: var(--surface); border: 1px dashed var(--line); border-radius: 12px; padding: 14px 18px; font-size: 15px; display: grid; gap: 8px; container-type: inline-size; color: var(--ink); }
+.parked > h2 { font: 700 15px/1.4 var(--body); margin: 0; }
+.pk-hint { margin: 0; font-size: 14px; color: var(--muted); max-width: 70ch; }
+.parked .pk-list { list-style: none; margin: 0; padding: 0; display: grid; }
+/* One line: the text, then its acts. Narrow: the acts wrap under the text. Wide: they sit at the right, in a column as wide as the widest state (a sent badge with Change, 287px), so no state re-wraps the text. */
+.pk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 10px; border-top: 1px solid var(--line); scroll-margin-top: 64px; }
+@container (min-width: 600px) { .pk { grid-template-columns: minmax(0, 1fr) minmax(19rem, auto); align-items: center; gap: 16px; } .pk-acts { justify-content: flex-end; } }
+.pk-txt { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pk-txt .ref { font-weight: 600; }
+.pk-txt .nt { color: var(--muted); }
+.pk-body { min-width: 0; display: grid; gap: 4px; }
+.pk-meta { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.pk-meta .age { font-variant-numeric: tabular-nums; }
+.pk-sig { color: var(--ink); font-weight: 600; }
+.pk-sig .g { margin-right: 6px; vertical-align: -1px; }
+.pk-sig .why { font-weight: 400; color: var(--muted); }
+/* A staged or sent Drop strikes the line: a shape, so the act does not rest on colour. */
+.pk.drop .pk-txt { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+/* The acts row is one 44px cluster in every state, so a press, a Send or a badge moves nothing. */
+.pk-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 44px; }
+.pk-acts .ans { min-height: 32px; }
+.pk .status, .pk-why { grid-column: 1 / -1; }
+/* The reason an act is off, as text under the line: a touch screen has no hover, and a bubble clips at the edge. */
+.pk-why { margin: 0; font-size: 14px; color: var(--muted); max-width: 70ch; }
+/* A toggle keeps the box of its widest label: both labels share one grid cell. */
+.btn.pkb { display: inline-grid; justify-items: center; position: relative; }
+.pkb > span { grid-area: 1 / 1; white-space: nowrap; }
+.pkb .on, .pkb[aria-pressed="true"] .off { visibility: hidden; }
+.pkb[aria-pressed="true"] .on { visibility: visible; }
+.btn.alt.pkb[aria-pressed="true"] { background: var(--acc); color: var(--on-acc); }
+/* Off: still focusable, with a solid --faint edge (3:1, a11y.md state cue) and a struck label, so an off act never rests on colour alone.
+   This strike marks an off button. A staged Drop strikes the line text, never its button. The reason shows as .pk-why under the line.
+   This rule stays after .btn.dash[aria-pressed="true"]: both have the same weight, so the source order decides. */
+.btn.pkb[aria-disabled="true"] { border-style: solid; border-color: var(--faint); background: transparent; color: var(--muted); cursor: default; font-weight: 500; }
+.btn.pkb[aria-disabled="true"] .off { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+/* The Sent panel names a parked act by its act, where an item shows "No. n". */
+.sent-list .pkref { max-width: 24ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Forced colours drop --faint and --muted, so an off act draws in the system's off colour. */
+@media (forced-colors: active) { .btn.pkb[aria-disabled="true"] { color: GrayText; border-color: GrayText; } }
+
+/* Answer bar: what is ready, then one Send. The stamp and Undo sit above it after a Send. */
+.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.bar .in { padding-block: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.bar .brow { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } /* the status and its buttons; the read-only copy box sits below the row */
+.bar .st { flex: 1 1 0; font-size: 14.5px; color: var(--muted); min-width: 0; }
+.bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
+#copyBox { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
+/* The whole bottom stack, both kinds of receipt and the Send row, is held to 40% of every screen, so the cards above stay in view (owner, 22:39 CST Dec 13, 2026; the floor on a short screen is below). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
+.bar { display: flex; flex-direction: column; }
+.bar > .in { width: 100%; flex: none; }
+.bar > .askrcpt { flex: none; }
+.bar > .sent { min-height: 0; flex: 0 1 auto; }
+.bar { max-height: 40vh; max-height: 40dvh; }
+/* A short screen (a phone on its side) has little room, so the Send row is tighter, the receipts take their short form, and the two kinds of receipt stand side by side.
+   There 40% may leave the newest receipt no room, so the stack may take 9.5rem: with no ask receipt, that holds the Send row and the newest send receipt's headline and Undo at 568 by 320.
+   500px high takes in a phone on its side, and 600px wide holds the two kinds side by side: both checked at 844 by 390.
+   Beside an ask receipt the send receipts take at most a quarter of the screen, 5rem where that is less: tuned on the "ask receipt" page tests' screens. */
+@media (max-height: 500px) {
+  .bar { max-height: max(40vh, 9.5rem); max-height: max(40dvh, 9.5rem); }
+  /* The open copy box (a refused clipboard, the owner's last way to get the answers out; owner, 13:43 CST Dec 20) lifts only the floor, from 9.5rem to 15rem; the 40% share stays. So the box, the Send row and the ask receipt's first line stay in view.
+     5.5rem = 88px: the box under the Send row added 85px at 360 by 300 (a Send row of 137px against 52px), the widest of the sizes measured (480 by 320 added 85px too, 568 by 320 added 56px). The bar takes only what its content needs.
+     These are outsider-fixed numbers (the screens measured), not derived. */
+  .bar:has(> .in > #copyBox:not([hidden])) { max-height: max(40vh, calc(9.5rem + 5.5rem)); max-height: max(40dvh, calc(9.5rem + 5.5rem)); }
+  .bar > .in { padding-block: 8px; }
+  .bar .btn.send { min-height: 44px; }
+  .bar:has(> #askRcpt:not([hidden])) > #sent { max-height: max(5rem, 25vh); max-height: max(5rem, 25dvh); }
+  /* The short receipt form of the block below, for any receipt. CSS cannot join its two conditions in one rule. */
+  .bar .sent-one { flex-wrap: nowrap; align-items: flex-start; column-gap: 8px; }
+  .bar .sent-head { flex: 1 1 0; }
+  .bar .sent .row { flex: none; flex-wrap: nowrap; min-width: 0; gap: 4px; }
+  .bar .sent .row .btn { padding-inline: 8px; white-space: nowrap; }
+  .bar .stamp { display: none; }
+  .bar .sent-what { gap: 4px; line-height: 1.3; }
+  .bar .sent-list { gap: 4px; }
+  .bar .sent-list:not(:has(li:nth-child(3))) { order: -1; }
+  .bar .sent-list li { min-height: 24px; padding-inline: 5px; }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .in { grid-column: 1 / -1; }
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
+}
+/* While the Ask sheet is shut, the ask receipt gives way to the send receipts: they keep the room for the newest receipt's Undo, and the ask receipt scrolls inside what is left.
+   That room is 60px = the receipt's 16px of top padding + 44px, the Undo button's min-height (.btn): the list lands a receipt that does not fit at its own top edge (landSent), and
+   60px shows that edge down to the foot of its Undo. With two or more receipts the "earlier" row stands above the list, so the box also keeps its height. It is chosen from
+   those two values, not by eye, and the box floor beats the 5rem or quarter-screen cap above (a min-height wins over a max-height).
+   The send receipts shrink 1000 times faster than the ask receipt, so they give their extra room first and the ask receipt gives only what the floor still needs
+   (flex shares a shortfall by factor times size, so the ratio, not the value, sets the order). The side-by-side screens (600px wide, 500px high or less) keep their two columns: this media query is their complement.
+   At 500px high or less the floor is the smaller one further down. */
+@media (min-height: 501px), (max-width: 599px) {
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > #askRcpt { flex: 0 1 auto; min-height: 0; }
+  .bar:has(> #askRcpt:not([hidden])) > #sent:not(.behind) { flex-shrink: 1000; min-height: calc(16px + 44px); }
+  .bar:has(> #askRcpt:not([hidden])) > #sent:not(.behind):has(> [data-earlier]:not([hidden])) { min-height: calc(var(--earlier-h) + 16px + 44px); }
+}
+/* Where the send receipts have a few lines only (a short screen, or a phone), their items come first, beside their Undo, and the stamp gives its room to them. At 500px high or less the headline comes first (below).
+   750px high takes in a short phone held upright and 599px is one under the side-by-side width above: tuned on the "ask receipt" page tests' 375 by 667 and 360 by 640 screens. */
+@media (max-height: 500px), (max-height: 750px) and (max-width: 599px) {
+  .bar:has(> #askRcpt:not([hidden])) .sent-one { flex-wrap: nowrap; align-items: flex-start; column-gap: 8px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-head { flex: 1 1 0; }
+  .bar:has(> #askRcpt:not([hidden])) .sent .row { flex: none; flex-wrap: nowrap; min-width: 0; gap: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent .row .btn { padding-inline: 8px; white-space: nowrap; }
+  .bar:has(> #askRcpt:not([hidden])) .stamp { display: none; }
+  .bar:has(> #askRcpt:not([hidden])) .sent .in { padding-block: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-what { gap: 4px; line-height: 1.3; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-list { gap: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-list:not(:has(li:nth-child(3))) { order: -1; } /* over 500px high; a longer list would push the headline out of sight */
+  .bar:has(> #askRcpt:not([hidden])) .sent-list li { min-height: 24px; padding-inline: 5px; }
+}
+/* 500px high or less, an ask receipt beside send receipts: the ask receipt's first line and the newest send receipt's headline stay in view (owner, 13:56 CST Dec 19, 2026).
+   A failed Send's taller Send row takes its short form (.crowded, below). The open copy box lifts the floor by 5.5rem (owner, 13:43 CST Dec 20, 2026).
+   The headline leads the items, which can then be cut: with the items first, a headline on two lines does not fit. The space above it shrinks: the "earlier" row is 18px (its 16px line, 1px above and the 1px rule),
+   and each receipt starts 4px down, its rule included, not 16px: 4px is what the 152px sum below has left for it. The sticky row's upper shadow is as tall as that 3px of padding, so it leaves the rule in sight.
+   The send receipts' floor is then those 4px, the 44px Undo button (a headline on two lines, 39px, fits beside it) and the box's 1px rule. */
+@media (max-height: 500px) {
+  .bar:has(> #askRcpt:not([hidden])) > #sent { --earlier-h: 18px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent .sent-earlier { padding-block: 1px 0; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-one { padding-top: 3px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-one:is(:first-child, .at-edge) { padding-top: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-one:first-child { margin-top: -4px; }
+  .bar:has(> #askRcpt:not([hidden])) .sent-one:last-child > .row { box-shadow: 0 -3px var(--surface), 0 8px var(--surface); }
+  .bar:has(> #askRcpt:not([hidden])) .sent-list:not(:has(li:nth-child(3))) { order: 0; }
+}
+/* The same, where the receipts stack (under 600px wide). At the bar's 9.5rem floor, 152px with its 1px top rule, the parts must fit: the ask receipt's 31px (8px, one 22px line, its rule),
+   the send receipts' 67px (the "earlier" row and the floor above) and the Send row's 52px, which needs 4px above and below its 44px button, not 8px. */
+@media (max-height: 500px) and (max-width: 599px) {
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .in { padding-block: 4px; }
+  .bar:has(> #askRcpt:not([hidden])) > #sent:not(.behind) { min-height: calc(4px + 44px + 1px); }
+  .bar:has(> #askRcpt:not([hidden])) > #sent:not(.behind):has(> [data-earlier]:not([hidden])) { min-height: calc(var(--earlier-h) + 4px + 44px + 1px); }
+}
+/* Receipts stack above the Send row. The box is a column held to 40% of the screen, so the cards above stay in view (the designer's pick over one folded line per older receipt): with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
+#sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
+/* The list is the box's scrolling part, so it spans the screen like the box and takes the page's side padding. The browser's scroll anchoring is off: it holds the receipts still or lets them move by the frame a change lands in, so the page sets the scroll for each cause itself (renderSent for a receipt above that leaves, landSent for a Send, and a re-pin to the bottom stop for growth). */
+.sent .in { position: relative; flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; padding: 16px var(--side-r) 16px var(--side-l); display: grid; gap: 17px; font-size: 15px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.sent .sent-earlier { flex: none; height: var(--earlier-h); padding: 4px var(--side-r) 3px var(--side-l); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
+/* One receipt per Send, oldest first, each with its own stamp, words and Undo. */
+/* Undo and Close sit in the receipt's head row. Where they do not fit beside the words, wrap-reverse puts their line above the words, so a tall receipt lands with both in view. */
+.sent-one { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 12px 16px; }
+/* Every receipt has the same 16px at its top, a 1px rule and 15px of padding, so a close that leaves one first changes no height and the receipts below it move by the closed one's footprint alone.
+   The first receipt draws no rule, and its 16px lies over the list's own top padding. The list's gap is 17px, so a receipt's words keep the place the rule's own pixel gave them. A landing at a receipt's
+   top edge, within 3 px of it, puts its rule beside the row's rule, so that receipt draws none until the list moves it away (at-edge); its padding takes the pixel, so nothing shifts. */
+.sent-one { padding-top: 15px; border-top: 1px solid var(--line); }
+.sent-one:first-child { margin-top: -16px; }
+.sent-one:first-child, .sent-one.at-edge { padding-top: 16px; border-top-style: none; }
+/* The stamp hangs from the head's top, level with the headline, so a landing at the receipt's top edge keeps both in the list. */
+.sent-head { flex: 999 1 320px; min-width: 0; display: flex; gap: 16px; align-items: flex-start; }
+.sent-what { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.sent-line { margin: 0; }
+.stamp { flex: none; transform: rotate(-4deg); border: 2px solid var(--good); color: var(--good); border-radius: 8px; padding: 4px 8px; font: 700 18px/20px var(--body); letter-spacing: .06em; text-transform: uppercase; text-align: center; }
+.stamp small { display: block; font: 500 12px/16px var(--mono); letter-spacing: 0; text-transform: none; }
+@media (prefers-reduced-motion: no-preference) { .sent:not([hidden]) .stamp { animation: stamp-settle 200ms cubic-bezier(0.2, 0, 0, 1) both; } }
+@keyframes stamp-settle { from { transform: rotate(-4deg) scale(1.06); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
+.sent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.sent-list li { max-width: 100%; display: inline-flex; gap: 8px; align-items: center; min-height: 28px; padding: 0 4px 0 12px; border-radius: 999px; background: var(--chip); font-size: 13.5px; }
+.sent-list .no { color: var(--acc); font: 600 12px var(--mono); }
+.sent-list li:not(:has(.dstate)) { padding-inline-end: 12px; }
+.dstate { padding: 0 8px; line-height: 20px; border-radius: 999px; background: var(--surface); color: var(--faint); font-size: 12.5px; }
+.dstate.on { background: var(--good-soft); color: var(--good); font-weight: 600; }
+.sent .row { display: flex; flex: 1 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 16rem; } /* a minimum width, so the bar wraps the same with or without Undo */
+.sent .undo { font-variant-numeric: tabular-nums; }
+/* The newest receipt's buttons stay at the list's top while it scrolls under them; an older receipt's words are never covered. The shadows cover the padding above, not the rule, and part of the gap below. */
+.sent-one:last-child > .row { position: sticky; top: -1px;background: var(--surface); box-shadow: 0 -15px var(--surface), 0 8px var(--surface); }
+@media (max-width: 520px) { .bar .st { flex-basis: 0; font-size: 13.5px; } .btn.send { padding-inline: 12px; } }
+/* With Copy answers shown on a phone, two buttons leave the status too narrow to read, so it takes its own row. */
+@media (max-width: 520px) { .bar .brow:has(> #copy:not([hidden])) > .st { flex-basis: 100%; } }
+/* On a short screen that row can push the Send row off the bar, or squeeze the ask receipt's first line away. Only then does fitBarNote set .crowded, and the note goes back beside the buttons.
+   The buttons take 8px sides there, as the short bar's receipt buttons do, so "Copied. Paste it in chat." keeps to two lines beside them in a wide font (checked with DejaVu Sans at 360 by 300). */
+@media (max-height: 500px) and (max-width: 520px) {
+  .bar.crowded .brow:has(> #copy:not([hidden])) > .st { flex-basis: 0; }
+  .bar.crowded .brow:has(> #copy:not([hidden])) > .btn { padding-inline: 8px; }
+  .bar.crowded .brow:has(> #copy:not([hidden])) { column-gap: 8px; } /* DejaVu Sans at 360 by 300: with 12px gaps "Not saved (denied)." wraps to 3 lines and the row grows to 71px */
+}
+
+/* Designs: a mockup shows in a sandboxed frame on its card, and a sheet pages through all of them. */
+.dprev { display: grid; gap: 8px; }
+.dprev .dbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.dprev .dbar .sp { flex: 1; }
+/* A picture shows another screen, so it keeps its drawn colours, not the page's (with LIGHT_SCRIPT). */
+.dframe { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: block; color-scheme: light; }
+.dfitwrap { position: relative; width: 100%; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.dfitwrap .dframe.dfit { position: absolute; top: 0; left: 0; max-width: none; border: 0; border-radius: 0; transform-origin: 0 0; }
+.dfitwrap.inert .dframe { pointer-events: none; }
+/* A card picture taller than its 480px box scrolls inside it (fitFrame, maxH). The pill sits on the wrap's #fff gutter and the white mockup frame in both themes, so the cue keeps one pair: 17.3:1. */
+:root { --pic-cue: #161b22; --on-pic-cue: #ffffff; }
+.dfitwrap .dsizer { display: block; position: relative; overflow: hidden; }
+/* .dcue is the cue that more lies below: a picture that scrolls has it, and so does the overview rail on the wide layout. */
+.dfitwrap .dtop, .dcue { display: none; }
+/* macOS draws a `scrollbar-width` bar over the content with no gutter, so a press on it would count as a press on the picture. A styled bar takes 8px of its own, at the side of a box that scrolls and at the foot of one that slides. */
+.dfitwrap.scroll { overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
+.dfitwrap.scroll::-webkit-scrollbar, .dfitwrap.slide::-webkit-scrollbar { width: 8px; height: 8px; }
+.dfitwrap.scroll::-webkit-scrollbar-thumb, .dfitwrap.slide::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--pic-cue) 55%, #fff); border-radius: 4px; }
+@media (forced-colors: active) { .dfitwrap.scroll::-webkit-scrollbar-thumb, .dfitwrap.slide::-webkit-scrollbar-thumb { background: CanvasText; } }
+@supports not selector(::-webkit-scrollbar) { .dfitwrap.scroll, .dfitwrap.slide { scrollbar-width: thin; } }
+.dfitwrap.scroll .dtop { display: block; position: sticky; top: 0; z-index: 1; height: 12px; margin-bottom: -12px; background: linear-gradient(rgb(22 27 34 / 0.28), rgb(22 27 34 / 0)); opacity: 0; pointer-events: none; }
+.dfitwrap.scroll.scrolled .dtop { opacity: 1; }
+.scroll .dcue { display: flex; position: sticky; bottom: 0; z-index: 1; height: 40px; margin-top: -40px; align-items: flex-end; justify-content: center; padding-bottom: 8px; background: linear-gradient(rgb(22 27 34 / 0), rgb(22 27 34 / 0.28)); pointer-events: none; }
+.scroll.at-end .dcue { opacity: 0; }
+@media (max-width: 960px) { .rail .dcue { display: none; } }
+/* In the rail's grid the cue follows a 16px gap, which stands in for the bottom padding, so showing the cue adds no height. */
+@media (min-width: 961px) {
+  .rail.scroll { scrollbar-width: thin; scrollbar-gutter: stable; scroll-padding-bottom: 40px; padding-bottom: 0; }
+  .rail.scroll .dcue { margin: -56px -16px 0; }
+  .rail.spent { visibility: hidden; }
+}
+.dcue .dmore { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--pic-cue); color: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--on-pic-cue); font: 600 12px/1 var(--body); white-space: nowrap; }
+/* A wide picture on a phone keeps reading size and slides sideways in its box (fitFrame, READING). */
+.dfitwrap.slide, .dfitwrap.scroll.slide { overflow-x: auto; overscroll-behavior-x: contain; }
+.dfitwrap.slide:not(.scroll) { overflow-y: hidden; }
+/* A 28px fade at the right edge while more lies there. The mask reaches 2px past the box, so the picked card's ring stays. */
+.dfitwrap.slide:not(.at-right) { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 30px), transparent calc(100% - 2px)) -2px -2px / calc(100% + 4px) calc(100% + 4px) no-repeat no-clip; mask: linear-gradient(90deg, #000 calc(100% - 30px), transparent calc(100% - 2px)) -2px -2px / calc(100% + 4px) calc(100% + 4px) no-repeat no-clip; }
+/* The top shade and the More cue stay in view while the picture slides. */
+.dfitwrap.slide .dtop, .dfitwrap.slide .dcue { left: 0; }
+.opt .opic .ofold { justify-self: center; font-size: 13.5px; color: var(--muted); }
+.samptag { padding: 0 8px; border-radius: 999px; background: var(--chip); color: var(--ink); font: 600 12px/22px var(--body); white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) { .dfitwrap.scroll .dcue, .dfitwrap.scroll .dtop { transition: opacity 150ms linear; } }
+.dsheet { position: fixed; inset: 0; z-index: 20; background: var(--ground); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.dsh-head { background: var(--hdr); color: var(--on-hdr); padding-top: env(safe-area-inset-top, 0px); }
+.dsh-head .in { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding-block: 8px; }
+.dsh-head h2 { font: 700 17px/1.25 var(--body); flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-head .btn { flex: none; white-space: nowrap; }
+.dsh-head .sm { display: none; }
+@media (max-width: 520px) { .dsh-head .lg { display: none; } .dsh-head .sm { display: inline; font-size: 20px; line-height: 1; } .dsh-head .btn { min-width: 40px; padding-inline: 8px; } #dBack { display: none; } }
+.dsh-head .btn { min-height: 40px; }
+.dsh-head .btn { border-color: color-mix(in srgb, var(--on-hdr) 50%, transparent); }
+.dsh-head .btn:focus-visible { outline-color: var(--on-hdr); }
+.dsh-head .btn.quiet { color: var(--on-hdr); }
+.dsh-body { position: relative; min-height: 0; overflow: auto; display: grid; justify-items: center; align-content: start; margin: 10px clamp(8px, 2vw, 20px) calc(10px + env(safe-area-inset-bottom, 0px)); }
+.dsh-body .dfitwrap { width: min(100%, 780px); }
+.dsh-body .dfitwrap.off { display: none; }
+/* The full-screen view's own controls, under the stage: Wipe on a wide screen, and Whole screen for a part. */
+.dsh-foot { grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 8px clamp(8px, 2vw, 20px) calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+.dsh-foot p { margin: 0; flex: 1 1 14ch; font-size: 14px; color: var(--muted); }
+/* Wipe: both pictures and the line share one grid cell, and the second picture is cut at the line. */
+.dsh-body.wiping > .dfitwrap:not(.off), .dsh-body.wiping > .wipeline { grid-area: 1 / 1; }
+.dsh-body.wiping > .dfitwrap.dover { z-index: 1; }
+.dsh-body.wiping .dcap { display: none; }
+.dsh-body.wiping .dframe { pointer-events: none; }
+.wipeline { position: relative; z-index: 2; align-self: stretch; width: min(100%, 780px); min-height: 44px; pointer-events: none; }
+.dsep { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; display: flex; justify-content: center; align-items: flex-start; cursor: ew-resize; pointer-events: auto; touch-action: none; }
+.dsep::before { content: ""; position: absolute; top: 0; bottom: 0; left: 21px; width: 2px; background: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--pic-cue); }
+.dsep b { position: sticky; top: 40%; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--pic-cue); color: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--on-pic-cue); }
+.wtag { position: absolute; top: 8px; max-width: calc(50% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; border-radius: 999px; background: var(--pic-cue); color: var(--on-pic-cue); font: 600 12px/22px var(--body); }
+.wtag.wa { left: 8px; }
+.wtag.wb { right: 8px; }
+/* The caption shows only while the head cuts the title. Its min-height keeps a grid row the stage overflows from squeezing it to 0. */
+.dcap { display: none; margin: 0 0 6px; justify-self: stretch; min-width: 0; min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px/1.4 var(--body); color: var(--muted); }
+.dcap.on { display: block; }
+body.sheet-open { overflow: hidden; }
+
+/* Status tab: the roadmap's layout in this page's tokens, under .sv. The names page.html also uses
+   (.bar, .rail, .card, .tabs, .steps, .g, .top, .big, .sub, .empty) are renamed here, so no rule above reaches status. */
+.tabs .tl { display: flex; gap: 4px; }
+.tabs .cnt:empty { display: none; }
+.tabs .cnt { display: inline-block; min-width: 3.5ch; font-variant-numeric: tabular-nums; text-align: start; }
+/* Three tabs with a count box each must fit a 320 phone: the page never scrolls sideways. The row wraps when a wide fallback font makes them too wide. It wraps in reverse so the tab list stays on the bottom row, on the border, and Designs moves above. */
+@media (max-width: 400px) { .tabs a { padding-inline: 6px; gap: 4px; } .tabs, .tabs .tl { gap: 2px; } .tabs { flex-wrap: wrap-reverse; } }
+.tabs #qCount:empty { display: inline-block; }
+.svwrap { container-type: inline-size; padding-block: 18px 40px; }
+.sv { display: grid; gap: 16px; min-width: 0; }
+.sv h2, .sv h3, .sv h4, .sv p { margin: 0; }
+:where(.sv) button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+:where(.sv) button:disabled { cursor: default; }
+.sv .id, .sv .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.sv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.readat { font-size: 14px; color: var(--muted); min-width: 0; }
+.readat summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.readat ul { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.readat li { overflow-wrap: anywhere; }
+.unk { color: var(--due); font-weight: 600; }
+.sv summary { list-style: none; }
+.sv summary::-webkit-details-marker { display: none; }
+.sv summary::before { content: "\25B8"; flex: none; width: 1em; color: var(--muted); }
+.sv details[open] > summary::before { content: "\25BE"; }
+.rg.unk { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; border: 2px dashed var(--due); border-radius: 50%; }
+
+.live { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.live summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; min-height: 44px; font-size: 14.5px; }
+.live summary .lh { font-weight: 700; }
+.live summary .asof { margin-left: auto; font-size: 13px; color: var(--muted); padding: 0; }
+/* nowrap keeps the ring and "threads unknown" on one line at phone width. */
+.live summary .thr-unk { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.live h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
+.live ul { list-style: none; margin: 0; padding: 0; }
+.live li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.live li .nm { display: block; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.livenone { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 8px 14px; display: grid; gap: 2px; font-size: 14.5px; }
+.livenone .lh { font-weight: 700; }
+.livenone details { font-size: 14px; color: var(--muted); }
+.livenone summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.livenone pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.live a { color: var(--acc); text-decoration: none; }
+.live a:hover { text-decoration: underline; }
+/* Each open pull request's next act: the list head holds the per-owner counts; a red row has a stalled row's red edge and a red mark. The parent spaces its children. */
+.live h4.prh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.live h4.prh .cts { font-weight: 400; }
+.live h4.prh .cts .rd { color: var(--holds); font-weight: 600; }
+.live .prwhy { padding: 0 14px 8px; font-weight: 600; color: var(--due); }
+.live li .act { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.live li .act b { color: var(--ink); font-weight: 600; }
+.live li .act .tag { margin-right: 6px; vertical-align: 1px; }
+.live li.red { box-shadow: inset 3px 0 0 var(--holds); }
+.live li .tag.redm { color: var(--holds); }
+.live summary .tag.redm { display: inline-flex; align-items: center; gap: 4px; color: var(--holds); vertical-align: -2px; }
+.live summary .tag.redm svg { width: 12px; height: 12px; }
+@container (max-width: 559px) { .live li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+.tag { font-size: 12.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; border: 1.5px solid currentColor; line-height: 19px; white-space: nowrap; }
+.tag.st-working { color: var(--acc); }
+.tag.st-blocked, .tag.blk { color: var(--holds); }
+.tag.st-review_ready, .tag.landed { color: var(--good); }
+.tag.st-failed, .tag.st-stopped { color: var(--due); }
+.tag.st-done { color: var(--muted); }
+.tag.stl { color: var(--holds); }
+.tag.pzd { color: var(--muted); }
+.tag.ic { display: inline-grid; place-items: center; min-width: 26px; padding: 0 4px; }
+.tag.ic svg { width: 12px; height: 12px; }
+
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.asof { font-size: 13px; color: var(--muted); padding: 0 14px 8px; }
+.ask { display: flex; gap: 8px; align-items: flex-start; background: var(--ground); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 13px var(--mono); color: var(--ink); }
+.ask span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 12em; overflow: auto; }
+.copy { flex: none; min-height: 44px; padding: 0 12px; border-radius: var(--r); background: var(--acc); color: var(--on-acc); font: 600 14px var(--body); }
+.sv .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.more { min-height: 32px; font-size: 13.5px; font-weight: 600; color: var(--acc); }
+.rg { width: 16px; height: 16px; display: grid; place-items: center; }
+.rg svg { width: 14px; height: 14px; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); background: var(--ground); }
+.pager .pc { font-size: 13.5px; color: var(--muted); text-align: center; }
+.pager button { min-height: 44px; padding: 4px 12px; font-size: 13.5px; font-weight: 600; color: var(--acc); border: 1px solid var(--line); background: var(--surface); border-radius: 8px; white-space: nowrap; }
+.pager button:disabled { color: var(--muted); opacity: .5; }
+.box > .pager:last-child { border-radius: 0 0 12px 12px; }
+.morelink { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--acc); }
+.day h3 { padding: 10px 14px; font: 700 15px/1.3 var(--body); display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); background: var(--chip); }
+.day:not(:first-child) h3 { border-top: 1px solid var(--line); }
+
+/* The Status tab's three lists, in the order the owner reads them: Work in progress, Recently landed, Open items
+   (docs/design/status-tab-three-lists.html). No row has a tint: a stalled row takes the red edge a red pull request row has, a paused
+   row a grey one, and every other row its mark only. The parent spaces its children. */
+.lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@container (min-width: 1000px) { .lists { grid-template-columns: minmax(0, 1fr) 380px; } .lists > .oi { grid-column: 1 / -1; } }
+.sv h2 { font: 700 16px/1.3 var(--body); }
+.unkline { padding: 10px 14px; font-size: 14px; display: grid; gap: 2px; justify-items: start; }
+.unkline details { color: var(--muted); }
+.unkline summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.unkline pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Work in progress: its steps show on load, stalled first. Live work follows in its disclosure, closed on load. */
+.wip .whead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px 4px; }
+.wip .whead .tag.stl { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 5px; }
+.wip .whead .tag.stl svg { width: 12px; height: 12px; }
+.wip > h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
+.wip .whead + h4 { border-top: 0; }
+.wip > h4.prh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.wip > h4.prh .cts { font-weight: 400; }
+.wip .wlead { padding: 0 14px 6px; font-size: 13.5px; color: var(--muted); }
+.wip .wlead b { color: var(--holds); font-weight: 600; }
+.wip > ul { list-style: none; margin: 0; padding: 0; }
+.wip li.ws, .wip li.wi, .wip li.unkrow { display: grid; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.wip li.ws, .wip li.unkrow { grid-template-columns: 16px minmax(0, 1fr); align-items: start; }
+.wip li.wi { grid-template-columns: 130px minmax(0, 1fr); gap: 10px; box-shadow: inset 3px 0 0 var(--holds); }
+.wip li.ws .rg, .wip li.unkrow .rg { margin-top: 3px; }
+.wip li.ws .tx { display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; width: 100%; min-height: 32px; color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.wip li.ws .tx:hover .ttl { text-decoration: underline; }
+.wip li.ws .nm { margin-top: 1px; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.wip li .fx { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.wip li .fx.land { color: var(--good); font-weight: 600; }
+.wip li .fx.bad { color: var(--due); }
+.wip li .fx.why { color: var(--ink); }
+.wip li .ln { font: 13px var(--mono); overflow-wrap: anywhere; }
+.wip li.ws.stl .tx { font-weight: 700; }
+.wip li.ws.stl { box-shadow: inset 3px 0 0 var(--holds); }
+.wip li.ws.pzd { box-shadow: inset 3px 0 0 var(--muted); }
+/* Forced colours drop box-shadow, so the row edges become real borders there (principles.md, ux-forced-colors-hold). */
+@media (forced-colors: active) { .live li.red, .wip li.wi, .wip li.ws.stl, .wip li.ws.pzd { border-inline-start: 3px solid CanvasText; } }
+.wip li.unkrow details { grid-column: 2; font-size: 14px; color: var(--muted); }
+.wip li.unkrow summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.wip li.unkrow pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wip li.more { border-top: 1px solid var(--line); }
+.wip li.more .morelink { border-top: 0; }
+.wip details.live, .wip .livenone { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+@container (max-width: 559px) { .wip li.wi { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+@media (pointer: coarse) { .wip li.ws .tx { min-height: 44px; } }
+
+/* Recently landed: the last 50 merged pull requests, by day. */
+.bx-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.bx-h .ct { font: 600 13px var(--mono); color: var(--muted); }
+.bx-h .asof { margin-left: auto; padding: 0; }
+/* .asof comes after .unk in this sheet, so an unknown stamp would read muted; it keeps --due. */
+.bx-h .asof.unk { color: var(--due); }
+.bx-lead { padding: 8px 14px; font-size: 13.5px; color: var(--muted); }
+.landed .day h3 { font-size: 13.5px; padding: 6px 14px; }
+.landed ul { list-style: none; margin: 0; padding: 0; }
+.lrow { display: grid; grid-template-columns: 48px 52px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 6px 14px; font-size: 14px; }
+.lrow + .lrow { border-top: 1px solid var(--line); }
+.lrow .when, .lrow .pn { font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.lrow a, .lrow .lt { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.lrow a:hover { text-decoration: underline; }
+
+/* Open items: every step not done, newest update first. A row opens to the whole step; a note over 260 characters shows under its row,
+   clamped behind Show all. */
+.oi .bx-h h2 + .ct { font-size: 14px; color: var(--ink); }
+.oi .mix { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+.ofind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.ofind label { font-size: 14px; font-weight: 600; }
+.ofind input { flex: 1 1 16rem; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); }
+.ofind .hits { font-size: 13px; color: var(--muted); }
+.ol { list-style: none; margin: 0; padding: 0; }
+.ol > li + li { border-top: 1px solid var(--line); }
+.orow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 12px; gap: 4px 10px; align-items: start; width: 100%; min-height: 44px; padding: 8px 14px; color: var(--ink); }
+.orow:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); }
+.orow .rg { margin-top: 3px; }
+.orow .ttl { display: block; overflow-wrap: anywhere; }
+.orow .osub { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.orow .meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; padding-top: 2px; }
+.orow .meta .newmark { font-size: 12.5px; line-height: 19px; min-height: 0; }
+.orow .chev { font-size: 11px; color: var(--muted); padding-top: 5px; }
+.ol li.open > .orow .chev { transform: rotate(90deg); }
+/* An open row's head stays in view under the header while its body scrolls, so a long note can be closed from anywhere in it. */
+.ol li.open > .orow { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 44px); z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); }
+.onote, .obody { padding: 0 14px 8px 40px; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.onote > div, .obody .note { max-width: 72ch; white-space: pre-wrap; }
+/* Clamped, a note runs as one paragraph: a kept blank line would leave the ellipsis alone on the last line. */
+.onote > div.clamp { white-space: normal; }
+.ol li.open > .onote { padding-top: 8px; }
+.obody { display: none; padding-block: 8px 14px; color: var(--muted); }
+.ol li.open > .obody { display: block; }
+.obody dl { margin: 0; display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 6px 10px; }
+.obody dt { font-size: 13px; padding-top: 2px; }
+.obody dd { margin: 0; min-width: 0; color: var(--ink); }
+@container (max-width: 639px) {
+  .orow { grid-template-columns: 16px minmax(0, 1fr) 12px; padding-inline: 10px; }
+  .orow .meta { grid-column: 2; grid-row: 2; justify-content: flex-start; }
+  .orow .chev { grid-column: 3; grid-row: 1; }
+  .onote, .obody { padding-inline: 10px; }
+  .obody dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .obody dd + dt { margin-top: 6px; }
+}
+@media (pointer: coarse) { .orow { min-height: 48px; } }
+
+/* No roadmap: unknown, why, and one control that leads on. */
+.nob { padding: 16px; display: grid; gap: 10px; justify-items: start; }
+.nob h2 { font: 700 17px/1.3 var(--body); display: flex; gap: 8px; align-items: center; }
+.nob p { max-width: 62ch; }
+.nob details { font-size: 14px; color: var(--muted); }
+.nob summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.nob pre, .nob textarea { margin: 0; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nob textarea { width: 100%; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.sv-toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 12; background: var(--ink); color: var(--surface); font-size: 14px; padding: 8px 14px; border-radius: 8px; max-width: calc(100vw - 32px); }
+/* Arbiter rulings: a section after the open tiers; each ruling is a quiet card with one Overturn toggle. */
+/* Its own shape: a hollow diamond, unlike the square, triangle, ring, dot and check of the other sections. */
+.g.ruled { width: 10px; height: 10px; margin: 0 1px; border: 2px solid var(--muted); border-radius: 1px; transform: rotate(45deg); }
+/* The section sits after the open tiers. Its head is a disclosure button inside the h2, so the heading stays a heading.
+   The Answered section (.sunk) has the same shape, and its cards take a ruling card's size. */
+.tier.ruled, .tier.sunk { gap: 10px; }
+.tier.ruled > header, .tier.sunk > header { display: grid; gap: 2px; }
+.tier.ruled > header h2, .tier.sunk > header h2 { font: 700 17px/1.25 var(--body); }
+.rhead { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
+.rhead .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.rhead .chev { width: 1em; color: var(--muted); font-size: 15px; }
+.rhead[aria-expanded="false"] .chev::before { content: "\25B8"; }
+.rhead[aria-expanded="true"] .chev::before { content: "\25BE"; }
+.rsub { margin: 0; font-size: 14px; color: var(--muted); }
+.rlist { display: grid; gap: 10px; }
+/* A ruling card is quieter than an ask: a lighter ground, a smaller title, no tier edge. */
+.card.rcard, .tier.sunk .card { padding: 14px 16px; gap: 8px; }
+.card.rcard:not(.answered) { background: color-mix(in srgb, var(--surface) 55%, var(--ground)); }
+.rcard .title, .tier.sunk .card .title { font-size: 17px; max-width: 60ch; }
+.rcard.armed { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.ruledline { margin: 0; display: flex; gap: 10px; align-items: flex-start; font-size: 15.5px; }
+.ruledline .key { flex: none; max-width: none; }
+.ruledline b { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; padding-top: 1px; }
+.rwhy { margin: 0; max-width: 70ch; font-size: 14.5px; color: var(--muted); }
+.rfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.rfoot .dest { flex: 1 1 12rem; border: 0; padding: 0; }
+.rfoot .btn { min-width: 7.5rem; justify-content: center; }
+/* A seen item (open, asked before the owner's last Send, no answer) sinks under the new ones in its tier. A divider marks the line, the card is quieter, and its answer parts fold. */
+.seenhead { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; min-height: 24px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.seenhead > svg { flex: none; color: var(--faint); }
+.seenhead > .seenrule { flex: 1 1 0; min-width: 24px; border-top: 2px dotted var(--faint); }
+.card[data-seen="true"]:not(.answered) { background: color-mix(in srgb, var(--surface) 55%, var(--ground)); }
+/* The fold control. All three labels share one grid cell, so the box keeps the widest label in every state and a press moves nothing beside it. */
+.unfold { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 1.5px dashed var(--faint); border-radius: var(--r); background: var(--surface); color: var(--acc); font-weight: 600; font-size: 15px; line-height: 1.35; text-align: left; cursor: pointer; }
+.unfold:hover { border-color: var(--acc); background: var(--acc-soft); }
+.unfold .chev { flex: none; width: 1em; text-align: center; }
+.unfold[aria-expanded="false"] .chev::before { content: "\25B8"; }
+.unfold[aria-expanded="true"] .chev::before { content: "\25BE"; }
+.unfold .uf-labels { display: grid; min-width: 0; }
+.unfold .uf-labels > span { grid-area: 1 / 1; visibility: hidden; }
+.unfold[aria-expanded="false"] .uf-show, .unfold[aria-expanded="true"]:not([aria-disabled="true"]) .uf-hide, .unfold[aria-disabled="true"] .uf-lock { visibility: visible; }
+/* Locked open: the card holds an answer Send would submit, so the fold cannot close. */
+.unfold[aria-disabled="true"] { border-style: solid; border-color: var(--line); background: transparent; color: var(--muted); cursor: default; }
+.foldbody { display: grid; gap: 14px; min-width: 0; }
+.foldbody[hidden] { display: none; }
+
+/* The Ask box: one section after both tab panels, so it ends the Questions tab and the Status tab. Wide, it keeps the list's two
+   columns: the heading in the rail's column, the box and the asks in the list's. Not .ask: the Status tab already uses that class. */
+.asks { border-top: 1px solid var(--line); padding-block: 24px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; scroll-margin-top: 64px; }
+@media (max-width: 960px) { .asks { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+.asks-head { display: grid; gap: 4px; align-content: start; justify-items: start; }
+.asks-head h2 { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 12px; }
+.asks-head h2 .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.asks-head p { margin: 0; font-size: 14.5px; color: var(--muted); max-width: 44ch; }
+.asks-body { display: grid; gap: 16px; min-width: 0; }
+/* Pending: a half-filled disc, its own shape. The hollow ring already means Whenever, and the check means answered. */
+.g.wait { border: 2px solid var(--acc); border-radius: 50%; background: linear-gradient(90deg, var(--acc) 50%, transparent 50%); }
+/* Turn mark. Your turn: a pen, the owner writes next. Triage's turn: the Pending disc. The words follow the shape. */
+.turn { display: inline-flex; align-items: center; gap: 5px; flex: none; border-radius: 999px; padding: 0 8px 0 6px; font-weight: 700; font-size: 12.5px; line-height: 20px; white-space: nowrap; }
+.turn.you { background: var(--acc-soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--acc); }
+.turn.you svg { color: var(--acc); }
+.turn.tri { background: var(--chip); color: var(--muted); }
+.turn .g.wait, .tn .g.wait, .tlegend .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+.turn.bare { padding: 0; background: none; box-shadow: none; }
+/* The disc on a rail chip whose question is Triage's turn, and the legend that names it. Your turn has no mark on a chip. */
+.nchip .tn { display: inline-flex; flex: none; color: var(--acc); }
+@media (min-width: 961px) { .nchip .tn { margin-left: auto; } }
+.nchip.ready .tn { color: var(--on-acc); }
+.nchip.ready .tn .g.wait { border-color: var(--on-acc); background: linear-gradient(90deg, var(--on-acc) 50%, transparent 50%); }
+.tlegend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; font-size: 13px; color: var(--muted); }
+.tlegend > span { display: inline-flex; align-items: center; gap: 5px; }
+/* Waiting on triage: one line per question. The line is one button; it opens the thread and the add box. */
+#tier-wait { gap: 8px; }
+.card.wl { padding: 0; gap: 0; }
+.wlh { display: grid; grid-template-columns: 14px auto minmax(0, max-content) minmax(0, 1fr) auto auto 1em; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 16px; background: none; border: 0; border-radius: inherit; text-align: start; cursor: pointer; }
+.wlh:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.wlh .num { font: 600 15px var(--mono); color: var(--acc); }
+.wlh .wt { font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wlh .wlast { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; color: var(--muted); }
+.wlh .wlast b { color: var(--ink); font-weight: 600; }
+.wlh .wmeta { display: contents; }
+.wlh .wage { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.wlh .chev { width: 1em; text-align: center; color: var(--muted); }
+.wlh .chev::before { content: "\25B8"; }
+.wlh[aria-expanded="true"] .chev::before { content: "\25BE"; }
+.wlb { display: grid; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); min-width: 0; }
+.wlb > .btn { justify-self: end; }
+@media (max-width: 640px) {
+  /* Phone: the title gets the width; the turn and the age sit under it, inside the same item. */
+  .wlh { grid-template-columns: 14px auto minmax(0, 1fr) 1em; grid-template-areas: "g n t c" ". . m m"; row-gap: 2px; padding: 8px 12px; }
+  .wlh > .g { grid-area: g; }
+  .wlh .num { grid-area: n; }
+  .wlh .wt { grid-area: t; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .wlh .chev { grid-area: c; }
+  .wlh .wlast { display: none; }
+  .wlh .wmeta { grid-area: m; display: flex; align-items: center; gap: 10px; }
+  .wlh .wmeta .turn { order: -1; }
+  .wlb { padding: 10px 12px; }
+  /* A kept pick's line keeps what stands, under the title. The question itself is behind the tap. */
+  .wlh.keptline { grid-template-areas: "g n t c" ". . k k" ". . m m"; }
+  .wlh.keptline .wlast { display: block; grid-area: k; white-space: normal; }
+  .wlh.keptline .wlast .you { display: none; }
+}
+/* A kept pick: one band at the head of its card or line. The pick reads as made, never as a choice to make again. */
+.wlh .wlast .kp { color: var(--good); font-weight: 700; }
+.wlh[aria-expanded="true"] .wlast .kp { display: none; }
+.keptpick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 10px 8px 10px 14px; border-radius: var(--r); background: var(--good-soft); }
+.keptpick > p { margin: 0; overflow-wrap: anywhere; }
+.keptpick > .g.done { grid-row: 1; width: 16px; height: 16px; }
+.keptpick > .g.done::after { left: 5.5px; top: 2.5px; width: 4px; height: 7px; }
+.keptpick > .what { font-weight: 700; color: var(--good); }
+.keptpick > .what .kk { font-family: var(--mono); }
+.keptpick > .acted { grid-column: 2; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.keptpick > .btn { grid-column: 3; grid-row: 1 / span 2; }
+@media (max-width: 520px) {
+  .keptpick { grid-template-columns: auto minmax(0, 1fr); }
+  .keptpick > .btn { grid-column: 2; grid-row: auto; justify-self: start; padding-inline: 0; }
+}
+.msgtext .dec { font-weight: 700; }
+/* The end row of a kept pick: what is open, then the card's presses. */
+.keptend { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; position: relative; }
+.keptend > .why { margin: 0 auto 0 0; font-size: 14px; color: var(--muted); max-width: 46ch; }
+.keptend > .csend { margin-left: 0; }
+@media (max-width: 520px) { .keptend { justify-content: flex-start; } .keptend > .why { flex-basis: 100%; } }
+.askform { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 8px; }
+.askform > label { font-weight: 600; }
+.askform { --box-pad: 8px; --box-bw: 1.5px; }
+.askform textarea { width: 100%; min-height: 88px; resize: vertical; padding: var(--box-pad) 12px; border: var(--box-bw) solid var(--line); border-radius: var(--r); background: var(--ground); }
+.askform textarea:focus-visible { border-color: var(--acc); }
+/* The hint and the buttons keep one grid: Send never moves when Copy ask shows beside it. Each keeps its own column, so a hidden
+   slot leaves its track empty and Send stays flush with the box's right edge. */
+.askrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px 12px; }
+.askrow .slot { min-width: 0; grid-column: 2; }
+.askrow .slot:empty { display: none; }
+.askrow .btn.askadd { grid-column: 3; }
+.askrow .btn.askgo { grid-column: 4; }
+.askhint { margin: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.askhint.bad { color: var(--due); font-weight: 600; }
+.btn.askgo, .btn.askadd { min-height: 48px; white-space: nowrap; }
+/* Off, they keep their box and label, marked by a dashed edge as .btn.mv is at an end of the order; the hint beside them says why. */
+.btn.askgo:disabled, .btn.askadd:disabled { opacity: 1; background: transparent; border-style: dashed; border-color: var(--faint); color: var(--muted); }
+/* A label that changes keeps the box of its widest form: the shown label and a hidden sizer share one grid cell. */
+.btn.fixw { display: inline-grid; justify-items: center; }
+.btn.fixw > span { grid-area: 1 / 1; }
+.btn.fixw > .sz { visibility: hidden; }
+@media (pointer: coarse) { .askhint .kbd { display: none; } }
+@media (max-width: 520px) {
+  .askrow { grid-template-columns: minmax(0, 1fr) auto; }
+  /* Three lines reserved, so typing or a new count never moves the buttons under the hint. */
+  .askrow .askhint { grid-column: 1 / -1; min-height: 66px; }
+  .askrow .btn.askadd { grid-column: 1; grid-row: 2; justify-self: start; }
+  .askrow .btn.askgo { grid-column: 2; grid-row: 2; }
+  .askrow .slot { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+}
+/* The standing Ask button and its sheet hang above the bar, so they cover no part of it. */
+.fab { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(100% + 12px); max-width: calc(100% - 32px); min-height: 48px; padding: 0 18px 0 14px; border-radius: 999px; border: 1.5px solid var(--acc); background: var(--surface); color: var(--acc); font-weight: 700; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--ink) 40%, transparent); }
+.fab:hover { background: var(--acc-soft); }
+.fab svg { flex: none; }
+.fab .fab-t { font-weight: 600; color: var(--ink); }
+.fab .fab-w { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--muted); font-size: 14px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); white-space: nowrap; }
+/* The open sheet: at most 440px wide, so the page shows beside it, and 80px short of the room above the send bar, so the repo bar shows above it (both picked by eye). A short screen leaves only 12px, so Send ask and Close stay reachable (checked at 844 by 390). */
+.asksheet { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(100% + 12px); width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - var(--bar-h, 0px) - 80px); overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--ink) 45%, transparent); }
+.sh-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sh-h h2 { font: 700 19px/1.25 var(--body); }
+/* The head with Close stays put. Add to list and Send ask never scroll: the form does not scroll, its fields (.askfields) and the list under the buttons (.stack) each do. */
+.asksheet .sh-h { flex: none; min-width: 0; }
+.asksheet .askform { display: flex; flex-direction: column; background: none; border: 0; padding: 0; flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.askfields { flex: 0 1 auto; min-height: calc(1lh + 2 * var(--box-pad) + 2 * var(--box-bw)); overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; align-content: start; }
+.askfields > label { font-weight: 600; }
+/* The fields never shrink below the box's first line (seatBox scrolls it into sight). Where that, the buttons and the list's floor do not all fit, the form scrolls as one
+   (fitSheet sets .tight): the fields and the list keep their size, and the button row sticks to the form's foot, so Add and Send stay in sight and the box and the list are reached by scrolling. */
+/* .askflow takes no part in the layout until the form scrolls: the row's sticky stop is its box, which is as tall as the content. */
+.askflow { display: contents; }
+.asksheet.tight .askform { overflow-y: auto; overscroll-behavior: contain; }
+.asksheet.tight .askflow { display: flex; flex-direction: column; gap: inherit; flex: none; }
+.asksheet.tight .askfields { flex: none; overflow: visible; min-height: 0; }
+.asksheet.tight .tray { flex: none; }
+.asksheet.tight .tray > #askStack:not(:empty), .asksheet.tight .stack { flex: none; overflow: visible; }
+/* The row is last in the flow here, so it stays at the foot however far the form scrolls (a sticky foot only holds while its place is below the window). */
+.asksheet.tight .tray { order: 1; }
+.asksheet.tight .askrow { order: 2; position: sticky; bottom: 0; z-index: 1; background: var(--surface); }
+.asksheet .askrow { flex: none; }
+/* What gives way, in order: the list down to its floor (9.5rem: its head and about one ask), then the fields. The buttons never do, so the tray's shrink weight is large. */
+.asksheet .tray { flex: 0 1000 auto; min-height: 9.5rem; display: flex; flex-direction: column; overflow: hidden; }
+.asksheet .tray > #askStack:not(:empty) { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.asksheet .stackh { flex: none; display: flex; justify-content: space-between; gap: 8px; }
+.asksheet .stackh .earlier { font: 500 12px/21px var(--mono); color: var(--muted); }
+.asksheet .stack { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* While the send receipts are behind the sheet, its head row holds the newest one's words and Undo, between "Ask" and Close. */
+.sh-undo { flex: 1 1 auto; min-width: 0; margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 14px; }
+.sh-undo .w { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-undo .btn { flex: none; padding-inline: 12px; font-variant-numeric: tabular-nums; }
+/* The sheet's short form (tight padding and gaps, 12px of room above it instead of 80px, a lower list floor, a two-line box) takes in a phone up to 600px high, not only a screen 500px high or less.
+   It keeps the Ask box, and with queued asks the first queued row, 25% or more in view beside an ask receipt. The long form leaves them under that at 520 to 560 high (the box 7% at 520, the row 3%),
+   measured at 360 to 412 wide, and at 580 high it leaves the row 35%, 10 points over the line. 600 adds one 20px step over that. The page cases hold the box and the row at 25% or more from 520 to 600 high.
+   The cost is that the sheet covers the repo bar at these heights. The width limit (the page's 520px phone width) leaves wider screens as they were. */
+@media (max-height: 500px), (max-height: 600px) and (max-width: 520px) {
+  .asksheet { bottom: calc(100% + 4px); max-height: calc(100dvh - var(--bar-h, 0px) - 12px); padding-block: 8px; gap: 8px; }
+  .asksheet .askrow .askhint { grid-column: 1 / -1; min-height: 0; }
+  .asksheet .askhint .kbd { display: none; }
+  /* The list's floor is lower here, and the box is two lines high, the height a list ask's edit box has. */
+  .asksheet .tray { min-height: 6rem; }
+  .asksheet .askform textarea { min-height: 66px; }
+  .asksheet .askform { gap: 4px; }
+}
+/* 521px is the first width past the page's 520px phone layout, so a phone keeps its own two button columns. */
+@media (max-height: 500px) and (min-width: 521px) {
+  /* The hint sits beside the buttons, so the row is one button high. Copy ask, when it shows, takes a row under them.
+     The row's gaps and the buttons' sides are 8px, as on the short bar's receipts, not 12px and 16px: in a wider font the hint wrapped so tall
+     beside the buttons that the stuck row covered the Ask box. Checked with DejaVu Sans at 667 by 300 and 568 by 320. */
+  .asksheet .askrow { column-gap: 8px; }
+  .asksheet .askrow .btn { padding-inline: 8px; }
+  .asksheet .askrow .askhint { grid-column: 1 / 3; grid-row: 1; display: block; }
+  .asksheet .askrow .btn.askadd { grid-column: 3; grid-row: 1; }
+  .asksheet .askrow .btn.askgo { grid-column: 4; grid-row: 1; }
+  .asksheet .askrow .slot { grid-column: 1 / -1; grid-row: 2; }
+}
+/* Copy ask shows beside a long note (no store, or a send that failed). The note then takes the sheet's whole width and the buttons sit under it, so it does not squeeze the fields away. */
+@media (min-width: 521px) {
+  .asksheet .askrow:has(> .slot:not(:empty)) > .askhint { grid-column: 1 / -1; grid-row: 1; }
+  .asksheet .askrow:has(> .slot:not(:empty)) > .btn { grid-row: 2; }
+  .asksheet .askrow:has(> .slot:not(:empty)) > .slot { grid-column: 1; grid-row: 2; justify-self: start; }
+}
+/* The ask receipt's Undo sits in the first row, beside its words, on a phone too, so the receipt's own scroll, which a cap sets when send receipts show, is the only thing that cuts it. */
+.askrcpt .sline { align-items: start; }
+@media (max-width: 520px) {
+  /* The Undo leads and the words follow under it, in the same column, so the words keep the whole width. Beside send receipts the receipt is cut to a strip, and a leading Undo would fill it, so there the Undo stays beside the words. */
+  .bar:not(:has(> #sent:not([hidden], .behind))) > .askrcpt .sline > .g { grid-row: 1 / span 2; }
+  .bar:not(:has(> #sent:not([hidden], .behind))) > .askrcpt .sline .btn { grid-column: 2; grid-row: 1; justify-self: start; }
+  .bar:not(:has(> #sent:not([hidden], .behind))) > .askrcpt .sline > span:not(.g) { grid-column: 2; grid-row: 2; }
+}
+@media (max-width: 520px) {
+  .bar:has(> #sent:not([hidden], .behind)) > .askrcpt .sline { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .bar:has(> #sent:not([hidden], .behind)) > .askrcpt .sline .btn { grid-column: 3; justify-self: end; }
+}
+/* Where the send receipts leave the open sheet too little room, they give way (fitSheet). Out of the flow they take no room and keep their layout, so a receipt lands and scrolls as it would in sight. */
+#sent.behind { position: absolute; left: 0; right: 0; bottom: 100%; visibility: hidden; }
+/* A tall Ask box still leaves room in the sheet for the choices and buttons under it. 40dvh picked by eye. */
+.asksheet textarea { max-height: 40dvh; }
+.askabout { margin: 0; padding: 0; border: 0; display: grid; gap: 2px; min-width: 0; }
+.askabout legend { padding: 0; font-weight: 600; }
+.askabout label { display: flex; align-items: center; gap: 8px; min-height: 36px; min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .askabout label { min-height: 44px; } }
+.askrcpt { border-bottom: 1px solid var(--line); }
+.askrcpt .in > .sline { flex: 1 1 100%; }
+.nobr { white-space: nowrap; }
+.askrcpt { display: flex; flex-direction: column; }
+/* A long ask receipt scrolls inside, so the Send row and the cards stay in view. 35dvh picked by eye. */
+.askrcpt .in { width: 100%; min-height: 0; padding-block: 8px; max-height: 35dvh; overflow: auto; }
+/* Beside send receipts it takes about half the stack's 40%, so they keep room to show. */
+.bar:has(> #sent:not([hidden])) > .askrcpt .in { max-height: 17dvh; }
+/* On a phone the open sheet hides the send receipts, which then take no room, so the ask receipt keeps the cap it has alone. */
+@media (max-width: 520px) { .bar:has(> #sent.behind) > .askrcpt .in { max-height: 35dvh; } }
+/* At the page's phone width (520px) the sheet takes the whole width. */
+@media (max-width: 520px) { .asksheet { left: 0; right: 0; width: auto; bottom: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; } }
+@media (forced-colors: active) { .fab, .asksheet { border-color: CanvasText; } }
+/* A line on a card for an ask about it. */
+.asklines { display: grid; gap: 6px; min-width: 0; }
+.askline { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 14.5px; min-width: 0; }
+.askline .what { flex: 1 1 12rem; min-width: 0; }
+.askline q { font-weight: 600; overflow-wrap: anywhere; }
+.askline .morebtn { min-height: 44px; }
+.askg { margin: 8px 0 0; font: 600 14px var(--body); color: var(--muted); }
+.g.read { border: 2px solid var(--muted); border-radius: 50%; }
+/* The tray under the row: the asks not sent yet. */
+.tray { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.tray[hidden], .tray > div:empty { display: none; }
+.tray > div { display: grid; gap: 8px; }
+.sline { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; min-height: 44px; font-size: 14.5px; }
+.sline b { color: var(--good); }
+.sline .bad { color: var(--due); font-weight: 600; }
+.sline .btn { font-variant-numeric: tabular-nums; }
+/* When the count ends the Undo keeps its box, hidden, so the line does not move. */
+.sline .btn.spent { visibility: hidden; }
+@media (max-width: 520px) { .sline { grid-template-columns: auto minmax(0, 1fr); } .sline .btn { grid-column: 2; justify-self: start; } }
+.stackh { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.stack { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* A stacked ask is not in the store yet: a dashed edge, the look the page gives a thing not yet sent. */
+.stack > li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 8px 8px 8px 12px; border: 1.5px dashed var(--faint); border-radius: var(--r); background: var(--ground); }
+.stack .sn { font: 600 13px/44px var(--mono); color: var(--muted); text-align: end; }
+.stack .stext { margin: 0; min-width: 0; padding-block: 10px; white-space: pre-line; overflow-wrap: anywhere; }
+.stack .stext.sedit { padding-block: 0; }
+.stack .sacts { display: flex; gap: 4px; justify-content: flex-end; }
+.stack .sacts .btn { min-height: 44px; }
+.stack .sstate { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding-inline: 10px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.stack .sstate.ok { color: var(--good); font-weight: 600; }
+.stack textarea, .askform textarea.copybox { width: 100%; min-height: 66px; resize: vertical; padding: 8px 12px; border: 1.5px solid var(--acc); border-radius: var(--r); background: var(--surface); font: inherit; color: var(--ink); }
+.stack .serr { grid-column: 2 / -1; margin: 0; font-size: 14.5px; font-weight: 600; color: var(--due); }
+.stack > li.failed { border-color: var(--due); }
+.stack > li.gone { background: transparent; }
+.stack > li.gone .stext { color: var(--muted); }
+@media (max-width: 520px) {
+  .stack > li { grid-template-columns: 24px minmax(0, 1fr); }
+  .stack .sacts { grid-column: 2; justify-content: flex-start; }
+  .stack .serr { grid-column: 2; }
+}
+#askList { display: grid; gap: 8px; }
+.asklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.askc { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.ahead { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; font-size: 14px; color: var(--muted); }
+.ahead .aby { min-width: 0; }
+.ahead .morebtn { margin-inline-start: auto; min-height: 44px; padding-inline: 4px; }
+@media (pointer: coarse) { .ahead .morebtn { min-width: 44px; } }
+.atext { margin: 0; max-width: 70ch; white-space: pre-line; overflow-wrap: anywhere; font-size: 16px; }
+.astate { margin: 0; font-size: 14.5px; color: var(--ink); font-weight: 600; }
+.astate .t { color: var(--muted); font-weight: 400; }
+/* The one "new since your baseline" mark: an ask's New answer, a card's New reply, a step's Updated. Green, the answered colour. */
+.newmark { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 12px; border: 1.5px solid var(--good); color: var(--good); font-weight: 600; white-space: nowrap; }
+/* Each later mark on a screen: a filled dot in an outline pill wider than tall, so it never reads as a radio button beside the options. */
+.newmark.dot { flex: none; padding: 0; width: 34px; height: 22px; border-radius: 12px; background: none; justify-content: center; }
+.newmark.dot::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.askc .thread .lhead { margin: 0; font-size: 14px; color: var(--muted); }
+.askc .thread .reply { margin: 0; white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
+.askc .thread .filed { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+/* A folded answer is one button: the whole row unfolds it. */
+.askc.folded { padding: 0; }
+.frow { width: 100%; min-height: 48px; padding: 4px 16px; background: none; border: 0; border-radius: 12px; text-align: left; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; color: var(--ink); }
+.frow:hover { background: var(--acc-soft); }
+.frow .ftext { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow .fwhen { font-size: 14px; color: var(--muted); white-space: nowrap; }
+.frow .fgo { color: var(--acc); font-weight: 600; font-size: 14.5px; white-space: nowrap; }
+@media (max-width: 520px) {
+  .frow { grid-template-columns: auto minmax(0, 1fr) auto; padding-block: 8px; }
+  .frow .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .frow .fwhen { grid-column: 2; grid-row: 2; }
+  .frow .fgo { grid-column: 3; grid-row: 1 / span 2; }
+}
+.older { justify-self: start; width: auto; }
+/* The owner's reply sits inside the thread it follows, on the surface ground of "You asked", so his words and a session's differ by ground. */
+.askc .thread .myreply { display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+.askc .thread .myreply .lhead { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.askc .thread .myreply .reply { font-size: 16px; }
+.askc .thread .myreply + .lhead, .askc .thread .reply + .myreply { margin-top: 4px; }
+/* The thread's end: the line that answers Send reply and Undo, then Reply or the reply box. */
+.replyend { display: grid; gap: 8px; min-width: 0; }
+.replyend > .btn.replybtn { justify-self: start; min-height: 44px; }
+.replyform { padding: 12px; border-radius: var(--r); background: var(--ground); }
+.replyform textarea { background: var(--surface); }
+.replyform .askrow .btn.rx { grid-column: 3; min-height: 48px; }
+@media (max-width: 520px) { .replyform .askrow .btn.rx { grid-column: 1; grid-row: 2; justify-self: start; } }
+/* A folded thread with a reply that waits or a new answer to one: the row stays one button; the reply shows under it, outside the fold. */
+.askc.folded .fwait { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 12px; margin: 0; padding: 8px 16px 12px; border-top: 1px solid var(--line); }
+.askc.folded .fwait > .g { margin-top: 5px; }
+.askc.folded .fwait .ftext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askc.folded .fwait .astate { grid-column: 2; }
+@media (max-width: 520px) { .askc.folded .fwait .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } }
+/* The thread's end: Reply, then Mark unread on a read ask. */
+.replyend .endrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.replyend .endrow > .btn { min-height: 44px; }
+.btn.dismiss, .btn.restore { min-height: 44px; }
+/* A folded row with a side press: the row button and Mark read (or Mark unread) are siblings, never one inside the other. */
+.askc.folded.withd { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; padding-inline-end: 8px; }
+.askc.folded.withd > .fwait { grid-column: 1 / -1; }
+.askc.folded.withd > .sline, .askc.folded > .sline.dline { grid-column: 1 / -1; padding: 0 16px 8px; }
+/* The Marked read line keeps the row's place until the next load, at the folded row's height. */
+.askc.dropped { padding: 2px 8px 2px 16px; background: transparent; border-style: dashed; border-color: var(--faint); }
+.askc.dropped:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.askc.dropped .sline { min-height: 44px; }
+.askc.dropped .sline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askc.dropped .sline .dt { color: var(--muted); }
+@media (max-width: 520px) {
+  /* With a side press, the row has no room for "Show answer" on a phone: the words stay in the row button's name, and the row is the press. */
+  .askc.folded.withd .frow { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: 4px; }
+  .askc.folded.withd .frow .fwhen { grid-column: 2; grid-row: 2; }
+  .askc.folded.withd .frow .fgo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .askc.dropped .sline > span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .askc.dropped .sline .btn { grid-column: 3; grid-row: 1; }
+  .askc.dropped .sline { grid-template-columns: auto minmax(0, 1fr) auto; }
+}
+.reline { margin: 0; font-size: 14.5px; color: var(--muted); overflow-wrap: anywhere; }
+.asks .empty.unk { color: var(--due); border-color: var(--due); }
+/* The rail row for asks: the head of an overview tier, no chips. With no waiting ask it is grey, as an empty tier is. */
+.ov-tier.zero .ov-head { color: var(--muted); }
+/* The routed line extends the ask's folded row with a side press (.askc.folded.withd), so an ask and an item share one shape.
+   The row button holds two text lines: what it was with its home, then the short reply. Mark read is the side press. */
+.askc.folded.rline .frow { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: start; row-gap: 2px; padding-block: 8px; }
+.askc.rline .frow > .g { margin-top: 7px; }
+.frow .fhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.frow .fhead .ftext { flex: 0 1 auto; }
+/* From 701px the head is one row: a long text shrinks and is cut with an ellipsis, so the number, the new mark and the home keep their place. Under 701px the head wraps. With the New reply mark drawn, a one-row head leaves the title under 60 px below about 665px, so the break sits at 701px, a round figure above that width with a margin. Its other widths are 520px and 960px, so 701px is this rule's own choice. */
+@media (min-width: 701px) {
+  .frow .fhead { flex-wrap: nowrap; }
+  .frow .fhead .ftext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .frow .fhead .fno, .frow .fhead .newmark { flex: none; }
+  .frow .fhead .hometag { flex: 0 0 auto; max-width: 40%; }
+}
+.frow .fno { font: 600 13.5px var(--mono); color: var(--acc); white-space: nowrap; }
+.frow .freply { grid-column: 2; grid-row: 2; min-width: 0; font-size: 14.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askc.folded.rline .frow .fgo { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+/* The home: a neutral pill, its word "Home:" in a .sr span. A line with no home says so on a dashed edge. */
+.hometag { display: inline-flex; align-items: center; min-height: 22px; max-width: 100%; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+/* A folded row keeps its home on one line; an opened row shows it whole. */
+.frow .hometag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hometag.none { background: transparent; border-style: dashed; border-color: var(--faint); color: var(--muted); }
+.frow .newmark { min-height: 22px; font-size: 13px; line-height: 19px; }
+/* Mark read keeps the box of its widest label (.fixw), so "Marking…" moves nothing. */
+.rline > .btn.dismiss { white-space: nowrap; }
+/* The opened line: the open ask card's shape, with its home and number in the head. */
+/* What he picked is cut at two lines, so a folded row stays short; opening the row shows the answer whole. Two lines picked by eye. */
+.frow .fpick { grid-column: 2; grid-row: 2; min-width: 0; font-size: 15px; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.frow .fpick ~ .freply { grid-row: 3; }
+.askc.folded.withd.rline .frow .fpick ~ .fgo { grid-row: 1 / span 3; }
+/* The replies strip, above the rail and the tiers. Outlined in the green of the New reply mark: the strip is that mark, at page scale. */
+.replies { grid-column: 1 / -1; min-width: 0; }
+.replies:empty { display: none; }
+/* The failed-read strip's live region stays in the page while empty, so a screen reader hears what arrives in it. Out of the grid's flow, it takes no row and no gap. */
+.replies.unread:empty { display: block; position: absolute; }
+.rstrip.unk { border-color: var(--due); }
+.rstrip.unk .rs-h h2 { color: var(--due); }
+.rs-empty { margin: 0; padding: 12px 16px 14px; font-weight: 400; color: var(--muted); }
+.linkbtn { background: none; border: 0; padding: 0 4px; min-height: 44px; color: var(--acc); font-weight: 600; cursor: pointer; font-size: 14.5px; }
+.linkbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* In a sentence the button keeps its 44px target and does not push the lines apart. */
+.rs-empty .linkbtn { margin-block: -12px; }
+.rstrip { background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--good) 70%, var(--line)); border-radius: 12px; display: grid; min-width: 0; scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
+.rs-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 12px 16px 2px 14px; }
+.rs-h h2 { font: 700 17px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.rs-h .ct { font: 600 13px var(--mono); background: var(--good-soft); color: var(--good); border-radius: 999px; padding: 0 8px; }
+.rs-h p { margin: 0; min-width: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
+/* A long strip shows the rows that fit about 60svh (fitStrip), so it never pushes the open questions far down and holds no scroll box that would trap a swipe. 60svh picked by eye. */
+.rs-room { position: fixed; top: 0; left: 0; width: 0; height: 60vh; height: 60svh; visibility: hidden; pointer-events: none; }
+.rs-all { justify-self: center; margin: 0 16px 12px; }
+.rs-row { display: grid; min-width: 0; }
+.rs-row + .rs-row { border-top: 1px solid var(--line); }
+.rs-btn { width: 100%; min-height: 56px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 12px; padding: 8px 16px 8px 12px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--ink); scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
+.rs-btn:hover { background: var(--acc-soft); }
+.rs-btn:focus-visible { outline-offset: -2px; } /* a full-width row, so the ring stays inside the strip's border */
+.rs-what, .rs-t, .rs-lead { display: block; min-width: 0; }
+.rs-t, .rs-lead { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-t { font-weight: 700; }
+.rs-no { font: 600 14px var(--mono); color: var(--acc); margin-inline-end: 8px; }
+.rs-lead { font-size: 15px; }
+.rs-lead .by, .rs-when, .rs-chev { color: var(--muted); }
+.rs-lead .uns b { color: var(--due); font-weight: 600; }
+.rs-when { font-size: 14px; white-space: nowrap; }
+.rs-chev { font-size: 13px; }
+.rs-chev::before { content: "\25B8"; }
+[aria-expanded="true"] > .rs-chev::before { content: "\25BE"; }
+.rs-row.read .newmark { color: var(--faint); }
+.rs-row.read .newmark::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.rs-body { display: grid; gap: 12px; padding: 4px 16px 16px 58px; max-width: calc(70ch + 74px); }
+.rs-you, .rs-reply { margin: 0; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rs-you { padding: 8px 12px; border-radius: 8px; background: var(--acc-soft); }
+.rs-reply { white-space: pre-line; }
+.rs-who { font-size: 13.5px; color: var(--muted); white-space: normal; }
+.rs-who.await { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+.rs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.rs-acts .rs-where { margin-inline-end: auto; font-size: 14px; color: var(--muted); }
+.rs-body .replyform, .rs-body .replyform textarea { scroll-margin-top: 64px; }
+.rs-line:empty { display: none; }
+.nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
+@media (max-width: 520px) {
+  .rs-btn { grid-template-columns: 34px minmax(0, 1fr) 14px; align-items: start; padding-block: 10px; }
+  /* On a phone a title takes two lines before it is cut: enough to tell the item, and the row stays short. Picked by eye. */
+  .rs-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .rs-when { grid-column: 2; grid-row: 2; }
+  .rs-chev { grid-column: 3; grid-row: 1; }
+  .rs-body { padding-inline-start: 16px; }
+  .rs-acts:has(.rs-where) .rs-where { flex-basis: 100%; }
+}
+@media (forced-colors: active) { .rstrip { border-color: CanvasText; } }
+.askc.rline.ropen .ahead .fno { font: 600 13.5px var(--mono); color: var(--acc); }
+.askc.rline.ropen .rtitle { margin: 0; font: 600 16px/1.4 var(--body); max-width: 70ch; }
+.askc.rline.ropen .thread { display: grid; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--ground); min-width: 0; }
+.askc .thread .filed a { color: var(--acc); }
+/* An item line sits in the Answered section's list, beside the cards that still wait to be filed. */
+.tier.sunk .rlist .askc { scroll-margin-top: 64px; }
+.rlist > .older { margin-top: 2px; }
+.asklist.dlist .askc.folded { background: transparent; border-style: dashed; border-color: var(--faint); }
+.asklist.dlist.items { margin: 0; }
+.allread { margin: 0; font-size: 15px; color: var(--ink); }
+@media (max-width: 520px) {
+  .askc.folded.withd.rline .frow { grid-template-columns: auto minmax(0, 1fr); }
+  .askc.folded.rline .frow .freply { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .askc.folded.rline .frow .fhead .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+}
+/* The tier's order, said once under its head. Wide, it sits beside the head; on a phone it wraps under it. */
+.tier > header { flex-wrap: wrap; gap: 2px 14px; }
+.tier > header .tsub { flex: 1 1 24ch; margin: 0; font-size: 14px; color: var(--muted); max-width: 72ch; }
+/* What the answer stops, on a Blocking card and in a group head: ink and weight, so it reads beside the muted "waited". */
+.top .stops, .bundle > header .gst { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.bundle > header .gst { margin-left: 12px; font-size: 14px; white-space: nowrap; }
+/* A group member whose repo is not its sub-group's: the weight and colour of "goes with No. 4". */
+.top .inrepo { font-weight: 600; color: var(--acc); overflow-wrap: anywhere; }
+/* One sub-group per repo inside a tier: a neutral letter tile, the name, a count and a solid rule, unlike the seen divider's eye and dotted rule. */
+.subgrp { display: grid; gap: 12px; padding-top: 6px; min-width: 0; }
+.subhead { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; margin: 0; font: 700 15px/1.3 var(--body); color: var(--ink); }
+.subhead .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subhead .ct { font: 600 12px var(--mono); color: var(--muted); }
+.subhead .rule { flex: 1 1 0; min-width: 24px; border-top: 1px solid var(--line); }
+.rmark { flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--chip); color: var(--ink); display: grid; place-items: center; font: 800 12px/1 var(--wm); }
+/* The rail: each repo's run of chips starts with the same tile and the name, and the run wraps as one so a phone row never ends on a lone tile. */
+.rrun { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; max-width: 100%; min-width: 0; }
+@media (min-width: 961px) { .rrun { display: flex; flex-direction: column; align-items: stretch; gap: 4px; } }
+.rrepo { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; color: var(--muted); font: 600 13px var(--body); }
+.rrepo .rmark { width: 20px; height: 20px; font-size: 11px; }
+/* The name shows at every size: two repos may share a first letter, so the tile alone never names a repo. */
+.rrepo .rn { min-width: 0; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .rrepo { min-height: 44px; } }
+@media (min-width: 961px) { .rrepo { min-height: 26px; margin-top: 4px; } .chips-n > .rrun:first-child .rrepo { margin-top: 0; } .rrepo .rn { max-width: none; } }
+/* The repo list's tile is in the colours that repo's own header has. */
+.rpanel .rmark { width: 28px; height: 28px; border-radius: 7px; font-size: 15px; background: var(--rc-l, #4b5a6b); color: var(--ro-l, #ffffff); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 28%, transparent); }
+:root[data-theme="dark"] .rpanel .rmark { background: var(--rc-d, #2b3440); color: var(--ro-d, #ffffff); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rpanel .rmark { background: var(--rc-d, #2b3440); color: var(--ro-d, #ffffff); } }
+@media (forced-colors: active) { .rpanel .rmark { border: 1px solid CanvasText; } .rpanel li > a[aria-current] { outline: 1px solid Highlight; outline-offset: -1px; } }
+/* The claude.ai page once its repo moved (docs/design/old-page-moved.html). */
+/* The one way on, where Send stood. On a narrow bar it takes the whole row, so it is the largest thing on the bar. */
+.btn.movedgo { min-height: 56px; padding: 8px 20px; justify-content: space-between; gap: 16px; text-decoration: none; }
+.movedgo .mw { display: grid; min-width: 0; font-size: 17px; line-height: 1.3; font-weight: 700; }
+.movedgo .ma { font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
+.movedgo .mx { font-size: 20px; line-height: 1; }
+.bar .brow:has(> .movedgo:not([hidden])) > .st { font-size: 16px; color: var(--ink); text-wrap: balance; }
+/* Then the bar holds that line and the link only: the receipts of a Send and the copy box go. */
+.bar:has(.movedgo:not([hidden])) :is(.askrcpt, .sent, #copyBox) { display: none; }
+@media (hover: hover) { .btn.movedgo:hover { filter: brightness(1.08); } }
+@media (max-width: 640px) { .bar .brow:has(> .movedgo:not([hidden])) > .st { flex-basis: 100%; } .btn.movedgo { flex: 1 1 100%; } }
+/* A read-only option keeps its full colours: it is there to read. */
+.opt:has(input:disabled) { cursor: default; }
+.card.ro .opt label { -webkit-tap-highlight-color: transparent; }
+/* The hosted page's device key form (docs/design/page-device-key-box.html). The claude.ai page draws none of it. */
+/* No key, no repo name yet: no empty tile either. */
+.nokey .mark:empty { display: none; }
+/* Until a key has loaded the list once, the form is the page's only content. */
+.nokey :is(#tabs, #qView, #sPanel, #asks, #bar) { display: none; }
+/* Its field and button take the Ask box's look (.askform). */
+.keywrap { padding-top: 18px; container-type: inline-size; }
+.keybox { margin: 0; min-width: 0; display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--acc) 55%, var(--line)); border-radius: 12px; position: relative; }
+.kwords, .kfield { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.kfield { gap: 4px; }
+.keybox h2 { font: 700 19px/1.25 var(--body); }
+.keybox p, .keybox ol { margin: 0; font-size: 15px; line-height: 1.45; max-width: 60ch; color: var(--muted); text-wrap: pretty; }
+.keybox ol { padding-inline-start: 1.4em; display: grid; gap: 4px; color: var(--ink); }
+.keybox p.kbad { color: var(--due); font-weight: 600; }
+.keybox label { font-size: 14px; font-weight: 600; }
+/* Save key sits beside the field, never under it: iOS scrolls only the focused field clear of the keyboard. 16px text stops its zoom. */
+.keybox .krow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.keybox input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; font-size: 16px; border: 1.5px solid var(--faint); border-radius: var(--r); background: var(--ground); }
+.keybox input:focus-visible { border-color: var(--acc); }
+.keybox input[aria-invalid="true"] { border-color: var(--due); }
+.keybox .btn { min-height: 48px; white-space: nowrap; }
+.keybox .btn[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
+.keybox .kclose { position: absolute; top: 4px; right: 4px; min-height: 44px; }
+.keybox:has(.kclose:not([hidden])) h2 { padding-inline-end: 72px; }
+/* Alone on the page: one narrow column. */
+.nokey .keybox { max-width: 35rem; margin-inline: auto; }
+/* Above the list: as wide as the list area, and where that is wide enough the words stand beside the field, so the box is low and the list moves less. */
+@media (min-width: 961px) { .keybox { max-width: calc(240px + 28px + 50rem); } }
+@media (max-width: 960px) { .keybox { max-width: 50rem; margin-inline: auto; } }
+@container (min-width: 640px) {
+  /* Top-aligned, so a result line under the field grows the box downward and moves nothing. */
+  html:not(.nokey) .keybox { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 16px; align-items: start; }
+  html:not(.nokey) .keybox .kclose { position: static; }
+  html:not(.nokey) .keybox h2 { padding-inline-end: 0; }
+}
+@media (max-height: 500px) {
+  .keywrap { padding-top: 8px; } .keybox { padding-block: 12px; }
+  /* The Ask button would stand on the open form's corner here. It is back when the form closes. */
+  .keywrap:not([hidden]) ~ .bar > .fab { display: none; }
+}
+@media (forced-colors: active) { .keybox { border-color: CanvasText; } }
+/* The bar while the key is refused. Paste new key stands where Send stood, at the right edge. */
+.bar .brow:has(.keybad) .send { margin-inline-start: auto; }
+.bar .st .keybad { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
+.rs-lead.whole { white-space: pre-line; overflow-wrap: anywhere; }
+</script>
+
+<script type="text/plain" id="newcss">
+/* ---------- Sample labels: dashed "Today:" for what exists, "New:" for what this step adds (harness only, not for the builder). ---------- */
+[data-lnew], [data-ltoday] { position: relative; outline: 2px dashed #7c3aed; outline-offset: 3px; }
+[data-ltoday] { outline-color: #0f766e; }
+[data-lnew]::after, [data-ltoday]::after { position: absolute; z-index: 6; right: 4px; top: calc(100% + 1px); padding: 1px 6px; border-radius: 4px; font: 600 11px/1.4 system-ui, sans-serif; color: #fff; white-space: nowrap; pointer-events: none; }
+[data-lnew]::after { content: "New: " attr(data-lnew); background: #6d28d9; }
+[data-ltoday]::after { content: "Today: " attr(data-ltoday); background: #0f766e; }
+html.nolab [data-lnew], html.nolab [data-ltoday] { outline: none; }
+html.nolab [data-lnew]::after, html.nolab [data-ltoday]::after { display: none; }
+.samplebar { background: #5b21b6; color: #fff; font: 700 14px/1.4 system-ui, sans-serif; text-align: center; padding: 6px 16px; }
+body { padding-bottom: 24px; } /* the send bar is not drawn here */
+
+[data-lup]::after { top: auto; bottom: calc(100% + 1px); }
+
+/* ---------- New (asks-can-be-closed). Page tokens only; no new colour. ---------- */
+.btn.closeask { white-space: nowrap; }
+/* On a line that left while its ask waits: what brings it back, under the words, clear of Mark unread. */
+.askc.dropped .sline { row-gap: 0; }
+.askc.dropped .sline > .dnote { grid-column: 2 / -1; display: block; overflow: visible; color: var(--muted); white-space: normal; padding-bottom: 6px; }
+/* Words typed and not sent stay in sight on a line that left. */
+.askc.dropped > .msgrow { margin: 0 0 8px 12px; }
+/* A folded ask with the press. The row button stays as it is today; the press is its sibling, never inside it.
+   On a phone the press sits under the row, on the left edge of its words. From 521px it sits beside the row, as .withd puts an item's Mark read. */
+.askc.folded.askd > .fwait { grid-column: 1 / -1; }
+@media (max-width: 520px) {
+  .askc.folded.askd { row-gap: 0; }
+  .askc.folded.askd > .closeask { justify-self: start; margin-inline-start: 30px; }
+  .askc.folded.askd:has(> .frow .newmark) > .closeask { margin-inline-start: 52px; }
+}
+@media (min-width: 521px) {
+  .askc.folded.askd { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; padding-inline-end: 8px; }
+  .askc.folded.askd > .fwait { margin-inline-end: -8px; }
+}
+</script>
+
+<script>
+/* ---------- From page.html: fmt, leadOf and shortReply, as written ---------- */
+function fmt(iso, withDay = true) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).formatToParts(d);
+  const g = (t) => (p.find((x) => x.type === t) || {}).value;
+  return (withDay ? g("month") + " " + g("day") + ", " : "") + g("hour") + ":" + g("minute") + " " + g("timeZoneName");
+}
+const leadOf = (t) => { const s0 = String(t || "").split("\n")[0], m = /^(.+?(?<!\bNo)[.!?])(\s|$)/.exec(s0); return m ? m[1] : s0; };
+const shortReply = (t) => { const f = leadOf(t); return f.length > 120 ? f.slice(0, 119) + "…" : f; };
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const short60 = (x) => (x.length > 60 ? x.slice(0, 59) + "…" : x);
+const G = (k) => `<span class="g ${k}" aria-hidden="true"></span>`;
+
+/* ---------- Sample data: the asks/<id> records. The page loaded Dec 26, 14:30 CST. fresh and waits stand in for askFresh and waited. ---------- */
+const THREADS = {
+  full: { text: "Does a dark phone picture still need its light twin?", at: "2026-12-26T19:52:00Z", owner: "triage", answered: "2026-12-26T20:11:00Z", fresh: true, reps: [],
+    reply: "Yes. Each screen is checked in both themes, so a picture with one theme is half a check.\nThe light twin is cheap: the same command makes both." },
+  line: { text: "The list on the Status tab is too long to scan on my phone", at: "2026-12-26T18:20:00Z", owner: "coordinator", answered: "2026-12-26T18:41:00Z", fresh: true, home: "step status-list-shorter", filed: "2026-12-26T18:42:00Z", reps: [],
+    reply: "Filed as a step. The list will show the rows that need you, and fold the rest." },
+  wait: { text: "Can the weekly note say what shipped, not what was tried?", at: "2026-12-26T19:30:00Z", waits: "waited 1 hour", reps: [] },
+  replywaits: { text: "Why did the night run stop at two?", at: "2026-12-26T06:10:00Z", owner: "night-run", answered: "2026-12-26T13:05:00Z", reps: [
+      { text: "Will it start again by itself tonight?", at: "2026-12-26T19:15:00Z", owner: "night-run", read: "2026-12-26T19:20:00Z", waits: "waited 1 hour" }],
+    reply: "It ran out of disk. The old logs are cleared, and it finished at 07:00." },
+  seen: { text: "Which of the two names did we keep for the fold?", at: "2026-12-25T16:02:00Z", owner: "triage", answered: "2026-12-25T16:09:00Z", reps: [],
+    reply: "The shorter one. It is on the page now." },
+};
+// State "returned": both asks were taken off the list at 13:50, and a reply landed at 14:22.
+const LANDED = {
+  wait: { owner: "triage", answered: "2026-12-26T20:22:00Z", fresh: true, reply: "Yes. From this week it lists what shipped, with a link to each.", left: "2026-12-26T19:50:00Z" },
+  replywaits: { reps: [{ ...THREADS.replywaits.reps[0], answered: "2026-12-26T20:22:00Z", fresh: true, reply: "Yes, at 23:00. It now checks the disk first." }], left: "2026-12-26T19:50:00Z" },
+};
+const UNSENT = "And does the same hold for the tablet size?";
+
+/* ---------- Words. "words-closed" is the one option. ---------- */
+const WORDS = {
+  read: { act: "That answers it", busy: "Marking…", undo: "Mark unread", undoBusy: "Unmarking…", done: "Marked read.", undone: "Marked unread.", bad: "Not marked read (permission-denied). It stays on the list." },
+  closed: { act: "That answers it", busy: "Closing…", undo: "Reopen", undoBusy: "Reopening…", done: "Closed.", undone: "Reopened.", bad: "Not closed (permission-denied). It stays on the list." },
+};
+let W = WORDS.read, TODAY = false, UNDER = false, used = {};
+// One sample label per kind on a screen, so the labels do not cover the screen.
+const lab = (kind, text) => { if (used[text]) return ""; used[text] = 1; return ` data-l${kind}="${esc(text)}"`; };
+
+/* ---------- Parts, shaped as page.html's askItem, askAnswer, askMine, askFoldedMine, askReplyEnd and markPress ---------- */
+const reply = (a) => a.reply || "";
+const members = (t) => [t, ...t.reps];
+const waitsIn = (t) => members(t).some((a) => !reply(a));
+const latest = (t) => members(t).filter(reply).pop();
+const routed = (t) => !!reply(t) && !!t.home && !waitsIn(t);
+const waitWords = (a) => (a.read ? `Read by ${esc(a.owner)} <span class="t">${fmt(a.read, false)}</span>. Waiting for its answer.` : "Waiting for triage to read it.");
+const homeTag = (h) => `<span class="hometag"><span class="sr">Home: </span>${esc(h)}</span>`;
+const press = (cls, act, k, t, verb, sz, now, extra = "") => `<button class="btn ${cls} fixw" type="button" id="${act}-${k}" data-act="${act}" data-k="${k}" aria-label="${esc(verb + ": " + short60(t.text))}"${extra}><span>${esc(now || verb)}</span><span class="sz" aria-hidden="true">${esc(sz)}</span></button>`;
+// The new press. Its box is as wide as its widest label, so "Marking…" moves nothing.
+const closeBtn = (k, t, f, cls, tag) => (TODAY ? "" : press((cls + " closeask").trim(), "close", k, t, W.act, W.act, f.busy === k ? W.busy : "", tag ? lab("new", tag) : ""));
+const unreadBtn = (k, t, cls) => press(cls + " restore", "undo", k, t, W.undo, W.undoBusy);
+function rowLine(k, f) {
+  if (f.fail === k || (f.failed && f.failed.includes(k))) return `<p class="sline dline" role="status">${G("due")}<span class="bad">${esc(W.bad)}</span></p>`;
+  if (f.undone.includes(k)) return `<p class="sline dline" role="status">${G("done")}<span><b>${esc(W.undone)}</b> It stays on the list.</span></p>`;
+  return "";
+}
+const answer = (a) => `<p class="lhead">Answer from ${esc(a.owner)}, ${fmt(a.answered)}</p><p class="reply">${esc(a.reply)}</p>${a.home ? `<p class="filed">Filed in ${esc(a.home)}, ${fmt(a.filed)}</p>` : ""}`;
+const mine = (r) => `<div class="myreply"><p class="lhead">${reply(r) ? "" : G("wait")}<span>Your reply, ${fmt(r.at)}</span>${reply(r) ? "" : `<span>${r.waits}</span>`}</p><p class="reply">${esc(r.text)}</p>${reply(r) ? "" : `<p class="astate">${waitWords(r)}</p>`}</div>${reply(r) ? answer(r) : ""}`;
+const foldedMine = (r) => (reply(r) && !r.fresh ? "" : `<p class="fwait">${G(reply(r) ? "done" : "wait")}<span class="ftext">Your reply: ${esc(r.text)}</span><span class="astate">${reply(r) ? `Answer from ${esc(r.owner)}, ${fmt(r.answered)}. Show answer to read it.` : waitWords(r)}</span></p>`);
+const held = () => `<div class="msgrow msgbox"><p class="msgtext"><b>Not sent:</b> ${esc(UNSENT)}</p></div>`;
+const groupOf = (t) => { const l = latest(t); return l && l.fresh ? "new" : waitsIn(t) ? "wait" : "read"; };
+const shape = (t, f, k) => (f.read.includes(k) || groupOf(t) === "read" ? G("read") : groupOf(t) === "wait" ? G("wait") : `<span class="newmark dot" role="img" aria-label="New reply"></span>`);
+
+function item(k, t, f) {
+  if (f.gone.includes(k)) {
+    const w = waitsIn(t);
+    return `<li class="askc dropped" id="row-${k}" tabindex="-1"${k === "replywaits" || f.gone.length === 1 ? lab("new", "the line after the press") : ""}><p class="sline" role="status">${G("done")}<span><b>${esc(W.done)}</b> <span class="dt">${esc(t.text)}</span></span>${unreadBtn(k, t, "alt")}${w ? `<span class="dnote"${k === "wait" ? lab("new", "what brings it back") : ""}>It comes back if a reply lands.</span>` : ""}</p>${f.unsent === k ? held() : ""}</li>`;
+  }
+  const isOpen = f.open.includes(k), l = latest(t), line = rowLine(k, f);
+  if (reply(t) && !isOpen) {
+    const when = fmt(t.answered);
+    const row = routed(t)
+      ? `<button class="frow" type="button" aria-expanded="false" data-act="open" data-k="${k}">${shape(t, f, k)}<span class="fhead"><span class="ftext">${esc(t.text)}</span>${homeTag(t.home)}</span><span class="freply">${esc(shortReply(t.reply))}</span><span class="fgo">Show answer</span></button>`
+      : `<button class="frow" type="button" aria-expanded="false" data-act="open" data-k="${k}">${shape(t, f, k)}<span class="ftext">${esc(t.text)}</span><span class="fwhen">Answered ${when}</span><span class="fgo">Show answer</span></button>`;
+    return `<li class="askc folded${TODAY ? "" : UNDER ? " askd" : " withd"}${routed(t) ? " rline" : ""}" id="row-${k}">${row}${closeBtn(k, t, f, "quiet", k === "replywaits" || line ? "" : "on a fold")}${t.reps.map(foldedMine).join("")}${line}</li>`;
+  }
+  const isRead = f.read.includes(k);
+  const head = `<div class="ahead">${shape(t, f, k)}<span class="aby">You asked, ${fmt(t.at)}</span>${reply(t) ? `<button class="morebtn" type="button" aria-expanded="true" data-act="open" data-k="${k}">Fold</button>` : `<span>${t.waits}</span>`}</div>`;
+  const back = t.left ? `<p class="reline" data-lup${lab("new", "why it is back")}>You marked this read ${fmt(t.left)}. This reply landed after.</p>`.replace("marked this read", W === WORDS.closed ? "closed this" : "marked this read") : "";
+  const body = (reply(t) ? answer(t) : "") + t.reps.map(mine).join("");
+  // Filled where an answer is there to accept, outlined where none is.
+  const end = l
+    ? `<div class="replyend">${line}<div class="endrow"><button class="btn alt replybtn" type="button" data-act="none">Reply</button>${closeBtn(k, t, f, "", "beside Reply")}${isRead ? unreadBtn(k, t, "quiet") : ""}</div></div>`
+    : TODAY ? "" : `<div class="replyend">${line}<div class="endrow">${closeBtn(k, t, f, "alt", "no reply yet")}</div></div>`;
+  return `<li class="askc" id="row-${k}">${head}${back}<p class="atext">${esc(t.text)}</p>${reply(t) ? "" : `<p class="astate">${waitWords(t)}</p>`}${body ? `<div class="thread">${body}</div>` : ""}${f.unsent === k ? held() : ""}${end}</li>`;
+}
+
+/* ---------- States ---------- */
+const SAY = {
+  page: "Five asks, one of each kind. Each one has the press: open, folded, routed to one line, waiting, or with your own reply waiting.",
+  opened: "The one-line ask, opened. Opening marks it read, as today, and it stays. The press takes it off.",
+  writing: "The press while its save runs. The button keeps its width.",
+  pressed: "Pressed on four asks. Each keeps its place as one line until the next load. The two that wait leave the count.",
+  unread: "Mark unread pressed on two of them. Each is back as it was, in its place, and the count is back.",
+  failed: "The save was refused. Nothing left the list. The press stays on, so a second press tries again.",
+  returned: "Two asks left the list while they waited. A reply landed on each, so each is back under New reply.",
+  unsent: "An ask with a typed reply that was never sent. The words stay in sight on its line, at the next load too.",
+  "next-load": "The four pressed asks are off the page. Their words and replies stay in the store.",
+  today: "Main today: a waiting ask has no press, and an answered one only folds, or marks unread once opened.",
+  "row-beside": "Option, phone only: on a folded ask the press sits beside the words. The words get about half the width.",
+  "row-under": "Option, phone only: on a folded ask the press sits under the words. The words get the whole width.",
+  "words-read": "Option: the line after the press uses the page's own read-mark words.",
+  "words-closed": "Option: the line after the press says Closed, as a closed question's receipt does.",
+};
+const STATES = Object.keys(SAY);
+function preset(s) {
+  const f = { open: ["full", "wait"], read: [], gone: [], undone: [], failed: [], busy: "", unsent: "" };
+  if (s === "opened" || s === "today") { f.open.push("line"); f.read.push("line"); }
+  if (s === "writing") f.busy = "full";
+  if (s === "pressed" || s === "words-read" || s === "words-closed") f.gone = ["full", "line", "wait", "replywaits"];
+  if (s === "unread") { f.gone = ["full", "line"]; f.undone = ["wait", "replywaits"]; }
+  if (s === "failed") f.failed = ["full", "line", "wait"];
+  if (s === "unsent") { f.gone = ["full"]; f.unsent = "full"; }
+  return f;
+}
+function threadsOf(s) {
+  if (s === "returned") return { ...THREADS, wait: { ...THREADS.wait, ...LANDED.wait }, replywaits: { ...THREADS.replywaits, ...LANDED.replywaits } };
+  if (s === "next-load") return { seen: THREADS.seen };
+  return THREADS;
+}
+function screen(s, F) {
+  const f = F || preset(s), T = threadsOf(s);
+  W = s === "words-closed" ? WORDS.closed : WORDS.read; TODAY = s === "today"; UNDER = !TODAY && s !== "row-beside"; used = {};
+  const n = Object.entries(T).filter(([k]) => !f.gone.includes(k)).flatMap(([, t]) => members(t)).filter((a) => !reply(a)).length;
+  const lists = [["new", "New reply"], ["wait", "Waiting"], ["read", "Read"]].map(([g, word]) => {
+    const rows = Object.entries(T).filter(([, t]) => groupOf(t) === g).sort((a, b) => (a[1].at < b[1].at ? 1 : -1));
+    return rows.length ? `<h3 class="askg" id="askg-${g}">${word}</h3><ol class="asklist" aria-labelledby="askg-${g}">${rows.map(([k, t]) => item(k, t, f)).join("")}</ol>` : "";
+  }).join("");
+  return `<header class="hdr"><div class="in"><div class="mark" aria-hidden="true">S</div><div class="who"><h1 class="repo">Sample repo</h1></div></div></header>
+<section class="in asks" id="asks" aria-labelledby="asksH"><div class="asks-head"><h2 id="asksH">${G("wait")}Ask${n ? `<span class="ct" aria-label="${n} ${n === 1 ? "ask" : "asks"} waiting for an answer">${n}</span>` : ""}</h2><p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p><button class="btn alt" type="button" data-act="none">New ask</button></div><div class="asks-body"><div id="askList">${lists}</div></div></section>`;
+}
+
+/* ---------- Harness: state, size, theme, labels and hidden options from the URL hash ---------- */
+const WIDTHS = [390, 1280], WNAME = { 390: "Phone", 1280: "Desktop" };
+const P = { s: STATES[0], w: "all", t: "", lab: "on", hide: [] };
+function readHash() {
+  P.s = STATES[0]; P.w = "all"; P.t = ""; P.lab = "on"; P.hide = [];
+  new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { if (k === "hide") P.hide = v.split(",").filter(Boolean); else if (k in P) P[k] = v; });
+  if (!STATES.includes(P.s)) P.s = STATES[0];
+}
+function writeHash() {
+  const q = new URLSearchParams({ s: P.s, w: P.w });
+  if (P.t) q.set("t", P.t); if (P.lab === "off") q.set("lab", "off"); if (P.hide.length) q.set("hide", P.hide.join(","));
+  const h = "#" + q; try { if (location.hash !== h) history.replaceState(null, "", h); } catch (e) {}
+}
+const theme = () => P.t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+const css = () => document.getElementById("pagecss").textContent + document.getElementById("newcss").textContent;
+const docFor = (s) => `<!doctype html><html lang="en" data-theme="${theme()}" class="${P.lab === "off" ? "nolab" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ask area</title><style>${css()}</style></head><body>${screen(s)}</body></html>`;
+// In a frame the presses work: open and fold, That answers it, Mark unread. In "Save failed" the press fails each time.
+function wire(doc, s, host, bar) {
+  const f = preset(s), drop = (a, k) => a.filter((x) => x !== k);
+  doc.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-act]"); if (!b || b.dataset.act === "none") return;
+    const { act, k } = b.dataset; let to = "";
+    f.busy = "";
+    if (act === "open") { const op = !f.open.includes(k); f.open = op ? [...f.open, k] : drop(f.open, k); if (op) { f.undone = drop(f.undone, k); f.failed = drop(f.failed, k); if (!waitsIn(threadsOf(s)[k])) f.read = [...f.read, k]; } to = `[data-act="open"][data-k="${k}"]`; }
+    if (act === "close" && s === "failed") { f.failed = [...drop(f.failed, k), k]; to = "#close-" + k; }
+    else if (act === "close") { f.gone = [...f.gone, k]; f.undone = drop(f.undone, k); to = "#row-" + k; }
+    if (act === "undo") { f.gone = drop(f.gone, k); f.read = drop(f.read, k); f.undone = [...drop(f.undone, k), k]; to = "#close-" + k; }
+    host.innerHTML = bar + screen(s, f);
+    const t = doc.querySelector(to); if (t) t.focus({ preventScroll: true });
+  });
+}
+function frame(w) {
+  const box = document.createElement("div"); box.className = "fr";
+  const cap = document.createElement("b"); cap.textContent = WNAME[w] + " " + w + ", " + theme();
+  const wrap = document.createElement("div"); wrap.className = "fw";
+  const f = document.createElement("iframe"); f.title = "Ask area at " + w + " wide"; f.style.width = w + "px"; f.dataset.w = w;
+  wrap.append(f); box.append(cap, wrap); document.getElementById("stage").append(box);
+  const fit = () => {
+    const avail = Math.min(document.getElementById("stage").clientWidth - 32, w), sc = avail / w;
+    f.style.height = "0px";
+    let hgt = 900; try { hgt = f.contentDocument.documentElement.scrollHeight; } catch (e) {}
+    f.style.height = hgt + "px"; f.style.transform = "scale(" + sc + ")";
+    wrap.style.width = Math.ceil(w * sc) + 2 + "px"; wrap.style.height = Math.ceil(hgt * sc) + 2 + "px";
+  };
+  f.addEventListener("load", () => { try { wire(f.contentDocument, P.s, f.contentDocument.body, ""); f.contentDocument.addEventListener("click", () => setTimeout(fit, 0)); } catch (e) {} fit(); setTimeout(fit, 250); });
+  f.srcdoc = docFor(P.s);
+  addEventListener("resize", fit);
+}
+function render() {
+  if (P.hide.includes(P.s)) { const v = STATES.find((x) => !P.hide.includes(x)); if (v) P.s = v; }
+  writeHash();
+  document.documentElement.dataset.theme = theme();
+  document.getElementById("say").textContent = SAY[P.s];
+  document.querySelectorAll("[data-s]").forEach((b) => { b.hidden = P.hide.includes(b.dataset.s); b.setAttribute("aria-pressed", String(b.dataset.s === P.s)); });
+  document.querySelectorAll("[data-hide]").forEach((b) => { const off = P.hide.includes(b.dataset.hide); b.textContent = (off ? "Show " : "Hide ") + b.dataset.name; b.setAttribute("aria-pressed", String(off)); });
+  document.querySelectorAll("[data-w]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.w === P.w)));
+  document.querySelectorAll("[data-t]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === theme())));
+  const lb = document.getElementById("labBtn"); lb.textContent = P.lab === "off" ? "Labels off" : "Labels on"; lb.setAttribute("aria-pressed", String(P.lab !== "off"));
+  document.getElementById("stage").replaceChildren();
+  (P.w === "all" ? WIDTHS : [Number(P.w) || 390]).forEach(frame);
+}
+// Picture mode: inside the waiting page's frame, the state is drawn as the screen itself, so its focus id has a real box.
+function framed() { try { return self !== top; } catch (e) { return true; } }
+if (framed()) {
+  readHash();
+  document.getElementById("harnesscss").remove();
+  const st = document.createElement("style"); st.textContent = css() + ".hdr { position: static; }"; document.head.append(st);
+  if (P.t) document.documentElement.dataset.theme = P.t;
+  if (P.lab === "off") document.documentElement.classList.add("nolab");
+  const bar = '<div class="samplebar">Sample. No ask, reply, name, home or time here is real.</div>';
+  document.body.innerHTML = bar + screen(P.s);
+  wire(document, P.s, document.body, bar);
+} else {
+  document.querySelector(".tool").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.s) P.s = b.dataset.s;
+    if (b.dataset.w) P.w = b.dataset.w;
+    if (b.dataset.t) P.t = b.dataset.t;
+    if (b.id === "labBtn") P.lab = P.lab === "off" ? "on" : "off";
+    if (b.dataset.hide) { const id = b.dataset.hide; P.hide = P.hide.includes(id) ? P.hide.filter((i) => i !== id) : [...P.hide, id]; }
+    render();
+  });
+  addEventListener("hashchange", () => { readHash(); render(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!P.t) render(); });
+  readHash(); render();
+}
+</script>
+</body>
+</html>

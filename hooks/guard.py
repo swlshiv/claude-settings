@@ -514,7 +514,8 @@ Other tools, in `judge` order:
                        a start from the same constants (hooks/shared_names.py) and runs `lane_start_hits` on it
                        before printing. (agent-model-cap, The lane start in one pass)
   load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
-                       machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
+                       machine is busy (lane starts only) or full. A shell or file write that only a full CPU stops
+                       waits in the hook first (full_machine_hit). Of a main session's own shell and file writes,
                        it stops a background lint start at full, a heavy shell command at a busy CPU, and at full every one in a
                        session that another session started and that holds no hat of lease.BRAKE_HATS (on a Mac only). The record's
                        bullet Cloud sessions says what a cloud session keeps. An override lifts it, and
@@ -537,7 +538,9 @@ Other tools, in `judge` order:
                        deny. A send that forecasts a check's verdict with no run this turn and no cite. Text: hooks/guard_send_verdict.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
-  gh-token-print       deny. Text: hooks/guard_gh_token_print.py
+  pr-close-needs-reason
+                       deny. Text: hooks/guard_pr_close.py
+  gh-token-print      deny. Text: hooks/guard_gh_token_print.py
   pr-body-empty-edit-guard
                        deny. Text: hooks/guard_merge.py
   rerun-after-body-edit-guard
@@ -625,9 +628,9 @@ if sys.path[:1] != [_HERE]:
 
 # The rule families in import order: each one imports only guard_core and the families before it.
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
-                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
+                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_pr_close", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_builder_js_merge", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -770,6 +773,8 @@ while True:
         )
         _loading = "guard_run_cancel"
         import guard_run_cancel  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
+        _loading = "guard_pr_close"
+        import guard_pr_close  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_review_log"
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"

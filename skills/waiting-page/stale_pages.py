@@ -595,8 +595,8 @@ def read_published(root):
         return None
 
 
-# The page-built stamp: triage writes it on the record branch at each republish of the live page, after the publish
-# succeeds, so a fresh cloud container (no local stamp) can read it. JSON {"blob": ..., "at": ...}.
+# The page-built stamp: hooks/page_built_write.py writes it on the record branch after each successful republish of the
+# live page, so a fresh cloud container (no local stamp) can read it. JSON {"blob": ..., "at": ...}.
 #   blob: the 40-hex git blob sha of skills/waiting-page/page.html at origin/main at the republish (what read_origin_main
 #         returns as its sha; `git rev-parse origin/main:skills/waiting-page/page.html`). Written only from a real
 #         republish: a stamp for a build that did not happen would hide a stale page.
@@ -1630,6 +1630,20 @@ def overwritten_round(item, answer, reply):
     return fields
 
 
+MAIL_ID = re.compile(r"[0-9a-f]{12}")  # the id `mail send` prints; a desktop message_id is longer
+
+
+def mail_state(mid):
+    """The mailbox's word on one sent message: open, taken or unknown, and "unknown: <reason>" when it cannot be read."""
+    import mail  # hooks/mail.py; loaded only for a mail id, the one read that starts git
+    if not os.environ.get("MAILBOX_REPO"):
+        return "unknown: MAILBOX_REPO is not set"
+    try:
+        return mail.message_status(dict(os.environ), mid)[0]
+    except mail.MailError as error:
+        return "unknown: %s" % error
+
+
 def close_batch_mode(argv):
     """`--close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>]
     [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}: the receipt set, the item
@@ -1737,6 +1751,13 @@ def close_batch_mode(argv):
     if not isinstance(sends, list):  # the receipt write is a set, so a record it cannot carry would be lost
         print("unknown: close of %s refused: the receipt's delivered is not a list" % doc_id)
         return 2
+    if sending and MAIL_ID.fullmatch(args.msg.strip()):
+        state = mail_state(args.msg.strip())
+        if state != "taken":  # a `sent` line proves a push only (decision session-messages, "Receipt")
+            print("unknown: close of %s refused: mail %s is not taken (%s), so it is not recorded as delivered. Close with no "
+                  "--delivered-to, and record the send once `mail status %s` prints taken"
+                  % (doc_id, args.msg.strip(), state, args.msg.strip()))
+            return 2
     if sending:
         sends = sends + [{"addr": args.delivered_to.strip(), "msg": args.msg.strip(), "at": now}]
     last = {k: answer[k] for k in ("choice", "done", "note", "at", "commentOnly", "messages", "followup") if k in answer}

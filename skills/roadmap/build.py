@@ -37,8 +37,8 @@ file, in front of the page's own script, so the same viewer runs from disk and a
 artifact. It also writes window.ROADMAP_BUILD: the commit each panel read, or "unknown" and why.
 
 Live work (step o8, option a) comes from --live FILE: the project threads and the open pull requests
-and branches, which the publisher reads with its own tools just before the build. This script cannot
-reach either itself, so it only checks the file's shape and bakes it in. A step has landed by a `Step:` trailer on
+and branches, which the publisher reads just before the build (live_file.py writes the pulls and the
+ledger). The build takes them from the file, so it only checks the file's shape and bakes it in. A step has landed by a `Step:` trailer on
 main (landed_marks) or by a row in the file's optional `landedPulls` list (pull_landed_marks): the closed pull requests
 of the last 14 days with their head ref, head sha and merged flag, which the publisher fills from GitHub.
 With a live file, the build also reads the repo's live `step-<slug>` leases from origin (read_step_leases): each marks its step
@@ -1287,12 +1287,12 @@ def render_block(data, info):
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
 
-STATUS_THREADS_WHY = "unknown (thread titles are not published: the status file is public)"
+STATUS_THREADS_WHY = "unknown (the status file carries no thread list)"
 
 
 def status_build(info, slug):
-    """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. The file is public, so
-    each field is taken by name. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
+    """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. Each field is
+    taken by name, so a new one goes in only on purpose. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
     counts it with no detail of the row. A list whose every row was left out is None, never empty."""
     def only(row, *keys):
         return {k: row[k] for k in keys if k in row}
@@ -1326,7 +1326,7 @@ def status_build(info, slug):
         out["read"] = "unknown (the repo's GitHub name is unknown, so no pull row was read)"
     elif "pulls" in live:
         out["pulls"] = rows(kept(live["pulls"], "open"), "number", "title", "draft", "url", "branch", "checks",
-                            "act", "actWhy", "owner", "ageHours", "red")
+                            "act", "actWhy", "owner", "ageHours", "red", "session")
         out["branches"] = rows(live["branches"], "name", "updatedAt")
         out["landedPulls"] = rows(kept(live["landedPulls"], "landed"), "number", "title", "url", "mergedAt", "merged")
     stalled_out = only(stall, "why", "paused", "itemsWhy")
@@ -1713,9 +1713,15 @@ def pull_shape_why(row):
     return None
 
 
+# A cloud or local session id with no word character on either side.
+SESSION_ID = re.compile(r"(?<!\w)(?:session_[A-Za-z0-9]{20,}|local_[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?!\w)")
+
+
 def open_pulls_rest(slug):
-    """([{number, title, branch, head_repo, draft, updated_at}], None) for every open pull of `slug`, or (None, why).
-    head_repo is head.repo.full_name, None when GitHub gives no head repo (a deleted fork).
+    """([{number, title, branch, head_repo, draft, updated_at, head, createdAt, url, session}], None) for every open pull
+    of `slug`, or (None, why). head_repo is head.repo.full_name, None when GitHub gives no head repo (a deleted fork).
+    head, createdAt and url are each left out when GitHub gave none. session is the last session id the pull's body
+    names, or None when the body names none; the body is not kept.
 
     Reads GitHub's pulls list a page at a time (a manual page loop: the list is complete or the read is unknown, never a
     partial list). A full page is followed by one more, so N open pulls cost N // 100 + 1 calls, at most REST_PAGE_CAP.
@@ -1750,6 +1756,11 @@ def open_pulls_rest(slug):
             rows.append({"number": row["number"], "title": row.get("title") if isinstance(row.get("title"), str) else "",
                          "branch": row["head"]["ref"], "head_repo": full_name if isinstance(full_name, str) else None,
                          "draft": row["draft"], "updated_at": zoned_time(row["updated_at"])})
+            sessions = SESSION_ID.findall(row["body"]) if isinstance(row.get("body"), str) else []
+            added = (("head", row["head"].get("sha")), ("createdAt", row.get("created_at")),
+                     ("url", row.get("html_url")))
+            rows[-1].update((key, value) for key, value in added if isinstance(value, str))
+            rows[-1]["session"] = sessions[-1] if sessions else None
         if len(body) < REST_PAGE_SIZE:
             return rows, None
         left = headers.get("X-RateLimit-Remaining") if headers is not None else None
