@@ -810,10 +810,11 @@ def desk_allows(name, fixture, cwd=DESK_MAIN):
     archive_allow(name, archive_steer_path(fixture), DESK_GIT_PATH, target=DESK_LANE, tools=DESK_TOOLS, cwd=cwd)
 
 
-def desk_refuses(name, fixture, pin, cwd=DESK_MAIN, env_path=DESK_GIT_PATH):
-    """An archive of the lane of `fixture` is refused for the reason of `pin`, and for neither of the other two."""
+def desk_refuses(name, fixture, pin, cwd=DESK_MAIN, env_path=DESK_GIT_PATH, also=()):
+    """An archive of the lane of `fixture` is refused for the reason of `pin`, and for neither of the other two.
+    The refusal holds the fragments of `also` too, which another reason may share."""
     others = [p for p in (DESK_NOPR_PIN, DESK_UNREAD_PIN, DESK_NOWHERE_PIN) if p != pin]
-    archive_refuse(name, archive_steer_path(fixture), env_path, carries=pin,
+    archive_refuse(name, archive_steer_path(fixture), env_path, carries=pin + also,
                    lacks=ARCHIVE_NO_RECORD_PIN + tuple(f for p in others for f in p),
                    target=DESK_LANE, tools=DESK_TOOLS, cwd=cwd)
 
@@ -851,7 +852,7 @@ desk_refuses("a desktop lane whose folder is pruned and whose worktree- branch i
 desk_refuses("a desktop lane whose branches cannot be read, with no git, is refused as unread", "desk-own-prefixed",
              DESK_UNREAD_PIN, env_path=NOGIT_PATH)
 desk_refuses("a desktop lane whose branch is found nowhere, with no copy, is refused and names the push that clears it",
-             "desk-nowhere", DESK_NOWHERE_PIN + ("in the lane's clone",))
+             "desk-nowhere", DESK_NOWHERE_PIN, also=("in the lane's clone",))
 desk_refuses("a desktop lane whose archive copy is older than its tip is refused", "desk-copy-old", DESK_NOPR_PIN)
 desk_refuses("a desktop lane whose archive copies carry other names, -r2 or x, is refused", "desk-copy-misnamed",
              DESK_NOPR_PIN)
