@@ -133,6 +133,7 @@ def git(cwd, *args):
                           capture_output=True, text=True, timeout=30, check=True)
 
 
+MAIL_MSG = "0a1b2c3d4e5f"  # an id of the form `mail send` prints
 class Stale(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
@@ -4393,6 +4394,34 @@ class CloseBatch(FolderCase):
         with self.subTest(case="a receipt whose delivered is not a list, with a send"):
             self.assert_refused(self.close("--receipt", bad, "--delivered-to", LANE_B, "--msg", "m-1"), "delivered")
 
+    def mailbox(self, folder):
+        """A bare mail store whose one message, MAIL_MSG, sits in `folder` (mail: open, done: taken). Returns the run env."""
+        store = os.path.join(self.folder, "store-%s.git" % folder)
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def git(*args, text=""):
+            return subprocess.run(["git", "--git-dir", store, *args], input=text, capture_output=True, text=True, check=True,
+                                  env=env).stdout.strip()
+
+        subprocess.run(["git", "init", "--bare", "-q", store], check=True)
+        body = "Msg x\n\nb\nTaken-by: cloud/session_b 2026-12-26T19:00:00Z 0a0b0c0d\n"
+        tree = "100644 blob %s\t%s.md\n" % (git("hash-object", "-w", "--stdin", text=body), MAIL_MSG)
+        for name in ("session_b", "cloud", folder):
+            tree = "040000 tree %s\t%s\n" % (git("mktree", text=tree), name)
+        commit = git("commit-tree", git("mktree", text=tree), "-m", "m")
+        git("update-ref", "refs/heads/mail", commit)
+        return {"MAILBOX_REPO": store, "MAILBOX_CACHE": os.path.join(self.folder, "cache-%s.git" % folder)}
+
+    def test_a_mail_send_is_recorded_as_delivered_only_once_it_is_taken(self):
+        """A `sent` line proves a push only, so a mail id as --msg is recorded only when the mailbox shows the take."""
+        self.store()
+        close = ("--close-batch", "--item", os.path.join(self.folder, "item.json"), "--answer",
+                 os.path.join(self.folder, "answer.json"), "--now", CLOSE_NOW, "--delivered-to", LANE_B, "--msg", MAIL_MSG)
+        for folder, code in (("mail", 2), ("done", 0)):
+            with self.subTest(folder=folder):
+                r = Stale.run_script(self, *close, extra_env=self.mailbox(folder))
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+
     # The reply mode, --reply-batch (SKILL.md, "Route and close", step 4): a written reply that leaves the item open. It is shaped like
     # the close batch: a receipt set, the item update and the answer delete, each pinned to the version read. The item stays open, so the
     # update has no status and no closed. It copies the answer into lastAnswer, writes the reply and its time, and keeps the answer it overwrites
@@ -5200,6 +5229,86 @@ class AwaitingStale(FolderCase):
         rc, out = self.run_awaiting()
         self.assertEqual((rc, self.report_lines(out)), (1, ["report-missing %s" % id8(22)]),
                          "the omitted thread was not flagged from report.md alone (the mode read a decoy?): " + out)
+
+
+class PageBuiltWrite(unittest.TestCase):
+    """hooks/page_built_write.py, the PostToolUse writer of roadmap/data/meta/page-built.json (decision page-stale-publish).
+    Each case runs the hook from a copied checkout whose origin/main holds this repo's page.html, against a repo whose
+    origin holds a `roadmap` branch."""
+
+    RECORD = "roadmap/data/meta/page-built.json"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
+        self.addCleanup(self.tmp.cleanup)
+        repo = os.path.dirname(os.path.dirname(HERE))
+        self.checkout = os.path.join(self.tmp.name, "checkout")
+        for part in ("bin", "hooks", "lint", os.path.join("skills", "waiting-page")):
+            shutil.copytree(os.path.join(repo, part), os.path.join(self.checkout, part),
+                            ignore=shutil.ignore_patterns("__pycache__", "test_*", "tests"))
+        git(self.checkout, "init", "-q")
+        git(self.checkout, "add", "-A")
+        git(self.checkout, "commit", "-q", "-m", "main")
+        git(self.checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.blob = git(self.checkout, "rev-parse", "origin/main:skills/waiting-page/page.html").stdout.strip()
+        with open(os.path.join(self.checkout, "skills", "waiting-page", "page.html"), encoding="utf-8", newline="") as f:
+            template = f.read()
+        self.page = write_text(os.path.join(self.tmp.name, "index.html"), with_title(template, "CNS: fixture"))
+        self.origin = os.path.join(self.tmp.name, "origin.git")
+        self.root = os.path.join(self.tmp.name, "root")
+        os.makedirs(self.root)
+        git(self.tmp.name, "init", "-q", "--bare", self.origin)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.name", "test")
+        git(self.root, "config", "user.email", "test@example.invalid")
+        write_text(os.path.join(self.root, ".claude", "layout-extras.json"),
+                   json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "main")
+        git(self.root, "remote", "add", "origin", self.origin)
+        git(self.root, "push", "-q", "origin", "HEAD:refs/heads/roadmap")
+
+    def publish(self, path, url=URL % "sspage", cloud=False):
+        home = os.path.join(self.tmp.name, "home")
+        os.makedirs(home, exist_ok=True)
+        env = dict(os.environ, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"))
+        payload = {"tool_name": "Artifact", "cwd": self.root, "tool_input": {"url": url, "file_path": path}}
+        if cloud:
+            payload = {"tool_name": "mcp__claude-artifacts__publish_files", "cwd": self.root,
+                       "tool_input": {"slug": url, "files": [{"as": "index.html", "path": path}]}}
+        r = subprocess.run([sys.executable, os.path.join(self.checkout, "hooks", "page_built_write.py")],
+                           input=json.dumps(payload), capture_output=True, text=True, timeout=120, env=env)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout + r.stderr)
+        return r.stdout
+
+    def tip(self):
+        return git(self.origin, "rev-parse", "roadmap").stdout.strip()
+
+    def test_a_republish_of_main_s_page_pushes_the_file_and_a_second_adds_no_commit(self):
+        self.assertEqual(self.publish(self.page), "")
+        held = json.loads(git(self.origin, "show", "roadmap:" + self.RECORD).stdout)
+        self.assertEqual(held["blob"], self.blob)
+        self.assertRegex(held["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d-0[56]:00$")
+        first = self.tip()
+        self.assertEqual(self.publish(self.page), "")
+        self.assertEqual(self.tip(), first, "a file that already names this page was committed again")
+
+    def test_a_cloud_publish_files_republish_pushes_the_file(self):
+        self.assertEqual(self.publish(self.page, cloud=True), "")
+        self.assertEqual(json.loads(git(self.origin, "show", "roadmap:" + self.RECORD).stdout)["blob"], self.blob)
+
+    def test_a_page_behind_main_and_another_artifact_write_nothing(self):
+        first = self.tip()
+        behind = write_text(os.path.join(self.tmp.name, "behind.html"), "<!doctype html>\n<title>old</title>\n")
+        self.assertEqual(self.publish(behind), "")
+        self.assertEqual(self.publish(self.page, url=URL % "other"), "")
+        self.assertEqual(self.tip(), first)
+
+    def test_a_push_that_fails_tells_the_session_to_write_it(self):
+        shutil.rmtree(self.origin)
+        out = json.loads(self.publish(self.page))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("page-built.json NOT written", out)
+        self.assertIn(self.blob, out)
 
 
 class SessionLine(unittest.TestCase):

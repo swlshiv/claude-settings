@@ -122,6 +122,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
     for d in sorted(pulls, key=lambda d: d["number"]):
         heads.setdefault(d["head"]["ref"], []).append(d["number"])
     lines, bare, acts, longest, lint_words, lint_heads_named = [], [], {}, 0.0, {}, {}
+    configs = {}  # one config read per base for counted_lints
     for d in sorted(pulls, key=lambda d: d["number"]):
         n, sha, bodies = d["number"], d["head"]["sha"], records.get(d["number"])
         if facts is not None:
@@ -155,11 +156,27 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 row["next_round"] = pr_next_round(rec, _m.own_records(n, bodies[:-1]) if bodies else ()) if rec else 1
             log_state = state  # the log's own state, kept before a missing lane-lint turns the line's state into a lint state; lost_work_rows judges the log
             if state == "done":
-                lint, lint_head = _m.lint_state(lints.get(n, []), sha), sha
-                if lint == "none":
-                    carrying = _m.lint_carrying_head(root, cfgrel, d["base"]["ref"], n, _m.lint_passed(lints.get(n, [])), sha, h, _m.source_lint_passed(h, n, d.get("body"))[1])
-                    if carrying:
-                        lint, lint_head = "pass", carrying
+                def counted(found, base=d["base"]["ref"], sha=sha, branch=d["head"]["ref"]):
+                    return _m.counted_lints(found, root, cfgrel, base, sha, branch, configs)
+                lint_head = sha
+
+                def read(keep, base=d["base"]["ref"], sha=sha, body=d.get("body")):
+                    """-> (the lint state at `sha`, the head its PASS names) of the comments that `keep` keeps."""
+                    own = keep(lints.get(n, []))
+                    lint = _m.lint_state(own, sha)
+                    if lint == "none":
+                        carrying = _m.lint_carrying_head(root, cfgrel, base, n, _m.lint_passed(own), sha, h, _m.source_lint_passed(h, n, body, keep)[1])
+                        if carrying:
+                            return "pass", carrying
+                    return lint, sha
+                try:
+                    lint, lint_head = read(counted)
+                    if d.get("draft") and lint != "pass":  # a draft's PASS without the ready line is its lane lint: the ready step runs the ready rows
+                        unsaid, named = read(lambda found: found)
+                        if unsaid == "pass":
+                            lint, lint_head, why = "pass", named, f"{why}; ready rows owed"
+                except _m.Stop:  # the base's config is unread, so whether the PASS counts is unknown, never a pass
+                    lint = "unknown"
                 if d.get("draft"):
                     lint_words[n] = lint  # a reviewed draft's row carries its lint state, so ready_batch_numbers can take a PASS on its current head (decision session-tiers, item 2)
                     if lint == "pass":
@@ -170,7 +187,8 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                     why = f"{why}; lint skipped: {_m.ROLLUP_JOB} is green on {sha[:9]}, so CI already proved this head"
                 elif lint != "pass":  # a done record is not ready without the lane's lint at this head (decision lanes-run-no-full-ci-job)
                     row["lint"], lint_words[n] = False, lint
-                    state, why = _m.LINT_NOT_READY[lint][0], f"{_m.LINT_NOT_READY[lint][1]}. {_m.PROOF_WAYS.format(n=n)}"
+                    dropped = lint == "none" and read(lambda found: found)[0] == "pass"  # a PASS names or carries to the head, and counted_lints left it out
+                    state, why = _m.LINT_NOT_READY[lint][0], f"{_m.LINT_NOT_READY[lint][1]}.{_m.LINT_NOT_READY[lint][2] if dropped else ''} {_m.PROOF_WAYS.format(n=n)}"
             ci = "draft, no run" if d.get("draft") else "not read" if getattr(h, "hint_days", None) else h.head_state(n, sha=sha)  # the queue hint prints no line, so it reads no CI
             if facts is not None and bodies:
                 facts[n] = (log_state, rows[n][-1][1])

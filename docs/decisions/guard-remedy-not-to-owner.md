@@ -383,6 +383,12 @@ Text: the `owner_line` in `unlisted_page_call_problem`. A page database write ra
 - Then add the tool's name to `PAGE_HOOK_TOOLS` (`hooks/shared_names.py`) and to the matchers in `settings.json`, or report the name to the claude-settings repo.
 - Each write is refused once: the next Stop reads only the calls made after the refusal.
 
+### Mail receipt guard (every turn that sent a mail)
+
+Text: inline, in `mail_claim_problem`. Rule: decision `session-messages`, "Receipt".
+
+- Run `mail status <id>` and claim the mail arrived only when it prints `taken`; else say `sent, not yet received` in that sentence.
+
 ## Shared tails
 
 - Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with a closing tag, then, from a reply guard, the correction line below. The tag names the guard.log rule id of each check that refused, in reason order, each once, a past-ruling refusal and a triage hold included (`emit_stop`), so a `guard-outcome` claim typed from it lands in the refusals' own row.

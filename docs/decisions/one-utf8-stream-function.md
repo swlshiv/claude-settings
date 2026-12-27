@@ -11,7 +11,7 @@ The owner wants one shared function for the UTF-8 switch of a tool's output stre
 
 Why the gap happened: the function began as a private name inside the guard, written for refusal text (2026-09-09). The tools came later and each fixed its own crash on the spot: `bin/mail` wrote, in a comment, "guard_core's helper is private and covers stdout and stderr only". No rule or check said "reuse it", and `bin/red-run` never met the crash until a q_max session ran node's check marks through a cp1252 pipe.
 
-Protected by `lint/check_one_utf8_home.py` (run by `lint/test_one_utf8_home.py` and the CI step "One-home UTF-8 check"), `hooks/test_utf8_streams.py`, and the cp1252 case in `lint/test_red_run.py`.
+Protected by `lint/check_one_home.py` (run by `lint/test_one_home.py` and the CI step "One-home UTF-8 check"), `hooks/test_utf8_streams.py`, and the cp1252 case in `lint/test_red_run.py`.
 
 ## Limits
 

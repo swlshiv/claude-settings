@@ -1,0 +1,1 @@
+- merged-draft-cloud-refused: `merge N --confirm` in the cloud still refuses a merged pull request whose draft flag reads true, for a lane (`merge_role.lane_own_pr_refusal`) and for a standing session that did not open it (`standing_draft_refusal`), so its after-merge steps do not run there; the refusal is loud, exit 1. Seen: 2026-12-26 x1
