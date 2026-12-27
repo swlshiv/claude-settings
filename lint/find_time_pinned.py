@@ -1367,6 +1367,9 @@ def ms_budgets(order):
                     return True
                 base = base.func if isinstance(base, ast.Call) else base.value
             return dotted(base) in given
+        if isinstance(node, ast.Subscript):  # a key of a dict that the file wrote with numbers only
+            values = assigned.get(dotted(node.value))
+            return not (values and all(isinstance(v, ast.Dict) and all(map(py_number, v.values)) for v in values))
         values = assigned.get(dotted(node)) if isinstance(node, ast.Name) else None
         return not (values and all(stored(v) for v in values))
 
@@ -2636,7 +2639,7 @@ def listener_capped_timers(m, text):
         head = re.compile(r"\s*(?:async\s+)?(?:function\s*)?(?:\(([^()]*)\)|([A-Za-z_$][\w$]*))").match(m, i + 1, close)
         if not head:
             continue
-        names = [p.split(":")[0].strip() for p in (head.group(1) or head.group(2)).split(",") if p.strip()]
+        names = [p.split(":")[0].strip() for p in (head.group(1) or head.group(2) or "").split(",") if p.strip()]
         if not names:
             continue
         resolve, reject = [r"(?<![\w$.])%s(?![\w$])" % re.escape(n) for n in (names + ["reject"])[:2]]
@@ -2981,10 +2984,20 @@ _SWIFT_ALARM = re.compile(r"(?<![\w$.])let\s+([A-Za-z_]\w*)\s*=\s*Task(?:\s*\.\s
 _SWIFT_FAILS = re.compile(r"(?<![\w$.])(?:XCTFail|fatalError|preconditionFailure|assertionFailure)\s*\(|Issue\s*\.\s*record")
 
 
+def sets_an_exit(m, task, close, start, brace):
+    """True when the task sets a flag of its own that the loop's test holds as one way out, beside what it awaits."""
+    terms = split_top(m, start, brace, ("&&", ","))
+    if len(terms) < 2:
+        return False
+    flags = {hit.group(1) for hit in re.compile(r"(?<![\w$.])([A-Za-z_]\w*)\s*=\s*true(?![\w$])").finditer(m, task, close)}
+    return any(m[a:b].strip() == "!" + flag for a, b in terms for flag in flags)
+
+
 def alarm_spans(m):
     """The bodies of each alarm task beside a loop: `let t = Task { ... }`, cancelled by a `defer`, never awaited, with
-    a `while` after it in the same block. Its sleep only caps that loop when the task fails the case, or when the loop
-    tests the deadline that the task sleeps until. A task that makes the awaited thing happen is a delay, not a cap."""
+    a `while` after it in the same block. Its sleep only caps that loop when the task fails the case or ends the loop:
+    the loop tests the deadline that the task sleeps until, or a flag that the task sets. A task that makes the awaited
+    thing happen is a delay, not a cap."""
     spans = []
     for task in _SWIFT_ALARM.finditer(m):
         close = find_close(m, task.end())
@@ -3001,7 +3014,8 @@ def alarm_spans(m):
             brace = header_brace(m, loop.end())
             ends_it = until and brace >= 0 and re.compile(
                 r"<\s*%s(?![\w$])|(?<![\w$.])%s\s*>" % ((re.escape(until.group(1)),) * 2)).search(m, loop.end(), brace)
-            if ends_it or _SWIFT_FAILS.search(m, task.end(), close):
+            if brace >= 0 and (ends_it or sets_an_exit(m, task.end(), close, loop.end(), brace)
+                               or _SWIFT_FAILS.search(m, task.end(), close)):
                 spans.append((task.end(), close))
                 break
     return spans
