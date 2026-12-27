@@ -5,8 +5,8 @@
  "phase": "next",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-26T19:11:54-06:00",
+ "updatedAt": "2026-12-26T19:21:11-06:00",
  "why": "It happened: triage republished the page at 14:33 CST Dec 24 and did not write roadmap/data/meta/page-built.json, so lanes kept mailing that the page was behind.",
- "note": "Done check green on main: #5940 (f142bffb0). A PostToolUse hook writes page-built.json after a republish.",
+ "note": "Done check green on main: #5940 (f142bffb0). A PostToolUse hook writes page-built.json after a republish. It did not fire for the 19:20 CST Dec 26 republish in an already running session (stamp written by hand); likely needs a new session. Unchecked.",
  "source": "mails 522581f981e9 and a5743de56085"
 }
