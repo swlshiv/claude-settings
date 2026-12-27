@@ -107,15 +107,16 @@ def git(args, env, cache=None, timeout=None, input_text=None):
     """One git process. Returns (returncode, stdout, stderr). Raises MailError on a timeout, a hang or a missing git.
     `timeout` None is no total time bound: only the hang stop ends the run (decision hang-stop).
     No prompt can open: a hook has no terminal to answer it. A ssh command or GIT_SSH program the caller set is kept;
-    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. A named timeout kills
-    git but not its ssh child, so the connect bound stops a connecting ssh from outliving the step."""
+    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. A named timeout ends
+    git's whole process tree on Windows (_nowindow.run tree=True). Elsewhere it kills git but not its ssh child, so the
+    connect bound stops a connecting ssh from outliving the step."""
     run_env, prefix = _git_start(env, cache)
     # Bytes in and out: text mode on Windows may rewrite "\n" to "\r\n" on the child's stdin, which would change
     # blob bytes and put a CR in an index path.
     data = None if input_text is None else utf8(input_text)
     stop = {"hang": _nowindow.hang_seconds_default()} if timeout is None else {"timeout": timeout}
     try:
-        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, **stop)
+        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, tree=True, **stop)
     except _nowindow.ChildHung as hung:
         raise MailError("%s in %s" % (hung, args[0]))
     except subprocess.TimeoutExpired:
@@ -147,7 +148,7 @@ def refusal(stderr, env):
     repositories attached to it, and GitHub answers for any other one as for a wrong login or a missing repository."""
     text = reason(stderr)
     slug = shared_names.lane_source_repo({"source_url": env.get("MAILBOX_REPO")})
-    if env.get("CLAUDE_CODE_REMOTE") != "true" or not slug or not NO_ACCESS.search(stderr or ""):
+    if not shared_names.is_cloud(env) or not slug or not NO_ACCESS.search(stderr or ""):
         return text
     return "%s. This cloud session has no access to the mailbox: %s. Then start `~/.claude/bin/mail wait` in the background." % (
         text, shared_names.mailbox_attach(slug))
@@ -540,35 +541,8 @@ def turn_start_lines(payload, env):
 
 
 def _pid_alive(pid):
-    """False only when this pid is read as dead."""
-    return _pid_alive_windows(pid) if WINDOWS else _pid_alive_posix(pid)
-
-
-def _pid_alive_windows(pid):
-    """A process this user may not open answers access denied (5), so it exists."""
-    try:  # os.kill would end the process there, so ask for its exit code
-        import ctypes
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return ctypes.get_last_error() == 5
-        code = ctypes.c_ulong()
-        ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-        kernel.CloseHandle(handle)
-        return bool(ok) and code.value == 259  # STILL_ACTIVE
-    except Exception:
-        return True  # unknown reads as alive: the lock deadline still ends a stale waiter
-
-
-def _pid_alive_posix(pid):
-    """Signal 0 to another user's process raises EPERM, so it exists."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-    return True
+    """False only when this pid is read as dead. Unknown reads as alive: the lock deadline still ends a stale waiter."""
+    return _nowindow.pid_running(pid) is not False
 
 
 def _start_time(pid):

@@ -1720,8 +1720,8 @@ SESSION_ID = re.compile(r"(?<!\w)(?:session_[A-Za-z0-9]{20,}|local_[0-9a-fA-F]{8
 def open_pulls_rest(slug):
     """([{number, title, branch, head_repo, draft, updated_at, head, createdAt, url, session}], None) for every open pull
     of `slug`, or (None, why). head_repo is head.repo.full_name, None when GitHub gives no head repo (a deleted fork).
-    head, createdAt, url and session are each left out when GitHub gave none. session is the last session id the pull's
-    body names; the body is not kept.
+    head, createdAt and url are each left out when GitHub gave none. session is the last session id the pull's body
+    names, or None when the body names none; the body is not kept.
 
     Reads GitHub's pulls list a page at a time (a manual page loop: the list is complete or the read is unknown, never a
     partial list). A full page is followed by one more, so N open pulls cost N // 100 + 1 calls, at most REST_PAGE_CAP.
@@ -1758,8 +1758,9 @@ def open_pulls_rest(slug):
                          "draft": row["draft"], "updated_at": zoned_time(row["updated_at"])})
             sessions = SESSION_ID.findall(row["body"]) if isinstance(row.get("body"), str) else []
             added = (("head", row["head"].get("sha")), ("createdAt", row.get("created_at")),
-                     ("url", row.get("html_url")), ("session", sessions[-1] if sessions else None))
+                     ("url", row.get("html_url")))
             rows[-1].update((key, value) for key, value in added if isinstance(value, str))
+            rows[-1]["session"] = sessions[-1] if sessions else None
         if len(body) < REST_PAGE_SIZE:
             return rows, None
         left = headers.get("X-RateLimit-Remaining") if headers is not None else None

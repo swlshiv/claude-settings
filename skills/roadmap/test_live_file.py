@@ -103,7 +103,8 @@ class GoodFile(LiveFileFixture):
             want = dict(number=n, title="title %d" % n, branch=branch, draft=draft, head=SHA, createdAt=CREATED,
                         url=URL % n)
             self.assertEqual({k: rows[n].get(k) for k in want}, want, "the row of #%d is wrong" % n)
-        self.assertEqual((rows[3].get("session"), "session" in rows[9]), (CLOUD, False), "the session keys are wrong")
+        self.assertEqual((rows[3].get("session"), rows[9].get("session", "no key")), (CLOUD, None),
+                         "the session keys are wrong")
         self.assertNotIn("Words of the description", self.target.read_text(encoding="utf-8"), "a pull body was written")
         self.assertEqual(len(self.requested_urls()), 1, "GitHub was read more than once: %s" % self.requested_urls())
         self.assertEqual(os.listdir(self.target.parent), ["live.json"], "a file is left beside the target")
@@ -135,7 +136,7 @@ class GoodFile(LiveFileFixture):
         self.assertEqual({p["number"]: (p.get("act"), p.get("owner")) for p in live["pulls"]},
                          {3: ("batch", "batch runner"), 9: ("lane round 2", "lane")},
                          "the built pulls do not carry the ledger's acts and owners")
-        self.assertEqual({p["number"]: p.get("session") for p in live["pulls"]}, {3: CLOUD, 9: None},
+        self.assertEqual({p["number"]: p.get("session", "no key") for p in live["pulls"]}, {3: CLOUD, 9: None},
                          "the built pulls do not keep the session")
 
     def test_the_pulls_are_read_from_the_repo_name_the_record_branch_extras_give(self):
@@ -153,9 +154,11 @@ class GoodFile(LiveFileFixture):
 
 class StatusFile(LiveFileFixture):
     def test_the_status_file_carries_each_session_and_url_but_no_head_or_created_at(self):
-        self.publish(pulls=[dict(self.live_pull(3, "feat-three"), session=CLOUD, url=URL % 3, head=SHA, createdAt=CREATED)])
+        self.publish(pulls=[dict(self.live_pull(3, "feat-three"), session=CLOUD, url=URL % 3, head=SHA, createdAt=CREATED),
+                            dict(self.live_pull(9, "feat-nine"), session=None)])
         pulls = json.loads(self.status_from_main("--live", str(self.live))[0])["build"]["live"].get("pulls") or []
-        self.assertEqual([p["number"] for p in pulls], [3], "the pull is lost")
+        self.assertEqual([p["number"] for p in pulls], [3, 9], "a pull is lost")
+        self.assertEqual(pulls[1].get("session", "no key"), None, "a pull that names no session lost its null session")
         self.assertEqual({k: pulls[0].get(k) for k in ("session", "url")}, {"session": CLOUD, "url": URL % 3})
         self.assertEqual([k for k in ("head", "createdAt") if k in pulls[0]], [], "a private key is published")
 
@@ -240,14 +243,14 @@ class AddedPullKeys(LiveFileFixture):
 
     def test_a_row_gains_head_created_at_and_url_and_keeps_its_old_keys(self):
         row = self.pull(3, "feat-three")
-        self.assertEqual(self.read(row), dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3))
+        self.assertEqual(self.read(row), dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3, session=None))
 
     def test_a_row_leaves_out_each_added_key_github_did_not_give(self):
         for field, key in (("sha", "head"), ("created_at", "createdAt"), ("html_url", "url")):
             with self.subTest(missing=field):
                 row = self.pull(3, "feat-three")
                 del (row["head"] if field == "sha" else row)[field]
-                want = dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3)
+                want = dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3, session=None)
                 del want[key]
                 self.assertEqual(self.read(row), want)
 
@@ -270,8 +273,7 @@ class AddedPullKeys(LiveFileFixture):
             with self.subTest(body=name):
                 row = self.pull(3, "feat-three", body=body)
                 want = dict(self.old_keys(row), head=SHA, createdAt=CREATED, url=URL % 3)
-                if session:
-                    want["session"] = session
+                want["session"] = session
                 self.assertEqual(self.read(row), want)
 
 

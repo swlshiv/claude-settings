@@ -53,6 +53,7 @@ def _temp_file_failed(done):
     return (done.returncode == 128 and not err.strip()) or (done.returncode != 0 and "No space left on device" in err)
 
 
+READ_TOTAL_SECONDS = 10  # time-pinned-ok: with no hang stop, one git read keeps the total-time cap it had
 READ_SILENCE_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds a hook read's silence window
 _process_bound = None  # (timeout, hang) for a read that names neither, inside `reads_bounded`; None in a hook
 
@@ -117,7 +118,7 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     named = hang is not None  # the caller's own hang= runs as _until_hang; a default window runs as _nowindow.run(hang=)
     pipe_timeout = timeout  # the bound of this read where no hang stop applies
     if pipe_timeout is None and capped:
-        pipe_timeout = 10  # time-pinned-ok: with no hang stop, one git read keeps the total-time cap it had
+        pipe_timeout = READ_TOTAL_SECONDS
     if timeout is None and hang is None:
         timeout, hang = _default_bound()
         if timeout is None and hang is None:

@@ -662,7 +662,7 @@ HOT_PATH_ROWS = (
     ("skills/waiting-page/page_check.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/check_designs.mjs", "code shoot guard checks_guard"),  # the arm's sample: test_export_page.py runs it (shoot, EXPORT_SUITE_FILES); hooks/guard_pages.py runs it (guard)
     ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
-    ("bin/ste-changed.cmd", "code"),  # no suite runs it by name: the Windows launcher of bin/ste-changed, which actions/ste-lint/test_action.py runs
+    ("bin/ste-changed.cmd", "code"),  # hooks/test_wrappers.py reads its text; it launches bin/ste-changed, which actions/ste-lint/test_action.py runs
 )
 
 

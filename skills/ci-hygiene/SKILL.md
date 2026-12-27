@@ -33,7 +33,9 @@ organization as the owner, does not show that the queue is on. A child repo copi
 | Daily, or by hand | The full suite, where the repo runs one (step 3). | The same. |
 
 Where the repo runs no CI (`merge.requiredChecks` is `"none"`), no run is read at any stage. A lane-lint PASS on the
-live head is the gate, and the repo's own local command, such as `make native-check` for an app, is the test.
+live head is the gate. Where the repo declares `merge.readyChecks`, that PASS counts only once those rows passed on its
+head: they run at `merge <pr> --ready`, and `merge --lane-lint` runs them only on a pull request that is no draft. So put
+the repo's test there. Else the repo's own local command, such as `make native-check` for an app, is the test.
 
 **Before a push, run only these.** (1) The test cases you add or change, by name. (2) Their red run on the old code.
 (3) Any check you build. (4) `~/.claude/bin/cheap-lints --diff <base>`, where the repo sets `merge.readyChecks`. Exit 2
@@ -419,7 +421,7 @@ A draft cannot merge, so a rollup that skips on a draft blocks nothing (step 11)
 | --- | --- | --- |
 | `"protection"` (the default) | the ruleset or the branch protection names a check, as every merge queue's ruleset does | reads the names from there, and refuses a base that names none |
 | `"first-proof"` | CI runs, and the base names no check. claude-settings uses it too, although its queue requires `all-jobs-passed` | asks for a green `all-jobs-passed` on the head or, with no merge queue, a lane-lint PASS |
-| `"none"` | the repo runs no CI (decision `private-repos-no-ci`) | reads no run. Only a lane-lint PASS holds a bad head back, so never set it where CI runs |
+| `"none"` | the repo runs no CI (decision `private-repos-no-ci`) | reads no run. Only a lane-lint PASS, which covers `merge.readyChecks`, holds a bad head back, so never set it where CI runs |
 
 A pinned list in
 `stamp.json` stops `merge` when it differs from a non-empty list in the ruleset, or in classic protection
@@ -461,9 +463,11 @@ The opt-in templates of that decision:
   deleted workflow, are not judged. A failed `gh` read prints `unknown` with a warning, never a red
   job. The caller is a scheduled workflow with `permissions: {actions: read, contents: read, issues: write}`. It
   needs no checkout. Without `contents: read`, a private repo's alarm can read unknown and open no issue.
-  `reader:` names who reads the issue. `dropped-start: 'true'` also flags a ready PR whose run never started, since
-  GitHub can drop a `pull_request` event. It needs `pull-requests: read` and `checks: read` too. The cure for such a
-  PR is a return to draft, then ready again, never an empty commit.
+  `reader:` names who reads the issue. `dropped-start: 'true'` also flags a ready PR with no real `all-jobs-passed` run and no
+  `checks.yml` run still going, since GitHub can drop a `pull_request` event. A run that is queued or ended with
+  `action_required` counts as going. The check must sit in `checks.yml`; without that file the step prints `unknown` and
+  flags nothing. It needs `pull-requests: read` and `checks: read` too. The cure for such a PR is a return to draft,
+  then ready again, never an empty commit.
 - `readme-links`: checks the external https links in a markdown file (default `README.md`). Run it
   from a weekly schedule, never per PR. `open-issue: true` opens or updates one issue, and
   needs `issues: write`. The caller needs a checkout.

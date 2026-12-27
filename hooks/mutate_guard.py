@@ -89,6 +89,11 @@ STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 STALL_WATCH_SUITE = os.path.join(HERE, "test_stall_watch_stop.py")
 SIM_LEASE = os.path.join(HERE, "..", "bin", "sim-lease")
 TRANSCRIPT = os.path.join(HERE, "..", "lint", "_transcript.py")
+PRECOMPACT = os.path.join(HERE, "swlshiv_precompaction.py")
+PRECOMPACT_SUITE = os.path.join(HERE, "test_precompact_handoff.py")
+# The targets of the file replace that survives a reader (file_lock.replace_file and its callers), judged by
+# test_precompact_handoff.py. Each is laid out as a whole hooks folder, so the suite imports the mutated module.
+REPLACE_TARGETS = ("replacehome", "replaceoverride", "replacecheckout", "replacetree", "replaceprecompact")
 
 # A mutation names the file it breaks and the suite that must catch it. "guard" is the default, so
 # every mutation written before the watch existed reads unchanged.
@@ -110,6 +115,11 @@ TARGETS = {
     # lint/_transcript.py, which the guard loads for a page database call. The guard family is laid out as for "guard",
     # and the mutated file replaces the copy's lint/_transcript.py.
     "transcript": (TRANSCRIPT, SUITE, "GUARD_UNDER_TEST", "transcript"),
+    "replacehome": (os.path.join(HERE, "file_lock.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_home"),
+    "replaceoverride": (OVERRIDE, PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_over"),
+    "replacecheckout": (os.path.join(HERE, "guard_checkout.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_check"),
+    "replacetree": (os.path.join(HERE, "guard_shared_tree.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_tree"),
+    "replaceprecompact": (PRECOMPACT, PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_pre"),
 }
 
 # (label, anchor text found once in the source, its mutated replacement, target, required case
@@ -1962,12 +1972,12 @@ MUTATIONS = [
      "guard", "a git -C commit into a separate clone of the same repo is refused"),
     # RULE 0, session-home: the `session_home_*_case` log checks.
     ("session-home: an agent call writes the session's record",
-     '        return\n    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
+     '        return\n    where = drive_form_cwd(cwd)\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
      # An agent call from an agent-named tree is also shielded by session_home_agent_tree further
      # down, so dropping the agent_id return alone changes nothing the suite's case can see: the
      # mutant survives. The replacement switches both layers off, which is the rule broken: an
      # agent call writes the session's record.
-     '        globals()["session_home_agent_tree"] = lambda _lane: False\n    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
+     '        globals()["session_home_agent_tree"] = lambda _lane: False\n    where = drive_form_cwd(cwd)\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
      "guard", "session-home: an agent call writes and rewrites no session record"),
     ("session-home: ExitWorktree leaves the session's record",
      '        if tool == "ExitWorktree":',
@@ -4194,6 +4204,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_kill.py": ["kill", "git-env"],
     "hooks/guard_env.py": ["env", "git-env"],
     "hooks/guard_frozen.py": ["frozen"],
+    # hooks/guard_builder_js_merge.py holds the keep-both reading of a JS or TS test file in a builder's merge.
+    "hooks/guard_builder_js_merge.py": ["builder-refuse"],
     "hooks/guard_gh_token_print.py": ["gh-token-print"],
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
@@ -4399,7 +4411,7 @@ if not passed:
 # banchi's per-file selector (scripts/tests-for.py), named by the ts and py parts. A commit that lacks the script has no
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
-HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
+HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
 MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
@@ -4530,8 +4542,11 @@ REPLAY_PROFILES = {
             "sparse_skip": [], "select": HOME_SELECT,
         },
         "swift": {
-            "code": r"\.swift$", "tests": r"^ios/HomeAppTests/([^/]+/)*[^/]*Tests\.swift$",
+            "code": r"\.swift$", "tests": r"^ios/(HomeAppTests|HomeAppKit/Tests)/([^/]+/)*[^/]*Tests\.swift$",
             "select": HOME_SELECT, "pick_only": True,
+            # `swift test` runs the kit package as one, so its manifest and sources pick all its tests.
+            "picks": {"ios/HomeAppKit/Package.swift": ["ios/HomeAppKit/Tests/"],
+                      "ios/HomeAppKit/Sources/": ["ios/HomeAppKit/Tests/"]},
         },
         "sh": {
             "code": r"^tools/[^/]+\.sh$", "tests": r"^tools/test_[^/]*\.sh$",
@@ -5834,6 +5849,7 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     env.pop("DECISION_WATCH_UNDER_TEST", None)
     env.pop("RULING_HOME_UNDER_TEST", None)
     env.pop("CALL_JUDGE_UNDER_TEST", None)
+    env.pop("PRECOMPACT_HANDOFF_UNDER_TEST", None)
     env[variable] = copy_path
     env["CLAUDE_CONFIG_DIR"] = config_dir
     env.pop("MUTATE_ONLY", None)
@@ -6022,6 +6038,15 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         if target == "transcript":
             with open(os.path.join(root, "lint", "_transcript.py"), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(sources[target].replace(old, new, 1))
+    elif target in REPLACE_TARGETS:
+        root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
+        tree = os.path.join(root, "hooks")
+        mutate_shared.guard_tree(tree)
+        lay_out_guard_reads(root)
+        tracked_tree.copy_tracked(root, *GUARD_READ_FOLDERS, root=os.path.dirname(HERE))
+        with open(os.path.join(tree, os.path.basename(TARGETS[target][0])), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(sources[target].replace(old, new, 1))
+        return os.path.join(tree, os.path.basename(PRECOMPACT))  # the suite puts its folder first on sys.path
     else:
         copy_path = os.path.join(work, "%s_%s.py" % (stem, mutate_shared.safe_name(name)))
         mutated = sources[target].replace(old, new, 1)

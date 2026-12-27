@@ -57,6 +57,7 @@ import guard  # noqa: E402
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 from shards import shard_loader  # noqa: E402  SWEEP_SHARD=<i>/<n> runs every n-th test (testing/shards.py)
 EXPIRED_DAYS = sweep.TOMBSTONE_TTL_DAYS + 1  # one day past the tombstone's life: the ages of the purge cases follow the one constant
@@ -4593,7 +4594,7 @@ def _typed_timeouts(fn):
 # a static sum a test pins.
 TIME_NAME_WORDS = ("SECOND", "MINUTE", "TIMEOUT", "BUDGET", "DEADLINE", "WAIT", "DONE_BY")
 NOT_A_TIME_LIMIT = {
-    "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock, read or replace",
+    "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock or read",
     "SETTLE_POLL_SECONDS": "a pause between two reads of the process table while a stopped process exits",
     "GUARD_GIT_CALL_TIMEOUT_SECONDS": "a copy of the guard's own git timeout, read only into the static "
     "worst-case sum that a test pins to the live guard value",
@@ -19288,6 +19289,60 @@ class SweepShardTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, "SWEEP_SHARD=2/1 exited 0: " + r.stderr[-400:])
         self.assertIn("SWEEP_SHARD", r.stderr, "the shard error does not name SWEEP_SHARD")
         self.assertNotIn("Ran ", r.stderr, "SWEEP_SHARD=2/1 ran tests")
+
+
+class SweepPidRead(unittest.TestCase):
+    """sweep's three readers of one pid answer: pid_alive (a report after a signal), _owner_dead (needs proof of death) and
+    _is_orphan_windows (keeps an unreadable parent as unknown)."""
+
+    PID, PARENT = 4242, 77
+
+    def on_windows(self, read, asked=None, **answer):
+        with fake_kernel32.faked_windows(fake_kernel32.FakeKernel32(**answer)) as kernel:
+            got = read()
+        self.assertEqual(kernel.asked, [asked or self.PID], "scope: the faked OpenProcess was never asked for this pid")
+        return got
+
+    def test_on_windows_an_access_denied_process_reads_as_running(self):
+        self.assertIs(self.on_windows(lambda: sweep.pid_alive(self.PID), opened=False, error=5), True,
+                      "an access-denied OpenProcess reads as a process that is gone")
+
+    def test_control_windows_reads_that_keep_their_answer(self):
+        for label, answer, alive, dead in (("no such process", {"opened": False, "error": 87}, False, True),
+                                           ("access denied", {"opened": False, "error": 5}, None, False),
+                                           ("another open error", {"opened": False, "error": 31}, False, False),
+                                           ("a failed exit-code read", {"opened": True, "exit_read_fails": True}, False, False),
+                                           ("still active", {"opened": True, "exit_code": 259}, True, False),
+                                           ("exited", {"opened": True, "exit_code": 0}, False, True)):
+            with self.subTest(label):
+                if alive is not None:  # access denied is the changed pid_alive answer: the case above holds it
+                    self.assertIs(self.on_windows(lambda: sweep.pid_alive(self.PID), **answer), alive, "pid_alive: " + label)
+                self.assertIs(self.on_windows(lambda: sweep._owner_dead(self.PID), **answer), dead, "_owner_dead: " + label)
+
+    def test_control_an_unreadable_parent_leaves_the_orphan_question_open(self):
+        for label, answer, expected in (("parent access denied", {"opened": False, "error": 5}, None),
+                                        ("parent error that proves nothing", {"opened": False, "error": 31}, None),
+                                        ("parent exit read failed", {"opened": True, "exit_read_fails": True}, None),
+                                        ("no such parent", {"opened": False, "error": 87}, True),
+                                        ("parent exited", {"opened": True, "exit_code": 0}, True)):
+            with self.subTest(label), mock.patch.object(sweep, "_parent_pid_windows", lambda pid: self.PARENT):
+                got = self.on_windows(lambda: sweep._is_orphan_windows(self.PID), asked=self.PARENT, **answer)
+                self.assertIs(got, expected, "%s: is_orphan read %r, expected %r" % (label, got, expected))
+
+    def test_control_a_posix_read_needs_no_helper(self):
+        """The fallback when _nowindow does not load, and an older _nowindow with no pid_running."""
+        for label, helper in (("_nowindow did not load", subprocess), ("an older _nowindow", types.SimpleNamespace())):
+            for error, alive, dead in ((None, True, False), (ProcessLookupError(), False, True), (PermissionError(), True, False)):
+                with self.subTest(label, error=error), mock.patch.object(sweep, "_nowindow", helper), \
+                        fake_kernel32.faked_posix(mock.Mock(side_effect=error)):
+                    self.assertIs(sweep.pid_alive(self.PID), alive, "pid_alive with no helper, %s" % label)
+                    self.assertIs(sweep._owner_dead(self.PID), dead, "_owner_dead with no helper, %s" % label)
+
+    def test_control_a_pid_of_zero_or_less_is_never_proof_of_death(self):
+        kill = mock.Mock(side_effect=ProcessLookupError())
+        with fake_kernel32.faked_posix(kill):
+            self.assertEqual([sweep._owner_dead(pid) for pid in (0, -1)], [False, False], "_owner_dead read a group pid as dead")
+        self.assertEqual(kill.call_args_list, [], "a group pid was signalled")
 
 
 if __name__ == "__main__":

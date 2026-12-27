@@ -447,7 +447,7 @@ def worktree_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
     checked here: the agent must still be able to read and report
     (decision agent-outside-home-tree-stops)."""
     # Rule 0 alone reads a Git Bash `/c/Users/...` cwd in the form the home record is written in. Off
-    # Windows `/c/` is a real folder. One reader of the drive spelling: `_expanded`. Every other
+    # Windows `/c/` is a real folder. One reader of the drive spelling: `drive_form`. Every other
     # rule sees `cwd` as main does.
     home_cwd = drive_form_cwd(cwd)
     home_status, home, home_primary = agent_worktree_home(payload, home_cwd)
@@ -715,7 +715,7 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
     resolved folder, as the `cd` form reads its target;
     `git -C <primary> status` passes and spends no git. Liftable by an owner override, unlike `worktree_home_hit`
     (decision agent-outside-home-tree-stops)."""
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
+    where = drive_form_cwd(cwd)
     moves = []
     if tool in WRITE_TOOLS:
         targets = write_targets(tool_input)
@@ -899,7 +899,7 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
     if not isinstance(payload, dict) or payload.get("agent_id") or tool == CREATE_SESSION_TOOL:
         # create_session reaches the guard for rules lane-effort-pin and agent-model-floor; it keeps no record
         return
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
+    where = drive_form_cwd(cwd)
     primary, lane = session_home_place(where)
     record = session_home_record(payload, primary) if primary else ""
     if not record:
@@ -926,7 +926,8 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as out:
                 out.write(lane)
-            os.replace(temp, record)  # one step: a reader never sees a half-written path
+            import file_lock  # lazy: as tempfile
+            file_lock.replace_file(temp, record)  # one step: a reader never sees a half-written path
         except BaseException:
             try:
                 os.remove(temp)
@@ -992,7 +993,7 @@ def session_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
             return ""
     else:
         return ""
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
+    where = drive_form_cwd(cwd)
     primary, lane = session_home_place(where)
     record = session_home_record(payload, primary) if primary and not lane else ""
     if not record:
@@ -1031,7 +1032,7 @@ def session_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
 
 def drive_form_cwd(cwd: str) -> str:
     """A Git Bash `/c/Users/...` cwd in drive form (`C:/Users/...`) on Windows, else `cwd` as given.
-    Off Windows `/c/` is a real folder. `_expanded` is the one reader of the drive spelling."""
+    Off Windows `/c/` is a real folder. `drive_form` is the one reader of the drive spelling."""
     return _expanded(cwd, "") if cwd and os.name == "nt" else cwd
 
 
