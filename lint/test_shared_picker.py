@@ -19,6 +19,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _test_temp  # noqa: E402
+import shared_picker  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "shared_picker.py")
@@ -546,6 +547,30 @@ class SetupLineCase(Answers):
         self.assertEqual(self.pick_home(files, "tools/drain.py"), [py("a")],
                          "the line changed the pick of a file that holds such a line")
 
+    def test_two_lines_of_one_helper_that_name_a_file_both_give_their_words(self):
+        lines = SETUP + "# setup only: data/*.json; words: flush\n"
+        files = setup_files("import helper\nMODE = 'drain'\n", line=lines, **{py("b"): "import helper\nMODE = 'flush'\n"})
+        self.assertEqual(self.pick_home(files, DATA), [py("a"), py("b")], "the words of one line were dropped")
+
+    def test_a_setup_only_line_reads_each_path_and_each_word(self):
+        files = setup_files("import helper\nMODE = 'flush'\n",
+                            **{"tools/helper.py": "# setup only: data/list.json data/other.json; words: drain, flush\n"
+                                                  + BY_PATH + "open('data/other.json')\n",
+                               "data/other.json": "x\n", py("b"): "import helper\n"})
+        got = self.pick_home(files, "data/other.json")
+        self.assertNotIn(py("b"), got, "the line's second path was not read")
+        self.assertIn(py("a"), got, "the line's words were not split on commas")
+
+    def test_the_setup_only_line_of_a_suite_leaves_no_suite_out(self):
+        files = {DATA: "x\n", py("b"): SETUP + BY_PATH, py("a"): "import test_b\n"}
+        self.check(files, DATA, [py("b")], [py("a")], profile="home")
+
+    def test_the_words_of_a_helper_a_suite_does_not_reach_do_not_count(self):
+        files = setup_files("import helper\nMODE = 'flush'\n",
+                            **{"tools/far.py": "# setup only: data/list.json; words: flush\n" + BY_PATH,
+                               py("b"): "import far\n"})
+        self.assertNotIn(py("a"), self.pick_home(files, DATA), "a word of an unreached helper counted")
+
     def test_a_bad_setup_only_line_exits_1_and_names_the_entry(self):
         for label, line, entry in (("stale entry", "# setup only: data/gone.txt; words: drain\n", "data/gone.txt"),
                                    ("no words", "# setup only: data/list.json\n", DATA)):
@@ -589,11 +614,18 @@ def mailaudit_files(**suites):
 
 
 class LastResortCase(Answers):
+    def pick_with(self, files, **keys):
+        """The suites for WORKER under a row of its own: no row has two last-resort suites or a `picks` of one."""
+        profile = dict(keys, tests=r"^test/[^/]+\.test\.mjs$")
+        return sorted(shared_picker.answer(plant(files), profile, [WORKER])[0])
+
     def test_a_last_resort_suite_is_left_out_when_another_names_the_file(self):
         self.check(mailaudit_files(app=NAMES_WORKER, near=NAMES_WORKER), WORKER, [NEAR], [], profile="mailaudit")
 
     def test_a_last_resort_suite_that_alone_names_the_file_is_picked(self):
         self.check(mailaudit_files(app=NAMES_WORKER), WORKER, [APP], [], profile="mailaudit")
+        got = self.pick_with(mailaudit_files(app=NAMES_WORKER, near=NAMES_WORKER), last_resort=[APP, NEAR])
+        self.assertEqual(got, [APP, NEAR], "two last-resort suites dropped each other")
 
     def test_a_last_resort_suite_stays_when_the_others_only_reach_the_file(self):
         files = dict(mailaudit_files(app=NAMES_WORKER, near="import '../worker/mid.mjs';\n"),
@@ -603,6 +635,9 @@ class LastResortCase(Answers):
     def test_a_last_resort_suite_that_declares_the_file_stays(self):
         files = mailaudit_files(app="// reads: worker/w.mjs\n" + NAMES_WORKER, near=NAMES_WORKER)
         self.check(files, WORKER, [APP, NEAR], [], profile="mailaudit")
+        got = self.pick_with(mailaudit_files(app=NAMES_WORKER, near=NAMES_WORKER), last_resort=[APP],
+                             picks={"worker/": [APP]})
+        self.assertEqual(got, [APP, NEAR], "the last-resort drop removed a suite that `picks` gives")
 
     def test_a_last_resort_name_that_is_no_suite_exits_1(self):
         run = pick(plant(mailaudit_files(near=NAMES_WORKER)), WORKER, profile="mailaudit")
