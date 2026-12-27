@@ -63,15 +63,25 @@
     {
       "replied": "2026-12-27T21:59:20Z",
       "reply": "Started: a session writes the plan, runs 2 to 3 refuters on it and brings it back to you before anything is built."
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T21:57:57.937Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Ok let's definitely execute so not B, kinda A, but Have the plan run through 2-3 refuters first and then we go from there "
+      },
+      "replied": "2026-12-27T22:04:00Z",
+      "reply": "The plan is ready after 2 refuters: a line at a prompt, by age, that moves nothing. Pick C (1 day) or D (2 days)."
     }
   ],
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:57:57.937Z",
+    "at": "2026-12-27T22:11:14.942Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Ok let's definitely execute so not B, kinda A, but Have the plan run through 2-3 refuters first and then we go from there "
+    "note": "on A, does a checkout not get notified new PRs have merged? should it be upon x amount of prs merged?"
   },
   "n": 1108,
   "options": [
@@ -120,8 +130,8 @@
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
   "recommended": "c",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-27T22:04:00Z",
-  "reply": "The plan is ready after 2 refuters: a line at a prompt, by age, that moves nothing. Pick C (1 day) or D (2 days).",
+  "replied": "2026-12-27T22:11:38Z",
+  "reply": "No: a lane with its own work is not told when pull requests merge, only at start and after a compaction. A count could work, but main took 40 to 168 merges a day (a reviewer's count, Dec 23 to 27), so a small count fires within hours. Age is steadier. Name a count if you still want one.",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [

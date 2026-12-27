@@ -27,6 +27,16 @@
       "n": 1414,
       "note": "definitely not B but maybe A's not rihgt, but the goal is correct and i thought step leases were supposed to tackle this, is it falling short? "
     },
+    "one-time-yes-home": {
+      "at": "2026-12-27T22:11:14.942Z",
+      "choice": "b",
+      "followup": true,
+      "item": "one-time-yes-home",
+      "label": "B: Move and refuse",
+      "n": 1427,
+      "note": "it seems i had to select an optoin so i did thati didn't see that answers it yet ",
+      "optionId": "move-refuse"
+    },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
@@ -746,14 +756,22 @@
           },
           "replied": "2026-12-27T21:48:09Z",
           "reply": "Not old: the change is still open and unmerged, with no conflicts. The chat that held it ended with the account switch, so your yes needs a new session; tell me to start one, or that you no longer want it."
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:52:31.730Z",
+            "note": "ok catch me up on what this pr is and why we were grantingi t"
+          },
+          "replied": "2026-12-27T21:53:10Z",
+          "reply": "It adds one permission rule so auto mode stops refusing a session's page writes. You asked for it on Dec 26 after a session was refused closing a card, then pulled it, then said \"Allow it\". My card writes in this cloud chat pass without it. The rule would also let a session close a question you haven't answered."
         }
       ],
       "holds": "PR 5920 is not merged, so the page-write-no-card lane waits.",
       "home": "page-write-no-card",
       "kind": "task",
       "lastAnswer": {
-        "at": "2026-12-27T21:52:31.730Z",
-        "note": "ok catch me up on what this pr is and why we were grantingi t"
+        "at": "2026-12-27T22:11:14.942Z",
+        "note": "Is there any reason to not allow it? Isn't it just normal parity"
       },
       "links": [
         {
@@ -772,8 +790,8 @@
       "rankAt": "2026-12-27T20:01:04Z",
       "rankWhy": "A finished change waits only for your approval.",
       "ref": "PR 5920, the allow entry that lets page writes through in auto mode",
-      "replied": "2026-12-27T21:53:10Z",
-      "reply": "It adds one permission rule so auto mode stops refusing a session's page writes. You asked for it on Dec 26 after a session was refused closing a card, then pulled it, then said \"Allow it\". My card writes in this cloud chat pass without it. The rule would also let a session close a question you haven't answered.",
+      "replied": "2026-12-27T22:11:38Z",
+      "reply": "Mostly none. One line is plain parity (the second page-write tool). The other stops auto mode from blocking a session that closes a question you haven't answered; the page's own checks still run, and that is the only reason not to. To merge it I start a session and you tell it \"merge it\" in its chat.",
       "repo": "swlshiv/claude-settings",
       "short": "Approve PR 5920",
       "status": "open",
@@ -852,15 +870,25 @@
         {
           "replied": "2026-12-27T21:59:20Z",
           "reply": "Started: a session writes the plan, runs 2 to 3 refuters on it and brings it back to you before anything is built."
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:57:57.937Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "Ok let's definitely execute so not B, kinda A, but Have the plan run through 2-3 refuters first and then we go from there "
+          },
+          "replied": "2026-12-27T22:04:00Z",
+          "reply": "The plan is ready after 2 refuters: a line at a prompt, by age, that moves nothing. Pick C (1 day) or D (2 days)."
         }
       ],
       "home": "step lane-brings-main-in-when-behind",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:57:57.937Z",
+        "at": "2026-12-27T22:11:14.942Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Ok let's definitely execute so not B, kinda A, but Have the plan run through 2-3 refuters first and then we go from there "
+        "note": "on A, does a checkout not get notified new PRs have merged? should it be upon x amount of prs merged?"
       },
       "n": 1108,
       "options": [
@@ -909,8 +937,8 @@
       "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
       "recommended": "c",
       "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-      "replied": "2026-12-27T22:04:00Z",
-      "reply": "The plan is ready after 2 refuters: a line at a prompt, by age, that moves nothing. Pick C (1 day) or D (2 days).",
+      "replied": "2026-12-27T22:11:38Z",
+      "reply": "No: a lane with its own work is not told when pull requests merge, only at start and after a compaction. A count could work, but main took 40 to 168 merges a day (a reviewer's count, Dec 23 to 27), so a small count fires within hours. Age is steadier. Name a count if you still want one.",
       "repo": "swlshiv/claude-settings",
       "short": "Behind-main line for lanes",
       "shown": [
@@ -1164,15 +1192,26 @@
           },
           "replied": "2026-12-27T21:55:30Z",
           "reply": "The grants review session is building it: one-time yeses go to one list that already clears an entry when its job is done, and a check then refuses a new one in a lasting record."
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:57:57.937Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "ok so this is answered then ya?"
+          },
+          "replied": "2026-12-27T21:59:20Z",
+          "reply": "Yes, it is answered and the grants session is building it. Press \"That answers it\" to clear the card."
         }
       ],
       "home": "step used-up-grants-sweep",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:57:57.937Z",
-        "choice": "none",
+        "at": "2026-12-27T22:11:14.942Z",
+        "choice": "b",
         "commentOnly": true,
-        "note": "ok so this is answered then ya?"
+        "followup": true,
+        "note": "it seems i had to select an optoin so i did thati didn't see that answers it yet "
       },
       "n": 1427,
       "options": [
@@ -1201,8 +1240,8 @@
       "rankWhy": "The sweep you asked for waits on this.",
       "recommended": "b",
       "ref": "step:used-up-grants-sweep, a used-up one-time grant leaves the records",
-      "replied": "2026-12-27T21:59:20Z",
-      "reply": "Yes, it is answered and the grants session is building it. Press \"That answers it\" to clear the card.",
+      "replied": "2026-12-27T22:11:38Z",
+      "reply": "Filed: B, move and refuse, is what the grants session is building. Press \"That answers it\" to clear the card.",
       "repo": "swlshiv/claude-settings",
       "short": "Where one-time yes goes",
       "shown": [
@@ -1524,7 +1563,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-27T21:58:42.693Z",
+    "lastSend": "2026-12-27T22:11:14.942Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {
@@ -1539,10 +1578,10 @@
   },
   "receipts": {
     "approve-merge-5920": {
-      "read": "2026-12-27T21:53:10Z"
+      "read": "2026-12-27T22:11:38Z"
     },
     "behind-main-line-for-lanes": {
-      "read": "2026-12-27T21:59:20Z"
+      "read": "2026-12-27T22:11:38Z"
     },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
@@ -1551,7 +1590,8 @@
       "read": "2026-12-27T21:59:20Z"
     },
     "one-time-yes-home": {
-      "read": "2026-12-27T21:59:20Z"
+      "filed": "2026-12-27T22:11:38Z",
+      "read": "2026-12-27T22:11:38Z"
     },
     "put-checks-key-on-windows-and-cloud": {
       "read": "2026-12-26T20:57:00Z"

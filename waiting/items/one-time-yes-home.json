@@ -16,15 +16,26 @@
       },
       "replied": "2026-12-27T21:55:30Z",
       "reply": "The grants review session is building it: one-time yeses go to one list that already clears an entry when its job is done, and a check then refuses a new one in a lasting record."
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T21:57:57.937Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "ok so this is answered then ya?"
+      },
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Yes, it is answered and the grants session is building it. Press \"That answers it\" to clear the card."
     }
   ],
   "home": "step used-up-grants-sweep",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:57:57.937Z",
-    "choice": "none",
+    "at": "2026-12-27T22:11:14.942Z",
+    "choice": "b",
     "commentOnly": true,
-    "note": "ok so this is answered then ya?"
+    "followup": true,
+    "note": "it seems i had to select an optoin so i did thati didn't see that answers it yet "
   },
   "n": 1427,
   "options": [
@@ -53,8 +64,8 @@
   "rankWhy": "The sweep you asked for waits on this.",
   "recommended": "b",
   "ref": "step:used-up-grants-sweep, a used-up one-time grant leaves the records",
-  "replied": "2026-12-27T21:59:20Z",
-  "reply": "Yes, it is answered and the grants session is building it. Press \"That answers it\" to clear the card.",
+  "replied": "2026-12-27T22:11:38Z",
+  "reply": "Filed: B, move and refuse, is what the grants session is building. Press \"That answers it\" to clear the card.",
   "repo": "swlshiv/claude-settings",
   "short": "Where one-time yes goes",
   "shown": [
