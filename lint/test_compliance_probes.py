@@ -1248,10 +1248,13 @@ class Ios(unittest.TestCase):
             self.assertEqual(self.grade(repo, "ci checks"), "pass")
 
     def test_a_compile_that_no_unlabeled_ready_pull_request_starts_is_no_ci_check(self):
-        job_if = "    if: ${{ needs.scope.outputs.macos == 'true' }}\n"
+        # The `if:` of the template's macos job, read by job and key, so a new condition needs no edit here.
+        found = re.search(r"^  macos:\n(?:    .*\n)*?(    if: \$\{\{ .+ \}\}\n)", self.text(self.gold(), self.FLOW), re.M)
+        self.assertIsNotNone(found, "the template's macos job has no one-line if: ${{ }}")
+        job_if = found.group(1)
         types = "    types: [opened, synchronize, reopened, ready_for_review]\n"
         label = "    if: ${{ contains(github.event.pull_request.labels.*.name, 'ios') }}\n"
-        ready = "    if: ${{ needs.scope.outputs.macos == 'true' && !github.event.pull_request.draft }}\n"
+        ready = job_if.replace(" }}\n", " && !github.event.pull_request.draft }}\n")
         with self.subTest(control="a ready pull request starts it"):
             self.assertEqual(self.grade(self.edit(self.gold(), self.FLOW, job_if, ready), "ci checks"), "pass")
         for case, edits in (("if: false", ((job_if, "    if: false\n"),)),
@@ -2737,6 +2740,9 @@ class ChildCiSteps:
         text = self.swap(text, "jobs:\n", HANG_GIT + HANG_DEFAULTS + "jobs:\n")
         for first in ('      - name: "Lint ', "      - name: Mac's step", "      - run: echo publish"):
             text = self.swap(text, first, HANG_DOWNLOAD + first)
+        # The rollup asks the child's own CI to check its wiring: debt child-rollup-wiring, owner 14:57 CST Dec 26, 2026.
+        text = self.swap(text, "          needs: ${{ toJSON(needs) }}",
+                         "          workflow: %s\n          needs: ${{ toJSON(needs) }}" % self.WORKFLOW)
         if shared:
             text = ChildCiSteps.job(self, text, "shared", "", run=None, more=self.uses(*shared))  # a class may have its own job()
         return text
@@ -3353,7 +3359,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("while read", "run: |\n          git diff --name-only | while read -r path; do\n"
                                "            echo \"$path\"\n          done")):
             with self.subTest(case=case):
-                self.judge(self.detect_step(step), 0, "in shape", draft_skip="pass")
+                # Debt child-rollup-wiring, owner 14:57 CST Dec 26, 2026: `reads` runs on a pull request outside needs, on an if: the rules do not read.
+                self.judge(self.detect_step(step), 2, "unknown", draft_skip="pass")
 
     def test_a_step_not_shown_light_is_not_a_detect_step(self):
         for case, step in (
@@ -3407,7 +3414,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         named = self.swap(text, "# every job above\n",
                           "# every job above\n          scope-skips: '{\"pr-only\": [\"full\"]}'\n")
         with self.subTest(case="scope-skips names it"):
-            self.judge(self.repo(named), 0, "in shape", queue_ready="pass")
+            # Debt child-rollup-wiring, owner 14:57 CST Dec 26, 2026: scope-skips may name only the pr_full flag, so the rollup is a gap.
+            self.judge(self.repo(named), 1, "out", queue_ready="pass")
 
     def test_a_step_the_queue_skips_that_may_hold_the_tests_is_unknown(self):
         pr_only = "      - if: github.event_name == 'pull_request'\n        %s\n"
@@ -3441,9 +3449,10 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
     WORK = "needs.scope.result != 'success' || needs.scope.outputs.slow != 'false'"
     RUNS = "!cancelled() && !github.event.pull_request.draft"
 
-    def narrowed(self, step_if=NARROW_IF, job_if=RUNS, work=None, base=SCOPE_BASE, script=SCOPE_SCRIPT, needed=False):
+    def narrowed(self, step_if=NARROW_IF, job_if=RUNS, work=None, base=SCOPE_BASE, script=SCOPE_SCRIPT, needed=True):
         """The workflow text: the needed job `slow-check` runs `npm test` under `step_if`, behind the job `scope`. `needed`: the
-        rollup needs `scope` too."""
+        rollup needs `scope` too. It does by default: a job that runs on a pull request outside needs is itself a gap (debt
+        child-rollup-wiring, owner 14:57 CST Dec 26, 2026)."""
         detect = ("      - id: d\n        env:\n          BASE: %s\n        run: |\n          %s\n"
                   '          echo "slow=true" >> "$GITHUB_OUTPUT"\n') % (base, script)
         body = self.GUARD + "    outputs:\n      slow: ${{ steps.d.outputs.slow }}\n"
@@ -3457,7 +3466,7 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         for case, how in (("the output compared with 'false'", {}),
                           ("the shipped Mac form", {"step_if": "env.WORK == 'true'", "work": self.WORK}),
                           ("the rollup needs the scope job, so the job needs no status function",
-                           {"job_if": "!github.event.pull_request.draft", "needed": True})):
+                           {"job_if": "!github.event.pull_request.draft"})):
             with self.subTest(case=case):
                 lines = self.judge(self.repo(self.narrowed(**how)), 0, "in shape", queue_ready="pass")
                 self.assertIn("narrowed by scope.slow; its script is not read", lines["queue-ready"])
@@ -3474,13 +3483,15 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("mailaudit's WORK, which an empty output leaves false",
                  dict(mac, work="needs.scope.result != 'success' || needs.scope.outputs.slow == 'true'")),
                 ("a second part that is not read", {"step_if": self.NARROW_IF + " && steps.x.outputs.y == 'true'"}),
-                ("no status function, and the rollup does not need the scope job",
-                 {"job_if": "!github.event.pull_request.draft"}),
                 ("a base that is empty on merge_group", {"base": "${{ github.event.pull_request.base.sha }}"}),
                 ("a script that never reads the base", {"script": "git status"}),
                 ("a base only inside single quotes", {"script": "echo '$BASE'"})):
             with self.subTest(case=case):
                 self.judge(self.repo(self.narrowed(**how)), 2, "unknown", queue_ready="unknown")
+        with self.subTest(case="no status function, and the rollup does not need the scope job"):
+            # Debt child-rollup-wiring, owner 14:57 CST Dec 26, 2026: that rollup lacks a job that runs, so the run is out.
+            text = self.narrowed(job_if="!github.event.pull_request.draft", needed=False)
+            self.judge(self.repo(text), 1, "out", queue_ready="unknown")
 
     def test_an_env_expression_is_a_guessed_output_only_when_it_reads_one(self):
         step = "      - if: env.W == 'true'\n        run: npm test\n"
@@ -3803,7 +3814,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 self.judge(self.repo(text), 0, "in shape", pull_request="pass", draft_skip="pass", queue_ready="pass")
 
     def test_a_needed_jobs_unreadable_if_is_unknown(self):
-        for case, body in (("contains", self.UNREADABLE),
+        # Debt child-rollup-wiring, owner 14:57 CST Dec 26, 2026: a form that no rule reads; `contains(needs...)` reads false, which is another case.
+        for case, body in (("an unread name", "    if: ${{ github.actor != 'x' }}\n"),
                            ("block scalar", "    if: >-\n      ${{ !github.event.pull_request.draft }}\n")):
             with self.subTest(case=case):
                 lines = self.judge(self.repo(self.job(self.green(), "odd", body)), 2, "unknown", draft_skip="unknown")
@@ -3949,7 +3961,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         self.judge(self.repo(self.swap(self.green(), self.ROLLUP, rollup)), 1, "out", queue_ready="gap")
 
     def test_an_unreadable_rollup_if_is_unknown(self):
-        self.judge(self.repo(self.swap(self.green(), self.ROLLUP, self.UNREADABLE)), 2, "unknown", queue_ready="unknown")
+        # Debt child-rollup-wiring, owner 14:57 CST Dec 26, 2026: the rollup item names an if: that holds more than its rules read as a gap.
+        self.judge(self.repo(self.swap(self.green(), self.ROLLUP, self.UNREADABLE)), 1, "out", queue_ready="unknown")
 
     def test_a_diff_base_that_is_empty_on_merge_group_is_a_gap(self):
         for expr in ("${{ github.event.pull_request.base.sha || github.event.before }}",
@@ -4088,6 +4101,145 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
             rows = [line for line in handle.read().splitlines()
                     if line.startswith("|") and "compliance_probes.py ci " in line]
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py ci`")
+
+
+class ChildCiRollup(ChildCiSteps, unittest.TestCase):
+    """Item `rollup` of `ci`: all_jobs_passed_rules.child_problems on the workflow that holds all-jobs-passed, and the shared
+    action's `workflow:` input. Debt child-rollup-wiring; owner, 14:57 CST Dec 26, 2026: "mechanically resolving it so things
+    dont ever fall out of compliance"."""
+
+    FORM = "; the form is in actions/all-jobs-passed/action.yml of claude-settings (%s)"
+    WITH_WORKFLOW = "          workflow: .github/workflows/checks.yml\n"
+    ACTION_STEP = re.compile(r"      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable.*\n"
+                             r"        with:\n(?:          .*\n)+")
+
+    def left_out(self, text=None, body="", job_line="  left:\n"):
+        """The fixture with a job `left` that runs `echo` and that the rollup does not need. `job_line`: its key line."""
+        text = self.job(self.green() if text is None else text, "left", body, needed=False, run="echo test")
+        return self.swap(text, "  left:\n", job_line)
+
+    def run_by(self, run):
+        """The fixture whose rollup is written by hand: `run`, and no shared action."""
+        text, count = self.ACTION_STEP.subn(lambda _: HANG_DOWNLOAD + "      - run: %s\n" % run, self.green())
+        assert count == 1, "the fixture lost the action step"
+        return text
+
+    def rollup_lines(self, repo):
+        """(exit code, output, the `rollup` item lines) of one `ci` run."""
+        code, out = repo.run("ci")
+        return code, out, [line for line in out.splitlines() if line.startswith("  rollup: ")]
+
+    def assert_passes(self, repo, path=ChildCiSteps.WORKFLOW):
+        out, found = self.rollup_lines(repo)[1:]
+        self.assertEqual(found, ["  rollup: pass - each job that runs on a ready pull request is in needs:, and this repo's "
+                                 "CI checks that on each run (%s)" % path], out)
+
+    def assert_gap(self, text, cause):
+        lines = self.judge(self.repo(text), 1, "out", rollup="gap")["rollup"]
+        self.assertIn(cause, lines)
+        for line in lines.splitlines():
+            self.assertTrue(line.endswith(" (%s)" % self.WORKFLOW), line)
+
+    def test_a_job_left_out_of_needs_is_a_gap(self):
+        missing = "missing ['left']"
+        two_lines = ("    if: github.event_name == 'schedule'\n"
+                     "      || github.event_name == 'pull_request'\n")
+        for case, how in (("a plain job", {}),
+                          ("a comment on its job line", {"job_line": "  left: # why\n"}),
+                          ("quotes on its job line", {"job_line": '  "left":\n'}),
+                          ("an if: on two lines", {"body": two_lines})):
+            with self.subTest(case=case):
+                self.assert_gap(self.left_out(**how), missing + ", extra []" + self.FORM % self.WORKFLOW)
+
+    def test_a_rollup_without_always_is_a_gap(self):
+        self.assert_gap(self.swap(self.green(), "always() && ", ""), "lacks always()")
+
+    def test_a_hand_written_rollup_is_a_gap(self):
+        for case, run in (("echo ok", "echo ok"),
+                          ("jq over the needs", "echo '${{ toJSON(needs) }}' | jq -e 'all(.result == \"success\")'")):
+            with self.subTest(case=case):
+                self.assert_gap(self.run_by(run), "has 0 steps that use swlshiv/claude-settings/actions/all-jobs-passed")
+
+    def test_the_action_without_a_workflow_input_is_a_gap(self):
+        want = ("  rollup: gap - the all-jobs-passed step sets no workflow:, so this repo's CI does not check its needs: on a "
+                "change; add workflow: {0} under with:, and before it an actions/checkout step with "
+                "persist-credentials: false ({0})").format(self.WORKFLOW)
+        for case, new in (("no input", ""), ("an empty quoted value", "          workflow: ''\n"),
+                          ("only a comment", "          workflow: # none\n")):
+            with self.subTest(case=case):
+                text = self.swap(self.green(), self.WITH_WORKFLOW, new)
+                lines = self.judge(self.repo(text), 1, "out", rollup="gap")["rollup"]
+                self.assertEqual(lines, want)
+
+    def test_a_left_out_job_on_an_unread_if_is_unknown(self):
+        for case, expr in (("a ref", "github.ref == 'refs/heads/main'"),
+                           ("a label", "contains(github.event.pull_request.labels.*.name, 'x')")):
+            with self.subTest(case=case):
+                text = self.left_out(body="    if: ${{ %s }}\n" % expr)
+                lines = self.judge(self.repo(text), 2, "unknown", rollup="unknown")["rollup"]
+                self.assertIn("left: job-level if is unreadable", lines)
+                self.assertTrue(lines.endswith("; add the job to needs:, or write its if: in a form that the rules read "
+                                               "(%s)" % self.WORKFLOW), lines)
+                self.assertNotIn("missing", lines)
+
+    def test_a_with_block_that_is_not_read_is_unknown_and_never_a_gap(self):
+        text = self.swap(self.green(), self.WITH_WORKFLOW, '          "workflow": .github/workflows/checks.yml\n')
+        self.judge(self.repo(text), 2, "unknown", rollup="unknown")
+
+    def test_a_problem_under_an_unread_on_block_is_unknown(self):
+        text = self.swap(self.left_out(), "on:\n", "on: &events\n")
+        lines = self.rollup_lines(self.repo(text))
+        self.assertTrue(lines[2], "no `rollup` item line: %r" % lines[1])
+        self.assertTrue(all(line.startswith("  rollup: unknown - ") for line in lines[2]), lines[1])
+        self.assertTrue(any(line.endswith("; the on: of this file cannot be read (%s)" % self.WORKFLOW)
+                            for line in lines[2]), lines[1])
+
+    def test_the_snippet_rollups_of_a_repo_that_skips_drafts_pass(self):
+        blocks = [block for block in snippet_blocks("## 5a. Skip every job on a draft") if "all-jobs-passed@" in block]
+        self.assertEqual(len(blocks), 2, "section 5a lost a rollup block")
+        for number, block in enumerate(blocks):
+            with self.subTest(block=number):
+                self.assert_passes(self.repo(block))
+
+    def test_a_job_the_rollup_need_not_hold_passes(self):
+        schedule = "    if: ${{ github.event_name == 'schedule' }}\n"
+        other = "on: schedule\njobs:\n  nightly:\n    runs-on: ubuntu-latest\n    steps: []\n"
+        for case, repo in (
+                ("a schedule-only job left out", lambda: self.repo(self.left_out(body=schedule))),
+                ("a job of another workflow", lambda: self.repo(self.green()).write(".github/workflows/nightly.yml", other))):
+            with self.subTest(case=case):
+                self.assert_passes(repo())
+
+    def test_the_shared_form_in_other_layouts_passes(self):
+        needed = self.job(self.green(), "tagged", "    if: ${{ startsWith(github.ref, 'refs/') }}\n", run="echo test")
+        flow, count = re.subn(r"    needs:\n(?:      .*\n)+?(?=    steps:)", "    needs: [lint, test-mac, shared]\n",
+                              self.green())
+        self.assertEqual(count, 1, "the fixture lost the needs list")
+        for case, text in (("startsWith() on a needed job", needed), ("needs as a flow list", flow),
+                           ("CRLF line ends", self.green().replace("\n", "\r\n"))):
+            with self.subTest(case=case):
+                self.assert_passes(self.repo(text))
+        with self.subTest(case="a workflow path with a space"):
+            path = ".github/workflows/my checks.yml"
+            text = self.swap(self.green(), self.WITH_WORKFLOW, "          workflow: %s\n" % path)
+            self.assert_passes(self.repo(text, path=path), path)
+
+    def test_the_parents_own_rollup_is_not_judged_by_the_child_rules(self):
+        repo = settings_copy(self).write(self.WORKFLOW, self.run_by("echo ok"))
+        out, found = self.rollup_lines(repo)[1:]
+        self.assertEqual(found, ["  rollup: n/a - lint/check_all_jobs_passed.py checks claude-settings' own rollup (%s)"
+                                 % self.WORKFLOW], out)
+
+    def test_an_empty_or_unreadable_workflow_is_never_in_shape(self):  # control: green on the old code
+        for case, data in (("an empty file", b""), ("bytes that are not UTF-8", b"\xff\xfe not text\n")):
+            with self.subTest(case=case):
+                repo = self.repo("x\n")
+                with open(os.path.join(repo.root, *self.WORKFLOW.split("/")), "wb") as handle:
+                    handle.write(data)
+                code, out = repo.run("ci")
+                self.assertNotIn("Traceback", out)
+                self.assertNotEqual(head(out), "ci: in shape", out)
+                self.assertNotEqual(code, 0, out)
 
 
 class ChildCiSharedChecks(ChildCiSteps, unittest.TestCase):
@@ -4328,8 +4480,8 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
                               " (if: ", ("batch-",), self.skips(text))
         start = self.at("zizmor") + ": whether it runs on a ready pull request cannot be told (if: "
         hand = self.swap(text, "      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable # v1.2.0\n"
-                         "        with:\n          needs: ${{ toJSON(needs) }} # every job above\n",
-                         "      - run: echo ok\n")
+                         "        with:\n          workflow: %s\n          needs: ${{ toJSON(needs) }} # every job above\n"
+                         % self.WORKFLOW, "      - run: echo ok\n")
         with self.subTest(case="a hand-written rollup, which a skip may not turn red"):
             self.assert_parts("unknown", start, ("batch-",), hand)
         for case, value in (("a block", ">-\n            {\"shared\": [\"full\"]}"),
@@ -9618,8 +9770,9 @@ class TestPick(unittest.TestCase):
         self.unknown(out, code, "mystery")
 
 
-HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)? -->")
-ANY_MARK = re.compile(r"<!-- (?:hand:[\w.-]+(?: n/a)?|probe:([\w-]+)|none) -->")
+HAND_PARTS = r"(?: w\d+)?(?: reads:(?: [^\s>]+)+)?"  # what a hand marker may hold after its id and n/a
+HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)?%s -->" % HAND_PARTS)
+ANY_MARK = re.compile(r"<!-- (?:hand:[\w.-]+(?: n/a)?%s|probe:([\w-]+)|none) -->" % HAND_PARTS)
 SKILL_FILES = ("skills/compliance-check/probes.md", "skills/ci-hygiene/SKILL.md")  # the two files that mark the rows
 EVIDENCE = "docs/evidence.md"
 EVIDENCE_QUOTE = "evidence line for this row"
@@ -9640,16 +9793,20 @@ def parent_sha(parent):
     return done.stdout.strip() if done.returncode == 0 else "0" * 40  # a red-run copy is no git checkout
 
 
-def read_by_hand(repo, parent=None, change=None, extra=(), score="in shape"):
+def read_by_hand(repo, parent=None, change=None, extra=(), score="in shape", head=None, named=None, later=()):
     """Write the child's scorecard with the real `scorecard` command, one reading for each hand marker of `parent`, and
     commit it. The group line names the child's HEAD and the parent's. `change`: {id: reading, or None to leave the id
-    out}. `extra`: more (id, reading) pairs. `score`: the group line's own score. The default reading cites one line of EVIDENCE, committed first."""
+    out}. `extra`: more (id, reading) pairs. `score`: the group line's own score. The default reading cites one line of EVIDENCE, committed first.
+    `head` and `named`: the group line's first child and parent commit, when not the two HEADs. `later`: (child, parent,
+    [id]) of each further pair on that line, for the rows read later."""
     parent = parent or CHECKOUT
     if not os.path.exists(os.path.join(repo.root, *EVIDENCE.split("/"))):
         repo.write(EVIDENCE, EVIDENCE_QUOTE + "\n").commit("evidence")
     readings = dict.fromkeys(marked(parent), READING)
     readings.update(change or {})
-    lines = ["hand: %s - child %s, parent %s" % (score, commit_sha(repo.root, "HEAD"), parent_sha(parent))]
+    pairs = "".join("; child %s, parent %s: %s" % (child, at, ", ".join(ids)) for child, at, ids in later)
+    lines = ["hand: %s - child %s, parent %s%s" % (score, head or commit_sha(repo.root, "HEAD"),
+                                                   named or parent_sha(parent), pairs)]
     lines += ["  - %s: %s" % pair for pair in list(readings.items()) + list(extra) if pair[1] is not None]
     subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=("\n".join(lines) + "\n").encode("utf-8"),
                    check=True, capture_output=True)
@@ -10383,9 +10540,8 @@ class ChildScreenStrict(ChildNamesSteps, unittest.TestCase):
                   "own shared tool: gap - tools/screen-check.sh", "own shared tool: gap - scripts/duo-fold.sh")
 
 
-class HandRows(StrictSteps, unittest.TestCase):
-    """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
-    checks. Most cases read a fixture parent, so a case states which rows exist."""
+class HandSteps(StrictSteps):
+    """The steps of the cases that read a parent's hand rows."""
 
     def parent(self, probes_md=FIXTURE_PROBES_MD, ci_skill=FIXTURE_CI_SKILL):
         repo = Repo(self)
@@ -10416,6 +10572,11 @@ class HandRows(StrictSteps, unittest.TestCase):
         self.assertIn(rid, lines[0], lines)
         self.assertRegex(lines[0].lower(), reason, lines)
         self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
+
+
+class HandRows(HandSteps, unittest.TestCase):
+    """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
+    checks. Most cases read a fixture parent, so a case states which rows exist."""
 
     def test_a_child_with_every_row_read_passes(self):
         real = Repo(self)
@@ -10734,13 +10895,270 @@ def shared_pick(*paths, skips="1 of 2"):
             % (skips, shown, count), 1)
 
 
+def fresh_texts(rows):
+    """The two skill files of a fixture parent. `rows`: (id, the row's words, what its marker holds after the id). The
+    first is the one item of the audit list, each other one a table row."""
+    (first, words, parts), rest = rows[0], rows[1:]
+    table = "".join("| Roles | none | %s <!-- hand:%s%s --> |\n" % (text, rid, more) for rid, text, more in rest)
+    return ("# probes\n\n## Probes per group\n\n| Group | Probe | In shape when |\n| --- | --- | --- |\n" + table,
+            "# ci-hygiene\n\n## Audit a repo\n\n1. %s <!-- hand:%s%s -->\n" % (words, first, parts))
+
+
+GH_ROW = ("gh-row", "the workflows are in shape", " reads: .github")
+APP_ROW = ("app-row", "the app is in shape", " reads: app")
+FILES_STALE = "hand: %s: unknown - stale: files this row reads changed since child %s: "
+TEXT_STALE = "hand: %s: unknown - stale: the row's text changed since parent %s"
+KEPT = re.compile(r"hand: (\d+) row\(s\) kept, no file they read changed since child ([0-9a-f]{7}): (.+)")
+# Each shipped row that names the files it reads, with sample paths that can each break its answer. A row that is not
+# here must name none: a list too narrow is a false pass.
+# WHOLE_REPO_SAMPLES holds rows that no list can cover, so they name none, with a file that can break each: a script
+# outside .github that starts tests or stops reading history, and a CLAUDE.md that makes sessions wait on CI.
+WHOLE_REPO_SAMPLES = {"design-records": "src/routes.tsx", "cited-id-names": "tools/added.py",
+                      "ci-rollup-needs": "scripts/checks.sh", "ci-fetch-depth": "tools/history.sh",
+                      "ci-done": "CLAUDE.md"}
+WORKFLOW_SAMPLE = ".github/workflows/added.yml"
+ACTION_SAMPLE = "actions/x/action.yml"
+CODE_SAMPLE = "scripts/run.sh"
+SHIPPED_SAMPLES = {
+    **dict.fromkeys(("label-runs", "ci-rollup-job", "ci-pr-types", "ci-run-groups", "ci-token-scope", "ci-pr-target",
+                     "ci-job-ifs", "ci-audit-step"), (WORKFLOW_SAMPLE,)),
+    "ci-action-pins": (ACTION_SAMPLE, "docs/decisions/pin-exemption.md"),
+    "ci-checkout-creds": (ACTION_SAMPLE,),
+    "ci-hang-unread": (ACTION_SAMPLE,),
+    **dict.fromkeys(("own-ports-data", "waiter-loops", "module-tests", "ci-heavy-on-draft", "ci-shard-guard",
+                     "ci-coverage"), (CODE_SAMPLE,)),
+    "ci-pipe-exit": ("docs/advisory.md", CODE_SAMPLE),
+    "record-files": (".claude/added.json", "docs/added.txt"),
+    "records-page": (".gitignore", WORKFLOW_SAMPLE),
+    "child-prose-ste": ("added.ste.toml", ".ste-lint-exclude", WORKFLOW_SAMPLE),
+}
+
+
+class HandFresh(HandSteps, unittest.TestCase):
+    """A hand reading goes stale only when what it judged changed: a file that its row lists under `reads:` or that the
+    reading cites, or the row's question (a new row text with no raised `w` number)."""
+
+    def fresh(self, *rows, change=None):
+        """(parent, child) of a fixture parent with `rows`, every reading proven against both HEADs."""
+        parent = self.parent(*fresh_texts(rows))
+        repo, result = self.judged(parent, change)
+        self.passed(result, len(rows))  # control: nothing but the scorecard changed since the named commit
+        return parent, repo
+
+    def said(self, repo, parent):
+        """(exit code, lines, {id whose own line says stale}, {id the kept note names})."""
+        code, lines, _ = self.strict(repo, parent=parent.root)
+        stale = {found.group(1) for found in (re.match(r"hand: ([\w.-]+): unknown - stale:", line) for line in lines)
+                 if found}
+        kept = set()
+        for found in filter(None, map(KEPT.fullmatch, lines)):
+            names = found.group(3).split(", ")
+            self.assertEqual(int(found.group(1)), len(names), "the kept note's count is not its ids: %r" % lines)
+            kept.update(names)
+        return code, lines, stale, kept
+
+    def only_stale(self, repo, parent, stale, kept):
+        code, lines, got, held = self.said(repo, parent)
+        self.assertEqual((got, held), (set(stale), set(kept)), "(stale rows, kept rows) of %r" % lines)
+        self.assertEqual(code, 2 if stale else 0, lines)
+        return lines
+
+    def test_only_a_row_whose_list_holds_a_changed_file_goes_stale(self):
+        workflow = ".github/workflows/checks.yml"
+        for case, act, named in (
+                ("no list holds the file", lambda repo: repo.write("src/later.py"), None),
+                ("a changed file", lambda repo: repo.write(workflow, "on:\n  push:\n"), workflow),
+                ("a new file", lambda repo: repo.write(".github/workflows/new.yml"), ".github/workflows/new.yml"),
+                ("a deleted file", lambda repo: repo.git("rm", "-q", workflow), workflow),
+                ("a file renamed out of the list", lambda repo: repo.git("mv", workflow, "moved.yml"), workflow),
+                ("a path with a space", lambda repo: repo.write(".github/my flows/a.yml"), ".github/my flows/a.yml")):
+            with self.subTest(case=case):
+                parent, repo = self.fresh(GH_ROW, APP_ROW)
+                child = commit_sha(repo.root, "HEAD~1")
+                act(repo).commit()
+                if named is None:
+                    lines = self.only_stale(repo, parent, (), ("gh-row", "app-row"))
+                    self.passed((0, lines), 2, "row(s) kept")
+                    continue
+                lines = self.only_stale(repo, parent, ("gh-row",), ("app-row",))
+                self.assertIn(FILES_STALE % ("gh-row", child[:7]) + named, lines)
+
+    def test_a_cited_file_outside_the_list_makes_its_row_stale(self):
+        # The list excludes every .md file, and the cited file is one: only an exact match of the cited path finds it.
+        code_row = ("code-row", "no script polls", " reads: * :!*.md")
+        other = "docs/other.md"
+        parent = self.parent(*fresh_texts((GH_ROW, code_row)))
+        repo = Repo(self, origin=True).write(other, EVIDENCE_QUOTE + "\n")
+        repo, result = self.judged(parent, {"gh-row": 'pass - "%s" (%s:1)' % (EVIDENCE_QUOTE, other)}, repo=repo)
+        self.passed(result, 2)
+        repo.write(EVIDENCE, EVIDENCE_QUOTE + "\nmore\n").commit()
+        lines = self.only_stale(repo, parent, ("code-row",), ("gh-row",))
+        self.assertTrue([line for line in lines if "code-row: unknown" in line and EVIDENCE in line], lines)
+
+    def test_the_scorecard_never_makes_a_listed_row_stale(self):
+        md_row = ("md-row", "the records are in shape", " reads: *.md docs")
+        parent, repo = self.fresh(GH_ROW, md_row)
+        self.assertRegex(kind_path("scorecard"), r"^docs/.*\.md$", "the scorecard left the files that this list holds")
+        repo.write("src/later.py").commit()
+        self.only_stale(repo, parent, (), ("gh-row", "md-row"))
+        repo.write("notes/added.md").commit()
+        lines = self.only_stale(repo, parent, ("md-row",), ("gh-row",))
+        self.assertFalse([line for line in lines if kind_path("scorecard") in line], lines)
+
+    def test_a_row_with_no_list_is_stale_after_any_change(self):
+        parent, repo = self.fresh(GH_ROW, ("any-row", "tests land first", ""))
+        child = commit_sha(repo.root, "HEAD~1")
+        repo.write("src/later.py").commit()
+        code, lines, stale, kept = self.said(repo, parent)
+        self.assertIn("hand: unknown - stale: 1 row(s) list no files they read, and files changed since child %s: "
+                      "src/later.py; read again: any-row" % child[:7], lines)
+        self.assertEqual((code, stale, kept), (2, set(), {"gh-row"}), lines)
+
+    def test_a_list_that_git_cannot_compare_makes_its_row_stale(self):
+        parent = self.parent(*fresh_texts((GH_ROW, ("bad-row", "a list git refuses", " reads: :(nope)src"))))
+        repo, result = self.judged(parent)
+        repo.write("src/later.py").commit()
+        code, lines, stale, kept = self.said(repo, parent)
+        self.assertIn('hand: bad-row: unknown - stale: git cannot compare child %s with HEAD for its list ":(nope)src"'
+                      % commit_sha(repo.root, "HEAD~2")[:7], lines)
+        self.assertEqual((code, stale, kept), (2, {"bad-row"}, {"gh-row"}), lines)
+
+    def test_a_marker_that_does_not_parse_keeps_its_row_with_no_reading(self):
+        for case, parts in (("a w with no number", " w"), ("reads with no path", " reads:")):
+            with self.subTest(case=case):
+                parent = self.parent(*fresh_texts((GH_ROW, ("bad-row", "a mistyped marker", parts))))
+                code, lines, _ = self.judged(parent)[1]
+                self.assertEqual(code, 2, "a row with a marker that does not parse was dropped: %r" % lines)
+                self.assertTrue([line for line in lines if "bad-row" in line and "no reading" in line], lines)
+
+    def reworded(self, parent, words, parts, commit=True):
+        """Give the parent's `gh-row` the text `words` and the marker parts `parts`, committed unless `commit` is False."""
+        for rel, text in zip(SKILL_FILES, fresh_texts((("gh-row", words, parts), APP_ROW))):
+            parent.write(rel, text)
+        if commit:
+            parent.git("commit", "-q", "--allow-empty", "-m", "row")
+
+    def test_only_a_raised_w_number_keeps_a_reading_through_a_new_row_text(self):
+        words = "the workflow files are all in shape"
+        for case, text, parts, commit, fresh in (
+                ("a marker part added, the text unchanged", GH_ROW[1], " reads: .github app", True, True),
+                ("new words and a raised w", words, " w1 reads: .github", True, True),
+                ("new words and a raised w, not yet committed", words, " w1 reads: .github", False, True),
+                ("new words and no w", words, " reads: .github", True, False),
+                ("new words and no w, not yet committed", words, " reads: .github", False, False)):
+            with self.subTest(case=case):
+                parent, repo = self.fresh(GH_ROW, APP_ROW)
+                named = parent_sha(parent.root)
+                self.reworded(parent, text, parts, commit)
+                if fresh:
+                    self.passed(self.strict(repo, parent=parent.root), 2)
+                    continue
+                lines = self.only_stale(repo, parent, ("gh-row",), ())
+                self.assertIn(TEXT_STALE % ("gh-row", named[:7])
+                              + ", and no raised w number marks each change as words only", lines)
+
+    def test_each_step_of_the_parent_history_must_raise_w(self):
+        for case, steps, fresh in (
+                ("two rewordings that each raise w", (("words one", " w1"), ("words two", " w2")), True),
+                ("a new question, then a rewording that raises w", (("is it new?", ""), ("is it new now?", " w1")), False),
+                ("a rewording that raises w, then a new question", (("words one", " w1"), ("is it new?", " w1")), False),
+                ("one step raises w and the next lowers it", (("words one", " w2"), ("words two", " w1")), False)):
+            with self.subTest(case=case):
+                parent, repo = self.fresh(GH_ROW, APP_ROW)
+                named = parent_sha(parent.root)
+                for words, parts in steps:
+                    self.reworded(parent, words, parts + " reads: .github")
+                if fresh:
+                    self.passed(self.strict(repo, parent=parent.root), 2)
+                    continue
+                lines = self.only_stale(repo, parent, ("gh-row",), ())
+                self.assertTrue([line for line in lines if line.startswith(TEXT_STALE % ("gh-row", named[:7]))], lines)
+        with self.subTest(case="the named parent is off the first-parent line"):
+            parent = self.parent(*fresh_texts((GH_ROW, APP_ROW)))
+            main = subprocess.run(["git", "-C", parent.root, "symbolic-ref", "--short", "HEAD"], capture_output=True,
+                                  text=True, check=True).stdout.strip()
+            parent.branch("side")
+            self.reworded(parent, "words on a side branch", " reads: .github")
+            repo, result = self.judged(parent)
+            self.passed(result, 2)
+            named = parent_sha(parent.root)
+            parent.git("checkout", "-q", main).git("merge", "-q", "--no-ff", "-m", "merge", "side")
+            self.reworded(parent, "words after the merge", " w1 reads: .github")
+            lines = self.only_stale(repo, parent, ("gh-row",), ())
+            self.assertTrue([line for line in lines if line.startswith(TEXT_STALE % ("gh-row", named[:7]))], lines)
+
+    def test_a_later_pair_on_the_group_line_reads_only_the_rows_it_names(self):
+        rows = (("any-row", "tests land first", ""), ("old-row", "main moves by pull request", ""))
+        parent, repo = self.fresh(*rows)
+        first, named = commit_sha(repo.root, "HEAD~1"), parent_sha(parent.root)
+        repo.write("src/later.py").commit()
+        second = commit_sha(repo.root, "HEAD")
+
+        def read(*ids, **pairs):
+            pairs = {"head": first, "named": named, "later": [(second, named, ids)], **pairs}
+            read_by_hand(repo, parent.root, **pairs)
+            return self.strict(repo, parent=parent.root)[:2]
+
+        with self.subTest(case="both rows read later"):
+            self.passed(read("any-row", "old-row"), 2)
+        with self.subTest(case="a row the pair does not name keeps the first pair"):
+            code, lines = read("any-row")
+            self.assertIn("hand: unknown - stale: 1 row(s) list no files they read, and files changed since child %s: "
+                          "src/later.py; read again: old-row" % first[:7], lines)
+            self.assertEqual(code, 2, lines)
+        with self.subTest(case="an id named twice"):
+            later = [(second, named, ["any-row", "old-row"]), (second, named, ["any-row"])]
+            code, lines = read(later=later)
+            self.assertIn("hand: any-row: unknown - the group line names it twice", lines)
+            self.assertEqual(code, 2, lines)
+        with self.subTest(case="an id that no marker has"):
+            code, lines = read("any-row", "old-row", "gone-row")
+            self.assertIn("hand: gone-row: unknown - no marker has this id", lines)
+            self.assertEqual(code, 2, lines)
+        for case, pairs, said in (
+                ("a later pair with a short sha", {"later": [(second[:7], named, ["any-row"])]}, "needs one group line"),
+                ("a first child commit that git cannot read", {"head": "f" * 40, "later": []}, "git cannot compare child"),
+                ("a later child commit that git cannot read", {"later": [("f" * 40, named, ["any-row", "old-row"])]},
+                 "git cannot compare child"),
+                ("a later parent commit that git cannot read", {"later": [(second, "e" * 40, ["any-row", "old-row"])]},
+                 "cannot be read at parent")):
+            with self.subTest(case=case):
+                code, lines = read(**pairs)
+                self.assertEqual(code, 2, lines)
+                self.assertTrue([line for line in lines if said in line], lines)
+
+    def test_a_shipped_row_goes_stale_when_a_file_that_can_break_it_changes(self):
+        shipped = Repo(self)
+        listed = set()
+        for rel in SKILL_FILES:
+            with open(os.path.join(CHECKOUT, *rel.split("/")), encoding="utf-8") as handle:
+                text = handle.read()
+            shipped.write(rel, text)
+            listed.update(re.findall(r"<!-- hand:([\w.-]+)(?: n/a)?(?: w\d+)? reads: ", text))
+        shipped.write("lint/keep.txt").commit("parent")
+        samples = {path for paths in SHIPPED_SAMPLES.values() for path in paths} | set(WHOLE_REPO_SAMPLES.values())
+        for sample in sorted(samples):
+            with self.subTest(changed=sample):
+                repo, result = self.judged(shipped)
+                repo.write(sample).commit()
+                _, lines, stale, _ = self.said(repo, shipped)
+                for line in lines:  # the rows with no list share one stale line
+                    if line.startswith("hand: unknown - stale:"):
+                        stale.update(line.split("; read again: ")[1].split(", "))
+                rows = {rid for rid, paths in SHIPPED_SAMPLES.items() if sample in paths}
+                rows.update(rid for rid, path in WHOLE_REPO_SAMPLES.items() if path == sample)
+                self.assertEqual(sorted(rows - stale), [], "a change of %s kept these rows fresh: %r" % (sample, lines))
+        self.assertEqual((sorted(listed - set(SHIPPED_SAMPLES)), sorted(set(SHIPPED_SAMPLES) - listed)), ([], []),
+                         "(rows with a list and no sample here, rows with a sample here and no list)")
+
+
 class StrictExceptions(StrictSteps, unittest.TestCase):
     """The named exceptions of `strict`: rows of the parent's lint/compliance_exceptions.json. Each case reads a fixture
     parent, so it states the list and the registered children."""
 
-    def parent(self, *rows, raw=None):
+    def parent(self, *rows, raw=None, texts=(FIXTURE_PROBES_MD, FIXTURE_CI_SKILL)):
         repo = Repo(self)
-        for rel, text in zip(SKILL_FILES, (FIXTURE_PROBES_MD, FIXTURE_CI_SKILL)):
+        for rel, text in zip(SKILL_FILES, texts):
             repo.write(rel, text)
         repo.write("docs/children.txt", "# name since\nswlshiv/degen 2026-10-10\nswlshiv/home 2026-10-28\n")
         repo.write(EXCEPTIONS, json.dumps(list(rows)))
@@ -10750,9 +11168,9 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             repo.git("add", EXCEPTIONS)
         return repo.commit("parent")
 
-    def degen(self, *rows, change=None, raw=None, files=()):
+    def degen(self, *rows, change=None, raw=None, files=(), **texts):
         """(child, parent): a child whose origin names swlshiv/degen, every hand row of the parent read."""
-        parent, repo = self.parent(*rows, raw=raw), Repo(self, origin=True)
+        parent, repo = self.parent(*rows, raw=raw, **texts), Repo(self, origin=True)
         repo.write("src/a.py")
         for rel, text in files:
             repo.write(rel, text)
@@ -10964,6 +11382,19 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             code, lines = self.judge(repo, parent, ci=("ci: unknown\n  queue-ready: pass - ok\n", 2))
             self.assertEqual(code, 2, lines)
             self.assertNotIn("delete the row", "\n".join(lines))
+        for case, parts, said in (
+                ("a listed hand row whose files changed", " reads: src", "files this row reads changed"),
+                ("a listed hand row whose list git cannot compare", " reads: :(nope)src", "git cannot compare child")):
+            with self.subTest(case=case):
+                repo, parent = self.degen(exception("hand: gh-row", "gap"),
+                                          texts=fresh_texts((("gh-row", "the code is in shape", parts), APP_ROW)))
+                if "nope" not in parts:  # control: a fresh `pass` reading does make the row stale
+                    self.still_missed(self.judge(repo, parent), "hand: gh-row", "delete the row")
+                repo.write("src/later.py").commit()
+                code, lines = self.judge(repo, parent)
+                self.assertTrue([line for line in lines if line.startswith("hand: gh-row: unknown - stale: " + said)], lines)
+                self.assertNotIn("delete the row", "\n".join(lines), "a stale reading proves no pass")
+                self.assertEqual(code, 2, lines)
         with self.subTest(case="control: a row of another repo is not stale here"):
             repo, parent = self.degen(exception("ci: queue-ready", "gap", repo="swlshiv/home"))
             code, lines = self.judge(repo, parent)

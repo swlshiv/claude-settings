@@ -29,6 +29,19 @@ import argparse, json, os, re, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = ".code-check.json"
 ZERO = "0" * 40
+# The edit each unread row ends with (decision ci-unknown-is-red).
+HISTORY_EDIT = ("set fetch-depth: 0 on this job's checkout step (in a public repo, add filter: blob:none to keep it quick). "
+                "After a force push the old commit is gone: the next push clears it")
+REFETCH_EDIT = "rerun this job; if it fails again, remove filter: blob:none from its checkout step"
+FILE_EDIT = ("mend the named file so that it parses and is UTF-8; if the file is right, the reader in claude-settings "
+             "lint/check_comment_narration.py is wrong, so report it there")
+COPY_EDIT = "use the whole action: swlshiv/claude-settings/actions/code-check@stable"
+# The events whose run always has a base commit, so an empty one is the caller's fault.
+BASE_EVENTS = ("pull_request", "merge_group")
+# copy-of: lint/compliance_probes.py: CI_BASE_VALUE is too much to import into every run of the action; a case in test_action.py holds the two equal
+BASE_VALUE = ("${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || "
+              "github.event.before }}")
+NO_BASE = "%s: skipped, no base commit, so there is no added line to judge"
 
 
 def sh(cmd, cwd, text=True):
@@ -40,18 +53,50 @@ def sh(cmd, cwd, text=True):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=text)
 
 
+def red_in_ci(line, edit):
+    """The failures for a read that could not be made. With env CI set it is red and ends with the edit that clears it
+    (decision ci-unknown-is-red); else the line is printed and fails nothing."""
+    if os.environ.get("CI"):
+        return ["%s. To clear it: %s" % (line, edit)]
+    print(line)
+    return []
+
+
+def history_edit(root, base):
+    """HISTORY_EDIT when the clone lacks the base commit or its merge-base with HEAD, else None."""
+    if commit(root, base) is None or sh(["git", "merge-base", base, "HEAD"], root).returncode:
+        return HISTORY_EDIT
+    return None
+
+
+def read_edit(root, base, said):
+    """The edit that clears a helper's unread diff or file, from what it said."""
+    edit = history_edit(root, base)
+    if edit:
+        return edit
+    standard = os.path.join(HERE, "..", "..", "lint", "code_check_standard.json")
+    if os.path.normpath(standard) in said or os.path.realpath(standard) in said:
+        return COPY_EDIT
+    if "cannot read:" in said or os.path.isfile(os.path.join(root, said.split(": ")[0])):
+        return FILE_EDIT
+    return REFETCH_EDIT
+
+
+def not_in_copy(check, path):
+    return red_in_ci("%s: unknown, %s is not in this copy of the action" % (check, path), COPY_EDIT)
+
+
 COMMENT_CHECK = os.path.join(HERE, "..", "..", "lint", "check_comment_narration.py")
 
 
 def comment_check(root, base, exclude):
-    """Failures from the comment check on lines added since base. No base is a skip, an unread diff is unknown;
-    neither fails. The check is the one in lint/, run as a child, so it has one home."""
+    """Failures from the comment check on lines added since base. No base is a skip; an unread diff or file is unknown,
+    red in CI. The check is the one in lint/, run as a child, so it has one home."""
     if not base or base == ZERO:
-        print("comment check: skipped, no base to diff against")
+        print(NO_BASE % "comment check")
         return []
     if not os.path.isfile(COMMENT_CHECK):
-        print("comment check: unknown, %s is not in this copy of the action" % os.path.normpath(COMMENT_CHECK))
-        return []
+        return not_in_copy("comment check", os.path.normpath(COMMENT_CHECK))
     cmd = [sys.executable, COMMENT_CHECK, "--base", base] + ["--exclude=" + e for e in exclude if e.strip().strip("/")]
     p = sh(cmd, root)
     if p.returncode == 0:
@@ -61,8 +106,7 @@ def comment_check(root, base, exclude):
     err = (p.stderr.strip().splitlines() or ["exit %d" % p.returncode])[-1]
     hits = ["comment check: %s" % r for r in rows]
     if p.returncode == 2:  # an unread file ends the run, but hits found before it still fail
-        print("comment check: unknown, %s" % err)
-        return hits
+        return hits + red_in_ci("comment check: unknown, %s" % err, read_edit(root, base, err.replace("UNKNOWN: ", "", 1)))
     if p.returncode == 1 and rows:
         return hits
     # Exit 3 is the node tool failing to run; exit 1 with no hit row is a crash. Neither is a verdict, so neither is
@@ -76,13 +120,12 @@ LIST_LINES_CHECK = os.path.join(HERE, "..", "..", "lint", "check_list_lines.py")
 def list_lines_check(root, base, exclude):
     """Failures from the list-lines check on the lists the change adds an item to, behind the dark switch --list-lines
     (decision source-prose-lint-ships-dark). No base is a skip. The check is the one in lint/, run as a child; its
-    `unknown:` line fails only when it exits 1 (env CI set), and its `not read:` lines never fail."""
+    `unknown:` line is red in CI, and its `not read:` lines never fail."""
     if not base or base == ZERO:
-        print("list-lines check: skipped, no base to diff against")
+        print(NO_BASE % "list-lines check")
         return []
     if not os.path.isfile(LIST_LINES_CHECK):
-        print("list-lines check: unknown, %s is not in this copy of the action" % os.path.normpath(LIST_LINES_CHECK))
-        return []
+        return not_in_copy("list-lines check", os.path.normpath(LIST_LINES_CHECK))
     cmd = [sys.executable, LIST_LINES_CHECK, "--root", root, "--base", base] + ["--exclude=" + e for e in exclude if e.strip().strip("/")]
     p = sh(cmd, root)
     rows = [r for r in p.stdout.splitlines() if r.strip()]
@@ -95,7 +138,14 @@ def list_lines_check(root, base, exclude):
         return []
     hits = [r for r in rows if r not in info]
     if p.returncode == 1 and hits:
-        return hits
+        out = []
+        for r in hits:
+            if r.startswith("unknown: "):
+                said = r[len("unknown: "):]
+                out += red_in_ci("list-lines check: unknown, %s" % said, read_edit(root, base, said))
+            else:
+                out.append(r)
+        return out
     err = (p.stderr.strip().splitlines() or ["exit %d" % p.returncode])[-1]
     return hits + ["list-lines check could not run: %s" % err]
 
@@ -273,29 +323,28 @@ def scope_before_subject_check(root, base, exclude):
     the `scope_before_subject` key of .code-check.json (off by default). It reads the JS and TS test files for an added `if`
     or `for` whose header probes the subject and whose assert the absent subject skips. An `if` line that ends
     `// scope-ok: <reason>` is kept. Python and Swift are not read. No base is a skip; a base or file that cannot be read is
-    unknown and fails nothing."""
+    unknown, red in CI."""
     if not base or base == ZERO:
-        print("scope-before-subject check: skipped, no base to diff against")
+        print(NO_BASE % "scope-before-subject check")
         return []
     homes = lint_homes()
     if homes is None:
-        print("scope-before-subject check: unknown, lint/ is not in this copy of the action")
-        return []
+        return not_in_copy("scope-before-subject check", "lint/")
     pinned, narration = homes
     assert_call = re.compile(pinned.JS_ASSERT.pattern + r"|(?<![\w$.])mustHave\s*\(")
     try:
         added = narration.added_lines(base, None, tuple(e for e in exclude if e.strip().strip("/")), cwd=root,
                                       classify=lambda rel: "js" if pinned.kind_of(rel) == "js" else None)
     except narration.Unread as e:
-        print("scope-before-subject check: unknown, %s" % " ".join(str(e).split()))
-        return []
+        said = " ".join(str(e).split())
+        return red_in_ci("scope-before-subject check: unknown, %s" % said, read_edit(root, base, said))
     rows = []
     for rel in sorted(added):
         try:
             with open(os.path.join(root, rel), encoding="utf-8") as f:
                 src = f.read()
         except (OSError, UnicodeDecodeError) as e:
-            print("scope-before-subject check: unknown, %s: %s" % (rel, e))
+            rows += red_in_ci("scope-before-subject check: unknown, %s: %s" % (rel, e), FILE_EDIT)
             continue
         rows += ["%s:%d: scope-before-subject: %s" % (rel, n, why)
                  for n, why in scope_findings(src, added[rel][1], pinned.mask_js, assert_call)]
@@ -403,17 +452,26 @@ class Unread(Exception):
 
 
 def unread(label, p):
-    return Unread("list shrink check unknown: %s: %s" % (label, " ".join(p.stderr.split()) or "git exit %d" % p.returncode))
+    said = " ".join(p.stderr.split()) or "git exit %d" % p.returncode
+    return Unread("list shrink check unknown: %s: %s. To clear it: %s" % (label, said, REFETCH_EDIT))
+
+
+def shrink_unread(why):
+    """A ref the shrink check cannot compare with: Unread in CI, else a printed line."""
+    rows = red_in_ci("code-check: list shrink check unknown: %s" % why, HISTORY_EDIT)
+    if rows:
+        raise Unread(rows[0])
 
 
 def base_config(root, base, label="base"):
-    """The ref's .code-check.json as a dict, or None: the ref lacks the file, or no usable ref was given (printed as
-    unknown). Raises Unread when git cannot say or cannot read the file."""
-    if not base or base == ZERO:
-        print("code-check: list shrink check unknown: no %s ref given" % label)
+    """The ref's .code-check.json as a dict, or None: the ref lacks the file, no ref was given (a skip), or the clone
+    lacks it (unknown). Raises Unread when git cannot say or cannot read the file, and in CI when the clone lacks the ref."""
+    # A main of `origin/` is what the action sends when the event names no default branch.
+    if not base or base == ZERO or base.endswith("/"):
+        print("code-check: list shrink check against %s: skipped, no %s commit to compare with" % (label, label))
         return None
     if commit(root, base) is None:
-        print("code-check: list shrink check unknown: %s %s is not in this clone (use fetch-depth 0)" % (label, base))
+        shrink_unread("%s %s is not in this clone" % (label, base))
         return None
     old = sh(["git", "show", "%s:%s" % (base, CONFIG)], root)
     if old.returncode == 0:
@@ -425,15 +483,15 @@ def base_config(root, base, label="base"):
 
 
 def main_config(root, main):
-    """main's config cut to what the branch's fork point also holds, and the fork point, or (None, None) as
-    unknown. A loss counts against main only when the merge-base lists it too; else the branch is just behind
+    """main's config cut to what the branch's fork point also holds, and the fork point, or (None, None) when
+    there is none to compare. A loss counts against main only when the merge-base lists it too; else the branch is just behind
     main and a merge keeps main's entry. An exclude entry main dropped after the fork counts as still there."""
     cfg = base_config(root, main, "main")
     if cfg is None:
         return None, None
     p = sh(["git", "merge-base", main, "HEAD"], root)
     if p.returncode:
-        print("code-check: list shrink check unknown: main %s shares no merge-base with HEAD" % main)
+        shrink_unread("main %s shares no merge-base with HEAD" % main)
         return None, None
     fork = p.stdout.strip()
     at_fork = base_config(root, fork, "merge-base") or {}
@@ -829,6 +887,10 @@ def main(argv):
     found, missing = classify(root, files, std)
     for n in missing:
         failures.append("%s: language has no row in lint/code_check_standard.json; add a row or list the path in %s exclude" % (n, CONFIG))
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if os.environ.get("CI") and event in BASE_EVENTS and args.base in ("", ZERO):
+        failures.append("code-check: base unknown: a %s run has a base commit, and this call passed none. To clear it: "
+                        "under this step's with:, set base: %s" % (event, BASE_VALUE))
     refs = [(args.base, "base")]
     main_commit = commit(root, args.main)
     if main_commit is None or main_commit != commit(root, args.base):

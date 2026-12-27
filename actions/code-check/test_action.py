@@ -4,7 +4,9 @@ a listed module is red, a shrunk mypy list is red against the base ref, a missin
 a listed module renamed off the list is red, a shrink against --main (current main) is red,
 Swift, .entitlements and zsh files have rows and zsh skips ShellCheck, an Xcode .xcconfig file needs no row, web app data and image files have rows, archive, sheet, model and node config files have rows, an excluded folder is not scanned, an .astro type error is red and a clean Astro project green, and the
 standard's table is whole (every layer runs or has a one-line reason). The comment check reads only added
-lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown, never red.
+lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown: red with env CI
+set (class UnknownIsRedInCI, decision ci-unknown-is-red), and a printed line with exit 0 without it. The runs
+take no CI or GITHUB_EVENT_NAME from the caller: a case that needs one passes it.
 Every package.json and package-lock.json in the repo states the typescript version lint/code_check_standard.json pins, exactly, and no overrides or resolutions entry names typescript at another version.
 A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .jsx file's broken import is red, and its markup, extensionless and JSON imports are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
 The tools run from PATH (CODE_CHECK_TOOLS=path), so ruff, mypy, shellcheck (the --pins specs, via pipx) and
@@ -12,7 +14,7 @@ astro-check (the tools/ lockfile, via npm ci, bin on PATH) must be installed. Wi
 skip and say so, except under CI, where they fail.
 The P7 scope-before-subject cases (class ScopeBeforeSubjectCheck) run the check behind the .code-check.json key
 scope_before_subject, which is off by default; each case first asserts the Code check reached the JS file."""
-import functools, importlib.util, json, os, shlex, shutil, subprocess, sys, tempfile, unittest
+import functools, importlib.util, json, os, pathlib, shlex, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -113,6 +115,10 @@ def put(root, files):
             os.remove(path)
             continue
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(content, bytes):
+            with open(path, "wb") as f:
+                f.write(content)
+            continue
         with open(path, "w", newline="\n") as f:
             f.write(content)
 
@@ -125,7 +131,7 @@ def head(d):
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
 
 
-def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), repo=True, blobless=False, reachable=True, fetched=(), **env):
+def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), repo=True, blobless=False, reachable=True, fetched=(), shallow=False, orphan=False, **env):
     """Commit base_files (when given) as the base, then files on top (None deletes); run the runner.
     main_files (when given) are a commit on top of the base that the PR does not hold, passed as --main;
     the PR's files then go on the base. `base` and `main` name a ref outright; send_base=False omits --base.
@@ -133,7 +139,10 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
     replaces variables there. repo=False makes the root no repo at all (no init, no head commit),
     so git ls-files fails there. Pass no base_files or main_files with it: their git add raises there.
     blobless=True runs on a `filter: blob:none` clone of the repo, checked out at the head. The clone first fetches main's copy (the base's, with no main_files) of
-    each path of `fetched`; reachable=False then cuts its origin, so no other old file can be read. Returns (exit, output)."""
+    each path of `fetched`; reachable=False then cuts its origin, so no other old file can be read. shallow=True runs on a
+    `--depth 1` clone, which holds the head commit alone. orphan=True puts main's commit on a history of its own, or with no
+    main_files the head's, so it shares no merge-base. The run env takes CI and GITHUB_EVENT_NAME from env alone, never
+    from the caller. Returns (exit, output)."""
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
         if repo:
             git(d, "init", "-q", "-b", "main")
@@ -142,10 +151,14 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
             git(d, "add", "-A"); git(d, "commit", "-qm", "base")
             base = head(d)
         if main_files is not None:
+            if orphan:
+                git(d, "checkout", "-q", "--orphan", "unrelated")
             put(d, main_files)
             git(d, "add", "-A"); git(d, "commit", "-qm", "main moved on")
             main = head(d)
             git(d, "checkout", "-q", base)
+        if orphan and main_files is None:
+            git(d, "checkout", "-q", "--orphan", "unrelated")
         put(d, files)
         if repo:
             git(d, "add", "-A"); git(d, "commit", "-qm", "head", "--allow-empty")
@@ -157,8 +170,12 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
                 git(root, "cat-file", "blob", "%s:%s" % (main or base, path))
             if not reachable:
                 _test_blobless.cut_origin(root)
+        if shallow:
+            root = d + "-shallow"
+            git(RUN_FOLDER, "clone", "-q", "--depth", "1", pathlib.Path(d).as_uri(), root)
         args = [sys.executable, RUNNER, "--root", root] + (["--base", base] if base and send_base else []) + (["--main", main] if main else []) + list(extra)
-        run_env = dict(os.environ, **env)
+        run_env = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_EVENT_NAME")}
+        run_env.update(env)
         for name in unset:
             run_env.pop(name, None)
         run_env.pop("CODE_CHECK_TOOLS", None)
@@ -1506,6 +1523,156 @@ class ScopeBeforeSubjectCheck(unittest.TestCase):
             ("a // in a string, before the probe on the same line", RED_SLASHSLASH_IN_STRING, 2),
             ("a /* in a string, before the probe on the same line", RED_SLASHSTAR_IN_STRING, 2),
         ])
+
+
+# The edit each red row ends with, after ". To clear it: ".
+HISTORY_EDIT = ("set fetch-depth: 0 on this job's checkout step (in a public repo, add filter: blob:none to keep it quick). "
+                "After a force push the old commit is gone: the next push clears it")
+REFETCH_EDIT = "rerun this job; if it fails again, remove filter: blob:none from its checkout step"
+FILE_EDIT = ("mend the named file so that it parses and is UTF-8; if the file is right, the reader in claude-settings "
+             "lint/check_comment_narration.py is wrong, so report it there")
+COPY_EDIT = "use the whole action: swlshiv/claude-settings/actions/code-check@stable"
+ERROR = "::error title=code-check::"
+BASE_UNKNOWN = "code-check: base unknown: "
+# Swift needs no tool on PATH, and the comment check reads it, so these cases run with no ruff, mypy or tsc.
+SWIFT_NEXT = "let a = 1\nlet b = 2\n"
+SWIFT_REPO = {".code-check.json": config([]), "a.swift": SWIFT_BASE}
+NOT_UTF8 = b"// \xff\n"
+
+
+class UnknownIsRedInCI(unittest.TestCase):
+    """Decision ci-unknown-is-red: with env CI set, each read the Code check could not make ends the run red, on a row that
+    says what could not be read and the edit that clears it. Without CI the same read prints unknown and fails nothing.
+    An event with nothing to judge says `skipped` and stays green."""
+
+    def assert_red(self, rc, out, start, edit, says=""):
+        rows = [r for r in out.splitlines() if r.startswith(ERROR + start)]
+        self.assertTrue(rows, "no red row starts %r, so an unknown read ends green:\n%s" % (start, out))
+        self.assertIn(says, rows[0], out)
+        self.assertTrue(rows[0].endswith(". To clear it: " + edit), "the row names another edit, or none:\n" + rows[0])
+        self.assertNotEqual(rc, 0, out)
+
+    def assert_printed_only(self, rc, out, *needles):
+        self.assertTrue(one_line_with(out, *needles), "no line holds %r:\n%s" % (needles, out))
+        self.assertNotIn(ERROR, out, out)
+        self.assertEqual(rc, 0, out)
+
+    def test_base_missing_from_a_shallow_clone(self):
+        files = {"a.swift": SWIFT_NEXT}
+        rc, out = check(files, base_files={".code-check.json": SCOPE_ON, "a.swift": SWIFT_BASE}, shallow=True, CI="true")
+        for start, says in (("comment check: unknown, ", ""),
+                            ("code-check: list shrink check unknown: base ", "is not in this clone"),
+                            ("scope-before-subject check: unknown, ", "")):
+            with self.subTest(row=start):
+                self.assert_red(rc, out, start, HISTORY_EDIT, says)
+        rc, out = check(files, base_files={".code-check.json": SCOPE_ON, "a.swift": SWIFT_BASE}, shallow=True)
+        for needles in (("comment check: unknown",), ("list shrink check unknown: base", "is not in this clone"),
+                        ("scope-before-subject check: unknown",)):
+            with self.subTest(without_ci=needles[0]):
+                self.assert_printed_only(rc, out, *needles)
+
+    def test_main_missing_from_the_clone(self):
+        base = {".code-check.json": config([])}
+        rc, out = check({"b.swift": SWIFT_BASE}, base_files=base, main="1" * 40, CI="true")
+        self.assert_red(rc, out, "code-check: list shrink check unknown: main ", HISTORY_EDIT, "is not in this clone")
+        rc, out = check({"b.swift": SWIFT_BASE}, base_files=base, main="1" * 40)
+        self.assert_printed_only(rc, out, "list shrink check unknown: main", "is not in this clone")
+
+    def test_main_with_no_merge_base(self):
+        rc, out = check({"b.swift": SWIFT_BASE}, base_files=SWIFT_REPO, main_files={"c.swift": SWIFT_BASE},
+                        orphan=True, CI="true")
+        self.assert_red(rc, out, "code-check: list shrink check unknown: main ", HISTORY_EDIT, "shares no merge-base with HEAD")
+
+    def test_comment_check_on_a_base_with_no_merge_base(self):
+        rc, out = check({"a.swift": SWIFT_NEXT}, base_files=SWIFT_REPO, orphan=True, CI="true")
+        self.assert_red(rc, out, "comment check: unknown, ", HISTORY_EDIT)
+
+    def test_added_file_that_is_not_utf8_reds_the_comment_check(self):
+        rc, out = check({"bad.swift": NOT_UTF8}, base_files=SWIFT_REPO, CI="true")
+        self.assert_red(rc, out, "comment check: unknown, ", FILE_EDIT, "bad.swift: cannot read")
+
+    def test_added_test_file_that_is_not_utf8_reds_the_scope_check(self):
+        rc, out = check({MARK: b"// \xff\nconst a = 1;\n"}, base_files={".code-check.json": SCOPE_ON}, CI="true")
+        self.assert_red(rc, out, "scope-before-subject check: unknown, ", FILE_EDIT, MARK)
+
+    def test_helper_missing_from_the_copy_of_the_action(self):
+        gone = os.path.join(RUN_FOLDER, "no-such-copy", "gone_check.py")
+        base = "1" * 40
+        calls = (("comment check: unknown, ", "COMMENT_CHECK", gone, code_check.comment_check),
+                 ("list-lines check: unknown, ", "LIST_LINES_CHECK", gone, code_check.list_lines_check),
+                 ("scope-before-subject check: unknown, ", "lint_homes", lambda: None, code_check.scope_before_subject_check))
+        for start, name, stand_in, call in calls:
+            with self.subTest(row=start), mock.patch.dict(os.environ, {"CI": "true"}), \
+                    mock.patch.object(code_check, name, stand_in):
+                rows = call(RUN_FOLDER, base, [])
+                self.assertEqual(len(rows), 1, "a helper the copy lacks returns no failure: %r" % rows)
+                self.assertTrue(rows[0].startswith(start), rows[0])
+                self.assertIn("is not in this copy of the action. To clear it: ", rows[0])
+                self.assertTrue(rows[0].endswith(". To clear it: " + COPY_EDIT), rows[0])
+
+    def test_the_actions_own_unread_standard_names_the_copy_edit(self):
+        standard = os.path.normpath(STANDARD)
+        helper = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "standin_check.py")
+        with open(helper, "w", encoding="utf-8") as f:
+            f.write("import sys\nprint(%r, file=sys.stderr)\nsys.exit(2)\n"
+                    % ("UNKNOWN: %s: cannot read: no such file (base HEAD)" % standard))
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            git(d, "init", "-q", "-b", "main")
+            git(d, "commit", "-qm", "base", "--allow-empty")
+            with mock.patch.dict(os.environ, {"CI": "true"}), mock.patch.object(code_check, "COMMENT_CHECK", helper):
+                rows = code_check.comment_check(d, head(d), [])
+        self.assertEqual(len(rows), 1, "an unread standard returns no failure: %r" % rows)
+        self.assertTrue(rows[0].endswith(". To clear it: " + COPY_EDIT), rows[0])
+
+    def test_old_file_that_cannot_be_fetched_names_the_refetch_edit(self):
+        base = {".code-check.json": config(["a.py", "b.py"]), "a.swift": SWIFT_BASE}
+        files = {".code-check.json": config(["a.py"]), "a.swift": SWIFT_NEXT}
+        rc, out = check(files, base_files=base, blobless=True, reachable=False, CI="true")
+        for start in ("comment check: unknown, ", "list shrink check unknown: base "):
+            with self.subTest(row=start):
+                self.assert_red(rc, out, start, REFETCH_EDIT)
+
+    def test_empty_base_on_a_pull_request_or_queue_run_is_red_once(self):
+        # compliance_probes holds the one value that gives the action its base on each event.
+        import compliance_probes
+        for event in ("pull_request", "merge_group"):
+            with self.subTest(event=event):
+                rc, out = check({"a.swift": SWIFT_BASE}, send_base=False, CI="true", GITHUB_EVENT_NAME=event)
+                self.assert_red(rc, out, BASE_UNKNOWN, "under this step's with:, set base: " + compliance_probes.CI_BASE_VALUE,
+                                "a %s run has a base commit, and this call passed none" % event)
+                self.assertEqual(len([r for r in out.splitlines() if r.startswith(BASE_UNKNOWN)]), 1, out)
+
+    def test_list_lines_with_a_missing_base_names_the_check_and_the_edit(self):
+        rc, out = check({"a.swift": SWIFT_BASE}, base="1" * 40, extra=("--list-lines",), CI="true")
+        self.assert_red(rc, out, "list-lines check: unknown, ", HISTORY_EDIT, "not in this clone")
+
+    def assert_skipped(self, rc, out):
+        for row in ("comment check: skipped, no base commit, so there is no added line to judge",
+                    "scope-before-subject check: skipped, no base commit, so there is no added line to judge",
+                    "list-lines check: skipped, no base commit, so there is no added line to judge",
+                    "code-check: list shrink check against base: skipped, no base commit to compare with",
+                    "code-check: list shrink check against main: skipped, no main commit to compare with"):
+            with self.subTest(row=row):
+                self.assertIn(row, out.splitlines(), out)
+        self.assertNotIn("unknown", out, out)
+        self.assertEqual(rc, 0, out)
+
+    def test_event_with_no_base_says_skipped_and_stays_green(self):
+        files = {".code-check.json": SCOPE_ON, "a.swift": SWIFT_BASE}
+        # main as the action sends it when the event names no default branch.
+        for event, base, main in (("schedule", None, "origin/"), ("workflow_dispatch", None, None), ("push", "0" * 40, None),
+                                  ("push", None, None)):
+            with self.subTest(event=event, base=base, main=main):
+                rc, out = check(files, base=base, main=main, send_base=base is not None, extra=("--list-lines",),
+                                CI="true", GITHUB_EVENT_NAME=event)
+                self.assert_skipped(rc, out)
+
+    def test_full_read_passes(self):
+        rc, out = check({"a.swift": SWIFT_NEXT}, base_files=SWIFT_REPO, main="HEAD~1", CI="true",
+                        GITHUB_EVENT_NAME="pull_request")
+        self.assertIn("comment check: pass", out.splitlines(), out)
+        self.assertNotIn("unknown", out, out)
+        self.assertEqual(rc, 0, out)
 
 
 def tearDownModule():

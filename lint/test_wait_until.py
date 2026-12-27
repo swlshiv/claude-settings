@@ -11,7 +11,7 @@ While it waits, it prints "wait-until: still waiting until TIME, <s>s" every $WA
 Bounds. A case that waits is judged against the instant the test itself sets, not against a duration it
 guesses: a helper that returns before that instant fails. Load cannot make a lower bound false, so only
 lower bounds read the clock. The one upper bound on a wait is the subprocess timeout. A case that must not
-wait allows AT_ONCE seconds.
+wait asserts the line or exit code that only the path before the wait loop gives.
 """
 import math
 import os
@@ -30,7 +30,6 @@ RUN_FOLDER = _test_temp.run_folder()  # one run folder per test run, removed at 
 HELPER = os.environ.get("WAIT_UNTIL_UNDER_TEST") or os.path.join(HERE, "..", "bin", "wait-until")
 HEARTBEAT_LINE = "wait-until: still waiting"  # the heartbeat starts with this
 EXIT_REACHED, EXIT_TIMEOUT, EXIT_BAD = 0, 124, 2
-AT_ONCE = 5  # seconds: a case that must not wait returns well inside this
 Result = namedtuple("Result", "rc out end_wall elapsed")
 
 
@@ -89,7 +88,7 @@ class T(unittest.TestCase):
     def test_time_already_past_exits_0_at_once(self):
         r = run_helper([iso_utc(time.time() - 60)])
         self.assertEqual(r.rc, EXIT_REACHED, r.out)
-        self.assertLess(r.elapsed, AT_ONCE, "did not return at once: " + r.out)
+        self.assertIn("is already past", r.out, "did not return at once")
 
     def test_time_with_a_numeric_offset_is_read(self):
         """A zone given as an offset is a zone: a past time with +02:00 returns at once, exit 0."""
@@ -97,7 +96,7 @@ class T(unittest.TestCase):
         text = datetime.fromtimestamp(time.time() - 60, local).strftime("%Y-%m-%dT%H:%M:%S+02:00")
         r = run_helper([text])
         self.assertEqual(r.rc, EXIT_REACHED, "the offset form was refused or waited: %r" % (r.out,))
-        self.assertLess(r.elapsed, AT_ONCE, "did not return at once: " + r.out)
+        self.assertIn("is already past", r.out, "did not return at once")
 
     # A time two seconds ahead holds until that time, then exits 0.
     def test_time_two_seconds_ahead_exits_0_no_earlier_than_that_time(self):
@@ -117,19 +116,16 @@ class T(unittest.TestCase):
         naive = datetime.fromtimestamp(time.time() + 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
         r = run_helper([naive])
         self.assertEqual(r.rc, EXIT_BAD, "a time with no zone was not refused: rc %r, %r" % (r.rc, r.out))
-        self.assertLess(r.elapsed, AT_ONCE, "waited on a time with no zone: " + r.out)
 
     def test_bad_time_exits_2_at_once(self):
         for text in ("tomorrow", "2026-13-40T99:00:00Z", ""):
             with self.subTest(time=text):
                 r = run_helper([text])
                 self.assertEqual(r.rc, EXIT_BAD, "time %r: rc %r, %r" % (text, r.rc, r.out))
-                self.assertLess(r.elapsed, AT_ONCE, "time %r: did not return at once" % (text,))
 
     def test_no_time_exits_2_at_once(self):
         r = run_helper([])
         self.assertEqual(r.rc, EXIT_BAD, r.out)
-        self.assertLess(r.elapsed, AT_ONCE, "did not return at once: " + r.out)
 
     # Heartbeat: a long, quiet wait must not draw a false stall alarm, so check for at least one beat, never a count.
     def test_heartbeat_while_waiting(self):
