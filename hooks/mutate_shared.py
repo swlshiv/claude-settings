@@ -1894,12 +1894,21 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 finally:
                     shutil.rmtree(temp, ignore_errors=True)
 
-            def clean_run(dest, suite):
-                """The kind of `suite` on the clean source, run once. None when the deadline ended the run."""
+            def renew(box):
+                """A new checkout in place of `box[0]`. A suite that failed or was killed runs no clean-up, so what it
+                left there can turn a later run red. The new one is made first: a refused checkout must not leave the
+                queue empty."""
+                old, box[0] = box[0], new_checkout()
+                with checkout_lock:
+                    _drop_checkout(repo, old)
+
+            def clean_run(box, suite):
+                """The kind of `suite` on the clean source, run once in the checkout `box[0]`, which must be unused since
+                its last failed run. None when the deadline ended the run."""
                 with clean_locks[suite]:
                     if suite not in clean_kinds:
                         try:
-                            kind, seconds = run_suite(dest, suite)
+                            kind, seconds = run_suite(box[0], suite)
                         except RuntimeError:
                             if expired.is_set():
                                 return None
@@ -1908,6 +1917,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                             return None
                         clean_kinds[suite] = kind
                         if kind != "pass":
+                            renew(box)
                             row["unusable"][suite] = "not green on the clean source (%s)" % kind
                         if progress:
                             with progress_lock:
@@ -1945,18 +1955,14 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                         progress("  suite run %s: %s  %s  on %s:%d, %.1fs, %d of %d runs left"
                                  % (_progress_name(), "stopped" if stopped else RUN_WORDS[kind], suite, path,
                                     _line_of(label), seconds, left, len(pairs)))
-                if stopped or kind == "timeout":
-                    # A killed suite runs no clean-up, so what it left in its checkout can turn a later suite red. The
-                    # new one is made first: a refused checkout must not leave the queue empty.
-                    old, box[0] = box[0], new_checkout()
-                    with checkout_lock:
-                        _drop_checkout(repo, old)
+                if stopped or kind != "pass":
+                    renew(box)  # before any clean run, and before the next mutant takes this checkout
                 if stopped:
                     return
                 if kind != "pass":
                     if state["killed"]:
                         return
-                    green = clean_run(box[0], suite)
+                    green = clean_run(box, suite)
                     if green is None or (kind != "assert" and expired.is_set()):
                         state["cut"] = True  # the deadline killed a run: it says nothing about the mutant
                         return
