@@ -1308,6 +1308,8 @@ LOG_RULE_FAMILY = (
     ("merge-checks: a merge tool that exits at import", "merge"),
     ("merge-checks: a gh that never answers", "merge"),
     ("powershell: a backslash path survives", "paths"),
+    ("drive-path: off Windows", "paths"),
+    ("drive-path: on Windows", "paths"),
     ("wsl: a PowerShell script tag keeps its backslashes", "wsl"),
     ("wsl: a split segment keeps the PowerShell tag", "wsl"),
     ("log: an unreadable subject", "shared-tree"),
