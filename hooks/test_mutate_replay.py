@@ -1595,7 +1595,9 @@ CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-        "lockfile": "package-lock.json", "link": "node_modules"}),
+        "lockfile": "package-lock.json", "link": "node_modules",
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "select": ["python3", "{settings}/lint/shared_picker.py", "--profile", "mailaudit", "{path}"]}),
     ("home", "js", "web/model.js", "web/model.test.js", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": None, "lockfile": None, "select": HOME_SELECT_PIN}),
@@ -1701,7 +1703,7 @@ def known_profile_keys():
     banchi = mutate_guard.REPLAY_PROFILES.get("banchi", {})
     entries = [mutate_guard.REPLAY_PROFILES.get("claude_settings", {}), mutate_guard.REPLAY_PROFILES.get("q_max", {}),
                banchi, *banchi.get("parts", {}).values()]
-    return set().union(*entries, {"pick_only", "picks"})
+    return set().union(*entries, {"pick_only", "picks", "last_resort"})
 
 
 def child_pattern(profile, field, label):
