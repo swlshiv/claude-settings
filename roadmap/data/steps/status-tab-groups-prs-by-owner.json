@@ -1,13 +1,12 @@
 {
  "id": "status-tab-groups-prs-by-owner",
  "title": "The Status tab's pull request list is grouped by owner and fed again",
- "status": "todo",
+ "status": "done",
  "phase": "next",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-26T13:27:38-06:00",
+ "updatedAt": "2026-12-26T19:07:14-06:00",
  "why": "Old owner answer, item 964. The list is flat, and roadmap/live, its feed, has not changed since Nov 18 (3d585f91d9).",
- "note": "Fix the feed first, then group by owner. Scout Dec 26: card 964 pick c stands; the Status tab shows no pull request list today.",
- "source": "audit of saved page answers, Dec 24",
- "paused": "Waits for the page move, under ruling own-live-file-park-and-stop-line (the live feed is parked until then)."
+ "note": "Done check green on main: #5928 and #5945. Page republished with the live pull request list at 19:06 CST Dec 26.",
+ "source": "audit of saved page answers, Dec 24"
 }
