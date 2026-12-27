@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 945ea418e5fb9002c0a0b994dfff1ff76874e30f
+Built from commit a1e06d3bc93715dbdb5251179be98842c074225c
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -55,6 +55,7 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 | `hooks/local_time.py` | hook | UserPromptSubmit | - | - | no model | n/a | Tells the session the time in US Central, and saves the owner's message to the session's inbox file (decision owner-feedback-inbox). A prompt whose first word is `override` also grants a one-act owner override, and the rest is the reason, logged to guard.log. `override <n>[m\|h]` and `override off` mean that only as the whole prompt. The owner's `in service <name>`, `in service here <name>` and `in service off [<name>]` words print one line too (override.grant_service; decision in-service). The owner's `brake light\|normal\|turbo [8h\|30m]` words write the load brake's mode file and print one line too (override.grant_mode; decision machine-load-brake). A plain typed ask that holds the word `override` may grant one too, after a model call (decision owner-override; hooks/override.py). It prints one more line. When the session's folder is gone, it also prints a line that says so. When a typed message ends a `!!` or `??` title code, it prints the rename line (decision session-title-status). |
 | `hooks/start_check.py` | hook | UserPromptSubmit | - | - | no model | n/a | Blocks a started session's first prompt when it runs above Sonnet and no one named that model. - UserPromptSubmit, quiet reports: Blocks a side-session note whose every quoted report opens with the quiet mark (decision start-checks-after-call, "Quiet child reports"). |
 | `hooks/stale_install.py` | hook | UserPromptSubmit | - | - | no model | n/a | UserPromptSubmit hook: reinstall the hooks when the local origin ref moved past the installed sha, and say so. |
+| `hooks/page_built_write.py` | hook | PostToolUse | Artifact\|mcp__claude-artifacts__publish_files\|mcp__claude-artifacts__publish_version | - | no model | n/a | PostToolUse: a republish of the waiting page writes its page-built stamp on the record branch. |
 | `hooks/start_session_audit.py` | hook | PostToolUse | mcp__ccd_session__start_session\|mcp__start-lane__start_lane | - | no model | n/a | PostToolUse audit of a desktop session start (docs/decisions/start-session-not-pretooluse.md). |
 | `hooks/local_time.py` | hook | PostToolUse | ArtifactData | - | no model | n/a | After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line. |
 | `hooks/title_status.py` | hook | PostToolUse | Bash | Bash(*create*) | no model | n/a | after a shell call that opens a pull request, prints the `rev` line. |
