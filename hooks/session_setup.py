@@ -408,15 +408,9 @@ def spawn_runner(tree, lock_fd):
     """Start the detached runner of the background steps. It holds none of this process's streams, and it outlives a
     hook's end. On POSIX it takes over `lock_fd`; on Windows it takes the lock itself once this process lets go."""
     argv = [sys.executable, os.path.abspath(__file__), "runner", "--tree", tree.top]
-    options = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=tree.top)
     if os.name != "nt":
-        _nowindow.Popen(argv + ["--lock-fd", str(lock_fd)], start_new_session=True, pass_fds=(lock_fd,), **options)
-        return
-    group = subprocess.CREATE_NEW_PROCESS_GROUP
-    try:
-        _nowindow.Popen(argv, creationflags=group | 0x01000000, **options)  # CREATE_BREAKAWAY_FROM_JOB
-    except OSError:  # the job this process is in allows no breakaway
-        _nowindow.Popen(argv, creationflags=group, **options)
+        argv += ["--lock-fd", str(lock_fd)]
+    _nowindow.spawn_detached(argv, cwd=tree.top, pass_fds=(lock_fd,))
 
 
 def start(tree, stream=None):

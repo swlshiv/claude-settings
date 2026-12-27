@@ -693,6 +693,15 @@ def _ref_from_files(common: str, ref: str):
     return text if _is_hex_id(text) else None
 
 
+def ref_from_files(top: str, ref: str):
+    """The commit REF names in TOP's clone, read from its loose file or packed-refs, or None. No git is spawned."""
+    try:
+        common = _common_dir_from_files(top)
+        return None if common is None else _ref_from_files(common, ref)
+    except Exception:
+        return None  # an unread file is no answer, never a wrong one
+
+
 def tips_from_files(top: str, ref: str):
     """(the commit of TOP's branch, the commit of REF), read from files alone, or None: a detached or unborn HEAD, no
     REF, or a layout or file that only git can read. No git is spawned."""

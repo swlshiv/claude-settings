@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import string
+import sys
 from typing import Any, Mapping, Optional
 
 # The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
@@ -504,6 +505,18 @@ def config_dir() -> str:
     return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(
         os.path.expanduser("~"), ".claude"
     )
+
+
+def user_cache_folder() -> str:
+    """The user's cache folder: macOS ~/Library/Caches, Windows %LOCALAPPDATA%, else an absolute $XDG_CACHE_HOME or
+    ~/.cache. The temp folder is no home for a cache: macOS empties it of old files."""
+    home = os.path.expanduser("~")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Caches")
+    if os.name == "nt":
+        return os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+    xdg = os.environ.get("XDG_CACHE_HOME", "")
+    return xdg if os.path.isabs(xdg) else os.path.join(home, ".cache")  # the XDG standard ignores a relative path
 
 
 def refusals_path(session_id: object) -> Optional[str]:
