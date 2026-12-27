@@ -8465,6 +8465,19 @@ class LinesUncommitted(AlignedSteps, unittest.TestCase):
         repo.write(self.RULE, "- A changed rule.\n", stage=False)
         self.assert_named(repo, self.RULE, lines=LINES_CHECKED + "\n")
 
+    def test_a_merge_in_progress_names_no_file_only_the_base_changed(self):
+        """Once the merge commit is made, base...HEAD does not hold such a file, so it owes no line."""
+        repo = self.clean()
+        repo.git("checkout", "-q", "main").write(self.RULE, "- The base's changed rule.\n").commit("base moves")
+        repo.git("push", "-q", "origin", "main")
+        repo.base_sha = commit_sha(repo.root, "HEAD")
+        repo.git("checkout", "-q", "pr").git("merge", "-q", "--no-commit", "--no-ff", "main")
+        self.assertEqual(lines_run(repo.root, repo.base_sha), (0, "", ""),
+                         "a rule file that only the base changed is named during its merge")
+        new = "docs/rules/in-merge.md"  # control: the branch's own new file is still named during the merge
+        repo.write(new, "- A new rule.\n", stage=False)
+        self.assertNotIn(self.RULE, self.assert_named(repo, new), "the line names the file that only the base changed")
+
     def test_nothing_uncommitted_that_the_mode_judges_stays_silent(self):  # green controls
         for label, change in (
                 ("a clean checkout", lambda repo: None),

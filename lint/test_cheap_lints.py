@@ -360,7 +360,7 @@ class CheapLints(unittest.TestCase):
     def test_records_step_without_a_pr_body_prints_each_owed_rules_checked_line(self):
         """With no PR body, the records step is not run and the owed lines print under its not-run line. The plain run reads the open
         pull request of the branch once, through gh; --diff reads no GitHub at all, even when gh would answer a body.
-        A rule file that no commit holds takes no owed line away."""
+        A rule file that no commit holds takes no owed line away, and the lines mode's line that names it prints too."""
         for label, args, gh, reason in (("plain, no PR open for the branch", [], ("none", None), "no open pull request for branch"),
                                         ("plain, an uncommitted rule file", [], ("none", None), "no open pull request for branch"),
                                         ("plain, the PR read fails", [], ("fail", None), "(unknown: the open pull request could not be read"),
@@ -380,6 +380,9 @@ class CheapLints(unittest.TestCase):
                 self.assertIn(reason, lines[not_run[0]], "the not-run line does not give its reason, %s: %r" % (label, lines[not_run[0]]))
                 missing = [line for line in OWED_LINES if line not in lines]
                 self.assertEqual(ascii_text(missing), [], "no owed line with no PR body: %a, in %a" % (missing, lines))
+                if "uncommitted" in label:
+                    self.assertTrue(any("not committed" in line and "docs/rules/dirty.md" in line for line in lines),
+                                    "no line names the uncommitted rule file beside the owed lines: %a" % ascii_text(lines))
                 self.assertTrue(all(i > not_run[0] for i, line in enumerate(lines) if line in OWED_LINES),
                                 "an owed line is not under the not-run line: %a" % lines)
                 self.assertEqual(rc, 0, "exit %d with owed lines and no PR body: an owed line must not change the exit" % rc)
@@ -395,13 +398,19 @@ class CheapLints(unittest.TestCase):
 
     def test_no_owed_record_prints_no_rules_checked_line(self):  # control: the same fixture with nothing owed prints no such line
         moved = owed_files(OWED_RECORD_CHANGED, OWED_CITES_CHANGED)
-        for label, head_files in (("no record changed", ()), ("each record changed with its citing sentence", moved)):
+        for label, head_files in (("no record changed", ()), ("each record changed with its citing sentence", moved),
+                                  ("an uncommitted rule file and no committed line", ())):
             with self.subTest(case=label):
                 case = new_case()
                 repo = owed_repo(case, head_files=head_files)
                 _, premise = owed_lines_run(repo, case)
                 self.assertEqual(ascii_text(premise), [], "premise: the lines mode owes lines when %s: %a" % (label, premise))
+                if "uncommitted" in label:
+                    write_files(repo, [("docs/rules/dirty.md", "- A rule that no commit holds.\n")])
                 rc, lines = run_repo(repo, case, CHEAP)
+                if "uncommitted" in label:
+                    self.assertTrue(any("not committed" in line and "docs/rules/dirty.md" in line for line in lines),
+                                    "no line names the uncommitted rule file when no line is owed yet: %a" % ascii_text(lines))
                 self.assertEqual(rc, 0, "exit %d when %s, want 0: nothing is owed" % (rc, label))
                 self.assertEqual(ascii_text([line for line in lines if line.startswith("Rules checked:")]), [],
                                  "a Rules checked line when %s: %a" % (label, lines))
