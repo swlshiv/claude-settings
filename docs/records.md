@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit ada1bcc2a45eb91f38803450448722e353ec5c33
+Built from commit f1eb3d5f2ec9db9679a26e1f216c57d09a4ae756
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -614,8 +614,8 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-screens-by-hand` | The rule: Each screen is checked at every size and theme it ships in (rule verification-screens-verdict). | [`docs/debts/child-screens-by-hand.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-screens-by-hand.md) |
 | `child-secrets` | The rule: Secrets (tokens, keys, passwords, certificates) stay out of every repo. | [`docs/debts/child-secrets.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-secrets.md) |
 | `child-self-hosted-run` | The rule: A public repo avoids a self-hosted runner; where a record allows one, fork pull requests need approval. | [`docs/debts/child-self-hosted-run.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-self-hosted-run.md) |
-| `child-shared-check-idle` | The rule: Each shared check runs on the child's pull requests and merge queue. | [`docs/debts/child-shared-check-idle.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-shared-check-idle.md) |
-| `child-shared-check-narrow` | The rule: A child's code-check call passes `base:`, and no shared check is narrowed or made report-only by its `with:` inputs. | [`docs/debts/child-shared-check-narrow.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-shared-check-narrow.md) |
+| `child-shared-check-idle` | Fixed by the item `shared-checks` of the strict `ci` probe: a shared check counts only in a job that the rollup needs, which a ready pull request and the merge queue start. | [`docs/debts/child-shared-check-idle.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-shared-check-idle.md) |
+| `child-shared-check-narrow` | Fixed by the item `shared-checks` of the strict `ci` probe: it reads the inputs of each shared check against `actions/shared-check-inputs.json`, and an input that narrows a check, or a code-check with no `base`, is a gap. | [`docs/debts/child-shared-check-narrow.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-shared-check-narrow.md) |
 | `child-shared-resources` | The rule: A repo's shared-resources declaration names an owner repo, a preflight and valid paths. | [`docs/debts/child-shared-resources.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-shared-resources.md) |
 | `child-stale-cites` | The rule: No tracked Markdown line names a file or Python name that is gone (stale-cites-at-merge). | [`docs/debts/child-stale-cites.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-stale-cites.md) |
 | `child-test-map-gaps` | The rule: Each repo's tests are split and mapped, so no file picks more than half of them and each path has a test. | [`docs/debts/child-test-map-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-map-gaps.md) |
