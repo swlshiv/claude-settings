@@ -952,7 +952,7 @@ def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str
             if pairs and all(workflow_test_steps_only(o, n) for o, n in pairs):
                 return ""
         # `session_id` is the parent's, the same for an agent (decision
-        # an-agent-outside-its-home-tree-must-stop), and so is the id in the scratchpad path.
+        # agent-outside-home-tree-stops), and so is the id in the scratchpad path.
         # Another session's scratchpad is neither this one's nor "outside a repository".
         if in_any_session_scratchpad(full):
             return target

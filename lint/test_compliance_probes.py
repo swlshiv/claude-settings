@@ -8,6 +8,7 @@ folder, a vendored screenshot script, a generated token file, a cited cap and an
 PROBES_UNDER_TEST names the script under test (default: the one beside this file).
 """
 import contextlib
+import glob
 import http.server
 import importlib.util
 import io
@@ -146,10 +147,13 @@ class FixtureRepo(unittest.TestCase):
 
 class Layout(unittest.TestCase):
     def test_not_rolled_out_previews_and_passes(self):
-        code, out = Repo(self).write("src/a.py").run("layout")
+        repo = Repo(self).write("src/a.py")
+        many = layout.folders(repo.root, "record")[0] + "/many.md"  # this child's own record folder
+        code, out = repo.write(many, "# One\n\n# Two\n").run("layout")
         self.assertEqual(code, 0, out)
         self.assertIn("not rolled out", out)
         self.assertIn("preview folder src/", out)
+        self.assertIn("  preview %s: holds many records" % many, out.splitlines(), "no preview line for the file: " + out)
 
     def test_stray_folder_and_missing_core_kind_are_red(self):
         repo = Repo(self).write(EXTRAS, '{"kinds": {}, "rolled-out": true}').write("src/a.py").write("CLAUDE.md")
@@ -5571,19 +5575,20 @@ class WordsSpeed(unittest.TestCase):
 
 
 class Slugs(unittest.TestCase):
-    """The slugs group: the rule fails a slug over 32 characters that a change ADDS against origin/main, in the child's
-    own record folders. Old long slugs are a note, never a scored row. A file list given to check_record_slugs.py skips
-    git, so it would fail every old slug."""
+    """The slugs group: a slug over 32 characters in the child's own record folders or notes folder is one gap item,
+    whether a change adds it against origin/main or main already holds it. The run that judges one change (the child CI
+    step, `--report-only`) stays green on it."""
 
     OLD = ["b" * 33, "c" * 33, "d" * 33, "e" * 33]  # over 32 characters, in git's sort order
 
-    def child(self, rolled=False):
-        """(repo, record folders) of a child clone, its origin/main holding four old long slugs and a short one."""
+    def child(self, rolled=False, old=None):
+        """(repo, record folders) of a child clone, its origin/main holding the `old` long slugs (the four of OLD by
+        default) and a short one."""
         repo = Repo(self, origin=True)
         if rolled:
             repo.write(EXTRAS, '{"kinds": {}, "rolled-out": true}')
         folders = layout.folders(repo.root, "record")  # the child's own folders, never this repo's
-        for slug in self.OLD:
+        for slug in self.OLD if old is None else old:
             repo.write("%s/%s.md" % (folders[0], slug), "# Record\n")
         repo.write("%s/short.md" % folders[0])
         return repo.publish(), folders
@@ -5593,36 +5598,34 @@ class Slugs(unittest.TestCase):
         return [line for line in out.splitlines()[1:] if line[:1].isspace()]
 
     @staticmethod
-    def notes(out):
-        return [line for line in out.splitlines()[1:] if line.strip() and not line[:1].isspace()]
+    def gap(path):
+        return "  %s: gap - slug over 32 characters" % path
 
-    def test_old_long_slugs_alone_are_a_note_and_not_a_gap(self):
+    def test_old_long_slugs_alone_are_each_a_gap(self):
         repo, folders = self.child()
-        repo.branch("work").write("src/a.py").write("%s/%s.md" % (folders[0], self.OLD[0]), "# Record\nedited\n").commit()  # an edit is no add
+        note = "%s/%s.md" % (layout.path(repo.root, "notes"), "n" * 33)
+        repo.write(note).write("%s/%s.md" % (folders[0], "s" * 32)).publish()  # a note name too; 32 characters pass
         code, out = repo.run("slugs")
-        self.assertEqual(code, 0, out)
-        self.assertTrue(head(out).startswith("slugs: in shape"), out)
-        self.assertEqual(self.items(out), [], out)
-        notes = self.notes(out)
-        self.assertEqual(len(notes), 1, out)  # one line, as the words group's `unread:` line is one
-        self.assertRegex(notes[0], r"\b4\b")
-        self.assertTrue(all(slug in notes[0] for slug in self.OLD[:3]), notes)
-        self.assertNotIn(self.OLD[3], notes[0])  # the first three names only
+        self.assertEqual(code, 1, "an old long name is not a gap: " + out)
+        self.assertTrue(head(out).startswith("slugs: out"), out)
+        want = [self.gap("%s/%s.md" % (folders[0], slug)) for slug in self.OLD] + [self.gap(note)]
+        self.assertEqual(sorted(self.items(out)), sorted(want), out)
+        # The child CI step judges one change: it warns and never fails on a name main already holds.
+        done = subprocess.run([sys.executable, PROBES, "slugs", repo.root, "--report-only"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "the report-only run fails a change on an old long name: " + done.stdout)
 
-    def test_a_slug_added_against_origin_main_is_red_and_the_old_ones_are_no_item(self):
+    def test_an_added_long_slug_and_each_old_one_is_one_gap(self):
         repo, folders = self.child()
         new = "%s/%s.md" % (folders[0], "f" * 33)
         repo.branch("work").write(new).commit()
         code, out = repo.run("slugs")
         self.assertEqual(code, 1, out)
         self.assertTrue(head(out).startswith("slugs: out"), out)
-        items = self.items(out)
-        self.assertEqual(len(items), 1, out)
-        self.assertIn(new, items[0])
-        self.assertFalse(any(slug in line for slug in self.OLD for line in items), out)
+        want = [self.gap("%s/%s.md" % (folders[0], slug)) for slug in self.OLD] + [self.gap(new)]
+        self.assertEqual(sorted(self.items(out)), sorted(want), out)
 
     def test_a_short_slug_added_and_a_long_name_outside_a_record_folder_pass(self):
-        repo, folders = self.child()
+        repo, folders = self.child(old=())
         repo.branch("work").write("%s/%s.md" % (folders[0], "s" * 32))  # 32 characters pass
         repo.write("%s/%s.txt" % (folders[0], "t" * 40)).write("src/%s.md" % ("u" * 40)).commit()  # not a record: a .txt, another folder
         code, out = repo.run("slugs")
@@ -5653,28 +5656,23 @@ class Slugs(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertTrue(head(out).startswith("slugs: unknown"), out)
 
-    def test_probe_output_is_a_scorecard_group_and_old_slugs_land_in_the_notes(self):
+    def test_probe_output_is_a_scorecard_group_and_each_old_slug_is_a_row(self):
         repo, folders = self.child()
-        new = "%s/%s.md" % (folders[0], "f" * 33)
         out = repo.branch("work").write("src/a.py").commit().run("slugs")[1]
         group = load_probes().GROUP_LINE.match(head(out))  # the scorecard's one reader of a group line
         self.assertIsNotNone(group, out)
-        self.assertEqual(group.group(1, 2), ("slugs", "in shape"), out)
+        self.assertEqual(group.group(1, 2), ("slugs", "out"), "old long names leave the group in shape: " + out)
         _, body = Scorecard.run_card(self, Repo(self), out)
-        rows, _, notes = body.partition("## Notes")
-        self.assertIn("| slugs | in shape |", rows)
-        self.assertNotIn("| slugs: ", rows)  # no scored row for an old slug
-        self.assertTrue(all(slug in notes and slug not in rows for slug in self.OLD[:3]), body)
-        out = repo.write(new).commit().run("slugs")[1]  # a new long slug: a scored row, the old ones still notes
-        _, body = Scorecard.run_card(self, Repo(self), out)
-        rows, _, notes = body.partition("## Notes")
+        rows = body.partition("## Notes")[0]
         self.assertIn("| slugs | out |", rows)
-        self.assertEqual(len([r for r in rows.splitlines() if r.startswith("| slugs: ") and new in r]), 1, body)
-        self.assertTrue(all(slug in notes and slug not in rows for slug in self.OLD[:3]), body)
+        scored = [r for r in rows.splitlines() if r.startswith("| slugs: ")]
+        self.assertEqual(len(scored), len(self.OLD), body)
+        for slug in self.OLD:
+            self.assertEqual(len([r for r in scored if slug in r]), 1, body)
 
     def test_a_note_file_name_over_32_characters_is_out_of_shape(self):
         # A note file is a slug too: the notes folder is read with the record folders.
-        repo, _ = self.child()
+        repo, _ = self.child(old=())
         note = "%s/%s.md" % (layout.path(repo.root, "notes"), "n" * 33)
         repo.branch("work").write(note).commit()
         code, out = repo.run("slugs")
@@ -5685,7 +5683,7 @@ class Slugs(unittest.TestCase):
         self.assertIn(note, items[0])
 
     def test_a_valid_note_file_and_the_notes_readme_read_in_shape(self):
-        repo, _ = self.child()
+        repo, _ = self.child(old=())
         folder = layout.path(repo.root, "notes")
         repo.branch("work").write("%s/%s.md" % (folder, "v" * 32)).write("%s/README.md" % folder).commit()
         code, out = repo.run("slugs")
@@ -5694,6 +5692,255 @@ class Slugs(unittest.TestCase):
 
     def test_registered_in_groups(self):
         self.assertIn("slugs", load_probes().GROUPS)
+
+
+class RecordRows(unittest.TestCase):
+    """Four strict readings of a child's records. The item lines the builder prints:
+
+      `  <path>: gap - slug over 32 characters`  (slugs; the cases are in class Slugs)
+      `  <old notes file>:<n>: gap - added or edited after the notes folder came`  (slugs; <n> is the line at HEAD)
+      `  <path>: gap - holds many records`  (layout)
+      `  .claude/layout-extras.json: gap - <the LayoutError, on one line>`  (layout)
+      A missing `holds` path in the owner repo starts `  .claude/layout-extras.json: gap - ` and names the path.
+
+    A slugs run with no record file and no note file is `slugs: n/a`."""
+
+    LATE = "  %s:%d: gap - added or edited after the notes folder came"
+    MANY = "  %s: gap - holds many records"
+    EXTRAS_GAP = "  %s: gap - " % EXTRAS
+    ORIGIN = "https://github.com/me/child.git"
+
+    @staticmethod
+    def items(out):
+        return Slugs.items(out)
+
+    def noted(self, before=("- 1: one", "- 2: two"), note=True):
+        """(repo, old notes file): a child with the old notes file, then (with `note`) its first one-file note."""
+        repo = Repo(self, origin=True)
+        old = layout.path(repo.root, "debt-notes")
+        repo.write(old, "".join(line + "\n" for line in before)).commit("old notes")
+        if note:
+            repo.write("%s/first.md" % layout.path(repo.root, "notes"), "- first: a note\n").commit("first note")
+        return repo, old
+
+    @staticmethod
+    def lines(repo, old, *lines):
+        return repo.write(old, "".join(line + "\n" for line in lines)).publish()
+
+    def rolled_out(self, repo, old):
+        """The old notes file's new path, with the roll-out staged: the mark, and a `git mv` of the file."""
+        repo.write(EXTRAS, json.dumps({"kinds": {}, "rolled-out": True}))
+        new = layout.path(repo.root, "debt-notes")
+        self.assertNotEqual(new, old, "the roll-out moves the old notes file")
+        os.makedirs(os.path.join(repo.root, os.path.dirname(new)), exist_ok=True)
+        repo.git("mv", old, new)
+        return new
+
+    def test_a_line_added_or_edited_after_the_first_note_is_a_gap(self):
+        repo, old = self.noted()
+        self.lines(repo, old, "- 1: one", "- 2: two, edited", "- 3: late")
+        code, out = repo.run("slugs")
+        self.assertEqual(code, 1, "a late line of the old notes file is not a gap: " + out)
+        self.assertEqual(self.items(out), [self.LATE % (old, 2), self.LATE % (old, 3)], out)
+        for case, apart in (("added with the move", False), ("added after the move", True)):
+            with self.subTest(case=case):
+                repo, old = self.noted()
+                new = self.rolled_out(repo, old)
+                if apart:
+                    repo.commit("roll out")
+                self.lines(repo, new, "- 1: one", "- 2: two", "- 3: late")
+                code, out = repo.run("slugs")
+                self.assertEqual((code, self.items(out)), (1, [self.LATE % (new, 3)]), out)
+
+    def test_a_late_line_stays_a_gap_when_every_note_file_is_gone(self):
+        repo, old = self.noted()
+        repo.git("rm", "-q", "%s/first.md" % layout.path(repo.root, "notes")).commit("note done")
+        self.lines(repo, old, "- 1: one", "- 2: two", "- 3: late")
+        code, out = repo.run("slugs")
+        self.assertEqual(self.items(out), [self.LATE % (old, 3)], "the notes folder once came: " + out)
+
+    def test_a_deleted_or_moved_line_and_a_line_from_before_the_notes_are_no_gap(self):
+        for case, before, after, note in (("deleted", ("- 1: one", "- 2: two"), ("- 2: two",), True),
+                                          ("moved", ("- 1: one", "- 2: two"), ("- 2: two", "- 1: one"), True),
+                                          ("no note ever", ("- 1: one",), ("- 1: one", "- 2: two"), False)):
+            with self.subTest(case=case):
+                repo, old = self.noted(before, note)
+                self.lines(repo, old, *after)
+                code, out = repo.run("slugs")
+                self.assertEqual((code, self.items(out)), (0, []), out)
+        with self.subTest(case="added before the first note"):
+            repo, old = self.noted(note=False)
+            repo.write(old, "- 1: one\n- 2: two\n- 3: before\n").commit("more")
+            repo.write("%s/first.md" % layout.path(repo.root, "notes"), "- first: a note\n").publish()
+            code, out = repo.run("slugs")
+            self.assertEqual((code, self.items(out)), (0, []), out)
+        with self.subTest(case="the file moved by the roll-out"):
+            repo, old = self.noted()
+            self.rolled_out(repo, old)
+            repo.publish()
+            code, out = repo.run("slugs")
+            self.assertEqual((code, self.items(out)), (0, []), "a move with no change reads as late lines: " + out)
+
+    def test_a_child_with_no_record_and_no_note_file_is_na(self):
+        repo = Repo(self, origin=True).write("src/a.py").publish()
+        code, out = repo.run("slugs")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(head(out).startswith("slugs: n/a"), "no record and no note file is not n/a: " + out)
+
+    def test_a_shallow_clone_is_unknown_for_the_old_notes_file(self):
+        repo, old = self.noted()
+        self.lines(repo, old, "- 1: one", "- 2: two", "- 3: late")
+        bare = subprocess.run(["git", "-C", repo.root, "remote", "get-url", "origin"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        shallow = Repo(self)
+        shutil.rmtree(shallow.root)
+        url = "file:///" + os.path.abspath(bare).replace(os.sep, "/").lstrip("/")  # a path clone ignores --depth
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", "main", url, shallow.root],
+                       check=True, capture_output=True)
+        code, out = shallow.run("slugs")
+        self.assertEqual(code, 2, "a shallow clone's history reads as complete: " + out)
+        self.assertTrue(head(out).startswith("slugs: unknown"), out)
+
+    def test_a_git_read_of_the_history_that_fails_is_unknown(self):
+        repo, old = self.noted()
+        blob = subprocess.run(["git", "-C", repo.root, "rev-parse", "HEAD:" + old], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        self.lines(repo, old, "- 1: one", "- 2: two", "- 3: late")
+        lost = os.path.join(repo.root, ".git", "objects", blob[:2], blob[2:])  # the file as the first note saw it
+        os.chmod(lost, 0o600)  # git writes objects read-only, which Windows does not remove
+        os.remove(lost)
+        code, out = repo.run("slugs")
+        self.assertEqual(code, 2, "a history git cannot read is judged: " + out)
+        self.assertTrue(head(out).startswith("slugs: unknown"), out)
+
+    def shaped(self, extras=None, origin=None, clone=False):
+        """A rolled-out child that `layout` reads in shape: every core kind, and `extras` keys in its extras file.
+        `origin`: its origin's URL. `clone`: a clone of a bare origin instead, for a `strict` run."""
+        repo = Repo(self, origin=clone).core()
+        kinds = {name: {"path": name} for name in ("src", "scripts")}
+        repo.write(EXTRAS, json.dumps(dict({"kinds": kinds, "rolled-out": True}, **(extras or {}))))
+        return repo.git("remote", "add", "origin", origin) if origin else repo
+
+    @staticmethod
+    def records():
+        kinds = layout.layout()["kinds"]
+        return [kinds[name]["path"] for name in ("decisions", "debts")]
+
+    TWO = "# One\n\nDon't stop at `/*` or `<!--`, and a lone \" here.\n\n# Two\n"
+
+    @staticmethod
+    def crlf(text):
+        return text.replace("\n", "\r\n")
+
+    def recorded(self, texts):
+        """(exit code, out, items) of one `layout` run on a rolled-out child that holds `texts`, {path: text}."""
+        repo = self.shaped()
+        for rel, text in texts.items():
+            repo.write(rel, text)
+        code, out = repo.run("layout")
+        return code, out, self.items(out)
+
+    def test_one_file_that_holds_many_records_is_a_gap(self):
+        folder, debts = self.records()
+        # A `<!--` in mid-line is text, so it hides no heading, whatever `-->` follows.
+        mid = "# One\n\ntext <!--\n# Hidden\n-->\n"
+        shapes = {
+            "comment-mid-line": mid, "comment-mid-line-crlf": self.crlf(mid),
+            "comment-mid-line-and-a-later-arrow": "# One\n\nWrite <!-- first.\n\n# Two\n\n```mermaid\nA --> B\n```\n",
+            "tick-in-a-comment": "# One\n\n<!-- a ` --> b `\n\n# Two\n",
+            "setext": "One\n===\n\nTwo\n===\n",
+            "setext-crlf": self.crlf("One\n===\n\nTwo\n===\n"),
+            "crlf": self.crlf(self.TWO),
+            "bom": "\ufeff# One\n\n# Two\n",
+            "comments-closed": "# One\n\ntext <!-- a --> and <!-- b -->\n# Two\n",
+            "openers-in-inline-code": "# One\n\nWrite `<!--` or ``<pre>`` here.\n# Two\n",
+            "openers-in-a-fence": "# One\n\n```\ntext <!--\n<pre>\n```\n\n# Two\n",
+            "pre-in-a-comment": "# One\n\n<!--\n<pre>\n-->\n\n# Two\n",
+            "pre-closed-on-its-line": "# One\n\n<pre>x</pre>\n\n# Two\n",
+            "after-a-pre": "# One\n\n<pre>\n# no\n</pre>\n\n# Two\n",
+            "comment-after-the-heading": "# One\n\n# Two <!--\n# Hidden\n-->\n",
+        }
+        texts = {"%s/%s.md" % (folder, name): text for name, text in shapes.items()}
+        texts.update({folder + ".md": "# Records\n", debts.upper().replace("DOCS/", "docs/") + ".MD": "# Records\n",
+                      folder + "/many.md": self.TWO, folder + "/upper.MD": self.TWO})
+        code, out, items = self.recorded(texts)
+        self.assertEqual(code, 1, "many records in one file pass: " + out)
+        for rel in texts:
+            with self.subTest(rel=rel):
+                self.assertIn(self.MANY % rel, items, "%s holds many records and is no gap" % rel)
+        self.assertEqual(len(items), len(texts), out)
+
+    def test_fenced_headings_and_files_outside_the_record_folders_hold_one_record(self):
+        folder = self.records()[0]
+        fenced = ("# One\n\n## Part\n\n```sh\n# a comment\n```\n\n~~~\n# another\n~~~\n\n"
+                  "````md\n```\n# inside the longer fence\n```\n````\n\n#hashtag\n")
+        comment = "# One\n\n<!--\n# Hidden\n-->\n"
+        pre = '# One\n\n<pre lang="sh">\n# Hidden\n</pre>\n'
+        front = "---\n# a YAML comment\n---\n# One\n"
+        shapes = {
+            "fenced": fenced, "fenced-crlf": self.crlf(fenced),
+            "unclosed-fence": "# One\n\n```\n# Two\n",
+            "comment": comment, "comment-crlf": self.crlf(comment),
+            "comment-reopened": "# One\n\n<!-- a --> b <!--\n# Hidden\n-->\n",
+            "pre": pre, "pre-crlf": self.crlf(pre),
+            "front-matter": front, "front-matter-crlf": self.crlf(front),
+            "front-matter-bom": "\ufeff" + front,
+        }
+        texts = {"%s/%s.md" % (folder, name): text for name, text in shapes.items()}
+        texts.update({kind_path("todo"): self.TWO, "docs/index.md": self.TWO})
+        code, out, items = self.recorded(texts)
+        for rel in texts:
+            with self.subTest(rel=rel):
+                self.assertNotIn(self.MANY % rel, items, "%s holds one record and is a gap" % rel)
+        self.assertEqual((code, out.strip()), (0, "layout: in shape"))
+
+    ENTRY = {"name": "box", "owner": "me/child", "preflight": "scripts/preflight.sh"}
+
+    def shared(self, files=(), origin=ORIGIN, **entry):
+        item = {key: value for key, value in dict(self.ENTRY, **entry).items() if value is not None}
+        repo = self.shaped({"shared-resources": [item]}, origin)
+        for rel in files:
+            repo.write(rel)
+        return repo
+
+    def extras_gap(self, repo):
+        """The one item of a `layout` run that is out for the extras file alone."""
+        code, out = repo.run("layout")
+        self.assertEqual(code, 1, "a bad shared-resources entry passes: " + out)
+        items = self.items(out)
+        self.assertEqual(len(items), 1, out)
+        self.assertTrue(items[0].startswith(self.EXTRAS_GAP), out)
+        return items[0]
+
+    def test_a_shared_resources_entry_the_layout_refuses_is_a_gap(self):
+        for case, repo in (("no preflight", self.shared(preflight=None)),
+                           ("preflight file absent in the owner repo", self.shared()),
+                           ("preflight outside the repo", self.shared(preflight="../out.sh"))):
+            with self.subTest(case=case):
+                with self.assertRaises(layout.LayoutError) as refused:
+                    layout.shared_resources(repo.root)
+                line = self.extras_gap(repo)
+                reason = " ".join(str(refused.exception).split()).split(os.path.basename(EXTRAS) + ": ", 1)[1]
+                self.assertTrue(line.endswith(reason), "the item does not give the layout's reason: " + line)
+                self.assertNotIn(os.path.basename(repo.root), line, "the item prints the machine's path to the child")
+
+    def test_a_holds_path_the_owner_repo_lacks_is_a_gap(self):
+        line = self.extras_gap(self.shared(files=("scripts/preflight.sh",), holds="scripts/gone"))
+        self.assertIn("scripts/gone", line)
+
+    def test_a_good_entry_and_paths_of_another_repo_print_nothing(self):
+        both = ("scripts/preflight.sh", "scripts/held/a.sh")
+        for case, repo in (("owner with both paths", self.shared(files=both, holds="scripts/held")),
+                           ("holds written with a backslash", self.shared(files=both, holds="scripts\\held\\a.sh")),
+                           ("another repo owns them", self.shared(owner="me/other", holds="scripts/held"))):
+            with self.subTest(case=case):
+                code, out = repo.run("layout")
+                self.assertEqual((code, out.strip()), (0, "layout: in shape"))
+
+    def test_a_child_with_no_github_origin_cannot_judge_the_preflight(self):
+        code, out = self.shared(origin=None).run("layout")
+        self.assertEqual(code, 2, "an unjudged preflight reads as a verdict: " + out)
+        self.assertTrue(head(out).startswith("layout: unknown"), out)
 
 
 class LiveHooks(unittest.TestCase):
@@ -6689,6 +6936,19 @@ class ProbesText(unittest.TestCase):
         self.assertTrue(git_rows and all("compliance_probes.py slugs" in row for row in git_rows), git_rows)
         # A file list makes check_record_slugs.py skip git, so it fails every old slug.
         self.assertEqual(re.findall(r"check_record_slugs\.py[^\n|]*\*\.md", text), [])
+
+    def test_a_role_or_skill_that_judges_one_change_runs_slugs_and_layout_report_only(self):
+        root = os.path.dirname(os.path.dirname(PROBES_MD))  # skills/
+        paths = glob.glob(os.path.join(os.path.dirname(root), "agents", "*.md")) + glob.glob(os.path.join(root, "*", "SKILL.md"))
+        runs = []
+        for path in paths:
+            with open(path, encoding="utf-8") as handle:
+                # A command ends at its code span's backtick or at the end of its line.
+                runs += [(os.path.basename(path), found) for found in
+                         re.findall(r'compliance_probes\.py"? (?:slugs|layout)\b[^`\n]*', handle.read())]
+        self.assertIn("record-writer.md", [name for name, _ in runs], "the scan finds no run of slugs or layout")
+        bare = [run for run in runs if "--report-only" not in run[1]]
+        self.assertEqual(bare, [], "a run that judges one change fails on the child's old names without --report-only")
 
     def test_probes_fall_back_to_python(self):
         text = self.text()
@@ -9113,6 +9373,28 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
         code, lines = result
         self.assertEqual(code, 1, "want exit 1: %r" % (lines,))
         self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), %d unknown;" % (misses, unknown)), lines)
+
+    def gaps_counted(self, repo, group, misses):
+        code, lines = self.strict(repo, real=(group,))[:2]
+        self.assertEqual(code, 1, "strict passes the gaps: %r" % (lines,))
+        self.assertTrue(lines[-1].startswith(self.FAIL + "%d miss(es), 0 unknown;" % misses), lines)
+
+    def test_strict_counts_each_record_gap_as_its_own_miss(self):
+        with self.subTest(case="two long names"):
+            repo = Repo(self, origin=True)
+            folder = layout.folders(repo.root, "record")[0]
+            for slug in ("b" * 33, "c" * 33):
+                repo.write("%s/%s.md" % (folder, slug))
+            self.gaps_counted(self.child(repo=repo), "slugs", 2)
+        with self.subTest(case="two late lines"):
+            repo, old = RecordRows.noted(self)
+            repo.write(old, "- 1: one\n- 2: two\n- 3: late\n- 4: later\n")
+            self.gaps_counted(self.child(repo=repo), "slugs", 2)
+        with self.subTest(case="two files of many records"):
+            repo = RecordRows.shaped(self, clone=True)
+            for folder in RecordRows.records():
+                repo.write(folder + "/many.md", RecordRows.TWO)
+            self.gaps_counted(self.child(repo=repo), "layout", 2)
 
     def test_a_lag_item_is_a_miss_and_each_one_counts(self):
         code, lines = self.lag_strict(self.lagging())  # control: a child that lags in nothing passes

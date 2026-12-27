@@ -1,8 +1,9 @@
 # An open-PR clash stops every ready check after it, so each clash costs one round
 
-- **What.** An open-PR clash that fails or reads unknown stops every ready check after it. Each of them prints `not run NAME: the open-PR clash read failed first`, and the pass refuses. So each clash costs one more round. Seen by q_max's session, and by this session on claude-settings pull request 5882 at 13:29 CST Dec 26 (`not run debt retire: the open-PR clash read failed first`).
-- **Where.** `merge/merge_ready_pass.py`, `pre_ready_rows`: the clash read runs first, and a clash that fails or reads unknown returns at once, before any ci-job run. The ready checks behind it are never run.
-- **Decision.** `lanes-run-no-full-ci-job`: the clash read runs first (2026-12-01). Its reason is that PR 4119's pass spent 1,140 s on ci-job runs before a clash read refused it. A fix must keep that saving.
-- **Retire.** Closed when `merge/test_ready_pass.py::ClashReadFirst.test_a_counted_clash_refuses_before_any_ci_job_run` is re-pointed to show that a counted clash still refuses, and that the other ready checks run in the same round with their verdicts printed, and that the test passes. That case pins the current order, so it is red-then-green on the change.
+- **What.** Fixed. An open-PR clash that fails or reads unknown still refuses before any ci-job run. The rows that CI or a lane lint already ran print their verdicts, and so does the debt-close lint of a head that closes no debt. Before the fix, every other row printed one `not run` line and the debt-close lint did not run (claude-settings pull request 5882, 13:29 CST Dec 26).
+- **Kept.** An uncovered row still waits for the clash to clear: it needs a ci-job run here. So a repo with no draft run and no lane-lint PASS gets `not run` for each of its rows. A head that closes a debt, or whose close cannot be read, prints `not run debt retire`.
+- **Where.** `merge/merge_ready_pass.py`, `pre_ready_rows`.
+- **Decision.** `lanes-run-no-full-ci-job`: the clash read runs first.
+- **Retire.** `merge/test_ready_pass.py::ClashReadFirst.test_a_counted_clash_refuses_before_any_ci_job_run`.
 
 Seen: 2026-12-26 x2

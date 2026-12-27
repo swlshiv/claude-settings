@@ -7,3 +7,5 @@
 **Decision.** `none`.
 
 **Retire.** `lint/test_verdict.py`, a case red first on the current code: a passing unittest run whose labels contain the word "skipped" reads PASS, with no SKIP line. The case goes green when verdict counts only real skips.
+
+**Related.** `stray_count` in `bin/verdict` fixes this for a run with a unittest or node summary (debt `ready-count-reads-wrong`).

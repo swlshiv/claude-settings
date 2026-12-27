@@ -25,7 +25,7 @@ Home: hooks/reply_judge.py
 - The words replaced the log-only word list `keep-going-next-lines` in `lint/report_guard.py`, which could not tell a real stall from a real wait. It answered waiting-page item 1046 (option b, Dec 7, read Next lines with future verbs); the Dec 21 words replace that pick.
 - A model reads meaning, so it judges "I start it next turn" against "waits for PR #N" where a word list cannot.
 - One model call per Stop, the call the judge already makes. No new process, file or timer.
-- The judge never refuses (decision `reply-judge-samples-never-refuses`). Waiting-page item 1045 (when a check refuses) asked about a refusing check. None is built. Item 1047 (a typed override lifts a refusal) applies only if one is built.
+- The judge never refuses (decision `reply-judge-never-refuses`). Waiting-page item 1045 (when a check refuses) asked about a refusing check. None is built. Item 1047 (a typed override lifts a refusal) applies only if one is built.
 - The report guard's Unstarted check (`unstarted_problem` in `lint/report_guard.py`) stays. It refuses a missing `Unstarted:` line and a wait with no cause, which covers the report's shape. It does not judge a stall.
 
 ## Wake
@@ -63,5 +63,5 @@ Known before the merge: on past stops, about two flags in five were wrong, befor
 
 ## Sources
 
-- `hooks/reply_judge.py`, `lint/report_guard.py`, `docs/decisions/reply-judge-samples-never-refuses.md`
+- `hooks/reply_judge.py`, `lint/report_guard.py`, `docs/decisions/reply-judge-never-refuses.md`
 - `roadmap/data/steps/keep-going-stop-check.json` and `roadmap/rulings/own-1046-b-also-next-lines.json` (ref roadmap)
