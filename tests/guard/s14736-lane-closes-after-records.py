@@ -285,6 +285,8 @@ ARCH_STEER_FIXTURES = {
     "desk-label-landed-path-ahead": desk_lane("r8-label", "r8-dir", cwd=DESK_MAIN),
     "desk-own-copy-past-tip": desk_lane("r9-label"),
     "desk-remote-only": desk_lane("r10-label"),
+    "desk-detached-gone": desk_lane("r11-label"),
+    "desk-detached-gone-ahead": desk_lane("r12-label"),
     "desk-origin-cwd": desk_lane("o1-label", worktree="/work/desktop-lane", origin_cwd=DESK_MAIN),
     "desk-other-clone": desk_lane("o2-label", cwd=DESK_ELSEWHERE),
     "desk-own-ahead": desk_lane("c2-label"),
@@ -742,6 +744,11 @@ def build_desk_lanes():
     # o2: the label branch is landed in the other clone, and worktree-<label> is ahead in the lane's own clone.
     desk_git_at(DESK_ELSEWHERE, "branch", "o2-label", "main")
     desk_worktree("o2-label", "worktree-o2-label", ahead=True)
+    # r11: detached at main, then deleted unpruned. r12: the same, one commit past main, and its label branch landed.
+    for name in ("r11-label", "r12-label"):
+        desk_git_at(DESK_MAIN, "worktree", "add", "-q", "--detach", desk_tree(name), "main")
+    desk_commit(desk_tree("r12-label"), "r12, on no branch")
+    desk_git_at(DESK_MAIN, "branch", "r12-label", "main")
     desk_worktree("c2-label", "worktree-c2-label", ahead=True)
     desk_git_at(DESK_MAIN, "branch", "c3-label", "main")
     desk_worktree("c4-label", "lane/c4-used", ahead=True)
@@ -762,7 +769,7 @@ def build_desk_lanes():
     for name in ("r3-label", "r8-dir", "o2-label", "c4p-label", "c12-label", "c12t-dir"):
         shutil.rmtree(desk_tree(name))
     desk_git_at(DESK_MAIN, "worktree", "prune")
-    for name in ("r2-label", "c4-label"):
+    for name in ("r2-label", "r11-label", "r12-label", "c4-label"):
         shutil.rmtree(desk_tree(name))
     listed = desk_git_at(DESK_MAIN, "worktree", "list", "--porcelain")
     if "branch refs/heads/lane/r2-used" not in listed or "claude/c12-label" in listed:
@@ -823,6 +830,10 @@ desk_allows("a desktop lane with an archive copy numbered -2 that contains its t
 desk_allows("a desktop lane whose label branch is on origin only, and landed, is allowed", "desk-remote-only")
 desk_allows("a desktop lane whose worktreePath names no clone is read in its originCwd", "desk-origin-cwd")
 desk_allows("a desktop lane whose landed branch is claude/ and its folder name, pruned, is allowed", "desk-claude-landed")
+desk_allows("a desktop lane whose deleted, unpruned folder was detached at a landed commit is allowed",
+            "desk-detached-gone")
+desk_refuses("a desktop lane whose deleted, unpruned folder was detached past origin/main is refused, its label landed",
+             "desk-detached-gone-ahead", DESK_NOPR_PIN)
 desk_refuses("a desktop lane whose label branch is landed while its folder is on a branch that is ahead is refused",
              "desk-label-landed-own-ahead", DESK_NOPR_PIN)
 desk_refuses("a desktop lane whose label branch is landed while the worktree- branch of its pruned folder is ahead is refused",
@@ -840,7 +851,7 @@ desk_refuses("a desktop lane whose folder is pruned and whose worktree- branch i
 desk_refuses("a desktop lane whose branches cannot be read, with no git, is refused as unread", "desk-own-prefixed",
              DESK_UNREAD_PIN, env_path=NOGIT_PATH)
 desk_refuses("a desktop lane whose branch is found nowhere, with no copy, is refused and names the push that clears it",
-             "desk-nowhere", DESK_NOWHERE_PIN)
+             "desk-nowhere", DESK_NOWHERE_PIN + ("in the lane's clone",))
 desk_refuses("a desktop lane whose archive copy is older than its tip is refused", "desk-copy-old", DESK_NOPR_PIN)
 desk_refuses("a desktop lane whose archive copies carry other names, -r2 or x, is refused", "desk-copy-misnamed",
              DESK_NOPR_PIN)
