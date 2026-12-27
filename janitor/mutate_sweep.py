@@ -459,7 +459,7 @@ MUTATIONS = [
      "test_refusal_default_branch_itself"),
     # only_on="posix": test_refusal_unreadable_subject_is_kept drives its subject through a
     # blind-git PATH stand-in. On Windows a list-form subprocess call never reaches a PATH shim
-    # (decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md), so `empty` never comes
+    # (decisions/windows-list-argv-skips-shim.md), so `empty` never comes
     # back None and the case is skipped there: it cannot prove this mutant.
     ("refusal: an unreadable branch subject reaps instead of keeping",
      "sweep",

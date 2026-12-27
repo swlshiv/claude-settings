@@ -431,7 +431,7 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
 
         Two different states reach this point, and folding them together would hide one of
         them. An ABSENT `SessionEnd` key is the disarm recorded in
-        decisions/session-end-sweep-is-disarmed-until-liveness-is-proven.md. There is no
+        decisions/session-sweep-armed-on-liveness.md. There is no
         ceiling to check, so the three arms below have nothing to say, and they skip. The skip
         reads the config itself, so these arms come back on their own the day the hook returns.
         Nobody has to remember to remove a marker.
@@ -443,7 +443,7 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
         if timeout is None and "SessionEnd" not in self.settings.get("hooks", {}):
             raise unittest.SkipTest(
                 "the SessionEnd hook is disarmed, see "
-                "decisions/session-end-sweep-is-disarmed-until-liveness-is-proven.md"
+                "decisions/session-sweep-armed-on-liveness.md"
             )
         self.assertIsNotNone(timeout, "no SessionEnd entry in settings.json calls this hook")
         return timeout
@@ -1310,7 +1310,7 @@ class HookLoadsNoGuardModule(unittest.TestCase):
         self.assertEqual(loaded, [], "one hook run loaded these guard modules")
 
 
-# THE SCRATCHPAD REAP (decision agent-end-reap-stops-what-a-finished-agent-left).
+# THE SCRATCHPAD REAP (decision agent-end-reap-stops-leftovers).
 # At SessionEnd the hook also stops each process whose PPID is 1,
 # whose environment holds exactly `CLAUDE_CODE_SESSION_ID=<payload session_id>`, and whose cwd sits
 # in the payload's `scratchpad_dir`. Both paths are realpath'd: macOS shows /var as /private/var, so

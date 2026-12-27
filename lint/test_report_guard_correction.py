@@ -137,7 +137,7 @@ SCRIPT_OF_COMMAND = re.compile(r'/((?:hooks|lint)/[\w.-]+\.py)"')  # the script 
 
 # Stop hooks whose block refuses no reply, so the scan does not read them. Each names its decision.
 NON_REPLY_BLOCKS = {
-    "hooks/ruling_home.py": "a missing rulings home, not a reply (decision memory-is-never-a-rulings-only-home)",
+    "hooks/ruling_home.py": "a missing rulings home, not a reply (decision memory-never-rulings-only-home)",
     "hooks/reread_check.py": "a reread after a compaction, not a reply (decision precompact-handoff, items 9 and 16)",
     "hooks/swlshiv_precompaction.py": "a handoff rewrite after a compaction, not a reply (decision precompact-handoff)",
 }
