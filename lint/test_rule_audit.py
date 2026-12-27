@@ -4603,7 +4603,7 @@ class ChildTableTests(unittest.TestCase):
                                         files={"actions/fresh/action.yml": action, names: ""})
         # the allowed case: a `#` inside a string opens no comment, so the name after it still ties the action
         for what, run in (("on one line", 'echo "# step" && python3 %s' % PARENT_FILE),
-                          ("in a string over two lines", 'echo "a\n        # b" && python3 %s' % PARENT_FILE)):
+                          ("in a string on an earlier line", 'echo "# step"\n        python3 %s' % PARENT_FILE)):
             with self.subTest(what):
                 root = self.tree(actions={"other": no_row("parent-only", PARENT_FILE)},
                                  files={"actions/other/action.yml": ACTION % run})
@@ -4619,8 +4619,9 @@ class ChildTableTests(unittest.TestCase):
                 self.assert_new_check_refused(no_row("same-as", names), "same-as", names)
 
     def test_same_as_may_name_the_entry_of_that_name_in_another_section(self):
-        root = self.tree(checks={"find_c": no_row("same-as", "find_c")}, actions={"find_c": rows("words")},
-                         files={"actions/find_c/action.yml": "name: find_c\n", "docs/debts/child-gap-check.md": "What: a gap.\n"})
+        named = {"child": {"rows": ["words"], "open": ["child-gap-check"]}}
+        root = self.tree(checks={"find_c": no_row("same-as", "find_c")}, actions={"find_c": named},
+                         files={"actions/find_c/action.yml": "name: find_c\n"})
         self.assertEqual(child_problems(root), [])
 
     def test_an_answer_of_the_wrong_shape_fails(self):
