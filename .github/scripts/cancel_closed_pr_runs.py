@@ -25,7 +25,8 @@ the queue counts, a drop for its red, a hand dequeue, a new push or a rebuild: k
 An entry that turned red behind others posted nothing then (actions/ci-done-comment/early_red.py posts for the front
 only), and it becomes the front when the group ahead merges, which deletes a branch. So after the cancels the script finds
 the live group whose base commit the base branch holds, and posts through that poster when its unfinished run has a failed
-job that the required check needs and its head carries no failed required check. A failed read or post there changes
+job that the required check needs, by the default branch's checks.yml and by the group's own, and its head carries no
+failed required check. A failed read or post there changes
 neither the cancels nor the exit code. Stdlib only: this repo's own modules included.
 """
 import datetime
@@ -201,7 +202,8 @@ class ReadError(Exception):
 
 def gh_api(args):
     try:
-        return subprocess.run([resolve_program("gh"), "api", *args], capture_output=True, text=True, check=False)
+        return subprocess.run([resolve_program("gh"), "api", *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", check=False)
     except OSError as e:
         raise ReadError(f"gh did not start: {e}")
 
@@ -298,17 +300,25 @@ def cancel_runs(repo, ids):
     return failed
 
 
-def needed_job_names():
-    """(the required check's name, the check names of the jobs it needs), both read from this repo's own modules and
-    checks.yml. Imported here, so that a broken import stops the front check alone."""
+def needed_job_names(text):
+    """(the required check's name, the check names of the jobs it needs) by this checks.yml text. Imported here, so that a
+    broken import stops the front check alone."""
     sys.path.insert(0, os.path.join(ROOT, "lint"))
     from all_jobs_passed_rules import needs_of
     from required_check import REQUIRED_CHECK
     from workflow_steps import job_block, job_names
-    with open(os.path.join(ROOT, ".github", "workflows", "checks.yml"), encoding="utf-8") as handle:
-        text = handle.read()
     labels = job_names(text)
     return REQUIRED_CHECK, {labels[job] for job in needs_of(job_block(text, REQUIRED_CHECK)) or [] if job in labels}
+
+
+def group_needed_job_names(repo, sha):
+    """The check names of the needed jobs that can turn the group's own required check red: its rollup runs the checks.yml
+    at sha, where a change may drop a job from `needs` or let it continue on error."""
+    text = read_text(["-X", "GET", f"repos/{repo}/contents/.github/workflows/checks.yml", "-f", f"ref={sha}",
+                      "-H", "Accept: application/vnd.github.raw+json"])
+    sys.path.insert(0, os.path.join(ROOT, "lint"))
+    from workflow_steps import gating_text
+    return needed_job_names(gating_text(text))[1]
 
 
 def has_failed_check(repo, sha, name):
@@ -321,8 +331,9 @@ def has_failed_check(repo, sha, name):
 
 def post_red_front(repo, base, runs, live):
     """Posts the required check as failed on the head of base's front group when that group's unfinished run is already
-    red. runs and live are the run list and the live queue branches that the cancel part read. Only a group with an
-    unfinished run at its live head costs a compare, and only the front one costs a jobs read."""
+    red. runs and live are the run list and the live queue branches that the cancel part read. Each group with an
+    unfinished run at its live head costs a compare until a post, and each of those whose base commit the base branch
+    holds costs a jobs read."""
     for branch, head in live.items():
         named = QUEUE_BRANCH.fullmatch(branch)
         if not named or named.group(1) != base:
@@ -330,9 +341,14 @@ def post_red_front(repo, base, runs, live):
         ids = [run_id for run_id, sha in deleted_group_runs(runs, branch, repo).items() if sha == head]
         if not ids or not base_holds(repo, base, branch.rsplit("-", 1)[1]):
             continue
-        required, needed = needed_job_names()
+        # The default branch's checks.yml: a failed job outside its `needs` costs no further read.
+        with open(os.path.join(ROOT, ".github", "workflows", "checks.yml"), encoding="utf-8") as handle:
+            required, needed = needed_job_names(handle.read())
         for run_id in ids:
             red = [job.get("name") for job in failed_jobs(repo, run_id) if job.get("name") in needed]
+            if red:
+                group_needed = group_needed_job_names(repo, head)
+                red = [name for name in red if name in group_needed]
             if not red or has_failed_check(repo, head, required):
                 continue
             url = next((run.get("html_url") for run in runs if run.get("id") == run_id), None)
