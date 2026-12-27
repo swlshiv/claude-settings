@@ -17,7 +17,7 @@ With the filter, draft run 52049370444 against the median of 12 draft and ready 
 - Checkout step of each filtered job: 9 to 11 s, before 50 to 62 s. All checkouts of one run in sum: 237 s, before 695 s.
 - The logs show no fetch fault. No suite skipped a test that queue run 52047598850 ran, save the four `RealRecords` cases of `lint/test_hook_catalog.py`, which skip on every PR run by design.
 - One step got slower: "Hook stub check" (`lint/check_hook_stubs.py` reads old `settings.json` versions one by one with `git show`) took 25 s, before 1 s. Its job did not get longer by it, since the check runs beside longer suites. No job goes back to the full fetch.
-- Merge queue run: pull request 5980 in its queue run 52056566141 (Dec 26, 2026 CST, date not read from the run): checkouts in sum 515 s, against a median of 1,029 s over 24 queue runs. The run itself took 19 min 20 s, no shorter, because its longest jobs hold no long checkout: "Linux: janitor and mutation suites" (18 min 16 s) and "Windows: Stop-hook guard 1/3" (17 min).
+- Merge queue run: pull request 5980 in its queue run 52056566141 (started 22:25 CST Dec 26, 2026): checkouts in sum 515 s, against a median of 1,029 s over 24 queue runs. The run itself took 19 min 20 s, no shorter, because its longest jobs hold no long checkout: "Linux: janitor and mutation suites" (18 min 16 s) and "Windows: Stop-hook guard 1/3" (17 min).
 
 ## What keeps depth 0
 
