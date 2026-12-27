@@ -9,9 +9,9 @@ This module reads and writes only through the host it is given (merge.Host or a 
 The age is judged on GitHub's clock (host.server_now(): the Date header of a GitHub reply the host already made), never the local one. A clock not read leaves the PR ready as unknown.
 It imports nothing from merge.py, which loads it. The caller passes `errors` (merge.Stop and the like) and `routes` (merge.DRAFT_ROUTES).
 
-The sweep skips a repository the owner's login cannot push to: its pull requests are other people's, and a public one can hold thousands of open ones.
-A failed read is unknown: that PR is left alone and the line says unknown. A failed push-permission or list read drafts nothing.
-Cost (merge.Host, one page of each list, merge.requiredChecks neither "none" nor "first-proof"): one repository read with the owner's login (can_push) and one open-pulls read per sweep, and nothing after the first where the login cannot push. Per non-draft PR in the sweep: 1 `actions/runs` read (the host memoizes it, so head_state's run_state and the red branch read it again for nothing)
+Both callers leave alone a pull request that neither of the owner's logins (OWNER_LOGINS) opened (owner, 2026-12-27 15:57 CST). The sweep also skips a repository the owner's login cannot push to: a public one can hold thousands of open ones.
+A failed read or an unnamed author is unknown: that PR is left alone and the line says unknown. A failed push-permission or list read drafts nothing.
+Cost (merge.Host, one page of each list, merge.requiredChecks neither "none" nor "first-proof"): one repository read with the owner's login (can_push) and one open-pulls read per sweep, and nothing after the first where the login cannot push. Per non-draft PR of the owner's in the sweep (another's costs none): 1 `actions/runs` read (the host memoizes it, so head_state's run_state and the red branch read it again for nothing)
 and the 2 page reads of head_state's checks() (check-runs and statuses, one more call per extra page), 3 calls in all. head_state also reads the base's required names (the ruleset, and the classic protection when no ruleset names any),
 once for each base a run, read again after each comment, since a POST clears the host's memo. Under "none" or "first-proof" head_state reads nothing: 1 call. In the clash, each counted clash with a non-draft PR costs the same 3 calls (head_state reads the run list; a red head reads it no more).
 One `gh pr ready --undo` and one comment POST per drafted PR. No file is written, no timer, no process is kept.
@@ -21,6 +21,9 @@ to stop it, since that read would cost a call on every drafted PR. A new head al
 import calendar
 import time
 
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN
+
+OWNER_LOGINS = frozenset(login.lower() for login in (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN))  # only a pull request one of these opened is drafted
 IDLE_SECONDS = 2 * 3600  # the ruling's two hours since the newest pull_request run of the head
 RULING = "owner, 2026-11-23 10:54 CST"
 RUN_EVENT = "pull_request"  # the runs that age a head: a push-triggered or scheduled run is not the lane's own push
@@ -52,6 +55,11 @@ def comment_body(n, sha, red, age):
 def judge(host, n, row, now, errors, runs_first=False):
     """-> (verdict, detail, age) for open non-draft pull request n (REST row `row`): "idle" with the red names, "keep" with why it stays ready, or
     "unknown" with why a read could not say. `now` is GitHub's clock (host.server_now()); None is unknown, and nothing is read. `runs_first`: the sweep reads the head's runs before its state (one runs read for each PR it judges); the clash reads them only for a head that reads red. The host's base and branch are set to this PR's for the head_state read and put back."""
+    author = (row.get("user") or {}).get("login")
+    if not author:
+        return "unknown", "the open-PR list does not say who opened it", None
+    if author.lower() not in OWNER_LOGINS:  # another account's pull request is theirs: nothing is read, drafted or posted
+        return "keep", f"opened by {author}", None
     if now is None:
         return "unknown", "GitHub's clock was not read (no GitHub reply with a Date header yet), so the idle age is not judged", None
     sha = row["head"]["sha"]
