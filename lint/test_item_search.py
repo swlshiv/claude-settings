@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -110,6 +111,10 @@ def git(repo, *args):
                    check=True, capture_output=True, env=ENV)
 
 
+REPO_SLUG = "fixture-owner/fixture-repo"
+ORIGIN_URL = "https://github.com/%s.git" % REPO_SLUG
+
+
 def fixture_repo(files=FILES):
     """A git repo in a new folder of the run folder, with `files` ({repo path: text}) committed."""
     repo = tempfile.mkdtemp(dir=RUN)
@@ -121,6 +126,7 @@ def fixture_repo(files=FILES):
     git(repo, "init", "-q")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "fixture")
+    git(repo, "remote", "add", "origin", ORIGIN_URL)  # a --prior-work run names the repo it searches from this; nothing is fetched
     return repo
 
 
@@ -456,7 +462,7 @@ class InWordsTests(unittest.TestCase):
 
 # ---- --prior-work: one run that searches every source of prior work (decision shared-savings-every-surface, Read A)
 # The run prints each hit, then `sources searched: N/N`, then the unchanged last line. gh and git are stand-ins on PATH:
-# gh answers the pull-request rows of PRIOR_STUB_GH_OUT and logs each call, and git logs each call and refuses the network
+# gh answers a REST pull-request search with the rows of PRIOR_STUB_GH_OUT and logs each call, and git logs each call and refuses the network
 # verbs. Each case runs the tool in a fixture repo of this run's run folder, so no run reaches the network or a real origin.
 PRIOR_WORD = "prune"
 SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)$")
@@ -468,8 +474,15 @@ OLDER_ITEM_LAST = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<
 NETWORK_VERBS = ("fetch", "ls-remote", "pull", "push", "clone")
 GH_PR_MARKER = "pr-marker-p1"
 BRANCH_MARKER = "marker-b1"  # the branch archive/prune-marker-b1: a branch of the archive/ kind, named in the run's branch read
-GH_PR_OUT = json.dumps([{"number": 4471, "title": "Prune the feed, %s." % GH_PR_MARKER, "state": "OPEN",
-                         "headRefName": "prune-feed"}])
+GH_PR_TITLE = "Prune the feed, %s." % GH_PR_MARKER
+
+
+def search_row(number, title, state="open", merged_at=None):
+    """One item of GitHub's REST issue search for a pull request. A merged one is `closed` with `pull_request.merged_at`."""
+    return {"number": number, "title": title, "state": state, "pull_request": {"merged_at": merged_at}}
+
+
+GH_PR_OUT = json.dumps([search_row(4471, GH_PR_TITLE)])
 # Each source of the run, with the marker its fixture line holds. A hit of that source prints its marker.
 COMMIT_MARKER = "commit-marker-m1"
 SOURCE_MARKERS = (
@@ -494,37 +507,120 @@ ROADMAP_FILE = "roadmap/data/steps/feed-step.json"
 ROADMAP_TEXT = '{"why": "Prune the feed, roadmap-marker-r1."}\n'
 RULING_FILE = "roadmap/rulings/own-feed-ruling.json"  # the ruled store's folder, which holds rulings no step repeats
 RULING_TEXT = '{"words": "Prune the feed, ruling-marker-r2."}\n'
-# The gh stand-in: logs its argv, fails when PRIOR_STUB_GH_FAIL is set, and prints the rows of PRIOR_STUB_GH_OUT whose title
-# holds each word of the --search value, as gh's search does.
+# The gh stand-in: logs its argv and answers only GitHub's REST issue search, as a cloud session's gh does: `gh pr list` and
+# GraphQL are refused. It reads `q` as GitHub does: an unquoted `key:value` is a qualifier, a leading `-` excludes, a quoted
+# phrase is literal text, and every other word must be in the title. Pages hold per_page items (30 by default, 100 at most)
+# and a search returns at most 1000. It has no --jq and no --template.
 GH_SHIM = '''#!/usr/bin/env python3
-# A stand-in gh for a test: logs its argv, then prints the pull-request rows that match its --search words.
+# A stand-in gh for a test: logs its argv, then answers a REST search of pull requests.
 import json
 import os
+import re
 import sys
+import urllib.parse
 argv = sys.argv[1:]
 with open(os.environ["PRIOR_STUB_LOG"], "a", encoding="utf-8") as log:
     log.write("gh " + json.dumps(argv) + "\\n")
-if os.environ.get("PRIOR_STUB_GH_FAIL"):
-    sys.stderr.write("gh: not logged in\\n")
+
+
+def fail(message):
+    sys.stderr.write("gh: " + message + "\\n")
     sys.exit(1)
-words = []
-for i, arg in enumerate(argv[:-1]):
-    if arg == "--search":
-        words = argv[i + 1].lower().split()
-rows_n = os.environ.get("PRIOR_STUB_GH_ROWS")
-if rows_n:
-    rows = [{"number": i, "title": "Prune row %d, pr-row-%d." % (i, i), "state": "OPEN", "headRefName": "prune-row-%d" % i}
-            for i in range(1, int(rows_n) + 1)]
+
+
+if os.environ.get("PRIOR_STUB_GH_FAIL"):
+    fail("not logged in")
+if os.environ.get("PRIOR_STUB_GH_ERROR"):
+    fail(os.environ["PRIOR_STUB_GH_ERROR"])
+if argv[:1] != ["api"]:
+    fail("GraphQL is not available from Claude Code sessions; use the REST API. (HTTP 403)")
+method, endpoint, fields, paginate, slurp = None, None, {}, False, False
+rest = argv[1:]
+while rest:
+    arg = rest.pop(0)
+    name, eq, value = arg.partition("=") if arg.startswith("--") else (arg, "", "")
+    if name in ("-X", "--method"):
+        method = value if eq else rest.pop(0)
+    elif name in ("-f", "-F", "--field", "--raw-field"):
+        key, _, text = (value if eq else rest.pop(0)).partition("=")
+        fields[key] = text
+    elif name in ("-H", "--header", "--hostname", "--cache"):
+        if not eq:
+            rest.pop(0)
+    elif name == "--paginate":
+        paginate = True
+    elif name == "--slurp":
+        slurp = True
+    elif name.startswith("-"):
+        fail("the stand-in has no flag " + name)
+    else:
+        endpoint = arg
+path, _, query = (endpoint or "").partition("?")
+if path.strip("/") != "search/issues":
+    fail("Not Found (HTTP 404)")
+if (method or ("POST" if fields else "GET")).upper() != "GET":
+    fail("Not Found (HTTP 404)")
+fields = dict(urllib.parse.parse_qsl(query), **fields)
+
+
+def plain(text):
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+repo = os.environ.get("PRIOR_STUB_GH_REPO", "fixture-owner/fixture-repo")
+words, excluded, states, kinds, repos = [], [], [], [], []
+for token in re.findall(r'-?"[^"]*"|\\S+', fields.get("q", "")):
+    negated, body = token.startswith("-"), token.lstrip("-")
+    if body.startswith('"'):
+        (excluded if negated else words).append(plain(body))
+    elif re.match(r"[A-Za-z_]+:", body):
+        key, _, value = body.lower().partition(":")
+        if key == "repo":
+            repos.append(value)
+        elif key in ("is", "type", "state"):
+            (kinds if value in ("pr", "pull-request", "issue") else states).append(value)
+        else:
+            fail("Validation Failed (HTTP 422)")
+    else:
+        (excluded if negated else words).append(plain(body))
+if repos != [repo.lower()]:
+    fail("Validation Failed: the listed users and repositories cannot be searched (HTTP 422)")
+if not kinds:
+    fail("Validation Failed: Query must include 'is:issue' or 'is:pull-request' (HTTP 422)")
+count = os.environ.get("PRIOR_STUB_GH_ROWS")
+if count:
+    rows = [{"number": i, "title": "Prune row %d, pr-row-%d." % (i, i), "state": "open", "pull_request": {"merged_at": None}}
+            for i in range(1, int(count) + 1)]
 else:
     rows = json.loads(os.environ.get("PRIOR_STUB_GH_OUT", "[]"))
-rows = [row for row in rows if all(word in row["title"].lower() for word in words)]
-limit = None
-for i, arg in enumerate(argv[:-1]):
-    if arg == "--limit":
-        limit = int(argv[i + 1])
-if limit is not None:
-    rows = rows[:limit]
-sys.stdout.write(json.dumps(rows) + "\\n")
+
+
+def matches(row):
+    title = " " + plain(row["title"]) + " "
+    if any(word not in title for word in words) or any(word in title for word in excluded):
+        return False
+    merged = bool(row["pull_request"]["merged_at"])
+    return all({"open": row["state"] == "open", "closed": row["state"] == "closed", "merged": merged,
+                "unmerged": not merged}.get(state, False) for state in states)
+
+
+rows = [row for row in rows if matches(row)]
+total = int(os.environ.get("PRIOR_STUB_GH_TOTAL") or len(rows))
+size = min(int(fields.get("per_page", 30)), 100)
+page = int(fields.get("page", 1))
+if (page - 1) * size >= 1000:
+    fail("Only the first 1000 search results are available (HTTP 422)")
+pages = []
+while True:
+    pages.append({"total_count": total, "incomplete_results": bool(os.environ.get("PRIOR_STUB_GH_INCOMPLETE")),
+                  "items": rows[:1000][(page - 1) * size:page * size]})
+    if not paginate or page * size >= min(len(rows), 1000):
+        break
+    page += 1
+if slurp:
+    sys.stdout.write(json.dumps(pages))
+else:
+    sys.stdout.write("".join(json.dumps(one) for one in pages))
 '''
 # The git stand-in: logs its argv, refuses the network verbs, and runs every other verb with the real git (REAL_GIT).
 GIT_SHIM = '''#!/usr/bin/env python3
@@ -552,10 +648,11 @@ sys.exit(subprocess.call([REAL_GIT] + args))
 REAL_GIT = shutil.which("git")  # read before a stand-in is put first on PATH
 
 
-def stub_env(gh_out="[]", gh_fail=False, gh_rows=None):
+def stub_env(gh_out="[]", gh_fail=False, gh_rows=None, **answers):
     """(env, log, folder): the environment with a gh and a git stand-in first on PATH, the calls they log to `log`, and the
     folder they are written in (a folder of the run folder, removed by the caller's cleanup). `gh_rows` makes gh answer that
-    many pull requests, each holding the search words, cut to its own --limit, as gh does."""
+    many pull requests, each holding the search words, paged as GitHub pages them. `answers` sets PRIOR_STUB_GH_<NAME>:
+    error (gh fails with that message), total (total_count), incomplete (incomplete_results), repo (the one repo it holds)."""
     folder = tempfile.mkdtemp(dir=RUN)
     stubs = os.path.join(folder, "stubs")
     _test_standin.write_standin(stubs, "gh", GH_SHIM)
@@ -566,6 +663,7 @@ def stub_env(gh_out="[]", gh_fail=False, gh_rows=None):
         env["PRIOR_STUB_GH_FAIL"] = "1"
     if gh_rows is not None:
         env["PRIOR_STUB_GH_ROWS"] = str(gh_rows)
+    env.update({"PRIOR_STUB_GH_%s" % name.upper(): str(value) for name, value in answers.items()})
     return env, log, folder
 
 
@@ -702,6 +800,19 @@ def logged(log, tool):
     return calls
 
 
+def pr_searches(log):
+    """(argv, q words) of each gh call the stand-in logged that searches GitHub's REST issue search."""
+    found = []
+    for argv in logged(log, "gh"):
+        if argv[:1] != ["api"] or not any(arg.lstrip("/").startswith("search/issues") for arg in argv):
+            continue
+        query = next((arg[2:] for arg in argv if arg.startswith("q=")), None)
+        if query is None:
+            query = next((urllib.parse.parse_qs(arg.partition("?")[2]).get("q", [""])[0] for arg in argv if "?" in arg), "")
+        found.append((argv, query.split()))
+    return found
+
+
 def git_verb(argv):
     """The verb of a git argv: the first word that is not a `-C`, `-c` or `--git-dir` option or its value."""
     skip = False
@@ -832,22 +943,74 @@ class PriorWorkTests(unittest.TestCase):
                          % (total, hit_count(body), body[showing[0]]))
 
     def test_prior_work_lists_pull_requests_in_every_state(self):
-        # Catches: a pull-request listing of open pull requests only: the spawn check needs every state, so the run reads all.
+        # Catches: a pull-request read by `gh pr list`, which is GraphQL and refused to a cloud session, or a REST search
+        # narrowed to one state: the spawn check needs every state, so one search names the repo and no state.
         self.assert_tool()
         run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
-        listings = [argv for argv in logged(self.log, "gh") if {"pr", "prs"} & set(argv) and {"list", "search"} & set(argv)]
-        self.assertTrue(listings, "the run listed no pull requests through gh: gh calls %r" % logged(self.log, "gh"))
-        states = set()
-        for argv in listings:
-            for i, arg in enumerate(argv):
-                if arg in ("--state", "-s") and i + 1 < len(argv):
-                    states.add(argv[i + 1])
-                elif arg.startswith("--state="):
-                    states.add(arg.split("=", 1)[1])
-        self.assertTrue("all" in states or {"open", "closed"} <= states,
-                        "no pull-request listing reads every state: states read %s" % sorted(states))
-        self.assertTrue(any(PRIOR_WORD in " ".join(argv) for argv in listings),
-                        "no pull-request listing searches %s: %r" % (PRIOR_WORD, listings))
+        searches = pr_searches(self.log)
+        self.assertEqual(len(searches), 1, "the run made no one REST search of pull requests: gh calls %r" % logged(self.log, "gh"))
+        self.assertEqual(logged(self.log, "gh"), [searches[0][0]], "the run made a gh call beside its one REST search")
+        self.assertEqual(sorted(searches[0][1]), sorted(["repo:" + REPO_SLUG, "is:pr", PRIOR_WORD]),
+                         "the query is not the repo, is:pr and the word, so it may be narrowed: %r" % searches[0][1])
+
+    def test_prior_work_prints_each_pull_request_with_its_number_state_and_title(self):
+        # Catches: a merged pull request printed as closed (REST says `closed` and gives pull_request.merged_at), or a line
+        # with no state or title.
+        self.assert_tool()
+        rows = [search_row(11, "Prune open"), search_row(12, "Prune dropped", "closed"),
+                search_row(13, "Prune landed", "closed", "2026-01-02T03:04:05Z")]
+        env, _, folder = stub_env(gh_out=json.dumps(rows))
+        self.addCleanup(shutil.rmtree, folder, True)
+        _, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+        self.assertEqual([line for line in lines if PR_HIT.match(line)],
+                         ["pull request #11 (open): Prune open", "pull request #12 (closed): Prune dropped",
+                          "pull request #13 (merged): Prune landed"], "the pull-request lines: %s" % lines)
+
+    def test_prior_work_searches_the_repo_the_origin_names(self):
+        # Catches: a repo name read from a github.com URL only, so a cloud session (whose origin is a local proxy) or an ssh
+        # clone searches nothing.
+        self.assert_tool()
+        for label, url in (("https", "https://github.com/swlshiv/banchi"), ("ssh", "git@github.com:swlshiv/banchi.git"),
+                           ("cloud proxy", "http://local_proxy@127.0.0.1:41001/git/swlshiv/banchi")):
+            with self.subTest(origin=label):
+                git_run(self.repo, "remote", "set-url", "origin", url)
+                env, log, folder = stub_env(gh_out=GH_PR_OUT, repo="swlshiv/banchi")
+                self.addCleanup(shutil.rmtree, folder, True)
+                _, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+                self.assertTrue(any(GH_PR_MARKER in line for line in lines),
+                                "no pull-request hit for the %s origin: gh calls %r, lines %s" % (label, logged(log, "gh"), lines))
+
+    def test_prior_work_with_no_github_remote_says_unknown_and_searches_nothing(self):
+        # Catches: a repo with no remote, or a remote that is not GitHub, read as "no pull request", or searched on GitHub
+        # under the name of another host's path.
+        self.assert_tool()
+        for label, url in (("another host", "https://gitlab.com/fixture-owner/fixture-repo.git"),
+                           ("a folder", "/srv/git/fixture-owner/fixture-repo.git"), ("no remote", None)):
+            with self.subTest(origin=label):
+                if url:
+                    git_run(self.repo, "remote", "set-url", "origin", url)
+                else:
+                    git_run(self.repo, "remote", "remove", "origin")
+                env, log, folder = stub_env(gh_out=GH_PR_OUT)
+                self.addCleanup(shutil.rmtree, folder, True)
+                _, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+                unknown = [line for line in lines if line.startswith("unknown: pull requests (")]
+                self.assertTrue(unknown and re.search("remote|origin|GitHub", unknown[0]),
+                                "%s: no `unknown: pull requests` line names the remote as the cause: %s" % (label, lines[:4]))
+                self.assertEqual(logged(log, "gh"), [], "%s: the run still asked GitHub" % label)
+
+    def test_prior_work_words_that_github_reads_as_qualifiers_narrow_nothing(self):
+        # Catches: the typed text passed to GitHub, where `is:open` drops closed pull requests, a leading `-` excludes the word
+        # it should find, and the search still reads as complete.
+        self.assert_tool()
+        title = "Prune feed: keep rows open"
+        env, log, folder = stub_env(gh_out=json.dumps([search_row(12, title, "closed")]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        _, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD, "is:open", "-feed", '"keep')
+        unknown = any(line.startswith("unknown: pull requests (") and re.search("qualifier|word", line) for line in lines)
+        self.assertTrue(unknown or "pull request #12 (closed): " + title in lines,
+                        "a closed pull request that holds each word is missed, and no unknown says why: gh calls %r, %s"
+                        % (logged(log, "gh"), lines[:4]))
 
     def test_prior_work_reads_git_branches_and_commits_and_no_network_verb(self):
         # Catches: a run that reads no branch, or no commit message, from git; and a run that fetches or lists a remote.
@@ -871,6 +1034,19 @@ class PriorWorkTests(unittest.TestCase):
         searched, total = self.sources_line(lines)
         self.assertLess(searched, total, "the sources line reads %d/%d for a run whose pull-request source did not run" % (searched, total))
         self.assertTrue(any(BRANCH_MARKER in line for line in lines), "the branch hit did not print after the pull-request source failed: %s" % lines)
+
+    def test_prior_work_prints_the_cause_of_a_refused_search(self):
+        # Catches: a 403, a 422 or the search rate limit (30 a minute) read as no pull request, or an unknown that hides which.
+        self.assert_tool()
+        for label, error in (("403", "Resource not accessible by integration (HTTP 403)"),
+                             ("422", "Validation Failed (HTTP 422)"),
+                             ("rate limit", "API rate limit exceeded for user ID 1. (HTTP 403)")):
+            with self.subTest(refusal=label):
+                env, _, folder = stub_env(gh_out=GH_PR_OUT, error=error)
+                self.addCleanup(shutil.rmtree, folder, True)
+                _, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+                self.assertTrue(any(line.startswith("unknown: pull requests (") and error in line for line in lines),
+                                "no `unknown: pull requests` line gives the cause %r: %s" % (error, lines[:4]))
 
     def test_prior_work_with_no_hit_prints_the_sources_line_and_a_zero_hits_last_line(self):
         # Catches: a none with no sources line (the spawn check cannot read its full sources), or a none whose last line is not
@@ -913,46 +1089,55 @@ class PriorWorkTests(unittest.TestCase):
         self.assertLess(searched, total, "the sources line reads %d/%d with four stores unread" % (searched, total))
 
     def test_prior_work_reads_pull_requests_with_the_limit_of_the_search(self):
-        # Catches: a pull-request read capped at 40 rows (PR_LIMIT), which drops every older pull request of a longer history.
-        # GitHub's search returns at most 1000 rows whatever --limit says (measured Dec 11, 2026), so 1000 is the most a read gets.
+        # Catches: a REST search that reads GitHub's default page of 30, or starts one gh per page: one gh call asks for
+        # 100 a page, the most GitHub gives, and for every page.
         self.assert_tool()
-        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
-        limits = [int(argv[i + 1]) for argv in logged(self.log, "gh") for i, arg in enumerate(argv[:-1]) if arg == "--limit"]
-        self.assertTrue(limits, "the pull-request read passed no --limit: gh calls %r" % logged(self.log, "gh"))
-        self.assertEqual(max(limits), 1000,
-                         "the pull-request read asks for %d rows, not the 1000 a GitHub search returns at most" % max(limits))
+        env, log, folder = stub_env(gh_rows=250)
+        self.addCleanup(shutil.rmtree, folder, True)
+        run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+        searches = pr_searches(log)
+        self.assertEqual(len(searches), 1, "250 matching pull requests cost these gh calls, not one search: %r" % logged(log, "gh"))
+        self.assertIn("per_page=100", searches[0][0], "the search does not ask for 100 a page")
+        self.assertIn("--paginate", searches[0][0], "the search reads one page only")
 
     def test_prior_work_counts_every_pull_request_row_the_read_returns(self):
-        # Catches: a pull-request read that keeps 40 of 45 matching rows, so the run's count misses the five after them. The
-        # count of a run with 45 rows is the count of a run with none, plus 45.
+        # Catches: a pull-request read that keeps one page (30 or 100) of 250 matching rows, so the run's count misses the
+        # rest. The count of a run with 250 rows is the count of a run with none, plus 250.
         self.assert_tool()
         none_env, _, none_folder = stub_env(gh_rows=0)
         self.addCleanup(shutil.rmtree, none_folder, True)
-        rows_env, _, rows_folder = stub_env(gh_rows=45)
+        rows_env, _, rows_folder = stub_env(gh_rows=250)
         self.addCleanup(shutil.rmtree, rows_folder, True)
         _, none_lines, _ = run_with(self.repo, none_env, "--prior-work", PRIOR_WORD)
         _, rows_lines, _ = run_with(self.repo, rows_env, "--prior-work", PRIOR_WORD)
         without, with_rows = hit_count(none_lines), hit_count(rows_lines)
-        self.assertEqual(with_rows - without, 45,
-                         "the run counts %d pull-request hits for 45 matching rows" % (with_rows - without))
+        self.assertEqual(with_rows - without, 250,
+                         "the run counts %d pull-request hits for 250 matching rows" % (with_rows - without))
 
     def test_prior_work_at_the_pull_request_cap_says_unknown_capped_and_leaves_a_gap(self):
-        # Catches: a pull-request read that fills its cap and reads as complete, so the sources line reads N/N over a list cut short.
+        # Catches: a pull-request search that fills its cap, holds more than it returns, or that GitHub marks
+        # incomplete_results, read as complete, so the sources line reads N/N over a list cut short.
         self.assert_tool()
-        env, _, folder = stub_env(gh_rows=1000)  # the stand-in cuts its answer to the --limit, as the search's own cap does
-        self.addCleanup(shutil.rmtree, folder, True)
-        code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
-        capped = [line for line in lines
-                  if line.startswith("unknown:") and "capped" in line and re.search(r"pull request|\bPRs?\b|\bgh\b", line, re.I)]
-        self.assertTrue(capped, "a pull-request read at its 1000 cap printed no `unknown ... (capped)` line: %s" % lines[:3])
-        searched, total = self.sources_line(lines)
-        self.assertLess(searched, total, "the sources line reads %d/%d for a pull-request list cut at its cap" % (searched, total))
+        for label, cause, rows, answers in (("1000 rows", "capped", 1000, {}),
+                                            ("4657 matches", "capped", 1000, {"total": 4657}),
+                                            ("incomplete results", "incomplete", 2, {"incomplete": 1})):
+            with self.subTest(search=label):
+                env, _, folder = stub_env(gh_rows=rows, **answers)
+                self.addCleanup(shutil.rmtree, folder, True)
+                _, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+                said = [line for line in lines if line.startswith("unknown: pull requests (") and cause in line]
+                self.assertTrue(said, "%s: no `unknown: pull requests (... %s ...)` line: %s" % (label, cause, lines[:3]))
+                searched, total = self.sources_line(lines)
+                self.assertLess(searched, total, "%s: the sources line reads %d/%d" % (label, searched, total))
 
     def index_path(self):
         return os.path.join(self.repo, ".git", "prior-work-index.json.gz")
 
     def git_verbs(self):
-        return [git_verb(argv) for argv in logged(self.log, "git")]
+        """The git verbs the run started, less the one read of the origin that names the repo to search."""
+        verbs = [git_verb(argv) for argv in logged(self.log, "git")]
+        self.assertLessEqual(verbs.count("remote"), 1, "the run read the origin more than once: %s" % verbs)
+        return [verb for verb in verbs if verb != "remote"]
 
     def fresh_log(self):
         if os.path.isfile(self.log):
