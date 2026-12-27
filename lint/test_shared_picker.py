@@ -644,6 +644,150 @@ class LastResortCase(Answers):
         self.assertEqual(run.returncode, 1, "a stale last_resort name did not exit 1:\n" + run.stdout + run.stderr[-2000:])
         self.assertIn(APP, run.stderr, "the stale name is not named")
 
+RIG = "tools/tests/rig.py"
+ONE, TWO, TOP = "data/one.json", "data/two.json", "data/top.json"
+# `one` and `two` each read their own file, so the pick shows which of them a suite was given.
+READERS = "def one():\n    open('data/one.json')\n\n\ndef two():\n    open('data/two.json')\n\n\n"
+USE_ONE = "from tests.rig import one\n"
+USE_TWO = "from tests.rig import two\n"
+LOADING = "import importlib\n\n\ndef module(name):\n    return importlib.import_module(name)\n\n\n"
+
+
+def rig_files(more="", head="", **suites):
+    """The helper with `one` and `two` between `head` and `more`, the data they read, and `suites` as {name: text}."""
+    files = {RIG: head + READERS + more, ONE: "x\n", TWO: "x\n", TOP: "x\n"}
+    files.update({py(name): text for name, text in suites.items()})
+    return files
+
+
+class LoaderCallCase(Answers):
+    """A function that hands its parameter to an importer names the module that a call of it gives as a literal."""
+
+    MODS = {"tools/mod.py": "leaf = 1\n", "tools/other.py": "leaf = 2\n"}
+
+    def test_a_call_of_a_loader_that_the_suite_defines_names_its_module(self):
+        files = dict(self.MODS, **{py("a"): LOADING + "module('mod')\n",
+                                   py("b"): "def module(name):\n    return name\n\n\nmodule('mod')\n",
+                                   py("c"): LOADING + "module('other')\n"})
+        self.check(files, "tools/mod.py", [py("a")], [], profile="home")
+
+    def test_a_call_of_a_loader_from_a_helper_names_its_module(self):
+        second = "def second(label, name):\n    return __import__(name)\n"
+        for label, text in (("imported by name", "from tests.rig import module\nmodule('mod')\n"),
+                            ("under another name", "from tests.rig import module as load\nload('mod')\n"),
+                            ("as an attribute", "from tests import rig\nrig.module('mod')\n"),
+                            ("__import__ of the second parameter",
+                             "from tests.rig import second\nsecond('other', 'mod')\n"),
+                            ("through a helper function", "from tests.rig import wrapped\n")):
+            with self.subTest(label):
+                files = dict(self.MODS, **{RIG: LOADING + second + "\n\ndef wrapped():\n    return module('mod')\n",
+                                           py("a"): text, py("c"): "from tests.rig import module\nmodule('other')\n"})
+                self.check(files, "tools/mod.py", [], [py("a")], profile="home")
+
+    def test_a_loader_used_past_a_literal_takes_the_helper_whole(self):
+        for label, use, want in (("a literal", "module('json')", []),
+                                 ("a variable", "module(label)", [py("a")]),
+                                 ("the loader passed on", "map(module, label)", [py("a")])):
+            with self.subTest(label):
+                more = "def pick(label='json'):\n    return %s\n" % use
+                files = rig_files(more, head=LOADING, a="from tests.rig import one, pick\n")
+                self.assertEqual(self.answer(pick(plant(files), TWO, profile="home")), want,
+                                 "wrong suites when a reached definition calls the loader with " + label)
+
+
+class HelperNamesCase(Answers):
+    """A test helper counts for the names a suite uses from it, and whole when the use cannot be followed."""
+
+    def picks(self, files, want, label):
+        """`want` is {path: the suite names that must be picked for it}, and no other."""
+        root = plant(files)
+        for path, names in want.items():
+            self.assertEqual(sorted(self.answer(pick(root, path, profile="home"))), [py(n) for n in names],
+                             "%s: wrong suites for %s" % (label, path))
+
+    def test_a_suite_is_given_what_the_names_it_uses_read(self):
+        for label, one, two in (
+                ("from import", USE_ONE, USE_TWO),
+                ("from import under another name", "from tests.rig import one as x\nx()\n", USE_TWO),
+                ("attribute of the module", "from tests import rig\nrig.one()\n", USE_TWO),
+                ("attribute of a dotted import", "import tests.rig\ntests.rig.one()\n", USE_TWO),
+                ("attribute of an aliased import", "import tests.rig as r\nr.one()\n", USE_TWO),
+                ("import inside a function", "def f():\n    from tests.rig import one\n    one()\n", USE_TWO)):
+            with self.subTest(label):
+                self.picks(rig_files(a=one, b=two), {ONE: ["a"], TWO: ["b"]}, label)
+
+    def test_a_used_name_brings_what_it_uses_in_turn(self):
+        more = "import mod\nPATH = 'data/top.json'\n\n\ndef three():\n    return one(), mod.leaf, open(PATH)\n"
+        files = rig_files(more, a="from tests.rig import three\n", b=USE_TWO)
+        files["tools/mod.py"] = "leaf = 1\n"
+        self.picks(files, {ONE: ["a"], TOP: ["a"], "tools/mod.py": ["a"], TWO: ["b"]}, "a name used by a name")
+        # A plant of its own: a base class is named where its child is defined, so every importer is given it.
+        more = "class Base:\n    def go(self):\n        two()\n\n\nclass Child(Base):\n    pass\n"
+        self.picks(rig_files(more, a="from tests.rig import Child\n"), {TWO: ["a"]}, "a base class")
+
+    def test_a_name_that_another_helper_passes_on_is_followed(self):
+        files = rig_files(a="from tests.relay import one\n", b=USE_TWO)
+        files["tools/tests/relay.py"] = "from tests.rig import one\n"
+        self.picks(files, {ONE: ["a"], TWO: ["b"]}, "a helper's own import of the name")
+
+    def test_a_use_that_cannot_be_followed_takes_the_helper_whole(self):
+        mark = "def mark(f):\n    return f\n\n\n"
+        for label, text, more, head in (
+                ("the module used bare", "from tests import rig\nx = rig\n", "", ""),
+                ("getattr on the module", "from tests import rig\ngetattr(rig, 'two')()\n", "", ""),
+                ("the module imported and unused", "from tests import rig\n", "", ""),
+                ("a star import", "from tests.rig import *\none()\n", "", ""),
+                ("a name the helper does not bind", "from tests.rig import one, absent\n", "", ""),
+                ("__getattr__", USE_ONE, "def __getattr__(name):\n    return two\n", ""),
+                ("a star import in the helper", USE_ONE, "", "from os.path import *\n"),
+                ("a decorator the helper defines", USE_ONE, "@mark\ndef three():\n    pass\n", mark),
+                ("a decorator another helper defines", USE_ONE, "@mark\ndef three():\n    pass\n",
+                 "from tests.marks import mark\n"),
+                ("globals()", "from tests.rig import find\n", "def find():\n    return globals()['two']\n", ""),
+                ("an import by a variable", "from tests.rig import find\n",
+                 "def find(n='x'):\n    return __import__(n + 'y')\n", "")):
+            with self.subTest(label):
+                files = rig_files(more, head, a=text)
+                files["tools/tests/marks.py"] = mark
+                self.picks(files, {TWO: ["a"]}, label)
+
+    def test_what_runs_when_a_helper_is_imported_always_counts(self):
+        read = "open('data/top.json')"
+        for label, more in (("a call", read + "\n"),
+                            ("an assigned call", "X = %s\n" % read),
+                            ("a block", "if True:\n    X = %s\n" % read),
+                            ("a try block", "try:\n    X = %s\nexcept OSError:\n    pass\n" % read),
+                            ("a default argument", "def three(x=%s):\n    pass\n" % read),
+                            ("a class body", "class Three:\n    x = %s\n" % read),
+                            ("a decorator of the standard library",
+                             "import os\nimport unittest\nFLAG = 'data/top.json'\n\n\n"
+                             "@unittest.skipUnless(os.path.exists(FLAG), 'x')\nclass Three:\n    pass\n")):
+            with self.subTest(label):
+                self.picks(rig_files(more, a=USE_ONE), {TOP: ["a"], TWO: []}, label)
+
+    def test_a_helper_that_a_helper_imports_runs_its_top_level(self):
+        files = rig_files(head="from tests import far\n", a=USE_ONE)
+        files["tools/tests/far.py"] = "open('data/top.json')\n\n\ndef f():\n    open('data/two.json')\n"
+        self.picks(files, {TOP: ["a"]}, "the far helper's top level")
+
+    def test_a_skip_condition_from_a_helper_is_picked(self):
+        cond = "import os\nimport unittest\nFLAG = 'data/top.json'\n"
+        for label, more, text in (
+                ("a decorator the helper binds", "needs = unittest.skipUnless(os.path.exists(FLAG), 'x')\n",
+                 "from tests.rig import needs\n\n\n@needs\nclass T:\n    pass\n"),
+                ("a condition name", "",
+                 "import unittest\nfrom tests.rig import FLAG\n\n\n@unittest.skipUnless(FLAG, 'x')\n"
+                 "class T:\n    pass\n")):
+            with self.subTest(label):
+                self.picks(rig_files(more, cond, a=text), {TOP: ["a"], TWO: []}, label)
+
+    def test_a_suite_that_a_suite_imports_is_given_only_the_names_used(self):
+        for label, text in (("from import", "from test_a import one\n"),
+                            ("attribute of the module", "import test_a\ntest_a.one()\n")):
+            with self.subTest(label):
+                files = rig_files(a=READERS, b=text)
+                self.picks(files, {ONE: ["a", "b"], TWO: ["a"]}, label)
+
 
 def table_case(row, profile):
     return lambda self: self.check(*row, profile=profile)
