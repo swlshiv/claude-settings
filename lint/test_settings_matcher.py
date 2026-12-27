@@ -1266,6 +1266,7 @@ class PermissionsAllow(unittest.TestCase):
 MCP_TOOLS = (
     "mcp__claude-code-remote__create_session",
     "mcp__ccd_session_mgmt__archive_session",  # the desktop app's archive tool: lane-closes-after-records judges it too
+    "mcp__terminal__run_in_terminal",  # its command gets the shell rules
 )
 
 
@@ -1286,12 +1287,60 @@ class McpToolMatcher(unittest.TestCase):
                                  "the guard matcher %r covers %s" % (matcher, START_SESSION))
 
 
+# The acting tools that can do irreversible or outside harm, which the guard matcher newly names for rule agent-mcp-kind
+# (decision agent-no-remote-tools; owner, 13:48 CST Dec 26 2026). A matcher entry for a session-start or start-lane
+# name makes the app show a card, so the guard entry names none of them.
+# copy-of: hooks/shared_names.py: written out, so a name dropped from AGENT_ONLY_MATCHED_TOOLS still fails this matcher case
+ACTING_MCP_TOOLS = tuple("mcp__" + name for name in (
+    "ccd_session_mgmt__stop_session", "ccd_session_mgmt__delete_session", "ccd_session_mgmt__clear_session",
+    "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
+    "scheduled-tasks__delete_scheduled_task", "claude-artifacts__delete_artifact",
+    "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
+    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
+    "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
+    "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab"))
+# The acting tools a rule of the session's own judges too.
+ACTING_MCP_TOOLS += ("mcp__ccd_session_mgmt__archive_session", "mcp__ccd_session_mgmt__send_message",
+                     "mcp__claude-artifacts__db_delete")
+CARD_PREFIXES = ("mcp__ccd_session__", "mcp__start-lane__")
+# The Chrome and computer-use input calls, which the guard matcher names for rule one-driver.
+# copy-of: hooks/shared_names.py: written out, so a name dropped from the code's list still fails this matcher case
+DRIVER_MCP_TOOLS = tuple("mcp__claude-in-chrome__" + short for short in (
+    "computer", "navigate", "form_input", "javascript_tool", "browser_batch", "tabs_close_mcp"))
+# copy-of: hooks/shared_names.py: written out, so a name dropped from the code's list still fails this matcher case
+DRIVER_MCP_TOOLS += tuple("mcp__computer-use__" + short for short in (
+    "computer_batch", "open_application", "left_click", "double_click", "triple_click", "right_click", "middle_click",
+    "left_click_drag", "left_mouse_down", "left_mouse_up", "hold_key", "key", "type", "scroll", "app_click", "app_type",
+    "app_key", "app_drag", "app_scroll", "app_menu", "app_batch"))
+
+
+class ActingToolMatcher(unittest.TestCase):
+    def test_guard_matcher_lists_each_acting_tool_by_exact_name(self):
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        self.assertEqual(unlisted_mcp_names(ACTING_MCP_TOOLS, matchers[0]), [],
+                         "the guard matcher does not list these acting tools, so the guard never judges them")
+
+    def test_guard_matcher_lists_each_driving_tool_by_exact_name(self):
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        self.assertEqual(unlisted_mcp_names(DRIVER_MCP_TOOLS, matchers[0]), [],
+                         "the guard matcher does not list these driving tools, so rule one-driver never judges them")
+
+    def test_guard_matcher_names_no_session_start_or_start_lane_tool(self):
+        matchers = guard_matchers()
+        self.assertTrue(matchers, "no guard.py entry in settings.json PreToolUse")
+        for matcher in matchers:
+            self.assertEqual([name for name in matcher.split("|") if name.startswith(CARD_PREFIXES)], [],
+                             "the guard matcher names a tool whose entry makes the app show a card")
+
+
 # An unlisted MCP tool starts no guard (decision agent-no-remote-tools, Cost): no entry names these tools, and no matcher
 # covers them. The iOS simulator tool is named by its own hook entry, which runs no guard.py.
 GENERIC_MCP_TOOLS = (
     "mcp__an-unlisted-server__any_tool",
     "mcp__Claude_Browser_evil__navigate",
-    "mcp__computer-use__app_click",
+    "mcp__computer-use__app_screenshot",  # a read of the screen: the input calls start the guard (one-driver)
     "mcp__rea__list_names",
 )
 IOS_CONTROL_TOOL = "mcp__Claude_Code_iOS_Simulator__control"

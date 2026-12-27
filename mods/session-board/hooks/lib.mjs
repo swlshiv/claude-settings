@@ -748,6 +748,20 @@ export const START_LOAD_PY = [
   'print(override.LIFTED if ok else override.offer(b.LOAD_BRAKE_RULE, None, agent or None))', // one word for every lift
 ].join('\n')
 
+// Python that asks hooks/guard_agent_tools.py about an agent's MCP call (rule agent-mcp-kind). It prints the guard's
+// deny object, or nothing for a call that passes. argv: hooks folder, session id, agent id, tool, input JSON.
+export const AGENT_MCP_PY = [
+  ...HOOKS_PATH_PY,
+  'import guard_agent_tools',
+  'guard_agent_tools.mod_ask(*sys.argv[2:6])',
+].join('\n')
+
+// The input fields the judgment reads: a simulator action, and the tool names of a browser batch.
+export const agentMcpInput = e => JSON.stringify({
+  action: typeof e.action === 'string' ? e.action : undefined,
+  actions: Array.isArray(e.actions) ? e.actions.map(item => ({ name: item && item.name })) : undefined,
+})
+
 // What `safeStop` returns once the prompt is queued. The wind-down reads it to know the prompt went.
 export const SAFE_STOP_SENT = 'Safe stop sent.'
 
