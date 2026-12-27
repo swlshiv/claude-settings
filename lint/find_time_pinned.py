@@ -47,17 +47,20 @@ No fixed wait. These shapes are not listed as sleep or elapsed-assert. A wait-ca
   the next such `uninstallClock()`, or anywhere in the block of a `beforeEach` that calls `installClock`. Python:
   `asyncio.sleep` in a file that makes a virtual event loop (a class on an `...EventLoop` whose `time()` returns a stored
   number), also a loop class imported from a module file beside the test file. A file that also calls `asyncio.run` keeps
-  its sleeps.
+  its sleeps. So does a sleep in an `IsolatedAsyncioTestCase` class or under `pytest.mark.asyncio`: each runs on a loop
+  of its own.
 - Capped poll in JS, TS and Swift: the Python rule. The innermost loop around the sleep has a condition and a cap.
 - A cap raced against the work, JS and TS: a `new Promise` timer arm of `Promise.race([...])` beside an arm that is work
   is a wait-cap.
 - Exact equality on data (`assertEqual`, `==`, `toBe`, `assert.equal`, `XCTAssertEqual` with no `accuracy:`): a value
-  check, unless it compares a difference of two clock readings or a name that holds one. In JS and Swift a name filled
+  check, unless it compares a difference of two clock readings or a name that holds one, or an ordering compare that
+  reads a clock. In JS and Swift a name filled
   from a clock that holds no date (`process.hrtime`, `performance.now`, `systemUptime`) stays listed too.
 - Swift `.timeIntervalSince` between two dates neither of which reads a clock (`Date()`, `.now`, a name that holds one).
 - A floor: an assert that elapsed time is at least a bound. Load only lengthens it (decision test-practices P5). A
   ceiling beside it, or a negated floor, stays listed.
-- A bracket: `before <= stamp <= after` (in JS and Swift `a <= s && s <= b`) where both bounds are clock readings.
+- A bracket: `before <= stamp <= after` (in JS and Swift `a <= s && s <= b`) where both bounds are bare clock readings,
+  with no `+` or `-`, and the stamp reads no clock.
 
 A stand-in's own sleep: every `sleep` that this tool lists counts, a stand-in's included, unless its own line carries
 `time-pinned-ok: <reason>`. The reason says what ends the stand-in (a kill, a cancel, a virtual clock), or why a longer
@@ -66,7 +69,8 @@ only that the reason is not blank; the reviewer judges it.
 
 Known limits: a wait inside program text that a test runs, such as `python3 -c "..."` or a here-document given to a
 shell, is not read. A Swift task group that races a timer against the work has no one small pattern, so it stays listed
-and takes a keep mark in its repo. A Swift date held in a property that no `let` or `var` value fills from a clock, or
+and takes a keep mark in its repo. A `Promise.race` whose timer is meant to win, such as a test that the work is still
+pending, reads as a cap, so its wait is a wait-cap. A Swift date held in a property that no `let` or `var` value fills from a clock, or
 appended to a list, is not known to hold a clock, so an interval on it is not listed.
 
 Reading code, rule building-scanner-respects-strings: Python goes through `ast`, so a pattern
@@ -541,6 +545,7 @@ _CONSTANT = re.compile(r"[A-Z][A-Z0-9_]*")
 _SINCE = re.compile(r"\.\s*timeIntervalSince(Now)?\b|\.\s*duration\s*\(\s*to\s*:|\bclock\s*\.\s*measure\b")
 _MINUS = re.compile(r"-")
 _DOT_NOW = re.compile(r"\.\s*now\b")
+_OFFSET = re.compile(r"[-+]|addingTimeInterval|advanced\s*\(")
 _MONOTONIC = re.compile(r"process\s*\.\s*hrtime|performance\s*\.\s*now|\.\s*systemUptime|mach_absolute_time|DispatchTime\s*\.\s*now")
 
 
@@ -683,18 +688,37 @@ class Lang:
             i = hit.start()
             at = last_before(m, i)
             before = m[at] if at >= 0 else ""
-            if m[i + 1:i + 2] in ("-", "=", ">") or m[i - 1:i] == "-" or not (before.isalnum() or before in "_$)]"):
+            if m[i + 1:i + 2] in ("-", "=", ">") or m[i - 1:i] == "-" or not (before.isalnum() or before in "_$)]!"):
                 continue
             left, right = self.operand(i, -1), self.operand(i, 1)
             text = m[right[0]:right[1]].strip()
-            if is_num(text) or _CONSTANT.fullmatch(text) or not (self.reads(*left) or self.reads(*right)):
+            # an UPPER_CASE name that holds a clock reading is no constant
+            constant = is_num(text) or (_CONSTANT.fullmatch(text) and not self.reads(*right))
+            if constant or not (self.reads(*left) or self.reads(*right)):
                 continue
             kinds.append("other" if self.now(*right) and not self.now(*left) else "later")
         return "other" if "other" in kinds else (kinds[0] if kinds else None)
 
     def exact(self, a, b):
         """True when an exact check of m[a:b] bounds a clock."""
-        return self.reads(a, b) and (self.duration(a, b) is not None or self.names_in(self.readings, a, b))
+        return self.reads(a, b) and (self.duration(a, b) is not None or self.names_in(self.readings, a, b)
+                                     or self.ordered(a, b))
+
+    def ordered(self, a, b):
+        """True when m[a:b] holds an ordering compare that reads a clock, such as `now() < deadline` checked to
+        equal true."""
+        for arg in split_args(self.m, a, b):
+            for term in split_top(self.m, *arg, ("&&", "||")):
+                x, y, _ = unwrap(self.m, *term)
+                ops = comparisons(self.m, x, y)
+                equal = [(at, op) for at, op in ops if op in ("==", "===", "!=", "!==")]
+                if equal:
+                    edges = [x] + [e for at, op in equal for e in (at, at + len(op))] + [y]
+                    if any(self.ordered(c, d) for c, d in zip(edges[::2], edges[1::2])):
+                        return True
+                elif ops and self.reads(x, y):
+                    return True
+        return False
 
     def floor(self, greater, lesser):
         """True when `greater >= lesser` says that elapsed time is at least a bound."""
@@ -724,7 +748,8 @@ class Lang:
         return self.reads(a, b)
 
     def without_brackets(self, parts):
-        """The `&&` terms without each pair `a <= s`, `s <= b` whose ends are clock readings."""
+        """The `&&` terms without each pair `a <= s`, `s <= b` whose ends are bare clock readings and whose `s`
+        reads no clock. A clock in `s`, or an offset in an end, makes the pair a bound on time."""
         def sides(span):
             a, b, negated = unwrap(self.m, *span)
             ops = comparisons(self.m, a, b)
@@ -740,7 +765,8 @@ class Lang:
             for j, second in enumerate(read):
                 if (first and second and i != j
                         and self.m[first[1][0]:first[1][1]].strip() == self.m[second[0][0]:second[0][1]].strip()
-                        and all(self.reads(*end) and not self.duration(*end) for end in (first[0], second[1]))):
+                        and not self.reads(*first[1])
+                        and all(self.reads(*end) and not _OFFSET.search(self.m, *end) for end in (first[0], second[1]))):
                     dropped |= {i, j}
         return [p for i, p in enumerate(parts) if i not in dropped]
 
@@ -1152,15 +1178,18 @@ def scan_python(text, folder=None):
     duration_names = set()  # names that hold a difference of two clock readings: the scope being read
     later_names = set()  # of those, the ones that hold time since an earlier reading, so a floor on one is safe
     duration_defs, duration_parts = {}, {}  # a def's return: {name: kind}, and {name: {tuple position: kind}}
+    part_counts, pair_names = {}, {}  # {def: length of its returned tuple}, {name in the scope being read: that def}
 
-    def offset(node):
-        """A fixed amount of time: a number, a `timedelta(...)`, an UPPER_CASE constant, or arithmetic on those."""
-        if py_number(node) or (isinstance(node, ast.Name) and node.id.isupper()):
+    def offset(node, tainted):
+        """A fixed amount of time: a number, a `timedelta(...)`, an UPPER_CASE constant, or arithmetic on those. An
+        UPPER_CASE name that holds a clock reading, here or at module level, is no constant."""
+        if py_number(node) or (isinstance(node, ast.Name) and node.id.isupper()
+                               and node.id not in tainted and node.id not in module_tainted):
             return True
         if isinstance(node, ast.UnaryOp):
-            return offset(node.operand)
+            return offset(node.operand, tainted)
         if isinstance(node, ast.BinOp):
-            return offset(node.left) and offset(node.right)
+            return offset(node.left, tainted) and offset(node.right, tainted)
         return isinstance(node, ast.Call) and bool(names_of(node) & PY_OFFSET_CALLS)
 
     def duration(node, tainted, elapsed=True, inputs=True):
@@ -1178,7 +1207,13 @@ def scan_python(text, folder=None):
             return "later"
         if isinstance(node, ast.Call) and dotted(node.func) in duration_defs:
             return duration_defs[dotted(node.func)]
-        if (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and not offset(node.right)
+        if isinstance(node, ast.Subscript):
+            pair = node.value
+            fn = pair_names.get(pair.id) if isinstance(pair, ast.Name) else (
+                dotted(pair.func) if isinstance(pair, ast.Call) else None)
+            if fn in duration_parts:
+                return part_kind(fn, node.slice)
+        if (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and not offset(node.right, tainted)
                 and (holds_clock(node.left, tainted, True) or holds_clock(node.right, tainted, True))):
             now = [any(is_clock(n) for n in ast.walk(side)) for side in (node.left, node.right)]
             return "other" if now[1] and not now[0] else "later"
@@ -1188,17 +1223,30 @@ def scan_python(text, folder=None):
         kinds = [duration(c, tainted, elapsed, inputs) for c in children]
         return next((k for k in kinds if k == "other"), next((k for k in kinds if k), None))
 
+    def part_kind(fn, index):
+        """The kind of fn's returned tuple at `[index]`. An index that is no literal may reach any part."""
+        parts = duration_parts[fn]
+        sign = 1
+        if isinstance(index, ast.UnaryOp) and isinstance(index.op, ast.USub):
+            index, sign = index.operand, -1
+        if isinstance(index, ast.Constant) and isinstance(index.value, int):
+            i = sign * index.value
+            return parts.get(i + part_counts[fn] if i < 0 else i)
+        return "other" if "other" in parts.values() else "later"
+
     def floor(greater, lesser, tainted):
         """True when `greater >= lesser` says that elapsed time is at least a bound."""
         return duration(greater, tainted) == "later" and not holds_clock(lesser, tainted, True)
 
     def bracket(node, tainted):
-        """`before <= stamp <= after`, both ends clock readings."""
+        """`before <= stamp <= after`: both ends bare clock readings, the stamp no clock reading."""
         if len(node.ops) != 2 or not (all(isinstance(o, (ast.Lt, ast.LtE)) for o in node.ops)
                                       or all(isinstance(o, (ast.Gt, ast.GtE)) for o in node.ops)):
             return False
-        return all(holds_clock(end, tainted) and duration(end, tainted) is None
-                   for end in (node.left, node.comparators[1]))
+        return not holds_clock(node.comparators[0], tainted, True) and all(
+            holds_clock(end, tainted) and not any(
+                isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub)) for n in ast.walk(end))
+            for end in (node.left, node.comparators[1]))
 
     def exact_read(node, tainted):
         """True when an exact check of node bounds a clock: it compares a duration, or holds an ordering compare."""
@@ -1342,6 +1390,7 @@ def scan_python(text, folder=None):
             collect_outers(kid, frozenset(helpers))
 
     collect_outers(tree, frozenset())
+    module_tainted = scope_info(tree, frozenset())[0]
 
     parents = {}
     for n in ast.walk(tree):
@@ -1461,6 +1510,26 @@ def scan_python(text, folder=None):
                           and bool(it.args) and not it.keywords and all(py_number(a) for a in it.args))
         return has_cond and cap
 
+    def marked_asyncio(node):
+        return any((dotted(d.func if isinstance(d, ast.Call) else d) or "").endswith("mark.asyncio") for d in node)
+
+    def own_loop(call):
+        """True when the call runs on a loop that the test framework makes, not the file's virtual loop."""
+        node = parents.get(id(call))
+        while node is not None:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if marked_asyncio(node.decorator_list) or node in isolated:
+                    return True
+            node = parents.get(id(node))
+        return any(isinstance(n, ast.Assign) and any(dotted(t) == "pytestmark" for t in n.targets)
+                   and marked_asyncio(getattr(n.value, "elts", [n.value])) for n in tree.body)
+
+    isolated, isolated_names = set(), {"IsolatedAsyncioTestCase"}
+    for node in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+        if any((dotted(b) or "").split(".")[-1] in isolated_names for b in node.bases):
+            isolated.add(node)
+            isolated_names.add(node.name)
+
     found = set()
     virtual = None  # read once, and only for a file that sleeps on the event loop
     decorator_calls = {id(d) for n in ast.walk(tree)
@@ -1489,7 +1558,7 @@ def scan_python(text, folder=None):
                     virtual = uses_virtual_loop(tree, imports, names_of, folder)
                 if is_hang_guard_poll(call):
                     found.add((call.lineno, "wait-cap"))
-                elif not ("asyncio.sleep" in names and virtual):
+                elif not ("asyncio.sleep" in names and virtual and not own_loop(call)):
                     found.add((call.lineno, "sleep"))
         capped = bool(names & PY_MARK_CAP) or (id(call) in decorator_calls and bool(names & PY_DECORATOR_CAP))
         if names & PY_SIGNAL_CAP and not (
@@ -1504,6 +1573,7 @@ def scan_python(text, folder=None):
         """Fill duration_names and later_names for root's own scope, repeated until nothing changes."""
         duration_names.clear()
         later_names.clear()
+        pair_names.clear()
         assigns = []
         for n in walk_scope(root):
             if isinstance(n, ast.Assign):
@@ -1522,6 +1592,9 @@ def scan_python(text, folder=None):
             kind = duration(value, tainted, inputs=False)
             return [(name, kind) for name in target_names(target)] if kind else []
 
+        for target, value in assigns:
+            if isinstance(target, ast.Name) and isinstance(value, ast.Call) and dotted(value.func) in duration_parts:
+                pair_names[target.id] = dotted(value.func)
         changed = True
         while changed:
             changed = False
@@ -1547,6 +1620,7 @@ def scan_python(text, folder=None):
                         parts = {i: k for i, e in enumerate(r.elts) if (k := duration(e, tainted, inputs=False))}
                         if parts:
                             duration_parts[fn.name] = parts
+                            part_counts[fn.name] = len(r.elts)
                     elif duration(r, tainted, inputs=False):
                         duration_defs[fn.name] = duration(r, tainted, inputs=False)
 
@@ -2091,8 +2165,8 @@ def virtual_spans(m):
     return spans
 
 
-def raced_timer(m, p):
-    """True when the timer at p is a `new Promise` arm of `Promise.race([...])`, and another arm is work."""
+def raced_timer_arms(m):
+    """The spans of the `new Promise` timer arms of each `Promise.race([...])` that has another arm that is work."""
     def timer(a, b):
         head = re.compile(r"new\s+Promise(?![\w$])\s*").match(m, a)
         if not head:
@@ -2100,14 +2174,16 @@ def raced_timer(m, p):
         i = skip_generics(m, head.end(), b)
         return m.startswith("(", i) and find_close(m, i) == b - 1 and re.compile(r"(?<![\w$])setTimeout\s*\(").search(m, i, b) is not None
 
+    found = []
     for race in re.finditer(r"(?<![\w$])Promise\s*\.\s*race\s*\(\s*\[", m):
         close = find_close(m, race.end() - 1)
-        if not race.end() <= p < close:
+        if close < 0:
             continue
         arms = [trimmed(m, a, b) for a, b in split_args(m, race.end(), close)]
-        if any(a <= p < b and timer(a, b) for a, b in arms) and any(a < b and not timer(a, b) for a, b in arms):
-            return True
-    return False
+        timers = [(a, b) for a, b in arms if timer(a, b)]
+        if any(a < b and (a, b) not in timers for a, b in arms):
+            found += timers
+    return found
 
 
 def scan_js(text):
@@ -2119,6 +2195,7 @@ def scan_js(text):
     lang = Lang(m, JS_DECL, JS_CLOCK, JS_PASS_THROUGH, js_function_returns)
     polls = Polls(lang, js_loops, js_opens_function, "js")
     virtual = virtual_spans(m)
+    raced = raced_timer_arms(m)
 
     def wait(pos, on_virtual_clock=False):
         """List a wait at pos. `on_virtual_clock` says that it is one the installed virtual clock drives."""
@@ -2143,7 +2220,7 @@ def scan_js(text):
             awaited = re.search(r"(?<![\w$])await\s+(?:[\w$]+\s*\.\s*)*$", before) is not None
             if (awaited and is_num(m[spans[0][0]:spans[0][1]], True)) or (
                     len(spans) >= 2 and is_num(m[spans[-1][0]:spans[-1][1]], True)):
-                if raced_timer(m, mm.start()):
+                if any(a <= mm.start() < b for a, b in raced):
                     hits.add(mm.start(), "wait-cap")
                 else:
                     wait(mm.start(), True)
