@@ -3554,8 +3554,13 @@ class RetryTest(FinderCase):
             "      - run: npm run -w e2e build -- --retries=12",
             "      - run: pnpm -C tests build --retries=13",
             "      - run: pnpm --filter e2e test --retries=14",
+            "      - run: pnpm -w test --retries=15",
+            "      - run: pnpm -w e2e --retries=16",
+            "      - run: pnpm -w build --retries=9",
+            "      - run: npm -w web test --retries=17",
+            "      - run: npm -w e2e build --retries=18",
         ), "--retries=2", "--retry=3", "--retries=4", "--retries=5", "--retries=6", "--retries=7", "--retries=8",
-             "--retries=14")
+             "--retries=14", "--retries=15", "--retries=16", "--retries=17")
 
     def test_a_test_command_run_again_when_it_fails(self):
         self.assert_listed("Makefile", src("test:", "\tnpm test || npm test"), "||")
@@ -3986,6 +3991,12 @@ class CappedPollSwiftJsTest(TableCase):
                 "let alarm = Task { if (try? await Task.sleep(until: deadline)) != nil { self.changed() } }",
                 "defer { alarm.cancel() }",
                 "while count(what) < n, ContinuousClock.now < deadline { await nextChange() }"),
+            "an_alarm_task_that_fails_the_case": swift_func(
+                'let alarm = Task { try? await Task.sleep(for: .seconds(2)); XCTFail("hung"); model.finish() }',
+                "defer { alarm.cancel() }", "while !model.done { await Task.yield() }"),
+            "an_alarm_task_that_sets_the_flag_that_ends_the_loop": swift_func(
+                "let alarm = Task { try? await Task.sleep(for: .seconds(2)); expired = true }",
+                "defer { alarm.cancel() }", "while !model.done && !expired { await Task.yield() }"),
         }))
 
     def test_a_js_loop_with_a_condition_and_a_cap_is_a_wait_cap(self):
@@ -4027,6 +4038,16 @@ class CappedPollSwiftJsTest(TableCase):
                 "while count(what) < n { await nextChange() }"),
             "the_exit_only_in_a_comment": swift_func(
                 "for _ in 0..<50 {", "// if ready { break }", SWIFT_NAP, "}"),
+            "a_delayed_stimulus_that_finishes_the_awaited_work": swift_func(
+                "let poke = Task { try? await Task.sleep(for: .seconds(2)); model.finish() }",
+                "defer { poke.cancel() }", "while !model.done { await Task.yield() }"),
+            "a_delayed_release_of_the_gate_the_loop_waits_on": swift_func(
+                "let release = Task.detached { try? await Task.sleep(for: .milliseconds(200)); gate.open() }",
+                "defer { release.cancel() }", "while gate.isClosed { await Task.yield() }"),
+            "a_delayed_stimulus_that_asserts_before_it_fires": swift_func(
+                "let tap = Task {", "try? await Task.sleep(for: .seconds(1))", "XCTAssertTrue(store.items.isEmpty)",
+                "store.publish(item)", "}", "defer { tap.cancel() }",
+                "while store.items.isEmpty { await Task.yield() }"),
         }))
 
     def test_a_js_loop_with_only_one_of_the_two_stays_a_sleep(self):
@@ -4068,10 +4089,24 @@ class RacedCapTest(TableCase):
                 "await new Promise((resolve) => {",
                 "  sw.addEventListener('controllerchange', () => resolve(true), { once: true });",
                 "  setTimeout(() => resolve(false), 15_000);", "});"),
+            "a_cap_cleared_when_the_wanted_output_arrives": src(
+                "await new Promise((resolve, reject) => {",
+                '  const t = setTimeout(() => reject(new Error("never ready")), 5000);',
+                '  out.on("data", (d) => { if (d.includes("ready")) { clearTimeout(t); resolve(); } });', "});"),
+            "a_cap_beside_a_listening_listener_and_an_error_listener": src(
+                "await new Promise((res, rej) => {", '  server.on("error", rej);', '  server.on("listening", res);',
+                '  setTimeout(() => rej(new Error("not listening")), 2000);', "});"),
+            "a_cap_cleared_when_the_socket_opens": src(
+                "await new Promise((resolve, reject) => {",
+                '  const t = setTimeout(() => reject(new Error("closed")), 500);',
+                '  ws.addEventListener("open", () => { clearTimeout(t); resolve(); });', "});"),
+            "a_cap_beside_the_first_line_of_a_child": src(
+                "await new Promise((resolve, reject) => {", '  child.stdout.once("data", () => resolve());',
+                '  child.on("error", reject);', '  setTimeout(() => reject(new Error("silent")), 10000);', "});"),
         }))
 
     def test_a_timer_that_races_no_work_stays_a_sleep(self):
-        self.assert_table(self.PATH, rows_of("", KEPT_SLEEP, {
+        self.assert_table(self.PATH, {**rows_of("", KEPT_SLEEP, {
             "after_the_race": src("await Promise.race([work, other]);", JS_TIMER),
             "promise_all": src("await Promise.all([work, new Promise((r) => setTimeout(r, 500))]);"),
             "no_work_arm": src("await Promise.race([new Promise((r) => setTimeout(r, 500))]);"),
@@ -4083,8 +4118,20 @@ class RacedCapTest(TableCase):
                 '  child.on("close", () => {});', "});"),
             "a_sleep_inside_the_work_arm": src(
                 "await Promise.race([(async () => {", "  await sleep(500);", "  await go();", "})(), done]);"),
+            "a_delay_beside_an_error_listener": src(
+                "await new Promise((res, rej) => {", '  server.on("error", rej);', "  setTimeout(res, 2000);", "});"),
+            "a_delay_that_an_abort_rejects": src(
+                "await new Promise((resolve, reject) => {", "  const t = setTimeout(resolve, 500);",
+                '  signal.addEventListener("abort", () => { clearTimeout(t); reject(signal.reason); });', "});"),
+            "a_settle_delay_after_the_first_line_of_a_child": src(
+                "await new Promise((resolve, reject) => {",
+                '  child.stdout.once("data", () => setTimeout(resolve, 1000));', '  child.on("error", reject);', "});"),
             "race_named_only_in_text": src('log("await Promise.race([work, //");', JS_TIMER, 'log("]);");'),
-        }))
+        }), **rows_of("", ["sleep", "sleep"], {  # both timers of the window are fixed waits
+            "a_quiet_window_that_each_chunk_restarts": src(
+                "await new Promise((resolve) => {", "  let t = setTimeout(resolve, 200);",
+                '  out.on("data", () => { clearTimeout(t); t = setTimeout(resolve, 200); });', "});"),
+        })})
 
     def test_a_swift_task_group_cap_stays_a_sleep(self):
         self.assert_table("tests/%sTests.swift", rows_of("", KEPT_SLEEP, {
@@ -4368,12 +4415,19 @@ class MillisecondBudgetTest(TableCase):
                 "ms_under_a_product": py_test("host, ms = rows()[0]", "self.assertLess(ms, WAIT * 500)"),
                 "a_suffix": py_test("took_ms = rows()", "assert took_ms < 150"),
                 "a_key": py_test("step = rows()", 'self.assertTrue(1 <= step["ms"] <= 1000, step)'),
+                "a_clock_difference_in_ms": py_test(
+                    "import time", "t0 = time.monotonic()", "took_ms = (time.monotonic() - t0) * 1000",
+                    "assert took_ms < 1000"),
             }),
             **rows_of(head, GONE, {
                 "a_floor": py_test("ms = rows()", "self.assertGreaterEqual(ms, DELAY * 800)"),
                 "words_that_only_end_in_those_letters": py_test(
                     "items, params = rows()", "self.assertLess(len(items), 5)", "self.assertLess(params, 3)"),
                 "an_exact_value": py_test("row = rows()", "self.assertEqual(row.ms, 12)"),
+                "a_setting_of_an_imported_config": py_test("from app import cfg", "assert cfg.debounce_ms < 1000"),
+                "a_number_the_case_wrote": py_test("delay_ms = 200", "self.assertLess(delay_ms, 1000)"),
+                "a_key_of_a_dict_of_numbers": py_test(
+                    'opts = {"timeout_ms": 250}', 'assert opts["timeout_ms"] <= 1000'),
             }),
         })
 
@@ -4410,16 +4464,27 @@ def in_process(root):
 
 class WorkTest(FinderCase):
     def nodes_visited(self, text):
-        """(AST children the run asked for, nodes of the file). `ast.walk` goes through the same function."""
+        """(nodes the run indexed, read from the index or asked of `ast`, nodes of the file)."""
         self.put("tests/test_work.py", text)
-        real, seen = ast.iter_child_nodes, [0]
+        finder = in_process(os.path.join(self.root, "none"))
+        index, real, seen = finder.index_tree, ast.iter_child_nodes, [0]
+
+        class Children(dict):
+            def __getitem__(self, key):
+                seen[0] += 1
+                return dict.__getitem__(self, key)
+
+        def indexing(tree):
+            order, children = index(tree)
+            seen[0] += len(order)
+            return order, Children(children)
 
         def counting(node):
             for child in real(node):
                 seen[0] += 1
                 yield child
 
-        with mock.patch.object(ast, "iter_child_nodes", counting):
+        with mock.patch.object(finder, "index_tree", indexing), mock.patch.object(ast, "iter_child_nodes", counting):
             in_process(self.root)
         return seen[0], sum(1 for _ in ast.walk(ast.parse(text)))
 
@@ -4430,7 +4495,8 @@ class WorkTest(FinderCase):
                       "            return time.monotonic()", "        return inner()", "    took = mid() - 1",
                       "    assert took < %d" % i, "    time.sleep(1)", ""]
         seen, nodes = self.nodes_visited(src(*lines))
-        self.assertLessEqual(seen, 6 * nodes, "%d child visits for a file of %d nodes" % (seen, nodes))
+        self.assertGreaterEqual(seen, nodes, "scope: the count missed the walk")
+        self.assertLessEqual(seen, 6 * nodes, "%d node visits for a file of %d nodes" % (seen, nodes))
 
     def test_a_file_with_no_word_of_a_wait_or_a_clock_is_not_walked(self):
         seen, nodes = self.nodes_visited(src(*["def add_%d(a, b):\n    return a + b\n" % i for i in range(40)]))
