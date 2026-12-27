@@ -1,6 +1,6 @@
 # Concept: records-prose
 
-Built from commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
+Built from commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 
 Records and prose covers how written records and prose are shaped, placed, cited, kept true and worded: decision records, debts and notes, the ruled store, cites to code or records, claim backing, and the plain-word rules. A merge-tool or guard step that only acts on records is listed here and on its own page. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -20,7 +20,7 @@ Records and prose covers how written records and prose are shaped, placed, cited
 - record: ruled-store-one-home
 - record: rulings-declare-kind
 - record: rulings-land-once-per-sitting
-- record: memory-is-never-a-rulings-only-home
+- record: memory-never-rulings-only-home
 - record: outbox-ruling-home-check
 - record: notes-merge-union
 - record: lists-one-line-per-item
@@ -91,7 +91,7 @@ Records and prose covers how written records and prose are shaped, placed, cited
 <!-- concept-rulings:begin -->
 Built from store commit 6dae68b81046c454567779569a493b6f5ea4bb8d
 
-Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
+Built from records commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -145,7 +145,7 @@ Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 - record, 2026-11-15: An owner ruling not yet on main lives in one store, read by one module, ruling text: `` The owner's rulings that main has not taken in sit in one store: `roadmap/rulings/<slug>.json` on `origin/roadmap`, one file per ruling. `` — ruled-store-one-home, no step
 - record, no date: Each ruling declares its kind, ruling text: `A decision record that a pull request adds or changes must say what kind each ruling is: a build task, or a process change.` — rulings-declare-kind, no step
 - record, 2026-11-02: Several rulings on one question in one sitting land as one rewrite, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — rulings-land-once-per-sitting, no step
-- record, no date: Memory is never a ruling's only home, ruling text: `The owner's rulings must reach a tracked file.` — memory-is-never-a-rulings-only-home, no step
+- record, no date: Memory is never a ruling's only home, ruling text: `The owner's rulings must reach a tracked file.` — memory-never-rulings-only-home, no step
 - record, 2026-11-10: A check reads triage's outbox against main, ruling text: `When triage reports status, a check lists each owner ruling in the outbox.` — outbox-ruling-home-check, no step
 - record, 2026-11-15: One file per note; the old notes file is frozen, ruling text: `` Owner pick, waiting-page item 904, pick a (2026-11-15 19:13 CST): the old notes file, `docs/debts/notes.md`, takes deletes only. `` — notes-merge-union, no step
 - record, no date: Files that many lanes edit hold one entry per line, ruling text: `The owner's words are quoted below.` — lists-one-line-per-item, no step

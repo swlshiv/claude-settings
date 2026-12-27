@@ -1,12 +1,12 @@
 # Concept: hook-plumbing
 
-Built from commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
+Built from commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 
 Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and judges. A record or ruling is a member when its subject is how a hook is wired (event, matcher, filter, type, input fields, exit code, hook-file install), the shared modules hook checks import, the hook catalog, or how a model judge is wired, fed, authed, batched or fails. What a judge or guard refuses goes to its own concept. Each ruling or record that governs this subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 ## Members
 
-- record: hooks-share-the-transcript-reader
+- record: hooks-share-transcript-reader
 - record: tool-names-one-table
 - record: hook-inputs-carry-token-counts
 - record: hook-catalog-page
@@ -19,8 +19,8 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - record: haiku-prompt-hooks
 - record: judge-fail-alert
 - record: session-title-status
-- record: reply-judge-samples-never-refuses
-- record: stop-guardrail-became-a-command-hook
+- record: reply-judge-never-refuses
+- record: stop-guardrail-is-command-hook
 - record: cloud-start-hooks-run-fresh
 - record: install-hooks-whole
 - record: guard-hooks-fail-closed
@@ -48,7 +48,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 <!-- concept-rulings:begin -->
 Built from store commit 6dae68b81046c454567779569a493b6f5ea4bb8d
 
-Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
+Built from records commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -63,7 +63,7 @@ Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 - owner, 2026-11-06T12:19:00-06:00: `"pick a"` — store stall-watch-exceptions-180a, step watchers-plan-lanes
 - owner, 2026-11-06T11:43:00-06:00: `"An API key is an option, not the first route"` — store model-call-setup-everywhere, step model-call-auth-check
 - owner, 2026-11-04T07:00:00-06:00: `"Name a reader for each"` — store watchers-log-reader-249b, step watchers-plan-lanes
-- record, no date: Hooks share the transcript reader, ruling text: `` The Stop hooks read the transcript through one module, `lint/_transcript.py`. `` — hooks-share-the-transcript-reader, no step
+- record, no date: Hooks share the transcript reader, ruling text: `` The Stop hooks read the transcript through one module, `lint/_transcript.py`. `` — hooks-share-transcript-reader, no step
 - record, no date: Each act has one name on top, and its platform parts sit one level below, ruling text: `` Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`): "expand its scope after it solves it to have all kinds of "derived translator… `` — tool-names-one-table, no step
 - record, 2026-10-13: One generated page lists every hook, judge, mod and skill, ruling text: `` `docs/catalog.md` lists every hook, judge, mod and skill. `` — hook-catalog-page, no step
 - record, no date: Catalog cells are never cut, ruling text: `` The cell cap in `docs/catalog.md` sits above the longest cell, so no cell is cut. `` — catalog-cells-never-cut, no step
@@ -81,15 +81,15 @@ Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 - record, 2026-10-07: Haiku prompt hooks, ruling text: `**Prompt hooks judge rules that no script can parse.** Each refuses the call when it finds a breach (owner ruling 2026-10-07).` — haiku-prompt-hooks, no step
 - record, 2026-12-16: A failed judge call shows the owner one shared alert, ruling text: `Kind: build Plan: docs/decisions/judge-fail-alert.md#what-it-means (all) Home: hooks/decision_watch.py` — judge-fail-alert, no step
 - record, 2026-12-13: A session title opens with a code that says whether the owner must act, then the repo and the kind of work, ruling text: `Each ruling is stated once, with its date.` — session-title-status, no step
-- record, 2026-10-12: The reply judge reads every reply and never refuses, ruling text: `` The Stop reply judge is `hooks/reply_judge.py`, a command hook (owner ruling 2026-10-12), because a prompt hook cannot exit on a field in code. `` — reply-judge-samples-never-refuses, no step
-- record, no date: "The script's two callers' routes." — stop-guardrail-became-a-command-hook, no step
-- record, no date: "The trigger is an ACTUAL on-disk change to a protected path." — stop-guardrail-became-a-command-hook, no step
-- record, no date: "Criteria." — stop-guardrail-became-a-command-hook, no step
-- record, no date: "The keyword net is triage, not a verdict." — stop-guardrail-became-a-command-hook, no step
-- record, no date: "The judge subprocess is isolated." — stop-guardrail-became-a-command-hook, no step
-- record, no date: "The `why` field is capped, cleaned, and attributed." — stop-guardrail-became-a-command-hook, no step
-- record, no date: "Per-incident, per-session cap." — stop-guardrail-became-a-command-hook, no step
-- record, no date: "UNKNOWN, never silence." — stop-guardrail-became-a-command-hook, no step
+- record, 2026-10-12: The reply judge reads every reply and never refuses, ruling text: `` The Stop reply judge is `hooks/reply_judge.py`, a command hook (owner ruling 2026-10-12), because a prompt hook cannot exit on a field in code. `` — reply-judge-never-refuses, no step
+- record, no date: "The script's two callers' routes." — stop-guardrail-is-command-hook, no step
+- record, no date: "The trigger is an ACTUAL on-disk change to a protected path." — stop-guardrail-is-command-hook, no step
+- record, no date: "Criteria." — stop-guardrail-is-command-hook, no step
+- record, no date: "The keyword net is triage, not a verdict." — stop-guardrail-is-command-hook, no step
+- record, no date: "The judge subprocess is isolated." — stop-guardrail-is-command-hook, no step
+- record, no date: "The `why` field is capped, cleaned, and attributed." — stop-guardrail-is-command-hook, no step
+- record, no date: "Per-incident, per-session cap." — stop-guardrail-is-command-hook, no step
+- record, no date: "UNKNOWN, never silence." — stop-guardrail-is-command-hook, no step
 - record, 2026-11-03: Cloud start hooks run the code install.sh just copied, ruling text: `` In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude` (`START_CMDS` and `start_entry_watchdog… `` — cloud-start-hooks-run-fresh, no step
 - record, 2026-10-15: An install never shows a session a half-copied hook, ruling text: `No running session judges a call with a missing, short or mixed set of hook files.` — install-hooks-whole, no step
 - record, 2026-10-12: Guard hooks fail closed, ruling text: `Owner, 2026-10-12: a guard whose script or python is missing refuses the call.` — guard-hooks-fail-closed, no step

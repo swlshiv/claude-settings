@@ -1,12 +1,12 @@
 # Concept: git-shared-trees
 
-Built from commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
+Built from commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 
 Git shared trees covers branches, worktrees, pushes, deletes and archive branches. A member implements a shared-trees rule (no destructive git, archive then delete, kill only yours, own ports and data, delete names an absolute path), or governs a branch, worktree, push or branch delete. Each ruling or record that does so is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 ## Members
 
-- record: a-branch-is-redundant-by-patch-not-by-ancestry
+- record: branch-redundant-by-patch
 - record: a-kill-by-pid-needs-an-owned-pid
 - record: agent-worktree-discard-is-noted
 - record: archive-then-delete-join
@@ -19,7 +19,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - record: plain-push-asks
 - record: when-a-worktree-may-be-removed
 - record: session-record-gone-folder
-- record: an-agent-outside-its-home-tree-must-stop
+- record: agent-outside-home-tree-stops
 - record: brief-destructive-git
 - record: merge-deletes-batch-lanes
 - record: refuse-git-after-missing-cd
@@ -32,7 +32,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - record: pipe-hides-git-failure
 - record: auto-mode-owner-acts
 - record: rm-path-wrapper
-- record: the-janitor-is-one-machine-wide-sweep
+- record: janitor-one-machine-wide-sweep
 - ruling: r45
 - ruling: fast-forward-clean-start
 - ruling: dead-host-lock-keeps-tree
@@ -48,7 +48,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 <!-- concept-rulings:begin -->
 Built from store commit 6dae68b81046c454567779569a493b6f5ea4bb8d
 
-Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
+Built from records commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -57,7 +57,7 @@ Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 - owner, 2026-11-11T14:25:00-06:00: `"im good with either an actions workflow or a github token -- github token seems better? im very ambivalent to tokens being in all my cloud sessions its just a github token; Write access to this GitHub API path is not permitted through this proxy; i think my answer is G right -- the table view isn't too releveant if we have other ways around it right?; sure k is fine; . In the R44 child-repo sweep, a session on the owner's computer moves every repo's main to a ruleset that requires only all-jobs-passed and blocks deletion and force-push of main. Cause: a classic rule with many checks failed to"` — store r45, step merge-reads-ruleset
 - owner, 2026-11-09T13:38:00-06:00: `"The coordinator chose a refusal, not an ask."` — store push-batch-held-is-a-refusal, step lane-push-frozen-in-batch
 - owner, 2026-11-07T15:05:00-06:00: `"a live-form lock whose pid is dead keeps the tree unless the agent's stop row and idle proof exist (owner pick 15:05 CST Nov 7, confirmed 07:51 CST Nov 12)"` — store dead-host-lock-keeps-tree, step backlog-drain
-- record, no date: A branch is redundant by patch, not by ancestry, ruling text: `` The sweep (`the-janitor-is-one-machine-wide-sweep`, the janitor is one machine-wide sweep) reaps a local branch when the branch is an ancestor of the base, or w… `` — a-branch-is-redundant-by-patch-not-by-ancestry, no step
+- record, no date: A branch is redundant by patch, not by ancestry, ruling text: `` The sweep (`janitor-one-machine-wide-sweep`, the janitor is one machine-wide sweep) reaps a local branch when the branch is an ancestor of the base, or when `gi… `` — branch-redundant-by-patch, no step
 - record, 2026-10-10: A kill by pid needs a pid this session started, ruling text: `` Rule `shared-trees-no-machine-wide-kill` says to kill only your own processes. `kill` with a literal pid is refused under rule `machine-wide-kill` when the pid … `` — a-kill-by-pid-needs-an-owned-pid, no step
 - record, 2026-10-03: A discard or remove in a worktree, ruling text: `` Owner rulings: 2026-10-03 (the agent-owned worktree), 2026-10-11 ("Allow per-file", the untracked link), 2026-10-17 11:40 CDT (the per-file allow outside `.clau… `` — agent-worktree-discard-is-noted, no step
 - record, no date: A remote branch delete after its archive push runs only when `&&` joins it, ruling text: `` The guard rule in `hooks/guard.py` for a delete after an archive push (its pinned id is the roadmap step's slug, kept in code and tests) refuses a remote branch… `` — archive-then-delete-join, no step
@@ -77,7 +77,7 @@ Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 - record, 2026-11-23: A plain push is refused for main, an agent branch or an every-branch push that would update main or send an agent branch, and allowed for a stray branch, ruling text: `No plain push asks.` — plain-push-asks, no step
 - record, 2026-12-23: When a worktree may be removed, ruling text: `` An agent's worktree is a folder directly under `<repo>/.claude/worktrees/` named `agent-*`, or `wf_<run>-<n>` for a workflow agent (`sweep._is_agent_worktree`).… `` — when-a-worktree-may-be-removed, no step
 - record, 2026-11-24: A session record whose folder is gone stands in no tree, ruling text: `A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026).` — session-record-gone-folder, no step
-- record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — an-agent-outside-its-home-tree-must-stop, no step
+- record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — agent-outside-home-tree-stops, no step
 - record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard_brief.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rul… `` — brief-destructive-git, no step
 - record, 2026-10-25: A merge deletes its own branch only, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-deletes-batch-lanes, no step
 - record, 2026-11-16: Refuse a git write after a cd into a missing folder, ruling text: `` The guard refuses a git write after a `cd` only when the `cd` names a folder that is missing at check time. `` — refuse-git-after-missing-cd, no step
@@ -96,26 +96,26 @@ Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 - record, 2026-10-30: Which acts auto mode allows with no ask, ruling text: `Owner, 2026-10-30 16:24 CDT, relayed by the coordinator session: the auto-mode classifier keeps refusing the coordinator's routine acts, which the owner always …` — auto-mode-owner-acts, no step
 - record, no date: "Fail-open." — rm-path-wrapper, no step
 - record, no date: "Line endings." — rm-path-wrapper, no step
-- record, no date: "One copy, in `janitor/`." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Parent and child." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "A test run's leftover process is stopped once its folder is gone." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Stale registrations are pruned by git's own word." — the-janitor-is-one-machine-wide-sweep, no step
-- record, 2026-12-23: "A stale agent lock does not keep a worktree." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Worktree removal." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Every `--confirm` run leaves a trace." — the-janitor-is-one-machine-wide-sweep, no step
-- record, 2026-12-15: "One installer core, two thin installers." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "The daily job's logs have a reader and no cap." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "A branch leaves "checked out" with its worktree, in the same run." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "`--tier1` is the one mode that acts without `--confirm`." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Leftover folders are deleted only when proven twice." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "The sweep never runs code a repository supplies." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Automatic, and a repository opts out." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "The default branch." — the-janitor-is-one-machine-wide-sweep, no step
-- record, 2026-11-04: "Two triggers." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "A reaped branch leaves a tombstone." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Liveness." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Proof." — the-janitor-is-one-machine-wide-sweep, no step
-- record, no date: "Other tiers have their own records." — the-janitor-is-one-machine-wide-sweep, no step
+- record, no date: "One copy, in `janitor/`." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Parent and child." — janitor-one-machine-wide-sweep, no step
+- record, no date: "A test run's leftover process is stopped once its folder is gone." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Stale registrations are pruned by git's own word." — janitor-one-machine-wide-sweep, no step
+- record, 2026-12-23: "A stale agent lock does not keep a worktree." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Worktree removal." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Every `--confirm` run leaves a trace." — janitor-one-machine-wide-sweep, no step
+- record, 2026-12-15: "One installer core, two thin installers." — janitor-one-machine-wide-sweep, no step
+- record, no date: "The daily job's logs have a reader and no cap." — janitor-one-machine-wide-sweep, no step
+- record, no date: "A branch leaves "checked out" with its worktree, in the same run." — janitor-one-machine-wide-sweep, no step
+- record, no date: "`--tier1` is the one mode that acts without `--confirm`." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Leftover folders are deleted only when proven twice." — janitor-one-machine-wide-sweep, no step
+- record, no date: "The sweep never runs code a repository supplies." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Automatic, and a repository opts out." — janitor-one-machine-wide-sweep, no step
+- record, no date: "The default branch." — janitor-one-machine-wide-sweep, no step
+- record, 2026-11-04: "Two triggers." — janitor-one-machine-wide-sweep, no step
+- record, no date: "A reaped branch leaves a tombstone." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Liveness." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Proof." — janitor-one-machine-wide-sweep, no step
+- record, no date: "Other tiers have their own records." — janitor-one-machine-wide-sweep, no step
 - record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, and `gh pr checkout`, run by a read-only agent … `` — readonly-agent-moves-no-checkout, no step
 - record, 2026-11-11: A workflow deletes the merged and archived branches the cloud cannot, ruling text: `The cloud relay refuses a branch delete (ruling r45, how cloud sessions delete branches).` — cloud-branch-delete, no step
 <!-- concept-rulings:end -->

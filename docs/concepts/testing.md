@@ -1,6 +1,6 @@
 # Concept: testing
 
-Built from commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
+Built from commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 
 Testing covers test practices, red runs, and mutants. A record or ruling belongs here when it governs how a test is written, how it is isolated, how it is proven red, how mutants score it, how it is timed, or how its cases are kept from being lost in a merge. Where suites run, how browsers install, and how CI steps stop belong on other pages. Each ruling or record that governs these things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -22,7 +22,7 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 - record: per-case-times
 - record: reuse-needs-checkout-proof
 - record: merge-union-reads-lost
-- record: list-form-subprocess-ignores-a-path-shim-on-windows
+- record: windows-list-argv-skips-shim
 - ruling: timed-tests-hang-guard-ok
 - ruling: time-limit-is-a-hang-guard
 - ruling: own-red-run-keep-refuse-a
@@ -38,7 +38,7 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 <!-- concept-rulings:begin -->
 Built from store commit 6dae68b81046c454567779569a493b6f5ea4bb8d
 
-Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
+Built from records commit c3c48e78b89e8aef8e02af6c24ba0d2ceb14fa03
 
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
 - owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
@@ -72,7 +72,7 @@ Built from records commit d38b526ce8d4ae06862f7164cb4bf033a6ad59f9
 - record, 2026-11-24: Each test case's time is kept, and a far-slow case is flagged, ruling text: `Question: how does the repo know what each test case costs?` — per-case-times, no step
 - record, no date: A test server is reused only with proof of its checkout, ruling text: `Lanes run in separate worktrees of one clone.` — reuse-needs-checkout-proof, no step
 - record, 2026-11-17: A merge that unions entries, or renames or flips a registered case, loses none, ruling text: `Mistake: the builder merge check refused a correct merge.` — merge-union-reads-lost, no step
-- record, no date: A list-form subprocess call ignores a PATH shim on Windows, ruling text: `A blind-command fixture cannot shadow a real executable for a list-form subprocess call on Windows.` — list-form-subprocess-ignores-a-path-shim-on-windows, no step
+- record, no date: A list-form subprocess call ignores a PATH shim on Windows, ruling text: `A blind-command fixture cannot shadow a real executable for a list-form subprocess call on Windows.` — windows-list-argv-skips-shim, no step
 - record, no date: A commit says how it was verified, in a Verified line, ruling text: `Each non-merge, non-revert commit on a lane carries a Verified line in its message.` — verified-trailer, no step
 - record, no date: Once a week, an agent reads every new test for repeats, ruling text: `Owner, 14:18 and 14:53 CST Dec 12, 2026.` — test-spot-check, no step
 - record, 2026-12-16: A fixture copies a tool by its imports, never by a typed list, ruling text: `A test that copies a tool into a scratch tree copies the tool and every repo module it imports, found by the import walk.` — fixture-copies-by-import, no step
