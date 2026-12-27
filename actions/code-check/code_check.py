@@ -398,8 +398,17 @@ def commit(root, ref):
     return p.stdout.strip() if p.returncode == 0 else None
 
 
+class Unread(Exception):
+    """git failed to read what the ref holds, as when a `filter: blob:none` clone cannot fetch an old file."""
+
+
+def unread(label, p):
+    return Unread("list shrink check unknown: %s: %s" % (label, " ".join(p.stderr.split()) or "git exit %d" % p.returncode))
+
+
 def base_config(root, base, label="base"):
-    """The ref's .code-check.json as a dict, or None (printed as unknown) when it cannot be read."""
+    """The ref's .code-check.json as a dict, or None: the ref lacks the file, or no usable ref was given (printed as
+    unknown). Raises Unread when git cannot say or cannot read the file."""
     if not base or base == ZERO:
         print("code-check: list shrink check unknown: no %s ref given" % label)
         return None
@@ -407,7 +416,12 @@ def base_config(root, base, label="base"):
         print("code-check: list shrink check unknown: %s %s is not in this clone (use fetch-depth 0)" % (label, base))
         return None
     old = sh(["git", "show", "%s:%s" % (base, CONFIG)], root)
-    return json.loads(old.stdout) if old.returncode == 0 else None  # none: first adoption
+    if old.returncode == 0:
+        return json.loads(old.stdout)
+    listed = sh(["git", "ls-tree", "--full-tree", "--name-only", base, "--", CONFIG], root)
+    if listed.returncode == 0 and not listed.stdout.strip():
+        return None  # first adoption
+    raise unread("%s %s" % (label, CONFIG), old)
 
 
 def main_config(root, main):
@@ -431,7 +445,9 @@ def main_config(root, main):
 def renames(root, ref):
     """{old path: new path} for files git sees renamed between ref and the working tree, so it holds pre-commit."""
     p = sh(["git", "diff", "-M", "--name-status", "-z", "--diff-filter=R", ref], root)
-    words = p.stdout.split("\0") if p.returncode == 0 else []
+    if p.returncode:  # rename detection reads old files; no answer is not "no renames"
+        raise unread("renames since %s" % ref, p)
+    words = p.stdout.split("\0")
     return {words[i + 1]: words[i + 2] for i in range(0, len(words) - 2, 3) if words[i].startswith("R")}
 
 
@@ -818,11 +834,15 @@ def main(argv):
     if main_commit is None or main_commit != commit(root, args.base):
         refs.append((args.main, "main"))
     for ref, label in refs:
-        if label == "main":
-            old, ref = main_config(root, ref)
-        else:
-            old = base_config(root, ref, label)
-        moved = renames(root, ref) if old is not None else {}
+        try:
+            if label == "main":
+                old, ref = main_config(root, ref)
+            else:
+                old = base_config(root, ref, label)
+            moved = renames(root, ref) if old is not None else {}
+        except Unread as e:
+            failures.append(str(e))
+            continue
         # Both refs often report the same loss; print it once.
         failures += [f for f in list_problems(old, cfg, files, moved) if f not in failures]
     for m in modules:

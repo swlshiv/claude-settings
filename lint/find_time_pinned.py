@@ -17,6 +17,7 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
 - wait-cap: a fixed time bound on a wait for a condition or a child process, or the poll interval of such
   a capped wait loop (a hang guard).
   Kept apart because it may be fine. The plan decides case by case.
+- retry: a rerun of a failed test (decision test-practices, P6). See "Test retries" below.
 - fixed-number: a number written in code, outside the tests, that is neither an outsider's limit nor the owner's
   (decision outsider-fixed-numbers). Only `--check --base REF` reads it. See "Fixed numbers" below.
 
@@ -95,11 +96,35 @@ it still counts when it is an operand of `-` or the receiver or argument of `.ti
 `.duration(to:`: that is a measured duration. An assert's message argument is not read. Clock reads inside a Swift interpolation
 hole are masked.
 
+Test retries, read apart from the files above, also from YAML:
+- A runner config (a playwright, vitest, jest, wdio or cypress `*.config.*` or `*.conf.*` file, `vitest.workspace.*`,
+  a `*config.*` JS file that imports from one, or nextest.toml): `retries` or `retry` set to anything but 0 or false.
+- A test file, or a JS file that uses vitest: `retry` in an object that is an argument of `it`, `test` or `describe`.
+- JS that is read and runner configs: `retryTimes(` above 0, and `retries` in a `describe.configure(` call.
+  Every other JS and TS file: `jest.retryTimes(` above 0. Python tests: a `pytest.mark.flaky` or `flaky.flaky` mark.
+- An .xctestplan: `testRepetitionMode` set to `retryOnFailure`.
+- A Python or JS file that is no test, starts a process and names a runner in a list item or an argument: the
+  switches below, read from the string items of one list or one call.
+- Workflows and actions under .github/, Makefiles, `*.mk`, pytest ini files, package.json and shell scripts, comments
+  cut: `-retry-tests-on-failure`, `-test-iterations` above 1 without `-run-tests-until-failure` (that is a stress run),
+  `--reruns` above 0, `--retries` above 0 on a line that names playwright, nextest, vitest, jest, mocha or pytest, `--retry`
+  above 0 on one that names vitest, and each of the three on a package script that runs tests (`npm run e2e --`). A
+  command that downloads or installs is no test, whatever package it names: it is taken out of the line, and the
+  rest is judged together. A test command repeated after `||`, and
+  the action `nick-fields/retry` round a test command, are retries. Under .github/, the lines of a folded block are one
+  command. `addopts` may be a list or run over several lines.
+  A shell test's quoted strings and here-documents are fixtures.
+A network retry, a rerun of a CI job and a retry in product code are none. Blind spots, left out: a shell loop round a
+test, `if ! npm test; then npm test; fi`, `npm test || { ...; npm test; }`, `npm test || (sleep 5 && npm test)`, a switch held in a variable
+(`ARGS="--retries=2"`, then `npx playwright test $ARGS`), `gotestsum --rerun-fails`, `NEXTEST_RETRIES`, fastlane `number_of_retries`, `retry:` in a config that imports
+only `vite`, `@mark.flaky` from an imported `mark`, a switch inside one longer Python or JS string that is no list
+item and no argument, and a runner started through a helper in another file.
+
 Keep marker: a comment on the finding's own line, `# time-pinned-ok: <reason>` (Python, shell) or
 `// time-pinned-ok: <reason>` (JS, TS, Swift), keeps that finding out of the listing. It keeps every
-category except an elapsed-assert, which stays listed: a timed test uses a synthetic clock, and the marker
-never keeps a hang guard's elapsed read. The reason must not be blank. A marker on another line, or marker text inside a string,
-keeps nothing. It is read from real comments only: Python from tokenizer comment tokens, JS and Swift from
+category except an elapsed-assert and a retry, which stay listed: a timed test uses a synthetic clock, a flaky
+test is mended or deleted, and the marker stands in for neither. The reason must not be blank. A marker on
+another line, or marker text inside a string, keeps nothing. It is read from real comments only: Python from tokenizer comment tokens, JS and Swift from
 the `//` comment spans the masker blanks (a block comment is not a marker). A kept finding is counted,
 never listed.
 
@@ -110,7 +135,7 @@ findings only, and its counts leave kept findings out. A file that cannot be rea
 never clean.
 Exit 0: nothing listed, nothing unread (kept findings alone leave it 0). Exit 1: findings listed. Exit 2:
 the root cannot be read, or nothing listed but some file unread, so the result is unknown.
-With `--check` the listing is the same, but the exit is 1 only when a sleep or an elapsed-assert is listed,
+With `--check` the listing is the same, but the exit is 1 only when a sleep, an elapsed-assert or a retry is listed,
 2 when only an unread file remains, and 0 when nothing else is listed: a wait-cap or a test-cap is a hang
 guard the owner keeps (item 345), so it never fails the check. Its summary counts hang guards apart and leaves
 them out of the time-pinned total and the file count.
@@ -137,10 +162,13 @@ number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. The number
 category. The listing and `--check` without `--base` read no source file, so an old number never fails; a changed line
 does. YAML, JSON and shell constants are out of step one. Limit: a number reached through another name or a helper
 (`n = 30; timeout = n`) is not read.
-Cost: one `git ls-files` (or one folder walk outside a git tree), one read of each scanned file, and one first-line
-read of each file with no extension that is named as a check tool. `--base` reads a touched Python check tool once more
-for fixed numbers. A Python test file that sleeps on the event loop and calls an imported name also reads that module
-file beside it. No process starts per file and none stays running.
+The summary and the `--json` counts name `retry` only when one is listed.
+Cost: one `git ls-files` (or one folder walk outside a git tree), one read of each scanned file, one first-line
+read of each file with no extension, and one more read of each file read for a retry, every Python and JS file
+among them. It is parsed only when its text holds a retry word, and a script only when it holds a retry switch.
+`--base` reads a touched Python check tool once more for fixed numbers. A Python test file that sleeps on the event
+loop and calls an imported name also reads that module file beside it. No process starts per file and none stays
+running.
 """
 import argparse
 import ast
@@ -158,7 +186,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 
 MAX_BYTES = 8 * 1024 * 1024
 CATEGORIES = ("sleep", "elapsed-assert", "test-cap", "wait-cap")  # the listing's categories; fixed-number (FIXED) is read only under --base
-CHECK_FAILS = ("sleep", "elapsed-assert")  # the categories --check fails on, besides an unread file
+CHECK_FAILS = ("sleep", "elapsed-assert", "retry")  # the categories --check fails on, besides an unread file
 FIXED = "fixed-number"  # fails only under --check --base, on an added line of a non-test .py file
 NEW_FAILS = CHECK_FAILS + (FIXED,)  # the categories --check --base fails on
 WALK_SKIP = {".git", "node_modules", ".build", "DerivedData", "venv", ".venv"}
@@ -167,6 +195,7 @@ TEXT_MAX = 120
 REMEDY = {
     "sleep": "remedy: wait on the event, or inject a fake clock; a real wait needs `time-pinned-ok: <reason>` in a comment on that line",
     "elapsed-assert": "remedy: inject a synthetic clock and assert on it; time-pinned-ok does not keep an elapsed-assert",
+    "retry": "remedy: find the cause of the flake, or delete the test with its reason (decision test-practices, P6); time-pinned-ok does not keep a retry",
     FIXED: "remedy: a time limit on a subprocess goes, and the run stops on a hang with _nowindow.run_until_hang; read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
 }
 
@@ -2841,6 +2870,440 @@ def finder_kind(root, rel):
     return next((kind for w in words for name, kind in SHEBANGS.items() if re.fullmatch(name + r"[\d.]*", w)), None)
 
 
+# ---- test retries: runner configs, workflows, Makefiles, scripts ------------------------------------
+
+_RUNNER_NAME = re.compile(r"(?:(?:playwright|vitest|jest|wdio|cypress)[\w.-]*\.(?:config|conf)|vitest\.workspace)\.[cm]?[jt]sx?")
+_ANY_CONFIG = re.compile(r"[\w.-]*(?:config|conf)\.[cm]?[jt]sx?")
+_RUNNER_IMPORT = re.compile(r"""["'](?:@playwright/test|vitest/config|@jest/types|@wdio/types)["']""")
+SWITCH_FILES = {"Makefile", "makefile", "GNUmakefile", "pytest.ini", "setup.cfg", "tox.ini", "pyproject.toml",
+                "package.json"}
+_ITERATIONS = re.compile(r"""(?<![\w-])-test-iterations(?:\s+|=)["']?(\d+|\$)""")
+_RETRY_SWITCH = re.compile(r"(?<![\w-])-retry-tests-on-failure(?![\w-])")
+_RERUNS = re.compile(r"""(?<![\w-])--reruns(?:\s+|=)["']?(\d+|\$)""")
+_RETRIES = re.compile(r"""(?<![\w-])--retries(?:\s+|=)["']?(\d+|\$)""")
+_TEST_RUNNER = re.compile(r"playwright|nextest|vitest|jest|mocha|pytest")  # `--retries` of another tool retries a download
+_RETRY = re.compile(r"""(?<![\w-])--retry(?:\s+|=)["']?(\d+|\$)""")  # vitest's spelling; curl has it too
+# Flags and a workspace may stand before the script name. `workspace` is never a flag's value: that would let the two
+# alternatives read one text in exponentially many ways.
+_SCRIPT_FLAGS = r"(?:(?:-\S+(?:\s+(?!workspace(?![\w.:-]))[^-\s]\S*)?|workspace\s+[^-\s]\S*)\s+)*"
+_SCRIPT_RUN = re.compile(r"(?<![\w.-])(?:npm|pnpm|yarn|bun)\s+" + _SCRIPT_FLAGS
+                         + r"(?:run(?:-script)?\s+" + _SCRIPT_FLAGS + r")?"
+                         r"(?:t|[\w:.-]*(?:test|e2e|spec|playwright|vitest|jest)[\w:.-]*)(?![\w:.-])")
+# A command that downloads or installs: its retries are network retries, and a runner it names is a package.
+_FETCH = re.compile(r"(?<![\w.-])(?:(?:curl|wget|yt-dlp)(?![\w.-])"
+                    r"|(?:pip[\d.]*|\$\{?PIP3?\}?|npm|pnpm|yarn|bun|brew|apt|apt-get|cargo|gem|poetry|uv)[\"']?"  # "$PIP", "${VENV}/bin/pip"
+                    r"(?:\s+(?:global(?![\w.:-])|-\S+(?:\s+(?!(?:global|install|add|i|ci|download)(?![\w.:-]))[^-\s]\S*)?))*"
+                    r"\s+(?:install|add|i|ci|download)(?![\w.:-]))")
+_TEST_COMMAND = re.compile(r"(?<![\w.-])(?:pytest|unittest|playwright\s+test|vitest|jest|mocha|xcodebuild\b.*\stest"
+                           r"|(?:swift|go|cargo)\s+(?:test|nextest)|make\s+[\w.-]*test[\w.-]*)(?![\w.-])|"
+                           + _SCRIPT_RUN.pattern)
+_RETRY_ACTION = re.compile(r"""\buses:\s*["']?nick-fields/retry@""")
+_QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
+_JS_RETRY_KEY = re.compile(r"""(?<![\w$.])(?:retries|retry)\s*(?::|=(?![=>]))|(["'])(?:retries|retry)\1\s*:""")
+
+
+_ZERO_MODES = re.compile(r"\{\s*(?:(?:runMode|openMode)\s*:\s*0\s*(?:,\s*)?)+\}")  # cypress, both modes off
+_VITEST_USE = re.compile(r"""["']vitest["']|import\.meta\.vitest""")
+_TEST_CALL = re.compile(r"(?<![\w$.])(?:it|test|describe)(?![\w$])")
+_CHAIN = re.compile(r"\s*\.\s*([A-Za-z_$][\w$]*)")
+_TABLE_CALLS = {"each", "for", "skipIf", "runIf"}  # their own arguments come before the test's
+_DESCRIBE_CONFIGURE = re.compile(r"(?<![\w$])describe\s*\.\s*configure\s*\(")
+_PLAN_RETRY = re.compile(r'"testRepetitionMode"\s*:\s*"retryOnFailure"')
+# A script's switch is read only where the script also starts a process and names a runner.
+_SWITCH_MARK = re.compile(r"-retry-tests-on-failure|--reruns|--retries|--retry(?![\w-])|-test-iterations")
+_RUNNER_WORD = re.compile(r"(?:\S*/)?(?:xcodebuild|playwright|cargo-nextest|nextest|vitest|jest|mocha|pytest)")
+_PY_STARTS = re.compile(r"(?:subprocess|_nowindow)\.\w+|os\.(?:system|popen|exec\w+|spawn\w+)|asyncio\.create_subprocess_\w+")
+_JS_STARTS = re.compile(r"""child_process|(?<![\w$])execa(?![\w$])|Bun\.spawn|["']zx["']""")
+
+# Every spelling of a retry holds one of these, so a file without one is not decoded or parsed. A command repeated
+# after `||` holds no retry word, so a command file is also read for `||`.
+_RETRY_NEEDLE = re.compile(rb"retr|rerun|flaky|test-iterations", re.I)
+_COMMAND_NEEDLE = re.compile(rb"retr|rerun|flaky|test-iterations|\|\|", re.I)
+
+
+def retry_reader(root, rel):
+    """How `rel` is read for a test retry: "js", "python", "jsscript", "pyscript", "toml", "xctestplan",
+    "switches" or "shell"; None when it is not read."""
+    import check_retired_names  # the one home of the vendored paths (SKIP)
+    parts = rel.split("/")
+    base, folders = parts[-1], parts[:-1]
+    ext = os.path.splitext(base)[1]
+    if rel.startswith("docs/") or CHECK_SKIP_DIRS & set(folders) or check_retired_names.skipped(rel):
+        return None
+    if base == "nextest.toml":
+        return "toml"
+    if ext == ".xctestplan":
+        return "xctestplan"
+    if base in SWITCH_FILES or ext == ".mk" or (ext in (".yml", ".yaml") and ".github" in folders):
+        return "switches"
+    if ext in JS_EXTS:
+        return "js" if _ANY_CONFIG.fullmatch(base) or _RUNNER_NAME.fullmatch(base) or finder_kind(root, rel) == "js" else "jsscript"
+    if ext in SHELL_EXTS:
+        return "shell"
+    if ext == ".py":
+        return "python" if kind_of(rel) == "python" else "pyscript"
+    path = os.path.join(root, rel)
+    if ext or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "rb") as f:
+            first = f.readline(200)
+    except OSError:
+        return "shell"
+    words = first[2:].decode("ascii", "replace").split() if first.startswith(b"#!") else []
+    kind = next((kind for w in words for name, kind in SHEBANGS.items()
+                 if re.fullmatch(name + r"[\d.]*", w.rsplit("/", 1)[-1])), None)
+    return {"shell": "shell", "python": "pyscript", "js": "jsscript"}.get(kind)
+
+
+def js_retries(rel, text):
+    """A retry count in a runner config or a `describe.configure(` call, and a `retryTimes(` call, in any JS that
+    is read."""
+    base = rel.rsplit("/", 1)[-1]
+    m = mask_js(text)
+    hits = Hits(m)
+    if _RUNNER_NAME.fullmatch(base) or (_ANY_CONFIG.fullmatch(base) and _RUNNER_IMPORT.search(text)):
+        spans = [(0, len(text))]
+    else:
+        spans = [(mm.end() - 1, find_close(m, mm.end() - 1)) for mm in _DESCRIBE_CONFIGURE.finditer(m)]
+    for a, b in spans:
+        for mm in _JS_RETRY_KEY.finditer(text, a, b if b >= 0 else len(text)):
+            if m[mm.start()] != text[mm.start()]:
+                continue  # inside a comment or a string
+            if retries_on(m, mm):
+                hits.add(mm.start(), "retry")
+    for mm in re.finditer(r"(?<![\w$])retryTimes\s*\((?!\s*0\s*[,)])", m):
+        hits.add(mm.start(), "retry")
+    return hits.found
+
+
+def retries_on(m, key):
+    """True when the value after the retry key matched by `key` is anything but 0 or false."""
+    value = m[key.end():scan_expr(m, key.end())].strip()
+    value = re.sub(r"\s+(?:as|satisfies)\s+[\w.]+$", "", value)
+    return value not in ("0", "false") and not _ZERO_MODES.fullmatch(value)
+
+
+def vitest_retries(rel, text):
+    """A `retry` that vitest takes for one test: a key of an object that is itself an argument of `it`, `test` or
+    `describe`, in a test file or a file that uses vitest."""
+    if kind_of(rel) != "js" and not _VITEST_USE.search(text):
+        return set()
+    m = mask_js(text)
+    hits = Hits(m)
+    for call in _TEST_CALL.finditer(m):
+        pos, name = call.end(), ""
+        while True:  # `.only`, `.each(rows)`, `.each`table``
+            link = _CHAIN.match(m, pos)
+            if link:
+                pos, name = link.end(), link.group(1)
+                continue
+            while pos < len(m) and m[pos].isspace():
+                pos += 1
+            if name not in _TABLE_CALLS or pos >= len(m) or m[pos] not in "(`":
+                break
+            end = find_close(m, pos) if m[pos] == "(" else m.find("`", pos + 1)
+            if end < 0:
+                break
+            pos, name = end + 1, ""
+        close = find_close(m, pos) if m[pos:pos + 1] == "(" else -1
+        if close < 0:
+            continue
+        for a, b in split_args(m, pos + 1, close):
+            arg = m[a:b].strip()
+            if not (arg.startswith("{") and arg.endswith("}")):
+                continue
+            first = m.index("{", a)
+            for start, end in split_args(m, first + 1, find_close(m, first)):
+                while start < end and text[start].isspace():
+                    start += 1
+                key = _JS_RETRY_KEY.search(text, start, end)
+                while key and m[key.start()] != text[key.start()]:
+                    key = _JS_RETRY_KEY.search(text, key.end(), end)  # a comment before the property
+                if key and not m[start:key.start()].strip() and retries_on(m, key):
+                    hits.add(key.start(), "retry")
+    return hits.found
+
+
+def jest_retries(text):
+    """A `jest.retryTimes(` call, in a JS file that is read for nothing else, such as a jest setup file."""
+    m = mask_js(text)
+    hits = Hits(m)
+    for mm in re.finditer(r"(?<![\w$.])jest\s*\.\s*retryTimes\s*\((?!\s*0\s*[,)])", m):
+        hits.add(mm.start(), "retry")
+    return hits.found
+
+
+def js_script_retries(text):
+    """A retry switch in the string items of an array or a call, in a script that starts a test runner."""
+    if not (_SWITCH_MARK.search(text) and _JS_STARTS.search(text)):
+        return set()
+    m = mask_js(text)
+    lines = Hits(m).starts
+
+    def item(a, b):
+        while a < b and m[a].isspace():
+            a += 1
+        while b > a and m[b - 1].isspace():
+            b -= 1
+        if a == b:
+            return None  # `()`, or a trailing comma
+        quoted = b - a > 1 and m[a] in "'\"`" and m[b - 1] == m[a]
+        value = re.sub(r"\$\{[^}]*\}", "$", text[a + 1:b - 1]) if quoted else "$"
+        return value, bisect_right(lines, a)
+
+    # one pass, since a scan from every bracket is quadratic in nested ones
+    groups, stack = [], []  # each open bracket: [its character, where its next item starts, its items]
+    for mm in _ARG_TOKEN.finditer(m):
+        c, at = mm.group(), mm.start()
+        if c in "([{":
+            stack.append([c, at + 1, []])
+        elif stack:
+            bracket, start, items = stack[-1]
+            got = item(start, at)
+            if got:
+                items.append(got)
+            if c == ",":
+                stack[-1][1] = at + 1
+            else:
+                stack.pop()
+                if bracket != "{":
+                    groups.append(items)
+    return script_switches(groups)
+
+
+def python_retries(text):
+    """A `flaky` mark that reruns: `pytest.mark.flaky`, or `flaky` from the flaky package. A string is never one."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tree = ast.parse(text)
+    imports = {a.asname or a.name: node.module + "." + a.name for node in ast.walk(tree)
+               if isinstance(node, ast.ImportFrom) and node.module for a in node.names}
+    found = set()
+    for node in ast.walk(tree):
+        name = dotted(node) if isinstance(node, (ast.Name, ast.Attribute)) else None
+        if name and imports.get(name, name) in ("pytest.mark.flaky", "flaky.flaky"):
+            found.add((node.lineno, "retry"))
+    return found
+
+
+def python_script_retries(text):
+    """A retry switch in the string items of a list, tuple or call, in a script that starts a test runner."""
+    if not _SWITCH_MARK.search(text):
+        return set()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tree = ast.parse(text)
+    imports = {a.asname or a.name: node.module + "." + a.name for node in ast.walk(tree)
+               if isinstance(node, ast.ImportFrom) and node.module for a in node.names}
+
+    def value(node):
+        if isinstance(node, ast.JoinedStr):
+            return "".join(value(v) for v in node.values)
+        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else "$"
+
+    starts, groups = False, []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = dotted(node.func) or ""
+            starts = starts or bool(_PY_STARTS.fullmatch(imports.get(name, name)))
+            groups.append([(value(a), a.lineno) for a in node.args])
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            groups.append([(value(e), e.lineno) for e in node.elts])
+    return script_switches(groups) if starts else set()
+
+
+def script_switches(groups):
+    """The retries among `groups`, each the (text, line) items of one list or call. The runner may be named in
+    another group than the switch, so every runner name of the file is put before each group."""
+    groups = [g for g in groups if not (g and g[0][0] in ("install", "add", "download"))]
+    runners = {w for g in groups if not _FETCH.search(" ".join(v for v, _ in g))
+               for v, _ in g for w in v.split() if _RUNNER_WORD.fullmatch(w)}
+    if not runners:
+        return set()
+    found = set()
+    for g in groups:
+        if switches_retry(" ".join([*sorted(runners), *(v for v, _ in g)])):
+            found.update((line, "retry") for v, line in g if _SWITCH_MARK.search(v))
+    return found
+
+
+def switches_retry(command):
+    """True for a command line that reruns a failed test with a switch. The parts that download are taken out, and
+    the rest is judged together: a cut inside a quoted pattern or a `$(...)` then loses nothing.
+    `-run-tests-until-failure` makes iterations a stress run."""
+    def above(pattern, least):
+        return any(v == "$" or int(v) > least for v in pattern.findall(rest))
+
+    # a `|`, `;` or `&` in a quoted pattern of one word, such as `--grep "curl|wget"`, ends no command
+    command = _QUOTED.sub(lambda q: q.group() if any(c.isspace() for c in q.group())
+                          else re.sub(r"[|;&]", "_", q.group()), command)
+    rest = " ".join(part for part in re.split(r"&&|\|\||;|\|", command) if not _FETCH.search(part))
+    script = bool(_SCRIPT_RUN.search(rest))
+    return bool(_RETRY_SWITCH.search(rest)
+                or above(_RERUNS, 0)
+                or ((script or _TEST_RUNNER.search(rest)) and above(_RETRIES, 0))
+                or ((script or "vitest" in rest) and above(_RETRY, 0))
+                or ("-run-tests-until-failure" not in rest and above(_ITERATIONS, 1)))
+
+
+def reruns_on_failure(command):
+    """True when a test command runs again after its own `||`."""
+    def bare(part):  # without a YAML key, a package script's name, a recipe prefix and the quotes around it
+        part = re.sub(r"""^\s*(?:-\s+)?(?:["']?[\w:.-]+["']?:\s+)?["'@(-]*""", "", part)
+        return part.strip(" \t\"',)")
+
+    sides = [re.split(r"&&|;|(?<!\|)\|(?!\|)", side) for side in command.split("||")]
+    return any(_TEST_COMMAND.search(x) and (y == x or y.startswith(x + " "))
+               for x, y in ((bare(a[-1]), bare(b[0])) for a, b in zip(sides, sides[1:])))
+
+
+def action_retries(code):
+    """{`uses:` line: (first, last) line of its step} of each retry action whose step runs a test command and may
+    run it more than once."""
+    found = {}
+    for n, line in enumerate(code):
+        if not _RETRY_ACTION.search(line):
+            continue
+        indent = len(line) - len(line.lstrip())
+        start = next((k for k in range(n, -1, -1)
+                      if code[k].lstrip().startswith("- ") and len(code[k]) - len(code[k].lstrip()) <= indent), n)
+        dash = len(code[start]) - len(code[start].lstrip())
+        end = next((k for k in range(start + 1, len(code))
+                    if code[k].strip() and len(code[k]) - len(code[k].lstrip()) <= dash), len(code))
+        step = [c for c in code[start:end] if not re.match(r"\s*(?:-\s+)?name:", c)]
+        if (any(_TEST_COMMAND.search(c) for c in step)
+                and not any(re.search(r"""\bmax_attempts:\s*["']?1(?!\d)""", c) for c in step)):
+            while end - 1 > n and not code[end - 1].strip():
+                end -= 1
+            found[n + 1] = (start + 1, end)
+    return found
+
+
+def folded_lines(lines):
+    """The indexes of the lines that a YAML folded block (`>`, `>-`, `>+`) joins to the next line. Lines of one
+    paragraph at the block's indent fold; a blank or a deeper line does not (workflow_steps.block_scalar)."""
+    def indent(line):
+        return len(line) - len(line.lstrip(" "))
+
+    folds = set()
+    for n, line in enumerate(lines):
+        header = re.match(r"(\s*(?:-\s+)?)[\w.\"'-]+:\s*>[+-]?\s*(?:#.*)?$", line)
+        if not header:
+            continue
+        base = None
+        for k in range(n + 1, len(lines)):
+            if not lines[k].strip():
+                continue
+            if base is None:
+                base = indent(lines[k])
+            if indent(lines[k]) < base or base <= len(header.group(1)):
+                break
+            if indent(lines[k]) == base and k + 1 < len(lines) and lines[k + 1].strip() and indent(lines[k + 1]) == base:
+                folds.add(k)
+    return folds
+
+
+def line_retries(rel, text, reader, steps):
+    """A retry in a file read line by line, comments cut by workflow_steps.uncommented. Backslash-continued lines, and
+    the lines of a folded block, are one command, listed at the line that holds the switch. A shell test's quoted strings and here-documents
+    are its fixtures, so only its bare words count. `steps` is filled with {line: (first, last)} for a retry action,
+    whose finding covers its whole step."""
+    import workflow_steps  # the one home of the comment cut for workflows, Makefiles and shell
+    lines = text.split("\n")
+    parts = rel.split("/")
+    stem = os.path.splitext(parts[-1])[0]
+    fixtures = reader == "shell" and bool({"tests", "test"} & set(parts[:-1]) or stem.startswith("test_")
+                                          or stem.endswith(("_test", "-selftest")))
+    bodies = list(lines)
+    if fixtures:
+        import guard_core  # the one home of the here-document walk
+        spans = []
+        guard_core._walk_heredocs(text, spans=spans)
+        for start, end in spans:
+            for k in range(start, min(end + 1, len(lines))):
+                bodies[k] = ""
+    ini = parts[-1] in ("setup.cfg", "tox.ini", "pytest.ini")
+    code = []
+    for line in bodies:
+        line = line.rstrip("\r")
+        cut = "" if ini and line.lstrip().startswith(";") else (workflow_steps.uncommented(line) or [""])[0]
+        code.append(_QUOTED.sub("''", cut) if fixtures else cut)
+    found = set()
+    if reader == "toml":
+        for n, line in enumerate(code, 1):
+            got = re.match(r"\s*retries\s*=\s*(.*?)\s*$", line)
+            if got and got.group(1) != "0" and not re.search(r"\bcount\s*=\s*0\b", got.group(1)):
+                found.add((n, "retry"))
+        return found
+    pytest_config = ini or parts[-1] == "pyproject.toml"
+    folds = set()
+    if reader == "switches" and ".github" in parts[:-1]:
+        steps.update(action_retries(code))
+        found |= {(n, "retry") for n in steps}
+        folds = folded_lines([line.rstrip("\r") for line in lines])
+    start = 0
+    while start < len(code):
+        end = start
+        while (code[end].endswith("\\") or end in folds) and end + 1 < len(code):
+            end += 1
+        addopts = pytest_config and re.match(r"\s*addopts\s*=", code[start])
+        if addopts:  # a list, or indented lines under the key
+            while end + 1 < len(code) and (code[end + 1][:1].isspace()
+                                           or sum(c.count("[") - c.count("]") for c in code[start:end + 1]) > 0):
+                end += 1
+        command = " ".join(c.rstrip("\\") for c in code[start:end + 1])
+        if addopts:
+            command = "pytest " + re.sub(r"""["'\[\],]""", " ", command.split("=", 1)[1])
+        if switches_retry(command):
+            found.update((n + 1, "retry") for n in range(start, end + 1) if _SWITCH_MARK.search(code[n]))
+        if reruns_on_failure(command):
+            found.update((n + 1, "retry") for n in range(start, end + 1) if "||" in code[n])
+        start = end + 1
+    return found
+
+
+def add_retries(root, rel, findings, unread):
+    """Append the retries of `rel` to findings, or `rel` to unread. The keep marker never holds a retry back."""
+    reader = retry_reader(root, rel)
+    if reader is None or any(u["path"] == rel for u in unread):
+        return
+    try:
+        with open(os.path.join(root, rel), "rb") as f:
+            data = f.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError(f"over {MAX_BYTES} bytes")
+        needle = _COMMAND_NEEDLE if reader in ("switches", "shell") else _RETRY_NEEDLE
+        if not needle.search(data):  # before the decode: a file with no retry word is clean in any encoding
+            return
+        text = data.decode("utf-8-sig")
+        steps = {}
+        if reader == "js":
+            found = js_retries(rel, text) | vitest_retries(rel, text)
+            if kind_of(rel) is None:  # a check tool is a script too
+                found |= js_script_retries(text)
+        elif reader == "jsscript":
+            found = js_script_retries(text) | jest_retries(text) | vitest_retries(rel, text)
+        elif reader == "python":
+            found = python_retries(text)
+        elif reader == "pyscript":
+            found = python_script_retries(text)
+        elif reader == "xctestplan":
+            found = {(text.count("\n", 0, mm.start()) + 1, "retry") for mm in _PLAN_RETRY.finditer(text)}
+        else:
+            found = line_retries(rel, text, reader, steps)
+    except (OSError, SyntaxError, ValueError, RecursionError, MemoryError) as e:
+        unread.append({"path": rel, "reason": f"cannot be read for a retry: {type(e).__name__}: {e}"})
+        return
+    rows = re.split(r"\r\n|\r|\n", text)
+    for line, category in sorted(found):
+        finding = {"path": rel, "line": line, "category": category, "lang": reader,
+                   "text": rows[line - 1].strip()[:TEXT_MAX]}
+        if line in steps:
+            finding["step"] = list(steps[line])
+        findings.append(finding)
+
+
 # ---- driver ------------------------------------------------------------------------------------------
 
 def scan_file(root, rel, kind):
@@ -2877,10 +3340,17 @@ def read_added(root, base):
     import check_comment_narration as narration
     try:
         return narration.added_lines(base, None, cwd=root, classify=lambda rel: (
-            kind_of(rel) or source_kind(rel) or ("tool" if check_tool_name(rel) else None))), None
+            kind_of(rel) or source_kind(rel) or ("tool" if check_tool_name(rel) else None)
+            or retry_reader(root, rel))), None
     except narration.Unread as e:
         print(f"unknown: base {base} cannot be read ({' '.join(str(e).split())})")
         return None, 2
+
+
+def retry_count(findings):
+    """The summary's `retry` part, only when there is one."""
+    n = sum(f["category"] == "retry" for f in findings)
+    return f", retry {n}" if n else ""
 
 
 def report_new_only(root, added, findings, unread, counts, kept_total):
@@ -2897,7 +3367,12 @@ def report_new_only(root, added, findings, unread, counts, kept_total):
         for line, category in sorted(found):
             src = detail[line - 1].strip() if 0 < line <= len(detail) else ""
             findings.append({"path": rel, "line": line, "category": category, "lang": "python", "text": src[:TEXT_MAX]})
-    new = [f for f in findings if f["category"] in NEW_FAILS and f["line"] in added.get(f["path"], (None, ()))[1]]
+    def is_new(f):  # a finding with a step is new when any line of that step is added
+        first, last = f.get("step", (f["line"], f["line"]))
+        lines = added.get(f["path"], (None, ()))[1]
+        return any(n in lines for n in range(first, last + 1))
+
+    new = [f for f in findings if f["category"] in NEW_FAILS and is_new(f)]
     old = sum(1 for f in findings if f["category"] in NEW_FAILS) - len(new)
     for f in new:
         print(f"{f['path']}:{f['line']}: {f['category']}: {f['text']}")
@@ -2910,7 +3385,7 @@ def report_new_only(root, added, findings, unread, counts, kept_total):
     print(f"{len(new)} new time-pinned in {len({f['path'] for f in new})} files "
           f"(sleep {sum(f['category'] == 'sleep' for f in new)}, "
           f"elapsed-assert {sum(f['category'] == 'elapsed-assert' for f in new)}, "
-          f"fixed-number {sum(f['category'] == FIXED for f in new)}); {old} old (allowed until a change touches the line); "
+          f"fixed-number {sum(f['category'] == FIXED for f in new)}{retry_count(new)}); {old} old (allowed until a change touches the line); "
           f"hang guards {hang} (allowed); {len(unread)} unread{kept}")
     if new:
         return 1
@@ -2957,7 +3432,12 @@ def main(argv=None):
             src = detail[line - 1].strip() if 0 < line <= len(detail) else ""
             findings.append({"path": rel, "line": line, "category": category, "lang": kind,
                              "text": src[:TEXT_MAX]})
+    for rel in files:
+        add_retries(root, rel, findings, unread)
+    findings.sort(key=lambda f: (f["path"], f["line"]))
     counts = {c: sum(1 for f in findings if f["category"] == c) for c in CATEGORIES}
+    if any(f["category"] == "retry" for f in findings):
+        counts["retry"] = sum(f["category"] == "retry" for f in findings)
     if args.base is not None:
         return report_new_only(root, added, findings, unread, counts, kept_total)
     if args.json:
@@ -2973,14 +3453,14 @@ def main(argv=None):
             pinned = [f for f in findings if f["category"] in CHECK_FAILS]
             nfiles = len({f["path"] for f in pinned})
             print(f"{len(pinned)} time-pinned in {nfiles} files (sleep {counts['sleep']}, "
-                  f"elapsed-assert {counts['elapsed-assert']}); hang guards "
+                  f"elapsed-assert {counts['elapsed-assert']}{retry_count(pinned)}); hang guards "
                   f"{counts['test-cap'] + counts['wait-cap']} (allowed; check each cap sits well above the run); "
                   f"{len(unread)} unread{kept}")
         else:
             nfiles = len({f["path"] for f in findings})
             print(f"{len(findings)} time-pinned in {nfiles} files (sleep {counts['sleep']}, "
                   f"elapsed-assert {counts['elapsed-assert']}, test-cap {counts['test-cap']}, "
-                  f"wait-cap {counts['wait-cap']}); {len(unread)} unread{kept}")
+                  f"wait-cap {counts['wait-cap']}{retry_count(findings)}); {len(unread)} unread{kept}")
     if args.check:
         # A wait-cap or a test-cap is a hang guard the owner keeps (item 345), so it never fails the check.
         if any(f["category"] in CHECK_FAILS for f in findings):
