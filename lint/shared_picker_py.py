@@ -15,12 +15,18 @@ path `path`:
   loaders  {name: position} of each top-level function that hands that parameter to `import_module` or `__import__`.
   skips    the top-level names that only a `unittest.skip`, `skipIf` or `skipUnless` call binds: such a decorator
            registers nothing.
+  plain    False when the file can run or register something that no used name shows. What is plain: an import; a
+           constant or an assignment to names; an `if __name__ == "__main__":` block; a function or a class, whose
+           class body holds only these; no annotation that calls; no name bound by both an import and something else;
+           no function that rebinds a `global` or changes a module value; no `metaclass=` and no `__init_subclass__`.
+  marks    the decorators, at any depth, that are not on the list PLAIN_MARKS, `skips` aside, as written.
+  registers  True when a class has `metaclass=` or defines `__init_subclass__`.
+  bases    the base classes of every class, as written.
   parts    the file cut by top-level statement, so that a test helper is read by the names used from it. Each is
-           {"defines": the names it binds but by an import, "base": runs when the file is imported, or is a `setUpModule` or
-           `tearDownModule`, which unittest runs for a borrowed test class too, "top_import": is
+           {"defines": the names it binds but by an import, "base": runs when the file is imported, "top_import": is
            an import statement, "strings", "paths", "imports" (dynamic ones), "binds": (level, module, name or None,
            alias) of each import statement, "uses": dotted names read other than as a call, "calls": (dotted name,
-           [literal argument or None]), "decorators", "opaque": imports or looks up what no literal gives}. A
+           [literal argument or None]), "opaque": imports or looks up what no literal gives}. A
            definition's decorators, defaults, bases and class-level statements are a part of their own that is `base`.
   broken   True when the file does not parse.
 """
@@ -117,8 +123,18 @@ class Paths:
 
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 IMPORTERS = ("importlib.import_module", "import_module", "__import__")
-MODULE_FIXTURES = {"setUpModule", "tearDownModule"}
 SKIPS = {"unittest.skip", "unittest.skipIf", "unittest.skipUnless"}
+# Decorators that register nothing, by the module they come from. `unittest.mock.patch*` is matched by its start.
+PLAIN_MARKS = SKIPS | {"staticmethod", "classmethod", "property", "functools.wraps", "functools.lru_cache",
+                       "functools.cache", "functools.cached_property", "functools.total_ordering",
+                       "contextlib.contextmanager", "dataclasses.dataclass"}
+# Methods that change nothing. A call of any other method of a mutable module value counts as a change.
+READS_ONLY = {"get", "keys", "values", "items", "copy", "count", "index", "find", "rfind", "format", "join", "split",
+              "rsplit", "splitlines", "strip", "lstrip", "rstrip", "startswith", "endswith", "lower", "upper",
+              "replace", "encode", "decode", "partition", "rpartition", "match", "search", "fullmatch", "findall",
+              "finditer", "sub", "isoformat", "read_text", "read_bytes", "exists", "is_file", "is_dir", "glob", "rglob",
+              "iterdir", "joinpath", "with_name", "with_suffix", "relative_to", "resolve", "as_posix", "debug", "info",
+              "warning", "error", "exception", "log"}
 
 
 def loader(node):
@@ -152,6 +168,107 @@ def skip_names(body):
     return skips - others
 
 
+def main_block(node):
+    test = node.test if isinstance(node, ast.If) else None
+    return (isinstance(test, ast.Compare) and dotted(test.left) == "__name__" and not node.orelse
+            and [getattr(c, "value", None) for c in test.comparators] == ["__main__"])
+
+
+def plain_statement(node):
+    """True when a statement of a module or a class body is on the plain list."""
+    if isinstance(node, (ast.Import, ast.ImportFrom, ast.Pass) + DEFS):
+        return all(plain_statement(n) for n in node.body) if isinstance(node, ast.ClassDef) else True
+    if isinstance(node, (ast.Assign, ast.AnnAssign)):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        return all(isinstance(n, (ast.Name, ast.Tuple, ast.List, ast.Starred, ast.Store))
+                   for target in targets for n in ast.walk(target))
+    return (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)) or main_block(node)
+
+
+def constant(node):
+    """True for a value that nothing can change in place."""
+    if isinstance(node, ast.Tuple):
+        return all(constant(n) for n in node.elts)
+    if isinstance(node, ast.BinOp):
+        return constant(node.left) and constant(node.right)
+    return isinstance(node, (ast.Constant, ast.JoinedStr))
+
+
+def root_name(node):
+    while isinstance(node, (ast.Attribute, ast.Subscript)):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def changes(function, values, classes):
+    """True when `function` rebinds a `global`, or changes a module value or a class of the file in place."""
+    nodes = list(ast.walk(function))
+    declared = {name for n in nodes if isinstance(n, ast.Global) for name in n.names}
+    local = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)} - declared
+    local |= {n.arg for n in nodes if isinstance(n, ast.arg)}
+    for node in nodes:
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load) and node.id in declared:
+            return True
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and not isinstance(node.ctx, ast.Load):
+            name = root_name(node)
+            if name in (values.keys() | classes) - local:
+                return True
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr not in READS_ONLY:
+            held = node.func.value
+            name = root_name(held)
+            if name not in local and (values.get(name) or (name in classes and not isinstance(held, ast.Name))):
+                return True
+    return False
+
+
+def plainness(tree, nodes, skips):
+    """(plain, marks, registers, bases) of a file, as `read` gives them."""
+    origins, imported, defined, values, classes = {}, set(), set(), {}, set()
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                head = alias.asname or alias.name.split(".")[0]
+                origins[head] = alias.name if alias.asname else head
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                origins[alias.asname or alias.name] = "%s.%s" % (node.module or "", alias.name)
+    for top in tree.body:
+        if isinstance(top, (ast.Import, ast.ImportFrom)):
+            imported.update(alias.asname or alias.name.split(".")[0] for alias in top.names)
+            continue
+        if main_block(top):
+            continue
+        defined |= stored(top)
+        if isinstance(top, ast.ClassDef):
+            classes.add(top.name)
+        elif isinstance(top, (ast.Assign, ast.AnnAssign)):
+            for name in stored(top):
+                values[name] = values.get(name, False) or not (top.value and constant(top.value))
+    marks, bases, registers = [], [], False
+    plain = all(plain_statement(node) for node in tree.body) and not imported & defined
+    for node in nodes:
+        annotation = getattr(node, "annotation", None) or getattr(node, "returns", None)
+        if isinstance(annotation, ast.AST) and any(isinstance(n, ast.Call) for n in ast.walk(annotation)):
+            plain = False
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            plain = plain and not changes(node, values, classes)
+        if isinstance(node, ast.ClassDef):
+            registers |= any(k.arg == "metaclass" for k in node.keywords)
+            registers |= any("__init_subclass__" in stored(n) for n in node.body)
+            bases += [dotted(b) for b in node.bases if dotted(b)]
+        for mark in getattr(node, "decorator_list", ()):
+            written = dotted(mark.func if isinstance(mark, ast.Call) else mark)
+            head, dot, rest = written.partition(".")
+            full = origins.get(head, head) + dot + rest
+            if written in skips or (head and head not in defined and (
+                    full in PLAIN_MARKS or full.startswith("unittest.mock.patch"))):
+                continue
+            if rest in ("setter", "getter", "deleter") and head not in origins and head not in values:
+                continue
+            marks.append(written)
+    return plain and not registers, marks, registers, bases
+
+
 def runs_on_import(node):
     """True when a top-level statement does more than import, define, or assign plain names a value with no call."""
     if isinstance(node, (ast.Import, ast.ImportFrom) + DEFS):
@@ -176,7 +293,7 @@ def header(node):
 
 def part(defines=(), base=False, top_import=False):
     return {"defines": set(defines), "base": base, "top_import": top_import, "strings": [], "paths": [], "imports": [],
-            "binds": [], "uses": [], "calls": [], "decorators": [], "opaque": False}
+            "binds": [], "uses": [], "calls": [], "opaque": False}
 
 
 def names_read(nodes, forwarding, into):
@@ -229,7 +346,8 @@ def declared(src):
 
 def read(src, path):
     found = {"strings": [], "paths": [], "imports": [], "folders": [], "reads": [], "setup": [], "loaders": {},
-             "skips": set(), "parts": [], "broken": False}
+             "skips": set(), "plain": True, "marks": [], "registers": False,
+             "bases": [], "parts": [], "broken": False}
     src = src.lstrip("\ufeff")
     try:
         with warnings.catch_warnings():
@@ -241,6 +359,7 @@ def read(src, path):
         return found
     found["skips"] = skip_names(tree.body)
     nodes = list(ast.walk(tree))  # outermost first
+    found["plain"], found["marks"], found["registers"], found["bases"] = plainness(tree, nodes, found["skips"])
     paths = Paths(path)
     bindings = [n for n in nodes if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value]
     for node in sorted(bindings, key=lambda n: (n.lineno, n.col_offset)):
@@ -267,12 +386,9 @@ def read(src, path):
 
     for top in tree.body:
         imported = isinstance(top, (ast.Import, ast.ImportFrom))
-        fixture = isinstance(top, DEFS) and top.name in MODULE_FIXTURES
-        cut(part(() if imported else stored(top), fixture or runs_on_import(top), imported), [top])
+        cut(part(() if imported else stored(top), runs_on_import(top), imported), [top])
         if isinstance(top, DEFS):
             cut(part(base=True), header(top))
-            found["parts"][-1]["decorators"] = [dotted(d.func if isinstance(d, ast.Call) else d)
-                                                for d in top.decorator_list]
 
     silent = set()  # nodes that name nothing on their own
     for node in nodes:

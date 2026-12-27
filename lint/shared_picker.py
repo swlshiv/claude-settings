@@ -14,10 +14,17 @@ The suites are the tracked files that a `tests` pattern of the row's parts match
 test and that no part matches is named on stderr. A suite that does not parse is always picked.
 A test helper (a .py file that is no suite, under a `test` or `tests` folder or named `_test_*`) that a suite or a
 helper imports names from counts only for what those names use: their definitions, the names of the helper those use,
-and the code that runs when it is imported. So does a suite that another one imports. The whole file counts when its use
-cannot be followed: a star import, the module itself used other than as `module.name`, a name it does not bind, a star
-import of its own, `__getattr__`, a decorator that a test file defines (but for a `unittest` skip condition), or a reached definition that imports or looks up
-a module by no literal. A top-level import of product code counts only for a name that uses it.
+its `setUpModule` and `tearDownModule`, and the code that runs when it is imported. So does a suite that another one
+imports. A top-level import of product code counts only for a name that uses it.
+The whole file counts unless it is plain, so that nothing in it runs or registers past the names used: an import; a
+constant or an assignment to names; an `if __name__ == "__main__":` block; a function or a class, whose class body
+holds only these, with no decorator at any depth but `staticmethod`, `classmethod`, `property`, `functools` wrappers,
+`contextlib.contextmanager`, `dataclass`, `unittest.skip*` and `unittest.mock.patch*`, no `metaclass=`, and no base of
+this file or a helper it imports that defines `__init_subclass__`; no annotation that calls; no name bound by both an
+import and something else; no function that rebinds a `global` or changes a module value.
+It counts whole too when its use cannot be followed: a star import, the module itself used other than as
+`module.name`, a name it does not bind, a star import of its own, `__getattr__`, or a reached definition that imports
+or looks up a module by no literal.
 A suite may declare the files it reads in comments alone on their line: `// reads: a/b.sh src/**/*.astro` (`#` in
 shell and Python). `*` stays in one folder, `**/` is zero or more folders, a last `/**` is every file below, `[` and `]`
 are literal.
@@ -105,6 +112,9 @@ class CannotTell(Exception):
 
 class Stale(Exception):
     """A declared entry that matches no tracked file."""
+
+
+MODULE_FIXTURES = ("setUpModule", "tearDownModule")
 
 
 def tracked_files(root):
@@ -470,18 +480,39 @@ class Repo:
     def helper(self, name):
         return name not in self.gone and (name in self.suites or bool(HELPER.search(name))) and name.endswith(".py")
 
-    def opaque(self, name, parts):
-        """True when a helper can give a name that no reading of its definitions finds."""
-        defined = {symbol for part in parts for symbol in part["defines"]}
-        binds = [bind for part in parts for bind in part["binds"]]
-        if "__getattr__" in defined or any(bind[2] == "*" for bind in binds):
-            return True
-        defined -= self.python(name)["skips"]
-        for bind in binds:
+    def helper_binds(self, name):
+        """{alias: (helper file, the name taken from it or None)} of the imports of `name` that reach a helper."""
+        found = {}
+        for bind in (bind for part in self.python(name)["parts"] for bind in part["binds"]):
             alias, _, main, item, _ = self.bound(name, bind)
-            if main and self.helper(main) and item not in self.python(main)["skips"]:
-                defined.add(alias)
-        return any(used.split(".")[0] in defined for part in parts for used in part["decorators"] if used)
+            if main and self.helper(main):
+                found[alias] = (main, item)
+        return found
+
+    def registers(self, name, seen):
+        """True when helper `name` holds a class that registers, or subclasses a class of a helper that does."""
+        read_of = self.python(name)
+        if read_of["registers"]:
+            return True
+        lenders = self.helper_binds(name)
+        heads = {base.split(".")[0] for base in read_of["bases"]}
+        return any(lenders[head][0] not in seen and self.registers(lenders[head][0], seen | {name})
+                   for head in heads & set(lenders))
+
+    def opaque(self, name, parts):
+        """True when a helper can run or register something that no used name shows, so it is taken whole."""
+        read_of = self.python(name)
+        defined = {symbol for part in parts for symbol in part["defines"]}
+        if not read_of["plain"] or "__getattr__" in defined or self.registers(name, frozenset()):
+            return True
+        if any(bind[2] == "*" for part in parts for bind in part["binds"]):
+            return True
+        lenders = self.helper_binds(name)
+        for mark in read_of["marks"]:  # only an imported skip condition is left to clear
+            main, item = lenders.get(mark, (None, None))
+            if not main or item not in self.python(main)["skips"]:
+                return True
+        return False
 
     def from_binding(self, name, bind, used):
         """The (file, symbol) pairs that binding `bind` leads to, for the dotted names `used` of it. No use is the
@@ -528,6 +559,8 @@ class Repo:
                     found.add((main, BASE))
         todo = list(parts) if root else [part for part in parts if part["base"]]
         wanted = [] if root or symbol == BASE else [symbol]
+        # unittest runs these for a borrowed test class, however the file binds them.
+        wanted += [] if root else [item for item in MODULE_FIXTURES if item in defined or item in binds]
         seen = set()
         used_by_root = [use for part in parts for use in part["uses"] + [c[0] for c in part["calls"]]]
         if root:
