@@ -38,9 +38,10 @@ Lane picks the owner may reverse:
 
 ## Terminal commands
 
-- An agent's `mcp__terminal__run_in_terminal` call gets the shell rules, under the grant: the guard judges its `command` as a background Bash call, in the input's `cwd` when it names one, else the session's folder.
-- The shell rules run after `agent-no-mcp-tools`, and no allow entry covers the terminal tool. So they decide an agent's terminal call only once that rule is gone, or an allow entry covers the tool.
-- The session's own terminal call gets no new refusal: the guard returns at once. The grant is guardrails around agents (lane pick; whether the session's terminal gets the shell rules too is asked of the owner).
+- A `mcp__terminal__run_in_terminal` call, the session's and an agent's alike, gets the shell rules: the guard judges its `command` as a background Bash call, in the input's `cwd` when it names one, else the session's folder.
+- The session's side is the owner's ruling (waiting-page item `terminal-checks-main`, 15:46 CST Dec 27 2026, "Yes: a separate pull request adds the shell checks to the terminal panel"; then 15:51 CST, "definitely get that parity resolved"). An agent's side stands on the grant.
+- A build or test run in the terminal meets the compile queue as a shell run does, with the same remedy.
+- For an agent, the shell rules run after `agent-no-mcp-tools`, and no allow entry covers the terminal tool. So they decide an agent's terminal call only once that rule is gone, or an allow entry covers the tool.
 - The sent tool name stays, so `agent-no-mcp-tools` and `agent-mcp-kind` still judge an agent's terminal call.
 - `background-end` alone skips a terminal call (lane pick the owner may reverse): the call has no field for the `until:` note, so `npm run dev` in the terminal passes.
 
@@ -85,7 +86,7 @@ The PermissionRequest entry stays.
 ## Cost
 
 - The mod starts a `python3` for each agent MCP call, reads included (`python` when that run fails), and none for the session's own call (`mods/session-board/session-board.test.mjs` pins the latter). An allowed call writes no file, and a refusal appends a guard log line (`amk_cost_case`, tests/guard/s44350-agent-mcp-kind.py).
-- A terminal command costs at most one guard process start, in every session. An agent's writes what a shell call writes, and the session's writes nothing; class `McpToolMatcher` in `lint/test_settings_matcher.py` pins its matcher entry.
+- A terminal command costs at most one guard process start, in every session, and writes and starts what the same shell call does; class `McpToolMatcher` in `lint/test_settings_matcher.py` pins its matcher entry.
 - One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; classes `McpGuardStarts` and `ActingToolMatcher` in `lint/test_settings_matcher.py` pin the one guard entry and its names.
 - The session's own call to a newly matched tool writes no file and starts no further process (`amk_cost_case`).
 - One `rm_prompt_answer.py` process start per MCP permission prompt, in every session, from the PermissionRequest entry; class `PermissionRequestMatchers` in `lint/test_settings_matcher.py` pins that entry. The hook reads the override file, if any, and writes no file, since an agent's call cannot spend a one-act override. A refused prompt appends no guard log line.
