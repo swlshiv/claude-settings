@@ -114,7 +114,8 @@ push it on his word (decision `private-repos-no-ci`).
 ### Hand readings
 
 A hand row is a row that no probe reads in full. `probes.md` (Probes per group) and skill `ci-hygiene` (Audit
-a repo) mark each one `<!-- hand:<id> -->`. A `probe:<group>` row is read by the command, and a `none` row
+a repo) mark each one `<!-- hand:<id> -->`. The marker's form is `<!-- hand:<id>[ n/a][ w<N>][ reads: <git pathspec> ...] -->`.
+A `probe:<group>` row is read by the command, and a `none` row
 needs no reading. Read each hand row in the child. Then add the `hand` group to the lines you pipe into
 `scorecard` (step 4). `scorecard` rewrites the whole file, so pipe the `hand` lines with all the other group
 lines.
@@ -131,6 +132,8 @@ hand: in shape - child <40-hex>, parent <40-hex>
 
 Keep the group line at `in shape`, also when a row is a gap: each row carries its own grade. `child` is the child's
 `HEAD` when you read the rows. `parent` is the parent's `HEAD`. Commit the scorecard.
+When you read only some rows again, keep the first pair and append a pair that names them, so each head that you read
+stays on the line: `hand: in shape - child <A>, parent <B>; child <C>, parent <D>: <id>, <id>`. An id is named once.
 Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict checks a `pass` line:
 
 | Source | Strict checks |
@@ -145,8 +148,15 @@ The `waiter-loops` reading cites every line with `sleep` in the child's files th
 (`lint/compliance_probes.py`), tests and the scorecard aside. A loop that runs for the life of a service
 that the repo ships is no waiter: the reading also cites the file that starts it as a service. A loop that ends when an
 awaited condition holds is a waiter, in a service too. With no such file, the service exception does not apply.
-A reading is stale, and unknown, when the child changed any file but the scorecard since `child`, or the row's
-text changed since `parent`.
+A reading is stale, and unknown, when a file that its row's `reads:` holds, or that the reading cites, changed since
+`child`, the scorecard aside. A row with no `reads:` is stale after any change. It is also stale when the row's text
+changed since `parent` and some change did not raise `w`. Strict names each row to read again.
+
+To edit a hand row in the parent:
+
+- A new or wider question: change the text and leave `w` alone.
+- Wording only: raise `w` by one (`w1` first), once per pull request, and only when the pull request changes no question in the row.
+- A new row: add `reads:` only when no file outside it can break the answer, and add a sample path to `SHIPPED_SAMPLES` in `lint/test_compliance_probes.py`. In doubt, leave `reads:` out.
 
 The reviewer of the child's pull request runs strict again on the same head, and reads each hand row again.
 

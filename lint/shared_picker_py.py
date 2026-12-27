@@ -1,6 +1,7 @@
 """Reads Python for lint/shared_picker.py, on `ast` and `tokenize`. Python 3.9.
 
-`read(src, path)` answers {"strings", "paths", "imports", "folders", "reads", "broken"} of one file at repo path `path`:
+`read(src, path)` answers {"strings", "paths", "imports", "folders", "reads", "setup", "broken"} of one file at repo
+path `path`:
   strings  the string literals that are no docstring, no part of a path joined from literals and no text of an f-string
            with a field, plus each path joined from literals after a base the file does not give.
   paths    the repo paths built from `__file__` and literals.
@@ -9,6 +10,8 @@
   folders  what the file puts on `sys.path` (`insert`, `append`, `extend`, `+=`), as ("path", repo path) or
            ("lit", text).
   reads    the entries of the `# reads:` comments alone on their line.
+  setup    (entry, words) of each entry of the `# setup only: <entry> ...; words: <word>, ...` comments alone on their
+           line. What they mean: lint/shared_picker.py.
   broken   True when the file does not parse.
 """
 import ast
@@ -109,23 +112,28 @@ def is_join(node):
 
 
 def declared(src):
-    entries = []
+    """(the `reads:` entries, the `setup only:` (entry, words) pairs)."""
+    entries, setup = [], []
     for token in tokenize.generate_tokens(io.StringIO(src).readline):
         if token.type == tokenize.COMMENT and not token.line[:token.start[1]].strip():
             text = token.string[1:].strip()
             if text.startswith("reads:"):
                 entries += text[len("reads:"):].split()
-    return entries
+            elif text.startswith("setup only:"):
+                paths, _, words = text[len("setup only:"):].partition("; words:")
+                words = [word.strip() for word in words.split(",") if word.strip()]
+                setup += [(entry, words) for entry in paths.split()]
+    return entries, setup
 
 
 def read(src, path):
-    found = {"strings": [], "paths": [], "imports": [], "folders": [], "reads": [], "broken": False}
+    found = {"strings": [], "paths": [], "imports": [], "folders": [], "reads": [], "setup": [], "broken": False}
     src = src.lstrip("\ufeff")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # an invalid escape in the read file is not the picker's to report
             tree = ast.parse(src)
-        found["reads"] = declared(src)
+        found["reads"], found["setup"] = declared(src)
     except (SyntaxError, ValueError, RecursionError, tokenize.TokenError):
         found["broken"] = True
         return found
