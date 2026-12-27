@@ -103,7 +103,9 @@ class _LoopKept(Exception):
 
 def _loop_passes(text: str, left: list) -> str:
     """`text` with each `for` loop over literal words written as `NAME=word`, BODY for each word. `left` holds the
-    passes still allowed, in all."""
+    passes still allowed, in all. A word is read as the shell reader reads it (`_shell_text_paths`), so on Windows a
+    drive path takes forward slashes; the body is not."""
+    from guard_handoff import _shell_text_paths   # imported late: guard_handoff imports this file
     ends, spans, stack, loops = [], [], [], []
     cursor = 0
     segments = split_segments(text, ends)
@@ -137,7 +139,7 @@ def _loop_passes(text: str, left: list) -> str:
         if (not do or not words or len(words) > _LOOP_WORDS_MAX or _RM_VALUE.sub("", found.group(3)).strip()
                 # A shell expands `~` only where it opens a word, so an inner one (a Windows 8.3 name) is literal.
                 or any(word.startswith("#") or word.lstrip("'\"").startswith("~")
-                       or _rm_literal(word.replace("~", "_")) is None for word in words)):
+                       or _rm_literal(_shell_text_paths(word).replace("~", "_")) is None for word in words)):
             raise _LoopKept
         body = text[spans[number + 1][0] + do.end():stop]
         if "<<" in text[start:stop] or "\x03" in text[start:stop]:
@@ -147,7 +149,7 @@ def _loop_passes(text: str, left: list) -> str:
             left[0] -= 1
             if left[0] < 0:
                 raise _LoopKept
-            passes.append("%s=%s\n%s\n" % (found.group(2), word, _loop_passes(body, left)))
+            passes.append("%s=%s\n%s\n" % (found.group(2), _shell_text_paths(word), _loop_passes(body, left)))
         out += [text[copied:start]] + passes
         copied = spans[last][0] + _LOOP_DONE.match(segments[last]).end(1)
     return "".join(out + [text[copied:]])
