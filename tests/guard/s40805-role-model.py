@@ -649,6 +649,14 @@ def role_override_no_model_check():
         return False, "no model, no override: " + problem
     if "override " + ROLE_MODEL_RULE not in reason:
         return False, "the no-model refusal prints no override line: %s" % reason[-160:]
+    for who, prompt, extra in (("role-ov-no-model-system", "override 15m", {"source": "system"}),
+                               ("role-ov-no-model-service", "in service guard.py", None)):
+        folder = role_config(who, ROLE_UNPINNED_POINTER)
+        note, _ = ov_svc_type(folder, who, prompt, extra=extra)
+        problem = ov_want(*ov_call("Agent", dict(ROLE_OV_NO_MODEL), NOGIT, folder, who, 30, env=ROLE_OV_UNSET),
+                          "deny", ROLE_MODEL_RULE)
+        if problem:
+            return False, "no model under `%s`: %s; %s" % (prompt, problem, note or "typed")
     note = ov_type(config, session, "override")
     ok, why = ov_story([
         ("no model, under the override", lambda: call(60), "allow", ROLE_MODEL_RULE),

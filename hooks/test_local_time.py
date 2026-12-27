@@ -4556,10 +4556,12 @@ def relay_guard_call(cfg, payload):
 
 def case_relay_lifts_neither_git_env_nor_a_role_guard():
     """a relayed override lifts neither the git location variable limit nor a model or role guard, while one the owner
-    typed lifts each (ruling own-override-lifts-two-never-stay, 14:34 CST Dec 26, 2026; .claude/CLAUDE.md Relayed yes)"""
+    typed lifts each (ruling own-override-lifts-two-never-stay, 14:34 CST Dec 26, 2026; the relayed-yes grant)"""
     acts = (
         ("a command that sets GIT_DIR", {"tool_name": "Bash", "tool_input": {"command": "export GIT_DIR=/x"}}),
         ("a spawn on Haiku", {"tool_name": "Agent", "tool_input": {"prompt": "do it", "model": "haiku"}}),
+        ("a reviewer's second round on Opus", {"tool_name": "Agent", "tool_input": {
+            "prompt": "Round 2 of 3. Re-check the diff.", "model": "opus", "subagent_type": "reviewer"}}),
         ("a builder's edit of a test file", {"tool_name": "Edit", "agent_id": "bld1", "agent_type": "builder",
                                              "tool_input": {"file_path": "src/test_app.py", "new_string": "x = 1"}}),
     )

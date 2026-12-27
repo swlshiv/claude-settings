@@ -922,6 +922,15 @@ def case_privacy_refusal_is_lifted_by_an_override_on_an_explore_too():
                  pass_=(SID_A, TIMED))
     check("privacy: a timed override lifts the refusal of an Explore on haiku",
           r.code == 0 and lift_line.names_lift(r.out.strip(), PRIVACY_RULE) and lifted_log(r, PRIVACY_RULE), detail(r))
+    # A one-act grant of the privacy rule lifts that finding on a builder, and does not carry the Explore row.
+    for kind, model, brief, lifted in (("a builder brief", "sonnet", PRIVACY_INCIDENT, True),
+                                       ("an Explore on haiku", "haiku", "Audit the records. " + PRIVACY_INCIDENT, False)):
+        r = run_hook(spawn_input("builder" if lifted else "Explore", model=model, brief=brief), answer=PRIVACY_FLAG,
+                     pass_=(SID_A, bound_once(PRIVACY_RULE)))
+        check("privacy: a one-act grant of its rule %s %s" % ("lifts" if lifted else "does not lift", kind),
+              r.code == 0 and (lifted_log(r, PRIVACY_RULE) if lifted else
+                               (r.deny() or {}).get("permissionDecision") == "deny" and "\toverride\t" not in r.log),
+              detail(r))
 
 
 def case_privacy_only_brief_is_judged_without_the_explore_row():
