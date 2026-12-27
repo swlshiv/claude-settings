@@ -23,7 +23,7 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 - `checks-3`: `lint/test_scope_differential.py` exports the base commit and reads the commit messages since it.
 - `checks-5`: `lint/test_ci_job.py` `RealChecks` runs `bin/ci-job` with `--base origin/main` on the checkout.
 - `checks-6`: `lint/test_stale_cites.py` `known_commit` looks up evidence commits with `git cat-file -e`, and the rev rows read them with `git show`. A row whose commit is missing skips when the clone is shallow.
-- `checks-9`: the Copied lists check reads the base..HEAD range (`lint/check_copied_lists.py`), and the Hook catalog check reads deleted records.
+- `checks-9`: the Copied lists check reads the base..HEAD range (`lint/check_copied_lists.py`), and the Hook catalog check reads deleted records. It takes no filter: it keeps the same checkout as `checks`, its other half (`lint/test_windows_split.py`). The cost of that is unmeasured.
 - `checks-10`: `lint/test_ruled_store.py` `tree_sources` reads old commits of the checkout with `git archive`, and `assertReplayFlags` skips a case when a commit is missing.
 - `checks-11`: `find_time_pinned.py` reads `origin/$BASE_REF`.
 - `checks-13`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show`, and skips a case when the commit is missing.
@@ -42,7 +42,8 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 With `filter: blob:none` every commit, branch and folder listing is there, and git fetches an old file's contents only when a step reads them. `tree:0` is not used, since it fetches old folder listings one by one.
 
 - `git archive`, `git diff` and `git worktree add` fetch all the files they miss in one request. So no step batches by hand. `git archive` of old commits made one fetch each on git 2.43.0; the count on the runner's git is unmeasured.
-- Only a loop of `git show` or `git cat-file` fetches one by one.
+- A command that walks history and reads file contents fetches many times: a loop of `git show` or `git cat-file`, `git blame`, `git log -p`. On a 6-commit fixture, git 2.43.0, `blame` and `log -p` made 5 fetches each.
+- Base readers, on a failed read: the debt retire check (`close_retire`) is unknown, and falls back to the fork point only when the base tip lacks the debt file. `base_strings` in `lint/check_copied_lists.py` returns no lists: that can only add a refusal, never a pass; its CI step runs in `checks-9`, which keeps the full fetch. `listed_long_files` in `lint/check_red_run.py` judges no file on a failed read; its CI steps run in `checks`, which keeps the full fetch.
 - The token is gone after checkout. The repo is public, so a fetch works without it. On a rate limit or an outage git exits non-zero, and the step must go red or unknown, never pass. Checkout's retry does not cover it: rerun the job, and if it repeats, the job goes back to the full fetch.
 - One single fetch took 0.5 to 0.7 s from a cloud container, not from a runner. GitHub's limit for fetches with no token is unknown.
 
