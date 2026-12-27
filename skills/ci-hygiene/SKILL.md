@@ -495,8 +495,9 @@ The other composite actions in `actions/`, in the same home:
   a new run.
 - `code-check`: one type check and one lint for defects per language. The caller needs checkout at
   `fetch-depth: 0`, setup-python and Node. Pass
-  `base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}`. With
-  an empty base, the checks on added lines are skipped and the run stays green.
+  `base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}`. An
+  empty base on a dispatch, schedule or push run skips the checks on added lines and says so. An empty base on a
+  pull request or queue run is red. In CI a read that fails is red.
 - `zizmor`: audits the caller's workflows and actions with one pinned zizmor (input `paths`, default
   `.github/`). The caller needs checkout and pipx on PATH. `run.sh` holds the pin.
 - `playwright-setup`: installs the Playwright that a lockfile pins, and its browsers. No apt step by

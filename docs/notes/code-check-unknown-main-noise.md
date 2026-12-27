@@ -1,1 +1,1 @@
-- code-check-unknown-main-noise: without --main, every run prints "unknown: main"; noise only.
+- code-check-unknown-main-noise: without --main, every run prints "list shrink check against main: skipped"; noise only.
