@@ -176,7 +176,7 @@ It needs two small code changes: `refuse_switched` (`skills/waiting-page/export_
 - An old tab with pre-A1 code can still send after step 8. Whether a republish reloads open tabs is unread. Step 13 catches a problem only if someone looks. Repeat step 12 the next day.
 - An answer sent from an old tab after the push reaches the old page but not git. A2 refuses that export once origin's mark is true. Triage reads it on the old page and runs `page_grant.py --fetched`, which counts it (A3). Triage then closes the item from it, so he does not send it again. How often this happens is unmeasured.
 - Between the first paste's deploy and its secret call, the program has no key. The gap is short. Unmeasured.
-- Worker CPU: `/status` hashes 5.9 MB against the free plan's 10 ms CPU limit. Unmeasured. Step 13 tests it once.
+- Worker CPU: `/status` hashes 5.9 MB against the free plan's 10 ms CPU limit. That route alone is unmeasured. On the test page 4 minutes held a request over 10 ms, up to 36 ms, and none was refused (the page-move decision, "The live test"). Step 13 tests it once: read the analytics for that minute.
 - After each store write, triage's record worktree is behind. Triage pulls before its next roadmap push.
 - Five answers in git are for open items. All five match their item's `lastAnswer`. Whether the live page still lists them is unknown. Step 10 decides from the live list.
 - Without the throwaway test (step 6), no send is tested before the switch.
@@ -184,7 +184,7 @@ It needs two small code changes: `refuse_switched` (`skills/waiting-page/export_
 
 ## Unread, unmeasured, unreconciled
 
-- The first paste ran at 11:23 CST Dec 25, 2026 (step 1 above). Its CPU use is unread (U2 in the page-move decision).
+- The first paste ran at 11:23 CST Dec 25, 2026 (step 1 above). Its CPU use is in the page-move decision, "The live test".
 - A throwaway marked repo with no act by him: unread.
 - Worker CPU on the 5.9 MB status and the 1.2 MB view: unmeasured.
 - Whether a republish reloads open tabs: unread.
@@ -195,5 +195,5 @@ It needs two small code changes: `refuse_switched` (`skills/waiting-page/export_
 ## The three weakest premises
 
 1. His phone is ready: the icon holds the key and opens the bare address. Only his own use shows it.
-2. The Worker stays inside 10 ms on the real 5.9 MB status and 1.2 MB view. Never measured.
+2. The Worker stays inside 10 ms on the real 5.9 MB status and 1.2 MB view. The test page went over 10 ms a few times and no request was refused. A refusal under steady load is not ruled out.
 3. No old tab sends after the freeze. Whether a republish reloads open tabs is unread.

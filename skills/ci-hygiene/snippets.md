@@ -273,8 +273,11 @@ jobs:
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {persist-credentials: false}
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
         with:
+          workflow: .github/workflows/checks.yml
           needs: ${{ toJSON(needs) }}
 ```
 
@@ -347,8 +350,11 @@ jobs:
     if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false'))) }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {persist-credentials: false}
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
         with:
+          workflow: .github/workflows/checks.yml
           needs: ${{ toJSON(needs) }}
           scope-skips: '{"shards":["pr_full"]}'
 ```
@@ -696,7 +702,8 @@ pins each condition. Do not copy that form without such a test.) The scope job r
 that needs it carries `needs.scope.outputs.pr_full != 'false'` in its job-level `if`, so it skips on a
 draft (step 11). A job that runs only off pull requests skips at its CI steps the same way. A skipped job fails the rollup unless `scope-skips` names it. That input takes
 `{job: [scope flag, ...]}`, and passes a listed job only when the scope job succeeded and each
-listed flag is exactly `"false"`.
+listed flag is exactly `"false"`. With `workflow:` set, it names only the jobs whose `if:` ends in the `pr_full` clause, each with
+`["pr_full"]`, so any other scope condition goes on the steps.
 
 ## 20. Skip a push whose tree a PR run already proved
 

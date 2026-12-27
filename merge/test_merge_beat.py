@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from unittest import mock
 
@@ -95,11 +94,8 @@ class PhaseBeat(unittest.TestCase):
                 merge, "build_parser", silent_phase(two_beats, seen)):
             run_main()
         self.assertEqual(seen, [before + 1])
-        self.assertEqual(threading.active_count(), before)
-        n = len(self.lines())
-        self.assertEqual(opens, ["a"] * n)
-        time.sleep(0.8)
-        self.assertEqual(len(self.lines()), n, "no beat after the run returns")
+        self.assertEqual(threading.active_count(), before, "the beat thread is joined, so no beat follows the run")
+        self.assertEqual(opens, ["a"] * len(self.lines()))
 
     def test_the_beat_interval_defaults_to_120_seconds(self):
         """Cost: one append every 120 s at most. The wait between appends is 120 s when MERGE_HEARTBEAT is unset, empty, not a number or not positive."""

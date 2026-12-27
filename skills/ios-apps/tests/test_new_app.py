@@ -164,6 +164,9 @@ class Starter(unittest.TestCase):
                              capture_output=True, text=True).stdout
         grades = [line.split(" - ")[0] for line in out.splitlines() if line.startswith("  hang-stop: ")]
         self.assertEqual(grades, ["  hang-stop: pass"], out)
+        # A new app starts with its rollup wired: each needed job is checked on a change (debt child-rollup-wiring).
+        rollup = [line.split(" - ")[0] for line in out.splitlines() if line.startswith("  rollup: ")]
+        self.assertEqual(rollup, ["  rollup: pass"], out)
 
     def scope_says(self, script, **env):
         """The `macos=` output of the scope step's script, run in the fixture repo at self.dest."""
