@@ -1158,6 +1158,7 @@ class ShardProof(Case):
     GUARD = "hooks/test_guard.py"
     GUARD_RETIRE = "Delete the old guard suite copy. Check: `hooks/test_guard.py`."
     GUARD_AND_FAIL = "Delete the old guard suite copy. Check: `hooks/test_guard.py` and `tests/test_fail.py`."
+    PROBE = "lint/test_compliance_probes.py"
 
     def closed_guard(self, retire, suite_exit=0, text=None):
         """A head that deletes a debt whose Retire is `retire`, with hooks/test_guard.py exiting `suite_exit`, or holding `text` when given."""
@@ -1204,6 +1205,11 @@ class ShardProof(Case):
                 names, found = self.judged(value)
                 self.assertIn("test_guard.py", names, "the suite did not run with %s=%r, which names no path of its span" % (self.VAR, value))
                 self.assertEqual(pairs(found), [("d-guard", "red")], "a red suite was not refused with %s=%r" % (self.VAR, value))
+        self.closed_guard(self.GUARD_AND_FAIL, suite_exit=0)
+        with self.subTest(value="a tracked span that no shard job runs"):
+            names, found = self.judged("tests/test_fail.py")
+            self.assertIn("test_fail.py", names, "%s skipped a path that is no known whole suite, so nothing proved it" % self.VAR)
+            self.assertEqual(pairs(found), [("d-guard", "red")], "a red suite with no proof was not refused: %s" % [f.text for f in found])
 
     def test_s4_a_proven_path_is_not_run_even_when_its_suite_would_be_red(self):
         """The classifier reads the var, not the suite's result: the shards carry the proof, so the suite is not run again."""
@@ -1218,6 +1224,76 @@ class ShardProof(Case):
         self.assertEqual(self.named_ran(), [("Bad.test_fail", "Bad.test_fail")],
                          "the proven file's named case did not run alone, or its whole file ran")
         self.assertEqual(pairs(found), [("d-guard", "red")], "the failing named case of the proven file was not refused: %s" % [f.text for f in found])
+
+    def test_s6_each_path_the_var_holds_between_blanks_is_skipped(self):
+        self.repo(debts={"d-guard": retire_naming(self.GUARD, self.PROBE)})
+        self.change(write={self.GUARD: MARKED % 1, self.PROBE: MARKED % 1}, rm=["docs/debts/d-guard.md"])
+        for value, ran in (("%s %s" % (self.GUARD, self.PROBE), []), (" %s  %s " % (self.PROBE, self.GUARD), []),
+                           (" " + self.PROBE, ["test_guard.py"]), (self.GUARD + " ", ["test_compliance_probes.py"])):
+            with self.subTest(value=value):
+                names, found = self.judged(value)
+                self.assertEqual(names, ran, "with %s=%r the suites that ran are not the unproven ones" % (self.VAR, value))
+                self.assertEqual(pairs(found), [("d-guard", "red")] if ran else [], "the close was judged wrong with %s=%r" % (self.VAR, value))
+
+
+class OneRun(Case):
+    """A change that closes many debts runs each proof once: a span that two or more closed debts name starts one time in one call, and
+    its result counts for each debt that names it (decision debt-close-runs-retire)."""
+
+    SLUGS = ("d-one", "d-two")
+
+    def closing(self, retires, write=None):
+        """A head that deletes one debt for each of `retires` ({slug: Retire text})."""
+        self.repo(debts=retires)
+        self.change(write=write, rm=["docs/debts/%s.md" % slug for slug in retires])
+
+    def starts(self):
+        return [name for name, _ in self.ran()]
+
+    def test_u1_two_closed_debts_that_name_one_suite_start_it_once_in_each_call(self):
+        self.closing({slug: PASS for slug in self.SLUGS})
+        self.assertEqual(pairs(self.findings()), [], "scope: the passing closes were refused")
+        self.assertEqual(self.starts(), ["test_pass.py"], "the suite two debts name did not start exactly once")
+        self.findings()
+        self.assertEqual(self.starts(), ["test_pass.py"] * 2, "a second call did not run the suite again: a result outlived its call")
+
+    def test_u2_a_red_suite_gives_one_finding_for_each_debt_that_names_it(self):
+        self.closing({"d-one": FAIL, "d-two": "Delete the other helper. Check: `tests/test_fail.py`."})
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-one", "red"), ("d-two", "red")], "a debt that names the red suite got no finding of its own")
+        for f, own in zip(sorted(found, key=lambda f: f.slug), ("Delete the old helper.", "Delete the other helper.")):
+            self.assertIn("debt %s:" % f.slug, f.text, "the finding does not name its own debt")
+            self.assertIn(own, f.text, "the finding of %s does not quote its own Retire" % f.slug)
+        self.assertEqual(self.starts(), ["test_fail.py"], "the red suite two debts name did not start exactly once")
+
+    def test_u3_an_unknown_stays_unknown_for_each_debt_and_each_debt_needs_its_own_cite(self):
+        retire = "Delete the old helper. Check: `tests/test_cannot.py`."
+        self.closing({slug: retire for slug in self.SLUGS}, write={"tests/test_cannot.py": MARKED % 77})
+        for cited, left in (("d-one", "d-two"), ("d-two", "d-one")):
+            with self.subTest(cited=cited):
+                if os.path.exists(self.marks):
+                    os.remove(self.marks)
+                found = self.findings(pr_body="Retire-run: %s -- %s" % (cited, RUN_URL), run_state=Runs(("success", self.head)))
+                self.assertEqual(pairs(found), [(left, "unknown")], "the cite of %s did not clear that debt alone" % cited)
+                self.assertEqual(self.starts(), ["test_cannot.py"], "the suite two debts name did not start exactly once")
+
+    def test_u4_a_named_case_and_its_whole_file_are_two_spans_each_started_once_in_its_own_tree(self):
+        case = "tests/test_named.py::Good.test_one"
+        self.closing({"d-one": retire_naming(case), "d-two": retire_naming(case), "d-whole": retire_naming("tests/test_named.py")},
+                     write={"tests/test_named.py": NAMED_SUITE})
+        found = D.check(self.dir, self.base, head=self.head, isolate=True)
+        self.assertEqual(sorted(self.named_ran()), [("Bad.test_fail", ""), ("Good.test_one", ""), ("Good.test_one", "Good.test_one"), ("Good.test_two", "")],
+                         "the named case and the whole file did not each start exactly once")
+        self.assertEqual(pairs(found), [("d-whole", "red")], "the result of one span counted for the other")
+        trees = {line[1] for line in self.ran()}
+        self.assertEqual(len(trees), 2, "the two runs did not each get their own scratch tree: %s" % sorted(trees))
+
+    def test_u5_retired_starts_a_suite_that_two_cited_debts_name_once(self):
+        self.closing({slug: PASS for slug in self.SLUGS})
+        body = "".join("Retire-run: %s -- %s\n" % (slug, RUN_URL) for slug in self.SLUGS)
+        got = D.retired(self.dir, self.base, head=self.head, pr_body=body, run_state=Runs(("success", self.head)))
+        self.assertEqual(sorted(got), ["docs/debts/%s.md" % slug for slug in self.SLUGS], "scope: retired() did not excuse both deletes")
+        self.assertEqual(self.starts(), ["test_pass.py"], "retired() did not start the suite two debts name exactly once")
 
 
 class ChildEnv(Case):
