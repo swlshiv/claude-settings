@@ -359,6 +359,13 @@ under another name, or only tests and prints. The probe judges that test.
 
 `shared-checks` asks for the shared actions at `@stable`: `ste-lint` and `claude-md-cites` of a repo with Markdown,
 `zizmor` of a repo with a workflow, `code-check` of a repo with code the action reads. A missing one is a gap.
+A call counts only when it runs whole on every pull request (decision `strict-run`). Its job, or the job that calls
+its local workflow, is in the `needs:` of `all-jobs-passed`. A pull request starts that workflow. The job and step
+run on a ready pull request and on `merge_group`. No `continue-on-error` hides a red step. No input narrows the
+check: `actions/shared-check-inputs.json` lists each input and how it is judged. `code-check` needs a `base`.
+What cannot be read is unknown. A child whose CI waits for compliance is judged on `needs:`, inputs and
+`continue-on-error` alone, since the `pull-request` item gives the wait. Each line names the job, the step and the
+edit. Limits: note `shared-check-file-excludes`.
 
 `edited-tests` reads every tracked workflow. One job must run the pull request's edited test files on a draft push, with
 `actions/touched-tests` (skill `ci-hygiene` snippets, "Child's edited-tests job"). Its `profile:` is the child's replay
