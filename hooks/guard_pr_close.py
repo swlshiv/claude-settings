@@ -1,4 +1,4 @@
-"""The guard's pr-close family: a session's close of a pull request with no reason line.
+"""The guard's pr-close family: a session's close of a pull request with no reason line, or a branch delete that closes one.
 
 guard.py is the only entry point, and it calls these checks in its fixed order. Other files reach
 these names through `guard`.
@@ -10,29 +10,38 @@ Rule index:
       `pulls/<n>` or `issues/<n>` to closed, a GraphQL close, or the connector's update_pull_request or issue_write) when
       neither its own literal `--comment` nor the newest status line in the pull request's comments names why. The forms are
       the merge tool's STATUS_POINTERS, read by its sort_status_pointer. A failed read, an unnamed pull request and a merge
-      tool that cannot load refuse. A real issue, a reopen, a body edit and quoted or heredoc text pass. An owner override
-      lifts it.
+      tool that cannot load refuse. A real issue, a reopen, a body edit and quoted or heredoc text pass. A delete of a
+      branch of a GitHub repo (a push with a delete flag or an empty source, or a `gh api` DELETE of its ref) is a close of
+      each open pull request whose head or base it is, and needs that pull request's reason line. A GraphQL deleteRef
+      refuses. An owner override lifts it.
 """
 import json
 import os
 import re
+from urllib.parse import unquote
 
-from guard_core import segment_tokens, split_segments
+from guard_core import basename, segment_tokens, split_segments
 import guard_core  # attribute call keeps `refuse` readable by rule_audit
-from guard_merge import READY_PAGE_MCP_TOOL as PR_TOOL, _gh_mark, _gh_root_repo_flag, gh_api_parts, gh_call_of, gh_root_repo_value, merge_module, read_cause
-from guard_push_delete import push_target
+from guard_merge import READY_PAGE_MCP_TOOL as PR_TOOL, _gh_mark, _gh_root_repo_flag, _push_calls, gh_api_parts, gh_call_of, gh_root_repo_value, merge_module, read_cause
+from guard_push_delete import _colon_delete, _is_local_path, _push_config, _push_parse, _push_url_is_network, push_target, push_verdict
 from guard_run_cancel import _repo_name
 
 # Why it refuses, where it passes and what it does not cover: decision pr-close-needs-reason.
 # Cost: a substring test per shell call. Only a close loads the merge tool; it reads GitHub only when the call's own comment
 # names no reason: the comment pages, one `issues/<n>` read for an issue form, and the number of a branch selector. No file
-# beyond the guard log, no timer, no process beside those reads.
+# beyond the guard log, no timer, no process beside those reads. A call that deletes a remote branch adds one git config
+# read of the remote's URL, one open pull request list, and the comments of each pull request that the delete closes.
 ISSUE_TOOL = "mcp__github__issue_write"
-CLOSE_HINTS = ("close", "CLOSED", "--input", "graphql")
+CLOSE_HINTS = ("close", "CLOSED", "--input", "graphql", "git/refs")
 REST_ROUTE = re.compile(r"^(?:https?://api\.github\.com)?/?(?:repos/([^\s?#]+?)/)?(pulls|issues)/([^/\s?#]+)/?(?:[?#].*)?$")
+REF_ROUTE = re.compile(r"^(?:https?://api\.github\.com)?/?repos/([^\s?#]+?)/git/refs/heads/([^\s?#]+?)/?(?:[?#].*)?$")
+# A cheap test for a push that can delete: `--delete` or a prefix of it, a short flag with `d`, or a `:branch` word.
+PUSH_DELETE_HINT = re.compile(r"""(?:\s|^)["']?(?::[^\s=]|--de|-[A-Za-z0-9]*d|\+:)""")
+URL_HOST = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@]*@)?([^/:]+)(?::\d*)?(/.*)?|(?:[^/@:]*@)?([^/:]+):(.*))$")
 URL_SELECTOR = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/(?:pull|issues)/(\d+)")
 GRAPHQL_CLOSE = re.compile(r"\bclosePullRequest\b")
 GRAPHQL_UPDATE = re.compile(r"\bupdatePullRequest\b")
+GRAPHQL_REF = re.compile(r"\bdeleteRef\b")
 UNREAD = ("$", "`", "\x01")  # \x01 is _gh_mark's place of a double-quoted expansion
 CITE = "(decision pr-close-needs-reason, a pull request closes unmerged only with a reason line)"
 NO_TOOL_REASON = (
@@ -41,9 +50,10 @@ NO_TOOL_REASON = (
 )
 REASON = (
     "Rule (Git): %s. A pull request closes unmerged only when a whole comment line starts with one of these: %s. "
-    "Remedy: post that line as a comment on the pull request in a separate call, then close it again. " + CITE
+    "Remedy: post that line as a comment on the pull request in a separate call, then run this call again. " + CITE
 )
 GRAPHQL_WHY = "a GraphQL close names no pull request number, so its reason cannot be read; close it by its number instead"
+GRAPHQL_REF_WHY = "a GraphQL deleteRef names no branch, so the pull requests it closes cannot be read; delete the branch by name instead"
 
 
 def _refuse(tool: str, why: str, matched: str):
@@ -61,6 +71,106 @@ def _comment_names_reason(module, text: str) -> bool:
     return bool(notes.get(0, [None])[-1])
 
 
+def _reasoned(module, host, number: int) -> bool:
+    """True when the newest status line in the pull request's comments names why it closes. A failed read raises."""
+    notes = {}
+    for note in host.pages("issues/%d/comments" % number):
+        module.sort_status_pointer(note, notes)
+    return bool(notes.get(number, [None])[-1])
+
+
+def judge_delete(tool: str, branches, repo: str, where: str):
+    """Refuse the delete of `branches` of `repo` (OWNER/NAME, or "" for the folder `where`) when it closes an open pull
+    request, as that branch's head or base, that has no reason line."""
+    matched = "delete of branch %s" % ", ".join(branches)
+    module = merge_module()
+    if module is None:
+        _refuse(tool, "", matched)
+        return
+    try:
+        if any(mark in name for name in branches for mark in UNREAD):
+            raise ValueError("a branch is a variable, so write the branch in the call")
+        if not repo and not where:
+            raise ValueError("the repo or folder of the call cannot be told, so write them out")
+        host = module.Host(required="protection", cwd=where or None, repo=repo or None)
+        slug = (host.named_repo() or "").lower()
+        bare = []
+        for row in host.pages("pulls", fields={"state": "open"}):
+            head_repo = ((row["head"].get("repo") or {}).get("full_name") or "").lower()
+            own_head = row["head"]["ref"] in branches and not (slug and head_repo and head_repo != slug)
+            if (own_head or row["base"]["ref"] in branches) and not _reasoned(module, host, row["number"]):
+                bare.append("#%d" % row["number"])
+    except Exception as e:  # as in judge: all unread
+        _refuse(tool, "the pull requests of the deleted branch could not be read (%s), and unknown counts as none"
+                % guard_core.cap_safe(read_cause(e), 120), matched)
+        return
+    if bare:
+        _refuse(tool, "this delete closes pull request %s, and no comment on it names why" % " and ".join(bare), matched)
+
+
+def _deleted_branches(args):
+    """(remote, branch names) that a push with these arguments deletes. A tag and any other ref is left out."""
+    parsed = _push_parse(args)
+    delete, remote, plain = parsed[6], parsed[8], parsed[9]
+    names, tag = [], False
+    for spec in plain:
+        name = spec.lstrip("+")
+        if name == "tag" and not tag:
+            tag = True
+            continue
+        if tag or not _colon_delete(delete, [name]):
+            tag = False
+            continue
+        name = name.removeprefix(":")
+        if name.startswith("refs/") and not name.startswith("refs/heads/"):
+            continue
+        name = name.removeprefix("refs/heads/").removeprefix("heads/")
+        names.append("$" if "{}" in name else name)  # an xargs placeholder is unread, as a variable is
+    return remote, [name for name in names if name]
+
+
+def _holds_pull_requests(url: str) -> bool:
+    """True for a github.com remote, or the cloud's git proxy (`http://...@127.0.0.1:<port>/git/<owner>/<name>`)."""
+    found = URL_HOST.match(url)
+    if not found:
+        return False
+    host, path = (found.group(1) or found.group(3) or "").lower(), found.group(2) or found.group(4) or ""
+    if "." not in host and "github" in host:
+        return True  # an ssh host alias, such as `github-work`
+    return host in ("github.com", "www.github.com", "ssh.github.com") or (
+        host in ("127.0.0.1", "localhost") and path.startswith("/git/"))
+
+
+def _judge_push(tool: str, args, where: str, overrides, fed: bool):
+    """judge_delete() for one push, when it deletes a branch of a remote that reaches the network. `fed` is a push that
+    `xargs` runs: it appends words the call does not spell, so the branches of its delete are unread."""
+    from guard_write import read_verb  # a later family, read at call time
+    from git_reads import origin_slug
+    remote, branches = _deleted_branches(args)
+    if fed and _push_parse(args)[6]:
+        branches = ["$"]
+        if not remote:  # the remote is appended too
+            judge_delete(tool, branches, "", "")
+            return
+    # A forced push that may reach the default branch is rule force-push's refusal, which this one must not speak over.
+    if not branches or read_verb("push", args) or push_verdict(args, where, overrides) == "ask":
+        return
+    url = remote
+    if not (_is_local_path(remote) or ":" in remote or any(mark in remote for mark in UNREAD)):
+        url = _push_config(where, "remote.%s.pushurl" % remote, overrides)
+        if url == "":
+            url = _push_config(where, "remote.%s.url" % remote, overrides)
+        if url == "":
+            return  # no such remote: git refuses the push itself
+    slug = None
+    if url is not None and not any(mark in url for mark in UNREAD):
+        if not (_push_url_is_network(url) and _holds_pull_requests(url)):
+            return
+        slug = origin_slug(url)
+    # no slug is an unread remote: judge_delete refuses it, as it gets no repo and no folder
+    judge_delete(tool, branches, slug or "", where if slug else "")
+
+
 def judge(tool: str, selector: str, repo: str, where: str, issue_form: bool, comment=None):
     """Refuse the close of pull request `selector` (a number, or for `gh pr close` a branch or "" for the current one) of
     `repo` (OWNER/NAME, or "" for the folder `where`) unless a reason line exists. `issue_form` is a call that closes an
@@ -72,7 +182,6 @@ def judge(tool: str, selector: str, repo: str, where: str, issue_form: bool, com
         return
     if comment is not None and _comment_names_reason(module, comment):
         return
-    notes = {}
     try:
         if any(mark in selector for mark in UNREAD):
             raise ValueError("the number is a variable, so write the number in the call")
@@ -89,13 +198,12 @@ def judge(tool: str, selector: str, repo: str, where: str, issue_form: bool, com
             row = json.loads(out)
             if row["number"] == number and "pull_request" not in row:
                 return  # a real issue
-        for note in host.pages("issues/%d/comments" % number):
-            module.sort_status_pointer(note, notes)
+        reasoned = _reasoned(module, host, number)
     except Exception as e:  # a hang, a Stop, a missing gh, malformed JSON: all unread
         _refuse(tool, "the reason could not be read (%s), and unknown counts as none" % guard_core.cap_safe(read_cause(e), 120),
                 matched)
         return
-    if not notes.get(number, [None])[-1]:
+    if not reasoned:
         _refuse(tool, "no comment on this pull request names why it closes", matched)
 
 
@@ -144,8 +252,8 @@ def _file_text(name: str, folder: str) -> str:
 
 
 def api_close(args, folder: str):
-    """What the tokens after `gh api` close: ("graphql",), ("rest", owner/name or "", "pulls"|"issues", number, -R value),
-    or None for a call that closes nothing the guard can read."""
+    """What the tokens after `gh api` close: ("graphql", why), ("rest", owner/name or "", "pulls"|"issues", number,
+    -R value), ("ref", owner/name or "", branch, -R value), or None for a call that closes nothing the guard can read."""
     values = []
     parts = gh_api_parts(args, values)
     if parts is None:
@@ -159,7 +267,13 @@ def api_close(args, folder: str):
                  for _key, value, kind in fields] + inputs
         text = "\n".join(texts)
         closes = GRAPHQL_CLOSE.search(text) or GRAPHQL_UPDATE.search(text) and re.search(r"\bCLOSED\b", text)
-        return ("graphql",) if closes else None
+        if closes:
+            return "graphql", GRAPHQL_WHY
+        return ("graphql", GRAPHQL_REF_WHY) if GRAPHQL_REF.search(text) else None
+    found = REF_ROUTE.match(route or "")
+    if found and method == "DELETE":
+        slug, branch = found.groups()
+        return "ref", "" if slug == "{owner}/{repo}" else slug, unquote(branch), repo
     found = REST_ROUTE.match(route or "")
     if not found or method != "PATCH":
         return None
@@ -182,7 +296,10 @@ def shell_hit(call):
     """Judge each close of a Bash or PowerShell call. The repo is the URL or route's own, else -R, else the GH_REPO of the
     call's prefix, an earlier `export`, or the hook's environment."""
     stripped = getattr(call, "stripped", None)
-    if not stripped or "gh" not in stripped or not any(hint in stripped for hint in CLOSE_HINTS):
+    if not stripped:
+        return
+    pushes = "push" in stripped and bool(PUSH_DELETE_HINT.search(stripped))
+    if not pushes and not ("gh" in stripped and any(hint in stripped for hint in CLOSE_HINTS)):
         return
     import ci_wake
     from guard_env import substitution_commands  # a later family, read at call time: what `$( )` and backticks run
@@ -193,6 +310,10 @@ def shell_hit(call):
         rest = gh_call_of(marked)
         tokens = segment_tokens(marked) or []
         if rest is None:
+            if pushes:
+                fed = any(basename(token) == "xargs" for token in tokens)
+                for args, folder, overrides in _push_calls(segment, text, call.cwd):
+                    _judge_push(call.tool, args, folder, overrides, fed)
             new = ci_wake.exported_repo(tokens)
             exported = exported if new is None else new
             continue
@@ -203,8 +324,16 @@ def shell_hit(call):
         set_repo = ci_wake.prefix_repo(tokens, exported) or os.environ.get("GH_REPO", "")
         if verb == ["api"]:
             found = api_close(rest[1:], where)
-            if found == ("graphql",):
-                _refuse(call.tool, GRAPHQL_WHY, "a GraphQL close")
+            if found and found[0] == "graphql":
+                _refuse(call.tool, found[1], "a GraphQL close or ref delete")
+            elif found and found[0] == "ref":
+                _kind, named, branch, flag = found
+                other = flag or set_repo
+                repo = named or _repo_name(other)
+                if (named and any(mark in named for mark in UNREAD)) or (not named and other and not repo):
+                    judge_delete(call.tool, [branch], "", "")
+                else:
+                    judge_delete(call.tool, [branch], repo, where)
             elif found:
                 _kind, named, form, number, flag = found
                 _judge_named(call.tool, number, named, flag or set_repo, where, form == "issues")

@@ -6,5 +6,5 @@
   3. A dead host's lock in the clock-ticks form (Linux) also stays, because only a finished proof frees it. The id to use for that proof is in the SubagentStop payload, or in the run's `subagents/workflows/<run>/journal.jsonl`.
 - **Measured.** The app's lock removal (limit 2) and the programs seen in ended folders (limit 1): measured by the Banchi design pass session on 71 ended workflow agents on 2026-12-23, not re-measured here.
 - **Where.** `janitor/sweep.py` and `janitor/agent_end_reap.py`.
-- **Decision.** `agent-end-reap-stops-what-a-finished-agent-left` (what an agent end stops and removes).
+- **Decision.** `agent-end-reap-stops-leftovers` (what an agent end stops and removes).
 - **Retire.** Not built. It closes when a sweep frees a dead host's clock-ticks lock on a `wf_` tree, shown by a case in `janitor/test_sweep.py`.

@@ -80,6 +80,10 @@ The tool cannot check:
 
 The reviewer of the child's pull request reads these.
 
+## This repo, judged as a child
+
+claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
+
 ## The exception list (lane 2)
 
 Owner, 2026-12-24 19:32 CST, typed to the Mac compliance session 7268413f, relayed by mail bce6f10dcfad and dea1edf22dd8: "as long as we've been able to split the test as much as we can / particleize it as much as we can and map tests as best as we can ie after two refuters have looked at how the server's setup and th etests that run and at the frequency they run and those all are of consensus that this needs to occur then ok ill allow a named execption".
@@ -163,7 +167,7 @@ Each lands alone.
 
 ## Risks
 
-- `aligned`, `slugs` and `words` read only what a change adds. At main's tip they prove little.
+- `aligned` and `words` read only what a change adds. At main's tip they prove little.
 - Hand-read verdicts are the session's word. Strict requires a source, and counts them `read by hand`.
 - "Full alignment" is wider than today's probes (decision `compliance-scope`). Strict proves only what it lists.
 

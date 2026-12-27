@@ -8,6 +8,7 @@ on it. The cases cover the four categories for Python, JS/TS and Swift, the must
 scanner traps of building-scanner-respects-strings, test-file selection, the text and JSON output, and
 the exit codes, and the keep marker. The JS trap table that the scanner suite shares is in lint/test_scanner_traps.mjs.
 """
+import ast
 import json
 import os
 import re
@@ -156,14 +157,14 @@ class PythonCategoriesTest(FinderCase):
             "    t0 = time.monotonic()",
             "    elapsed = time.monotonic() - t0",
             "    assert elapsed < 1",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_budget.py", text)
         code, out = self.report()
         self.assertEqual(code, 1)
         self.assertEqual(self.rows(out), pinned(
             "tests/test_budget.py", text,
-            ("assert elapsed < 1", "elapsed-assert"), ("assert time.time() > 0", "elapsed-assert"),
+            ("assert elapsed < 1", "elapsed-assert"), ("assert time.time() < 0", "elapsed-assert"),
         ))
 
     def test_elapsed_taint_repeats_until_no_change(self):
@@ -174,12 +175,12 @@ class PythonCategoriesTest(FinderCase):
             "    a = time.time()",
             "    b = a + 1",
             "    c = b * 2",
-            "    assert c > 0",
+            "    assert c < 0",
         )
         self.put("tests/test_chain.py", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
-            "tests/test_chain.py", text, ("assert c > 0", "elapsed-assert")))
+            "tests/test_chain.py", text, ("assert c < 0", "elapsed-assert")))
 
     def test_elapsed_assert_call_whose_name_starts_with_assert(self):
         text = src(
@@ -200,13 +201,13 @@ class PythonCategoriesTest(FinderCase):
     def test_elapsed_assert_reads_each_clock(self):
         lines = ["import datetime", "import time", ""]
         for i, clock in enumerate(PY_CLOCKS):
-            lines += [f"def test_{i}():", f"    t = {clock}()", f"    assert {clock}() > t", ""]
+            lines += [f"def test_{i}():", f"    t = {clock}()", f"    assert {clock}() < t", ""]
         text = src(*lines)
         self.put("tests/test_clocks.py", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "tests/test_clocks.py", text,
-            *[(f"assert {c}() > t", "elapsed-assert") for c in PY_CLOCKS]))
+            *[(f"assert {c}() < t", "elapsed-assert") for c in PY_CLOCKS]))
 
     def test_elapsed_assert_on_a_bare_imported_clock(self):
         text = src(
@@ -231,7 +232,7 @@ class PythonCategoriesTest(FinderCase):
             "",
             "def test_value():",
             "    t = 5",
-            "    assert t > 0",
+            "    assert t < 0",
         )
         self.put("tests/test_scope.py", text)
         code, out = self.report()
@@ -393,9 +394,9 @@ class JsCategoriesTest(FinderCase):
             "const t0 = Date.now();",
             "const dt = performance.now() - t0;",
             "expect(dt).toBeLessThan(100);",
-            "assert(new Date() > t0);",
-            "assert.ok(process.hrtime.bigint() > 0n);",
-            "expect(Date.now()).toBeGreaterThan(0);",
+            "assert(new Date() < t0);",
+            "assert.ok(process.hrtime.bigint() < 0n);",
+            "expect(Date.now()).toBeLessThan(0);",
             "const hr = process.hrtime();",
             "assert.strictEqual(hr.length, 2);",
         )
@@ -405,7 +406,7 @@ class JsCategoriesTest(FinderCase):
             "tests/timing.test.js", text,
             ("expect(dt)", "elapsed-assert"), ("assert(new Date()", "elapsed-assert"),
             ("assert.ok(process.hrtime.bigint()", "elapsed-assert"),
-            ("expect(Date.now()).toBeGreaterThan", "elapsed-assert"),
+            ("expect(Date.now()).toBeLessThan", "elapsed-assert"),
             ("assert.strictEqual(hr.length", "elapsed-assert"),
         ))
 
@@ -414,7 +415,7 @@ class JsCategoriesTest(FinderCase):
             "const a = Date.now();",
             "let b = a + 1;",
             "var c = b * 2;",
-            "expect(c).toBeGreaterThan(0);",
+            "expect(c).toBeLessThan(0);",
         )
         self.put("tests/chain.test.js", text)
         code, out = self.report()
@@ -1610,7 +1611,7 @@ class DurationThroughCallTest(FinderCase):
             "    func testLaunch() {",
             "        let start = Date()",
             "        let end = Date()",
-            '        XCTAssertGreaterThanOrEqual(LaunchTrace.ms(end - start), 140, "x")',
+            '        XCTAssertLessThanOrEqual(LaunchTrace.ms(end - start), 140, "x")',
             "    }",
             "}",
         )
@@ -1618,7 +1619,7 @@ class DurationThroughCallTest(FinderCase):
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "Tests/TraceTests.swift", text,
-            ('XCTAssertGreaterThanOrEqual(LaunchTrace.ms(end - start)', "elapsed-assert")))
+            ('XCTAssertLessThanOrEqual(LaunchTrace.ms(end - start)', "elapsed-assert")))
 
     def test_swift_interval_and_duration_inside_a_call_are_flagged(self):
         text = src(
@@ -1667,13 +1668,13 @@ class DurationThroughCallTest(FinderCase):
     def test_js_function_whose_return_reads_a_clock_taints_its_call(self):
         text = src(
             "const time = async (q) => { const from = performance.now(); await run(q); return performance.now() - from; };",
-            "assert.ok(await time(sql) >= 250);",
+            "assert.ok(await time(sql) <= 250);",
         )
         self.put("tests/time.test.js", text)
         code, out = self.report()
         self.assertEqual(self.rows(out), pinned(
             "tests/time.test.js", text,
-            ("assert.ok(await time(sql) >= 250);", "elapsed-assert")))
+            ("assert.ok(await time(sql) <= 250);", "elapsed-assert")))
 
     def test_js_clock_alias_is_flagged(self):
         text = src(
@@ -2597,11 +2598,11 @@ class HelperFollowTest(FinderCase):
             "",
             "",
             "def test_fast():",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_uncalled.py", text)
         code, out = self.report()
-        sibling = ("tests/test_uncalled.py", lineno(text, "assert time.time() > 0"), "elapsed-assert")
+        sibling = ("tests/test_uncalled.py", lineno(text, "assert time.time() < 0"), "elapsed-assert")
         self.assertIn(sibling, self.rows(out), "scope: the sibling assert is not listed, so the file was not read")
         self.assertEqual(self.rows(out), {sibling},
                          "a helper that no test calls is followed: its clock return is listed")
@@ -2621,11 +2622,11 @@ class HelperFollowTest(FinderCase):
             "        return 0.0",
             "    t0 = time.monotonic()",
             "    assert _age(t0) < 1",
-            "    assert time.time() > 0",
+            "    assert time.time() < 0",
         )
         self.put("tests/test_shadowed.py", text)
         code, out = self.report()
-        sibling = ("tests/test_shadowed.py", lineno(text, "assert time.time() > 0"), "elapsed-assert")
+        sibling = ("tests/test_shadowed.py", lineno(text, "assert time.time() < 0"), "elapsed-assert")
         self.assertIn(sibling, self.rows(out), "scope: the sibling assert is not listed, so the file was not read")
         self.assertEqual(self.rows(out), {sibling},
                          "a call to a local that shadows a helper's name is followed to the module helper")
@@ -2646,6 +2647,8 @@ CHECK_WORDS = ("check checks test tests smoke shoot shot shots screen screens sc
 class TableCase(FinderCase):
     """A table maps a row name to (source, wanted categories). Each row is its own file, so one run of the
     finder answers the whole table and a wrong row is named in the diff."""
+
+    maxDiff = None
 
     def assert_table(self, path, table):
         for name, (text, _) in table.items():
@@ -3297,6 +3300,34 @@ class CheckToolBaseModeTest(BaseModeCase):
                          | pinned("bin/screen-check", tool, ("command(", "sleep")), out)
         self.assertEqual(self.old_count(out), 1, out)
 
+    def test_a_new_retry_fails_with_the_keep_marker_too_and_an_old_one_passes(self):
+        old = src("e2e:", "\tnpx playwright test --retries=2")
+        def workflow(attempts, command, before="echo a", after="echo b"):
+            return src("jobs:", "  e2e:", "    steps:", "      - run: " + before,
+                       "      - uses: nick-fields/retry@v3", "        with:",
+                       "          max_attempts: %d" % attempts, "          command: " + command,
+                       "      - run: " + after)
+
+        count, put_in, kept = (".github/workflows/%s.yml" % n for n in ("count", "command", "kept"))
+        self.base({"Makefile": old, count: workflow(1, "npm test"), put_in: workflow(3, "npm ci"),
+                   kept: workflow(3, "npm test")})
+        text = old + src("\txcodebuild test -retry-tests-on-failure  # time-pinned-ok: flaky")
+        plan = src("{", '  "testRepetitionMode" : "retryOnFailure"', "}")
+        # a step is new by its own added lines only, not by those of the steps beside it
+        self.change({"Makefile": text, "App.xctestplan": plan, count: workflow(3, "npm test"),
+                     put_in: workflow(3, "npm test"), kept: workflow(3, "npm test", "echo c", "echo d")})
+        step = workflow(3, "npm test")
+        new = {("Makefile", lineno(text, "-retry-tests"), "retry"),
+               ("App.xctestplan", lineno(plan, "testRepetitionMode"), "retry"),
+               (count, lineno(step, "nick-fields/retry"), "retry"),
+               (put_in, lineno(step, "nick-fields/retry"), "retry")}
+        code, out = self.new_mode()
+        self.assertEqual(self.rows(out), new, "--check --base does not list exactly the added retries: " + out)
+        self.assertEqual(code, 1, "--check --base exits %d on an added retry, not 1" % code)
+        self.assertEqual(self.old_count(out), 2, "--check --base does not count the two untouched retries as old")
+        self.assertIn("time-pinned-ok does not keep a retry", out,
+                      "the retry remedy does not say that the keep marker keeps no retry")
+
 
 class HangRemedyAndBinTest(BaseModeCase):
     """A new total-time limit on a subprocess is sent to the shared hang stop, in a bin/ Python script too (decision hang-stop)."""
@@ -3319,6 +3350,852 @@ class HangRemedyAndBinTest(BaseModeCase):
         self.assertEqual(self.rows(out), {("bin/tool", lineno(self.SCRIPT, "timeout=30"), "fixed-number")}, out)
         self.assertIn("0 unread", out, "a bin/ file with no shebang line was read as Python: " + out)
 
+
+# ---- a test retry is the category `retry` (decision test-practices, P6) ----------------------------
+
+class RetryTest(FinderCase):
+    """A retry reruns a failed test until it passes, in a runner config, a workflow, a Makefile or a script. A
+    retry of anything else is not one."""
+
+    def retry_rows(self):
+        _, out = self.report()
+        return {(f["path"], f["line"]) for f in out["findings"] if f["category"] == "retry"}
+
+    def assert_listed(self, rel, text, *needles):
+        self.put(rel, text)
+        self.assertEqual(self.retry_rows(), {(rel, lineno(text, n)) for n in needles},
+                         "the retry in %s is not listed as `retry`, line for line" % rel)
+
+    def assert_each(self, files):
+        """`files` is {path: (text, needle...)}. Every needle's line is listed, and no other line."""
+        for rel, (text, *_) in files.items():
+            self.put(rel, text)
+        self.assertEqual(self.retry_rows(),
+                         {(rel, lineno(text, n)) for rel, (text, *needles) in files.items() for n in needles},
+                         "the retries in these files are not listed as `retry`, line for line")
+
+    def assert_clean(self, files, why):
+        for rel, text in files.items():
+            self.put(rel, text)
+        self.assertEqual(self.retry_rows(), set(), why + " is listed as a test retry")
+
+    def test_retries_with_a_colon_in_a_runner_config(self):
+        self.assert_each({
+            "app/playwright.config.ts": (src("export default defineConfig({", "  retries: 2,", "});"), "retries: 2"),
+            "vitest.config.ts": (src("export default defineConfig({", "  test: { retry: 2 },", "});"), "retry: 2"),
+            "e2e.config.ts": (src('import { defineConfig } from "@playwright/test";',
+                                  "export default defineConfig({ retries: 3 });"), "retries: 3"),
+            "cypress.config.js": (src("module.exports = {", "  retries: { runMode: 2, openMode: 0 },", "};"),
+                                  "runMode"),
+            "web/vitest.workspace.ts": (src('import { defineWorkspace } from "vitest/config";',
+                                            "export default defineWorkspace([{ test: { retry: 4 } }]);"), "retry: 4"),
+        })
+
+    def test_retries_that_are_zero_on_one_branch_only(self):
+        self.assert_listed("playwright.config.ts", src(
+            "export default defineConfig({",
+            "  retries: process.env.CI ? 2 : 0,",
+            "});",
+        ), "retries:")
+
+    def test_retries_with_an_equals_sign_in_a_runner_config(self):
+        self.assert_listed(".config/nextest.toml", src("[profile.ci]", "retries = 2"), "retries = 2")
+
+    def test_retry_times_call(self):
+        self.assert_each({
+            "tests/flaky.test.js": (src("jest.retryTimes(3);", 'test("loads", () => {});'), "retryTimes"),
+            "jest.setup.js": (src("jest.retryTimes(3);"), "retryTimes"),
+            "support/setup-after-env.ts": (src("jest.retryTimes(2);"), "retryTimes"),
+            "e2e/load.spec.ts": (src(
+                'import { test } from "@playwright/test";',
+                "test.describe.configure({ retries: 2 });",
+            ), "describe.configure"),
+            "e2e/save.spec.ts": (src(
+                'import { test } from "./fixtures";',
+                'const glob = "**/*"; // Don\'t stop here',
+                "test.describe.configure({",
+                '  mode: "serial",',
+                "  retries: 1,",
+                "});",
+            ), "retries: 1"),
+        })
+
+    def test_a_retry_in_the_options_of_a_vitest_test(self):
+        self.assert_each({
+            "web/load.test.ts": (src(
+                'import { it } from "vitest";',
+                'const banner = `',
+                '  it("in a template", { retry: 9 }, fn);',
+                '`;',
+                '// it("in a comment", { retry: 9 }, fn);',
+                'const client = makeClient({ retry: 9 });',
+                "const note = \"Don't /* stop\";",
+                'it("loads // all", { retry: 2 }, async () => {});',
+                'it("saves", async () => {}, { retry: 3 });',
+                'it("sends", {',
+                '  retry: 4,',
+                '}, async () => {});',
+                'it("once", { retry: 0 }, async () => {});',
+                'it("calls", async () => {',
+                '  await client.get("/x", { retry: 9 });',
+                '});',
+            ), "retry: 2", "retry: 3", "retry: 4"),
+        })
+
+    def test_retry_tests_on_failure_switch_in_a_workflow(self):
+        self.assert_listed(".github/workflows/ui.yml", src(
+            "jobs:",
+            "  ui:",
+            "    env:",
+            "      UI_TEST: xcodebuild test-without-building -retry-tests-on-failure",
+        ), "UI_TEST:")
+
+    def test_test_iterations_above_one_in_a_makefile(self):
+        self.assert_listed("Makefile", src(
+            "ui-test:",
+            "\txcodebuild test -scheme App -test-iterations 2",
+        ), "-test-iterations")
+
+    def test_iterations_that_retry_on_failure_in_a_script(self):
+        self.assert_listed("scripts/ui.sh", SH_HEAD + src(
+            "xcodebuild test -test-iterations 3 -retry-tests-on-failure",
+        ), "-test-iterations")
+
+    def test_reruns_switch_in_a_script(self):
+        self.assert_each({
+            "scripts/ci-test.sh": (SH_HEAD + src("python3 -m pytest --reruns 2 tests"), "--reruns"),
+            "scripts/e2e.sh": (SH_HEAD + src("npx playwright test --retries 2"), "--retries"),
+            ".github/workflows/e2e.yml": (src("jobs:", "  e2e:", "    steps:",
+                                              "      - run: npx playwright test --retries=2"), "--retries=2"),
+            "Makefile": (src("e2e:", "\tnpx vitest run --retry 2"), "--retry 2"),
+            ".github/workflows/unit.yml": (src("jobs:", "  unit:", "    steps:",
+                                               "      - run: npx vitest run --retry=2"), "--retry=2"),
+            "package.json": (src("{", '  "scripts": { "test": "vitest run --retry 2" }', "}"), "--retry 2"),
+            "split.mk": (src("e2e:", "\tnpx playwright test \\", "\t\t--retries=2"), "--retries=2"),
+            ".github/workflows/setup.yml": (src(
+                "jobs:", "  e2e:", "    steps:",
+                "      - run: pip install playwright && playwright test --retries=2"), "--retries=2"),
+            ".github/workflows/grep.yml": (src(
+                "jobs:", "  e2e:", "    steps:",
+                '      - run: playwright test --grep "a;b" --retries=2',
+                '      - run: playwright test --grep "@a && @b" --retries=2',
+                "      - run: playwright test --shard=$(cat s | head -1) --retries=2",
+                '      - run: playwright test --grep "curl|wget" --retries=2'),
+                '"a;b"', "@a && @b", "--shard=", '"curl|wget"'),
+            # a folded block is one command; a literal block's lines and the next step are not
+            ".github/workflows/folded.yml": (src(
+                "jobs:", "  e2e:", "    steps:",
+                "      - run: >",
+                "          npx playwright test",
+                "          --retries=2",
+                "      - name: unit",
+                "        run: >-",
+                "          npx playwright test",
+                "          --retries=3",
+                "      - run: >+",
+                "          npx playwright test",
+                "          --retries=4",
+                "      - run: ./sync-tool --retries=5",
+                "      - run: |",
+                "          npx playwright test",
+                "          ./sync-tool --retries=6"),
+                "--retries=2", "--retries=3", "--retries=4"),
+            "scripts/venv.sh": (SH_HEAD + src('"${VENV}/bin/pytest" --retries 2'), "--retries 2"),
+            "plugin.mk": (src("unit:", "\tpytest --retries 2"), "pytest --retries"),
+        })
+
+    def test_retries_on_a_package_script_run(self):
+        self.assert_listed(".github/workflows/npm.yml", src(
+            "jobs:", "  e2e:", "    steps:",
+            "      - run: npm run e2e -- --retries=2",
+            "      - run: npm test -- --retry=3",
+            "      - run: npm --prefix app test -- --retries=4",
+            "      - run: npm --prefix app run e2e -- --retries=5",
+            "      - run: pnpm --filter web test --retries=6",
+            "      - run: npm run -w web e2e -- --retries=7",
+            "      - run: yarn workspace web e2e --retries=8",
+            "      - run: npm --prefix app run build -- --retries=9",
+            "      - run: pnpm --filter web build --retries=9",
+            "      - run: npm run -w web build -- --retries=9",
+            "      - run: yarn workspace web build --retries=9",
+        ), "--retries=2", "--retry=3", "--retries=4", "--retries=5", "--retries=6", "--retries=7", "--retries=8")
+
+    def test_a_test_command_run_again_when_it_fails(self):
+        self.assert_listed("Makefile", src("test:", "\tnpm test || npm test"), "||")
+
+    def test_a_retry_action_round_a_test_command(self):
+        text = src("jobs:", "  e2e:", "    steps:",
+                   "      - uses: nick-fields/retry@v3",
+                   "        with:",
+                   "          max_attempts: 3",
+                   "          command: npm test")
+        self.put(".github/workflows/again.yml", text)
+        self.assertIn(self.retry_rows(), [{(".github/workflows/again.yml", lineno(text, n))}
+                                          for n in ("nick-fields/retry", "command:")],
+                      "a retry action round a test command is not listed once, at its `uses:` or `command:` line")
+        flagged = text.replace("npm test", "npm --prefix app test")
+        self.put(".github/workflows/again.yml", flagged)
+        self.put(".github/workflows/built.yml", text.replace("npm test", "npm --prefix app run build"))
+        self.assertIn(self.retry_rows(), [{(".github/workflows/again.yml", lineno(flagged, n))}
+                                          for n in ("nick-fields/retry", "command:")],
+                      "a retry action round `npm --prefix app test` is not the one retry listed")
+
+    def test_the_docstring_names_each_blind_spot(self):
+        with open(MODULE, encoding="utf-8") as f:
+            doc = ast.get_docstring(ast.parse(f.read()))
+        spots = doc.partition("Test retries, read apart")[2].partition("Blind spots")[2].split("\n\n")[0]
+        spots = " ".join(spots.split())
+        forms = (r"if ! npm test", r"npm test \|\| \{", r"shell loop", r"--rerun-fails", r"NEXTEST_RETRIES", r"number_of_retries", r"\bvite\b",
+                 r"mark\.flaky", r"npm test \|\| \(sleep", r"\$ARGS")
+        self.assertEqual([p for p in forms if not re.search(p, spots)], [],
+                         "the docstring's Blind spots does not name these forms that are left out")
+
+    def test_a_switch_as_a_list_item_in_a_script_that_starts_the_runner(self):
+        self.assert_each({
+            "scripts/run-ui.py": (src(
+                "import subprocess",
+                "",
+                'subprocess.run(["npx", "playwright", "test", "--retries=2"], check=True)',
+            ), "--retries=2"),
+            "scripts/ios.py": (src(
+                "import subprocess",
+                "",
+                'ARGS = ["xcodebuild", "test", "-retry-tests-on-failure"]',
+                "subprocess.run(ARGS, check=True)",
+            ), "-retry-tests-on-failure"),
+            "scripts/e2e.mjs": (src(
+                'import { spawnSync } from "node:child_process";',
+                'spawnSync("npx", ["playwright", "test", "--retries=2"], { stdio: "inherit" });',
+            ), "--retries=2"),
+            "scripts/unit.mjs": (src(
+                'import { spawnSync } from "node:child_process";',
+                'spawnSync("npx", ["vitest", "run", "--retry=2"], { stdio: "inherit" });',
+            ), "--retry=2"),
+        })
+
+    def test_a_retry_repetition_mode_in_an_xctestplan(self):
+        self.assert_listed("App/App.xctestplan", src(
+            "{",
+            '  "defaultOptions" : {',
+            '    "maximumTestRepetitions" : 3,',
+            '    "testRepetitionMode" : "retryOnFailure"',
+            "  },",
+            '  "version" : 1',
+            "}",
+        ), "testRepetitionMode")
+
+    def test_reruns_switch_in_a_pytest_config(self):
+        self.assert_each({
+            "pytest.ini": (src("[pytest]", "addopts = --reruns=3"), "--reruns"),
+            "pyproject.toml": (src("[tool.pytest.ini_options]", 'addopts = ["--reruns", "2"]'), "--reruns"),
+            "tox.ini": (src("[pytest]", 'addopts = ["--reruns", "2"]'), "--reruns"),
+            "api/pyproject.toml": (src("[tool.pytest.ini_options]", "addopts = [", '    "-q",',
+                                       '    "--reruns",', '    "2",', "]"), "--reruns"),
+        })
+
+    def test_flaky_mark_with_reruns(self):
+        self.assert_listed("tests/test_load.py", src(
+            "import pytest",
+            "",
+            "@pytest.mark.flaky(reruns=3)",
+            "def test_load():",
+            "    assert True",
+        ), "mark.flaky")
+
+    def test_flaky_decorator_from_the_flaky_package(self):
+        self.assert_listed("tests/test_save.py", src(
+            "from flaky import flaky",
+            "",
+            "@flaky",
+            "def test_save():",
+            "    assert True",
+        ), "@flaky")
+
+    def test_comment_openers_and_a_lone_quote_do_not_hide_a_retry(self):
+        files = {
+            "playwright.config.ts": (src(
+                "const banner = `",
+                "  /* not a comment",
+                "`;",
+                "export default { use: { baseURL: 'http://x' }, retries: 1 };",
+            ), "retries: 1"),
+            ".github/workflows/ui.yml": (src(
+                "jobs:",
+                "  ui:",
+                "    steps:",
+                "      - name: Don't stop",
+                '        run: echo "# ui" && xcodebuild test -retry-tests-on-failure',
+            ), "run: echo"),
+            "Makefile": (src("e2e:", '\tplaywright test --grep "a|b" --retries=2'), '"a|b"'),
+        }
+        for rel, (text, _) in files.items():
+            self.put(rel, text)
+        self.assertEqual(self.retry_rows(), {(rel, lineno(t, n)) for rel, (t, n) in files.items()},
+                         "a comment opener in a string, a template literal or a lone quote hides a retry")
+
+    def test_check_fails_on_a_retry(self):
+        files = {
+            "playwright.config.ts": (src("export default { retries: 2 }; // time-pinned-ok: flaky on CI"),
+                                     "retries"),
+            "Makefile": (src("ui:", "\txcodebuild test -retry-tests-on-failure  # time-pinned-ok: flaky"),
+                         "-retry-tests"),
+            "tests/test_load.py": (src("import pytest", "",
+                                       "@pytest.mark.flaky(reruns=3)  # time-pinned-ok: flaky",
+                                       "def test_load():", "    assert True"), "mark.flaky"),
+        }
+        self.assert_each(files)  # the keep marker holds no retry
+        proc = run(self.root, "--check")
+        self.assertEqual(proc.returncode, 1, "--check does not fail on a test retry: " + proc.stdout)
+
+    def test_zero_retries_and_one_iteration_are_clean(self):
+        self.assert_clean({
+            "playwright.config.ts": src("export default { retries: 0 };"),
+            ".config/nextest.toml": src("[profile.ci]", "retries = 0"),
+            "Makefile": src("ui-test:", "\txcodebuild test -scheme App -test-iterations 1"),
+            "vitest.config.ts": src("export default { test: { retry: 0 } };"),
+            "jest.config.ts": src("export default { retries: 0 as const };"),
+            "cypress.config.js": src("module.exports = { retries: { runMode: 0, openMode: 0 } };"),
+            "jest.setup.js": src("jest.retryTimes(0);"),
+            ".github/workflows/once.yml": src("jobs:", "  e2e:", "    steps:",
+                                              "      - uses: nick-fields/retry@v3",
+                                              "        with:",
+                                              "          max_attempts: 1",
+                                              "          command: npm test"),
+            "pyproject.toml": src("[tool.pytest.ini_options]", 'addopts = ["--reruns", "0"]'),
+            "package.json": src("{", '  "scripts": { "test": "vitest run --retry=0" }', "}"),
+            "api/pyproject.toml": src("[tool.pytest.ini_options]", "addopts = [", '    "--reruns",', '    "0",', "]"),
+            "web/pyproject.toml": src("[tool.pytest.ini_options]", "addopts = [", '    "-n",', '    "2",', "]"),
+            "e2e/load.spec.ts": src("test.describe.configure({ retries: 0 });"),
+            ".github/workflows/e2e.yml": src("jobs:", "  e2e:", "    steps:",
+                                             "      - run: npx playwright test --retries=0"),
+            "scripts/run-ui.py": src("import subprocess", "",
+                                     'subprocess.run(["npx", "playwright", "test", "--retries=0"])'),
+        }, "a retry count of 0, or one iteration,")
+
+    def test_a_stress_run_that_repeats_a_test_to_find_a_flake_is_clean(self):
+        self.assert_clean({
+            "Makefile": src("stress:", "\tnpx playwright test --repeat-each=20",
+                            "\txcodebuild test -test-iterations 20 -run-tests-until-failure"),
+            "App/Stress.xctestplan": src('{ "defaultOptions" : { "testRepetitionMode" : "untilFailure" } }'),
+            ".github/workflows/stress.yml": src("jobs:", "  stress:", "    steps:", "      - run: >",
+                                                "          xcodebuild test -test-iterations 20",
+                                                "          -run-tests-until-failure"),
+        }, "a stress run")
+
+    def test_a_comment_is_clean(self):
+        self.assert_clean({
+            ".github/workflows/ui.yml": src("# -retry-tests-on-failure runs a failed test once more", "on: push"),
+            "Makefile": src("# never pytest --reruns 2", "test:", "\tpytest"),
+            "scripts/ci-test.sh": SH_HEAD + src("pytest tests  # no -test-iterations 3 here"),
+            "playwright.config.ts": src("// retries: 2", "/* retries: 3 */", "export default {};"),
+            "tests/test_load.py": src("# @pytest.mark.flaky(reruns=3)", "def test_load():", "    assert True"),
+            "e2e/load.spec.ts": src("// test.describe.configure({ retries: 2 });"),
+            "jest.setup.js": src("// jest.retryTimes(3)", 'const note = "jest.retryTimes(3)";'),
+            "scripts/run-ui.py": src('"""Never add "--retries=2" here."""', "import subprocess", "",
+                                     '# subprocess.run(["npx", "playwright", "test", "--retries=2"])',
+                                     'subprocess.run(["npx", "playwright", "test"])'),
+            "scripts/e2e.mjs": src('// spawnSync("npx", ["playwright", "test", "--retries=2"]);',
+                                   'spawnSync("npx", ["playwright", "test"]);'),
+        }, "a comment")
+
+    def test_a_retry_spelled_in_a_string_of_a_test_is_clean(self):
+        self.assert_clean({
+            "tests/test_argv.py": src('ARGV = ["xcodebuild", "-retry-tests-on-failure", "-test-iterations", "3"]',
+                                      'CONFIG = """', "retries = 4", '"""'),
+            "tests/fixture.test.ts": src("const config = `", "  retries: 2,", "  // jest.retryTimes(3)", "`;",
+                                         "const note = 'jest.retryTimes(3)';"),
+            "tests/configure.test.ts": src("const spec = `", "  test.describe.configure({ retries: 2 });", "`;"),
+            "tests/test_string.sh": SH_HEAD + src("echo 'npx playwright test --retries=2'",
+                                                  'check "pytest --reruns 2"'),
+            "tests/test_heredoc.sh": SH_HEAD + src("cat > Makefile <<'EOF'", "\tpytest --reruns 2", "EOF"),
+        }, "text in a string of a test")
+
+    def test_a_retry_after_header_is_clean(self):
+        self.assert_clean({
+            "scripts/ci-test.sh": SH_HEAD + src('grep -i "^retry-after:" headers.txt'),
+            "tests/limit.test.ts": src('const headers = { "retry-after": "5" };'),
+        }, "a retry-after header")
+
+    def test_a_network_retry_of_a_download_is_clean(self):
+        self.assert_clean({
+            "Makefile": src("wait:", "\tcurl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1/x"),
+            ".github/workflows/get.yml": src("jobs:", "  get:", "    steps:",
+                                             "      - run: curl -fsS --retry 3 https://example.invalid/x"),
+            "scripts/check-tools.sh": SH_HEAD + src("curl -fsSL --retry 3 -o x.zip https://example.invalid/x.zip"),
+            "scripts/get.py": src("import subprocess", "", 'subprocess.run(["yt-dlp", "--retries=3", URL])'),
+            "tests/client.test.ts": src("const client = makeClient({ retries: 3 });"),
+            "deps.mk": src("deps:", "\tpip install --retries 10 playwright",
+                           "\tuv pip install --retries 5 playwright",
+                           "\tnpm install --retries 5 vitest",
+                           "\tcurl -fsS --retry 5 -o vitest.tgz https://example.invalid/vitest.tgz"),
+            ".github/workflows/deps.yml": src("jobs:", "  deps:", "    steps:",
+                                              "      - run: python3 -m pip install --retries 10 playwright",
+                                              "      - run: npm ci || npm ci",
+                                              "      - uses: nick-fields/retry@v3",
+                                              "        with:",
+                                              "          max_attempts: 3",
+                                              "          command: npm ci"),
+            "scripts/deps.py": src("import subprocess", "",
+                                   'subprocess.run(["pip", "install", "--retries", "10", "playwright"])',
+                                   'subprocess.run(["npx", "playwright", "test"])'),
+            "tools.mk": src("tools:", "\tpython -m pip --timeout 60 install --retries 10 playwright",
+                            "\tpip download --retries 10 playwright",
+                            "\tnpm --prefix web install --retries 5 vitest",
+                            "\tyarn global add --retries 5 playwright",
+                            "\tpip install --retries 10 pytest-retry"),
+            "scripts/venv-deps.sh": SH_HEAD + src('"$PIP" install --retries 10 pytest',
+                                                  '"${VENV}/bin/pip" install --retries 10 playwright'),
+            "scripts/deps.mjs": src('import { spawnSync } from "node:child_process";',
+                                    'spawnSync("npm", ["install", "--retries", "5", "vitest"]);'),
+            "scripts/push.py": src("import subprocess", "",
+                                   'subprocess.run(["pip", "install", "playwright"])',
+                                   'subprocess.run(["uploader", "--retries=3"])'),
+            ".github/workflows/named.yml": src("jobs:", "  deps:", "    steps:",
+                                               "      - name: Fetch before npm test",
+                                               "        uses: nick-fields/retry@v3",
+                                               "        with:",
+                                               "          max_attempts: 3",
+                                               "          command: npm ci"),
+        }, "a network retry of a download")
+
+    def test_an_unclosed_brace_of_zero_modes_is_read_without_a_hang(self):
+        # A matcher that backtracks over these repeats never ends, so run()'s hang stop is what ends it.
+        self.put("cypress.config.js", "export default { retries: {" + " runMode:0" * 5000 + "\n")
+        try:
+            proc = run(self.root, "--json")
+        except subprocess.TimeoutExpired:
+            self.fail("the finder hangs on an unclosed brace of repeated `runMode:0`")
+        self.assertIn(proc.returncode, (0, 1), proc.stdout[-2000:] + proc.stderr[-2000:])
+
+    def test_a_latin_1_script_with_no_retry_word_is_read_as_clean(self):
+        files = {"web/legacy.js": b"const name = 'Jos\xe9';\n",
+                 "tools/legacy.py": b"NAME = 'Jos\xe9'\n",
+                 "web/again.js": b"const retries = 'Jos\xe9';\n"}
+        for rel, data in files.items():
+            self.put(rel, "")
+            with open(os.path.join(self.root, rel), "wb") as f:
+                f.write(data)
+        proc = run(self.root, "--json")
+        self.assertEqual([u["path"] for u in json.loads(proc.stdout)["unread"]], ["web/again.js"],
+                         "a file with no retry word is listed unread, or one with a retry word is not")
+
+    def test_a_rerun_of_a_failed_ci_job_is_clean(self):
+        self.assert_clean({
+            ".github/workflows/alarm.yml": src("jobs:", "  again:", "    steps:",
+                                               "      - run: gh run rerun ${{ github.event.workflow_run.id }} --failed"),
+        }, "a rerun of a failed CI job")
+
+    def test_a_retry_in_product_code_is_clean(self):
+        self.assert_clean({
+            "src/net.py": src("retries = 3"),
+            "src/client.ts": src("export const client = makeClient({ retries: 3 });"),
+            "bin/fetch": PY_HEAD + src('SWITCHES = ("-retry-tests-on-failure", "-test-iterations")'),
+        }, "a retry in product code")
+
+
+# ---- hits that are no fixed wait (decision test-practices P5) --------------------------------------
+# Each pair is a table of shapes that are no fixed wait and a table of near-by true waits that stay listed.
+
+GONE, KEPT_SLEEP, KEPT_CAP, KEPT_ELAPSED = [], ["sleep"], ["wait-cap"], ["elapsed-assert"]
+
+
+def rows_of(head, wanted, shapes):
+    """A table (see TableCase) from {name: body text}: every row has the same head and wants the same."""
+    return {name: (head + body, wanted) for name, body in shapes.items()}
+
+
+JS_CLOCK_HEAD = 'import { installClock, uninstallClock, sleep } from "./harness.mjs";\n'
+JS_TIMER = "await new Promise((r) => setTimeout(r, 500));"
+
+
+class VirtualClockJsTest(TableCase):
+    PATH = "test/%s.test.mjs"
+
+    def test_a_wait_on_the_installed_virtual_clock_is_not_listed(self):
+        self.assert_table(self.PATH, {
+            **rows_of(JS_CLOCK_HEAD, GONE, {
+                "top_level_sleep": src("installClock();", "await sleep(500);", "uninstallClock();"),
+                "timer_promise": src("installClock();", JS_TIMER, "uninstallClock();"),
+                "inside_a_test": src("installClock();", 'test("a", async () => {', "  await sleep(600);", "});",
+                                     "uninstallClock();"),
+                "two_spans": src("installClock();", "await sleep(1);", "uninstallClock();",
+                                 "installClock();", "await sleep(2);", "uninstallClock();"),
+                "helper_for_each_case": src(
+                    "beforeEach(() => installClock());", "afterEach(() => uninstallClock());",
+                    'test("a", async () => {', "  await sleep(300);", "});"),
+                "lone_quote_in_jsx_before_the_clock": src(
+                    "const a = <p>Don't</p>;", "installClock();", "await sleep(500);", "uninstallClock();"),
+                "slashes_in_a_string_before_the_clock": src(
+                    'const u = "http://x/*"; installClock();', "await sleep(500);", "uninstallClock();"),
+            }),
+            "a_wait_cap_stays_a_wait_cap": (
+                JS_CLOCK_HEAD + src("installClock();", "await run({ timeout: 5000 });", "uninstallClock();"), KEPT_CAP),
+        })
+
+    def test_a_real_wait_beside_a_virtual_clock_stays_listed(self):
+        self.assert_table(self.PATH, rows_of(JS_CLOCK_HEAD, KEPT_SLEEP, {
+            "before_the_install": src("await sleep(500);", "installClock();", "uninstallClock();"),
+            "after_the_uninstall": src("installClock();", "uninstallClock();", "await sleep(500);"),
+            "between_two_spans": src("installClock();", "uninstallClock();", JS_TIMER,
+                                     "installClock();", "uninstallClock();"),
+            "a_child_sleep_inside_the_span": src("installClock();", 'execSync("sleep 5");', "uninstallClock();"),
+        }))
+
+    def test_install_clock_in_a_comment_or_a_string_exempts_nothing(self):
+        self.assert_table(self.PATH, rows_of(JS_CLOCK_HEAD, KEPT_SLEEP, {
+            "line_comment": src("// installClock();", "await sleep(500);", "// uninstallClock();"),
+            "block_comment": src("/* installClock(); */", "await sleep(500);"),
+            "string": src('const s = "installClock();";', "await sleep(500);"),
+            "multi_line_template": src("const s = `", "installClock();", "`;", "await sleep(500);"),
+        }))
+
+
+VIRTUAL_LOOP = src(
+    "import asyncio",
+    "import time",
+    "",
+    "",
+    "class VirtualLoop(asyncio.SelectorEventLoop):",
+    "    def __init__(self):",
+    "        super().__init__()",
+    "        self.now = 0.0",
+    "",
+    "    def time(self):",
+    "        return self.now",
+    "",
+)
+RUN_VIRTUAL = src("", "def test_it():", "    loop = VirtualLoop()", "    loop.run_until_complete(scenario())")
+
+
+class VirtualClockPythonTest(TableCase):
+    PATH = "tests/test_%s.py"
+
+    def test_asyncio_sleep_under_the_files_virtual_loop_is_not_listed(self):
+        self.put("tests/virtual_loop.py", VIRTUAL_LOOP)
+        self.assert_table(self.PATH, rows_of(VIRTUAL_LOOP, GONE, {
+            "in_the_scenario": src("async def scenario():", "    await asyncio.sleep(2)") + RUN_VIRTUAL,
+            "in_a_stand_in": src("class Sessions:", "    async def __call__(self, up):",
+                                 "        await asyncio.sleep(up)", "",
+                                 "async def scenario():", "    await Sessions()(60)") + RUN_VIRTUAL,
+        }))
+        self.assert_table(self.PATH, rows_of("import asyncio\nfrom virtual_loop import VirtualLoop\n", GONE, {
+            "a_loop_class_of_another_file": src("", "async def scenario():", "    await asyncio.sleep(2)")
+            + RUN_VIRTUAL,
+        }))
+
+    def test_a_real_sleep_in_or_near_a_virtual_loop_file_stays_listed(self):
+        real_loop = src("import asyncio", "", "class Loop(asyncio.SelectorEventLoop):", "    def turns(self):",
+                        "        return 0", "", "async def scenario():", "    await asyncio.sleep(2)", "",
+                        "def test_it():", "    Loop().run_until_complete(scenario())")
+        in_text = src("import asyncio", "", '"""class VirtualLoop(asyncio.SelectorEventLoop):', "    def time(self):",
+                      '        return 0"""', "# loop = VirtualLoop()", "", "async def scenario():",
+                      "    await asyncio.sleep(2)")
+        virtual = "import unittest\nimport pytest\n" + VIRTUAL_LOOP + src(
+            "async def scenario():", "    await asyncio.sleep(2)") + RUN_VIRTUAL
+        self.assert_table(self.PATH, {
+            "blocking_sleep_beside_the_virtual_loop": (
+                VIRTUAL_LOOP + src("def test_it():", "    time.sleep(1)"), KEPT_SLEEP),
+            "a_loop_that_keeps_real_time": (real_loop, KEPT_SLEEP),
+            "a_virtual_loop_only_in_text": (in_text, KEPT_SLEEP),
+            # One sleep runs on the virtual loop. Each row lists only the other one, or the one asyncio.run also runs.
+            "an_isolated_asyncio_case_beside": (virtual + src(
+                "", "class Case(unittest.IsolatedAsyncioTestCase):", "    async def test_real(self):",
+                "        await asyncio.sleep(1)"), KEPT_SLEEP),
+            "a_pytest_asyncio_test_beside": (virtual + src(
+                "", "@pytest.mark.asyncio", "async def test_real():", "    await asyncio.sleep(1)"), KEPT_SLEEP),
+            "asyncio_run_beside": (virtual + src("", "def test_real():", "    asyncio.run(scenario())"), KEPT_SLEEP),
+        })
+
+
+SWIFT_NAP = "try await Task.sleep(nanoseconds: 50_000_000)"
+JS_NAP = "await sleep(50);"
+
+
+def swift_func(*lines):
+    return src("func waits() async throws {", *lines, "}")
+
+
+def js_func(*lines):
+    return src("async function waits() {", *lines, "}")
+
+
+class CappedPollSwiftJsTest(TableCase):
+    def test_a_swift_loop_with_a_condition_and_a_cap_is_a_wait_cap(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", KEPT_CAP, {
+            "while_condition_and_deadline": swift_func("while !ready && Date() < limit {", SWIFT_NAP, "}"),
+            "for_range_with_a_break": swift_func("for _ in 0..<50 {", "if ready { break }", SWIFT_NAP, "}"),
+            "for_range_with_a_return": swift_func("for _ in 0..<50 {", "if await ok() { return }", SWIFT_NAP, "}"),
+        }))
+
+    def test_a_js_loop_with_a_condition_and_a_cap_is_a_wait_cap(self):
+        self.assert_table("tests/%s.test.js", rows_of("", KEPT_CAP, {
+            "deadline_with_a_return": js_func("while (Date.now() < end) {", "if (await ok()) return;", JS_NAP, "}"),
+            "condition_and_deadline": js_func("while (!ready && Date.now() < end) {", JS_TIMER, "}"),
+            "counted_for_with_a_break": js_func("for (let i = 0; i < 50; i++) {", "if (ready) break;", JS_NAP, "}"),
+        }))
+
+    def test_a_swift_loop_with_only_one_of_the_two_stays_a_sleep(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", KEPT_SLEEP, {
+            "condition_and_no_cap": swift_func("while !ready {", SWIFT_NAP, "}"),
+            "cap_and_no_condition": swift_func("for _ in 0..<50 {", SWIFT_NAP, "}"),
+            "deadline_and_no_condition": swift_func("while Date() < limit {", SWIFT_NAP, "}"),
+            "sleep_after_the_loop": swift_func("for _ in 0..<50 {", "if ready { break }", "}", SWIFT_NAP),
+            "nested_the_outer_has_the_cap": swift_func("for _ in 0..<50 {", "while !ready {", SWIFT_NAP, "}", "}"),
+            "a_break_that_leaves_a_switch": swift_func(
+                "for _ in 0..<50 {", "switch state {", "case .done: break", "default: poke()", "}", SWIFT_NAP, "}"),
+            "the_exit_only_in_a_comment": swift_func(
+                "for _ in 0..<50 {", "// if ready { break }", SWIFT_NAP, "}"),
+        }))
+
+    def test_a_js_loop_with_only_one_of_the_two_stays_a_sleep(self):
+        self.assert_table("tests/%s.test.js", rows_of("", KEPT_SLEEP, {
+            "condition_and_no_cap": js_func("while (!ready) {", JS_NAP, "}"),
+            "cap_and_no_condition": js_func("for (let i = 0; i < 50; i++) {", JS_NAP, "}"),
+            "deadline_and_no_condition": js_func("while (Date.now() < end) {", JS_NAP, "}"),
+            "sleep_after_the_loop": js_func("for (let i = 0; i < 50; i++) {", "if (ready) break;", "}", JS_NAP),
+            "nested_the_outer_has_the_cap": js_func(
+                "for (let i = 0; i < 50; i++) {", "while (!ready) {", JS_NAP, "}", "}"),
+            "a_break_that_leaves_a_switch": js_func(
+                "for (let i = 0; i < 50; i++) {", 'switch (state) { case "done": break; default: poke(); }',
+                JS_NAP, "}"),
+            "the_exit_only_in_text": js_func(
+                "for (let i = 0; i < 50; i++) {", "// if (ready) break;", 'log("if (ready) return; //");',
+                "log(`", "if (ready) break;", "`);", JS_NAP, "}"),
+        }))
+
+
+class RacedCapTest(TableCase):
+    PATH = "test/%s.test.mjs"
+
+    def test_a_timer_raced_against_the_work_is_a_wait_cap(self):
+        self.assert_table(self.PATH, rows_of("", KEPT_CAP, {
+            "resolving_timer": src("await Promise.race([work, new Promise((r) => setTimeout(r, 5000))]);"),
+            "rejecting_timer_on_its_own_line": src(
+                "await Promise.race([", "  work(),",
+                '  new Promise((_, no) => setTimeout(() => no(new Error("hung")), 5000)),', "]);"),
+        }))
+
+    def test_a_timer_that_races_no_work_stays_a_sleep(self):
+        self.assert_table(self.PATH, rows_of("", KEPT_SLEEP, {
+            "after_the_race": src("await Promise.race([work, other]);", JS_TIMER),
+            "promise_all": src("await Promise.all([work, new Promise((r) => setTimeout(r, 500))]);"),
+            "no_work_arm": src("await Promise.race([new Promise((r) => setTimeout(r, 500))]);"),
+            "a_sleep_inside_the_work_arm": src(
+                "await Promise.race([(async () => {", "  await sleep(500);", "  await go();", "})(), done]);"),
+            "race_named_only_in_text": src('log("await Promise.race([work, //");', JS_TIMER, 'log("]);");'),
+        }))
+
+    def test_a_swift_task_group_cap_stays_a_sleep(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", KEPT_SLEEP, {
+            "task_group": swift_func(
+                "try await withThrowingTaskGroup(of: Void.self) { group in", "group.addTask { try await work() }",
+                "group.addTask { try await Task.sleep(nanoseconds: 5_000_000_000) }", "try await group.next()", "}"),
+        }))
+
+
+AGES = src(
+    "import os",
+    "import time",
+    "from datetime import datetime, timedelta",
+    "",
+    "def days_ago(n):",
+    "    return (datetime.now().date() - timedelta(days=n)).isoformat()",
+    "",
+    "def age(path):",
+    "    when = int(time.time()) - 7200",
+    "    os.utime(path, (when, when))",
+    "    return when",
+    "",
+    "def run_it():",
+    "    started = time.time()",
+    '    return 0, "ok", time.time() - started',
+    "",
+)
+
+
+def py_test(*lines):
+    return src("def test_it(self):", *["    " + line for line in lines])
+
+
+class ExactEqualityTest(TableCase):
+    PATH = "tests/test_%s.py"
+
+    def test_an_exact_equality_on_a_date_an_mtime_or_a_fixed_tuple_is_a_value_check(self):
+        self.assert_table(self.PATH, rows_of(AGES, GONE, {
+            "date": py_test("self.assertEqual(first_seen(row), days_ago(3))"),
+            "date_in_a_tuple": py_test("self.assertEqual((counts(row), first_seen(row)), ((1, 0, 0), days_ago(2)))"),
+            "date_in_a_list": py_test("self.assertEqual([first_seen(row)], [days_ago(5)])"),
+            "mtime": py_test("when = age(path)", 'self.assertEqual(int(os.stat(path).st_mtime), when, "not aged")'),
+            "mtime_plain_assert": py_test("when = age(path)", "assert os.path.getmtime(path) == when"),
+            "fixed_tuple": py_test("rc, text, secs = run_it()", 'self.assertEqual((rc, text), (0, "ok"), "runs")'),
+            "fixed_tuple_plain_assert": py_test("rc, text, secs = run_it()", 'assert (rc, text) == (0, "ok")'),
+            "an_upper_case_constant_off_a_clock": py_test(
+                "AGE = 7200", "when = age(path)", "self.assertEqual(int(time.time() - AGE), when)"),
+        }))
+
+    def test_an_exact_equality_on_elapsed_time_stays_listed(self):
+        self.assert_table(self.PATH, rows_of(AGES, KEPT_ELAPSED, {
+            "difference_in_place": py_test("t0 = time.monotonic()", "self.assertEqual(int(time.monotonic() - t0), 2)"),
+            "difference_plain_assert": py_test("t0 = time.monotonic()", "assert round(time.monotonic() - t0) == 1"),
+            "difference_through_a_name": py_test(
+                "t0 = time.monotonic()", "took = time.monotonic() - t0", "self.assertEqual(int(took), 1)"),
+            "difference_of_two_names": py_test(
+                "start = time.time()", "end = time.time()", "assert end - start == 0"),
+            "a_bound_on_an_mtime": py_test("self.assertLess(time.time() - os.stat(path).st_mtime, 60)"),
+            "difference_from_an_upper_case_start": py_test(
+                "T0 = time.time()", "assert int(time.time() - T0) == 0"),
+            "subscript_of_a_returned_tuple": py_test("r = run_it()", "self.assertEqual(int(r[2]), 0)"),
+        }))
+
+
+def swift_test(*lines):
+    return src("func testIt() {", *lines, "}")
+
+
+class FixedDatesSwiftTest(TableCase):
+    PATH = "tests/%sTests.swift"
+    FIXED = src("let stamp = Date(timeIntervalSince1970: 1_791_666_041)",
+                "let base = Date(timeIntervalSince1970: 1_760_000_000)")
+
+    def test_the_interval_between_two_fixed_dates_is_not_elapsed_time(self):
+        self.assert_table(self.PATH, rows_of(self.FIXED, GONE, {
+            "under_a_tolerance": swift_test("#expect(abs(at.timeIntervalSince(stamp) - 0.617) < 0.001)"),
+            "range_bounds": swift_test("#expect(r.upperBound.timeIntervalSince(r.lowerBound) == 240)"),
+            "xctest": swift_test("XCTAssertEqual(stamp.timeIntervalSince(base), 31_666_041)"),
+        }))
+
+    def test_an_interval_with_a_clock_on_one_side_stays_listed(self):
+        self.assert_table(self.PATH, rows_of(self.FIXED, KEPT_ELAPSED, {
+            "clock_receiver": swift_test("#expect(Date().timeIntervalSince(stamp) < 5)"),
+            "clock_argument": swift_test("XCTAssertLessThan(stamp.timeIntervalSince(Date()), 5)"),
+            "dot_now": swift_test("#expect(deadline.timeIntervalSince(.now) < 5)"),
+            "name_that_holds_date": swift_test("let begun = Date()", "#expect(done.timeIntervalSince(begun) < 5)"),
+            "name_that_holds_date_now": swift_test("let end = Date.now", "#expect(end.timeIntervalSince(stamp) < 5)"),
+        }))
+
+
+PY_TOOK = src("import time", "")
+SWIFT_SINCE = "Date().timeIntervalSince(start)"
+JS_SINCE = "Date.now() - t0"
+
+
+def py_took(*asserts):
+    return py_test("t0 = time.monotonic()", "took = time.monotonic() - t0", *asserts)
+
+
+def js_took(*asserts):
+    return src("const t0 = Date.now();", *asserts)
+
+
+def swift_took(*asserts):
+    return swift_test("let start = Date()", *asserts)
+
+
+class FloorTest(TableCase):
+    def test_a_python_floor_on_elapsed_time_is_not_listed(self):
+        self.assert_table("tests/test_%s.py", {
+            **rows_of(PY_TOOK, GONE, {
+                "at_least": py_took("assert took >= 0.9"),
+                "over": py_took("assert time.monotonic() - t0 > 0.9"),
+                "operands_turned_round": py_took("assert 0.9 <= took"),
+                "assert_greater_equal": py_took('self.assertGreaterEqual(took, 0.9, "gave up early")'),
+                "assert_greater": py_took("self.assertGreater(took, 0.9)"),
+                "assert_less_equal_turned_round": py_took("self.assertLessEqual(0.9, took)"),
+                "elapsed_attribute": py_test("self.assertGreaterEqual(r.elapsed, 0.9)"),
+            }),
+            "a_floor_beside_a_ceiling_lists_once": (PY_TOOK + py_took(
+                "self.assertGreaterEqual(took, 0.9)", "self.assertLess(took, 10)"), KEPT_ELAPSED),
+        })
+
+    def test_a_js_floor_on_elapsed_time_is_not_listed(self):
+        self.assert_table("tests/%s.test.js", rows_of("", GONE, {
+            "matcher_at_least": js_took("expect(%s).toBeGreaterThanOrEqual(90);" % JS_SINCE),
+            "matcher_over": js_took("expect(%s).toBeGreaterThan(90);" % JS_SINCE),
+            "compare": js_took("assert(%s >= 90);" % JS_SINCE),
+            "operands_turned_round": js_took("assert.ok(90 <= %s);" % JS_SINCE),
+        }))
+
+    def test_a_swift_floor_on_elapsed_time_is_not_listed(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", GONE, {
+            "xct_at_least": swift_took("XCTAssertGreaterThanOrEqual(%s, 0.9)" % SWIFT_SINCE),
+            "xct_over": swift_took("XCTAssertGreaterThan(%s, 0.9)" % SWIFT_SINCE),
+            "expect": swift_took("#expect(%s >= 0.9)" % SWIFT_SINCE),
+            "operands_turned_round": swift_took("#expect(0.9 <= %s)" % SWIFT_SINCE),
+        }))
+
+    def test_a_python_ceiling_on_elapsed_time_stays_listed(self):
+        self.assert_table("tests/test_%s.py", rows_of(PY_TOOK, KEPT_ELAPSED, {
+            "at_least_turned_round": py_took("assert 5 >= took"),
+            "assert_greater_turned_round": py_took("self.assertGreater(5, took)"),
+            "chain_with_both": py_took("assert 0.9 <= took < 10"),
+            "and_with_both": py_took("assert took >= 0.9 and took < 10"),
+            "message_holds_a_floor": py_took('assert took < 10, "want >= 0.9"'),
+            "unittest_message_holds_a_floor": py_took('self.assertLess(took, 10, "not >= 10")'),
+            "negated_floor": py_took("assert not took >= 5"),
+            "assert_false_of_a_floor": py_took("self.assertFalse(took > 5)"),
+        }))
+
+    def test_a_js_ceiling_on_elapsed_time_stays_listed(self):
+        self.assert_table("tests/%s.test.js", rows_of("", KEPT_ELAPSED, {
+            "at_least_turned_round": js_took("assert(5000 >= %s);" % JS_SINCE),
+            "message_holds_a_floor": js_took('assert(%s < 5000, "want >= 90");' % JS_SINCE),
+            "negated_floor_matcher": js_took("expect(%s).not.toBeGreaterThan(5000);" % JS_SINCE),
+            "both": js_took("assert(%s >= 90 && %s < 5000);" % (JS_SINCE, JS_SINCE)),
+            "a_ceiling_over_a_start": js_took("assert.ok(t0 <= Date.now() && Date.now() <= t0 + 5000);"),
+            "an_ordering_compare_equal_to_true": js_took("assert.equal(Date.now() < deadline, true);"),
+            "an_ordering_compare_strictly_equal_to_true": js_took("assert.strictEqual(Date.now() < deadline, true);"),
+            "to_be_on_a_difference": js_took("expect(%s).toBe(0);" % JS_SINCE),
+            "assert_equal_on_a_difference": js_took("assert.equal(%s, 0);" % JS_SINCE),
+            "a_difference_from_an_upper_case_start": src(
+                "const T0 = Date.now();", "assert.equal(Math.floor(Date.now() - T0), 0);"),
+        }))
+
+    def test_a_swift_ceiling_on_elapsed_time_stays_listed(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", KEPT_ELAPSED, {
+            "xct_greater_turned_round": swift_took("XCTAssertGreaterThan(5, %s)" % SWIFT_SINCE),
+            "message_holds_a_floor": swift_took('#expect(%s < 5, "want >= 0.9")' % SWIFT_SINCE),
+            "both": swift_took("#expect(%s >= 0.9 && %s < 5)" % (SWIFT_SINCE, SWIFT_SINCE)),
+            "a_ceiling_over_a_start": swift_took("#expect(start <= Date() && Date() <= start + 5)"),
+            "an_ordering_compare_equal_to_true": swift_took("XCTAssertEqual(Date() < deadline, true)"),
+            "a_difference_of_force_unwraps": swift_test(
+                "let a: Double? = CFAbsoluteTimeGetCurrent()", "let b: Double? = CFAbsoluteTimeGetCurrent()",
+                "XCTAssertEqual(b! - a!, 0)"),
+        }))
+
+
+def py_bracket(assert_line):
+    return py_test("before = int(time.time())", "stamp = make()", "after = int(time.time()) + 1", assert_line)
+
+
+class BracketTest(TableCase):
+    def test_a_value_between_two_clock_readings_is_not_listed(self):
+        self.assert_table("tests/test_%s.py", rows_of(PY_TOOK, GONE, {
+            "plain_assert": py_bracket("assert before <= stamp <= after"),
+            "assert_true_with_a_message": py_bracket("self.assertTrue(before <= stamp[0][2] <= after, stamp)"),
+        }))
+    def test_a_js_value_between_two_clock_readings_is_not_listed(self):
+        self.assert_table("tests/%s.test.js", rows_of("", GONE, {
+            "both_bounds": src("const before = Date.now();", "const s = make();", "const after = Date.now();",
+                               "assert.ok(before <= s && s <= after);"),
+        }))
+    def test_a_swift_value_between_two_clock_readings_is_not_listed(self):
+        self.assert_table("tests/%sTests.swift", rows_of("", GONE, {
+            "both_bounds": swift_test("let before = Date()", "let s = make()", "let after = Date()",
+                                      "#expect(before <= s && s <= after)"),
+        }))
+
+    def test_a_chain_that_is_no_bracket_stays_listed(self):
+        self.assert_table("tests/test_%s.py", rows_of(PY_TOOK, KEPT_ELAPSED, {
+            "upper_bound_only": py_bracket("assert stamp <= after"),
+            "a_difference_in_the_middle": py_bracket("assert 0 <= after - before <= 1"),
+            "one_bound_is_a_number": py_bracket("assert before <= stamp <= 2000000000"),
+            "fixed_bounds_around_a_duration": py_took("assert 0 <= took <= 5"),
+            "a_ceiling_over_a_start": py_test("t0 = time.monotonic()", "assert t0 <= time.monotonic() <= t0 + 5"),
+            "a_bound_under_an_end": py_test(
+                "end = time.monotonic()", "stamp = make()", "assert end - 5 <= stamp <= end"),
+            "the_value_reads_a_clock": py_test(
+                "t0 = time.monotonic()", "t1 = time.monotonic()", "assert t0 <= time.monotonic() <= t1"),
+        }))
 
 if __name__ == "__main__":
     try:

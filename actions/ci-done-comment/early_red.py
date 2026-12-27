@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Posts the required check as failed on a merge group's head: early_red.py LABEL, with REPO, GROUP_SHA and RUN_URL set.
 
-The conclusion is a fixed word, so this route can never post a pass. The caller (comment.sh) decides whether to post. A
-failed post warns and exits 0: the job is red already. Python alone, so it runs on a Windows runner too.
+The conclusion is a fixed word, so this route can never post a pass. Each caller decides whether to post: comment.sh in a
+failing job, and .github/scripts/cancel_closed_pr_runs.py for a red entry that became the front. A failed post warns and
+exits 0: the failed job stays red. Python alone, so it runs on a Windows runner too.
 """
 import os
 import shutil

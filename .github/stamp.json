@@ -10,6 +10,7 @@
     "readyChecks": [
       "checks-9:STE lint",
       "Comment narration check",
+      "Our own tree judged as a child is",
       "checks-9:Copied lists check",
       "checks-9:Guard dispatcher rule check",
       "checks-9:Model row restated check",

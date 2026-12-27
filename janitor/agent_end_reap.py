@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """At SubagentStop, stops processes the finished agent left running in its worktree, and removes other idle agent worktrees. When a check cannot tell, it keeps.
 
-Design: docs/decisions/agent-end-reap-stops-what-a-finished-agent-left.md.
+Design: docs/decisions/agent-end-reap-stops-leftovers.md.
 
 Reads one hook payload on stdin. SubagentStop names the agent by `agent_id`. The harness names
 that agent's worktree `.claude/worktrees/agent-<agent_id>` under the primary checkout. A workflow
@@ -259,7 +259,7 @@ def transcript_usage(path: str):
 
 def log_tokens(raw: str) -> None:
     """Append the token line of the ended agent: no brief text and no path. No transcript or no usage writes
-    nothing. Cost, record and reader: decision agent-end-reap-stops-what-a-finished-agent-left, The token log."""
+    nothing. Cost, record and reader: decision agent-end-reap-stops-leftovers, The token log."""
     payload = json.loads(raw)
     if payload.get("hook_event_name") != "SubagentStop":
         return
@@ -279,7 +279,7 @@ def log_tokens(raw: str) -> None:
 
 def log(record: dict, replace_run=None, give_up_at=None):
     """Append one line and keep only the last MAX_LOG_LINES. The log is the evidence for the hook
-    fields the docs leave open (docs/decisions/agent-end-reap-stops-what-a-finished-agent-left.md).
+    fields the docs leave open (docs/decisions/agent-end-reap-stops-leftovers.md).
     Parallel runs take turns on a lock file, because writers lost rows without it. The temp name
     carries the pid. The replace can raise PermissionError while the destination is held (seen on
     Windows), so it retries on every platform; a permanent refusal costs the whole wait.

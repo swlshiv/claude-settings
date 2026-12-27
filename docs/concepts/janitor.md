@@ -4,15 +4,15 @@ Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says
 
 ## Members
 
-- record: the-janitor-is-one-machine-wide-sweep
+- record: janitor-one-machine-wide-sweep
 - record: when-a-worktree-may-be-removed
-- record: unattended-sweep-stops-proven-orphans
-- record: agent-end-reap-stops-what-a-finished-agent-left
+- record: sweep-stops-proven-orphans
+- record: agent-end-reap-stops-leftovers
 - record: build-dirs-reaped-at-agent-end
-- record: session-end-sweep-is-disarmed-until-liveness-is-proven
+- record: session-sweep-armed-on-liveness
 - record: session-record-gone-folder
 - record: leftover-temp-reap
-- record: a-branch-is-redundant-by-patch-not-by-ancestry
+- record: branch-redundant-by-patch
 - record: windows-temp-sweep
 - record: test-temp-standard
 - record: red-run-copies-in-temp

@@ -21,7 +21,9 @@
     python3 lint/compliance_probes.py lag <child root>
     python3 lint/compliance_probes.py suites <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
+    python3 lint/compliance_probes.py lifts <child root>
     python3 lint/compliance_probes.py strict <child root>
+    python3 lint/compliance_probes.py parent <claude-settings root>
 
 Each group reads only: tracked files (`git ls-files`), and the files it names. One line per item,
 then one verdict line. Exit 0: in shape, not rolled out, or n/a. Exit 1: a gap. Exit 2: the probe
@@ -35,6 +37,14 @@ layout: lint/layout.json through lint/layout.py, plus the child's extras file. I
   folder that is neither a layout kind nor an extra, and each core kind the child lacks. A child
   with no extras file, or none marked "rolled-out": true, is "not rolled out": it exits 0, and
   lists the same findings as a preview.
+  It also names each file that holds many records, one item each: a tracked `<record folder>.md` that is no layout
+  kind, and a .md file in a record folder with two or more level-one headings outside front matter, fenced code, HTML
+  comments and `<pre>` blocks. It compares file names in lower case. It reads the
+  child's `shared-resources` key with layout.shared_resources: an entry that function refuses is one item, and so is
+  a `holds` path that the owner repo does not track. `holds` is judged only where the child is the entry's owner:
+  a path in another repo is not judged. With entries and no GitHub origin, whether the child is the owner cannot be
+  told, so they are unknown. In a child that is not rolled out these are preview lines too, with no grade: `strict`
+  counts them in its one miss for the roll-out.
 design: screen readiness against docs/design/. The shoot config names the screens, sizes and themes. The
   shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. One token
   file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. ui copy:
@@ -94,9 +104,13 @@ supersede: text in the child that departs from a shared rule and names no known 
   an unreadable child file, or a code fence still open at the end of a file makes the group unknown. Not read: a
   conflict with no departure wording, a departure split over two sentences, hook and code text (it needs a
   parser), and which rule an exemption id belongs to (any live id passes; "no known exemption" reads as one).
-slugs: a record file this change adds against origin/main, in the child's own record folders (the layout's),
-  with a slug over 32 characters is one item line. Long slugs already on main are one note line: the count
-  and the first three. No origin/main makes the group unknown. It calls lint/check_record_slugs.py.
+slugs: each tracked record or note file in the child's own record and notes folders (the layout's) with a slug
+  over 32 characters is one item line, whether main already holds it or a change adds it. No origin/main makes the
+  group unknown. It calls lint/check_record_slugs.py. The old notes file takes deletes only: each line it holds at
+  HEAD and did not hold in the commit that brought the first one-file note (first parent of origin/main, else of
+  HEAD) is one item line. A moved or deleted line is none. No old notes file, or no note file ever, has none. A
+  shallow clone, or a git read of that history that fails, is unknown. With no record file, no note file and no
+  item the group is n/a. A run that judges one change takes `--report-only`, so an old name fails no pull request.
 restates: a unit of the child's rule Markdown that copies the text of a claude-settings record (decision
   child-cites-not-copies). It reads the units of supersede's files, plus every docs/rules file, each
   rule_audit.RULE_FILES entry and the layout's rules folder, and the records of the decisions folder of this
@@ -286,10 +300,28 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   One line per miss or unknown, then one per `n/a` and `ran` reading, then `strict: fail - ...` (exit 1, any miss),
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
+
+lifts: the child's tracked .claude/settings.json and settings.local.json lift no guard. A gap: `disableAllHooks` true,
+  a `permissions.defaultMode` of bypassPermissions or acceptEdits, a `permissions.allow` of every Bash command, an
+  `autoMode` key, an `env` name that our settings.json sets or that a file of the guard set reads from its environment
+  (but for the names the system or the runner owns, SYSTEM_ENV), or a PreToolUse or PermissionRequest hook whose
+  command or script answers allow once comments and Python docstrings are left out. The script of a `run-hook.sh` is
+  the one in the wrapper's folder, never a root file of that name, and a path after a `cd` is read from that folder. A script that is no tracked file
+  is unknown, but for a program of a bin folder outside the project, a node_modules program and a `-m` module that
+  no tracked file is: each reads as its bare name does. A paragraph of the child's rule files that names the key, or the hook's script, says "known exemption"
+  and names a live `rule:<id>` passes it, as for `supersede`. No tracked settings file is n/a; an unreadable one is
+  unknown. Limits: the env names are the reads written with `os.environ`, `getenv` or `env`, of a literal or a named
+  string; a hook is not run, so an answer built from parts, or made by a file that its script calls, is not seen. A
+  child script that does by itself what a guard refuses is for the group `scripts` and the hand row `own-checks`.
+
+parent: each group of GROUPS on claude-settings' own tree, bin/ and actions/ included, but the ones PARENT_SKIPS names
+  with a reason, each as one `n/a on parent` line. PARENT_ITEM_SKIPS names the items alone that a group leaves out.
+  Exit 1: a gap. Exit 2: no gap, and a group unread.
 """
 import argparse
 import ast
 import bisect
+import collections
 import contextlib
 import datetime
 import difflib
@@ -322,6 +354,7 @@ if __name__ == "__main__":
     guard_pointer.run_from_pointer(__file__)  # before the reads that an installed copy cannot make
 import children  # noqa: E402  the one reader of the child list
 import layout  # noqa: E402  the one home of every kind's path
+import git_reads  # noqa: E402  the one home of the shallow probe (hooks/git_reads.py)
 import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
@@ -399,9 +432,9 @@ def tracked(root):
     return [p for p in done.stdout.decode("utf-8", "replace").split("\0") if p]
 
 
-def read(root, rel):
+def read(root, rel, encoding="utf-8"):
     try:
-        with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as handle:
+        with open(os.path.join(root, *rel.split("/")), encoding=encoding) as handle:
             return handle.read()
     except (OSError, UnicodeDecodeError):
         return None
@@ -495,18 +528,130 @@ def probe_layout(root):
     if waiting and waiting.startswith("missing"):
         lines.append("  " + waiting)
     unread = waiting if waiting and waiting.startswith("unknown") else None
+    waits = ["  " + unread] if unread else []
+    unread_items = []  # graded, so that `strict` counts each beside another finding
+    for rel, why in many_records(root, files, homes):
+        if why:
+            unread_items.append("  %s: unknown - %s" % (rel, why))
+        else:
+            lines.append("  %s: gap - holds many records" % rel)
+    faults, why = shared_faults(root, files)
+    lines += ["  %s: gap - %s" % (extras, fault) for fault in faults]
+    if why:
+        unread_items.append("  %s: unknown - %s" % (extras, why))
+    if not unread and unread_items:
+        unread = "unknown - " + unread_items[0].strip().replace(": unknown - ", ": ")
     if not rolled:
         if unread and not lines:
-            return finish("layout", [], unread, 2)  # an unread branch is never a clear preview
-        lines = ["  preview" + line[1:] for line in lines]
+            return finish("layout", unread_items, unread, 2)  # an unread branch is never a clear preview
+        # A preview carries no grade: `strict` counts the roll-out once, and each finding rides on it.
+        lines = ["  preview" + line[1:].replace(": gap - ", ": ") for line in lines]
         total = len(lines)
-        return finish("layout", lines + (["  " + unread] if unread else []),
+        return finish("layout", lines + waits + unread_items,
                       "not rolled out (no %s with rolled-out: true); %d preview finding(s)" % (extras, total), 0)
     if lines:
-        return finish("layout", lines + (["  " + unread] if unread else []), "out - %d finding(s)" % len(lines), 1)
+        return finish("layout", lines + waits + unread_items, "out - %d finding(s)" % len(lines), 1)
     if unread:
-        return finish("layout", [], unread, 2)  # an unread branch is never a pass
+        return finish("layout", unread_items, unread, 2)  # an unread branch is never a pass
     return finish("layout", lines, "in shape", 0)
+
+
+def comment_stays_open(line):
+    """True when `line` opens an HTML comment that does not close on it and that hides the lines after it."""
+    at = 0
+    while True:
+        # One pass from the left: a tick inside a comment opens no span, and a `<!--` inside a span opens no comment.
+        mark = SPAN_OR_COMMENT.search(line, at)
+        if not mark:
+            return False
+        if mark.group() != "<!--":
+            at = mark.end()
+            continue
+        end = line.find("-->", mark.start() + 2)  # "<!-->" is a whole comment
+        if end < 0:
+            # A comment that starts its line hides what follows. One in mid-line that does not close on it is text.
+            return line.lstrip().startswith("<!--")
+        at = end + 3
+
+
+def level_one_headings(text):
+    """The count of level-one headings of the Markdown `text`, outside front matter, fenced code, HTML comments and
+    `<pre>` blocks. A fence that nothing closes hides the rest of the file, as it does when Markdown renders it."""
+    rows = text.splitlines()
+    if rows[:1] == ["---"] and "---" in rows[1:]:
+        rows = rows[rows.index("---", 1) + 1:]
+    found, fence, shut, above = 0, None, None, ""  # `shut` closes the open comment or `<pre>` block
+    for line in rows:
+        if shut:
+            end = line.lower().find(shut)
+            if end >= 0:
+                shut = "-->" if comment_stays_open(line[end + len(shut):]) else None
+            above = ""
+            continue
+        opened = fence_after(fence, line)
+        if fence or opened:
+            fence, above = opened, ""
+        elif PRE_BLOCK.match(line):
+            shut, above = None if "</pre>" in line.lower() else "</pre>", ""
+        else:
+            starts = line.lstrip().startswith("<!--")
+            # `# Title`, or a line of `=` under a paragraph's line.
+            if re.match(r" {0,3}#(\s|$)", line) or (above and re.match(r" {0,3}=+\s*$", line)):
+                found += 1
+                above = ""
+            else:
+                above = "" if starts or LIST_ITEM.match(line) or re.match(r"\s*([#>|]|$)", line) else line
+            if comment_stays_open(line):
+                shut, above = "-->", ""
+    return found
+
+
+def many_records(root, files, homes):
+    """(path, None) for each file of `files` that holds many records, and (path, why) for each that cannot be read.
+    `homes` are the paths of the layout's kinds: a file that is a kind of its own is none."""
+    try:
+        folders = layout.folders(root, "record")
+    except layout.LayoutError as err:
+        raise CannotRun(str(err))
+    # Names are compared in lower case: a file system that ignores case takes DECISIONS.MD for decisions.md.
+    folders = [folder.lower() for folder in folders]
+    homes = {home.lower() for home in homes}
+    out = []
+    for rel in files:
+        name = rel.lower()
+        if name in homes or not name.endswith(".md"):
+            continue
+        if name[:-3] in folders:
+            out.append((rel, None))
+        elif name.startswith(tuple(folder + "/" for folder in folders)):
+            text = read(root, rel, "utf-8-sig")  # a byte order mark would hide the first heading or the front matter
+            if text is None:
+                out.append((rel, "cannot be read"))
+            elif level_one_headings(text) > 1:
+                out.append((rel, None))
+    return out
+
+
+def shared_faults(root, files):
+    """(faults, why unknown or None) of the child's shared-resources declaration (decision shared-resource-owner)."""
+    try:
+        entries = layout.shared_resources(root)
+    except layout.LayoutError as err:
+        return [one_line(err)], None
+    if not entries:
+        return [], None
+    name = layout.repo_name(root)
+    if name is None:
+        return [], "no GitHub origin, so the owner repo's preflight cannot be judged"
+    faults = []
+    for entry in entries:
+        if "holds" not in entry or entry["owner"].lower() != name:
+            continue  # a path of another repo's tree is not judged here
+        held = posixpath.normpath(entry["holds"].replace("\\", "/"))
+        if held != "." and not any(f == held or f.startswith(held + "/") for f in files):
+            faults.append("shared-resources %s: holds %s is missing in the owner repo"
+                          % (one_line(entry["name"]), one_line(entry["holds"])))
+    return faults, None
 
 
 def shoot_config(root):
@@ -730,6 +875,9 @@ ANCHOR_COMMENT = re.compile(r"<!--.*?-->", re.S)
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 # Each of these lines starts a unit of its own, so one bullet's exemption never passes another bullet's departure.
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")  # a code span that opens and closes on one line
+SPAN_OR_COMMENT = re.compile("<!--|" + CODE_SPAN.pattern)  # whichever starts first, from the left
+PRE_BLOCK = re.compile(r" {0,3}<pre(?=[\s>]|$)", re.IGNORECASE)
 # A heading and a table row are each one whole unit; the lines after them never join them.
 ONE_LINE_UNIT = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)|^\s*\|")
 SUPERSEDE_SCOPE = re.compile(r"(^|/)CLAUDE\.md$|^AGENTS\.md$|^\.claude/.+\.md$")
@@ -1077,8 +1225,42 @@ def probe_restates(root):
 
 
 PW_FILE = re.compile(r"(^|/)(\.github/workflows/[^/]+\.ya?ml|action\.ya?ml|(GNU)?[Mm]akefile|[^/]+\.sh"
-                     r"|Dockerfile[^/]*|[^/]+\.Dockerfile|[Jj]ustfile|Taskfile[^/]*\.ya?ml|\.devcontainer/[^/]+)$")
+                     r"|Dockerfile[^/]*|[^/]+\.Dockerfile|[Jj]ustfile|Taskfile[^/]*\.ya?ml|\.devcontainer/[^/]+)$"
+                     r"|(^|/)bin/[^/.]+$")  # a shared tool is a script with no extension
+BIN_TOOL = re.compile(r"(^|/)bin/[^/.]+$")
 PW_APT = re.compile(r"\bplaywright\b[^\n;&|]*\s(--with-deps\b|install-deps\b)")
+
+
+def python_script(rel, text):
+    return rel.endswith(".py") or text.startswith("#!") and "python" in text.split("\n", 1)[0]
+
+
+def python_tree(rel, text):
+    try:
+        return ast.parse(text)
+    except (SyntaxError, ValueError) as err:
+        raise CannotRun("%s does not parse: %s" % (rel, one_line(err)))
+
+
+def python_strings(rel, text):
+    """(line, text) of each string, and of each list or tuple of strings as one command line, that a Python script
+    does not only print: not a docstring, and not inside a `print` or a `write` call."""
+    tree, found, skipped = python_tree(rel, text), [], set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            skipped.add(node.value)
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in ("print", "write"):
+            skipped.update(ast.walk(node))
+    for node in ast.walk(tree):
+        if node in skipped:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found += [(node.lineno, line) for line in node.value.split("\n")]
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            words = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+            if len(words) > 1:
+                found.append((node.lineno, " ".join(words)))
+    return found
 
 
 def probe_playwright(root):
@@ -1091,7 +1273,7 @@ def probe_playwright(root):
         body = read(root, rel)
         if body is None:
             import check_glossary  # the one home of what reads as not text
-            if not (".devcontainer/" in rel and check_glossary.binary(rel, root)):
+            if not ((".devcontainer/" in rel or BIN_TOOL.search(rel)) and check_glossary.binary(rel, root)):
                 unread.append(rel)
             continue
         if manifest:
@@ -1100,6 +1282,12 @@ def probe_playwright(root):
             except (ValueError, AttributeError):
                 continue
             lines = [("script " + k, v) for k, v in scripts.items() if isinstance(v, str)]
+        elif BIN_TOOL.search(rel) and python_script(rel, body):
+            try:
+                lines = python_strings(rel, body)
+            except CannotRun:
+                unread.append(rel)
+                continue
         else:
             lines = list(enumerate(uncommented(body), 1))
         for where, text in lines:
@@ -1918,7 +2106,8 @@ SCORES = "in shape|partial|out|parent-covered|n/a|unknown|not rolled out"
 GRADES = "pass|gap|known gap|" + SCORES  # an item line's grade, as item() in the probes prints it
 # A probe's own group line may end at its score ("design: out"), or go on with no " - ".
 GROUP_LINE = re.compile(r"^([^:\s-][^:]*): (%s)(?:(?: - | )(.*?))?(?: \(([^()]*)\))?$" % SCORES)
-ITEM_LINE = re.compile(r"^\s+(?:- )?([^:]+): (%s) - (.*)$" % GRADES)  # `split_source` reads the source off the end
+# A name holds a `:` only before a line number. `split_source` reads the source off the end.
+ITEM_LINE = re.compile(r"^\s+(?:- )?((?:[^:]|:(?=\d))+): (%s) - (.*)$" % GRADES)
 # A finding line with no grade ("  folder src/: neither ..."): the name ends at the first ": ".
 FINDING_LINE = re.compile(r"^\s+(?:- )?(.+?): (.*)$")
 def closing(text, at):
@@ -2024,23 +2213,75 @@ def glossary_uncommitted(root, name):
     return bool(ruled_store.uncommitted_paths(root, [name]))
 
 
+def late_old_notes(root, files):
+    """[(old notes file, line number)] of each line that file holds at HEAD and did not hold in the commit that brought
+    the child's first one-file note. Raises check_record_slugs.Unknown when the history cannot be read."""
+    import check_record_slugs as slugs
+    old = layout.candidates(root, "debt-notes")
+    present = [rel for rel in old if rel in files]
+    if not present:
+        return []
+    if git_reads.is_shallow(root) is not False:
+        raise slugs.Unknown("a shallow clone, or git cannot say: the history of the notes folder cannot be read")
+    folders = tuple(folder + "/" for folder in layout.candidates(root, "notes"))
+    first = None
+    # A note has landed when it is on main, so main's own line of history is read before a branch's.
+    for ref in ("origin/main", "HEAD"):
+        log = slugs.git_text(root, "-c", "core.quotepath=false", "log", ref, "--first-parent", "--reverse", "--no-renames",
+                             "--diff-filter=A", "--name-only", "--format=%x01%H", "--", *folders)
+        commit = None
+        for line in log.splitlines():
+            if line.startswith("\x01"):
+                commit = line[1:]
+            elif any(slugs.note_files([line], folder) for folder in folders):
+                first = commit
+                break
+        if first:
+            break
+    if not first:
+        return []
+    held = collections.Counter()
+    # The roll-out moves the file, and a moved line is not a new one: the old path counts at `first` too.
+    before = dict.fromkeys(old + (layout.legacy("debt-notes"),))
+    for rel in slugs.git_names(root, "ls-tree", "-z", "--name-only", first, "--", *before):
+        held.update(slugs.show(root, first, rel))
+    seen, late = collections.Counter(), []
+    for rel in present:
+        for number, line in enumerate(slugs.show(root, "HEAD", rel), 1):
+            seen[line] += 1
+            if line.strip() and seen[line] > held[line]:
+                late.append((rel, number))
+    return late
+
+
 def probe_slugs(root):
     try:
         import check_record_slugs  # the one home of the slug rule and of how the added files are read
         dirs = check_record_slugs.record_dirs(root) + (check_record_slugs.note_dir(root),)  # a note file is a slug too
-        new = check_record_slugs.added(root)
+        check_record_slugs.added(root)  # no origin/main is unknown: the history below is read from it
         every = check_record_slugs.tracked(root)
+        old = layout.candidates(root, "debt-notes")
     except ImportError as err:
         raise CannotRun("check_record_slugs: %s" % err)
     except (layout.LayoutError, check_record_slugs.Unknown) as err:
         raise CannotRun(str(err))
-    bad = check_record_slugs.too_long(new, dirs)
-    old = [f for f in check_record_slugs.too_long(every, dirs) if f not in new]
-    lines = ["  %s: gap - slug over %d characters" % (f, check_record_slugs.MAX) for f in bad]
-    if old:
-        lines.append("old slugs over %d characters on main: %d, %s"
-                     % (check_record_slugs.MAX, len(old), cut_list.joined(old, 3)))
-    return finish("slugs", lines, "out" if bad else "in shape", 1 if bad else 0)
+    lines = ["  %s: gap - slug over %d characters" % (f, check_record_slugs.MAX)
+             for f in check_record_slugs.too_long(every, dirs)]
+    why = None
+    try:
+        lines += ["  %s:%d: gap - added or edited after the notes folder came" % at for at in late_old_notes(root, every)]
+    except check_record_slugs.Unknown as err:
+        why = one_line(err)
+    if why and lines:  # graded, so that `strict` counts it beside the gaps
+        lines.append("  %s: unknown - %s" % (old[0], why))
+        return finish("slugs", lines, "out", 1)
+    if why:
+        return finish("slugs", [], "unknown - " + why, 2)
+    if lines:
+        return finish("slugs", lines, "out", 1)
+    records = any(f.startswith(dirs) and f.endswith(".md") and f not in old and posixpath.basename(f) != "README.md"
+                  for f in every)
+    return finish("slugs", [], "in shape" if records else "n/a", 0)
 
 
 def hooks_of(path, text, side):
@@ -2084,45 +2325,60 @@ def probe_hooks(root):
 
 
 HOOK_SETTINGS = ".claude/settings.json"
+INLINE_FLAGS = {"-c", "--eval", "--print"}  # an interpreter's flag whose next word is the script's text
+INLINE_FLAGS_BUT_SHELLS = INLINE_FLAGS | {"-e", "-p"}  # to a shell these two are options, and a script file follows
 ANCHORED = ("/", "~", "$", "`")  # a path that starts so does not hang on the current folder, or cannot be read
 
 
-def relative_scripts(command, files, folder=""):
-    """The files of `files` that shell text `command` runs by a relative path. `folder` is the current folder
-    against the hook's own: "" at the start, None once a `cd` leaves it for a place a relative path may be right in."""
-    found = []
+def script_runs(command, moves=()):
+    """(the `cd` targets before it, the script word, the words after it, True for the command word itself, or None for
+    the file of a `-m` module) of each script that shell text `command` runs. A `cd` with no target is the target ""."""
+    moves = list(moves)
     for segment in shell_segments(command, False):
         tokens = segment_tokens(strip_redirections(segment))
         if tokens is None:
             raise CannotRun("a hook command does not parse as shell (%s)" % HOOK_SETTINGS)
         inner = nested_script(tokens)  # before the command word: `env -S STRING` names none
         if inner:
-            found += relative_scripts(inner, files, folder)
+            yield from script_runs(inner, moves)
             continue
         at = resolve_command(tokens)
         if at is None:
             continue
         word, program = basename(tokens[at]), GLUED_OPEN.sub("", tokens[at])
         if word in CD_WORDS:
-            target = next((t.rstrip(")") for t in tokens[at + 1:] if not t.startswith("-")), "")
-            anchored = folder is None or not target or target.startswith(ANCHORED)
-            folder = None if anchored else posixpath.join(folder, target)
+            moves.append(next((t.rstrip(")") for t in tokens[at + 1:] if not t.startswith("-")), ""))
             continue
-        scripts = [program] if "/" in program else []
+        if "/" in program:
+            yield tuple(moves), program.rstrip(")"), tokens[at + 1:], True
+        rest = tokens[at + 1:]
         if word in ("source", "."):
-            scripts += tokens[at + 1:at + 2]
+            if rest:
+                yield tuple(moves), rest[0].rstrip(")"), rest[1:], False
         elif word in FG_INTERPRETERS | INLINE_SCRIPT_SHELLS or SCRIPT_INTERPRETER.match(word):
-            operand, rest = _script_operand(tokens, at), tokens[at + 1:]
-            # A lone `-` before it reads the script from stdin: the word after is an argument.
-            if "-" not in (rest[:rest.index(operand)] if operand in rest else []):
-                scripts.append(operand)
-        for script in scripts:
-            script = script.rstrip(")")
-            if folder is None or not script or script.startswith(ANCHORED):
-                continue
-            rel = posixpath.normpath(posixpath.join(folder, script))
-            if rel in files:
-                found.append(rel)
+            operand = _script_operand(tokens, at)
+            before = rest[:rest.index(operand)] if operand in rest else rest
+            # A lone `-` before it reads the script from stdin, and an inline flag holds the script in the command.
+            inline = INLINE_FLAGS if word in INLINE_SCRIPT_SHELLS else INLINE_FLAGS_BUT_SHELLS
+            if operand and "-" not in before and not inline.intersection(before):
+                after = rest[rest.index(operand) + 1:] if operand in rest else []
+                # `_script_operand` spells a module as its file, a word that the command does not hold.
+                module = operand not in rest and operand.endswith(".py") and not {"$", "`"}.intersection(operand)
+                yield tuple(moves), operand.rstrip(")"), after, None if module else False
+
+
+def relative_scripts(command, files):
+    """The files of `files` that shell text `command` runs by a relative path. A `cd` that leaves the hook's own
+    folder for a place a relative path may be right in ends the read of what follows it."""
+    found = []
+    for moves, script, _, _ in script_runs(command):
+        if any(not target or target.startswith(ANCHORED) for target in moves):
+            continue
+        if not script or script.startswith(ANCHORED):
+            continue
+        rel = posixpath.normpath(posixpath.join(*moves, script))
+        if rel in files:
+            found.append(rel)
     return found
 
 
@@ -5545,6 +5801,345 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
 NOT_STRICT = ("scorecard",)
 
 
+# The events whose hook can answer allow for a tool call.
+LIFT_EVENTS = ("PreToolUse", "PermissionRequest")
+LIFT_SETTINGS = (HOOK_SETTINGS, ".claude/settings.local.json")
+# The permission modes that run a tool call with no check, and what each lifts.
+LIFT_MODES = {"bypassPermissions": "every permission check", "acceptEdits": "the permission check of each file edit"}
+EVERY_COMMAND = re.compile(r"Bash(\(\s*(\*+|:\*)?\s*\))?")  # an allow entry that covers any command
+# `permissionDecision` and `behavior` are the two forms Claude Code reads; `decision: approve` is its older one.
+ALLOW_ANSWER = re.compile(r"""\b(?:permissionDecision|behavior|decision)\\*["']?\]?\s*[:=]\s*\\*["'](?:allow|approve)\\*["']""")
+JS_FILE = re.compile(r"\.[cm]?[jt]sx?$")
+# One pass: a string is kept whole, so a comment opener inside it opens nothing, and a quote inside a comment opens none.
+JS_COMMENT = re.compile(r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""", re.S)
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+# The names that the operating system or the CI runner sets for every process. A guard that reads one is not switched
+# on by it, and a child may need to set it.
+SYSTEM_ENV = frozenset(("APPDATA", "CI", "GITHUB_ACTIONS", "HOME", "LANG", "LOCALAPPDATA", "PATH", "SHELL", "TEMP",
+                        "TERM", "TMP", "TMPDIR", "USER", "USERPROFILE"))
+
+
+def guard_switches():
+    """{env name: guard file that reads it} of each read in the guard set: guard.py, guard_*.py and the files
+    hooks/guard-set.txt lists. Read from the code, so a new switch is covered with no edit."""
+    import check_guardset_lists  # the one home of the guard set list's read
+    hooks = os.path.join(os.path.dirname(HERE), "hooks")
+    trees = {}
+    try:
+        with open(os.path.join(hooks, "guard-set.txt"), encoding="utf-8") as handle:
+            listed = check_guardset_lists.manifest_entries(handle.read())
+        always = [n for n in os.listdir(hooks) if n == "guard.py" or n.startswith("guard_")]
+        for name in sorted(set(always).union(listed)):
+            if name.endswith(".py"):
+                with open(os.path.join(hooks, name), encoding="utf-8") as handle:
+                    trees[name[:-3]] = ast.parse(handle.read())
+    except (OSError, UnicodeDecodeError, SyntaxError) as err:
+        raise CannotRun("the guard set cannot be read: %s" % one_line(err))
+    named = {}  # {(module, constant): text}
+
+    def text_of(module, node):
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else None
+        if isinstance(node, ast.Name):
+            return named.get((module, node.id))
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            return named.get((node.value.id, node.attr))
+        return None
+
+    for _ in range(2):  # the second pass resolves a constant that names another module's
+        for module, tree in trees.items():
+            for node in tree.body:
+                if isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        if (node.module, alias.name) in named:
+                            named[module, alias.asname or alias.name] = named[node.module, alias.name]
+                elif isinstance(node, ast.Assign) and text_of(module, node.value) is not None:
+                    for target in (t for t in node.targets if isinstance(t, ast.Name)):
+                        named[module, target.id] = text_of(module, node.value)
+
+    def is_env(node):
+        return (isinstance(node, ast.Attribute) and node.attr == "environ") or (
+            isinstance(node, ast.Name) and node.id in ("environ", "env"))
+
+    found = {}
+    for module, tree in sorted(trees.items()):
+        for node in ast.walk(tree):
+            key = None
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+                if node.func.attr == "getenv" or (node.func.attr == "get" and is_env(node.func.value)):
+                    key = node.args[0]
+            elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and is_env(node.value):
+                key = node.slice
+            elif isinstance(node, ast.Compare) and isinstance(node.ops[0], (ast.In, ast.NotIn)) and is_env(node.comparators[0]):
+                key = node.left
+            name = text_of(module, key)
+            if name and ENV_NAME.fullmatch(name) and name not in SYSTEM_ENV:
+                found.setdefault(name, "hooks/%s.py" % module)
+    return found
+
+
+def shared_env_names():
+    """The env names that claude-settings' own settings.json sets."""
+    try:
+        with open(os.path.join(os.path.dirname(HERE), "settings.json"), encoding="utf-8") as handle:
+            return set(json.load(handle)["env"])
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        raise CannotRun("the shared settings.json cannot be read: %s" % one_line(err))
+
+
+def hook_code(rel, text):
+    """`text` of a hook script, or of a hook command (`rel` ""), with its comments left out."""
+    if python_script(rel, text):
+        tree = python_tree(rel, text)
+        for node in ast.walk(tree):
+            body = getattr(node, "body", None)
+            if isinstance(body, list):  # a docstring quotes answers and gives none; unparse drops the comments
+                node.body = [n for n in body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))] or [ast.Pass()]
+        return ast.unparse(tree)
+    if JS_FILE.search(rel):
+        return JS_COMMENT.sub(lambda m: m.group(1) or " ", text)
+    return "\n".join(uncommented(text))
+
+
+# The wrapper a child runs a hook through (skill compliance-check, run-hook.sh): its first argument is a script in the
+# wrapper's own folder.
+HOOK_WRAPPER = "run-hook.sh"
+# The wrapper and the script word after it, as text: the word names a file of the wrapper's folder, never of the root.
+WRAPPED = re.compile(r"""(?<![\w.-])(%s["']?[ \t]+)["']?([^\s;&|()<>"'`]+)""" % re.escape(HOOK_WRAPPER))
+# A program of the system or of the user, outside the project: it reads as its bare name does.
+SYSTEM_PROGRAM = re.compile(r"^(?:/|~/|\$HOME/|\$\{HOME\}/)(?:[^$`]*/)?s?bin/[^/$`]+$")
+PROJECT_DIR = re.compile(r"\$\{CLAUDE_PROJECT_DIR(?::-[^}]*)?\}|\$CLAUDE_PROJECT_DIR(?!\w)")
+PROJECT_ROOT = "\0"  # stands for the project folder in an expanded word
+SHELL_VAR = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+
+
+def hook_scripts(command, files):
+    """(the tracked scripts that hook text `command` runs, the script words that name no tracked file, the script
+    words that a wrapper run takes)."""
+    values = {}
+    for segment in shell_segments(command, False):
+        for token in segment_tokens(strip_redirections(segment)) or ():
+            if token == "export":
+                continue
+            if not ASSIGNMENT.match(token):
+                break
+            name, _, value = token.partition("=")
+            values[name.rstrip("+")] = value
+
+    def path_of(word, folder):
+        """The path of `word` from the project folder, or None when it cannot be told."""
+        word = PROJECT_DIR.sub(PROJECT_ROOT, word)
+        word = SHELL_VAR.sub(lambda m: PROJECT_DIR.sub(PROJECT_ROOT, values.get(m.group(1) or m.group(2), m.group(0))), word)
+        if not word or "$" in word or "`" in word:
+            return None
+        if word.startswith(PROJECT_ROOT):
+            return posixpath.normpath(word[1:].lstrip("/") or ".")
+        if word.startswith(("/", "~")) or folder is None:
+            return None
+        return posixpath.normpath(posixpath.join(folder, word))
+
+    found, unfound, wrapped = [], [], []
+    for moves, script, after, program in script_runs(command):
+        name = basename(script)
+        if program and (name in FG_INTERPRETERS | INLINE_SCRIPT_SHELLS or SCRIPT_INTERPRETER.match(name)):
+            continue  # its script is the next run
+        if name == HOOK_WRAPPER:
+            wrapped += after[:1]
+        folder = ""
+        for target in moves:
+            folder = path_of(target, folder)
+        rel = path_of(script, folder)
+        if rel not in files:
+            if program is None:
+                stem = script[:-len(".py")]
+                main = stem + "/__main__.py"
+                if rel and rel[:-len(".py")] + "/__main__.py" in files:
+                    found.append(rel[:-len(".py")] + "/__main__.py")
+                elif any(("/" + f).endswith(("/" + script, "/" + main)) for f in files):
+                    unfound.append(script)  # a tracked module that the search path finds: which file cannot be told
+            elif not (name != HOOK_WRAPPER and ("node_modules/" in script or program and SYSTEM_PROGRAM.match(script))):
+                unfound.append(script)
+            continue
+        found.append(rel)
+        if name == HOOK_WRAPPER and after:
+            inner = posixpath.join(posixpath.dirname(rel), after[0])
+            found.append(inner) if inner in files else unfound.append(inner)
+    return found, unfound, wrapped
+
+
+def allow_hooks(root, files, hooks):
+    """((event, the script or command that answers allow, is it a script) of each hook of LIFT_EVENTS,
+    (event, script word) of each script such a hook runs that cannot be read)."""
+    found, unfound = [], []
+    for event, command in hook_commands({e: hooks[e] for e in LIFT_EVENTS if e in hooks}):
+        if ALLOW_ANSWER.search(hook_code("", command)):
+            found.append((event, one_line(command)[:80], False))
+        scripts, missing, wrapped = hook_scripts(command, files)
+        # A wrapper that the walk did not read, as after `xargs`: which file it runs cannot be told.
+        missing += [word for _, word in WRAPPED.findall(hook_code("", command))
+                    if word not in wrapped and word not in ("]", "]]")]  # `[ -x run-hook.sh ]` runs nothing
+        unfound += [(event, word) for word in missing]
+        # A tracked file that the command names some other way, as through `xargs`. After a `cd` a bare name may
+        # mean another file, so only the walk reads it.
+        if not any(basename(word) in CD_WORDS for word in command.split()):
+            named = WRAPPED.sub(r"\1", command)
+            scripts += [rel for rel in sorted(files) if rel not in LIFT_SETTINGS
+                        and re.search(r"(?<![\w.-])%s(?![\w.-])" % re.escape(rel), named)]
+        for rel in dict.fromkeys(scripts):
+            text = read(root, rel)
+            if text is None:
+                raise CannotRun("cannot read %s, which a hook command names" % rel)
+            if ALLOW_ANSWER.search(hook_code(rel, text)):
+                found.append((event, rel, True))
+    return list(dict.fromkeys(found)), list(dict.fromkeys(unfound))
+
+
+def settings_lifts(rel, root, files):
+    """([(the word an exemption must say, is it a path, the key shown, what it lifts)], unfound hook scripts) of one
+    tracked settings file."""
+    text = read(root, rel)
+    if text is None:
+        raise CannotRun("%s cannot be read as UTF-8" % rel)
+    hooks = hooks_of(os.path.join(root, rel), text, "child")  # refuses a text that is no JSON object
+    doc = json.loads(text.lstrip("\ufeff"))
+    permissions, env = doc.get("permissions", {}), doc.get("env", {})
+    if not isinstance(permissions, dict) or not isinstance(env, dict) or not isinstance(permissions.get("allow", []), list):
+        raise CannotRun("`permissions` or `env` of %s is not the settings.json shape" % rel)
+    lifts = []
+    if doc.get("disableAllHooks"):
+        lifts.append(("disableAllHooks", False, "disableAllHooks", "every hook"))
+    mode = permissions.get("defaultMode")
+    if mode in LIFT_MODES:
+        lifts.append(("defaultMode", False, "permissions.defaultMode %s" % mode, LIFT_MODES[mode]))
+    for entry in permissions.get("allow", []):
+        if isinstance(entry, str) and EVERY_COMMAND.fullmatch(entry):
+            lifts.append(("permissions.allow", False, "permissions.allow %s" % entry, "the permission check of every command"))
+    if "autoMode" in doc:
+        lifts.append(("autoMode", False, "autoMode", "the auto mode rules"))
+    if env:
+        shared, switches = shared_env_names(), guard_switches()
+        for name in env:
+            if name in shared:
+                lifts.append((name, False, "env.%s" % name, "the value that our settings.json sets"))
+            elif name in switches:
+                lifts.append((name, False, "env.%s" % name, "the switch that %s reads" % switches[name]))
+    found, unfound = allow_hooks(root, files, hooks)
+    for event, what, script in found:
+        # A hook is exempted by its script alone: a command written in the settings has none.
+        lifts.append((what if script else None, True, "hooks.%s %s answers allow and" % (event, what),
+                      "the permission check of a tool call"))
+    return lifts, unfound
+
+
+def probe_lifts(root):
+    files = set(tracked(root))
+    settings = [rel for rel in LIFT_SETTINGS if rel in files]
+    if not settings:
+        return finish("lifts", [], "n/a - no tracked %s" % HOOK_SETTINGS, 0)
+    read_ = {rel: settings_lifts(rel, root, files) for rel in settings}
+    units = child_units(root, rule_scope(root))[0] if any(lifts for lifts, _ in read_.values()) else []
+    exempt = [("%s:%d" % (rel, first), PROJECT_DIR.sub("", unit.replace('"', ""))) for rel, first, unit in units
+              if KNOWN_EXEMPTION.search(unit) and any(n in live_anchors() for n in RULE_REF.findall(ANCHOR_COMMENT.sub("", unit)))]
+    gaps, passes, unread = [], [], []
+    for rel, (lifts, unfound) in read_.items():
+        for key, path, shown, what in lifts:
+            said = key and re.compile((r"(?<![\w./-])/?%s(?![\w/-]|\.\w)" if path else r"(?<!\w)%s(?!\w)") % re.escape(key))
+            at = next((where for where, unit in exempt if said and said.search(unit)), None)
+            if at:
+                passes.append("  %s: %s: %s" % (EXEMPTION_PASSES, at, shown))
+            else:
+                gaps.append("  %s: gap - %s lifts %s (remove it)" % (rel, shown, what))
+        unread += ["  %s: unknown - hooks.%s runs %s, which is no tracked file that can be read" % (rel, event, word)
+                   for event, word in unfound]
+    if gaps:
+        return finish("lifts", gaps + unread + passes, "out - %d setting(s) lift a guard" % len(gaps), 1)
+    if unread:
+        return finish("lifts", unread + passes, "unknown - %d hook script(s) not found" % len(unread), 2)
+    return finish("lifts", passes, "in shape", 0)
+
+
+GROUPS["lifts"] = probe_lifts
+
+# {group: why claude-settings' own tree does not take it}: the `parent` mode runs every other group of GROUPS.
+PARENT_SKIPS = {
+    "words": "our GLOSSARY.md is the one that defines these names, and the checks.yml step `Glossary homes and avoided names` reads it.",
+    "supersede": "it compares a child's rules with ours, and these are ours.",
+    "restates": "it looks for a child's copy of our records, and these are our records.",
+    "lag": "it measures how far a child is behind us.",
+    "hooks": "it reads the live settings.json of the machine it runs on, not the tree.",
+    "aligned": "it reads a pull request, which the checks.yml step `Rules and records move together` does.",
+    "scorecard": "it is no judge: it reads stdin and writes the child's scorecard file.",
+    "test-pick": "the job `scope` of checks.yml picks our suites in its step `Detect which jobs and suites this change needs`, "
+                 "which the step `Scope detector fixture suite` holds.",
+}
+
+_NO_SHOTS = "our own pages have no screenshot config and no token file (debt `own-pages-have-no-shots`), and no suite holds this."
+# {group: {item: why}}: the items alone that our tree does not take, of a group whose other items run.
+PARENT_ITEM_SKIPS = {
+    "design": {item: _NO_SHOTS for item in ("screens named", "sizes named", "themes named", "screenshot command", "token file")},
+    "ci": {
+        "draft-skip": "the probe cannot read our job conditions on a draft, which runs the lint jobs by design; the checks.yml "
+                      "step `all-jobs-passed job list fixture suite` holds which jobs start, and no suite holds the draft state "
+                      "in the concurrency group.",
+        "queue-ready": "the probe cannot read our step conditions and diff bases on a merge group, which the checks.yml steps "
+                       "`Checks step scope suite` and `all-jobs-passed job list fixture suite` hold.",
+    },
+}
+PARENT_ITEM = re.compile(r"  ([^:]+): (gap|partial|unknown|known gap|pass|n/a) - ")
+
+
+def parent_group(group, probe, root):
+    """The exit code of `probe` on our tree, with the items PARENT_ITEM_SKIPS names left out of it and of its verdict."""
+    skips = PARENT_ITEM_SKIPS.get(group)
+    if not skips:
+        return probe(root)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = probe(root)
+    lines = out.getvalue().splitlines()
+    items = [PARENT_ITEM.match(line) for line in lines[1:]]
+    if not any(items):  # n/a, or a verdict with no items to leave out
+        print(out.getvalue(), end="")
+        return code
+    kept, grades = [], set()
+    for line, item in zip(lines[1:], items):
+        if item and item.group(1) in skips:
+            continue
+        kept.append(line)
+        if item:
+            grades.add(item.group(2))
+    verdict, code = (("out", 1) if "gap" in grades else ("unknown", 2) if "unknown" in grades else
+                     ("partial", 1) if "partial" in grades else ("in shape", 0))
+    off = ["  %s: n/a on parent - %s" % pair for pair in skips.items()]
+    return finish(group, off + kept, verdict, code)
+
+
+def main_parent(argv):
+    """The parent mode: `parent <root>`. Exit 0: every group passes or is skipped. 1: a gap. 2: no gap, a group unread."""
+    if len(argv) != 1 or argv[0].startswith("-") or not os.path.isdir(argv[0]):
+        print("usage: compliance_probes.py parent <claude-settings root>", file=sys.stderr)
+        return 2
+    root, codes = os.path.abspath(argv[0]), set()
+    for group, probe in list(GROUPS.items()):
+        if group in PARENT_SKIPS:
+            print("%s: n/a on parent - %s" % (group, PARENT_SKIPS[group]))
+            continue
+        try:
+            codes.add(parent_group(group, probe, root))
+        except CannotRun as err:
+            print("%s: unknown - %s" % (group, err))
+            codes.add(2)
+        except (Exception, SystemExit) as err:  # one crash must not stop the groups after it
+            print("%s: unknown - the probe crashed: %s" % (group, one_line(repr(err))))
+            codes.add(2)
+        sys.stdout.flush()
+    code = 1 if 1 in codes else 2 if codes - {0} else 0
+    if code:
+        print("parent: this is our own tree judged as a child is. A group or item that does not fit it gets its reason in "
+              "PARENT_SKIPS or PARENT_ITEM_SKIPS.")
+    return code
+
+
 def report_only(group, root):
     """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
     out = io.StringIO()
@@ -6226,13 +6821,16 @@ def main(argv):
         return main_lines(argv[1:])
     if argv and argv[0] == "strict":
         return main_strict(argv[1:])
+    if argv and argv[0] == "parent":
+        return main_parent(argv[1:])
     warn_only = len(argv) == 3 and argv[2] == "--report-only"
     if warn_only:
         argv = argv[:2]
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
     if len(argv) != 2 or argv[0] not in GROUPS or argv[1].startswith("-") or not os.path.isdir(argv[1]):
         print("usage: compliance_probes.py {%s} <child root> [--report-only]\n"
-              "       compliance_probes.py strict <child root>" % ",".join(GROUPS), file=sys.stderr)
+              "       compliance_probes.py strict <child root>\n"
+              "       compliance_probes.py parent <claude-settings root>" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
     if warn_only:

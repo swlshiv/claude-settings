@@ -34,6 +34,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_blobless  # noqa: E402  the one home of the blobless clone and of the skip rule for an old file
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import git_reads  # noqa: E402  the one home of the fetch retry on a lost ref lock (hooks/git_reads.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
@@ -2366,11 +2367,13 @@ def live_sources():
     return sources
 
 
-def tree_sources(rev):
+def tree_sources(rev, repo=REPO, errors=None):
     """-> {file: source} for the non-test .py files of commit `rev`, from one `git archive` held in memory. None when git
-    cannot give that commit (a shallow clone has none of the older ones)."""
-    answer = _nowindow.run([VCS, "-C", REPO, "archive", "--format=tar", rev], capture_output=True, env=ENV, timeout=60)
+    cannot give that commit (a shallow clone has none of the older ones), and then git's error joins `errors`."""
+    answer = _nowindow.run([VCS, "-C", repo, "archive", "--format=tar", rev], capture_output=True, env=ENV, timeout=60)
     if answer.returncode != 0:
+        if errors is not None:
+            errors.append(answer.stderr.decode("utf-8", "replace").strip())
         return None
     sources = {}
     with tarfile.open(fileobj=io.BytesIO(answer.stdout)) as tar:
@@ -2601,10 +2604,11 @@ class StepReadersOneHome(unittest.TestCase):
         kept = {("c.py", "h"): "r", ("d.py", "i"): "r"}
         self.assertEqual(growth_verdict("x = 1\n", [], kept), ("checked", [("c.py", "h"), ("d.py", "i")]))
 
-    def assertReplayFlags(self, rev, rel):
-        parent, commit = tree_sources(rev + "^"), tree_sources(rev)
+    def assertReplayFlags(self, rev, rel, repo=REPO):
+        errors = []
+        parent, commit = tree_sources(rev + "^", repo, errors), tree_sources(rev, repo, errors)
         if parent is None or commit is None:
-            self.skipTest("unknown: git cannot give %s or its parent here (a shallow clone has none of the older commits)" % rev[:10])
+            _test_blobless.skip_or_fail(self, repo, rev + "^" if parent is None else rev, rel, errors[0])
         # A reader is judged from its own file's text, so a file the commit did not change flags the same pairs in both trees:
         # only the changed files can add a pair over the parent. Scanning them alone keeps the replay's flagged set the same.
         changed = [name for name in sorted(set(parent) | set(commit)) if parent.get(name) != commit.get(name)]
@@ -2616,6 +2620,29 @@ class StepReadersOneHome(unittest.TestCase):
         self.assertTrue(any(pair[0] == rel for pair in flagged),
                         "the replay of %s, with KEPT from its parent's readers, did not flag %s; it flagged %s"
                         % (rev[:10], rel, flagged))
+
+    def test_a_replay_skips_only_when_its_commit_is_missing(self):
+        temp = os.path.join(run_folder(), "replay-blobless")
+        origin = init_repo(os.path.join(temp, "origin"))
+        clone = os.path.join(temp, "clone")
+        for text in ("old = 1\n", "new = 2\n", "newest = 3\n"):
+            with open(os.path.join(origin, "a.py"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            git(origin, "add", "-A")
+            git(origin, "commit", "-qm", "c")
+        replayed = git(origin, "rev-parse", "HEAD~1").strip()
+        _test_blobless.blobless_clone(origin, clone)
+        _test_blobless.cut_origin(clone)
+        with self.assertRaises(unittest.SkipTest):
+            self.assertReplayFlags("1" * 40, "a.py", repo=clone)
+        try:
+            self.assertReplayFlags(replayed, "a.py", repo=clone)
+        except unittest.SkipTest as skipped:
+            self.fail("both commits are in the clone and only their files cannot be fetched, yet the replay skipped: %s" % skipped)
+        except AssertionError as failed:
+            self.assertIn("though the commit is here", str(failed))
+        else:
+            self.fail("the replay passed with no origin, so this case proved nothing")
 
     def test_replay_of_the_question_form_incident_flags_its_file(self):
         self.assertReplayFlags(*INCIDENTS[0])
