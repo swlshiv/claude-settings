@@ -9453,6 +9453,12 @@ class ChildToolVersions(StrictSteps, unittest.TestCase):
             self.found(self.tv({".tool-versions": "golang 1.24\n",
                                 TV_CI: tv_flow(tv_step("actions/setup-go@v5", go_version="'1.22'"))}), 1,
                        "go in CI: gap - 1.22 differs from 1.24 of .tool-versions")
+        with self.subTest(case=".node-version beside .nvmrc"):
+            line = self.found(self.tv({".nvmrc": "22\n", ".node-version": "20\n"}), 1, "node homes: gap - ")[0]
+            for word in (".nvmrc", "22", ".node-version", "20"):
+                self.assertIn(word, line)
+        with self.subTest(case=".node-version equal to .nvmrc passes"):
+            self.passes(self.tv({".nvmrc": "22\n", ".node-version": "22\n"}))
 
     def test_engines_that_excludes_the_home(self):
         def files(spec, pin="22"):
@@ -9480,6 +9486,16 @@ class ChildToolVersions(StrictSteps, unittest.TestCase):
             line = self.found(self.tv({".tool-versions": "python 3.15\n", ".github/workflows/my ci.yml": flow}), 1,
                               "python in CI: gap - 3.13 differs from 3.15")[0]
             self.assertIn(".github/workflows/my ci.yml:10", line)
+        # YAML hands the action 22.1 for an unquoted 22.10
+        matrix = "    strategy:\n      matrix:\n        py: [3.10]\n"
+        for case, tool, home, flow in (
+                ("an unquoted 22.10", "node", "nodejs 22.10", tv_flow(tv_node("22.10"))),
+                ("an unquoted 3.10 in a matrix", "python", "python 3.10",
+                 tv_flow(tv_step(python_version="${{ matrix.py }}"), strategy=matrix))):
+            with self.subTest(case=case):
+                line = self.found(self.tv({".tool-versions": home + "\n", TV_CI: flow}, pin="3.10"), 1,
+                                  "%s in CI: gap - " % tool)[0]
+                self.assertIn("quote", line, "the line does not say to quote the version")
 
     def test_a_literal_with_no_home(self):
         flow = tv_flow(tv_step(python_version='"3.15"'), tv_step(python_version='"3.15"'))
@@ -9517,6 +9533,14 @@ class ChildToolVersions(StrictSteps, unittest.TestCase):
         flow = tv_flow(tv_step(python_version="${{ matrix.py }}"), strategy=(
             '    strategy:\n      matrix:\n        py: ["3.15", "3.12"]  # pinned: the oldest we support\n'))
         self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}))
+        why = "# pinned: the oldest we support"
+        items = '          - "3.15"\n          - "3.12"\n'
+        for case, matrix in (("on the key line of a dash list", "        py:  %s\n%s" % (why, items)),
+                             ("above the key of a dash list", "        %s\n        py:\n%s" % (why, items))):
+            with self.subTest(case=case):
+                flow = tv_flow(tv_step(python_version="${{ matrix.py }}"),
+                               strategy="    strategy:\n      matrix:\n" + matrix)
+                self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}))
 
     def test_an_env_literal_that_differs(self):
         flow = tv_flow(tv_step(python_version="${{ env.PY }}"), strategy='    env:\n      PY: "3.12"\n')
@@ -9547,6 +9571,24 @@ class ChildToolVersions(StrictSteps, unittest.TestCase):
             with self.subTest(case=case):
                 self.found(self.tv(dict(files, **{".tool-versions": "python 3.15\n"})), 1,
                            "python in CI: gap - 3.11 differs from 3.15")
+        step = ("    - uses: %s\n      with:\n        python-version: ${{ inputs.python-version }}\n" % TV_PY)
+
+        def defaulted(version):
+            return (("an action input's default", ".github/actions/x/action.yml",
+                     'inputs:\n  python-version:\n    default: "%s"\nruns:\n  using: composite\n  steps:\n%s'
+                     % (version, step)),
+                    ("a called workflow input's default", TV_CI,
+                     'on:\n  workflow_call:\n    inputs:\n      python-version:\n        type: string\n'
+                     '        default: "%s"\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n%s'
+                     % (version, "".join("  " + line + "\n" for line in step.splitlines()))))
+
+        for case, rel, text in defaulted("3.11"):
+            with self.subTest(case=case):
+                self.found(self.tv({rel: text, ".tool-versions": "python 3.15\n"}), 1,
+                           "python in CI: gap - 3.11 differs from 3.15")
+        for case, rel, text in defaulted("3.15"):
+            with self.subTest(case=case + " that equals the home passes"):
+                self.passes(self.tv({rel: text, ".tool-versions": "python 3.15\n"}))
 
     def test_a_version_file_outside_the_root_is_compared_or_unknown(self):
         flow = tv_flow(tv_step(python_version_file="my server/.python-version"))
@@ -9581,6 +9623,12 @@ class ChildToolVersions(StrictSteps, unittest.TestCase):
                                  ("newer than the parent", "python 3.16", tv_step(python_version='"3.16"'))):
             with self.subTest(case=case):
                 self.passes(self.tv({".tool-versions": home + "\n", TV_CI: tv_flow(step)}))
+        for case, files in (
+                ("a quoted 22.10", {".tool-versions": "nodejs 22.10\n", TV_CI: tv_flow(tv_node('"22.10"'))}),
+                ("22.10 in a version file, which is no YAML",
+                 {".nvmrc": "22.10\n", TV_CI: tv_flow(tv_step(TV_NODE, node_version_file=".nvmrc"))})):
+            with self.subTest(case=case):
+                self.passes(self.tv(files))
 
     def test_an_alias_or_a_range_is_unknown(self):
         for value in ("lts/*", "latest", "'>=22'", "^22"):
@@ -9682,6 +9730,10 @@ class ChildToolVersions(StrictSteps, unittest.TestCase):
                  "node in CI: unknown - its step or its with: is not read (.github/workflows/ci.yml:7)")):
             with self.subTest(case=case):
                 self.found(self.tv({".nvmrc": "22\n", TV_CI: flow}), 2, start)
+        with self.subTest(case="a tool whose setup action has no version-file input"):
+            flow = tv_flow(tv_step("maxim-lobanov/setup-xcode@v1", xcode_version="${{ matrix.v }}"), strategy=matrix)
+            line = self.found(self.tv({TV_CI: flow}), 2, "xcode in CI: unknown - ")[0]
+            self.assertNotIn("xcode-version-file", line, "the remedy names an input that setup-xcode does not have")
 
     def test_a_strict_run_counts_each_breach_as_a_miss(self):
         repo = Repo(self, origin=True)
