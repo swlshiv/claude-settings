@@ -5169,13 +5169,75 @@ test("closed by That answers it: a record with act close takes the card and its 
 });
 
 // Owner, Dec 13 CST: the closing press reads That answers it and writes act close on the answer. Only the question closes; the pick stands.
+// Page item 1429, option a (owner, 15:55 CST Dec 27, 2026): the press saves the close and sends no comment to Claude.
 test("reopen: That answers it on a kept pick writes act close on its answer", async (t) => {
-  const it = mk("kept-close-press", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-close-press-o", 2, { added: NEW_ADDED });
-  const page = await open(t, { items: [it, other], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), clock: LOAD_AT }); if (!page) return;
-  const press = card(page, it).getByRole("button", { name: "That answers it", exact: true });
-  await need(press, `No. ${it.n}, a kept pick the reply returned, has no That answers it button`);
-  await press.click();
-  assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `That answers it on No. ${it.n} did not write act close on its answer`);
+  const it = mk("kept-close-press", 1, { added: at(5), owner: "lane closes-only", reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-close-press-o", 2, { added: NEW_ADDED });
+  const prior = answerOf(it, "a", { note: "Kept it.", followup: true });
+  // Opens the page, presses, and returns once the Send is over, so every comment it makes is out. null with no browser.
+  const pressed = async (st, opts = {}) => {
+    const page = await open(st, { items: [it, other], answers: prior, clock: LOAD_AT, ...opts }); if (!page) return null;
+    const press = card(page, it).getByRole("button", { name: "That answers it", exact: true });
+    await need(press, `No. ${it.n}, a kept pick the reply returned, has no That answers it button`);
+    await press.click();
+    await page.waitForFunction(() => !state.sending);
+    return page;
+  };
+  const closed = (page) => holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id);
+
+  await t.test("the press writes the close, with an Undo, and sends no comment", async (st) => {
+    const page = await pressed(st); if (!page) return;
+    assert.ok(await closed(page), `That answers it on No. ${it.n} did not write act close on its answer`);
+    assert.equal(await page.locator("#undoBtn").count(), 1, "the close has no Undo");
+    assert.deepEqual((await sent(page)).map((s) => s.text), [], "That answers it sent a comment to Claude");
+  });
+
+  for (const can of ["available", "no_session"]) {
+    await t.test(`the receipt says the close is saved for the next wake (comments ${can})`, async (st) => {
+      const page = await pressed(st, { comments: { can } }); if (!page) return;
+      await wakeStatus(page);
+      const line = flat(await page.locator("#sent .sent-line").textContent());
+      assert.doesNotMatch(line, /wake was sent/i, "the receipt of a close says a wake was sent: " + line);
+      assert.doesNotMatch(line, /no session was told|fail|not saved|not sent|Telling/i, "the receipt of a close reads as a failure or as still sending: " + line);
+      assert.match(line, /\bsaved\b/i, "the receipt does not say the close is saved: " + line);
+      assert.match(line, /next wake/i, "the receipt does not say the session files the close at its next wake: " + line);
+    });
+  }
+
+  await t.test("Undo puts the kept answer back and sends no comment", async (st) => {
+    const page = await pressed(st); if (!page) return;
+    const before = (await sent(page)).length;
+    await page.click("#undoBtn");
+    assert.ok(await holds(page, (id) => !(window.__answers()[id] || {}).act, it.id), "Undo did not take the close back");
+    await waitFrames(page);
+    assert.deepEqual((await answers(page))[it.id], prior[it.id], "Undo did not put the kept answer back");
+    assert.equal((await sent(page)).length - before, 0, "the Undo of a quiet close sent a comment");
+  });
+
+  await t.test("a refused write keeps no draft and sends no comment", async (st) => {
+    const page = await pressed(st, { failSet: true }); if (!page) return;
+    await page.locator("#barStatus", { hasText: "Not saved (denied)" }).waitFor();
+    assert.equal(await page.evaluate((id) => !!state.draft[id], it.id), false, "a refused close kept a draft, so a later Send closes the item unasked");
+    assert.equal((await sent(page)).length, 0, "a refused close sent a comment");
+  });
+
+  // A Send that holds this close and another answer: one comment, which names the answer alone. Its Undo names that answer alone too.
+  await t.test("a Send of the close and another answer sends one comment, naming the answer only", async (st) => {
+    const page = await open(st, { items: [it, other], answers: prior, clock: LOAD_AT, storage: { "waiting.draft": JSON.stringify({ [it.id]: { act: "close" } }) } }); if (!page) return;
+    await choose(page, other, "b");
+    await send(page);
+    await page.waitForFunction(() => !state.sending);
+    assert.ok(await closed(page), "setup: the Send did not write the close");
+    assert.equal((await answers(page))[other.id].choice, "b", "setup: the Send did not write the other answer");
+    const texts = (await sent(page)).map((s) => s.text);
+    assert.equal(texts.length, 1, `the mixed Send made ${texts.length} comments, not one`);
+    assert.doesNotMatch(texts[0], /question closed|closes-only/, "the comment names the close: " + texts[0]);
+    assert.match(texts[0], /Items: 2 b\b/, "the comment does not name the other answer: " + texts[0]);
+    await page.click("#undoBtn");
+    await page.waitForFunction(() => window.__sent.length === 2);
+    const undone = (await sent(page))[1].text;
+    assert.match(undone, /Items: 2 are open again/, "the Undo of a mixed Send does not name the answer alone: " + undone);
+    assert.doesNotMatch(undone, /closes-only/, "the Undo of a mixed Send names the close's owner: " + undone);
+  });
 });
 
 // Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
@@ -9438,6 +9500,8 @@ for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
     else assert.ok(Date.parse(ups[0].body.dismissed) >= Date.parse(newest(asks)), "dismissed is earlier than a record of the thread");
     const bad = await page.evaluate(() => window.__log.filter((l) => (l[0] === "set" || l[0] === "delete") && l[1] === "asks").map((l) => l[0] + " " + l[2]));
     assert.deepEqual(bad, [], "the press made set or delete writes");
+    await waitFrames(page);
+    assert.equal((await sent(page)).length, 0, "That answers it on an ask sent a comment");
     for (const a of asks) {
       const kept = await storedAsk(page, a.id) || a;
       assert.deepEqual([kept.text, kept.reply], [a.text, a.reply], `the press changed the words of ${a.id}`);
