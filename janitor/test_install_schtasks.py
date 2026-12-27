@@ -81,7 +81,7 @@ def make_blind_git(folder):
 
     A list-form `subprocess.run(["git", ...])` never reaches `git.cmd` on Windows,
     because CreateProcess appends only `.exe` when it resolves a bare command from a
-    list. See decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md."""
+    list. See decisions/windows-list-argv-skips-shim.md."""
     os.makedirs(folder, exist_ok=True)
     script = os.path.join(folder, "git")
     write(script, "#!/bin/sh\necho 'blind git: no answer' >&2\nexit 128\n")
@@ -213,7 +213,7 @@ class RefusesWhenWorktreeStatusIsUnreadable(unittest.TestCase):
         os.name == "nt",
         "Windows CreateProcess resolves a list-form subprocess call by appending "
         "only .exe, so this PATH-shadowing git.cmd stand-in is never reached. "
-        "See decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md.",
+        "See decisions/windows-list-argv-skips-shim.md.",
     )
     def test_unreadable_worktree_status_refuses_too(self):
         repo = os.path.join(ROOT, "unreadable_repo")

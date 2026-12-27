@@ -862,7 +862,7 @@ in the rollup's `scope-skips` with `["pr_full"]`.
 ```yaml
       - name: Upload the results of a red run
         if: ${{ failure() }}
-        uses: actions/upload-artifact@<full-sha>  # v4.x.x
+        uses: actions/upload-artifact@<full-sha>  # v7.x.x
         with:
           name: browser-results-${{ matrix.shard }}
           path: test-results/

@@ -236,8 +236,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        is a refusal. On the desktop tool, each desktop record is judged by
                        guard_merge._desktop_archive_hit, also beside a cloud record: a parentSessionId or a live step lease
                        makes it a lane; a lane with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull
-                       request, a branch is refused unless it is in the local origin/main, read in the record's
-                       worktreePath or cwd. A leased target is also judged by the reads above, on the lease's step and repo.
+                       request, the branches judged are the record's label, the one its own worktree has or had, and the
+                       label and folder name with `worktree-` or `claude/` in front, read in the record's clone. Each tip
+                       must be in the local origin/main, or an `archive/<name>` copy on origin must equal or contain it;
+                       with no branch found, only such a copy passes. A failed read refuses. A leased target is also judged by the reads above, on the lease's step and repo.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
@@ -540,6 +542,7 @@ Other tools, in `judge` order:
   run-cancel           deny. Text: hooks/guard_run_cancel.py
   pr-close-needs-reason
                        deny. Text: hooks/guard_pr_close.py
+  amend-pushed         deny. Text: hooks/guard_amend.py
   gh-token-print      deny. Text: hooks/guard_gh_token_print.py
   pr-body-empty-edit-guard
                        deny. Text: hooks/guard_merge.py
@@ -628,7 +631,7 @@ if sys.path[:1] != [_HERE]:
 
 # The rule families in import order: each one imports only guard_core and the families before it.
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
-                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_pr_close", "guard_review_log", "guard_frozen", "guard_env",
+                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_pr_close", "guard_amend", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
                    "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_builder_js_merge", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
@@ -775,6 +778,8 @@ while True:
         import guard_run_cancel  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_pr_close"
         import guard_pr_close  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
+        _loading = "guard_amend"
+        import guard_amend  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_review_log"
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
@@ -867,6 +872,7 @@ while True:
             _mktemp_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _verb_written_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             readonly_write_hit,
+            READONLY_GIT_OPTION_REASON,
             READONLY_SHELL_WRITE_REASON,
         )
         _loading = "guard_model_cap"
@@ -2129,7 +2135,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
             matched = readonly_write_hit(text, cwd, session_id)
             if matched:
-                refuse(tool, "deny", "readonly-shell-write", READONLY_SHELL_WRITE_REASON, matched)
+                detail = getattr(matched, "detail", None)   # a git option's refusal names the option
+                readonly_reason = READONLY_GIT_OPTION_REASON % detail if detail else READONLY_SHELL_WRITE_REASON
+                refuse(tool, "deny", "readonly-shell-write", readonly_reason, matched)
 
     # 8. The agent model cap. The PATH comes from `shell_write_hit`, the same reader the frozen path
     # uses, so a redirect, a `tee`, a `sed -i` and a heredoc header all read as writes, while the text

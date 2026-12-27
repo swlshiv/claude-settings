@@ -96,7 +96,7 @@ review log. Run in order, in `<checkout>`:
      "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
      "pulls": [{"number", "title", "branch"?, "draft"?, "createdAt"?, "held"?, "reviewLog"?, "head"?, "url"?, "checks"?, "session"?}],
      "branches": [{"name", "updatedAt"?}],
-     "sessions": [{"id", "session_status", "tags", "status_bucket"?}],
+     "sessions": [{"id", "session_status", "tags", "status_bucket"?, "title"?}],
      "items": [{"n", "status", "home", "lane"?}],
      "ledger"?: {"readAt": "<ISO time>", "rows": [{"number", "act", "owner", "ageHours", "red", "blockedOn"}]}}
 
@@ -116,7 +116,9 @@ review log. Run in order, in `<checkout>`:
   `title` and `mergedAt` (GitHub's `merged_at`, an ISO time with a zone), which the Recently landed list draws; a missing one reads "not read". Triage's live-file brief must fill it; see "A merge marks a step".
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
-  it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
+  it is optional, and a row without it reads as not completed. `title` is list_sessions' session title, copied as it comes; it
+  is optional. The open pull list heads a session's group with it, less its status code and repo mark. A missing or bad
+  `title` leaves the group named by a branch. The upkeep list reads the rows for steps
   in progress and for lanes to archive. The build also reads the live `step-<slug>` leases on origin (`read_step_leases`): each
   marks its step live in `liveSteps` and `sessionSteps`, never in `liveRows`. A failed lease read adds nothing and `leaseWhy`
   says why. Cost: the processes `lease.tips` starts and one `git remote get-url`, unmeasured, once per build run whose live file reads and

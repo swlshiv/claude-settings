@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """At Stop, refuses once when this session wrote a memory file whose section has no valid `home:` line. A valid line is `process-only` or the path of a tracked file. Without it, a ruling kept only in memory would be lost.
 
-Decision `memory-is-never-a-rulings-only-home` (`docs/decisions/memory-is-never-a-rulings-only-home.md`),
+Decision `memory-never-rulings-only-home` (`docs/decisions/memory-never-rulings-only-home.md`),
 "The ruling", names the defect this closes: an orchestrator's auto-memory can hold a ruling the owner gave that
 reaches no tracked file in the repo. This hook is the Stop hook that record's line "`hooks/ruling_home.py`,
 a Stop hook, enforces it" names, and its bullets are the rules the hook reads. The "(item N)" marks below
@@ -628,7 +628,7 @@ def run(hook):
 
     named = "; ".join("%s (%s)" % (name, label) for name, label in findings)
     return ("Ruling home: this turn's memory names no tracked home for %s. %s "
-            "(decision memory-is-never-a-rulings-only-home)" % (named, REMEDY))
+            "(decision memory-never-rulings-only-home)" % (named, REMEDY))
 
 
 def main():

@@ -9,7 +9,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Read the o
 | --- | --- |
 | `snippets.md` | you write a workflow: the commands and the YAML |
 | `merge.md` | you merge, queue, batch or fix a red batch: with a merge queue, without one, and in the cloud |
-| `platforms.md` | a job uses a Mac, a browser, a package cache, a container, a secret or a release |
+| `platforms.md` | code or a job differs per system, or a job uses a Mac, a browser, a package cache, a container, a secret or a release |
 | `../ios-apps/ci.md` | the repo ships an iPhone app: Xcode, simulators, screenshots of an app, signing |
 
 Each repo keeps its own CI facts, such as its job names, its check scripts and its own rulings, in its
@@ -271,6 +271,9 @@ lint is owed.
     so the proof also reads the flag that says the shards ran.
     A red queue run may come from an entry ahead of yours. Read `merge.md`, "A red queue run", before you call a red
     yours or a flake.
+    A step that only keeps a measurement, a trace or a log for later takes `continue-on-error: true`. A step whose
+    file a later job needs does not take it, and whoever reads such a file treats a missing one as missing, never as zero.
+    A step that runs only on a red job does not need it.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
@@ -616,3 +619,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     on, does the script treat merge_group as a diff event, and does a check compare each path list with the files the
     suite loads, both ways? A strict run reads this row as `unknown - no reading` until the row is read, and that is meant.
     <!-- hand:ci-queue-narrowing n/a -->
+24. In a public repo, does no job run on a self-hosted runner? Read each `runs-on:`, its matrix and its variables. One that
+    does passes only where a record holds the owner's grant for it, and
+    `gh api repos/<owner>/<repo>/actions/permissions/fork-pr-contributor-approval` reads `all_external_contributors`
+    (decision `mac-runner-try`). A private repo answers n/a. <!-- hand:ci-self-hosted n/a -->

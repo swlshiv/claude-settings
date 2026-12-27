@@ -32,7 +32,7 @@ that is idle, and that the owner did not boot (decision
 `sweep-shuts-down-idle-simulators`, the sweep stops idle simulators).
 
 The sweep never runs code that your repository supplies, not even an npm
-script such as `reap:worktrees` (decisions `the-janitor-is-one-machine-wide-sweep`
+script such as `reap:worktrees` (decisions `janitor-one-machine-wide-sweep`
 and `uniform-over-variants`). It reads one file from your repository, and it
 reads that file as data.
 
@@ -46,7 +46,7 @@ The sweep reads the state of each subject. It matches no list of names.
 A branch is reapable when the default branch already contains it, OR when
 `git cherry` finds every patch on the default branch. The sweep keeps a branch,
 and names it as the only copy, when a patch survives that test and no remote ref
-carries the branch. See decision `a-branch-is-redundant-by-patch-not-by-ancestry`
+carries the branch. See decision `branch-redundant-by-patch`
 (a branch is redundant by patch).
 
 The sweep resolves your default branch in this order: `origin/HEAD`, then
@@ -64,7 +64,7 @@ It takes at most 50 branches a repository a run, longest idle first. `noArchive`
 or `protectedPrefixes` in `.claude/janitor.json`, or a `.no-archive` file in the
 primary checkout or in the branch's tip commit, keeps a branch out. `git gc`
 resets the idle clock, so a branch may stay up to 24 hours longer. The other
-keeps are in decision `a-branch-is-redundant-by-patch-not-by-ancestry`, "An
+keeps are in decision `branch-redundant-by-patch`, "An
 only-copy branch with no worktree".
 
 ## How it picks repositories
@@ -149,7 +149,7 @@ The sweep keeps a worktree that a live session stands in.
 The sweep keeps a worktree that holds a lock, and it names the holder, then any
 failed read of an agent lock. A stale
 Claude agent lock does not keep the worktree. The lock forms and the stale test
-are in decision `the-janitor-is-one-machine-wide-sweep` (the janitor is one
+are in decision `janitor-one-machine-wide-sweep` (the janitor is one
 machine-wide sweep), "A stale agent lock does not keep a worktree".
 
 A stale agent lock frees the worktree for the other checks. `--confirm` then
@@ -320,7 +320,7 @@ or check is KEEP.
 before the delete. A folder that changed since the preview is kept. A folder
 that became a link is refused, and a link inside a husk is removed as a link.
 An error keeps the folder and is reported. The proof rules are in decision
-`the-janitor-is-one-machine-wide-sweep` (the janitor is one machine-wide
+`janitor-one-machine-wide-sweep` (the janitor is one machine-wide
 sweep), "Leftover folders are deleted only when proven twice".
 
 This tier runs per repository, so `sweep: false` opts it out.

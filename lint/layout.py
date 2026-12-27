@@ -162,10 +162,11 @@ def legacy(name):
 
 
 # An origin repo_name may read: github.com in https, ssh and scp form, a port after the host allowed, or the
-# /git/<owner>/<name> path of a cloud session's git proxy. The path is exactly owner/name, `.git` and trailing
+# /git/<owner>/<name> path of a cloud session's git proxy on a loopback host (no other host, no folder path).
+# The path is exactly owner/name, `.git` and trailing
 # slashes optional; git_reads.origin_slug reads the owner/name.
 GITHUB = re.compile(
-    r"(?:^|[/@])github\.com(?::\d+)?[:/]+[^/\s]+/[^/\s]+?(?:\.git)?/*$|/git/[^/\s]+/[^/\s]+?(?:\.git)?/*$")
+    r"(?:^|[/@])github\.com(?::\d+)?[:/]+[^/\s]+/[^/\s]+?(?:\.git)?/*$|://(?:[^/@\s]*@)?(?:127\.0\.0\.1|localhost)(?::\d+)?/git/[^/\s]+/[^/\s]+?(?:\.git)?/*$")
 
 
 def _hooks_module(name):
@@ -979,10 +980,13 @@ def shared_resources(root):
     """[{name, owner, preflight, holds}] from the "shared-resources" key of `root`'s extras file, [] when
     it has none. owner is `<gh-owner>/<repo>`; preflight and holds are paths inside the owner repo. When
     `root` is the owner, its preflight file must exist. LayoutError names the extras file and the entry."""
-    found = _repo_keys(root).get(SHARED_RESOURCES)
+    where = layout().get("extras", "")  # from the root: an error is quoted where a machine's own paths must not go
+    try:
+        found = _repo_keys(root).get(SHARED_RESOURCES)
+    except LayoutError as err:
+        raise LayoutError(str(err).replace(_extras(root), where)) from err
     if found is None:
         return []
-    where = _extras(root)
     if not isinstance(found, list):
         raise LayoutError("%s: %s is not a list" % (where, SHARED_RESOURCES))
     names = set()

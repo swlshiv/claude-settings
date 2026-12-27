@@ -674,7 +674,7 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   claude.md or mechanically idk or a judge that scans and says hey you yappin too much)". The reply
   judge gains one item: a reply longer than its reader needs, judged by who reads it, never by a word
   count (R37). It flags and never refuses. Home: agents/*.md; decisions agent-model-cap and
-  reply-judge-samples-never-refuses.
+  reply-judge-never-refuses.
 
 - **R38. The repeat judge skips its own thread and marks without blocking.** Read 13:00 CST Nov 11:
   decision owner-feedback-inbox, Repeats (owner 2026-11-01 17:57 CST, "a model's meaning match, no
@@ -703,7 +703,7 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
      like how it identifies when shared mistakes and other stuff happens". The reply judge gains one
      item: a reply that names a flaw in a ruling but leaves it to the owner's authority, with no measure
      or fix. It flags, like its other items, and never refuses.
-  Home: decision question-form; decision reply-judge-samples-never-refuses; rule
+  Home: decision question-form; decision reply-judge-never-refuses; rule
   outcomes-stale-decision-protocol.
 
 - **R44. Child repos follow claude-settings, with cited exceptions only.** Owner 14:05 CST Nov 11: "on

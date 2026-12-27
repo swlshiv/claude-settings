@@ -12,6 +12,9 @@ release. Prices, limits and labels were read on 2026-12-24. Read them again befo
 - `-large` and `-xlarge` runners bill in public repos too.
 - An image does not hold every tool. `ubuntu-24.04` had no zsh. The Mac images our repos use had no XcodeGen. Guard each
   install with `command -v`.
+- **Code that differs per system.** Give each act one function, with one part per system beside it (decision
+  `tool-names-one-table`). Take the system as an argument, so that a Linux test runs each branch. A fake proves the
+  caller, never the part. Record a part that no runner runs as not proven by CI.
 
 ## Mac runners
 
@@ -23,8 +26,8 @@ For any Apple build or test, also read `../ios-apps/ci.md`.
 - **Count the slots.** All repos of one account share the macOS slots: 5 on Free, Pro and Team, 50 on Enterprise, larger
   Macs included. Read the account's plan. Never copy the number from another repo. `max-parallel` caps one matrix in one
   run only. Two runs at once can still take every slot, so leave some free for the runs that gate a merge.
-- **A second platform may run less often.** Where the same suite also runs on Linux, its Mac run may be weekly and by
-  hand, outside the required check, with an issue on red.
+- **A second platform may run less often.** Where the same suite also runs on Linux, its Mac or Windows run may be
+  weekly and by hand, outside the required check, with an issue on red.
 
 **Never let a step-level skip start a Mac.** The runner still starts, and still bills. Two forms work:
 
