@@ -675,7 +675,8 @@ CONSULT_STOP_FACTS = ("A run counts when the question cites its agent id on a `R
 
 def consultant_sent(records, where):
     """True when `records` hold a delivered send, by the session itself, to the consultant's lease id in the checkout `where`
-    (own_session.lease_send_id, `_transcript.send_targets`, `_transcript.delivered_tool_use_ids`). Cost: one local
+    (own_session.lease_send_id, `_transcript.send_targets`, `_transcript.delivered_tool_use_ids`), or a mail to that id
+    that a `mail status` result shows taken (`_transcript.mail_sends`, `mail_taken_ids`). Cost: one local
     `git for-each-ref`, no network; the records are held already."""
     import own_session
     import _transcript
@@ -683,8 +684,12 @@ def consultant_sent(records, where):
     if not sid:
         return False
     delivered = _transcript.delivered_tool_use_ids(records)
-    return any(use.get("id") in delivered and sid in _transcript.send_targets(use)
-               for rec in records if not rec.get("isSidechain") for use in _transcript.tool_uses(rec))
+    if any(use.get("id") in delivered and sid in _transcript.send_targets(use)
+           for rec in records if not rec.get("isSidechain") for use in _transcript.tool_uses(rec)):
+        return True
+    taken = _transcript.mail_taken_ids(records)
+    return any(mid in taken and sid in _transcript.mail_targets(addr)
+               for sends in _transcript.mail_sends(records).values() for mid, addr, _ in sends)
 
 
 def consult_gap(records, questions, where=""):
@@ -692,8 +697,8 @@ def consult_gap(records, questions, where=""):
     option labels). Any one of these backs it: a line `Owner-only: <reason>` with a listed reason
     (question_form.CONSULT_EXEMPT_REASONS); a `Refuter: <agent id>` in its text that names a finished refuter run of the session
     (finished_refuter_runs: a background run counts once it finished); a finished refuter run whose whole brief holds every
-    option label, compared folded (a question with no label is never backed this way); a delivered send to the consultant,
-    which backs every question. Cost: `records` are held; the one local git read of the consultant lease starts only when
+    option label, compared folded (a question with no label is never backed this way); a delivered send or a taken mail to the
+    consultant, which backs every question. Cost: `records` are held; the one local git read of the consultant lease starts only when
     a refuter run leaves a question unbacked, and once for the call."""
     _search_claims()
     import question_form

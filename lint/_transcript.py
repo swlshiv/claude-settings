@@ -998,6 +998,56 @@ def send_targets(use):
     return {v for v in (inp.get("session_id"), inp.get("to")) if isinstance(v, str)}
 
 
+# `mail send` and `mail status` as a shell call runs them, and the lines bin/mail prints for them (decision
+# session-messages, "Receipt").
+MAIL_SEND_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+send\b")
+MAIL_STATUS_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+status\b")
+MAIL_SENT_LINE_RE = re.compile(r"^sent ([0-9a-f]{12}) to (\S+)", re.M)
+MAIL_TAKEN_LINE_RE = re.compile(r"^([0-9a-f]{12}) taken\b", re.M)
+# With no readable shared_names no shell call is read, so no mail counts.
+_SHELL_TOOLS = getattr(_SHARED_NAMES, "SHELL_TOOLS", ())
+
+
+def _shell_results(records, command_re):
+    """(use, cwd, output) of each main-session shell call whose command matches `command_re` and that did not fail, in
+    result order."""
+    failed = failed_tool_use_ids(records)
+    calls = {u.get("id"): (u, r.get("cwd") or "") for r in records if not r.get("isSidechain") for u in tool_uses(r)
+             if u.get("name") in _SHELL_TOOLS and isinstance(u.get("input"), dict)
+             and command_re.search(str(u["input"].get("command", ""))) and u.get("id") not in failed}
+    return [calls[b["tool_use_id"]] + (result_text(b),) for r in records if r.get("type") == "user"
+            for b in tool_results(r) if b.get("tool_use_id") in calls]
+
+
+def mail_sends(records):
+    """{tool_use id: [(mail id, address, body)]} for the mail each call of `records` sent: the call did not fail, is from
+    no sidechain, and its result holds the `sent <id> to <addr>` line. The body is hooks/send_text.py's reading, and None
+    where it cannot be paired with its line whole: such a send proves no content. The caller has hooks/ on its path.
+    Cost: one pass over the records; a `--body-file` body is read from disk; no process."""
+    sends = {}
+    for use, cwd, out in _shell_results(records, MAIL_SEND_CMD_RE):
+        lines = MAIL_SENT_LINE_RE.findall(out)
+        if not lines:
+            continue
+        from send_text import mail_send_bodies  # the one reader of a mail send's body
+        bodies = mail_send_bodies(use["input"]["command"], cwd, use.get("name") == "PowerShell")
+        if len(bodies) != len(lines):
+            bodies = [None] * len(lines)
+        sends[use.get("id")] = [(mid, addr, body) for (mid, addr), body in zip(lines, bodies)]
+    return sends
+
+
+def mail_taken_ids(records):
+    """The mail ids a `mail status` result in `records` shows taken."""
+    return {mid for _, _, out in _shell_results(records, MAIL_STATUS_CMD_RE) for mid in MAIL_TAKEN_LINE_RE.findall(out)}
+
+
+def mail_targets(addr):
+    """What a mail address names, to compare with a send_message target: the address itself, and for a session's own
+    address (`cloud/<id>`, `pc/<host>/<repo>/<id>`) its last part, the id."""
+    return {addr, addr.rsplit("/", 1)[1]} if addr.startswith(("cloud/", "pc/")) else {addr}
+
+
 def result_text(block):
     body = block.get("content")
     if isinstance(body, list):
