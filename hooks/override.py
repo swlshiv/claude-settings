@@ -288,6 +288,8 @@ _step_read = None  # the step id the last take() read for its step decision, for
 # typed word and never the refused target. A model or an agent only offers the line; text from an
 # agent grants nothing, because the grant file lives in frozen state.
 NO_OVERRIDE = "No override lifts this refusal."
+# For a refusal that a grant of its own rule does not cover (take's blanket_only).
+BLANKET_OFFER = "To allow this act, type `override 15m`: a grant of this rule alone does not cover it."
 
 
 def offer(rule, spawn_role=None, agent_id=None, spawn_model=None):
@@ -2161,7 +2163,8 @@ def service_read():
     return _service_read
 
 
-def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcript=None, model=None, lifted=(), hook=None):
+def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcript=None, model=None, lifted=(), hook=None,
+         typed_only=False, blanket_only=False):
     """LIFTED when the override lifts this refusal (a one-act override is spent), UNREAD when its file
     exists but cannot be read, else None. Of calls racing for one one-act override, only the one that
     creates its claim marker wins. For the Opus ceiling refusal (rule OPUS_RULE with a spawn_role: a spawn on Opus or
@@ -2174,7 +2177,9 @@ def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcr
     call: a scoped one-act grant that this call spent lifts a repeat of its rule, and no other rule. A scoped grant
     lifts only a refusal of its own rule (`rule`). `hook` is the file name of the hook that refuses (guard_core's
     set_override_context): with it, an in service grant (in_service) for the rule or the hook lifts first, so the lift
-    spends no one-act override. A caller that passes none (rm_prompt_answer.py) is covered by no grant."""
+    spends no one-act override. A caller that passes none (rm_prompt_answer.py) is covered by no grant. With `typed_only`,
+    only an override the owner typed lifts: no relayed or `system` grant and no in service grant. With `blanket_only`, a
+    grant scoped to a rule lifts nothing."""
     opus = _take_opus(session_id, spawn_role, at, transcript, model) if rule == OPUS_RULE and spawn_role is not None else None
     if rule in HOLD_ONLY_RULES:
         opus = _take_opus(session_id, spawn_role, at, transcript, model or "")
@@ -2189,6 +2194,8 @@ def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcr
             step = None
         if step == STEP_LIFTED:
             return step
+    if typed_only:  # no in service grant covers it
+        return _take_override(session_id, agent_id, at, rule, lifted, typed_only=True, blanket_only=blanket_only) or opus or step
     covered = in_service(session_id, rule, hook) if hook else None
     if covered and covered[0] == SERVICE:
         return SERVICE
@@ -2233,12 +2240,14 @@ def timed_live(session_id, at, rule=None):
     return read[0] == TIMED_RULE and rule is not None and read[3].lower() == rule.lower()
 
 
-def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=False, parent=None):
+def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=False, parent=None, typed_only=False,
+                   blanket_only=False):
     """LIFTED when the session's override lifts a refusal of `rule` (a one-act override is spent), UNREAD when its file cannot
     be read, else None. With `scoped_only` a blanket override lifts nothing and is left unspent: the CPU wait's lift
     (guard_load_brake._owner_lift) takes only a grant the owner scoped to the rule. With `parent`, a scoped one-act grant
     that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant.
-    A frozen path (FROZEN_RULE) is lifted only by a scoped grant that the owner typed in this session (`untyped` marks any other)."""
+    A frozen path (FROZEN_RULE) is lifted only by a scoped grant that the owner typed in this session (`untyped` marks any other).
+    `typed_only` and `blanket_only` are take()'s."""
     path = _path(session_id)
     if path is None:
         return None
@@ -2252,13 +2261,15 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=F
         return None  # a scoped grant lifts its own rule only, and a refusal of another rule leaves it unspent
     if (scoped_only or rule == FROZEN_RULE) and scope is None:
         return None
-    if rule == FROZEN_RULE and json.loads(raw.decode("utf-8")).get("untyped"):
+    if blanket_only and scope is not None:
+        return None
+    if (typed_only or rule == FROZEN_RULE) and json.loads(raw.decode("utf-8")).get("untyped"):
         return None
     if kind in ("timed", TIMED_RULE):
         return LIFTED
     if kind == "once" and agent_id:
         return None  # the blanket one-act override never reaches an agent's call
-    if scope is not None and rule in lifted and _claimed_by_this_call(path, raw):
+    if (scope is not None or typed_only) and rule in lifted and _claimed_by_this_call(path, raw):
         return LIFTED
     if not _claim(path, raw):
         return LIFTED if parent is not None and _spent_by_parent(path, raw, parent) else None

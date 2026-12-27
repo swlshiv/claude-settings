@@ -155,7 +155,7 @@ Not built:
 - A spawn that the fill leaves with no model is refused under two conditions. `CLAUDE_CODE_SUBAGENT_MODEL` is unset or empty in the guard's environment. No `agents/*.md` file in the pointer checkout names the role with a `model:` pin in its frontmatter. For this refusal a spawn with no role counts as general-purpose; the fill gives it nothing. The remedy is "name the role's model", with the row's model beside it unless the row is haiku. A Workflow `agent()` call with a literal `agentType` that has a row and no `model` runs the Workflow default, because the agent file's pin does not reach it. It passes only when `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` names that row's model; an unset default refuses it. No override lifts this refusal.
 - With no pointer checkout the rule stands down and logs nothing. A table or agents folder in the pointer checkout that cannot be read passes the spawn and logs one `agent-role-model-unread` line, which `lint/guard_log_report.py` counts as a note for that rule.
 - Every agent file pins its role's model (`lint/check_agent_models.py` fails a file with no pin or an empty one; skills carry no pin), because the pin beats the env default. A per-spawn model beats the pin, the hook's filled one too; a builder on Opus needs its model set per spawn and the owner's timed Opus override; a builder's third try runs the pin (Sonnet).
-- The override lifts an above-row refusal (owner, 2026-11-01 17:25 CST, item 127, pick a; `never_lifted` in `hooks/guard.py` no longer reads it). No override lifts the no-model refusal (`owner-override`, the model guards).
+- The override lifts an above-row refusal (owner, 2026-11-01 17:25 CST, item 127, pick a; `never_lifted` in `hooks/guard.py` no longer reads it). Only an override the owner typed lifts the no-model refusal (`owner-override`, owner 14:34 CST Dec 26, 2026).
 
 Cost: one read of this record per spawn (unmeasured). A spawn with no model adds one read of the agent files (unmeasured). No process starts, and no file is written but the unread line. Kind of risk: incident. Landed 2026-10-30.
 
@@ -329,8 +329,8 @@ model is refused, and the owner's typed override lifts it, the same for Sonnet a
 under the 2026-10-21 grant). An Agent or Task spawn that sets model opus is refused under
 `agent-model-cap`, unless a standing grant covers it. A standing grant is one of: the role Plan, the role designer
 (the 2026-10-26 grant above), or the role refuter (decision `plan-refuter`). An Explore has none, with or without the `Audit:` marker (owner, typed 22:29 CST Dec 13, 2026). A reviewer's round 3 is no standing grant, so
-it is refused. An override, a held model that his words name for the spawn's model (decision `owner-override`), or a step grant that names the model lifts the spawn refusal. The ask on a settings write under the same
-id stays outside every override. The refusal fires only on an Opus spawn, so it stops a fan-out only where Opus was
+it is refused. An override, a held model that his words name for the spawn's model (decision `owner-override`), or a step grant that names the model lifts the spawn refusal. Only an override the owner typed lifts the refusal of a settings write under the
+same id (decision `owner-override`, owner 14:34 CST Dec 26, 2026). The refusal fires only on an Opus spawn, so it stops a fan-out only where Opus was
 asked for. A justification line is written after the model is chosen, so it defends the choice; the one line
 before dispatch (`roles-opus-shaped-say-so`) names the reason before the choice, so it stays. The ask on a
 write that changes the fallback stays: a write is a standing change, not a dispatch. The Opus refusal and the role row read

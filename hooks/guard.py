@@ -23,8 +23,8 @@ The rules below are the owner's global CLAUDE.md made mechanical. Each refusal a
 logs its rule name. A rule added to a family module is indexed in that module's `Rule index:`
 header section, not here (decision guard-split-by-family). The rule names here are listed in the order `judge_shell` and `judge` check them. The first match wins, unless an override
 lifts it: then the call is allowed and no later rule runs, so `never_lifted` checks the acts no
-override lifts first. load-brake and the lane-start rules differ: a lift skips only that rule, and the later rules still
-judge the call. The reason text of a
+override lifts first. load-brake, the lane-start rules, and every rule of a call that holds an act only a typed override
+lifts differ: a lift skips only that rule, and the later rules still judge the call. The reason text of a
 rule is the constant it emits. Its limits are in its decision, or in the comment above its code.
 
 Every tool the guard judges, first of the refusals (`judge`, after the Read and Grep exit,
@@ -41,7 +41,7 @@ set_override_veto and session_home_keep):
 Shell tools (Bash, PowerShell), in judge_shell order:
   builder-diff         deny. A builder commit or push whose diff holds a test path, judged
                        against the commits the builder made and its working tree. The reason gives
-                       the undo route and names no path. No override lifts it. SubagentStop
+                       the undo route and names no path. Only a typed override lifts it. SubagentStop
                        (`judge_stop`) refuses the builder's first stop the same way; a second stop
                        passes.
                        (builders-cannot-edit-tests)
@@ -450,7 +450,7 @@ Other tools, in `judge` order:
                        the round forms, `Fix check`, `Round N of 3 (fix check)` and the role-model
                        sentence. An unread record
                        passes and is noted as `agent-role-model-unread`. The general override lifts an
-                       above-row refusal; no override lifts the no-model refusal. A Workflow
+                       above-row refusal; only a typed one lifts the no-model refusal. A Workflow
                        `agent()` call is judged as a spawn; one whose model or agentType the scan
                        cannot read is skipped, and an unread brief is judged as an empty brief.
                        (agent-model-cap)
@@ -603,11 +603,10 @@ next refused act through, or every refused act for a time. The narrower lift, th
 model for a spawn (a held model), lifts only the refusal of a spawn on that model, and so does a step grant on the lane's
 roadmap step whose words name it (decision agent-model-cap).
 A `frozen-path` refusal is lifted only by an override scoped to that rule, typed in the session itself, and only for the
-installed paths the owner named (guard_frozen.is_never_opened). No override lifts `git-env-set`, a kill of pid 0, 1 or -1, the
-role and model guards (the settings-write ask of `agent-model-cap`,
-the no-model refusal of `agent-role-model`, `roles-third-round-steps-up`, `builder-test-edit` and the other role guards),
-or `worktree-home`. `agent-model-floor` reads no override: only the owner's typed word for the model lifts it
-(owner_names_model). No override check reaches the missing-module deny, the `settings.json` deny list
+installed paths the owner named (guard_frozen.is_never_opened). Only an override the owner typed, never a relayed or in
+service one, lifts `git-env-set` and the role and model guards (the settings write of `agent-model-cap`,
+`agent-model-floor`, the no-model refusal of `agent-role-model`, `roles-third-round-steps-up`, `builder-test-edit`,
+`builder-diff` and the other role guards). No override lifts a kill of pid 0, 1 or -1 or `worktree-home`. No override check reaches the missing-module deny, the `settings.json` deny list
 or the `bin/rm` and `bin/merge` shims; each of those refusals says that no override lifts it. Every
 refusal that goes through refuse() ends with the line the owner types, or with that same sentence.
 The model judges (hooks/call_judge.py, hooks/prose_judge.py, hooks/sendmessage_state.py, and rule
@@ -2211,27 +2210,41 @@ def readonly_agent(payload) -> bool:
     return isinstance(kind, str) and kind.strip().lower().rsplit(":", 1)[-1] in roles
 
 
+# True while relayed_never_lifted reads never_lifted.
+RELAYED_READING = [False]
+
+
+def relayed_never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
+    """never_lifted for a relayed or in service grant: True also for an act only an override the owner typed lifts (a
+    git location variable, or a model or role guard). refuse() then takes no such grant, and a lift lets the later rules
+    judge the call."""
+    RELAYED_READING[0] = True
+    try:
+        return never_lifted(payload, tool, tool_input, cwd)
+    finally:
+        RELAYED_READING[0] = False
+
+
 def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: bool = False) -> bool:
     """True when the call holds an act no owner override lifts (decision owner-override): a
-    git location variable, a frozen path, a kill of pid 0, 1 or -1, a role or model guard, or a
-    worktree-home refusal. refuse() asks this before it spends an override, because a lifted act ends the
-    check, and the load brake asks it first, to leave such a shell or file write to its own rule.
+    frozen path, a kill of pid 0, 1 or -1, or a worktree-home refusal. refuse() asks this before it spends an override,
+    and the load brake asks it first, to leave such a shell or file write to its own rule.
+    relayed_never_lifted reads it for the narrower grants.
     `own_frozen` is set for the frozen-path rule's own refusal, so the owner's override opens the paths he named. For every
     other rule a frozen write holds the veto: a lift of theirs never carries one."""
     POWERSHELL_CALL[0] = tool == "PowerShell"
-    # role_model_check's above-row refusal is liftable (item 127 pick a); only its no-model refusal is never lifted.
-    floor_model, floor_role = floor_call(tool, tool_input)  # the owner's own word for that model leaves the floor out of this list (step 9)
-    if ((floor_model and not owner_names_model(payload, floor_model, floor_role)) or step_up_hit(tool, tool_input)
-            or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)
+    relayed = RELAYED_READING[0]
+    if ((relayed and _spawn_guard_held(payload, tool, tool_input))
             or worktree_home_hit(payload, tool, tool_input, cwd)):
         return True
     if tool in SHELL_TOOLS:
         raw = tool_input.get("command", "") or ""
         stripped = strip_heredoc_bodies(raw)
-        return bool(git_env_command_hit(raw, stripped) or frozen_write_hit(raw, cwd, own_frozen) or pin_hit(raw, stripped, cwd)
+        return bool(frozen_write_hit(raw, cwd, own_frozen) or pin_hit(raw, stripped, cwd)
                     or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))
-                    or (shell_write_hit(raw, cwd, is_settings_file) and cap_change(raw))
-                    or (agent_role(payload) == BUILDER_ROLE and builder_shell_test_hit(raw, stripped, cwd, tool)))
+                    or (relayed and (git_env_command_hit(raw, stripped)
+                                     or (shell_write_hit(raw, cwd, is_settings_file) and cap_change(raw))
+                                     or (agent_role(payload) == BUILDER_ROLE and builder_shell_test_hit(raw, stripped, cwd, tool)))))
     role = agent_role(payload)
     for target in write_targets(tool_input) if tool in WRITE_TOOLS else ():
         if own_frozen and is_frozen(target, cwd) and not is_never_opened(target, cwd):
@@ -2240,13 +2253,21 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: boo
                 return True
             cap_named = False
         else:
-            cap_named = is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input))
+            cap_named = relayed and is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input))
             if is_frozen(target, cwd):
                 return True
-        if ((role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
+        if ((role and relayed and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
                 or cap_named):
             return True
     return False
+
+
+def _spawn_guard_held(payload, tool: str, tool_input: dict) -> bool:
+    """True when a spawn breaks the model floor, the step-up or the no-model row. The above-row refusal of the role row is
+    not one (item 127 pick a). The owner's own word for a model leaves the floor out (step 9)."""
+    floor_model, floor_role = floor_call(tool, tool_input)
+    return bool((floor_model and not owner_names_model(payload, floor_model, floor_role)) or step_up_hit(tool, tool_input)
+                or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH))
 
 
 # The cite of the answered-claim refusal. The reason itself is built by answered_claim_hit (hooks/answered_claims.py).
@@ -2329,7 +2350,8 @@ def judge(payload) -> None:
         tool_input = filled
         guard_core.CALL_REWRITE.append(filled)
     guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd),
-                                 {"frozen-path": lambda: never_lifted(payload, tool, tool_input, cwd, own_frozen=True)})
+                                 {"frozen-path": lambda: never_lifted(payload, tool, tool_input, cwd, own_frozen=True)},
+                                 typed_only=lambda: relayed_never_lifted(payload, tool, tool_input, cwd))
     session_home_keep(payload, tool, cwd)  # rule session-home's record, kept before any refusal can end the call
     # 0, handoff-unread. After compaction, no call the guard judges runs from the main session until it reads its handoff.
     # Not in never_lifted: the owner may mean the call. A failed import of reread_check refuses as guard-crash at load.
@@ -2471,11 +2493,12 @@ def judge(payload) -> None:
     # 9b. Step-up: a reviewer's second round on Sonnet. A builder's third try has no step-up: it runs Sonnet, its role row (owner item 893). A reviewer's third round passes here on
     # Sonnet or Opus; the Opus ceiling (9d, opus_spawn_hit) then refuses Opus unless an override lifts it.
     step_up = step_up_hit(tool, tool_input)
+    step_up_lifted = False
     if step_up:
-        refuse(tool, "deny", "roles-third-round-steps-up", step_up, str(tool_input.get("model")))
+        step_up_lifted = refuse(tool, "deny", "roles-third-round-steps-up", step_up, str(tool_input.get("model")))
 
     # 9b3. The role model row: a spawn above its role's row, or with no model where nothing else sets one, is refused.
-    # The override lifts the above-row refusal and never the no-model one (never_lifted).
+    # Any override lifts the above-row refusal; only one the owner typed lifts the no-model one (never_lifted).
     # An unread table or agent folder passes and logs one line. Opus is judged at 9d.
     # The owner's model hold (his judged word for a model, held_model) is read for a spawn call only, and replaces the row
     # of the roles it covers with his model as the ceiling (role_hold_verdict).
@@ -2512,7 +2535,8 @@ def judge(payload) -> None:
     # and a step grant whose words name that model. A spawn with no role runs general-purpose.
     # No marker lifts a builder or an Explore on Opus (an Audit: marker lifts Explore only to Sonnet), so neither refusal names the literal-brief remedy.
     opus_model, opus_role, opus_unread = opus_spawn_hit(tool, tool_input)
-    if opus_model:
+    # A lifted step-up covers the ceiling on the same spawn's Opus: both refuse that one model choice. Never Fable.
+    if opus_model and not (step_up_lifted and "fable" not in opus_model.lower()):
         refuse(tool, "deny", "agent-model-cap",
                model_spawn_reason(opus_model, opus_role, tool_input.get("prompt"))
                + loop_where(tool_input, opus_role)
