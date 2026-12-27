@@ -17,11 +17,15 @@ profile, and a picker that cannot run, exit 0. A line of the check's own starts 
 Each fixture child has a real bare origin named claude-settings.git, so pick_check takes that profile, whose select
 is the child's own hooks/mutate_guard.py: here a stub that answers from rules.json and logs each start.
 """
+import glob
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,6 +36,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  rm_tree clears read-only git objects (testing/tracked_tree.py)
 sys.path.append(os.path.join(HERE, "..", "skills", "ci-hygiene"))
 import pick_check  # noqa: E402  the home of which added file needs no test
+import added_files  # noqa: E402  the home of REFUSES
 
 MODULE = os.path.join(HERE, "added_files.py")
 REFUSING = ("import sys; sys.path.insert(0, sys.argv[1]); import added_files; added_files.REFUSES = True; "
@@ -40,6 +45,11 @@ STUB = """import json, os, sys
 path = sys.argv[sys.argv.index("--tests-for") + 1]
 with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as handle:
     handle.write(path + "\\n")
+with open(os.environ["STUB_LOG"] + ".cwd." + str(os.getpid()), "w", encoding="utf-8") as handle:
+    handle.write(os.getcwd() + "\\n")
+if os.environ.get("STUB_WAIT"):
+    os.replace(os.environ["STUB_LOG"] + ".cwd." + str(os.getpid()), os.environ["STUB_LOG"] + ".waiting")
+    open(os.environ["STUB_WAIT"]).close()  # held until a writer opens the pipe
 if os.environ.get("STUB_BROKEN"):
     sys.exit(3)
 with open("rules.json", encoding="utf-8") as handle:
@@ -79,6 +89,8 @@ class AddedFiles(unittest.TestCase):
         self.addCleanup(tracked_tree.rm_tree, self.temp)
         self.log = os.path.join(self.temp, "picker.log")
         self.child = self.repo("claude-settings")
+        self.tmpdir = os.path.join(self.temp, "tmp")  # the check's own temp root: no other run writes into it
+        os.makedirs(self.tmpdir)
 
     def git(self, *args, root=None):
         done = subprocess.run(["git", *args], cwd=root or self.child, env=GIT_ENV, capture_output=True, text=True)
@@ -120,10 +132,24 @@ class AddedFiles(unittest.TestCase):
             json.dump({"pull_request": {"body": body}}, handle)
         argv = [sys.executable, "-c", REFUSING, HERE, self.child] if refuses else [sys.executable, MODULE, self.child]
         done = subprocess.run(argv, cwd=self.temp, capture_output=True, text=True, timeout=300,
-                              env=dict(GIT_ENV, BASE_SHA="origin/main", GITHUB_EVENT_PATH=event, STUB_LOG=self.log,
-                                       PYTHONDONTWRITEBYTECODE="1", **env))
+                              env=self.environment(event, **env))
         self.assertNotIn("Traceback", done.stderr, done.stderr)
+        self.assert_no_temp_left()
         return done.returncode, done.stdout
+
+    def environment(self, event, **env):
+        return dict(dict(GIT_ENV, BASE_SHA="origin/main", GITHUB_EVENT_PATH=event, STUB_LOG=self.log,
+                         TMPDIR=self.tmpdir, PYTHONDONTWRITEBYTECODE="1"), **env)
+
+    def assert_no_temp_left(self):
+        """No folder of the check is left in its temp root, and no folder that the picker ran in is left anywhere."""
+        left = glob.glob(os.path.join(self.tmpdir, "added-files-*"))
+        for marker in glob.glob(self.log + ".cwd.*") + glob.glob(self.log + ".waiting"):
+            with open(marker, encoding="utf-8") as handle:
+                folder = handle.read().strip()
+            if os.path.exists(folder) and not os.path.samefile(folder, self.child):
+                left.append(folder)
+        self.assertEqual(left, [], "the check left its temp clone behind: %s" % left)
 
     def starts(self):
         if not os.path.exists(self.log):
@@ -144,13 +170,13 @@ class AddedFiles(unittest.TestCase):
 
     def test_an_added_page_with_no_rule_is_named_and_only_warns_until_it_refuses(self):
         self.commit({"docs/design/blockers/blockers.html": "<p>Don't</p>\n"})
-        warned = self.check()
+        warned = self.check()  # as shipped
         refused = self.check(refuses=True)
         self.assert_gap(warned[1], "docs/design/blockers/blockers.html")
         self.assertRegex(warned[1], r"(?m)^::warning::added-files: .*docs/design/blockers/blockers\.html",
                          "a gap that only warns is no warning on the run, so a lane does not see it")
         self.assertIn("picker", warned[1], "the message does not give the mend")
-        self.assertEqual(warned[0], 0, "the first release fails the step, but it only warns")
+        self.assertEqual(warned[0], int(added_files.REFUSES), "the shipped exit on a gap does not follow REFUSES")
         self.assertEqual(refused[0], 1, "with REFUSES true a gap does not fail the step:\n" + refused[1])
         self.assertEqual(refused[1], warned[1], "the two releases print different text")
 
@@ -212,6 +238,19 @@ class AddedFiles(unittest.TestCase):
         self.assert_gap(out, "new.html")
         self.assertIn("new.html", self.starts(), "the control did not start the picker")
 
+    def test_a_change_that_adds_only_markdown_starts_no_picker(self):
+        self.commit({"docs/notes/a-note.md": "n\n"})
+        code, out = self.check(refuses=True)
+        self.assertEqual(out.splitlines(), ["added-files: the pull request adds no file that the test-pick row judges"])
+        self.assertEqual((code, self.starts()), (0, []), out)
+
+    def test_added_files_that_all_have_a_test_get_the_no_gap_line(self):
+        self.commit({"ok.py": "o = 1\n", "rules.json": json.dumps({"ok.py": ["test_base.py"]})})
+        code, out = self.check(refuses=True)
+        self.assertEqual(out.splitlines(), ["added-files: 1 added file(s), no gap"])
+        self.assertIn("ok.py", self.starts(), "the picker was not asked, so the line proves nothing")
+        self.assertEqual(code, 0, out)
+
     def test_a_repo_with_no_picker_passes_with_one_line(self):
         self.child = self.repo("no-picker")
         self.commit({"new.html": "n\n"})
@@ -219,6 +258,11 @@ class AddedFiles(unittest.TestCase):
         lines = [line for line in out.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1, "a repository with no picker does not get one line:\n" + out)
         self.assertRegex(lines[0], r"^added-files: ")
+        self.assertEqual(code, 0, out)
+        self.git("remote", "remove", "origin")
+        code, out = self.check(refuses=True, BASE_SHA="main")
+        self.assertEqual(len(out.splitlines()), 1, "a repository with no origin does not get one line:\n" + out)
+        self.assertRegex(out, r"^added-files: n/a, .*no origin")
         self.assertEqual(code, 0, out)
 
     def test_a_picker_that_cannot_run_warns_once_and_passes(self):
@@ -252,6 +296,7 @@ class AddedFiles(unittest.TestCase):
     def test_a_lane_behind_the_default_branch_is_still_judged_on_its_own_files(self):
         self.commit({"new.html": "n\n"})
         self.git("checkout", "-q", "main")
+        os.remove(os.path.join(self.child, "bare.py"))  # main deletes a file after the fork: the lane did not add it
         self.commit({"mains_own.html": "m\n"})
         self.git("push", "-q", "origin", "main")
         self.git("checkout", "-q", "lane")
@@ -259,9 +304,98 @@ class AddedFiles(unittest.TestCase):
         code, out = self.check(refuses=True)
         self.assert_gap(out, "new.html")
         self.assert_no_gap(out, "mains_own.html")
+        self.assert_no_gap(out, "bare.py")
         self.assertEqual(code, 1, out)
         self.assertEqual(self.git("rev-parse", "origin/HEAD", "origin/main", "HEAD"), before,
                          "the check moved a ref of the checkout, which a lane shares with other worktrees")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "SIGTERM and a named pipe are POSIX only")
+    def test_a_check_stopped_by_sigterm_leaves_no_temp_clone(self):
+        self.commit({"new.html": "n\n"})
+        pipe = os.path.join(self.temp, "release")
+        os.mkfifo(pipe)
+
+        def release():
+            try:
+                os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))
+            except OSError:  # no picker is left waiting
+                pass
+
+        self.addCleanup(release)
+        event = os.path.join(self.temp, "event.json")
+        with open(event, "w", encoding="utf-8") as handle:
+            json.dump({"pull_request": {"body": ""}}, handle)
+        waiting = self.log + ".waiting"
+        with open(os.path.join(self.temp, "out.log"), "w+", encoding="utf-8") as out:
+            run = subprocess.Popen([sys.executable, MODULE, self.child], cwd=self.temp, stdout=out, stderr=out,
+                                   env=self.environment(event, STUB_WAIT=pipe))
+            self.addCleanup(run.wait)
+            self.addCleanup(run.kill)
+            end = time.monotonic() + 240  # a hang guard, far above the run
+            while not os.path.exists(waiting) and run.poll() is None and time.monotonic() < end:
+                time.sleep(0.02)
+            out.seek(0)
+            self.assertTrue(os.path.exists(waiting), "the picker never started:\n" + out.read())
+            with open(waiting, encoding="utf-8") as handle:
+                clone = handle.read().strip()
+            self.assertIn("added-files-", clone, "the picker does not run in the check's temp clone")
+            self.assertTrue(os.path.isdir(clone), "the temp clone is not there while the picker waits")
+            run.send_signal(signal.SIGTERM)
+            run.wait(timeout=240)
+        self.assertNotEqual(run.returncode, 0, "a stopped check passes")
+        self.assert_no_temp_left()
+
+    def test_a_hidden_line_or_a_reason_of_dots_excuses_nothing(self):
+        hidden = ("incomment.html", "infence.html", "intilde.html", "nested.html", "onedot.html", "dots.html",
+                  "unclosed.html")
+        shown = ("inline.html", "after_fence.html", "after_comment.html")
+        self.commit({path: "x\n" for path in hidden + shown})
+
+        def line(path, reason="read by eye..."):
+            return "No test of its own: %s -- %s" % (path, reason)
+
+        body = "\r\n".join([
+            "Don't hide this: `<!--` opens a comment.", line("inline.html"),
+            "```text", "<!-- an opener in a fence opens no comment", "```", line("after_fence.html"),
+            "<!--", "```", "-->", line("after_comment.html"),
+            "<!--", line("incomment.html"), "-->",
+            "```", line("infence.html"), "```",
+            "~~~md", line("intilde.html"), "~~~",
+            "````", "```", line("nested.html"), "````",
+            line("onedot.html", "."), line("dots.html", "..."),
+            "<!--", line("unclosed.html")])
+        code, out = self.check(body, refuses=True)
+        for path in shown:
+            with self.subTest(shown=path):
+                self.assert_no_gap(out, path)
+        for path in hidden:
+            with self.subTest(hidden=path):
+                self.assert_gap(out, path)
+        self.assertEqual(code, 1, out)
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no newline in a file name")
+    def test_an_added_file_whose_name_holds_a_newline_is_named(self):
+        self.commit({"new\nline.html": "n\n", "plain.html": "p\n"})
+        out = self.check(refuses=True)[1]
+        self.assert_gap(out, "plain.html")
+        self.assertRegex(out, r"(?m)^::warning::added-files: .*new(%0A|\\n)line\.html",
+                         "the file with a newline in its name is passed over:\n" + out)
+
+    def test_only_the_module_docstring_says_that_the_check_warns(self):
+        def read(*parts):
+            with open(os.path.join(HERE, "..", *parts), encoding="utf-8") as handle:
+                return handle.read()
+
+        action = read("actions", "claude-md-cites", "action.yml")
+        step = [block for block in re.split(r"(?m)^    - name:", action) if "added_files.py\" " in block]
+        self.assertEqual(len(step), 1, "the step that runs the check is gone")
+        claim = re.compile(r"(?i)warns?\s+only|only\s+warns?|warns\s+while")
+        said = {"the step's name": step[0].splitlines()[0],
+                "the action's description": action.partition("\nruns:")[0].partition("Step 7")[2]}
+        self.assertEqual({where: claim.findall(text) for where, text in said.items() if claim.search(text)}, {},
+                         "these texts say the check warns, which the flip of REFUSES makes false")
+        self.assertIn("warns while `REFUSES` is false", " ".join(added_files.__doc__.split()),
+                      "the module's docstring does not say when the check warns")
 
 
 if __name__ == "__main__":
