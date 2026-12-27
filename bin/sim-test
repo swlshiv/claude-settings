@@ -83,6 +83,10 @@
 # hanging call, or an expiry, changes no exit code and prints nothing; xcodebuild still runs. A refusal makes no such call.
 # It never writes a plist on disk, the host's defaults or ConnectHardwareKeyboard (measured 02:01 CST Dec 4: the host key
 # has no effect, and a spawn write takes effect on a booted phone with no reboot).
+# Text size (sim-text-size-reset): on the same three paths, after the pref step, in a second child bounded by
+# SIM_TEST_NOISE_WAIT, it runs `xcrun simctl ui UDID content_size large` and reads the size back, up to 5 times, 1 s apart.
+# Unless a read says large, or when the child passes the bound, it prints one line and exits 1, with no xcodebuild and no
+# CMD. It does not put back the size it found: a leftover size is the fault. A test that sets its own size does so later.
 # Cost per run: child processes xcrun, sed, grep, head, mkdir, cat, rm and rmdir; after its own boot only, python3
 # (hooks/sim_boot_record.py --record: one simctl list and two ps, one line appended to sim-boots.jsonl); mv and find on a
 # takeover; one sleep per poll; one grep per new SpringBoard report; one short sh per exit (cleanup's pid read); and xcodebuild. A reuse run lists the booted devices
@@ -91,6 +95,8 @@
 # list on an own boot, writing nothing, with one sleep per second while that step runs, for at most SIM_TEST_NOISE_WAIT s,
 # and one pgrep if it is stopped; every path adds one xcrun spawn read of the pref, and one spawn write unless it reads
 # false, in that same child (a reuse run and a hold run start the child too, with one sleep per second while it runs);
+# every path adds a second child for the text size: one xcrun set and one xcrun read, one more read and sleep per read
+# that is not large (5 reads at most), and one sleep per second while it runs;
 # a waiting take costs one sysctl and one ps per poll there, and writes leases.json (see
 # the header of sim-lease). A run whose every booted device of its role is in use adds one `sim-lease take --wait 0` (one
 # python3, one sysctl, one ps per lease, writes leases.json) before it waits. One folder listing per poll while the child
@@ -105,6 +111,8 @@ LOCK_WAIT=${SIM_TEST_LOCK_WAIT:-300}
 NOISE_WAIT=${SIM_TEST_NOISE_WAIT:-90}
 WAIT_TOTAL=${SIM_TEST_WAIT_TOTAL:-540}
 waits_end=$((SECONDS + WAIT_TOTAL)) # the end of the one budget the lock, the sim lease and the compile slot share
+TEXT_SIZE=large # the text size of every run; bin/screen-check holds the same name (its TEXT_SIZE)
+TEXT_READS=5    # reads of it back, at most, 1 s apart
 WINDOW=${SIM_TEST_WINDOW:-30}
 CRASH_DIR=${SIM_TEST_CRASH_DIR:-$HOME/Library/Logs/DiagnosticReports}
 STATE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state
@@ -226,6 +234,43 @@ pre_run_step() {
   fi
   keys_pref
   return 0
+}
+
+# text_size: set the run's device to TEXT_SIZE and read it back, since a simulator can boot at a size that a run before
+# left. The read judges, so a failed set is silent. It returns 1 and says why when no read gives TEXT_SIZE. exec as in
+# keys_pref. bin/screen-check makes the same call (its set_text_size).
+text_size() {
+  local v n=1
+  xcrun simctl ui "$udid" content_size "$TEXT_SIZE" >/dev/null 2>&1 </dev/null || true
+  while :; do
+    v=$(exec xcrun simctl ui "$udid" content_size 2>/dev/null </dev/null) || v=
+    [ "$v" = "$TEXT_SIZE" ] && return 0
+    [ "$n" -lt "$TEXT_READS" ] || break
+    n=$((n + 1))
+    sleep 1 # the interval of a capped poll, for the new size
+  done
+  if [ -n "$v" ]; then v="it reads $v"; else v="it could not be read"; fi
+  echo "sim-test: the text size of $udid is not $TEXT_SIZE: $v; ran nothing." >&2
+  return 1
+}
+
+# run_bounded STEP: run STEP as this tool's background child for at most NOISE_WAIT s. Returns STEP's status, or 124
+# after it stops a STEP that passed the bound.
+run_bounded() {
+  local end rc
+  noise_step=1
+  "$1" &
+  child=$!
+  end=$((SECONDS + NOISE_WAIT))
+  while kill -0 "$child" 2>/dev/null; do
+    if [ "$SECONDS" -ge "$end" ]; then stop_child; child=; noise_step=; return 124; fi
+    sleep 1
+  done
+  wait "$child" 2>/dev/null
+  rc=$?
+  child=
+  noise_step=
+  return "$rc"
 }
 
 # drop_lock: free the lock this run holds, if any.
@@ -479,17 +524,13 @@ if [ -n "$own_boot" ]; then
   drop_boot_lock # the device is booted and its lock is held: the next boot may start
   record_boot
 fi
-noise_step=1
-pre_run_step &
-child=$!
-noise_end=$((SECONDS + NOISE_WAIT))
-while kill -0 "$child" 2>/dev/null; do
-  if [ "$SECONDS" -ge "$noise_end" ]; then stop_child; break; fi
-  sleep 1
-done
-wait "$child" 2>/dev/null
-child=
-noise_step=
+run_bounded pre_run_step # best effort: its status is not read
+run_bounded text_size
+case $? in
+  0) ;;
+  124) echo "sim-test: the text size of $udid was not read within ${NOISE_WAIT}s; ran nothing." >&2; exit 1 ;;
+  *) exit 1 ;;
+esac
 echo "sim-test: using $udid"
 diag=(-collect-test-diagnostics never)
 for arg in "$@"; do [ "$arg" = -collect-test-diagnostics ] && diag=(); done
