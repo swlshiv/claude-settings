@@ -1,0 +1,12 @@
+{
+ "id": "page-stamp-hook-did-not-fire",
+ "title": "Check that the page stamp hook fires after a republish in a new session",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "updatedAt": "2026-12-26T19:27:34-06:00",
+ "why": "The hook from #5940 did not write page-built.json after the 19:20 CST Dec 26 republish in a session that was already running.",
+ "source": "Triage, 19:20 CST Dec 26.",
+ "note": "Check at the next republish from a session started after #5940 merged. If it still does not fire, fix the hook matcher. Until then the writer writes the stamp by hand."
+}
