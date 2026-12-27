@@ -10504,6 +10504,7 @@ class ChildCopiedLists(ChildRows, unittest.TestCase):
         run = "import subprocess\n\n\ndef go():\n    subprocess.run([\"ffmpeg\", %s])\n" % self.ARGS
         for name, words in (("a word starts with a dash", ["row-one", "row-two", "-row-three", "row-four", "row-five", "row-six"]),
                             ("file names", ["a.py", "b.py", "c.json", "-d.md", "e.txt", "f.yml"]),
+                            # copy-of: lint/check_copied_lists.py: the case needs names the check knows as programs, and its own run fails if they drift
                             ("program names with no option word", ["git", "ffmpeg", "node", "npm", "cargo", "python3"])):
             with self.subTest(name):
                 text = "ROWS = [%s]\n" % ", ".join('"%s"' % word for word in words)
