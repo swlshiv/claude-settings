@@ -4,6 +4,8 @@ Status (read from GitHub 2026-12-26 14:08 CST): A1 is merged as pull request 589
 
 Refuter: refuter (model not recorded), 2026-12-25, revise (run ada63a01aa4fb48af). It read the first draft, not this text; its changes are in this text.
 
+A child repo switches before claude-settings (owner, 14:27 CST Dec 27, 2026; the page-move decision, "Order of the switches"). The steps below are claude-settings' own and run after that test.
+
 ## Rulings that bind
 
 The page-move decision holds the first three in full.
