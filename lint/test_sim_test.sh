@@ -197,7 +197,9 @@ SH
 # line; otherwise the write prints nothing. STUB_SPAWN_* apply to every spawn, reads included.
 # `ui UDID content_size` prints accessibility-medium, the size the device kept, until `ui UDID content_size SIZE` sets
 # another. STUB_SIZE_KEEP makes the set change nothing; STUB_SIZE_LAG=N shows the new size from read N+1 after the set;
-# STUB_SIZE_RC makes each read exit with that code after one stderr line.
+# STUB_SIZE_RC makes each read exit with that code after one stderr line. STUB_SIZE_HANG holds a read: it writes
+# $RUN/size_started and waits for $RUN/size_release, which no case writes, then writes $RUN/size_hang_done. A hang the tool cuts
+# never reaches that write. The wait gives up after 600 turns of 0.1 s or more, so a tool that cuts nothing leaves no stub running.
 cat > "$stubs/xcrun" <<'SH'
 #!/bin/sh
 [ "$1" = simctl ] || exit 99
@@ -243,6 +245,9 @@ case "$1" in
     if [ -n "${4:-}" ]; then
       [ -n "${STUB_SIZE_KEEP:-}" ] || { echo "$4" > "$RUN/size_set.$2"; echo 0 > "$RUN/size_reads.$2"; }
     else
+      if [ -n "${STUB_SIZE_HANG:-}" ]; then : > "$RUN/size_started"; n=0
+        while [ ! -e "$RUN/size_release" ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
+        : > "$RUN/size_hang_done"; fi
       [ -n "${STUB_SIZE_RC:-}" ] && { echo "xcrun stub: simctl ui refused" >&2; exit "$STUB_SIZE_RC"; }
       n=$(cat "$RUN/size_reads.$2" 2>/dev/null); n=${n:-0}
       if [ -e "$RUN/size_set.$2" ] && [ "$n" -ge "${STUB_SIZE_LAG:-0}" ]; then cat "$RUN/size_set.$2"; else echo accessibility-medium; fi
@@ -337,7 +342,8 @@ fresh() {
   rm -f "$work/spawn_hang_done" "$work/keys_hang_done" "$work/bootstatus_hang_done"
   rm -f "$work/lease_at_boot" "$work/lease_at_xc" "$work/loadavg" "$work/load_reads" "$work/boot_started" "$work/boot_release" \
     "$work/store_at_boot" "$work/spawn_record" "$work/spawn_started" "$work/bootstatus_started" "$work/xc_release" \
-    "$work/boot_counts" "$work/sim_booted" "$work"/size_set.* "$work"/size_reads.*
+    "$work/boot_counts" "$work/sim_booted" "$work"/size_set.* "$work"/size_reads.* \
+    "$work/size_started" "$work/size_hang_done"
   devroot=$devdir; no_devices_seam=
   /bin/mkdir -p "$crashdir" "$work/home"
   fleet_json > "$work/devices.json"
@@ -1385,7 +1391,8 @@ end_case "92 TERM during a hanging bootstatus: the tool ends before the hang end
 # no_noise_output: the run says nothing about the noise step: no spawn, bootstatus, launchctl, domain, bound or label.
 no_noise_output() { no_spawn_output && ! grep -Eq 'bootstatus|noise' "$work/run.std" "$work/run.err"; }
 # bounded_noise_case VAR SECS_VAR MARKER [reuse|hold|lag]: a run whose stub hangs when VAR is set (SECS_VAR is 60 s), with
-# SIM_TEST_NOISE_WAIT=2 cutting the hang. The tool must end before the hang does (hang_cut_first), with xcodebuild run,
+# SIM_TEST_NOISE_WAIT=8 cutting the hang. The bound is also the text-size step's, which is healthy here, so it is far above
+# what that step needs on a loaded machine. The tool must end before the hang does (hang_cut_first), with xcodebuild run,
 # xcodebuild's exit code, the booted Duo shut down, the lock freed, and no output about the noise step.
 # With reuse as the fourth argument the fixture is a booted Duo: no boot and no shutdown, and the Duo is left running.
 # With hold as the fourth argument the run is `--hold -- CMD` on an own boot: CMD runs after the bounded step, and the tool
@@ -1398,7 +1405,7 @@ bounded_noise_case() {
   if [[ ${4:-} == reuse ]]; then booted "iPhone Duo" $DUO1; fi
   if [[ ${4:-} == hold ]]; then ARGS=(--hold -- "$hold_cmd"); fi
   if [[ ${4:-} == lag ]]; then lag=10; fi
-  start_tool SIM_TEST_NOISE_WAIT=2 "$1=1" "$2=60" STUB_RC=65 STUB_LAG="$lag"
+  start_tool SIM_TEST_NOISE_WAIT=8 "$1=1" "$2=60" STUB_RC=65 STUB_LAG="$lag"
   ARGS=(-scheme X)
   poll_for 130 hang_began_or_ended "$3"
   need "the hang began (marker $3)" test -e "$work/$3"
@@ -1425,10 +1432,10 @@ bounded_noise_case() {
 }
 
 bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_started
-end_case "93 bootstatus hangs with SIM_TEST_NOISE_WAIT=2: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
+end_case "93 bootstatus hangs with SIM_TEST_NOISE_WAIT=8: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 bounded_noise_case STUB_SPAWN_HANG STUB_SPAWN_HANG_SECS spawn_started
-end_case "94 a disable call hangs with SIM_TEST_NOISE_WAIT=2: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
+end_case "94 a disable call hangs with SIM_TEST_NOISE_WAIT=8: the tool goes on to xcodebuild and ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 # Case 95 is a control: a prompt bootstatus under the default bound. The bound must change nothing here.
 fresh; run
@@ -1947,12 +1954,12 @@ end_case "126 TERM during a hanging pref read on a reused Duo: the tool ends bef
 # Case 127: the hanging pref read is bounded by SIM_TEST_NOISE_WAIT on an own boot: xcodebuild runs and the tool ends in time.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started
 need "no output names the pref" no_keys_output
-end_case "127 a pref read hangs with SIM_TEST_NOISE_WAIT=2, own boot: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
+end_case "127 a pref read hangs with SIM_TEST_NOISE_WAIT=8, own boot: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
 
 # Case 128: the same bound on a reused Duo: no boot, xcodebuild still runs, and the tool ends in time.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started reuse
 need "no output names the pref" no_keys_output
-end_case "128 a pref read hangs with SIM_TEST_NOISE_WAIT=2, reuse: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
+end_case "128 a pref read hangs with SIM_TEST_NOISE_WAIT=8, reuse: the tool goes on to xcodebuild and ends before the hang ends, with no output about the pref"
 
 # Case 129: the host is untouched. The write is the subject, so its scope is checked first: without it the host checks
 # pass for no reason.
@@ -2009,17 +2016,17 @@ bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_sta
 script=$saved_script
 end_case "132 no bin/sim-noise-services on an own boot: bootstatus still runs before the pref read, no disable call is made, and a hanging bootstatus stays bounded with xcodebuild run"
 
-# Case 133: the hold path, own boot, a pref read that hangs with SIM_TEST_NOISE_WAIT=2 (new: none covers a hold hang). The held
+# Case 133: the hold path, own boot, a pref read that hangs with SIM_TEST_NOISE_WAIT=8 (new: none covers a hold hang). The held
 # CMD still runs after the bounded step, and the tool ends before the hang ends, with CMD's exit code.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started hold
 need "no output names the pref" no_keys_output
-end_case "133 --hold -- CMD, own boot, a pref read hangs with SIM_TEST_NOISE_WAIT=2: CMD runs after the bounded step, the tool ends before the hang ends with exit code 7, the Duo is shut down, and no output names the pref"
+end_case "133 --hold -- CMD, own boot, a pref read hangs with SIM_TEST_NOISE_WAIT=8: CMD runs after the bounded step, the tool ends before the hang ends with exit code 7, the Duo is shut down, and no output names the pref"
 
 # Case 134: a tool slower than the bound still passes (new: none covers a tool that ends late, after the bound). The bootstatus
-# hangs, SIM_TEST_NOISE_WAIT=2 cuts it, and then xcodebuild takes 10 s more (STUB_LAG). Only the hang's end decides: the tool
+# hangs, SIM_TEST_NOISE_WAIT=8 cuts it, and then xcodebuild takes 10 s more (STUB_LAG). Only the hang's end decides: the tool
 # ends at about 12 s, well before the 60 s hang does, so the case passes. Its cost is that 10 s of lag.
 bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_started lag
-end_case "134 a slow tool after the bound: bootstatus hangs with SIM_TEST_NOISE_WAIT=2 and xcodebuild takes 10 s more; the tool still ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
+end_case "134 a slow tool after the bound: bootstatus hangs with SIM_TEST_NOISE_WAIT=8 and xcodebuild takes 10 s more; the tool still ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
 # Case 135: the compile-slot wait has no cap (owner, 14:52 CST Dec 21 2026). A compile-queue stub beside a copy of the tool logs its
 # arguments, then runs the command after `--`. With COMPILE_QUEUE_WAIT_S unset the call carries no --wait, so the 540 s default is
@@ -2183,7 +2190,20 @@ need "own boot, failed read: the booted Duo is shut down" steps_are "boot shutdo
 fresh; booted "iPhone Duo" $DUO1; run STUB_SIZE_RC=1
 need "reuse, failed read: exit 1" rc_is 1
 need "reuse, failed read: no xcodebuild" no_xcodebuild
-end_case "140 a text size that does not read large, or cannot be read: exit 1 before xcodebuild or CMD, with the size named (own boot, reuse, hold)"
+# A read that never returns. The bound leaves the healthy calls before the read far more time than they need.
+fresh
+LIMIT=90
+run SIM_TEST_NOISE_WAIT=8 STUB_SIZE_HANG=1
+LIMIT=20
+need "scope: the size read was held" test -e "$work/size_started"
+need "the tool cut the held read: it did not run to its own end" test ! -e "$work/size_hang_done"
+need "exit 1" rc_is 1
+need "no xcodebuild" no_xcodebuild
+need "the output says that the size was not read in time" grep -Fq "was not read within" "$work/run.out"
+need "the booted Duo is shut down" steps_are "boot shutdown "
+need "the lease is released" lease_released
+need "the lock is gone" lock_gone
+end_case "140 a text size that does not read large, or cannot be read, or whose read hangs past SIM_TEST_NOISE_WAIT: exit 1 before xcodebuild or CMD, with the size named (own boot, reuse, hold)"
 
 # Case 141: the old size on the first read, large on the second: the run goes on.
 fresh; run STUB_SIZE_LAG=1
