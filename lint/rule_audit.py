@@ -70,8 +70,9 @@ THE CHILD TABLE (`child_problems`). lint/rule_mechanisms.json also says how each
 An entry of section `checks` (each lint/check_*.py and lint/find_*.py, by stem), `actions` (each actions/ folder with an
 action.yml), `rows` (a strict row with a known gap), `decisions` (a record that an open gap names) or `rules` holds
 `child`: `rows` (strict rows that read it) and `open` (debt slugs), or `none` (CHILD_NONE) with `names` and `why`. Each
-source of `checks` and `actions` needs an entry, and each debt with a `Holes:` line needs an entry that names it. It runs
-from main(), on this repo only. It cannot judge that a row reads the whole rule, or that a reason is true.
+source of `checks` and `actions` needs an entry. Each debt whose slug starts with `child-`, or that holds a `Holes:`
+line, needs an entry that names it in `open`, or a line `- **Outside the table.** <reason>` of its own. It runs from
+main(), on this repo only. It cannot judge that a row reads the whole rule, or that a reason is true.
 
 WHAT THIS CANNOT SEE, BY NAME. It reads a citation, not the coverage behind it: a row can name
 a real guard rule, or a real test, that does not actually cover what the rule sentence
@@ -136,6 +137,11 @@ CHILD_SECTIONS = ("checks", "actions", "rows", "decisions", "rules")
 CHILD_FORMS = ('Give it `child` in lint/rule_mechanisms.json: `rows` (strict rows that read it, such as the group `ci`, '
                'the group item `ci: hang-stop` or the hand row `hand:tests-first`), `open` (slugs of files in %s/, such '
                'as `child-zero-cases`), or `none` (%s) with `names` and `why`.')
+# Files a child repo holds under the same name as this one, so a path to one does not tie a source to the parent. A
+# workflow is one more: any file of .github/workflows/.
+EVERY_CHILD_HAS = ("CLAUDE.md", "GLOSSARY.md", "README.md")
+# The line by which a debt says that it stands outside the child table.
+OUTSIDE_LINE = re.compile(r"(?m)^- \*\*Outside the table\.\*\* (.*)$")
 # A case-registering call whose first argument is a literal case name.
 CASE_REGISTRARS = {"add", "sh", "check"}
 # The guard runner's lists of (label, check) rows (hooks/test_guard.py): a case also joins one with no registrar call.
@@ -864,6 +870,39 @@ def printed_items(tree: ast.Module, group: str, grades: str) -> set:
     form = re.compile(r"^\s+(?:- )?([^:%%\n]+): (?:%%s|(?:%s) - )" % grades)  # `  <item>: %s` or `  <item>: <grade> - `
     top = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
     values = {t.id: n.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+
+    def said(node, bound):
+        """The text `node` holds with a loop's names in `bound`, else None."""
+        if isinstance(node, ast.Name):
+            return text(bound.get(node.id))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = said(node.left, bound), said(node.right, bound)
+            return None if left is None or right is None else left + right
+        return text(node)
+
+    def looped(loop):
+        """The item names a `for` over literal rows prints: what each item line in its body says on each turn."""
+        over = values.get(loop.iter.id, loop.iter) if isinstance(loop.iter, ast.Name) else loop.iter
+        for each in getattr(over, "elts", []):
+            bound = {}
+            if isinstance(loop.target, ast.Name):
+                bound[loop.target.id] = each
+            elif isinstance(loop.target, ast.Tuple) and isinstance(each, ast.Tuple):
+                bound = {t.id: v for t, v in zip(loop.target.elts, each.elts) if isinstance(t, ast.Name)}
+            for node in (n for part in loop.body for n in ast.walk(part)):
+                if isinstance(node, ast.Call) and node.args:
+                    called = getattr(node.func, "id", getattr(node.func, "attr", ""))
+                    if called == "item":
+                        yield said(node.args[0], bound)
+                    elif called == "append" and isinstance(node.args[0], ast.Tuple) and len(node.args[0].elts) == 3:
+                        yield said(node.args[0].elts[0], bound)
+                elif (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and isinstance(node.right, ast.Tuple)
+                      and (text(node.left) or "").lstrip().startswith("%s: ")):
+                    # A turn that gives the line's grade as None prints a note, which no row can grade.
+                    others = [n.id for part in node.right.elts[1:] for n in ast.walk(part) if isinstance(n, ast.Name)]
+                    if not any(isinstance(bound.get(name), ast.Constant) and bound[name].value is None for name in others):
+                        yield said(node.right.elts[0], bound)
+
     found = {v[len(group) + 2:] for v in _string_constants(tree) if v.startswith(group + ": ")}
     todo, seen = ["probe_" + group.replace("-", "_")], set()
     while todo:
@@ -885,32 +924,33 @@ def printed_items(tree: ast.Module, group: str, grades: str) -> set:
                 shaped = form.match(node.value)
                 if shaped:
                     found.add(shaped.group(1))
-            elif isinstance(node, ast.For) and any(
-                    isinstance(n, ast.Call) and getattr(n.func, "id", "") == "item"
-                    or (text(n) or "").lstrip().startswith("%s: ") for n in ast.walk(node)):
-                over = values.get(node.iter.id, node.iter) if isinstance(node.iter, ast.Name) else node.iter
-                for each in getattr(over, "elts", []):
-                    found.add(text(each.elts[0] if isinstance(each, ast.Tuple) and each.elts else each))
+            elif isinstance(node, ast.For):
+                found.update(looped(node))
     # A (grade, why, where) row and a whole printed line are no item name.
     return {name for name in found - {None} if re.fullmatch(r"[\w./ -]+", name) and not re.fullmatch(grades, name)
             and " - " not in name}
 
 
-def names_in_code(source: str, check: str, path: str) -> bool:
-    """True when the check's source names `path` outside a comment and outside a line that names the check's own file,
-    as its usage line does. A path of three parts or more may be named by its last two."""
-    lines = source.split("\n")
-    try:
-        for token in tokenize.generate_tokens(io.StringIO(source).readline):
-            if token.type == tokenize.COMMENT:
-                row, column = token.start
-                lines[row - 1] = lines[row - 1][:column]
-    except (tokenize.TokenError, SyntaxError):
-        return False
+def names_in_code(source: str, own: str, path: str) -> bool:
+    """True when the source file named `own` names `path` outside a comment and outside a line that names `own` itself,
+    as a usage line does. A path of three parts or more may be named by its last two. A file that is no Python may
+    reach the repo's root by `../../` before the path, as an action's step does."""
+    if own.endswith(".py"):
+        lines = source.split("\n")
+        try:
+            for token in tokenize.generate_tokens(io.StringIO(source).readline):
+                if token.type == tokenize.COMMENT:
+                    row, column = token.start
+                    lines[row - 1] = lines[row - 1][:column]
+        except (tokenize.TokenError, SyntaxError):
+            return False
+    else:
+        from workflow_steps import uncommented  # the one comment cut for YAML and shell
+        lines = [re.sub(r"\S*\.\./\.\./", "", line) for line in uncommented(source)]
     parts = path.split("/")
     spellings = [path] + (["/".join(parts[-2:])] if len(parts) > 2 else [])
     shape = re.compile(r"(?<![\w./-])(?:%s)(?![\w/-]|\.\w)" % "|".join(map(re.escape, spellings)))
-    return any(shape.search(line) for line in lines if check + ".py" not in line)
+    return any(shape.search(line) for line in lines if own not in line)
 
 
 def child_problems(root: str = ROOT) -> List[str]:
@@ -965,13 +1005,23 @@ def child_problems(root: str = ROOT) -> List[str]:
         if reason == "parent-only":
             if names != posixpath.normpath(names) or not os.path.isfile(os.path.join(root, names)):
                 return "parent-only: `names` is `%s`, which is no file" % names
+            if posixpath.basename(names) in EVERY_CHILD_HAS or names.startswith(".github/workflows/"):
+                return "parent-only: every child has a file like `%s` too" % names
             if section == "actions" and names.startswith("actions/%s/" % key):
                 return "parent-only: `%s` is a file of the action's own folder" % names
             if section == "checks":
                 if names in ["lint/%s.py" % key] + own_suites(key):
                     return "parent-only: `%s` is the check itself or its test" % names
-                if not names_in_code(_read_or_empty(os.path.join(root, "lint", key + ".py")), key, names):
-                    return "parent-only: lint/%s.py never names `%s` in code or a docstring" % (key, names)
+            if section in ("checks", "actions"):
+                if section == "checks":
+                    sources, spoken = [os.path.join(root, "lint", key + ".py")], "lint/%s.py" % key
+                else:
+                    sources = [p for p in glob.glob(os.path.join(glob.escape(root), "actions", glob.escape(key), "*"))
+                               if os.path.isfile(p) and not os.path.basename(p).startswith("test_")]
+                    spoken = "no file of actions/%s" % key
+                if not any(names_in_code(_read_or_empty(p), os.path.basename(p), names) for p in sources):
+                    return ("parent-only: %s never names `%s` in code or a docstring" % (spoken, names)
+                            if section == "checks" else "parent-only: %s names `%s`" % (spoken, names))
         if reason == "no-file" and section == "checks":
             return "no-file: a check reads files, so it takes another answer"
         if reason == "same-as":
@@ -1020,9 +1070,14 @@ def child_problems(root: str = ROOT) -> List[str]:
                 problems += ["%s: `%s`: %s" % (section, key, p) for p in answer_problems(section, key, answer)]
     for path in sorted(glob.glob(os.path.join(glob.escape(root), debts, "*.md"))):
         slug = os.path.splitext(os.path.basename(path))[0]
-        if slug not in named and re.search(r"(?m)^Holes:", read(path)):
-            problems.append("%s/%s.md has a `Holes:` line, and no entry of lint/rule_mechanisms.json names it in "
-                            "`open`" % (debts, slug))
+        if slug in named:
+            continue
+        body = read(path)
+        outside = OUTSIDE_LINE.search(body)
+        if ((slug.startswith("child-") or re.search(r"(?m)^Holes:", body))
+                and not (outside and outside.group(1).strip())):
+            problems.append("%s/%s.md: no entry of lint/rule_mechanisms.json names it in `open`, and it has no line "
+                            "`- **Outside the table.** <reason>`" % (debts, slug))
     return problems
 
 
