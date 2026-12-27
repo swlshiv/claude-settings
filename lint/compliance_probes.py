@@ -2171,7 +2171,9 @@ def late_old_notes(root, files):
     if not first:
         return []
     held = collections.Counter()
-    for rel in slugs.git_names(root, "ls-tree", "-z", "--name-only", first, "--", *old):
+    # The roll-out moves the file, and a moved line is not a new one: the old path counts at `first` too.
+    before = dict.fromkeys(old + (layout.legacy("debt-notes"),))
+    for rel in slugs.git_names(root, "ls-tree", "-z", "--name-only", first, "--", *before):
         held.update(slugs.show(root, first, rel))
     seen, late = collections.Counter(), []
     for rel in present:
