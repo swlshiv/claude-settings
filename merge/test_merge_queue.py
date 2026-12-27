@@ -69,11 +69,11 @@ class QueueClash(tm.RecordsEnv):
         self.drop("feat", "docs/decisions/second.md", "drop the pending decision: the run claims nothing")
         self.on("feat", {merge.RECORDS_PAGE: page()}, "the records page, current for the head's own debts")
 
-    def queue_entry(self, name, files):
-        """A merge-queue entry ahead of the head: a branch off main with `files` ({path: text}, a None text removes the path), pushed to origin. -> its head sha."""
+    def queue_entry(self, name, files, base="origin/main"):
+        """A merge-queue entry ahead of the head: a branch off `base` with `files` ({path: text}, a None text removes the path), pushed to origin. -> its head sha."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
-        sh(o, "git", "checkout", "-q", "-B", name, "origin/main")
+        sh(o, "git", "checkout", "-q", "-B", name, base)
         for rel, text in files.items():
             if text is None:
                 sh(o, "git", "rm", "-q", rel)
@@ -83,6 +83,118 @@ class QueueClash(tm.RecordsEnv):
         sh(o, "git", "push", "-q", "origin", name)
         return sh(o, "git", "rev-parse", "HEAD")
 
+    def head_takes(self, commit):
+        """The head merges `commit` (an entry's head, or a commit inside an entry) and is pushed, as a stacked branch does. -> the new head sha."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        sh(o, "git", "merge", "-q", "--no-ff", "--no-edit", commit)
+        sh(o, "git", "push", "-q", "origin", "feat")
+        return self.head()
+
+    def merge_bases(self, head, entry):
+        """-> the set of merge bases of `head` with the line main plus `entry`, as git gives them."""
+        sh(self.co, "git", "fetch", "-q", "origin")
+        return set(sh(self.co, "git", "merge-base", "--all", head, "origin/main", entry).split())
+
+    def stacked_head(self):
+        """Entry #9 is queued ahead, and the head merged its branch: the one merge base of the head with the line is entry #9's head, which main lacks. -> (head, entry head)."""
+        entry = self.queue_entry("queued-below", {"below.txt": "the entry below\n"})
+        head = self.head_takes(entry)
+        self.host.queue_ahead = [(9, entry)]
+        self.assertEqual(self.merge_bases(head, entry), {entry}, "fixture: entry #9's head is not the one merge base of the head with the line")
+        self.assertNotIn("below.txt", self.tree_names("origin/main"), "fixture: entry #9 is already on main")
+        self.assert_clean(head, entry)
+        return head, entry
+
+    def assert_enqueued(self, head, shape):
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertEqual(rc, 0, shape + " was refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, head)], shape + " did not enqueue:\n" + out)
+
+    def assert_carry_refused(self, rc, out, enqueued):
+        self.assertNotEqual(rc, 0, "a head that holds an unmerged entry ahead was not refused:\n" + out)
+        self.assertEqual(enqueued, [], "the carrying head was enqueued:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the carried entry:\n" + out)
+        self.assertIn("holds the commits", out, "the refusal does not say that the head holds the entry's commits:\n" + out)
+
+    def cloud_confirm(self, head):
+        """-> (rc, output) of a confirm of #7 in a cloud session, by a lane."""
+        self.cfg = tempfile.mkdtemp(dir=self.t)
+        self.role_file = os.path.join(self.cfg, "state", "merge-role.json")
+        self.host.repo = merge.LANE_MERGE_REPO
+        with tm.CloudSession.cloud(self):  # the one home of a cloud session's environment and of a lane's role record
+            tm.CloudSession.put_role(self, "lane", step="feat")
+            return self.run_merge("7", "--confirm", "--head", head)
+
+    def test_a_head_that_holds_an_entry_ahead_refuses_and_enqueues_nothing(self):
+        # GitHub's queue dropped pull requests whose head held the head commit of an entry ahead, where that commit is the one merge base with the line.
+        head, _ = self.stacked_head()
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assert_carry_refused(rc, out, self.host.enqueued)
+
+    def test_a_cloud_enqueue_refuses_a_head_that_holds_an_entry_ahead(self):
+        head, _ = self.stacked_head()
+        rc, out = self.cloud_confirm(head)
+        self.assert_carry_refused(rc, out, self.host.cloud_enqueued)
+
+    def test_an_unreadable_carried_entry_read_refuses_and_enqueues_nothing(self):
+        # Every git merge-base that names both the head and entry #9's head exits 128, so whether the head carries #9 is unknown: the enqueue is refused with git's cause.
+        head, entry = self.stacked_head()
+        starts = self.script_git(lambda words: words[0] == "merge-base" and entry in words and head in words, [(128, "fatal: boom")] * 20)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head whose carried-entry read gave no answer was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the head was enqueued although the carried-entry read failed:\n" + out)
+        self.assertTrue(starts, "fixture: no merge-base read of the entry ran, so no read failed:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry it could not compare:\n" + out)
+        self.assertIn("boom", out, "the refusal does not carry the cause git gave:\n" + out)
+
+    def test_a_head_that_holds_an_entry_ahead_and_newer_main_enqueues(self):
+        # The head merged entry #9, then merged a newer main: two merge bases with the line. The queue took this shape (banchi 1360), so it enqueues.
+        entry = self.queue_entry("queued-below", {"below.txt": "the entry below\n"})
+        self.head_takes(entry)
+        self.main_lands({"later.txt": "main moved after the entry\n"})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        bases = self.merge_bases(head, entry)
+        self.assertEqual(len(bases), 2, "fixture: the head does not have two merge bases with the line: %s" % bases)
+        self.assertIn(entry, bases, "fixture: entry #9's head is not one of the bases")
+        self.assert_clean(head, entry)
+        self.assert_enqueued(head, "a head with entry #9's head and a newer main as bases")
+
+    def test_a_head_that_holds_part_of_an_entry_ahead_enqueues(self):
+        # The head merged the first commit of entry #9, not its head. No drop of this shape was seen.
+        first = self.queue_entry("queued-below", {"below.txt": "the first commit\n"})
+        entry = self.queue_entry("queued-below", {"below-2.txt": "the second commit\n"}, base=first)
+        head = self.head_takes(first)
+        self.host.queue_ahead = [(9, entry)]
+        self.assertEqual(self.merge_bases(head, entry), {first}, "fixture: the head does not hold the first commit alone")
+        self.assert_clean(head, entry)
+        self.assert_enqueued(head, "a head with part of entry #9")
+
+    def test_a_head_inside_an_entry_ahead_enqueues(self):
+        # Entry #9 was cut from the head, so #9 holds the head and the head holds none of #9's own commits.
+        head = self.head()
+        entry = self.queue_entry("queued-above", {"above.txt": "the entry above\n"}, base="origin/feat")
+        self.host.queue_ahead = [(9, entry)]
+        self.assertEqual(self.merge_bases(head, entry), {head}, "fixture: the entry ahead does not hold the head")
+        self.assert_clean(head, entry)
+        self.assert_enqueued(head, "a head that an entry ahead holds")
+
+    def test_a_head_that_holds_a_listed_entry_already_on_main_enqueues(self):
+        # Entry #9's head is on main and the queue still lists it: the head carries nothing unmerged.
+        head, entry = self.stacked_head()
+        sh(self.other, "git", "push", "-q", "origin", entry + ":refs/heads/main")
+        self.assertIn("below.txt", self.tree_names("origin/main"), "fixture: entry #9 did not land on main")
+        self.assertEqual(self.merge_bases(head, entry), {entry}, "fixture: entry #9's head is not the one merge base, so the landed state is not what is judged")
+        self.assert_enqueued(head, "a head that holds a listed entry already on main")
+
+    def test_a_head_already_queued_is_not_refused_for_the_entry_it_holds(self):
+        # The queue holds #7 itself again, beside entry #9, whose head #7 holds: the own entry is queued already, so nothing is refused.
+        head, entry = self.stacked_head()
+        self.host.queue_ahead = [(9, entry), (7, head)]
+        self.assert_enqueued(head, "a head that the queue already holds")
+
     def test_a_cloud_enqueue_never_skips_the_clash_read(self):
         # A cloud session enqueues by REST, so it owes the same clash read as a computer: a head that conflicts with an entry ahead never enqueues.
         self.on("feat", {"clash.txt": "the head's side\n"})
@@ -90,12 +202,7 @@ class QueueClash(tm.RecordsEnv):
         self.host.queue_ahead = [(9, entry)]
         head = self.head()
         self.assert_conflict(head, entry, "clash.txt")
-        self.cfg = tempfile.mkdtemp(dir=self.t)
-        self.role_file = os.path.join(self.cfg, "state", "merge-role.json")
-        self.host.repo = merge.LANE_MERGE_REPO
-        with tm.CloudSession.cloud(self):  # the one home of a cloud session's environment and of a lane's role record
-            tm.CloudSession.put_role(self, "lane", step="feat")
-            rc, out = self.run_merge("7", "--confirm", "--head", head)
+        rc, out = self.cloud_confirm(head)
         self.assertNotEqual(rc, 0, "a cloud confirm of a head that conflicts with an entry ahead was not refused:\n" + out)
         self.assertEqual(self.host.cloud_enqueued, [], "the conflicting head was enqueued by the cloud route:\n" + out)
         self.assertIn("#9", out, "the refusal does not name the entry ahead:\n" + out)
@@ -156,6 +263,9 @@ class QueueClash(tm.RecordsEnv):
         self.assertEqual(rc, 0, "a head that merges clean with an entry ahead was refused:\n" + out)
         self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind a clean entry ahead:\n" + out)
         self.assertEqual(self.host.queue_lock, [True], "the queue was not read once, under the merge lock: the clash read belongs in the enqueue span:\n" + out)
+        self.main_lands({"later.txt": "main moved after the entry's own base\n"})  # the head takes a newer main than the entry was cut from: the two share main's commits alone
+        self.host.enqueued = []
+        self.assert_enqueued(self.head(), "a head that merged main after the entry's base")
 
     def test_a_conflict_only_in_generated_pages_is_labelled(self):
         # The head and the entry ahead both write the records page. The generator writes a generated page, so either side can be taken, and the refusal says so.
@@ -811,7 +921,8 @@ class CloudQueueHost(unittest.TestCase):
         out = io.StringIO()
         with self.cloud_host() as host, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
                 unittest.mock.patch.object(merge, "conflicting_files", lambda *a: ("clean", [])), \
-                unittest.mock.patch.object(merge._q, "queue_section_clash", lambda *a: ""):
+                unittest.mock.patch.object(merge._q, "queue_section_clash", lambda *a: ""), \
+                unittest.mock.patch.object(merge._q, "carried_entries", lambda *a: ([], []), create=True):  # the shas are made up, so no ancestry read can answer
             try:
                 self.assertEqual(merge.queue_clash(host, os.getcwd(), 7, self.PROVEN, "origin/main"), "")
             except merge.Stop as e:
@@ -824,6 +935,7 @@ class CloudQueueHost(unittest.TestCase):
         self.queued = {5: "e" * 40, 8: "f" * 40}
         lines = self.clash_read_output()
         self.assertEqual(len(lines), 1, "a full build window did not say its limit in one line: %r" % lines)
+        self.assertIn("or its commits in this head", lines[0], "the line does not say that a carried later entry is unread too: %r" % lines)
 
     def take_out(self, cloud=True, **script):
         """merge.take_out of #7, this session's own open pull request, over the real Host. By default #7 waits in the queue (its newest event is an add, it has no queue branch) and the DELETE
