@@ -515,10 +515,11 @@ def put(repo, remote, name, expected, message):
     raise Refused("the remote refused the push that writes lease %s: %s" % (name, out))
 
 
-def add_files(repo, remote, name, holder, paths, branch=None):
-    """Union `paths` into the `files:` line of lease NAME, when it is live and `holder` holds it, and set `branch:` and `touched:`. Every
-    other line stays. -> True when written, False when the caller does not hold the lease (nothing is written). A ref that moved is read and
-    unioned again, three tries at most. Raises Unknown."""
+def _rewrite_files(repo, remote, name, holder, change, branch=None):
+    """Set the `files:` line of lease NAME to `change(its list)`, when it is live and `holder` holds it, and `branch:` and `touched:`
+    when `branch` is given. Every other line stays; a change that alters nothing pushes nothing. -> True when the line stands, False when
+    the caller does not hold the lease (nothing is written). A ref that moved is read and changed again, three tries at most. Raises as
+    `put` does."""
     for _ in range(3):
         record = read(repo, remote, name)
         if not holder or record is None or not live(record, name) or record.fields.get("holder") != holder:
@@ -530,14 +531,51 @@ def add_files(repo, remote, name, holder, paths, branch=None):
             held = None
         if not isinstance(held, list):  # never overwrite a line that cannot be read
             raise Unknown("the files: line of lease %s is not a JSON list" % name)
-        fields["files"] = json.dumps(list(dict.fromkeys(held + list(paths))))  # one line, and not through _line: never cut
-        if branch:
-            fields["branch"] = _line(branch)
-        fields["touched"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        files = change(held)
+        if branch is None and files == held:
+            return True
+        fields["files"] = json.dumps(files)  # one line, and not through _line: never cut
+        if branch is not None:
+            if branch:
+                fields["branch"] = _line(branch)
+            fields["touched"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         message = "\n".join(["lease " + name] + ["%s: %s" % item for item in fields.items()])
         if put(repo, remote, name, record.sha, message) is not None:
             return True
-    raise Unknown("lease %s kept changing while its files were added" % name)
+    raise Unknown("lease %s kept changing while its files were written" % name)
+
+
+def add_files(repo, remote, name, holder, paths, branch=None):
+    """Union `paths` into the holder's `files:` line and set `branch:` and `touched:`, as _rewrite_files does."""
+    return _rewrite_files(repo, remote, name, holder, lambda held: list(dict.fromkeys(held + list(paths))), branch or "")
+
+
+def drop_files(repo, remote, name, holder, paths):
+    """Take `paths` out of the holder's `files:` line, as _rewrite_files does: the lease stays, even with no file left."""
+    gone = set(paths)
+    return _rewrite_files(repo, remote, name, holder, lambda held: [path for path in held if path not in gone])
+
+
+def after_merge(repo, remote, holder, branch, merged):
+    """`holder`'s step leases once a pull request of `branch` merged; `merged()` gives the paths it brought (decision lease, "A merge
+    updates the step lease"). The paths leave each `files:` line. A lease that code took (`by: code`) for `branch` is given back. No
+    other holder's lease is written. -> [(name, why)] of each lease not updated. Raises Unknown when the step leases cannot be read."""
+    if not holder:
+        return []
+    mine = [(name, record) for name, record in sorted(tips(repo, remote, shared_names.step_lease_name("")).items())
+            if record.fields.get("holder") == holder]
+    paths, failed = None, []  # `merged` is read once, and only when a lease needs it
+    for name, record in mine:
+        try:
+            if record.fields.get("by") == "code" and record.fields.get("branch") == branch:
+                if not release(repo, remote, name, record.sha):
+                    failed.append((name, "it changed during this run"))
+            elif "files" in record.fields:
+                paths = merged() if paths is None else paths
+                drop_files(repo, remote, name, holder, paths)
+        except Exception as err:
+            failed.append((name, " ".join(str(err).split())))
+    return failed
 
 
 def step_list(repo, remote, own=None):
