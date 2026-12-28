@@ -4249,6 +4249,15 @@ class CloseBatch(FolderCase):
                                 "the refusal of a %s item does not say it waits for a done report: %r" % (case, r.stdout))
                 self.assertNotIn('"writes"', r.stdout, "the refused close of a %s item printed a payload: %s" % (case, r.stdout))
 
+    def test_a_close_batch_closes_on_that_answers_it_with_no_pick_and_owes_no_done_report(self):
+        pressed = dropped(dropped(answer_data(act="close"), "choice"), "note")  # page.html answerBody on a card with no pick
+        for case, extra in (("plain", {}), ("routed lane", ROUTED_LANE), ("waits", {"waits": WAITS})):
+            with self.subTest(case=case):
+                self.store(item=item_data(reply="Which one?", **extra), answer=pressed)
+                item = self.write_for(self.good_payload(), "items")
+                self.assertIsNotNone(item, "the close of a %s item with no pick has no single items write" % case)
+                self.assertEqual(item.get("data", {}).get("status"), "closed", "That answers it does not close the %s item: %r" % (case, item))
+
     def test_a_close_batch_with_done_closes_an_item_on_a_lane_or_with_waits(self):
         for case, extra in (("lane", {"lane": "batch-runner"}), ("routed lane", ROUTED_LANE), ("waits", {"waits": WAITS})):
             with self.subTest(case=case):
