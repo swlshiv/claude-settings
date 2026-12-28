@@ -221,7 +221,6 @@ ENV_WORD = re.compile(r"[A-Za-z_]\w*=")  # the start of an `NAME=value` word in 
 SUITE_RUNNERS = {"sh", "bash", "node", "pwsh", "powershell", "python3", "python"}  # a command word whose operand may be a suite file (suite_files)
 TEST_FILE = re.compile(r"test_[\w.-]+|[\w.-]+\.test\.\w+|[\w.-]+-tests?\.\w+")  # the basename of a test file in any language: what a suite step's run: line names
 GLOB_WILD = re.compile(r"[*?]|\[[^\]/]+\]")  # a shell wildcard in a word
-VALUELESS = {"--", "--test", "-e", "-u", "-x"}  # runner flags that take no value, so a wildcard after one is an operand (suite_files)
 TOOL_MISSING = "tool missing: "  # starts the detail of a step that this machine lacks a tool or a shell for
 JOB_SETTING = re.compile(r"^    (?:env|defaults):", re.M)  # a job-level key this runner does not read, so it runs no step of that job
 USAGE = "usage: ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]... [--scoped] [--cheap-first [--hold-suites]]"
@@ -1522,7 +1521,7 @@ def discovered(argv, folder):
 def suite_files(step, any_file=False):
     """The test files a CI step runs, in any language, each as a repo-relative path (repo_path) or, when the path cannot be read, as written. A file counts
     only in command position: an operand of a runner (SUITE_RUNNERS) or the command word itself, after any `bin/verdict`, env word, `if` or `env`; so a
-    word in an `echo`, in a comment or in a heredoc is no suite, nor is a wildcard word after an option that may take it as its value.
+    word in an `echo`, in a comment or in a heredoc is no suite.
     `unittest discover` gives one Discovered word. [] for a lint, install or `uses:` step and for a mutation script, none of which is a suite
     this runner reads. any_file: each file the step runs in command position, whatever its name (a listed step's reach, lint_suites; `bash -n install.sh` names install.sh)."""
     if uses(step) or is_lint(step) or is_install(step):
@@ -1541,8 +1540,7 @@ def suite_files(step, any_file=False):
             if word is not None:
                 found.append(word)
                 continue
-            operands = [w for before, w in zip(argv, argv[1:]) if not w.startswith("-") and (
-                not GLOB_WILD.search(w) or any_file or not before.startswith("-") or before in VALUELESS)]
+            operands = [w for w in argv[1:] if not w.startswith("-")]
         else:
             operands = argv[:1]
         found += [repo_path(w, folder) or w for w in operands if named(w)]
