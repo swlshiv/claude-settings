@@ -4,6 +4,12 @@
   "context": "Goal: each shell uses the right GitHub account without showing the token\nProblem (goal): your earlier yes gave up PowerShell's own login, so should I queue work to give it back?\nBased on (read): the debt record lists two ways back, a pick per call with a launcher or one login folder per account, and neither is built\nDeparts from: main has PowerShell use the active account \u2014 adds a login per session for PowerShell\nWaiting on: nothing stopped; a build session starts on your yes",
   "home": "step powershell-own-gh-login",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-28T06:25:26.678Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "I probably would have ot build this on a iwndows session right "
+  },
   "n": 1438,
   "options": [
     {
@@ -31,6 +37,8 @@
   "rankWhy": "Nothing waits on it.",
   "recommended": "b",
   "ref": "debt gh-login-shared-by-sessions, one GitHub login shared by sessions",
+  "replied": "2026-12-28T06:28:07Z",
+  "reply": "For the proof, yes. For the writing, no. A cloud session can write the change, and the repo's checks already run some jobs on Windows. But only a session on your Windows computer can show that PowerShell picks the right account with your real logins. If you say yes, a cloud session builds it and then I ask one on your computer to check it.",
   "repo": "swlshiv/claude-settings",
   "short": "PowerShell login?",
   "shown": [

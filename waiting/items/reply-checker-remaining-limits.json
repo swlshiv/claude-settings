@@ -47,7 +47,6 @@
   ],
   "home": "fixed-number-limits-census",
   "kind": "decision",
-  "lane": "reply-judge-two-limits",
   "lastAnswer": {
     "at": "2026-12-28T00:50:42.869Z",
     "choice": "d",

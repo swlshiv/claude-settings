@@ -5,6 +5,7 @@
     "powershell": "gh auth login -h github.com -p https -w"
   },
   "context": "Goal: nobody who can read your Mac's files or process list can act as your GitHub account shivinate7.\nThe fix that keeps a new token out of the process list is now released, so you can do this.\nThe old token stays exposed until you replace it.\nPick a quiet moment: revoking may also sign out the same tool on your other machines.\nWhy yours: revoking and signing in need your login.",
+  "dismissed": "2026-12-28T06:26:57.240Z",
   "earlier": [
     {
       "answer": {

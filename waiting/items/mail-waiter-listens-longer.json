@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T06:28:00Z",
+  "alone": true,
+  "context": "Goal: your answer reaches a session that waits, hours later\nProblem (goal): a waiting session stops listening after two timeouts of about 2 hours, so should it go on longer at a small cost in usage?\nBased on (read): the session messaging record says to start the waiter again at most once after a timeout\nDeparts from: main stops after two timeouts \u2014 a session keeps listening for up to a day\nWaiting on: nothing stopped; a build session starts on your yes",
+  "home": "step mail-waiter-listens-longer",
+  "kind": "decision",
+  "n": 1441,
+  "options": [
+    {
+      "gain": "Your answer wakes the session even hours later.",
+      "how": "A waiting session starts the waiter again after each 2 hour timeout, for up to a day.",
+      "id": "listen-longer",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Each timeout wakes the session once, which uses a little of your usage.",
+      "source": "unmeasured: checked docs/decisions/session-messages.md; it gives no cost for one such wake"
+    },
+    {
+      "gain": "An idle session costs nothing after about 4 hours.",
+      "how": "A session keeps stopping after two timeouts.",
+      "id": "keep-stop",
+      "key": "b",
+      "label": "No",
+      "lose": "You must type in its chat to wake it.",
+      "source": "docs/decisions/session-messages.md, the limits on the waiter"
+    }
+  ],
+  "port": false,
+  "rank": 18,
+  "rankAt": "2026-12-28T06:28:00Z",
+  "rankWhy": "You asked about it twice tonight.",
+  "recommended": "a",
+  "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
+  "repo": "swlshiv/claude-settings",
+  "short": "Listen longer?",
+  "shown": [
+    {
+      "id": "listen-longer",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "keep-stop",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a session waiting on you keep listening past 4 hours?",
+  "why": "Sessions that stop listening are the ones waiting on you."
+}

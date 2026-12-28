@@ -1,0 +1,11 @@
+{
+  "answered": "2026-12-28T06:28:00Z",
+  "at": "2026-12-28T06:26:22.799Z",
+  "filed": "2026-12-28T06:28:00Z",
+  "home": "step lane-refusal-names-the-command",
+  "id": "ask-my6w96mnkx",
+  "re": "ask-my6otf7ds6",
+  "read": "2026-12-28T06:28:00Z",
+  "reply": "Agreed. I started a session to fix it in the code, so that a brief which leaves the command out still works. I will report when it is merged.",
+  "text": "Mechanically a lot of work went into improving briefs, it seems like not enough. This is a mechanical gap, not something you're to improvise better / memorize. It's to be fixed."
+}

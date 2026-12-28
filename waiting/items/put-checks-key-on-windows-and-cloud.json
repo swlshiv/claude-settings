@@ -5,6 +5,7 @@
     "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host \"saved $($p.Length) characters\"; Remove-Variable p, s"
   },
   "context": "Why yours: only you can paste a key, and no session may hold it (measured 2026-12-24, this cloud session has no key stored).",
+  "dismissed": "2026-12-28T06:27:01.519Z",
   "earlier": [
     {
       "replied": "2026-12-26T20:57:00Z",

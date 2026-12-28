@@ -4,6 +4,12 @@
   "context": "Goal: a faster handoff check\nProblem (rule): medium effort cut the check's model time by about a quarter but missed a few more facts, and your model table says high, so may I change that row?\nBased on (notes): the test session measured 126 s of model time at medium against 168 s for the real check at high\nBased on (read): the decision agent-model-cap sets high effort for agents that audit\nDeparts from: main runs every audit at high effort \u2014 every audit runs at medium\nWaiting on: nothing stopped; a session changes the table on your yes\nThe figures are that session's own measure; I did not rerun them.",
   "home": "step handoff-audit-prepared-list",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-28T06:25:26.678Z",
+    "choice": "b",
+    "followup": true,
+    "note": "would it be better if it were a workflow?"
+  },
   "n": 1439,
   "options": [
     {
@@ -31,6 +37,8 @@
   "rankWhy": "It follows the test you asked to hear about.",
   "recommended": "a",
   "ref": "step handoff-audit-prepared-list, the faster handoff check",
+  "replied": "2026-12-28T06:28:07Z",
+  "reply": "Not clearly. A workflow would split the check across several agents at once. It might finish sooner, but it would likely use more of your usage, and the stop check today accepts only the one audit agent. Nobody has measured it. Your No stands: it stays at high. I asked the session that ran the speed test whether it tried a workflow.",
   "repo": "swlshiv/claude-settings",
   "short": "Faster audit for real?",
   "shown": [
