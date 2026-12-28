@@ -39,9 +39,11 @@ after round 1 gets a second design read (decision `design-agents`).
    give its hits to Reviewer A and the design reviewer (`ux-label-once`, a label shows once).
    Touch per size: a phone or tablet gets `hasTouch` (so `(pointer: coarse)` matches; the 44 px touch floor), a desktop gets none (a mouse; 24 px), per decision `ux-house-rules` (the UX rules for builders and reviewers) and checklist `ux-a11y-floor`. `bin/shoot` sets touch below 1024 px wide and keeps it in full-page shots (it stitches viewport tiles); an element shot or a hand-made full-page capture drops the coarse match for that page. A touch shot proves layout under touch emulation, not a feel (`verification-green-proves-only-its-fixtures`; decision `feel-fix-waits-device-check`).
    **Saves.** A picture cannot show whether a screen waits for the server. When the change alters what a press sends to
-   the server, or what the screen shows before the answer, run the repo's test that holds that save (`~/.claude/docs/design/saves.md`). It judges
+   the server, what the screen shows between the press and the answer, or what it does with the answer or a refusal,
+   run the repo's test that holds that save (`~/.claude/docs/design/saves.md`). It judges
    `ux-act-shows-at-once`, `ux-saves-keep-order`, `ux-refused-save-returns`, `ux-saved-means-saved` and, where the act
-   offers Undo, `ux-undo-reaches-unsent`. An act that `ux-wait-has-reason` lets wait needs no such test: write that rule's line with the act's reason.
+   offers Undo, `ux-undo-reaches-unsent`. An act that `ux-wait-has-reason` lets wait needs no such test: mark that rule pass, with the act's reason.
+   A press that waits for any other reason fails it.
    Write one saves line per rule named here: pass or fail with the test's name, `no test`, or `unknown` with the reason
    when the test did not run. Any other change skips this part, a text-only one too.
 2. **Spawn two blind reviewers.** Each brief names only the changed pages, routes and
@@ -119,7 +121,8 @@ It is not a review of a built screen.
   repo on its own.
 - A skill update does not change a look by itself. Each source stays at its pin.
 - A design review is the saves part of step 1 and steps 2 to 5, with a new pair of blind reviewers. It runs at round 1. A second design read
-  follows decision `design-agents`. Round cap and open findings:
+  follows decision `design-agents`. First run the saves part of step 1 again when the new head makes a change that step 1 names, or when
+  a saves line was not a pass. That read's brief holds every saves line, the new ones in place of the old. Round cap and open findings:
   `roles-review-cap-three`, `roles-findings-are-debts-or-notes`.
 - House rules (decision ux-house-rules, the UX rules for builders and reviewers): a builder reads `~/.claude/docs/design/principles.md` before it writes UI. Reviewer A's brief asks for the house checklist (step 2). House design values: `~/.claude/docs/design/tokens.md`.
 - Layout and spacing: Reviewer A's house checklist covers the rules in `~/.claude/docs/design/layout.md` (gap on the parent, layout primitives, a control beside its area, container queries, fluid tokens).
