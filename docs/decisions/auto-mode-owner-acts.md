@@ -45,6 +45,7 @@ Each entry keeps `$defaults`, the classifier's built-in exceptions.
 | "Main Installer" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Main Installer" | this record |
 | "Session Installer" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Session Installer" | this record |
 | "Session Inbox Write" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Session Inbox Write" | this record |
+| "Page Database Write" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Page Database Write" | this record |
 | `mcp__claude-code-remote__add_repo` (`settings.json` `permissions.allow`) | Attach a GitHub repo to the session | this record |
 | `mcp__claude-code-remote__archive_session` (`settings.json` `permissions.allow`) | Archive a session in the owner's account | this record |
 | `mcp__claude-code-remote__delete_trigger` (`settings.json` `permissions.allow`) | Delete a scheduled task in the owner's account | this record |
@@ -197,7 +198,7 @@ Owner, 2026-12-25 00:45 CST, typed in lane off-artifacts' chat: "I think you jus
 - Cause: the connector's own tool permissions, on claude.ai. Owner, 14:19 CST the same day: "Ok i added more permisiosns go try". The same call then ran in the same session, with no change to `settings.json`. So a session needs both: this rule, and the tool allowed at https://claude.ai/customize/connectors. A new Claude account, or a connector connected again, may need the second step again.
 - The tool can read, create, change and delete anything in the owner's Cloudflare account, and an allow rule cannot tell a read from a change. So the rule fails the test "can be undone, or loses nothing". The owner was told this in the same chat, before the merge.
 - The filing session's bound, not the owner's words: a session only reads with it, unless the owner names the change. No check reads that bound. No deploy of the waiting page rests on this rule (decision `page-moves-off-claude-artifacts`).
-- Agents: every agent file withholds the Cloudflare server (decision `agent-no-remote-tools`). An agent with no file of its own is not held back.
+- Agents: every agent file withholds the Cloudflare server, and rule `agent-mcp-kind` refuses an agent's `execute` whatever its file (decision `agent-no-remote-tools`).
 - Never covers: any other Cloudflare tool, or the server-level form.
 - Undo: remove the line from `settings.json`.
 
@@ -282,3 +283,20 @@ Unmeasured: which part of that call was refused (an edit of the inbox alone went
 `hooks/test_auto_mode_allow.py` (`SessionInboxWriteIsAllowed`) checks the one entry, the file, the item form and each refused write.
 
 Departs from: main, whose `settings.json` has no entry for this write.
+
+### Page Database Write
+
+Owner, 14:23 CST Dec 26, 2026, typed in the triage session's chat: "how the heck is something so essential blocked in auto made please add a allowlist permission for all db write type items in auto mode". Ruling `own-page-db-writes-auto-allow`. At 14:28 CST he withdrew it in that chat: "if it was a intentional block that i'm now removing accidentally then cancel that". At 14:30 CST he renewed it, typed in lane page-write-no-card's chat: "Allow it".
+
+Incident: on Dec 26, 2026 the classifier refused one `db_write` that closed an open question, as "Undermining Oversight". The entry is meant to let such a write pass.
+
+- `permissions.allow` already held `db_write` when the classifier refused it. Why the call reached the classifier is unknown. The Claude Code docs, page `auto-mode-config`, give an `autoMode.allow` entry as the route past a policy denial (read by the lane's refuter, Dec 26, 2026).
+- Unmeasured: whether a live auto mode session now passes the write.
+- A close can be undone. A delete or an overwrite may not be; the owner's words cover all write types.
+- The `answers/` limit is the lane's bound, not the owner's words. It repeats the waiting-page skill, and only prose holds it: a name in `permissions.allow` may skip the classifier.
+- `db_delete` is not listed: the lane's brief named four tools. A delete op inside `db_write` passes.
+- The page hooks are unchanged.
+- Undo: remove the entry and `mcp__claude-artifacts__db_write_files` from `settings.json`.
+- Check: `hooks/test_auto_mode_allow.py` (`PageDatabaseWriteIsAllowed`) and `lint/test_settings_matcher.py` (`PermissionsAllow`).
+
+Departs from: main, whose `settings.json` has no auto mode entry for page writes.

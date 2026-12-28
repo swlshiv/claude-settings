@@ -7,8 +7,10 @@
 # mail status <id>   the receipt of a send: print `<id> open`, `<id> taken <time> by <addr>` or `<id> unknown` (exit 1)
 # mail wait [--interval <s>] [--max-seconds <s>] [--also <addr>]...   block until new mail for the session's address, then print one line per new message
 # --also adds one address to the wait, after the session's own; the wait lock stays on the first own address.
-# A role's mail goes to repo/<owner>-<repo>/<coordinator|triage|consultant>: read, take and wait in that repo's checkout
-# see it while this session holds that lease (decision session-messages, "Mail to a role").
+# A role's mail goes to repo/<owner>-<repo>/<coordinator|triage|consultant|step-<slug>>: read, take and wait in that repo's
+# checkout see it while this session holds that lease (decision session-messages, "Mail to a role").
+# `--to` also takes the last part alone, for this checkout's repo. An address no session reads is refused; one whose
+# reader cannot be checked is sent, with a "reader not checked" line.
 # mail peek --session <id> [--tip <sha>]   one check for a local session, as JSON; mail mark --session <id> <addr/id>...   record
 # what the host took as a prompt. The session-board mod runs both.
 # --addr names the folder the message sits in, as the turn-start line prints it. Without it, the session's own address.
@@ -38,7 +40,7 @@ def stamp():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def send(env, args, addrs):
+def send(env, args, addrs, unchecked=None):
     try:
         body = (sys.stdin.read() if args.body_file == "-" else open(args.body_file, encoding="utf-8").read())
     except UnicodeDecodeError:
@@ -55,6 +57,8 @@ def send(env, args, addrs):
             print("sent %s to %s" % (mid, args.to))
             # A push is no receipt: only a take moves the message (decision session-messages, "Receipt").
             print("not received until taken: `mail status %s`" % mid)
+            if unchecked:
+                print("reader not checked: %s" % unchecked)
             return 0
     print("not sent: the mail ref kept moving, %d tries" % TRIES, file=sys.stderr)
     return 1
@@ -89,8 +93,12 @@ def show(env, addrs, mid, named=False):
     for folder in ("mail", "done"):
         # A taken role message is shown to any reader in the repo, as `--addr` shows it.
         where = addrs if named or folder == "mail" else addrs + mail.role_addrs(os.getcwd())
-        paths = ["%s/%s/%s.md" % (folder, addr, mid) for addr in where]
-        found = mail.must(["ls-tree", "--name-only", tip, "--"] + paths, env, mail.cache_path(env)).split()
+        paths = ["%s/%s/%s.md" % (folder, addr, mid) for addr in where if not addr.endswith("*")]
+        # ls-tree matches no pattern, so the steps' files are listed from the repo's folder and picked out by name.
+        under = ["%s/%s/" % (folder, mail.page_addr(os.getcwd()))] if len(paths) < len(where) else []
+        listed = mail.must(["ls-tree", "-r", "--name-only", tip, "--"] + paths + under, env, mail.cache_path(env)).split()
+        found = [path for path in listed if path in paths or (
+            path.endswith("/%s.md" % mid) and mail.is_role(os.getcwd(), path[len(folder) + 1:path.rindex("/")]))]
         if found:
             break
     if not found:
@@ -283,16 +291,17 @@ def main(argv):
     named_addr = bool(getattr(args, "addr", None))
     try:
         if args.command == "send":
-            if mail.bad_role(args.to):
-                print("not sent: no role %s (coordinator, triage or consultant)" % args.to, file=sys.stderr)
+            args.to, refusal, unchecked = mail.judge(os.getcwd(), args.to)
+            if refusal:
+                print("not sent: %s" % refusal, file=sys.stderr)
                 return 1
-            return send(env, args, addrs)
+            return send(env, args, addrs, unchecked)
         if args.command == "status":
             return status(env, args.id)
         if args.command == "read":
             return show(env, addrs, args.id, named_addr)
         # A role address names no session, so Taken-by names the taker's own.
-        own = mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env) if addrs[0] in mail.role_addrs(os.getcwd()) else []
+        own = mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env) if mail.is_role(os.getcwd(), addrs[0]) else []
         return take(env, addrs, args.id, args.store_branch, named_addr, own[0] if own else None)
     except mail.MailError as error:
         print(("not sent: %s" if args.command == "send" else "mail unknown: %s") % error, file=sys.stderr)

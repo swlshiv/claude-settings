@@ -145,9 +145,10 @@ lint is owed.
    `.github/zizmor.yml` allows `swlshiv/claude-settings/*: ref-pin`, or its zizmor step is red. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor`
    only (decision `action-pins-follow-sessions`), so it reads no `@stable` pin.
    Third-party actions keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
-   State each tool's version once, in the root `.tool-versions`. CI and the machines match it. Python is the newest
-   that passes, unless the repo records why (decisions `tool-pins` and `ci-pins-newest-interpreter`). No CI job checks
-   this yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
+   State each tool's version once, in the root `.tool-versions`, `.python-version`, `.nvmrc` or `.node-version`. CI and the machines
+   match it. Python is the newest that passes, unless a comment `pinned: <reason>` says why (decisions `tool-pins` and
+   `ci-pins-newest-interpreter`). The strict run's `tool-versions` group reads a child's homes and workflows. No CI job
+   compares the machine's tools yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
    program by version and SHA-256, and check it before you unpack it.
 8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`): each PR merges alone
    through the merge tool, on its own proof and the review its risk needs, or joins a batch by the situation (rule
@@ -519,6 +520,9 @@ The other composite actions in `actions/`, in the same home:
 Run these checks against `.github/workflows/*.yml` and the branch protection. Answer yes or no, or
 n/a where an item says so. A no is a finding. A read that cannot run is unknown, never yes or no (rule
 `verification-report-unknown-reads`, report a read that cannot run as unknown).
+
+The `ci` probe reads items 8 and 9 in every tracked workflow and action. Of item 14 it reads the
+pipe, and of item 16 only that a comment is there.
 
 1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`. <!-- hand:ci-rollup-job reads: .github -->
 2. Does that job list every other job in `needs:`, with `if:` holding `always()` and

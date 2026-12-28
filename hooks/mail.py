@@ -23,10 +23,12 @@ check judges, is one git start and no network.
 `mail status <id>` is at most four git starts (ls-remote, fetch, ls-tree, and one show for a taken message) and writes
 only inside the cache.
 
-Mail to a role sits at repo/<owner>-<repo>/<hat> (decision session-messages, "Mail to a role"). A turn start, `mail wait`
-and `mail read` or `take` with no --addr add the three role folders of the checkout to the same grep: no extra process. Only
-while such mail is open: one local git start per hat, and for the session whose tracking ref names it, one lease read of
-origin (at most four git starts, hooks/lease.py read).
+Mail to a role sits at repo/<owner>-<repo>/<hat> or /step-<slug> (decision session-messages, "Mail to a role"). A turn
+start, `mail wait` and `mail read` or `take` with no --addr add the three hat folders of the checkout and one step pattern
+to the same grep: no extra process. Only while such mail is open: one local git start per hat or step with mail, and for the
+session whose tracking ref names it, one lease read of origin (at most four git starts, hooks/lease.py read).
+
+`mail send` to a step of this checkout's repo adds one fetch of the record branch, one ls-tree and one cat-file (judge).
 
 `mail peek` (the session-board mod's check for a local session) costs one ls-remote; a moved tip adds one fetch, one ls-tree
 and one grep, and a wake what a `mail wait` wake costs. `mail mark` writes the seen file and starts no git.
@@ -331,26 +333,34 @@ def host_slug():
     return re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().lower()).strip("-") or "host"
 
 
-def git_config(start):
-    """The .git/config of the repo that holds `start`, found by walking up. A worktree's .git file leads to the common dir."""
+def repo_root(start):
+    """The nearest folder at or above `start` that holds `.git`, or None."""
     here = os.path.abspath(start)
     while True:
-        dot = os.path.join(here, ".git")
-        if os.path.isdir(dot):
-            return os.path.join(dot, "config")
-        if os.path.isfile(dot):
-            with open(dot, encoding="utf-8", errors="replace") as handle:
-                gitdir = handle.read().strip().partition("gitdir:")[2].strip()
-            gitdir = os.path.join(here, gitdir)
-            common = os.path.join(gitdir, "commondir")
-            if os.path.exists(common):
-                with open(common, encoding="utf-8") as handle:
-                    gitdir = os.path.join(gitdir, handle.read().strip())
-            return os.path.join(gitdir, "config")
+        if os.path.exists(os.path.join(here, ".git")):
+            return here
         parent = os.path.dirname(here)
         if parent == here:
             return None
         here = parent
+
+
+def git_config(start):
+    """The .git/config of the repo that holds `start`, found by walking up. A worktree's .git file leads to the common dir."""
+    root = repo_root(start)
+    if not root:
+        return None
+    dot = os.path.join(root, ".git")
+    if os.path.isdir(dot):
+        return os.path.join(dot, "config")
+    with open(dot, encoding="utf-8", errors="replace") as handle:
+        gitdir = handle.read().strip().partition("gitdir:")[2].strip()
+    gitdir = os.path.join(root, gitdir)
+    common = os.path.join(gitdir, "commondir")
+    if os.path.exists(common):
+        with open(common, encoding="utf-8") as handle:
+            gitdir = os.path.join(gitdir, handle.read().strip())
+    return os.path.join(gitdir, "config")
 
 
 def repo_parts(start):
@@ -385,17 +395,77 @@ def page_addr(cwd):
 
 
 def role_addrs(cwd):
-    """The role addresses of this checkout's repo, one per standing hat: repo/<owner>-<repo>/<hat>. [] with no origin."""
+    """The role addresses of this checkout's repo: repo/<owner>-<repo>/<hat> per standing hat, then the pattern
+    repo/<owner>-<repo>/step-*, which open_messages matches and no other git command may be given. [] with no origin."""
     import lease  # here: a turn start with no origin needs no lease code
     page = page_addr(cwd)
-    return ["%s/%s" % (page, hat) for hat in lease.STANDING_HATS] if page else []
+    names = lease.STANDING_HATS + (shared_names.step_lease_name("*"),)
+    return ["%s/%s" % (page, name) for name in names] if page else []
 
 
-def bad_role(addr):
-    """True for an address under a repo's page address whose last part is no standing hat: no session would read it."""
+def is_role(cwd, addr):
+    """True for the address of a hat or a step of this checkout's repo."""
     import lease
-    parts = addr.split("/")
-    return parts[0] == "repo" and len(parts) > 2 and (len(parts) > 3 or parts[2] not in lease.STANDING_HATS)
+    head, _, name = addr.rpartition("/")
+    return bool(head) and head == page_addr(cwd) and lease.reads_mail(name)
+
+
+def judge(cwd, to):
+    """(the full address `to` names, why no session reads it or None, why its reader could not be checked or None).
+    A hat or `step-<slug>` alone names that role or step of this checkout's repo. An unread check is never a refusal."""
+    import lease
+    page = page_addr(cwd)
+    if "/" not in to and lease.reads_mail(to):
+        if not page:
+            return to, "no origin here, so %s names no repo" % to, None
+        to = "%s/%s" % (page, to)
+    parts = to.split("/")
+    kind, rest = parts[0], parts[1:]
+    if not rest or kind not in ("cloud", "pc", "repo", "chat"):
+        return to, "no session reads %s (cloud/, pc/, repo/, chat/, a hat or step-<slug>)" % to, None
+    refusal = None
+    if kind == "cloud":
+        if len(rest) != 1 or rest[0].startswith("cse_"):
+            refusal = "no session reads %s: a cloud address is cloud/session_<id>" % to
+    elif kind == "pc":
+        if len(rest) not in (2, 3) or rest[0] != rest[0].lower():
+            refusal = "no session reads %s: a local address is pc/<lower-case host>/<owner>-<repo>[/<session id>]" % to
+    elif kind == "repo":
+        if len(rest) > 2 or (len(rest) == 2 and not lease.reads_mail(rest[1])):
+            refusal = "no role %s (coordinator, triage, consultant or step-<slug>)" % to
+        elif "repo/" + rest[0] != page:
+            return to, None, "%s is not this checkout's repo" % rest[0]
+        elif len(rest) == 2 and rest[1] not in lease.STANDING_HATS:
+            return (to,) + _judge_step(cwd, rest[1][len(shared_names.step_lease_name("")):])
+    return to, refusal, None
+
+
+def _judge_step(cwd, slug):
+    """(refusal, unchecked) for the roadmap step `slug` of this checkout's repo, read from origin's record branch as it is
+    now. Refused only when the branch holds step files and none is this step's."""
+    from guard_core import lint_dir  # here: only a send to a step needs the step reader
+    if lint_dir() not in sys.path:
+        sys.path.insert(0, lint_dir())
+    import ruled_store
+    root = repo_root(cwd)
+    refs, why = ruled_store.record_refs(root)
+    if why:
+        return None, "the record branch is unknown (%s)" % why
+    ref = refs[0]
+    branch = ref.removeprefix("refs/remotes/origin/")
+    if not git_reads.fetch_remote(root, "origin", branches=("+refs/heads/%s:%s" % (branch, ref),),
+                                  hang=_nowindow.hang_seconds_default()):
+        return None, "cannot fetch the record branch %s" % branch
+    try:
+        files = ruled_store.step_files_at(root, ref, [slug])
+    except OSError as error:
+        return None, str(error)
+    if files is None:
+        return None, "this repo has no step files"
+    if slug not in files:
+        return "no step %s on the record branch %s" % (slug, branch), None
+    problem = files[slug][1]
+    return None, "the file of step %s cannot be read (%s)" % (slug, problem) if problem else None
 
 
 def _holds_role(env, session_id, cwd, hat):
@@ -418,13 +488,12 @@ def _holds_role(env, session_id, cwd, hat):
 
 
 def keep_own_roles(env, session_id, cwd, messages):
-    """(`messages` less the role mail of a hat this session does not hold, the reason a hat could not be judged or None).
-    Mail of an unjudged hat is left out, and the caller says unknown."""
-    roles = set(role_addrs(cwd)) if messages else set()
+    """(`messages` less the role mail of a hat or step this session does not hold, the reason one could not be judged or None).
+    Mail of an unjudged one is left out, and the caller says unknown."""
     held, kept, problem = {}, [], None
     for message in messages:
         addr = message["addr"]
-        if addr not in roles:
+        if not is_role(cwd, addr):
             kept.append(message)
             continue
         if addr not in held:
@@ -453,9 +522,15 @@ def own_addrs(session_id, cwd, env):
 
 def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
     """[{id, addr, from, kind, re, sent}] for each file directly under mail/<addr>/ at `tip`. Two git processes. A repo
-    address is a path prefix of its session addresses, so grep's hits are filtered to the folders named."""
+    address is a path prefix of its session addresses, so grep's hits are filtered to the folders named. An address that
+    ends in `*` names each folder that fills it with one part."""
     cache = cache_path(env)
-    paths = ["mail/%s/" % addr for addr in addrs]
+    # A pattern that ends in a slash matches nothing, so a `*` address also names the files under it.
+    paths = ["mail/%s/%s" % (addr, "*" if addr.endswith("*") else "") for addr in addrs]
+    patterns = [addr[:-1] for addr in addrs if addr.endswith("*")]
+
+    def named(folder):
+        return folder in addrs or any(folder.startswith(head) and "/" not in folder[len(head):] for head in patterns)
     code, out, err = (run or git)(["grep", "-I", "--no-color", "-e", "^Msg ", tip, "--"] + paths, env, cache, grep_bound)
     if code not in (0, 1):  # 1 is no match
         raise MailError(reason(err))
@@ -463,7 +538,7 @@ def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
     for row in out.splitlines():
         _, path, content = row.split(":", 2)
         match = HEADER.match(content)
-        if match and path not in found and path[len("mail/"):path.rindex("/")] in addrs:
+        if match and path not in found and named(path[len("mail/"):path.rindex("/")]):
             found[path] = match
     times, stamp = {}, None
     if found:
@@ -807,7 +882,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     baseline read that began after BASELINE_RETRY_SECONDS of tries still failed (bin/mail also exits 2 for a bad --interval or --max-seconds).
     3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
     lock file in the cache. `run_git` replaces git for every git call.
-    With `cwd`, the role mail of its repo wakes too while this session holds that hat. A role address has no quiet
+    With `cwd`, the role mail of its repo wakes too while this session holds that hat or step. A role address has no quiet
     baseline: what waited for a holder wakes it.
     The seen file, written only here and under that lock, holds per address the open ids already named or taken as a
     baseline. An open id missing from it wakes at the start. An address with no entry, or a file that cannot be read or
@@ -825,10 +900,19 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     cache = cache_path(env)
     stem = _wait_stem(env, addrs[0])
     roles = role_addrs(cwd) if cwd else []
-    watched = addrs + [role for role in roles if role not in addrs]
+    searched = addrs + [role for role in roles if role not in addrs]
+    hats = [role for role in roles if not role.endswith("*")]
+
+    def watched_after(opened, known):
+        """The addresses the seen file covers: the waiter's own, the hats, and each step with mail now or in the file. A
+        role address with no entry takes an empty one in `known`, so it has no quiet baseline."""
+        steps = sorted({a for a in [m["addr"] for m in opened] + list(known) if cwd and is_role(cwd, a)} - set(hats))
+        for role in hats + steps:
+            known.setdefault(role, set())
+        return addrs + [a for a in hats + steps if a not in addrs]
 
     def read_open(tip_):
-        found = open_messages(env, tip_, watched, run_git, grep_bound=None, log_bound=None)
+        found = open_messages(env, tip_, searched, run_git, grep_bound=None, log_bound=None)
         if not cwd:
             return found, None
         return keep_own_roles(env, env.get("CLAUDE_CODE_SESSION_ID"), cwd, found)
@@ -892,8 +976,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             pass
         seen = {m["id"] for m in opened}
         known = _read_seen(seen_file)
-        for role in roles:
-            known.setdefault(role, set())
+        watched = watched_after(opened, known)
         if problem:
             print("mail unknown: %s" % problem)
         unnamed = [m for m in opened if m["addr"] in known and m["id"] not in known[m["addr"]]]
@@ -922,6 +1005,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 if fresh:
                     named, lines = _wake_lines(env, now_tip, fresh, run_git)
                     print("\n".join(lines))
+                    watched = watched_after(opened, known)
                     _write_seen(seen_file, _keep_open(known, watched, opened), named)
                     return 0
             except MailError:

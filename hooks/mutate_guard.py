@@ -391,6 +391,12 @@ MUTATIONS = [
     ("frozen-path: PowerShell keeps the opening cd's folder",
      'and not is_powershell(cmd) and _opens_with', 'and _opens_with', "guard",
      'frozen: from the pin, a PowerShell write after an opening cd stays refused'),
+    ("frozen-path: a wrapper in front of a script reads as a shell",
+     '        if runner is _SHELL_RUNNER:\n', '        if False:\n', "guard",
+     'frozen: from the pin, a script file that timeout 110 python3 -I runs is no shell text'),
+    ("frozen-path: a wrapper in front of any command is skipped",
+     'if command and _SCRIPT_RUNNER(basename(words[at + command])):', 'if command:', "guard",
+     'frozen: a file that timeout 5 make -f runs is still shell text'),
     ("frozen-path: freeze nothing",
      '    if not path:\n        return False\n    try:\n        literal = _literal_resolved(path, cwd)\n'
      '        resolved = _resolved(path, cwd)',
@@ -4372,6 +4378,10 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
     # or a cite. Its mutants meet that family's section (tests/guard/s43896-verdict-claim-send.py).
     "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
+    # hooks/guard_agent_tools.py holds the agent-mcp-kind rule. Its mutants meet that family's section.
+    "hooks/guard_agent_tools.py": ["agent-mcp-kind"],
+    # hooks/guard_holder.py holds the one-driver rule. Its mutants meet that family's section.
+    "hooks/guard_holder.py": ["one-driver"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
 # source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each

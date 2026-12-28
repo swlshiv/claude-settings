@@ -2340,6 +2340,13 @@ HANG_GIT = 'env:\n  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n  GIT_HTTP_LOW_SPEED_TIME: "%
 # A job step that makes GitHub download claude-settings, so the hang-shell path is there. A light action on every run.
 HANG_DOWNLOAD = "      - uses: swlshiv/claude-settings/actions/push-skip@stable\n"
 SNIPPETS = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "snippets.md")
+# A full commit SHA, and a checkout that the audit items on pins and credentials accept.
+PIN = "0123456789abcdef0123456789abcdef01234567"
+CHECKOUT_REF = "actions/checkout@" + PIN
+NO_TOKEN = "        with: {persist-credentials: false}\n"
+CI_CHECKOUT = "      - uses: %s\n%s" % (CHECKOUT_REF, NO_TOKEN)
+# zizmor's ignore comment: a same-repo `./` call that the pin item lets stand.
+LOCAL_OK = "  # zizmor: ignore[self-repository]"
 
 
 def snippet_blocks(heading):
@@ -2369,7 +2376,7 @@ class ChildCiSteps:
     # The shared actions that are lints, neither a test run nor a build, and the setup steps a lint job needs for them.
     LINT_ACTIONS = tuple("swlshiv/claude-settings/actions/%s@stable" % name for name in (
         "code-check", "zizmor", "ste-lint", "claude-md-cites", "silent-undo", "readme-links", "ruling-kind", "stamp"))
-    SETUP_ACTIONS = ("actions/setup-python@v5", "actions/setup-node@v4")
+    SETUP_ACTIONS = ("actions/setup-python@" + PIN, "actions/setup-node@" + PIN)
     # The shared checks that a repo with Markdown, a workflow and code calls at @stable.
     SHARED_CHECKS = tuple("swlshiv/claude-settings/actions/%s@stable" % name for name in (
         "ste-lint", "claude-md-cites", "zizmor", "code-check"))
@@ -2380,8 +2387,9 @@ class ChildCiSteps:
 
     @classmethod
     def uses(cls, *actions):
-        """One `uses:` step per action; code-check gets its `base`."""
-        return "".join("      - uses: %s\n%s" % (action, cls.BASE_WITH if "/code-check@" in action else "")
+        """One `uses:` step per action; code-check gets its `base`, a checkout keeps no token."""
+        return "".join("      - uses: %s\n%s" % (action, cls.BASE_WITH if "/code-check@" in action
+                                                else NO_TOKEN if action == CHECKOUT_REF else "")
                        for action in actions)
 
     @staticmethod
@@ -2428,7 +2436,7 @@ class ChildCiSteps:
         return self.swap(text, "  test-mac:\n", step + "  test-mac:\n")
 
     def base_step(self, expr, extra=""):
-        return self.step(self.green(), "      - uses: example/check@v1\n%s        with:\n          base: %s\n" % (extra, expr))
+        return self.step(self.green(), "      - uses: example/check@" + PIN + "\n%s        with:\n          base: %s\n" % (extra, expr))
 
     # The child's replay profile is named by its origin, as pick_check.profile_of reads it. These fixtures hold no file
     # that q_max's `tests` pattern matches, so `edited-tests` adds no grade to their verdict.
@@ -2560,16 +2568,16 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         rows.append(("all of them in one job", self.SETUP_ACTIONS + self.LINT_ACTIONS))
         for case, actions in rows:
             with self.subTest(case=case):
-                text = self.job(self.green(), "static", "", run=None, more=self.uses("actions/checkout@v4", *actions))
+                text = self.job(self.green(), "static", "", run=None, more=self.uses(CHECKOUT_REF, *actions))
                 self.judge(self.repo(text), 0, "in shape", draft_skip="pass", queue_ready="pass")
         with self.subTest(case="checkout alone on macOS"):
-            text = self.job(self.green(), "static", "", run=None, more=self.uses("actions/checkout@v4"), runner="macos-latest")
+            text = self.job(self.green(), "static", "", run=None, more=self.uses(CHECKOUT_REF), runner="macos-latest")
             self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
         for runner in ("ubuntu-latest", "[self-hosted, linux]", "my-xcode-tools", "[self-hosted, my-xcode-tools]",
                        "ubuntu-latest  # not xcode-27"):
             with self.subTest(case="lint actions on " + runner):
                 text = self.job(self.green(), "static", "", run=None, runner=runner, more=self.uses(
-                    "actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
+                    CHECKOUT_REF, self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
                 self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
 
     def test_a_needed_job_that_runs_on_a_draft_is_a_gap(self):
@@ -2584,10 +2592,10 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                  self.job(self.green(), "suite", "", run="npm test", more=self.uses(self.LINT_ACTIONS[1])), "suite"),
                 ("setup and a shared lint action on macOS",
                  self.job(self.green(), "static", "", run=None, runner="macos-latest",
-                          more=self.uses("actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static"),
+                          more=self.uses(CHECKOUT_REF, self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static"),
                 *(("setup and a shared lint action on " + runner,
                    self.job(self.green(), "static", "", run=None, runner=runner,
-                            more=self.uses("actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static")
+                            more=self.uses(CHECKOUT_REF, self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static")
                   for runner in ("xcode-27", "'xcode-27'", "[self-hosted, xcode-27]"))):
             with self.subTest(case=case):
                 lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
@@ -2611,7 +2619,7 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                              ("self-hosted\n      macos", ""), ("*mac", "")):
             with self.subTest(case="lint actions on a runner not shown to be off macOS", runner=runner):
                 text = self.job(self.green(), "static", body, run=None, runner=runner, more=self.uses(
-                    "actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
+                    CHECKOUT_REF, self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
                 lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown")
                 self.assertIn("static", lines["draft-skip"])
 
@@ -2800,7 +2808,7 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
             reading = self.by_ran(setup, self.STATIC, browser)
             self.judge(self.read_job(reading, run=first, second=other), 0, "in shape", draft_skip="pass")
         with self.subTest(case="an unread action beside an unweighed step: the line keeps both reasons"):
-            unknown = "      - uses: some/unread-action@v1\n"
+            unknown = "      - uses: some/unread-action@%s\n" % PIN
             lines = self.judge(self.read_job(None, more=unknown), 2, "unknown", draft_skip="unknown")
             self.assertIn("unknown weight", lines["draft-skip"], "the quote alone does not clear this job")
             self.assertIn("ci-heavy-on-draft", lines["draft-skip"])
@@ -2994,9 +3002,13 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         self.judge(self.scoped(script=script), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
 
     def test_a_scope_answer_the_shared_action_does_not_vouch_for_is_unknown(self):
-        for case, changed in (("pinned to @main", {"uses": self.QUEUE_SCOPE.replace("@stable", "@main")}),
-                              ("an output the action does not have", {"output": "full"}),
-                              ("another repo's action of that name", {"uses": "example/x/actions/queue-scope@stable"})):
+        with self.subTest(case="pinned to @main"):
+            # The exit code is left open: a claude-settings action at another ref is also a matter for the pin item.
+            out = self.scoped(uses=self.QUEUE_SCOPE.replace("@stable", "@main")).run("ci")[1]
+            graded = [line for line in out.splitlines() if line.startswith("  draft-skip: ")]
+            self.assertEqual({line.split(" - ")[0] for line in graded}, {"  draft-skip: unknown"}, out)
+        for case, changed in (("an output the action does not have", {"output": "full"}),
+                              ("another repo's action of that name", {"uses": "example/x/actions/queue-scope@" + PIN})):
             with self.subTest(case=case):
                 self.judge(self.scoped(**changed), 2, "unknown", draft_skip="unknown")
 
@@ -3014,7 +3026,7 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("a bash script under .github/scripts", "run: bash .github/scripts/ci-scope.sh"),
                 ("a python script under .github/scripts", "run: python3 .github/scripts/ci_scope.py"),
                 ("light commands and control words", block),
-                ("a bookkeeping action", "uses: actions/checkout@v4"),
+                ("a bookkeeping action", "uses: %s\n%s" % (CHECKOUT_REF, NO_TOKEN.rstrip("\n"))),
                 ("set -euo pipefail", "run: |\n          set -euo pipefail\n          git diff --name-only"),
                 ("|| true", 'run: git diff --name-only | grep -v md >> "$GITHUB_OUTPUT" || true'),
                 ("while read", "run: |\n          git diff --name-only | while read -r path; do\n"
@@ -3033,11 +3045,11 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("inside a substitution", 'run: echo "full=$(yarn jest)" >> "$GITHUB_OUTPUT"'),
                 ("inside shell control words", "run: if true; then vite build; fi"),
                 ("a script outside .github/scripts", "run: bash scripts/scope.sh"),
-                ("an action outside the bookkeeping list", "uses: example/detect@v1"),
+                ("an action outside the bookkeeping list", "uses: example/detect@" + PIN),
                 ("the shared mutation run", "uses: swlshiv/claude-settings/actions/mutation-report@stable"),
                 ("the shared test run", "uses: swlshiv/claude-settings/actions/touched-tests@stable"),
                 ("the shared browser setup", "uses: swlshiv/claude-settings/actions/playwright-setup@stable"),
-                ("another repo's action named as a lint", "uses: someone/claude-settings/actions/zizmor@stable"),
+                ("another repo's action named as a lint", "uses: someone/claude-settings/actions/zizmor@" + PIN),
                 ("after set -euo pipefail", "run: |\n          set -euo pipefail\n          yarn jest"),
                 ("before || true", "run: yarn jest || true"),
                 ("in a while read body", "run: |\n          git diff --name-only | while read -r path; do\n"
@@ -3084,8 +3096,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         for case, step in (
                 ("a script not shown to be light", pr_only % "run: ./run-suite"),
                 ("a test command", pr_only % "run: npm test"),
-                ("an action of unknown weight", pr_only % "uses: example/check@v1"),
-                ("an action whose name only opens like a light one", pr_only % "uses: actions/cache-check@v1"),
+                ("an action of unknown weight", pr_only % ("uses: example/check@" + PIN)),
+                ("an action whose name only opens like a light one", pr_only % ("uses: actions/cache-check@" + PIN)),
                 ("docker rm", pr_only % "run: docker rm -f db"),
                 *(("the lint " + action, pr_only % ("uses: " + action)) for action in self.LINT_ACTIONS),
                 ("an `if:` on the output of the child's own script",
@@ -3097,9 +3109,10 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                 ("an `if:` true on merge_group", "      - if: github.event_name == 'merge_group'\n        run: npm test\n"),
                 ("a light step the queue skips", pr_only % "run: echo done"),
                 *(("a skipped step that proves nothing: " + action, pr_only % ("uses: " + action))
-                  for action in (*self.SETUP_ACTIONS, "actions/upload-artifact@v4", "actions/download-artifact@v4",
-                                 "actions/cache@v4", "actions/cache/save@v4", "actions/cache/restore@v4")),
-                ("an artifact upload on failure", "      - if: failure()\n        uses: actions/upload-artifact@v4\n")):
+                  for action in (*self.SETUP_ACTIONS, *("actions/%s@%s" % (name, PIN) for name in (
+                      "upload-artifact", "download-artifact", "cache", "cache/save", "cache/restore")))),
+                ("an artifact upload on failure",
+                 "      - if: failure()\n        uses: actions/upload-artifact@%s\n" % PIN)):
             with self.subTest(case=case):
                 self.judge(self.repo(self.step(self.green(), step)), 0, "in shape", queue_ready="pass")
 
@@ -3235,7 +3248,7 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         "      - name: Does the change reach what a browser draws?\n        id: scope\n"
         "        run: python3 scripts/browser-scope.py classify\n")
     BANCHI_PASSED = (
-        "      - if: github.event_name == 'push'\n        uses: actions/checkout@v4\n"
+        "      - if: github.event_name == 'push'\n        uses: " + CHECKOUT_REF + "\n" + NO_TOKEN +
         "      - name: Look the tree up\n        id: lookup\n        if: github.event_name == 'push'\n"
         "        env:\n          GH_TOKEN: ${{ github.token }}\n"
         "        run: |\n          found=\"$(gh api repos/o/r/actions/artifacts --jq length)\"\n"
@@ -3339,11 +3352,11 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         record = ("github.event_name != 'push' && needs.design-check.result == 'success' && "
                   "needs.browser-scope.outputs.run != 'false'")
         steps = (self.flag_step("record", "RECORD", record)
-                 + "      - uses: actions/checkout@v4\n        if: steps.gate.outputs.record == 'true'\n"
+                 + CI_CHECKOUT + "        if: steps.gate.outputs.record == 'true'\n"
                  + "      - name: Name the tree\n        id: tree\n        if: steps.gate.outputs.record == 'true'\n"
                    "        run: |\n          tree=\"$(git rev-parse 'HEAD^{tree}')\"\n"
                    "          echo \"tree=${tree}\" >> \"$GITHUB_OUTPUT\"\n"
-                 + "      - uses: actions/upload-artifact@v4\n        if: steps.gate.outputs.record == 'true'\n")
+                 + "      - uses: actions/upload-artifact@%s\n        if: steps.gate.outputs.record == 'true'\n" % PIN)
         text = self.job(self.banchi(), "design-check-passed", "    needs: [design-check, browser-scope]\n", run=None,
                         more=HANG_DOWNLOAD + steps)
         lines = self.queue_lines(text)
@@ -3994,7 +4007,7 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
     LINT_FILE = ".github/workflows/lint.yml"
     # A workflow that a pull request starts and that calls no shared check, so the repo's CI is on.
     OTHER_ON = ("on:\n  pull_request:\njobs:\n  other:\n    runs-on: ubuntu-latest\n    steps:\n"
-                "      - uses: actions/checkout@v4\n")
+                + CI_CHECKOUT)
     BATCH = "startsWith(github.head_ref, 'batch-')"
 
     @staticmethod
@@ -4074,7 +4087,7 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
             self.assert_line("gap", sentence, self.unneeded(self.child()))
         with self.subTest(case="needed only through another job"):
             text = self.job(self.unneeded(self.child()), "after", "    needs: shared\n", run=None,
-                            more=self.uses("actions/checkout@v4"))
+                            more=self.uses(CHECKOUT_REF))
             self.assert_line("gap", sentence, text)
 
     def test_a_call_in_a_workflow_with_no_rollup_is_a_gap(self):
@@ -4310,7 +4323,7 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
     def test_a_called_workflow_counts_through_its_caller(self):
         called = ("on:\n  workflow_call:\njobs:\n  inner:\n    runs-on: ubuntu-latest\n    steps:\n"
                   + self.uses(*self.SHARED_CHECKS))
-        call = "    uses: ./.github/workflows/lint.yml\n"
+        call = "    uses: ./.github/workflows/lint.yml%s\n" % LOCAL_OK
         text = self.job(self.green(shared=()), "shared", call, run=None)
         text = self.swap(text, call + "    steps:\n", call)
         files = dict(self.FULL, **{self.LINT_FILE: called})
@@ -4323,7 +4336,7 @@ class ChildCiSharedWiring(ChildCiSteps, unittest.TestCase):
 
     def test_a_remote_called_workflow_leaves_a_missing_check_unknown(self):
         text = self.green(shared=tuple(one for one in self.SHARED_CHECKS if "/zizmor@" not in one))
-        call = "    uses: example/repo/.github/workflows/lint.yml@v1\n"
+        call = "    uses: example/repo/.github/workflows/lint.yml@%s\n" % PIN
         text = self.job(text, "far", call, run=None)
         text = self.swap(text, call + "    steps:\n", call)
         lines, out = self.lines(text)
@@ -4393,13 +4406,13 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
         return "".join("    %s\n" % line for line in block.splitlines())
 
     def test_a_checkout_with_no_silence_stop_for_git_is_a_gap(self):
-        checkout = "      - uses: actions/checkout@v4\n"
+        checkout = CI_CHECKOUT
         limit, seconds = '  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n', '  GIT_HTTP_LOW_SPEED_TIME: "600"\n'
         steps = HANG_DOWNLOAD + checkout + self.RUN
         for case, text in (
                 ("no variable", self.wf(self.one(steps))),
                 ("a checkout job with no run step", self.wf(self.one(checkout), top="")),
-                ("a quoted ref", self.wf(self.one('      - uses: "actions/checkout@v4"  # the tree\n'), top="")),
+                ("a quoted ref", self.wf(self.one('      - uses: "%s"  # the tree\n%s' % (CHECKOUT_REF, NO_TOKEN)), top="")),
                 ("the limit alone", self.wf(self.one(steps), top="env:\n" + limit + HANG_DEFAULTS)),
                 ("the time alone", self.wf(self.one(steps), top="env:\n" + seconds + HANG_DEFAULTS)),
                 ("a time of 0, which turns the stop off",
@@ -4413,7 +4426,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                           'GIT_HTTP_LOW_SPEED_TIME: "%d"' % _nowindow.HANG_SECONDS_DEFAULT)
 
     def test_a_silence_stop_that_cannot_be_read_is_unknown(self):
-        steps = HANG_DOWNLOAD + "      - uses: actions/checkout@v4\n" + self.RUN
+        steps = HANG_DOWNLOAD + CI_CHECKOUT + self.RUN
         for case, top in (
                 ("an expression", HANG_GIT.replace('"600"', "${{ vars.LOW_SPEED }}")),
                 ("a flow map", "env: {GIT_HTTP_LOW_SPEED_LIMIT: 1, GIT_HTTP_LOW_SPEED_TIME: 600}\n")):
@@ -4423,7 +4436,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
     def test_a_hang_stopped_child_passes(self):
         step = "      - shell: %s\n        run: echo x\n"
         job_default = "    defaults:\n      run:\n        shell: %s\n" % hang_line()
-        checkout = "      - uses: actions/checkout@v4\n"
+        checkout = CI_CHECKOUT
         tree = checkout + HANG_DOWNLOAD + self.RUN
         own = ("        env:\n          GIT_HTTP_LOW_SPEED_LIMIT: 1000  # a child's own numbers\n"
                "          GIT_HTTP_LOW_SPEED_TIME: '20'\n")
@@ -4458,7 +4471,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
     def local_action(self, action, uses, download=HANG_DOWNLOAD, inner=None):
         """The green child, a job that runs the local action `uses` after `download`, `action` as that action's file
         (None: no file) and `inner` as the file of a second action, ./.github/actions/y."""
-        repo = self.extra(self.wf(self.one(download + "      - uses: %s\n" % uses)))
+        repo = self.extra(self.wf(self.one(download + "      - uses: %s%s\n" % (uses, LOCAL_OK))))
         if inner is not None:
             repo.write(self.ACTION.replace("/x/", "/y/"), inner)
         return repo if action is None else repo.write(self.ACTION, action)
@@ -4481,7 +4494,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 self.hang(self.local_action(action, uses), want)
         wrapped = self.composite(hang_line(shell="bash"))
-        outer = "name: x\nruns:\n  using: composite\n  steps:\n    - uses: ./.github/actions/y\n"
+        outer = "name: x\nruns:\n  using: composite\n  steps:\n    - uses: ./.github/actions/y%s\n" % LOCAL_OK
         with self.subTest(case="a nested action's step with shell bash"):
             self.hang(self.local_action(outer, path, inner=self.composite("bash")), "gap")
         with self.subTest(case="only the action runs, and the job downloads nothing"):
@@ -4499,7 +4512,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
         defaults, download = self.published()
         # The block gives git's silence stop above `defaults:`, so a child that copies it gets both.
         self.assertIn(HANG_GIT, defaults.split("defaults:")[0], "the published block does not give git's silence stop above `defaults:`")
-        download += "      - uses: actions/checkout@v4\n"
+        download += CI_CHECKOUT
         value = defaults.split("shell: ", 1)[1].rstrip("\n")
         double = '"%s"' % value.replace("\\", "\\\\").replace('"', '\\"')
         for case, shell in (("as published", value), ("in YAML single quotes", "'%s'" % value.replace("'", "''")),
@@ -4525,17 +4538,17 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 self.assertEqual([line.split(" - ")[0] for line in lines], ["  hang-stop: pass"], out)
 
     def test_a_time_cap_is_a_gap_at_its_line(self):
-        uses = "      - uses: actions/checkout@v4\n"
+        uses = CI_CHECKOUT
         cont = "      - run: |\n          echo a \\\n            b \\\n            c\n"
         for case, text in (
                 ("on a job", self.wf(self.one(uses, more="    timeout-minutes: 5\n"), top="")),
                 ("on a step", self.wf(self.one(uses + "        timeout-minutes: 5\n"), top="")),
-                ("as a step's first key", self.wf(self.one("      - timeout-minutes: 5\n        uses: a/b@v1\n"), top="")),
+                ("as a step's first key", self.wf(self.one("      - timeout-minutes: 5\n        uses: a/b@%s\n" % PIN), top="")),
                 ("after continued lines", self.wf(self.one(HANG_DOWNLOAD + cont + "        timeout-minutes: 5\n"))),
                 ("after a lone quote in a name",
-                 self.wf(self.one("      - name: Don't stop\n        uses: a/b@v1\n        timeout-minutes: 5\n"), top="")),
+                 self.wf(self.one("      - name: Don't stop\n        uses: a/b@%s\n        timeout-minutes: 5\n" % PIN), top="")),
                 ("after a hash inside a string",
-                 self.wf(self.one('      - name: "a # b"\n        uses: a/b@v1\n        timeout-minutes: 5\n'), top=""))):
+                 self.wf(self.one('      - name: "a # b"\n        uses: a/b@%s\n        timeout-minutes: 5\n' % PIN), top=""))):
             with self.subTest(case=case):
                 number = next(n for n, line in enumerate(text.split("\n"), 1) if "timeout-minutes" in line)
                 self.hang(self.extra(text), "gap", "probed", "extra.yml:%d" % number)
@@ -4545,7 +4558,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 ("a comment", "      # timeout-minutes: 5\n"),
                 ("a run block body", "      - run: |\n          timeout-minutes: 5\n          echo '/* # //'\n"),
                 ("a quoted name", '      - name: "timeout-minutes: 5"\n        run: echo x\n'),
-                ("an action input", "      - uses: a/b@v1\n        with:\n          timeout-minutes: 5\n")):
+                ("an action input", "      - uses: a/b@%s\n        with:\n          timeout-minutes: 5\n" % PIN)):
             with self.subTest(case=case):
                 self.hang(self.extra(self.wf(self.one(HANG_DOWNLOAD + step + self.RUN))), "pass")
         with self.subTest(case="a matrix key"):
@@ -4621,8 +4634,9 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 self.hang(self.extra(self.wf(self.one(step + self.RUN))), "pass")
 
     def test_a_workflow_or_job_with_no_run_step_needs_no_hang_shell(self):
-        call = "  called:\n    uses: example/x/.github/workflows/y.yml@v1\n"
-        uses = self.one("      - uses: actions/checkout@v4\n        with:\n          path: 'run: x'\n")
+        call = "  called:\n    uses: example/x/.github/workflows/y.yml@%s\n" % PIN
+        uses = self.one("      - uses: %s\n        with:\n          persist-credentials: false\n          path: 'run: x'\n"
+                        % CHECKOUT_REF)
         for case, text in (("only `uses:` steps", self.wf(uses, top=HANG_GIT)),
                            ("a reusable-workflow call", self.wf(call, top=""))):
             with self.subTest(case=case):
@@ -4707,13 +4721,13 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
                          [["ubuntu-latest"], ["windows-latest"], ["ubuntu-latest", "ubuntu-latest"]],
                          "the skill no longer publishes a Linux, a Windows and then a sharded edited-tests job")
         # The Windows and sharded forms keep the triggers and permissions of the Linux one, so they publish neither.
-        linux, windows, sharded = (block.replace("<REPLAY_PROFILES name>", "q_max") for block in blocks)
+        linux, windows, sharded = (block.replace("<REPLAY_PROFILES name>", "q_max").replace("<full-sha>", PIN)
+                                   for block in blocks)
         for case, text in (
                 ("the published Linux job", linux),
                 ("the published Windows job", linux.split("jobs:\n", 1)[0] + windows),
                 ("the published sharded jobs", linux.split("jobs:\n", 1)[0] + sharded),
                 ("the fixture job", self.flow()),
-                ("another ref", self.flow(self.job(steps=self.STEP.replace("@stable", "@0123abc")))),
                 ("a quoted ref with a comment", self.flow(self.job(steps=self.STEP.replace(self.ACTION, '"%s"  # run them' % self.ACTION)))),
                 ("no job if", self.flow(self.job(more=""))),
                 ("a compound if that holds on a draft", self.flow(self.job(
@@ -4723,6 +4737,11 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 line = self.graded(self.child(text), "pass")
                 self.assertTrue(line.endswith("(%s)" % self.TOUCHED), line)
+        with self.subTest(case="another ref"):
+            # The exit code is left open: a claude-settings action at another ref is also a matter for the pin item.
+            other = self.flow(self.job(steps=self.STEP.replace("@stable", "@0123abc")))
+            line = self.item(self.child(other))[2]
+            self.assertTrue(line.startswith("  edited-tests: pass - ") and line.endswith("(%s)" % self.TOUCHED), line)
 
     def test_the_item_follows_the_rollup_items_and_reads_every_workflow(self):
         inside = self.swap(self.green(), "  all-jobs-passed:\n", self.job() + "  all-jobs-passed:\n")
@@ -4848,7 +4867,7 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
 
     def test_a_draft_call_of_a_local_workflow_that_holds_the_job_is_unknown(self):
         called = ".github/workflows/x.yml"
-        call = "  call:\n%s    uses: ./%s\n" % (self.DRAFT_IF, called)
+        call = "  call:\n%s    uses: ./%s%s\n" % (self.DRAFT_IF, called, LOCAL_OK)
         for case, want, jobs in (("the call alone", "unknown", (call,)),
                                  ("beside a passing job", "pass", (call, self.job()))):
             with self.subTest(case=case):
@@ -4874,7 +4893,7 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
                 self.assertTrue(line.startswith("  edited-tests: %s - " % want), line)
 
 
-LAG_PIN = "0123456789abcdef0123456789abcdef01234567"
+LAG_PIN = PIN
 LAG_RAW = "https://raw.githubusercontent.com/swlshiv/claude-settings/%s/lint/ste_lint.py" % LAG_PIN
 # A grant as strict takes it, somewhere in a message: a date, a time, then double-quoted words.
 LAG_GRANT_EXAMPLE = r'\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}[^"]*"[^"]+"'
@@ -9631,6 +9650,374 @@ class StrictSteps:
             self.assertIn(word, lines[0], lines)
         self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
 
+TV_CI = ".github/workflows/ci.yml"
+TV_PY = "actions/setup-python@v5"
+TV_NODE = "actions/setup-node@v4"
+
+
+def tv_flow(*steps, strategy=""):
+    """A workflow with one job. With no `strategy`, the first step starts on line 7."""
+    return ("on:\n  pull_request:\njobs:\n  t:\n    runs-on: ubuntu-latest\n" + strategy + "    steps:\n"
+            + "".join(steps))
+
+
+def tv_step(uses=TV_PY, **inputs):
+    """A setup step; `python_version='"3.12"'` is the input `python-version: "3.12"`, on the third line of the step."""
+    return "      - uses: %s\n        with:\n%s" % (uses, "".join(
+        "          %s: %s\n" % (name.replace("_", "-"), value) for name, value in inputs.items()))
+
+
+def tv_node(value):
+    return tv_step(TV_NODE, node_version=value)
+
+
+class ChildToolVersions(StrictSteps, unittest.TestCase):
+    """`tool-versions <child>` (debt child-tool-versions): the versions a child states, against what its CI sets and
+    against the python that claude-settings pins. Each case plants that pin in a fixture checkout, so no case holds the
+    real one."""
+
+    def tv(self, files, pin="3.15", raw=()):
+        """(exit code, stdout lines) of the group on a child with `files` tracked ({path: text}) and `raw` ({path: bytes}).
+        `pin`: the python of the fixture parent, None for a parent with no pin file."""
+        repo = Repo(self)
+        for rel, text in files.items():
+            repo.write(rel, text)
+        for rel, data in dict(raw).items():
+            repo.write(rel)
+            with open(os.path.join(repo.root, *rel.split("/")), "wb") as handle:
+                handle.write(data)
+        parent = tempfile.mkdtemp(prefix="tv-parent-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, parent, True)
+        os.mkdir(os.path.join(parent, "lint"))
+        if pin:
+            with open(os.path.join(parent, ".tool-versions"), "w", encoding="utf-8") as handle:
+                handle.write("python %s\n" % pin)
+        probes = load_probes()
+        self.assertIn("tool-versions", probes.GROUPS, "GROUPS has no `tool-versions` group")
+        with mock.patch.object(probes, "HERE", os.path.join(parent, "lint")):
+            code, out = in_process(repo.root, "tool-versions", probes)
+        return code, out.splitlines()
+
+    def found(self, result, code, *starts):
+        """The exit code, its score line, and exactly one gap or unknown line per `starts`, which it begins with."""
+        got, lines = result
+        score = {1: "tool-versions: out", 2: "tool-versions: unknown"}[code]
+        self.assertEqual((got, lines[:1]), (code, [score]), "the score of a breach: %r" % lines)
+        bad = [line for line in lines[1:] if re.match(r"  [^:]+: (gap|unknown) - ", line)]
+        self.assertEqual(len(bad), len(starts), "the count of gap and unknown lines: %r" % lines)
+        for start in starts:
+            self.assertTrue(any(line.startswith("  " + start) for line in bad), "no line starts %r: %r" % (start, lines))
+        return bad
+
+    def passes(self, result):
+        got, lines = result
+        self.assertEqual(got, 0, "a child in shape is not exit 0: %r" % lines)
+        bad = [line for line in lines if re.search(r": (gap|unknown|out)\b", line)]
+        self.assertEqual(bad, [], "a child in shape has a finding")
+
+    def test_two_homes_that_disagree(self):
+        self.found(self.tv({".tool-versions": "nodejs 26\n", ".nvmrc": "v22\n"}), 1,
+                   "node homes: gap - .nvmrc says 22 and .tool-versions says 26 - keep one: delete the other, "
+                   "or make them equal")
+        with self.subTest(case=".python-version"):
+            self.found(self.tv({".tool-versions": "python 3.15\n", ".python-version": "3.14\n"}), 1, "python homes: gap - ")
+        with self.subTest(case="golang reads as go"):
+            self.found(self.tv({".tool-versions": "golang 1.24\n",
+                                TV_CI: tv_flow(tv_step("actions/setup-go@v5", go_version="'1.22'"))}), 1,
+                       "go in CI: gap - 1.22 differs from 1.24 of .tool-versions")
+        with self.subTest(case=".node-version beside .nvmrc"):
+            line = self.found(self.tv({".nvmrc": "22\n", ".node-version": "20\n"}), 1, "node homes: gap - ")[0]
+            for word in (".nvmrc", "22", ".node-version", "20"):
+                self.assertIn(word, line)
+        with self.subTest(case=".node-version equal to .nvmrc passes"):
+            self.passes(self.tv({".nvmrc": "22\n", ".node-version": "22\n"}))
+
+    def test_engines_that_excludes_the_home(self):
+        def files(spec, pin="22"):
+            return {".nvmrc": pin + "\n", "package.json": json.dumps({"engines": {"node": spec}})}
+
+        self.found(self.tv(files(">=24")), 1,
+                   'node homes: gap - package.json engines ">=24" does not allow 22 of .nvmrc - change one of them')
+        for spec in ("<22", "^20 || ^24", ">=18 <22"):
+            with self.subTest(spec=spec):
+                self.found(self.tv(files(spec)), 1, "node homes: gap - ")
+        with self.subTest(case="a form that is not read"):
+            self.found(self.tv(files("18 - 20")), 2, "node")
+
+    def test_engines_that_allows_the_home_passes(self):
+        for spec, pin in ((">=22.18", "22"), ("^20 || ^22", "22"), ("~22.1", "22.1.4"), (">=20 <23", "v22")):
+            with self.subTest(spec=spec):
+                self.passes(self.tv({".nvmrc": pin + "\n", "package.json": json.dumps({"engines": {"node": spec}})}))
+
+    def test_a_literal_that_differs_from_the_home(self):
+        self.found(self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(tv_step(python_version='"3.13"'))}), 1,
+                   'python in CI: gap - 3.13 differs from 3.15 of .tool-versions - use python-version-file: '
+                   '.tool-versions, or put a comment "pinned: <reason>" on that line or above it (.github/workflows/ci.yml:9)')
+        with self.subTest(case="a workflow path with a space, after a lone quote in a run text"):
+            flow = tv_flow("      - run: echo \"don't # stop\"\n", tv_step(python_version="'3.13'"))
+            line = self.found(self.tv({".tool-versions": "python 3.15\n", ".github/workflows/my ci.yml": flow}), 1,
+                              "python in CI: gap - 3.13 differs from 3.15")[0]
+            self.assertIn(".github/workflows/my ci.yml:10", line)
+        # YAML hands the action 22.1 for an unquoted 22.10
+        matrix = "    strategy:\n      matrix:\n        py: [3.10]\n"
+        for case, tool, home, flow in (
+                ("an unquoted 22.10", "node", "nodejs 22.10", tv_flow(tv_node("22.10"))),
+                ("an unquoted 3.10 in a matrix", "python", "python 3.10",
+                 tv_flow(tv_step(python_version="${{ matrix.py }}"), strategy=matrix))):
+            with self.subTest(case=case):
+                line = self.found(self.tv({".tool-versions": home + "\n", TV_CI: flow}, pin="3.10"), 1,
+                                  "%s in CI: gap - " % tool)[0]
+                self.assertIn("quote", line, "the line does not say to quote the version")
+
+    def test_a_literal_with_no_home(self):
+        flow = tv_flow(tv_step(python_version='"3.15"'), tv_step(python_version='"3.15"'))
+        self.found(self.tv({TV_CI: flow}), 1,
+                   'python home: gap - CI sets 3.15 and no file states it - add the line "python 3.15" to a root '
+                   '.tool-versions, and give each step python-version-file: .tool-versions '
+                   '(.github/workflows/ci.yml:9, .github/workflows/ci.yml:12)')
+        with self.subTest(case="a reason does not clear it"):
+            flow = tv_flow(tv_step(python_version='"3.12"  # pinned: the device runs it'))
+            self.found(self.tv({TV_CI: flow}), 1, "python home: gap - CI sets 3.12 and no file states it")
+
+    def test_two_values_and_no_home_are_one_item(self):
+        flow = tv_flow(tv_step(python_version='"3.14"'), tv_step(python_version='"3.13"'))
+        line = self.found(self.tv({TV_CI: flow}), 1, "python home: gap - ")[0]
+        self.assertEqual(len(re.findall(r'add the line "python [\d.]+"', line)), 1, "one value for the one home: " + line)
+        for word in ("pinned: <reason>", "ci.yml:9", "ci.yml:12"):
+            self.assertIn(word, line)
+
+    def test_an_old_literal_with_no_home_is_one_item(self):
+        flow = tv_flow(tv_step(python_version='"3.12"'), tv_step(python_version='"3.12"'))
+        line = self.found(self.tv({TV_CI: flow}), 1, "python home: gap - CI sets 3.12 and no file states it")[0]
+        self.assertIn("3.15", line, "the one item does not name the newest python")
+
+    def test_a_matrix_value_that_differs(self):
+        step = tv_step(python_version="${{ matrix.py }}")
+        for case, matrix in (("a flow list", '        py: ["3.15", "3.12"]\n'),
+                             ("a dash list", '        py:\n          - "3.15"\n          - "3.12"\n'),
+                             ("an include leg", '        py: ["3.15"]\n        include:\n          - py: "3.12"\n')):
+            with self.subTest(case=case):
+                flow = tv_flow(step, strategy="    strategy:\n      matrix:\n" + matrix)
+                self.found(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}), 1,
+                           "python in CI: gap - 3.12 differs from 3.15 of .tool-versions")
+
+    def test_a_matrix_with_the_home_and_others_that_state_a_reason_passes(self):
+        flow = tv_flow(tv_step(python_version="${{ matrix.py }}"), strategy=(
+            '    strategy:\n      matrix:\n        py: ["3.15", "3.12"]  # pinned: the oldest we support\n'))
+        self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}))
+        why = "# pinned: the oldest we support"
+        items = '          - "3.15"\n          - "3.12"\n'
+        for case, matrix in (("on the key line of a dash list", "        py:  %s\n%s" % (why, items)),
+                             ("above the key of a dash list", "        %s\n        py:\n%s" % (why, items))):
+            with self.subTest(case=case):
+                flow = tv_flow(tv_step(python_version="${{ matrix.py }}"),
+                               strategy="    strategy:\n      matrix:\n" + matrix)
+                self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}))
+
+    def test_an_env_literal_that_differs(self):
+        flow = tv_flow(tv_step(python_version="${{ env.PY }}"), strategy='    env:\n      PY: "3.12"\n')
+        self.found(self.tv({".tool-versions": "python 3.15\n", TV_CI: flow}), 1,
+                   "python in CI: gap - 3.12 differs from 3.15 of .tool-versions")
+
+    def test_a_flow_with_map_that_differs(self):
+        flow = tv_flow('      - uses: %s\n        with: {node-version: "22"}\n' % TV_NODE)
+        self.found(self.tv({".nvmrc": "26\n", TV_CI: flow}), 1, "node in CI: gap - 22 differs from 26 of .nvmrc")
+
+    def test_a_local_composite_action_that_differs(self):
+        action = ("runs:\n  using: composite\n  steps:\n    - uses: %s\n      with:\n        python-version: '3.12'\n"
+                  % TV_PY)
+        line = self.found(self.tv({".tool-versions": "python 3.15\n", ".github/actions/x/action.yml": action}), 1,
+                          "python in CI: gap - 3.12 differs from 3.15")[0]
+        self.assertIn(".github/actions/x/action.yml:6", line)
+
+    def test_a_version_input_on_any_step_or_job_call_is_read(self):
+        action = ("inputs:\n  python-version:\n    required: true\nruns:\n  using: composite\n  steps:\n"
+                  "    - uses: %s\n      with:\n        python-version: ${{ inputs.python-version }}\n" % TV_PY)
+        for case, files in (
+                ("the caller of a local action", {".github/actions/x/action.yml": action,
+                                                  TV_CI: tv_flow(tv_step("./.github/actions/x", python_version='"3.11"'))}),
+                ("another setup action", {TV_CI: tv_flow(tv_step("astral-sh/setup-uv@v6", python_version='"3.11"'))}),
+                ("a job that calls a workflow", {TV_CI: (
+                    "on:\n  pull_request:\njobs:\n  t:\n    uses: org/r/.github/workflows/w.yml@v1\n"
+                    '    with:\n      python-version: "3.11"\n')})):
+            with self.subTest(case=case):
+                self.found(self.tv(dict(files, **{".tool-versions": "python 3.15\n"})), 1,
+                           "python in CI: gap - 3.11 differs from 3.15")
+        step = ("    - uses: %s\n      with:\n        python-version: ${{ inputs.python-version }}\n" % TV_PY)
+
+        def defaulted(version):
+            return (("an action input's default", ".github/actions/x/action.yml",
+                     'inputs:\n  python-version:\n    default: "%s"\nruns:\n  using: composite\n  steps:\n%s'
+                     % (version, step)),
+                    ("a called workflow input's default", TV_CI,
+                     'on:\n  workflow_call:\n    inputs:\n      python-version:\n        type: string\n'
+                     '        default: "%s"\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n%s'
+                     % (version, "".join("  " + line + "\n" for line in step.splitlines()))))
+
+        for case, rel, text in defaulted("3.11"):
+            with self.subTest(case=case):
+                self.found(self.tv({rel: text, ".tool-versions": "python 3.15\n"}), 1,
+                           "python in CI: gap - 3.11 differs from 3.15")
+        for case, rel, text in defaulted("3.15"):
+            with self.subTest(case=case + " that equals the home passes"):
+                self.passes(self.tv({rel: text, ".tool-versions": "python 3.15\n"}))
+
+    def test_a_version_file_outside_the_root_is_compared_or_unknown(self):
+        flow = tv_flow(tv_step(python_version_file="my server/.python-version"))
+        line = self.found(self.tv({".tool-versions": "python 3.15\n", "my server/.python-version": "3.11\n",
+                                   TV_CI: flow}), 1, "python")[0]
+        for word in ("gap", "3.11", "my server/.python-version"):
+            self.assertIn(word, line)
+        for tool, rel, text in (("go", "go.mod", "module m\n\ngo 1.22\n"),
+                                ("python", "pyproject.toml", '[project]\nrequires-python = ">=3.11"\n')):
+            with self.subTest(form=rel):
+                flow = tv_flow(tv_step("actions/setup-%s@v5" % tool, **{tool + "_version_file": rel}))
+                line = self.found(self.tv({rel: text, TV_CI: flow}), 2, "%s in CI: unknown - " % tool)[0]
+                self.assertIn(rel, line)
+
+    def test_a_version_file_that_states_the_home_passes(self):
+        for case, files in (
+                ("the home itself", {".tool-versions": "# the CI reads this\npython 3.15\n",
+                                     TV_CI: tv_flow(tv_step(python_version_file=".tool-versions"))}),
+                ("a path with a space", {".nvmrc": "22\n", "my app/.nvmrc": "22\n",
+                                         TV_CI: tv_flow(tv_step(TV_NODE, node_version_file="my app/.nvmrc"))})):
+            with self.subTest(case=case):
+                self.passes(self.tv(files))
+
+    def test_an_x_version_is_read_at_its_precision(self):
+        self.found(self.tv({".nvmrc": "26\n", TV_CI: tv_flow(tv_node("22.x"))}), 1, "node in CI: gap - 22")
+
+    def test_a_literal_that_meets_the_home_passes(self):
+        for case, home, step in (("equal", "python 3.15", tv_step(python_version='"3.15"')),
+                                 ("3.15.2 under 3.15", "python 3.15", tv_step(python_version="3.15.2")),
+                                 ("3.x", "python 3.15", tv_step(python_version="'3.x'")),
+                                 ("22.x", "nodejs 22.14.0", tv_node("22.x")),
+                                 ("newer than the parent", "python 3.16", tv_step(python_version='"3.16"'))):
+            with self.subTest(case=case):
+                self.passes(self.tv({".tool-versions": home + "\n", TV_CI: tv_flow(step)}))
+        for case, files in (
+                ("a quoted 22.10", {".tool-versions": "nodejs 22.10\n", TV_CI: tv_flow(tv_node('"22.10"'))}),
+                ("22.10 in a version file, which is no YAML",
+                 {".nvmrc": "22.10\n", TV_CI: tv_flow(tv_step(TV_NODE, node_version_file=".nvmrc"))})):
+            with self.subTest(case=case):
+                self.passes(self.tv(files))
+
+    def test_an_alias_or_a_range_is_unknown(self):
+        for value in ("lts/*", "latest", "'>=22'", "^22"):
+            with self.subTest(value=value):
+                self.found(self.tv({".nvmrc": "22\n", TV_CI: tv_flow(tv_node(value))}), 2, "node in CI: unknown - ")
+        with self.subTest(case="an alias in .nvmrc"):
+            got, lines = self.tv({".nvmrc": "lts/*\n"})
+            self.assertEqual((got, lines[:1]), (2, ["tool-versions: unknown"]), lines)
+            self.assertTrue(any(".nvmrc" in item and ": unknown - " in item for item in lines[1:]), lines)
+
+    def test_an_old_python_with_no_reason(self):
+        newest = ('python newest: gap - 3.12 is older than 3.15, the python that claude-settings pins, and no reason is '
+                  'stated - move to the newest that passes, or put a comment "pinned: <reason>" on the line above the pin '
+                  '(.tool-versions:1)')
+        flow = tv_flow(tv_step(python_version_file=".tool-versions"))
+        self.found(self.tv({".tool-versions": "python 3.12\n", TV_CI: flow}), 1, newest)
+        with self.subTest(case="a literal equal to the old home"):
+            flow = tv_flow(tv_step(python_version='"3.12"'))
+            self.found(self.tv({".tool-versions": "python 3.12\n", TV_CI: flow}), 1,
+                       "python newest: gap - 3.12 is older than 3.15")
+
+    def test_the_newest_is_read_from_the_parents_pin(self):
+        self.found(self.tv({".tool-versions": "python 3.12\n"}, pin="3.13"), 1,
+                   "python newest: gap - 3.12 is older than 3.13")
+        self.passes(self.tv({".tool-versions": "python 3.13\n"}, pin="3.13"))
+
+    def test_a_parent_pin_that_cannot_be_read_is_unknown(self):
+        self.found(self.tv({".tool-versions": "python 3.12\n"}, pin=None), 2,
+                   "python newest: unknown - claude-settings' own python pin cannot be read")
+
+    def test_a_word_pinned_with_no_reason_is_no_reason(self):
+        self.found(self.tv({".tool-versions": "# pinned:\npython 3.12\n"}), 1, "python newest: gap - 3.12")
+
+    def test_a_childs_own_prose_comment_is_no_reason(self):
+        step = ("      - uses: %s\n        with:\n"
+                "          # 3.12 for the reason demo.yml gives at length: the rig's 3.9.6 is EOL and pinned for\n"
+                "          # a cp39 wheel this path never loads. Nothing here runs the QR decode or the camera.\n"
+                "          python-version: '3.12'\n" % TV_PY)
+        self.found(self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(step)}), 1,
+                   "python in CI: gap - 3.12 differs from 3.15")
+
+    def test_an_older_python_with_its_reason_passes_and_says_so(self):
+        got, lines = self.tv({".tool-versions": "# pinned: the device runs it\npython 3.12\n"})
+        self.assertEqual((got, lines), (0, ["tool-versions: in shape",
+                                            "  python: pass - 3.12 is older than 3.15, with its reason (.tool-versions:2)"]))
+
+    def test_a_home_that_each_step_matches_says_so(self):
+        got, lines = self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(tv_step(python_version='"3.15"'))})
+        self.assertEqual((got, lines), (0, ["tool-versions: in shape",
+                                            "  python: pass - 3.15 in .tool-versions, and each setup step matches it"]))
+
+    def test_a_pinned_reason_at_the_pin_passes(self):
+        why = "# pinned: the device runs it"
+        uses = "      - uses: %s\n" % TV_PY
+        for case, step in (("on the line", tv_step(python_version='"3.12"  ' + why)),
+                           ("above the line", uses + "        with:\n          %s\n          python-version: '3.12'\n" % why),
+                           ("above the step", "      %s\n%s" % (why, tv_step(python_version='"3.12"')))):
+            with self.subTest(case=case):
+                self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(step)}))
+        with self.subTest(case="at the line that reads the home"):
+            flow = tv_flow(tv_step(python_version_file=".tool-versions  " + why))
+            self.passes(self.tv({".tool-versions": "python 3.12\n", TV_CI: flow}))
+
+    def test_text_that_sets_no_version_passes(self):
+        run = ('      - run: echo "# python-version: 3.9"\n      - run: |\n          cat <<EOF\n'
+               "          uses: actions/setup-python@v5\n          python-version: '3.9'\n          EOF\n")
+        for case, step in (("a commented-out line", tv_step(python_version='"3.15"') + "          # python-version: '3.9'\n"),
+                           ("inside a run text and a quoted #", run),
+                           ("a dispatch input", tv_step(python_version="${{ inputs.python }}")),
+                           ("an event input", tv_step(python_version="${{ github.event.inputs.python }}"))):
+            with self.subTest(case=case):
+                self.passes(self.tv({".tool-versions": "python 3.15\n", TV_CI: tv_flow(step)}))
+
+    def test_a_repo_with_no_such_tool_is_not_applicable(self):
+        got, lines = self.tv({"src/a.sh": "true\n", TV_CI: tv_flow("      - run: true\n")})
+        self.assertEqual((got, lines), (0, ["tool-versions: n/a - no version file and no setup step"]))
+
+    def test_an_empty_home(self):
+        line = self.found(self.tv({".tool-versions": ""}), 1, ".tool-versions: gap - ")[0]
+        self.assertIn("no pin was read", line)
+        self.assertNotIn("tv-parent-", line)
+        self.assertNotIn("probes-", line, "the message holds the child's full path")
+        self.found(self.tv({".nvmrc": ""}), 1, ".nvmrc: gap - it holds no version - write one, such as 22")
+
+    def test_a_file_that_is_not_utf8_is_unknown(self):
+        for rel in (".nvmrc", ".tool-versions", TV_CI):
+            with self.subTest(file=rel):
+                self.found(self.tv({}, raw={rel: b"\xff\xfe\n"}), 2, "%s: unknown - cannot be read as UTF-8" % rel)
+
+    def test_a_version_that_is_not_read_is_unknown(self):
+        matrix = "    strategy:\n      matrix:\n        v: ${{ fromJSON(needs.a.outputs.v) }}\n"
+        for case, flow, start in (
+                ("fromJSON", tv_flow(tv_node("${{ matrix.v }}"), strategy=matrix),
+                 "node in CI: unknown - the version is an expression that is not read - state it in a version file and "
+                 "use node-version-file (.github/workflows/ci.yml:12)"),
+                ("an untracked version file", tv_flow(tv_step(TV_NODE, node_version_file="app/.nvmrc")),
+                 "node in CI: unknown - it reads app/.nvmrc, which is no tracked file (.github/workflows/ci.yml:9)"),
+                ("a flow step", tv_flow('      - {uses: %s, with: {node-version: "22"}}\n' % TV_NODE),
+                 "node in CI: unknown - its step or its with: is not read (.github/workflows/ci.yml:7)")):
+            with self.subTest(case=case):
+                self.found(self.tv({".nvmrc": "22\n", TV_CI: flow}), 2, start)
+        with self.subTest(case="a tool whose setup action has no version-file input"):
+            flow = tv_flow(tv_step("maxim-lobanov/setup-xcode@v1", xcode_version="${{ matrix.v }}"), strategy=matrix)
+            line = self.found(self.tv({TV_CI: flow}), 2, "xcode in CI: unknown - ")[0]
+            self.assertNotIn("xcode-version-file", line, "the remedy names an input that setup-xcode does not have")
+
+    def test_a_strict_run_counts_each_breach_as_a_miss(self):
+        repo = Repo(self, origin=True)
+        # 3.0 is older than any python the real parent can pin, so this case holds no version of it
+        repo.write(".tool-versions", "python 3.0\n").write(TV_CI, tv_flow(tv_node('"22"')))
+        code, lines, _ = self.strict(self.child(repo=repo), real=("tool-versions",))
+        self.assertEqual(code, 1, lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown;"), lines)
+        for start in ("node home: gap - ", "python newest: gap - "):
+            self.assertTrue(any(start in line for line in lines[:-1]), "no miss line holds %r: %r" % (start, lines))
+
+
 class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
     """`strict <child>`: every group but scorecard, and find_copies, over one child; a miss or an unknown is one line, then a
     last line. It runs in this process with each probe of GROUPS stubbed, so a case states what a probe printed. A case that
@@ -11731,6 +12118,314 @@ class ChildSuites(unittest.TestCase):
         self.unknown(repo, "  vitest.config.ts: unknown - line 2 sets passWithNoTests to an expression. Write false, or remove it")
         repo = self.repo({"vitest.config.ts": "const passWithNoTests = !process.env.CI\nexport default { test: { globals: true, passWithNoTests } }\n"})
         self.unknown(repo, "  vitest.config.ts: unknown - line 2 sets passWithNoTests to an expression")
+
+
+class ChildCiAuditItems(ChildCiSteps, unittest.TestCase):
+    """The `ci` items `action-pins`, `checkout-creds`, `pipe-exit` and `fetch-depth`: audit items of skill ci-hygiene read
+    in every tracked workflow and action file, so one good line in one workflow does not answer for a second one."""
+
+    OTHER = ".github/workflows/other.yml"
+    ACTION = "actions/build/action.yml"  # no job uses it, and zizmor reads `.github/` only
+    PASSES = {
+        "action-pins": "each uses: is a full commit SHA, this repo's own action, or a claude-settings action at @stable",
+        "checkout-creds": "each actions/checkout sets persist-credentials: false",
+        "pipe-exit": "no check loses its exit code to tail or head",
+        "fetch-depth": "each full-history checkout has a comment about its reader; a person judges whether it is the true one",
+    }
+    NO_COMMENT = ("fetches the full history and no comment names its reader; add above the checkout: "
+                  "# Full history: <the CI step> reads <what>. With no such reader, delete fetch-depth")
+    NO_FALSE = "actions/checkout leaves the token in the checkout; add persist-credentials: false under its with:"
+    BARE = "      - uses: %s\n" % CHECKOUT_REF
+    FULL_DEPTH = BARE + "        with:\n          persist-credentials: false\n          fetch-depth: 0\n"
+
+    @staticmethod
+    def workflow(steps, top=HANG_DEFAULTS, head="", job=""):
+        """A second workflow with the job `x`. `head`: lines above the file; `job`: lines above the job."""
+        return ("%son:\n  workflow_dispatch:\n%s%sjobs:\n%s  x:\n    runs-on: ubuntu-latest\n    steps:\n%s%s"
+                % (head, HANG_GIT, top, job, HANG_DOWNLOAD, steps))
+
+    @staticmethod
+    def composite(steps):
+        return "name: x\nruns:\n  using: composite\n  steps:\n" + steps
+
+    @staticmethod
+    def run_step(script, shell=None):
+        """A `run:` step of a workflow that holds `script` as a block."""
+        block = "".join("          %s\n" % line for line in script.split("\n"))
+        return "      - name: Check\n%s        run: |\n%s" % ("        shell: %s\n" % shell if shell else "", block)
+
+    def files(self, files):
+        """The green child with each of `files` tracked. A value of bytes is written as is."""
+        repo = self.repo(self.green())
+        for rel, body in files.items():
+            if isinstance(body, bytes):
+                repo.write(rel, "")
+                with open(os.path.join(repo.root, *rel.split("/")), "wb") as handle:
+                    handle.write(body)
+                repo.git("add", "-f", rel)
+            else:
+                repo.write(rel, body)
+        return repo
+
+    def other(self, steps, **more):
+        return self.files({self.OTHER: self.workflow(steps, **more)})
+
+    def lines(self, repo, item):
+        code, out = repo.run("ci")
+        lines = [line for line in out.splitlines() if line.startswith("  %s: " % item)]
+        self.assertTrue(lines, "no `%s` item line: %r" % (item, out))
+        return code, lines, out
+
+    def passes(self, repo, item):
+        code, lines, out = self.lines(repo, item)
+        self.assertEqual(len(lines), 1, out)
+        self.assertTrue(lines[0].startswith("  %s: pass - %s" % (item, self.PASSES[item])), out)
+        self.assertEqual((code, head(out)), (0, "ci: in shape"), out)
+
+    def graded(self, repo, item, grade, *named):
+        """One `grade` line of `item` holds every text of `named`, no line of it passes, and the group agrees."""
+        code, lines, out = self.lines(repo, item)
+        self.assertFalse([line for line in lines if line.startswith("  %s: pass" % item)], out)
+        self.assertTrue([line for line in lines if line.startswith("  %s: %s - " % (item, grade))
+                         and all(text in line for text in named)],
+                        "no `%s: %s` line names all of %r: %r" % (item, grade, named, out))
+        want = (1, "ci: out") if grade == "gap" else (2, "ci: unknown")
+        self.assertEqual((code, head(out)), want, out)
+
+    @staticmethod
+    def at(rel, text, mark):
+        """`(rel:line)` of the last line of `text` that holds `mark`, the end of an item line."""
+        return "(%s:%d)" % (rel, max(n for n, line in enumerate(text.split("\n"), 1) if mark in line))
+
+    # action-pins
+
+    def test_a_ref_that_is_no_full_sha_is_a_gap_in_every_file(self):
+        fix = "which is no full commit SHA; pin it as foo/bar@<40-character SHA> # <version>"
+        call = "  far:\n    uses: foo/bar/.github/workflows/y.yml@v3\n"
+        for case, rel, text, named in (
+                ("a second workflow", self.OTHER, self.workflow("      - uses: foo/bar@v3\n"),
+                 ("job x, step ", "uses foo/bar@v3", fix)),
+                ("an action file that no job uses", self.ACTION, self.composite("    - uses: foo/bar@v3\n"),
+                 ("step ", "uses foo/bar@v3", fix)),
+                ("a job-level `uses:`", self.OTHER, self.workflow("      - run: echo x\n") + call,
+                 ("job far", "uses foo/bar/.github/workflows/y.yml@v3", "no full commit SHA"))):
+            with self.subTest(case=case):
+                self.graded(self.files({rel: text}), "action-pins", "gap", self.at(rel, text, "@v3"), *named)
+
+    def test_a_claude_settings_action_off_stable_and_an_image_tag_are_gaps(self):
+        stable = "call a claude-settings action at the literal @stable"
+        for case, ref, words in (
+                ("a claude-settings action at a SHA", "swlshiv/claude-settings/actions/zizmor@" + PIN, stable),
+                ("a claude-settings action at main", "swlshiv/claude-settings/actions/zizmor@main", stable),
+                ("an image by its tag", "docker://alpine:3.20",
+                 "pin the image by its digest: docker://<image>@sha256:<digest>")):
+            with self.subTest(case=case):
+                text = self.workflow("      - uses: %s\n" % ref)
+                self.graded(self.files({self.OTHER: text}), "action-pins", "gap", "uses " + ref, words,
+                            self.at(self.OTHER, text, ref))
+
+    def test_a_local_call_by_a_dot_path_is_a_gap_unless_zizmor_is_told_to_ignore_it(self):
+        step = "    - uses: ./actions/inner\n"
+        files = {"actions/inner/action.yml": self.composite("    - run: echo x\n      shell: bash\n"),
+                 self.ACTION: self.composite(step)}
+        self.graded(self.files(files), "action-pins", "gap", "./actions/inner", "(%s:5)" % self.ACTION)
+        with self.subTest(case="the ignore comment on the line"):
+            files[self.ACTION] = self.composite(step.rstrip("\n") + LOCAL_OK + "\n")
+            self.passes(self.files(files), "action-pins")
+
+    def test_the_allowed_refs_pass(self):
+        text = self.workflow(
+            "      - uses: $/actions/build\n"
+            "      - uses: swlshiv/claude-settings/actions/zizmor@stable\n"
+            "      - uses: \"foo/bar@%s\"  # v3\n"
+            "      - uses: docker://alpine@sha256:%s\n" % (PIN, "a" * 64)
+            + "      # - uses: a/comment@v1\n"
+            + "      - name: \"don't /* # uses: a/name@v1\"\n        run: echo 'uses: a/string@v1 # not a ref'\n"
+            + self.run_step("cat <<'END'\n- uses: a/heredoc@v1\nEND\necho \"/* don't\nuses: a/multi@v1\n\""))
+        self.passes(self.files({self.OTHER: text, self.ACTION: self.composite("    - uses: foo/bar@%s\n" % PIN)}),
+                    "action-pins")
+
+    # checkout-creds
+
+    def test_a_checkout_that_keeps_the_token_is_a_gap(self):
+        for case, second in (
+                ("no `with:`", self.BARE),
+                ("true", self.BARE + "        with:\n          persist-credentials: true\n"),
+                ("a flow map without the key", self.BARE + "        with: {fetch-depth: 2}\n"),
+                ("only a comment sets it", self.BARE + "        # with: {persist-credentials: false}\n")):
+            with self.subTest(case=case):
+                text = self.workflow(CI_CHECKOUT + second)
+                self.graded(self.files({self.OTHER: text}), "checkout-creds", "gap", "job x, step ", self.NO_FALSE,
+                            self.at(self.OTHER, text, "uses: " + CHECKOUT_REF))
+        with self.subTest(case="an action file"):
+            repo = self.files({self.ACTION: self.composite("    - uses: %s\n" % CHECKOUT_REF)})
+            self.graded(repo, "checkout-creds", "gap", self.NO_FALSE, "(%s:5)" % self.ACTION)
+
+    def test_a_token_setting_that_cannot_be_read_is_unknown(self):
+        for case, more in (
+                ("an expression", "        with:\n          persist-credentials: ${{ inputs.keep }}\n"),
+                ("a `with:` that is an expression", "        with: ${{ fromJSON(inputs.with) }}\n")):
+            with self.subTest(case=case):
+                self.graded(self.other(self.BARE + more), "checkout-creds", "unknown",
+                            "persist-credentials cannot be read; write persist-credentials: false")
+
+    def test_a_checkout_with_no_token_passes(self):
+        for case, step in (
+                ("quoted false", self.BARE + "        with:\n          persist-credentials: \"false\"  # no token\n"),
+                ("a flow map", self.BARE + "        with: {persist-credentials: False, fetch-depth: 2}\n"),
+                ("a checkout only in a run block", self.run_step("echo 'uses: actions/checkout@v4'")),
+                ("another action with no `with:`", "      - uses: actions/checkout-helper@%s\n" % PIN)):
+            with self.subTest(case=case):
+                self.passes(self.other(step), "checkout-creds")
+
+    # pipe-exit
+
+    def test_a_check_piped_into_tail_or_head_is_a_gap(self):
+        lost = "so its failure is lost; put set -o pipefail above it"
+        for case, script, into in (
+                ("no pipefail, under the bare hang-shell line", "npm test | tail -5", "tail"),
+                ("a command between", "npm test | tee log | tail -5", "tail"),
+                ("stderr piped too", "npm test |& tail -5", "tail"),
+                ("in a substitution", "out=$(npm test | tail -5)\necho \"$out\"", "tail"),
+                ("pipefail only after the pipe", "npm test | tail -5\nset -o pipefail", "tail"),
+                ("pipefail turned off again", "set -euo pipefail\nset +o pipefail\nnpm test | tail -5", "tail"),
+                ("head", "make test | head -5", "head"),
+                ("zizmor", "zizmor .github | tail -5", "tail"),
+                ("zizmor through pipx", "pipx run zizmor .github | tail -5", "tail"),
+                ("zizmor pinned by ==", "pipx run zizmor==1.11.0 .github | tail -5", "tail"),
+                ("zizmor pinned by @", "pipx run zizmor@1.11.0 .github | tail -5", "tail"),
+                ("zizmor pinned by --spec", "pipx run --spec zizmor==1.11.0 zizmor . | tail -5", "tail"),
+                ("a brace group", "{ npm run build; npm test; } 2>&1 | tail -50", "tail"),
+                ("a loop body", "for d in a b; do npm test; done | tail -5", "tail"),
+                ("through npx", "npx eslint . | tail -5", "tail"),
+                ("through uvx", "uvx zizmor .github | tail -5", "tail"),
+                ("through sudo", "sudo make check | tail -5", "tail"),
+                ("pnpm run", "pnpm run lint | tail -5", "tail"),
+                ("-v of a check that is not make", "pytest -v | tail -5", "tail"),
+                ("-n of a check that is not make", "pytest -n 4 | tail -5", "tail")):
+            with self.subTest(case=case):
+                self.graded(self.other(self.run_step(script)), "pipe-exit", "gap", "job x, step Check",
+                            "is piped into %s, %s" % (into, lost), "(%s)" % self.OTHER)
+        with self.subTest(case="no shell at all"):
+            self.graded(self.other(self.run_step("npm test | tail -5"), top=""), "pipe-exit", "gap", "is piped into tail")
+        with self.subTest(case="an action with shell sh"):
+            action = self.composite("    - run: npm run lint | tail -1\n      shell: sh\n")
+            self.graded(self.files({self.ACTION: action}), "pipe-exit", "gap", "is piped into tail", "(%s)" % self.ACTION)
+
+    def test_a_pipe_in_a_called_shell_script_is_a_gap(self):
+        piped = "make test | head -5\n"
+        action = self.composite("    - run: bash \"$GITHUB_ACTION_PATH/run.sh\"\n      shell: bash\n")
+        for case, files, script in (
+                ("a folder with a space", {self.OTHER: self.workflow(self.run_step('bash "my tools/run.sh"')),
+                                           "my tools/run.sh": piped}, "my tools/run.sh"),
+                ("a shebang and no suffix", {self.OTHER: self.workflow(self.run_step("./tools/run")),
+                                             "tools/run": "#!/usr/bin/env bash\n" + piped}, "tools/run"),
+                ("under shell bash, which the script does not get",
+                 {self.OTHER: self.workflow(self.run_step("bash tools/run.sh", shell="bash")), "tools/run.sh": piped},
+                 "tools/run.sh"),
+                ("the step's working directory",
+                 {self.OTHER: self.workflow("      - working-directory: tools\n        run: bash run.sh\n"),
+                  "tools/run.sh": piped}, "tools/run.sh"),
+                ("a script of an action", {self.ACTION: action, "actions/build/run.sh": piped}, "actions/build/run.sh"),
+                ("sourced with no pipefail",
+                 {self.OTHER: self.workflow(self.run_step("source tools/run.sh")), "tools/run.sh": piped},
+                 "tools/run.sh")):
+            with self.subTest(case=case):
+                self.graded(self.files(files), "pipe-exit", "gap", " runs %s, where " % script,
+                            "is piped into head, so its failure is lost")
+
+    def test_a_pipe_that_cannot_be_read_is_unknown(self):
+        with self.subTest(case="a script that is not UTF-8"):
+            repo = self.files({self.OTHER: self.workflow(self.run_step("bash tools/run.sh")),
+                               "tools/run.sh": b"#!/bin/sh\n# \xff\nmake test | head -5\n"})
+            self.graded(repo, "pipe-exit", "unknown", "tools/run.sh cannot be read as UTF-8")
+        with self.subTest(case="a shell text that does not parse"):
+            self.graded(self.other(self.run_step("npm test 'left open | tail -5")), "pipe-exit", "unknown",
+                        "a command piped into tail or head does not parse as shell; put set -o pipefail above it")
+        with self.subTest(case="a `shell:` written as a block scalar"):
+            # Folding it gives `sh`, a gap; not folding it is unknown. Neither is a pass.
+            _, lines, out = self.lines(self.other(self.run_step("npm test | tail -1", shell=">-\n          sh")), "pipe-exit")
+            self.assertFalse([line for line in lines if line.startswith("  pipe-exit: pass")], out)
+
+    def test_a_pipe_that_keeps_the_exit_code_or_decides_nothing_passes(self):
+        for case, script, shell in (
+                ("pipefail above", "set -o pipefail\nnpm test | tail -5", None),
+                ("set -euo pipefail above", "set -euo pipefail\nnpm test | tail -5", None),
+                ("a hang-shell line that names bash", "npm test | tail -5", hang_line(shell="bash")),
+                ("PIPESTATUS read", "npm test | tail -5\nexit \"${PIPESTATUS[0]}\"", None),
+                ("a version print", "bash --version | head -1", None),
+                ("a help print", "zizmor --help | head -1", None),
+                ("reads", "git log --oneline | head -3\ngrep -r TODO src | tail -5", None),
+                ("an install", "npm ci | tail -5", None),
+                ("make -v", "make -v | head -1", None),
+                ("make -n", "make -n build | head -5", None),
+                ("xcodebuild -showdestinations", "xcodebuild -showdestinations -scheme X | tail -3", None),
+                ("sourced under set -o pipefail", "set -o pipefail\n. ./tools/piped.sh", None),
+                ("sourced under a hang-shell line that names bash", "source tools/piped.sh", hang_line(shell="bash")),
+                ("a captured repo script", "first=\"$(bash tools/list.sh | head -1)\"", None),
+                ("only in a comment, a string and a heredoc",
+                 "# npm test | tail -5\necho \"don't /* # npm test | tail -5\"\ncat <<'END'\nnpm test | tail -5\nEND", None),
+                ("a multi-line string", "echo \"a /* b\nnpm test | tail -5\n// c\"", None)):
+            with self.subTest(case=case):
+                repo = self.files({self.OTHER: self.workflow(self.run_step(script, shell=shell)),
+                                   "tools/list.sh": "#!/bin/sh\nls\n", "tools/piped.sh": "npm test | tail -5\n"})
+                self.passes(repo, "pipe-exit")
+        with self.subTest(case="shell bash"):
+            # The group verdict is left open: `hang-stop` refuses a bare `shell: bash` in a child.
+            _, lines, out = self.lines(self.other(self.run_step("npm test | tail -5", shell="bash")), "pipe-exit")
+            self.assertEqual([line.split(" - ")[0] for line in lines], ["  pipe-exit: pass"], out)
+        with self.subTest(case="a called script that is not shell"):
+            python = '"""npm test | tail -5"""\n# npm test | tail -5\nTEXT = "npm test | tail -5"\n'
+            self.passes(self.files({self.OTHER: self.workflow(self.run_step("python3 tools/show.py")),
+                                    "tools/show.py": python}), "pipe-exit")
+
+    # fetch-depth
+
+    def test_a_full_history_checkout_with_no_comment_on_its_reader_is_a_gap(self):
+        for case, steps in (
+                ("no comment", self.FULL_DEPTH),
+                ("a version comment alone", self.FULL_DEPTH.replace(PIN + "\n", PIN + "  # v4.4.0\n")),
+                ("an unrelated comment above", "      # The tree of this repo.\n" + self.FULL_DEPTH),
+                ("minus one", self.FULL_DEPTH.replace("fetch-depth: 0", "fetch-depth: -1")),
+                ("the words only in a run block", self.run_step("# reads the history") + self.FULL_DEPTH)):
+            with self.subTest(case=case):
+                text = self.workflow(steps)
+                self.graded(self.files({self.OTHER: text}), "fetch-depth", "gap", "job x, step ", self.NO_COMMENT,
+                            self.at(self.OTHER, text, "uses: " + CHECKOUT_REF))
+        with self.subTest(case="a file-head comment and two full checkouts"):
+            repo = self.other(self.FULL_DEPTH + self.FULL_DEPTH, head="# The diff reads the merge base.\n")
+            self.graded(repo, "fetch-depth", "gap", self.NO_COMMENT)
+        with self.subTest(case="an action file"):
+            action = self.composite("    - uses: %s\n      with: {persist-credentials: false, fetch-depth: 0}\n"
+                                    % CHECKOUT_REF)
+            self.graded(self.files({self.ACTION: action}), "fetch-depth", "gap", self.NO_COMMENT, "(%s:5)" % self.ACTION)
+
+    def test_a_comment_in_reach_of_the_checkout_passes(self):
+        words = "# Full history: the diff step reads the merge base.\n"
+        on_line = self.FULL_DEPTH.replace("fetch-depth: 0", "fetch-depth: 0  # the diff reads the merge base")
+        for case, text in (
+                ("above the step", self.workflow("      " + words + self.FULL_DEPTH)),
+                ("on a line of the step", self.workflow(on_line)),
+                ("above the job", self.workflow(self.FULL_DEPTH, job="  " + words)),
+                ("between the job line and the checkout",
+                 self.workflow(self.FULL_DEPTH).replace("    steps:\n", "    " + words + "    steps:\n")),
+                ("in the file head, with one full checkout", self.workflow(self.FULL_DEPTH, head=words)),
+                ("a depth of 2 and no comment", self.workflow(self.FULL_DEPTH.replace("fetch-depth: 0", "fetch-depth: 2"))),
+                ("no depth", self.workflow(CI_CHECKOUT))):
+            with self.subTest(case=case):
+                self.passes(self.files({self.OTHER: text}), "fetch-depth")
+
+    # all four
+
+    def test_a_file_that_cannot_be_read_is_unknown_for_each_item(self):
+        for case, rel, body in (
+                ("a workflow that is not UTF-8", self.OTHER, b"on: push\n# \xff\n"),
+                ("an action that is not UTF-8", self.ACTION, b"name: x\n# \xff\n"),
+                ("an empty action file", self.ACTION, "")):
+            repo = self.files({rel: body})
+            for item in self.PASSES:
+                with self.subTest(case=case, item=item):
+                    self.graded(repo, item, "unknown", "cannot be read", "(%s)" % rel)
 
 
 def tearDownModule():
