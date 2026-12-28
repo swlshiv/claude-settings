@@ -21,7 +21,7 @@ from guard_core import (
     ASSIGNMENT, CMD_EXE_NAMES, DURATION, ENV_PATTERN_COMMANDS, PLAYWRIGHT_PS_SHELLS,
     POWERSHELL_CALL, PowerShellScript, SILENT_WRITE_REDIRECT, _pwsh_script, _skip_assignments_and_keywords, _walk_wrappers,
     _split_heredocs, _strip_heredoc_bodies_unconditionally, _wrapper_flags, backgrounding_amp_spots, backgrounding_amps, basename,
-    inline_script, inner_commands, plain_cmd_flag, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, walk_quotes,
+    command_segments, handed_trap, inline_script, inner_commands, plain_cmd_flag, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, walk_quotes,
 )
 from guard_env import substitution_commands
 import own_session  # the one home of the agent transcript folder
@@ -146,7 +146,8 @@ def _kill_windows(tool: str, rest, powershell: bool):
 def nested_kill_texts(texts):
     """The command texts that the commands of `texts` run through a wrapper, at any depth, and the substitutions in
     each: `sh -c BODY`, `bash -lc`, `env`, `timeout 5 bash -c`, `xargs sh -c`, `red-run SHA -- CMD`, `su -c`,
-    `find -exec`. Parsed as shell by `inner_commands`, the one reader of wrappers, so a kill word that is only data to
+    `find -exec`, and the string of a `trap` (`handed_trap`). A `case` arm's command is read as a command
+    (`command_segments`). Parsed as shell by `inner_commands`, the one reader of wrappers, so a kill word that is only data to
     another program (an echo, a grep pattern, a Python string, a commit message) is never a text here. Texts that run
     on another machine or in a container (`ssh`, `docker exec`) are not judged as a local kill: ssh to this same host
     and a container that shares the host's process space are not read.
@@ -157,9 +158,13 @@ def nested_kill_texts(texts):
     found = list(texts)
     for text in found:   # the list grows while it is read, so a text inside a text is read too
         handed = []
-        for segment in split_segments(text):
+        for segment in command_segments(text):
             tokens = segment_tokens(segment) if segment.strip() else None
-            handed.extend(inner_commands(tokens, local=True) if tokens else ())
+            if not tokens:
+                continue
+            handed.extend(inner_commands(tokens, local=True))
+            trap = handed_trap(segment, tokens, text)
+            handed.extend([trap] if trap else ())
         for inner in handed:
             stripped = strip_heredoc_bodies(inner)
             for new in (stripped, *substitution_commands(inner, stripped)):

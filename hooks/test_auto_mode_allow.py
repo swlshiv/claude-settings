@@ -529,6 +529,13 @@ class RelayedGrantIsAllowed(unittest.TestCase):
         self.assertIn("`%s`" % page_grant.COMMAND, entry, "entry must quote page_grant.COMMAND in full")
         self.assertIn("`%s`" % page_grant.COUNTED_LINE, entry, "entry must quote page_grant.COUNTED_LINE")
 
+    def test_entry_quotes_the_mail_command_after_the_page_one(self):
+        entry = bounds_text(allow_entry(RELAYED))
+        command = getattr(page_grant, "MAIL_COMMAND", "page_grant.MAIL_COMMAND is missing")
+        self.assertIn("`%s`" % command, entry, "entry must quote page_grant.MAIL_COMMAND in full")
+        self.assertLess(entry.index(page_grant.COUNTED_LINE), entry.index(command),
+                        "the mail form must follow the page form and its counted line")
+
     def test_counted_line_template_names_the_label(self):
         self.assertIn("label=<label>", page_grant.COUNTED_LINE,
                       "page_grant.COUNTED_LINE does not name the picked option's label")

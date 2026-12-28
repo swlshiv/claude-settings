@@ -6,7 +6,7 @@ import {
   AGENTS_TIMEOUT_MS, GC_MS, GIT_IDLE_MS, GIT_TIMEOUT_MS, GRACE_MS, HEARTBEAT_MS, MAX_KEYS, MAX_PATH, MAX_POLLS, READ_BUDGET_MS,
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
-  BRAKE_PY, START_LOAD_PY, LANE_START_TOOL, LOCAL_START_TOOLS, takeLanePass, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
+  BRAKE_PY, START_LOAD_PY, AGENT_MCP_PY, agentMcpInput, LANE_START_TOOL, LOCAL_START_TOOLS, takeLanePass, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
   INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, matchCounts, intercomList, INTERCOM_STATES, activeText, byRepo, clockText, intercomClock, intercomLate, intercomState, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
@@ -198,6 +198,13 @@ export function register(on) {
           }
         } catch { /* a brake that fails refuses nothing */ }
       }
+      // Rule agent-mcp-kind, for an agent's MCP call: the guard's matcher cannot name a tool it does not know.
+      try {
+        if (e.agentId && String(e.tool).startsWith('mcp__')) {
+          const deny = await agentMcpRefusal($, await ident($), e)
+          if (deny) return { deny }
+        }
+      } catch { /* a check that fails refuses nothing */ }
       if (e.tool === LANE_START_TOOL) lanePasses.add(e)
       let result
       try { result = await next(e) } catch (err) {
@@ -1824,6 +1831,28 @@ async function brakeLift($, id, agentId, tool, matched) {
     note($, 'usage brake override not read: ' + why.join('; '))
   } catch (err) { note($, 'usage brake override not read: ' + (err && err.message)) }
   return { lifted: false, offer: '' }
+}
+
+// The refusal of an agent's MCP call (AGENT_MCP_PY), else ''. A run that fails lets the call through.
+async function agentMcpRefusal($, id, e) {
+  const why = []
+  try {
+    const { config, hooks } = await configFolder($)
+    for (const py of ['python3', 'python']) {
+      try {
+        const args = [py, '-I', '-B', '-c', AGENT_MCP_PY, hooks, id, e.agentId, e.tool, agentMcpInput(e)]
+        const r = await bounded($, $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs: 5000 }), 6000)
+        if (r.exitCode === 0) {
+          const out = String(r.stdout).trim()
+          const verdict = out ? JSON.parse(out).hookSpecificOutput : null
+          return verdict && verdict.permissionDecision === 'deny' ? String(verdict.permissionDecisionReason) : ''
+        }
+        why.push(clean(String(r.stderr).trim().split('\n').pop(), 100))
+      } catch (err) { why.push(clean(err && err.message, 100)) }
+    }
+  } catch (err) { why.push(clean(err && err.message, 100)) }
+  note($, 'agent MCP call not judged: ' + why.join('; '))
+  return ''
 }
 
 // The refusal text when the machine is Full (START_LOAD_PY), else ''. `python` is tried when `python3` does not start,

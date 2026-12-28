@@ -160,6 +160,7 @@ from guard_checkout import AGENT_ID
 from guard_frozen import _resolve_vars, interpreter_scripts, interpreter_write_hit, shell_write_hit
 from guard_push_delete import SUBST_OPEN, _in_group
 from guard_readonly import _redirect_writes, _verb_written_paths
+from guard_rm_var import unrolled_loops
 from guard_shared_tree import SCRATCHPAD_GLOB_MAGIC, expand_shell_braces
 
 
@@ -1057,6 +1058,20 @@ def handoff_shell_writes(raw, cwd, tool="Bash"):
     the parse only after it; a file read only for a write onto a handoff."""
     if not HANDOFF_FOLDER_NAME.search(raw):
         return None
+    passes = unrolled_loops(raw)
+    found = _handoff_shell_reading(passes, cwd, tool)
+    if passes == raw:
+        return found
+    # A loop's passes are read for what it writes. Removals stay on the command as written: each removed file on disk
+    # can cost one model call (`judge_handoff_removal`), and a command costs one at most.
+    writes = [write for write in found or () if write[2] != HANDOFF_REMOVED]
+    written = {path for path, _text, _append in writes}
+    return writes + [write for write in _handoff_shell_reading(raw, cwd, tool) or ()
+                     if write[2] == HANDOFF_REMOVED and write[0] not in written] or None
+
+
+def _handoff_shell_reading(raw, cwd, tool):
+    """`handoff_shell_writes` over one text of the command."""
     try:
         def is_handoff(word, where):
             return bool(session_handoff_path(word, where, True))
