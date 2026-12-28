@@ -4917,6 +4917,7 @@ API_CREATE = "gh api -X POST repos/%s/pulls -f title='a b' -f head=x -f base=mai
 API_WIDGETS = API_CREATE.replace(GH_LOCAL_REPO, "acme/widgets")
 API_SHA = "62b18d5820e623d60ba63e120b785b60113f17ec"
 API_URL = "https://github.com/%s/pull/%d"
+API_REFUSED = '{"message":"Validation Failed","status":"422"}'  # gh prints GitHub's answer with no newline after it
 
 
 def case_opened_api_pr_is_required():
@@ -4977,6 +4978,11 @@ def case_api_create_forms():
         ("the API's full address", API_WIDGETS.replace("repos/", "https://api.github.com/repos/") + " --jq .number", "43",
          [("43", widgets)]),
         ("the folder's own repo", API_CREATE.replace(here, "{owner}/{repo}") + " --jq .number", "44", [("44", None)]),
+        ("the folder's own repo, old form", API_CREATE.replace(here, ":owner/:repo") + " --jq .number", "50", [("50", None)]),
+        ("the number and the sha on one line", API_CREATE + " --jq '\"\\(.number) \\(.head.sha)\"'", "51 %s" % API_SHA,
+         [("51", here)]),
+        ("another call that failed before it, with the URL", "gh api repos/o/r/git/ref/heads/x; " + API_WIDGETS + " --jq .html_url",
+         "%sgh: Not Found (HTTP 404)\n%s" % (API_REFUSED, API_URL % (widgets, 52)), [("52", widgets)]),
         ("a variable route, with the URL", API_CREATE.replace(here, "$R") + " --jq .html_url", API_URL % (widgets, 45),
          [("45", widgets)]),
         ("a commit before it, the number", "git commit -m m && git push && " + API_CREATE + " --jq .number",
@@ -4995,9 +5001,13 @@ def case_api_create_forms():
         ("a PATCH of one PR", "gh api -X PATCH repos/%s/pulls/4011 -f title=x --jq .number" % here, "4011", False),
         ("a create that failed", API_CREATE + " --jq .number", "gh: Validation Failed (HTTP 422)", True),
         ("a create that failed in a pipe, after a commit", "git commit -m m; " + API_CREATE + " --jq .number 2>&1 | tail -2",
-         " 1 file changed, 2 insertions(+)\ngh: Validation Failed (HTTP 422)", False),
+         " 1 file changed, 2 insertions(+)\n%sgh: Validation Failed (HTTP 422)" % API_REFUSED, False),
         ("a create that failed in a pipe, after a number", "echo 12; " + API_CREATE + " --jq .number 2>&1 | tail -3",
-         "12\ngh: Validation Failed (HTTP 422)", False),
+         "12\n%sgh: Validation Failed (HTTP 422)" % API_REFUSED, False),
+        ("a create that met a server error, after a number", "echo 12; " + API_CREATE + " --jq .number 2>&1 | tail -3",
+         "12\n<html>Bad Gateway</html>gh: HTTP 502", False),
+        ("a create with no network, after a number", "echo 12; " + API_CREATE + " --jq .number 2>&1 | tail -3",
+         "12\nerror connecting to api.github.com\ncheck your internet connection", False),
         ("a number for a repo that is a variable", API_CREATE.replace(here, "$R") + " --jq .number", "49", False),
         ("a create whose answer is an error", API_CREATE, '{"message":"Validation Failed","status":"422"}', False),
         ("a quoted create", "echo \"%s\"" % API_CREATE.replace("'", ""), "4011", False),

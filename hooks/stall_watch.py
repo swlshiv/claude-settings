@@ -1755,7 +1755,7 @@ def track_events(command, call_id, cwd, powershell=False):
 
 
 def api_create_repo(args):
-    """The OWNER/NAME a `gh api` create names, "" for `{owner}/{repo}`, the folder's own, `?` when its route is not plain
+    """The OWNER/NAME a `gh api` create names, "" for `{owner}/{repo}` or `:owner/:repo`, the folder's own, `?` when its route is not plain
     text, or None when the tokens after `api` are no create. guard_merge is the one reader of a create. It loads here only
     for a call that may be one."""
     if not any("pulls" in w or "$" in w for w in args):
@@ -1764,7 +1764,8 @@ def api_create_repo(args):
     if not guard_merge._gh_is_create(args):
         return None
     path = re.sub(r"^https?://api\.github\.com", "", guard_merge.gh_api_parts(args)[2] or "")
-    route = guard_merge.GH_PULLS_PLAIN.fullmatch(path.partition("?")[0].rstrip("/"))
+    path = path.partition("?")[0].rstrip("/").replace("/:owner/:repo/", "/{owner}/{repo}/")
+    route = guard_merge.GH_PULLS_PLAIN.fullmatch(path)
     if route is None or ("{" in route.group(1)) != ("{" in route.group(2)):
         return "?"
     return "" if "{" in route.group(1) else "/".join(route.groups())
@@ -1772,17 +1773,16 @@ def api_create_repo(args):
 
 def api_created(text):
     """[(number, repo or None)] of the PRs a `gh api` create's output names, in order. Each line gives at most one: a JSON
-    object its html_url or its one whole number, any other line its PR URL or a number it starts with. The whole answer
-    may span lines or be cut, so its html_url is read last, from the text. A refused call in the output gives []: its
-    other numbers are not a PR's."""
-    if API_FAILED_LINE.search(text):
-        return []
+    object its html_url or its one whole number, any other line its PR URL or a number API_NUMBER_LINE takes. The whole
+    answer may span lines or be cut, so its html_url is read last, from the text. When a call in the output failed, only
+    a URL counts: a bare number may be another command's."""
+    failed = API_FAILED.search(text)
 
     def of_object(obj):
         url = PR_FULL_URL.fullmatch(str(obj.get("html_url")))
         if url:
             return url.group(4), "%s/%s" % url.group(2, 3)
-        whole = [v for v in obj.values() if type(v) is int]
+        whole = [] if failed else [v for v in obj.values() if type(v) is int]
         return (str(whole[0]), None) if len(whole) == 1 else None
 
     def of_line(line):
@@ -1795,7 +1795,7 @@ def api_created(text):
         url = PR_FULL_URL.search(line)
         if url:
             return url.group(4), "%s/%s" % url.group(2, 3)
-        number = API_NUMBER_LINE.match(line)
+        number = None if failed else API_NUMBER_LINE.match(line)
         return (number.group(1) or number.group(2), None) if number else None
 
     found = {}
@@ -2678,10 +2678,12 @@ READY_MARKED = re.compile(r'is marked as "ready for review"')  # gh pr ready's o
 GH_MARKED_REPO = re.compile(r"Pull request ([\w.-]+/[\w.-]+)#([0-9]+) is marked as \"ready")
 PR_FULL_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/([0-9]+)")
 API_HTML_URL = re.compile(r'"html_url":\s*"' + PR_FULL_URL.pattern + '"')
-# A jq filter that prints .number alone, or `#N` and more. A bare number with words after it is another command's line
-# (`1 file changed`, `12 body.md`).
-API_NUMBER_LINE = re.compile(r"(?:([0-9]{1,7})\s*$|#([0-9]{1,7})\b)")
-API_FAILED_LINE = re.compile(r"^gh: .*\(HTTP [0-9]{3}\)", re.M)  # gh's own line for a call GitHub refused
+# A jq filter that prints .number alone or with a sha, or `#N` and more. A bare number with words after it is another
+# command's line (`1 file changed`, `12 body.md`).
+API_NUMBER_LINE = re.compile(r"(?:([0-9]{1,7})(?:\s+[0-9a-f]{7,40})?\s*$|#([0-9]{1,7})\b)")
+# gh's own words for a call that failed. GitHub's answer stands right before them on the same line, with no newline
+# (merge_net.GH_API_TAIL holds the measured forms).
+API_FAILED = re.compile(r"gh: (?:[^\n]*\()?HTTP [0-9]{3}\b|error connecting to ")
 ALREADY_EXISTS = re.compile(r"already exists")  # gh pr create's line before the URL of the PR that was there first
 
 
