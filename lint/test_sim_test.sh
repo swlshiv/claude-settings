@@ -21,11 +21,13 @@
 #    Its own boot still needs a lease, which checks the load.
 #  - A no-op lease (sim-lease prints none: CI or GITHUB_ACTIONS true, or not Darwin): it boots nothing, runs nothing,
 #    prints one stderr line saying no lease, and exits 1.
-#  - --hold: no xcodebuild. It takes the lock and a device as above, prints `sim-test: holding <UDID> as pid <PID> for <S>s`
-#    on stdout, and exports SIM_TEST_UDID. With `-- CMD ARGS`, CMD runs as its child and the exit code is CMD's. With no
-#    CMD, it waits until S passes (exit 0) or INT, TERM or HUP arrives (exit 130). Then it cleans up as a test run does:
-#    it shuts down what it booted, gives the lease, and frees the lock.
-#  - --for S: only with --hold. Default 300, max 900. Out of range or not an integer: exit 2, no lock, no boot.
+#  - --hold: no xcodebuild. It takes the lock and a device as above, prints `sim-test: holding <UDID> as pid <PID>`
+#    on stdout, and exports SIM_TEST_UDID. With `-- CMD ARGS`, CMD runs as its child, the hold ends when CMD ends, with no
+#    total time limit (owner, 2026-11-23: "no arbitrary time limits, only hangs"), and the exit code is CMD's. With no
+#    CMD, it waits until S passes (exit 0) or INT, TERM or HUP arrives (exit 130), and the holding line ends `for <S>s`.
+#    Then it cleans up as a test run does: it shuts down what it booted, gives the lease, and frees the lock.
+#  - --for S: only with --hold. Default 300, max 900. Out of range or not an integer: exit 2, no lock, no boot. With a CMD
+#    it is accepted and stops nothing.
 #  - The exit code is otherwise xcodebuild's. The tool runs no top.
 #  - One lock per device, the folder state/sim-test.lock.<UDID> under the config dir, held for the whole run, a hold included,
 #    and freed on every exit, SIGHUP too. A run locks the device it uses, so a run on another device is not blocked. A live
@@ -42,8 +44,9 @@
 #  - A `simctl list` that fails (non-zero): exit 1, no boot, no xcodebuild. The booted list is never read as empty.
 #  - A duo run that queued behind the load re-reads the booted list after its grant: an 18 Pro booted by then is not a
 #    refusal, and the duo boots its own Duo beside it.
-#  - `--hold --for S -- CMD` with CMD still running at S: exit 124, then cleanup. A crash loop stops a hold, with or
+#  - `--hold --for S -- CMD` with CMD still running at S: CMD goes on to its end. A crash loop stops a hold, with or
 #    without CMD.
+#  - A run that waits for a held device names the holder's pid and since when it holds it (`since <time>`).
 #  - TERM to the tool during the lease wait: it ends at once, not after the wait, with no boot, its queue place and the
 #    lock freed. TERM during a simctl boot: the device still comes up, so it is shut down and recorded.
 #  - Wallpaper store (step sim-wallpaper-store-drop): on its own-boot path, after the lease and the re-scan and before
@@ -337,7 +340,8 @@ fresh() {
   : > "$calls"; : > "$booted_file"
   rm -f "$work/topcalls" "$work/started" "$work/xc_finished" "$work/watchdog_fired" "$work/lock_during" \
     "$work/lock_alive" "$work/lock_pid_seen" "$work/lock_simctl" "$work/devices.json" \
-    "$work/cmd_udid" "$work/cmd_args" "$work/cmd_lock_seen" "$work/cmd_lock_pid" "$work/keys_started"
+    "$work/cmd_udid" "$work/cmd_args" "$work/cmd_lock_seen" "$work/cmd_lock_pid" "$work/keys_started" \
+    "$work/cmd_done" "$work/cmd_pid"
   rm -rf "$work/home/.claude" "$work/home/Library" "$crashdir" "$work/sweep_root" "$devdir" "$link_target" "$work/booted.d"
   rm -f "$work/spawn_hang_done" "$work/keys_hang_done" "$work/bootstatus_hang_done"
   rm -f "$work/lease_at_boot" "$work/lease_at_xc" "$work/loadavg" "$work/load_reads" "$work/boot_started" "$work/boot_release" \
@@ -983,7 +987,8 @@ fresh; ARGS=(--hold -- "$hold_cmd" alpha beta); run; ARGS=(-scheme X)
 need "exit code is the child's, 7" rc_is 7
 need "the child got SIM_TEST_UDID for the Duo the lease granted" test "$(cat "$work/cmd_udid" 2>/dev/null)" = "$DUO1"
 need "the child got its arguments" test "$(cat "$work/cmd_args" 2>/dev/null)" = "alpha beta"
-need "holding line names the Duo, this pid and 300s" grep -Fq "sim-test: holding $DUO1 as pid $tool_pid for 300s" "$work/run.std"
+need "holding line names the Duo and this pid" grep -Fq "sim-test: holding $DUO1 as pid $tool_pid" "$work/run.std"
+need "the holding line of a hold with a command claims no length" test "$(grep -cE 'holding .* for [0-9]+s' "$work/run.std")" = 0
 need "boot, then shutdown of the Duo: no xcodebuild" steps_are "boot shutdown "
 need "shutdown of the Duo after the child ends" has_call "simctl shutdown $DUO1"
 need "lease given" lease_released
@@ -1013,6 +1018,9 @@ hold_then_term --hold --for 900
 need "--for 900 is accepted: the holding line says 900s" grep -Fq "for 900s" "$work/run.std"
 need "exit 130 on TERM" rc_is 130
 need "shutdown of the Duo" has_call "simctl shutdown $DUO1"
+# A caller that passes --for with a command (degen's UI run passes 700) stays accepted.
+fresh; ARGS=(--hold --for 700 -- "$hold_cmd"); run; ARGS=(-scheme X)
+need "--for 700 -- CMD is accepted: the exit code is the child's, 7" rc_is 7
 end_case "66 --for 900 is the longest hold, and it is accepted"
 
 for v in 0 901 x; do
@@ -1080,13 +1088,29 @@ need "runs nothing" no_xcodebuild
 need "no device lock is taken: the run names no device" no_lock_taken
 end_case "71 simctl list fails: exit 1, boots and runs nothing"
 
-fresh; ARGS=(--hold --for 1 -- sleep 15); run; ARGS=(-scheme X)
-need "exit 124 when CMD runs past --for" rc_is 124
-need "steps are boot shutdown" steps_are "boot shutdown "
-need "shutdown of the Duo it booted" has_call "simctl shutdown $DUO1"
-need "lease given" lease_released
-need "lock freed" lock_gone
-end_case "72 --hold --for 1 -- CMD still running at 1 s: exit 124, shuts the Duo down, gives the lease, frees the lock"
+# past_cmd PRINT RC: works 3 s, past `--for 1`, printing a line every 0.5 s when PRINT is 1, then marks its end and
+# exits RC. The silent run and the printing run differ: a stop on silence would fail only the first.
+past_cmd=$work/past_cmd.sh
+cat > "$past_cmd" <<'SH'
+#!/bin/sh
+i=0
+while [ "$i" -lt 6 ]; do [ "$1" = 1 ] && echo "working $i"; sleep 0.5; i=$((i + 1)); done
+: > "$RUN/cmd_done"
+exit "$2"
+SH
+chmod +x "$past_cmd"
+for row in "silent 0 5" "printing 1 6"; do
+  set -- $row; label=$1; print=$2; code=$3
+  fresh; ARGS=(--hold --for 1 -- "$past_cmd" "$print" "$code"); run; ARGS=(-scheme X)
+  need "$label: the command ran past --for to its end" test -e "$work/cmd_done"
+  need "$label: the exit code is the command's own, $code" rc_is "$code"
+  if [[ $print = 1 ]]; then need "$label: its last line is there" grep -Fxq "working 5" "$work/run.std"; fi
+  need "$label: steps are boot shutdown" steps_are "boot shutdown "
+  need "$label: shutdown of the Duo it booted" has_call "simctl shutdown $DUO1"
+  need "$label: lease given" lease_released
+  need "$label: lock freed" lock_gone
+done
+end_case "72 --hold --for 1 -- CMD still working past 1 s, silent or printing: runs to its end with its own exit code, then cleanup"
 
 # The CMD of case 73 writes three SpringBoard reports that name its Duo, then sleeps on until the hold stops it.
 crash_cmd=$work/crash_cmd.sh
@@ -2215,6 +2239,40 @@ need "reuse: exit code 0" rc_is 0
 need "reuse: large was read on a second read before xcodebuild" size_before_run "$DUO1" 2
 need "reuse: steps are run only" steps_are "run "
 end_case "141 a text size that shows large on the second read: the run passes (own boot and reuse)"
+
+# Case 142: a waiter learns who holds the device and since when (new: none covers since when).
+fresh
+tool_out=a; ARGS=(--device pro --hold -- "$REAL_SLEEP" 30); start_tool; tool_out=; ARGS=(-scheme X)
+a_pid=$tool_pid; a_wd=$wd_pid
+need "fixture: the hold is up" poll_for 30 grep -Fq "sim-test: holding $PRO" "$work/a.std"
+ARGS=(--device pro -scheme X); run; ARGS=(-scheme X)
+need "the waiter gives up at its own wait bound" rc_is 1
+need "the waiter names the holder's pid" grep -Fq "held by pid $a_pid " "$work/run.err"
+need "the waiter says since when the holder has it" grep -Eq "held by pid $a_pid .*since .*[0-9]{1,2}:[0-9]{2}" "$work/run.err"
+kill -TERM "$a_pid" 2>/dev/null
+tool_pid=$a_pid; wd_pid=$a_wd; tool_out=a; finish_tool; tool_out=
+end_case "142 a waiter for a held device names the holder's pid and since when it holds it"
+
+# Case 143: a TERM to a hold with a command stops the command and gives the device back (case 65 has no command).
+long_cmd=$work/long_cmd.sh
+cat > "$long_cmd" <<'SH'
+#!/bin/sh
+echo $$ > "$RUN/cmd_pid"
+exec sleep 30
+SH
+chmod +x "$long_cmd"
+cmd_gone() { local p; p=$(cat "$work/cmd_pid" 2>/dev/null); [[ -n $p ]] && ! kill -0 "$p" 2>/dev/null; }
+fresh; ARGS=(--hold --for 700 -- "$long_cmd"); start_tool; ARGS=(-scheme X)
+need "scope: the command runs" poll_for 30 test -s "$work/cmd_pid"
+kill -TERM "$tool_pid" 2>/dev/null
+need "the tool ends on TERM" poll_for 30 tool_ended
+need "the command is stopped" cmd_gone
+finish_tool
+need "exit 130 on TERM" rc_is 130
+need "shutdown of the Duo it booted" has_call "simctl shutdown $DUO1"
+need "lease given" lease_released
+need "lock freed" lock_gone
+end_case "143 TERM to a hold with a command: stops the command, shuts the Duo down, gives the lease, frees the lock"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail

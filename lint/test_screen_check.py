@@ -705,15 +705,14 @@ class ScreenCheck(unittest.TestCase):
         self.assertIn("pro-light-bravo.png: never held still in %d takes" % takes, out)
         self.assertEqual(len(case.pictures(out) or []), 1, "the picture was not kept:\n" + out)
 
-        # The hold runs out before the same picture has all its takes: a screenshot takes 100 s of the synthetic clock.
-        case = Case("spinner-cut")
+        # A slow Mac, at 100 s of the synthetic clock a screenshot: the picture still has all its takes. No time limit
+        # ends them (owner, 2026-11-23: "no arbitrary time limits, only hangs").
+        case = Case("spinner-slow")
         code, out = case.run("--pose", "pro", "--theme", "light", "--screen", "bravo", FAKE_CLOCK="100",
                              FAKE_TAKES=json.dumps({BRAVO_KEY + "|pro|light": ["frame%d" % n for n in range(takes)]}))
-        self.assertLess(len(case.takes("pro-light-bravo.png")), takes, "the hold never ran short:\n" + out)
-        self.assertNotEqual(code, 0, "a picture cut short by the hold passed:\n" + out)
-        self.assertNotIn("pro-light-bravo.png: never held still", out, "cut takes are called never still")
-        self.assertRegex(out, r"pro-light-bravo\.png[^\n]*\bhold\b|\bhold\b[^\n]*pro-light-bravo\.png",
-                         "no line says that the hold cut this picture's takes")
+        self.assertEqual(len(case.takes("pro-light-bravo.png")), takes, "a slow Mac cut this picture's takes:\n" + out)
+        self.assertEqual(code, 0, "a drawn picture on a slow Mac failed:\n" + out)
+        self.assertIn("pro-light-bravo.png: never held still in %d takes" % takes, out)
 
     def assert_judged(self, name, look, is_blank):
         case = Case(name)
@@ -758,82 +757,36 @@ class ScreenCheck(unittest.TestCase):
                 self.assertNotEqual(code, 0, "exit 0 with a failed restore:\n" + out)
                 self.assertRegex(out, r"(?i)(restor|left|still)[^\n]*(%s)|(%s)[^\n]*(restor|left|still)" % (state, state))
 
-    def test_a_screen_set_too_long_for_one_hold_stops_before_it_starts(self):
-        case = Case("long-30", screens=["s%d" % n for n in range(30)])
-        code, out = case.run()
-        self.assertNotEqual(code, 0, "a run of 30 screens passed:\n" + out[-2000:])
-        self.assertEqual([c for c in case.calls() if c[0] in ("sim-test", "xcrun", "duo-fold")], [], "it started anyway")
-        self.assertEqual(case.read("build.log"), "", "a run of 30 screens ran the build")
-        self.assertRegex(out, r"\b900 s\b", "the refusal does not name the limit")
-        self.assertIn("--pose", out, "the refusal does not name --pose")
-
-        # ios-adblock's set, 7 screens in each pose and theme and 9 taken once, gets as far as the build, which fails
-        # here so that no picture is taken.
-        case = Case("long-adblock", screens=["s%d" % n for n in range(7)] + ["once%d" % n for n in range(9)],
+    def test_a_long_or_slow_run_takes_every_picture_with_no_time_limit(self):
+        # The run ends when its pictures are taken, however long that is (owner, 2026-11-23: "no arbitrary time limits,
+        # only hangs").
+        # 30 screens get as far as the build, which fails here so that no picture is taken.
+        case = Case("long-30", screens=["s%d" % n for n in range(30)],
                     build='echo built >> "$FAKE_STATE/build.log"; exit 1')
         code, out = case.run()
-        with self.subTest("ios-adblock"):
-            self.assertEqual(case.read("build.log"), "built\n", "the screens of ios-adblock were refused:\n" + out)
+        with self.subTest("long-set"):
+            self.assertEqual(case.read("build.log"), "built\n", "a set of 30 screens was refused:\n" + out[-2000:])
 
-        # 5 screens that stay blank on the Duo: the retakes of a device take only the time its hold has left, so every picture
-        # is still taken and the device's run ends inside the hold. A screenshot takes 2 s of the synthetic clock.
-        names = ["s%d" % n for n in range(5)]
-        case = Case("long-blank", screens=names)
-        blank = {"-screen %s|%s|%s" % (n, p, t): ["blank"]
-                 for n in names for p in ("folded", "half", "open") for t in ("light", "dark")}
-        code, out = case.run(FAKE_CLOCK="2", FAKE_TAKES=json.dumps(blank))
-        self.assertNotEqual(code, 0, out[-2000:])
-        still = constant("STILL", 3)
-        self.assertGreaterEqual(len(case.takes("open-dark-s4.png")), still, "the last picture of the Duo was not taken")
-        self.assertGreater(len(case.takes("folded-light-s0.png")), still,
-                           "the first picture of the Duo was not retaken:\n" + out[-2000:])
-        spent = float(case.read("clock")) - float(case.read("clock-start-duo"))
-        self.assertLessEqual(spent, 900, "the retakes made the Duo's run outlast its hold")
-        self.assertIn("blank picture: open-dark-s4.png", out)
-        self.assert_left_as_found(case, "180.0", "light")
-
-        # The hold also keeps the restore's reserve free: 74 Pro pictures and one home screen are estimated to fill the
-        # rest of it exactly, and one picture more is refused.
-        for count, admitted in ((74, True), (75, False)):
-            case = Case("reserve-%d" % count, screens=["s%d" % n for n in range(count)],
-                        build='echo built >> "$FAKE_STATE/build.log"; exit 1')
-            code, out = case.run("--pose", "pro", "--theme", "light")
-            with self.subTest("reserve", screens=count):
-                self.assertEqual(case.read("build.log"), "built\n" if admitted else "", out[-2000:])
-
-        # A busy Mac, at 30 s a screenshot: a set that fits runs to its end, and one that the estimate admits but the hold
-        # cannot take is ended by the tool itself, inside the hold, with the count and the cause.
-        for count, fits in ((5, True), (12, False)):
-            with self.subTest("slow", screens=count):
-                names = ["s%d" % n for n in range(count)]
-                case = Case("slow-%d" % count, screens=names)
-                # In the set that does not fit, one picture stays blank among drawn ones: the app draws, so the cause
-                # is still the busy Mac.
-                blank_one = {} if fits else {"-screen s0|pro|light": ["blank"]}
-                code, out = case.run("--pose", "pro", "--theme", "light", FAKE_CLOCK="30",
-                                     FAKE_TAKES=json.dumps(blank_one))
-                taken = sum(1 for n in names if case.takes("pro-light-%s.png" % n))
-                if fits:
-                    self.assertEqual((code, taken), (0, count), "a set that fits did not run to its end:\n" + out)
-                    continue
-                spent = float(case.read("clock")) - float(case.read("clock-start-pro"))
-                self.assertLessEqual(spent, 900, "the run outlasted its hold:\n" + out[-2000:])
-                self.assertNotEqual(code, 0, out[-2000:])
-                self.assertTrue(0 < taken < count, "took %d of %d pictures" % (taken, count))
-                said = [line for line in out.splitlines() if re.search(r"\b%d of %d\b" % (taken, count), line)]
-                self.assertTrue([line for line in said if re.search(r"\bhold\b", line)],
-                                "no line says that the hold ran out after %d of %d pictures:\n%s" % (taken, count, out[-2000:]))
-                self.assert_left_as_found(case, "180.0", "light")
-                self.assertIn("no fault of the app", out)
-
-        # An app that never draws uses up the hold too, and is at fault.
+        # A busy Mac, at 30 s of the synthetic clock a screenshot: 12 drawn screens take more than 900 s.
         names = ["s%d" % n for n in range(12)]
+        case = Case("slow-12", screens=names)
+        code, out = case.run("--pose", "pro", "--theme", "light", FAKE_CLOCK="30")
+        with self.subTest("slow"):
+            taken = sum(1 for n in names if case.takes("pro-light-%s.png" % n))
+            self.assertEqual(taken, len(names), "a slow run stopped before its last picture:\n" + out[-2000:])
+            self.assertEqual(code, 0, out[-2000:])
+            self.assert_left_as_found(case, "180.0", "light")
+
+        # An app that never draws, as slow: every picture still has all its retakes, and each is judged blank.
         case = Case("slow-blank", screens=names)
         code, out = case.run("--pose", "pro", "--theme", "light", FAKE_CLOCK="30", FAKE_TAKES=json.dumps(
             {"-screen %s|pro|light" % n: ["blank"] for n in names}))
-        self.assertRegex(out, r"hold ran out after \d+ of 12 pictures")
         with self.subTest("never-draws"):
-            self.assertNotIn("no fault of the app", out)
+            most = constant("STILL", 3) + constant("RETAKES", 10)
+            self.assertEqual(len(case.takes("pro-light-s11.png")), most, "the last picture was cut:\n" + out[-2000:])
+            self.assertIn("blank picture: pro-light-s11.png", out)
+            self.assertNotEqual(code, 0, out[-2000:])
+            self.assert_left_as_found(case, "180.0", "light")
 
     def test_a_failure_in_the_middle_restores_what_was_found(self):
         # The failing picture is in another fold and theme than the ones found, so a restore to a fixed value shows.
