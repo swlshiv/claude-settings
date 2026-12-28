@@ -2187,6 +2187,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_stall_watch.py ')) }}
         run: python3 hooks/test_stall_watch.py
 
+      - name: Stall watch mask suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_stall_watch_mask.py ')) }}
+        run: python3 hooks/test_stall_watch_mask.py
+
       - name: Guard wrappers fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_wrappers.py ')) }}
         run: python3 hooks/test_wrappers.py
