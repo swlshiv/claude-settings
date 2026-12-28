@@ -6,6 +6,17 @@ Question: when may a session move its checkout to origin/main by itself?
 
 Owner, 2026-11-12 21:59 CST: at session start, a session fast-forwards its own clean checkout to origin/main. Owner, 2026-12-24 19:26 CST (waiting-page card 1383, option A): a clean branch with no commits of its own moves too.
 
+Owner, 2026-12-27 21:06 CST (waiting-page card 1108, option F, "Tell it after 20 merged pull requests"): at a prompt, a lane with its own work is told once when main has merged 20 or more pull requests that it lacks. It moves nothing.
+
+## The behind-main line
+
+- When: every prompt, an agent notice and a peer's message included. A machine prompt still moves nothing.
+- Who: a branch other than `main` with a commit origin/main lacks, or with uncommitted or untracked files.
+- Count: the first-parent commits of origin/main that HEAD lacks, as last fetched. Each is one landing.
+- Once: said again only after the branch takes main in and falls 20 behind anew.
+- Silent: a detached HEAD, and a clone too shallow to share a commit with origin/main.
+- Cost and code: `behind_line` in `hooks/clean_forward.py`. Proof: the `case_behind_line_*` cases in `hooks/test_local_time.py`.
+
 ## What it does
 
 - When: a `startup` or `resume` start, and a prompt the owner typed. A `compact`, `clear` or `fork` start and a machine prompt move nothing.

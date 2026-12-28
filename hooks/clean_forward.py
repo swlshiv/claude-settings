@@ -19,6 +19,11 @@ fetch of its own. At an owner prompt: no network call, and no git start where th
 show nothing to move; else one git read for a branch that cannot move, and more local git reads for one that is behind.
 A checkout that is behind and otherwise free also reads each transcript the session's process wrote. Each git call stops on a hang
 (decision hang-stop).
+
+`local_time.py` calls `behind_line` on every prompt, a notice or a peer's message included, after any move. Cost: no
+network and no git start where the files show HEAD and origin/main unchanged since the last judged prompt. Else 3 git
+reads, plus up to 2 when the line is due, and <session_id>.behind is rewritten. A branch that is 20 or more behind with
+no work of its own pays those 5 on each prompt.
 """
 import json
 import os
@@ -180,6 +185,53 @@ def forward(payload, prompt):
             return text
         reason = "the merge failed, for example over an ignored file"
     return None if prompt else "checkout %s: %d commits behind origin/main, not fast-forwarded: %s" % (top, behind, reason)
+
+
+BEHIND_PULL_REQUESTS = 20  # page card 1108, option F
+
+
+def behind_line(payload, base):
+    """The line for a branch with work of its own that lacks BEHIND_PULL_REQUESTS or more landings on origin/main, or
+    "". Said once until the branch takes main in. It moves nothing. `base` is the session's file stem: <base>.behind
+    holds the tips last judged and, per checkout, the oldest landing the line was said for."""
+    cwd = payload.get("cwd")
+    if base is None or not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd):
+        return ""
+    top = _checkout_of(cwd)
+    tips = None if top is None else git_reads.tips_from_files(top, REF)
+    if tips is None or tips[0] == tips[1]:
+        return ""
+    try:
+        with open(base + ".behind", encoding="utf-8") as handle:
+            kept = json.load(handle)
+    except (OSError, ValueError):
+        kept = {}
+    state = [top] + list(tips)
+    if kept.get("judged") == state:
+        return ""
+    branch = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
+    # A shallow clone with no shared commit would count all of main: say nothing.
+    if branch is None or branch == "main" or _git(top, "merge-base", "HEAD", REF) is None:
+        return ""
+    lacked = _git(top, "rev-list", "--first-parent", "HEAD.." + REF)
+    if lacked is None:
+        return ""
+    lacked = lacked.split()
+    told, line = kept.get("told", {}), ""
+    if len(lacked) >= BEHIND_PULL_REQUESTS and told.get(top) != lacked[-1]:
+        # Work of its own: a commit origin/main lacks, or uncommitted or untracked files.
+        if _git(top, "rev-list", "--max-count=1", REF + "..HEAD") == "" and _git(top, "status", "--porcelain") == "":
+            return ""  # not kept: unsaved work can start with no tip move
+        told[top] = lacked[-1]
+        line = ("checkout %s: %s is behind origin/main by %d merged pull requests (as last fetched); read code outside "
+                "your own diff from origin/main (git show origin/main:<path>)" % (top, branch, len(lacked)))
+    try:
+        os.makedirs(os.path.dirname(base), exist_ok=True)
+        with open(base + ".behind", "w", encoding="utf-8") as handle:
+            json.dump({"judged": state, "told": told}, handle)
+    except OSError:
+        pass  # the next prompt judges again
+    return line
 
 
 def main():
