@@ -6490,8 +6490,10 @@ for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
   }
 }
 // The layout reads a page makes: each getBoundingClientRect or getClientRects of an element, and of a text range.
-const COUNT_READS_JS = `(() => { window.__reads = 0; const wrap = (p, n) => { const f = p[n]; p[n] = function (...a) { window.__reads++; return f.apply(this, a); }; }; wrap(Element.prototype, "getBoundingClientRect"); wrap(Element.prototype, "getClientRects"); wrap(Range.prototype, "getBoundingClientRect"); wrap(Range.prototype, "getClientRects"); })()`;
+// Each read is kept in window.__layout as the two nearest function names, so a count over the bound says who read.
+const COUNT_READS_JS = `(() => { window.__layout = []; const wrap = (p, n) => { const f = p[n]; p[n] = function (...a) { window.__layout.push(String(new Error().stack).split(String.fromCharCode(10)).slice(2, 4).map((x) => x.trim().split(" ")[1]).join(" < ")); return f.apply(this, a); }; }; wrap(Element.prototype, "getBoundingClientRect"); wrap(Element.prototype, "getClientRects"); wrap(Range.prototype, "getBoundingClientRect"); wrap(Range.prototype, "getClientRects"); })()`;
 // One more receipt on six makes at most CHANGE_READS layout reads, the Send's and the line's together. At rest the line makes none, on any tick.
+// The Send also reads one card for each card scrolled past (holdView), so the case sets the scroll itself: the Send button at the screen's middle.
 const CHANGE_READS = 24;
 test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render the line's text is written 0 times and the page makes 0 layout reads, and one more receipt makes at most 24 layout reads", async (t) => {
   const seventh = itemFor("a comment", 7);
@@ -6505,18 +6507,28 @@ test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of th
     window.__lineWrites = 0;
     new MutationObserver((recs) => { window.__lineWrites += recs.length; }).observe(document.querySelector("#sent [data-earlier]"), { childList: true, characterData: true, subtree: true });
   });
+  // The page is still when no Send is running and the body has held its box over two real frames, which deliver any scroll and size observation.
+  const still = async () => {
+    await page.waitForFunction(() => !state.sending);
+    await (await page.$("body")).waitForElementState("stable");
+  };
+  await still();
   await page.evaluate(COUNT_READS_JS);
   await page.clock.runFor(3500);
+  await still();
   const writes = await page.evaluate(() => window.__lineWrites);
   assert.equal(writes, 0, `the earlier line's text was written ${writes} time(s) in 3.5 s at rest, not 0`);
-  const rest = await page.evaluate(() => window.__reads);
+  const rest = await page.evaluate(() => window.__layout.length);
   assert.equal(rest, 0, `the page made ${rest} layout read(s) in 3.5 s at rest, not 0: a tick reads the layout when nothing changed`);
-  await page.evaluate(() => { window.__reads = 0; });
   await page.fill(`#n-${seventh.id}`, "Can we keep the old rail?");
-  await page.locator(`#b-send-${seventh.id}`).click();
+  await still();
+  // Scroll, reset and Send in one task, so no frame or late scroll moves the page between them.
+  await page.locator(`#b-send-${seventh.id}`).evaluate((b) => { b.scrollIntoView({ block: "center" }); window.__layout = []; b.click(); });
   await page.waitForFunction((id) => !!window.__answers()[id], seventh.id);
-  const change = await page.evaluate(() => window.__reads);
-  assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} allowed`);
+  await still();
+  const by = await page.evaluate(() => window.__layout);
+  const change = by.length, who = [...new Set(by)].map((k) => `${by.filter((x) => x === k).length} ${k}`).join(", ");
+  assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} allowed: ${who}`);
 });
 // The bar takes at most its max-height, a share of the screen that the page sets (40dvh, with a 9.5rem floor on a short screen). The receipts and the Send row
 // share that bar, so the share must hold the bar at its content: the Send row, the receipts' box and every receipt. The case reads the share from the
