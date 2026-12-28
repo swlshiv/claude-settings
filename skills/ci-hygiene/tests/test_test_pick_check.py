@@ -242,7 +242,9 @@ def both(key=""):
     return ZIZMOR + extra + CODE_CHECK + extra
 
 
-ALWAYS_CHECKED = [".claude/layout-extras.json", ".github/stamp.json"]  # read by checks that need no workflow step
+VERSION_HOMES = [".tool-versions", ".python-version", ".nvmrc", ".node-version"]  # the tool-versions probe reads them
+SCREENS_IOS = ".claude/screens-ios.json"
+ALWAYS_CHECKED = [".claude/layout-extras.json", ".github/stamp.json", SCREENS_IOS] + VERSION_HOMES  # need no workflow step
 CONFIG, DEPENDABOT = ".code-check.json", ".github/dependabot.yml"
 BOTH = [CONFIG, DEPENDABOT]
 ZIZMOR_READS = [".github/dependabot.yml", ".github/workflows/nightly.yaml", ".github/workflows/other.yml"]
@@ -270,7 +272,8 @@ class CheckedElsewhere(ReportCase):
         read = ALWAYS_CHECKED + ZIZMOR_READS + [".code-check.json"]
         unread = [".github/other.json", ".github/scripts/ci-scope.sh", ".github/workflows/notes.txt",
                   ".github/zizmor.yml", ".editorconfig", "src/bare.py", "sub/.code-check.json",
-                  "sub/.github/workflows/ci.yml", ".claude/other.json", "x/.claude/shoot.json"]
+                  "sub/.github/workflows/ci.yml", ".claude/other.json", "x/.claude/shoot.json",
+                  "x/.claude/screens-ios.json"] + ["sub/" + home for home in VERSION_HOMES]
         fixture = self.with_workflow("checked", step(ZIZMOR + CODE_CHECK), read + unread)
         fixture.squash(TESTS[0])
         done = self.report(fixture, len(read + unread) + 1)
@@ -278,7 +281,8 @@ class CheckedElsewhere(ReportCase):
         self.assertEqual(sorted(said), sorted(read), "the wrong paths are checked-by:\n" + done.stdout)
         self.assertEqual(lines(done, "no-rule"), sorted(unread), "the wrong paths are no-rule:\n" + done.stdout)
         for paths, check in ((ZIZMOR_READS, "zizmor"), ([".code-check.json"], "code-check"),
-                             ([".claude/layout-extras.json"], "layout"), ([".github/stamp.json"], r"\bci\b|merge")):
+                             ([".claude/layout-extras.json"], "layout"), ([".github/stamp.json"], r"\bci\b|merge"),
+                             (VERSION_HOMES, "tool-versions"), ([SCREENS_IOS], "design|screen-check")):
             for path in paths:
                 self.assertRegex(said[path], check, "%s names the wrong check:\n%s" % (path, done.stdout))
         self.assertEqual(lines(done, "skip-any"), ["1 of %d" % (len(read + unread) + 1)],
