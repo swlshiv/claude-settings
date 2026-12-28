@@ -3,11 +3,11 @@
  "phase": "next",
  "blockedBy": [],
  "status": "doing",
- "updatedAt": "2026-12-27T16:06:21-06:00",
+ "updatedAt": "2026-12-27T18:46:00-06:00",
  "id": "handoff-audit-prepared-list",
  "title": "A script prepares the list the handoff audit checks",
  "why": "The audit reads the transcript from scratch.",
  "source": "Owner, chat, 03:54 CST Dec 25, replying to the ideas for waiting page card 1398.",
- "note": "Refuter verdict 04:4x CST Dec 25: fix, then one trial audit with a hand-made list before any build. Fixes: say the PR list is not complete (the scan misses gh api creates); pass flows= so running workflows are listed; the list carries its time. Owner asked 14:56 CST Dec 26 about the audit's own speed; a planning lane starts (ruling: plan and refuter first, one trial audit before a build). Dec 27 15:58 CST, page item 1398: \"Ok so make a session to tackle that first?\" Lane started: session_017No8sfgYxnk9ZcJNywbKW2. 16:05 CST (lane, relayed): planned and refuted; saving expected small (unmeasured); the trial needs a transcript on the owner's computer, so the prompt is on page item 1398. Separate gap the lane found: the opened-PR scan misses gh api creates; hooks/guard_merge.py _gh_is_create already parses them.",
+ "note": "Refuter verdict 04:4x CST Dec 25: fix, then one trial audit with a hand-made list before any build. Fixes: say the PR list is not complete (the scan misses gh api creates); pass flows= so running workflows are listed; the list carries its time. Owner asked 14:56 CST Dec 26 about the audit's own speed; a planning lane starts (ruling: plan and refuter first, one trial audit before a build). Dec 27 15:58 CST, page item 1398: \"Ok so make a session to tackle that first?\" Lane started: session_017No8sfgYxnk9ZcJNywbKW2. 16:05 CST (lane, relayed): planned and refuted; saving expected small (unmeasured); the trial needs a transcript on the owner's computer, so the prompt is on page item 1398. Separate gap the lane found: the opened-PR scan misses gh api creates; hooks/guard_merge.py _gh_is_create already parses them. Dec 27 18:42 CST, owner on card 1431: \"Have it fix the gaps in the audit first. Then, even if the savings are marginable IF there's a way to mechanically get the audit done marginally faster let's do it?\" So the opened-PR scan is fixed first, then the faster audit is built. Sent to the trial session d93bb859 (mail 98fe391262d5).",
  "lane": "session_017No8sfgYxnk9ZcJNywbKW2"
 }
