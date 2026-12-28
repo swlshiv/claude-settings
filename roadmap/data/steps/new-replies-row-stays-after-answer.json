@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-27T19:20:00-06:00",
+ "id": "new-replies-row-stays-after-answer",
+ "title": "A New replies row leaves once its question is answered or closed",
+ "why": "The owner reported that answered questions still show as unread replies.",
+ "source": "Owner, 19:07 and 19:09 CST Dec 27",
+ "note": "Owner: \"i had said there's a bug where if there were \\\"new replies here\\\" and then also on the question itself if i'd progressed it further either via responding there or answering a question ergo subsequently closing it, this area still showed \\\"new replies\\\" as tho i'd never read them\". Cause read by triage in skills/waiting-page/page.html on stable: actedAt counts, for an ask row, only later asks of its thread, so answering or closing the card the ask is about does not clear it. His ruling: a row leaves once he replies or answers on its question after the reply (19:46 CST Dec 24). Lane session_017No8sekUpoR2pGRXSvhgQX, branch lane/new-replies-row-stays-after-answer."
+}
