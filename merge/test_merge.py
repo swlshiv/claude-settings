@@ -3320,7 +3320,7 @@ def combined_state(statuses):
 def pull(number, head, head_ref, base_ref, state="open", merged=False, draft=False, mergeable=True, mergeable_state="clean", body="", merge_commit_sha=TEST_MERGE_SHA, labels=None, base_sha=None):
     """A pull request as `GET pulls/<n>` returns it. An empty body is null, as on GitHub. `labels` are the names it carries; `base_sha` is the base commit (a fake one unless a case names a real one)."""
     return {"number": number, "state": state, "merged": merged, "draft": draft, "body": body or None, "mergeable": mergeable, "created_at": "2026-10-02T00:00:00Z",
-            "mergeable_state": mergeable_state, "merge_commit_sha": merge_commit_sha, "html_url": "https://github.com/o/r/pull/%d" % number,
+            "mergeable_state": mergeable_state, "merge_commit_sha": merge_commit_sha, "html_url": "https://github.com/o/r/pull/%d" % number, "user": {"login": "shivinate7"},
             "head": {"ref": head_ref, "sha": head, "label": "o:" + head_ref}, "base": {"ref": base_ref, "sha": base_sha or "b" * 40, "label": "o:" + base_ref},
             "labels": [{"name": x} for x in labels or []]}
 
@@ -3392,7 +3392,8 @@ def hold(kind):  # the first such call starts a helper that keeps this process's
     if h and h["on"] == kind and not os.path.exists(os.path.join(d, "held")):
         open(os.path.join(d, "held"), "w").close()
         import subprocess
-        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(%d)" % h["seconds"]])
+        # holds until the case writes "release"; the 300 s cap ends it when a case dies first
+        subprocess.Popen([sys.executable, "-c", "import os, sys, time; end = time.time() + 300; [time.sleep(0.05) for _ in iter(lambda: os.path.exists(sys.argv[1]) or time.time() > end, True)]", os.path.join(d, "release")])
 def ratelimit_lines():
     """The budget headers of a reply. A case sets S["ratelimit"] = {remaining, limit, reset}: a value of None leaves its header out, and any other value is printed as it is
     (a text value gives a header that is not a number). Unset, the reply carries the one header every older case reads: remaining 4999."""
@@ -7432,11 +7433,11 @@ class SilentWait(Env):
         self.ticks, self.paused, self.at_pause = 0, [], []
         self.set(checks_seq=[[("checks", "pass", "")]])
 
-    def hold_run(self, on, seconds, host):
+    def hold_run(self, on, host):
         """Run the merge in a thread, hold the first `on` call, and read stdout while it is held.
         -> (text printed while held, rc or the thread's error, text printed in all)."""
         out, err, result = io.StringIO(), io.StringIO(), {}
-        self.set(hold={"on": on, "seconds": seconds})
+        self.set(hold={"on": on})
 
         def go():
             try:
@@ -7447,6 +7448,7 @@ class SilentWait(Env):
             except BaseException as e:  # a crash in the thread must fail the test, not vanish
                 result["error"] = repr(e)
 
+        release = os.path.join(self.state, "release")
         cwd = os.getcwd()
         os.chdir(self.co)
         try:
@@ -7457,11 +7459,12 @@ class SilentWait(Env):
             while not os.path.exists(marker) and time.time() < stop:
                 time.sleep(0.05)
             self.assertTrue(os.path.exists(marker), "the held call never started")
-            time.sleep(4)  # a human watching the terminal gets this long before anything is said
-            seen = out.getvalue()
-            t.join(seconds + 60)
+            seen = out.getvalue()  # the call is held until "release", so no line printed after it can be here
+            open(release, "w").close()
+            t.join(120)
             self.assertFalse(t.is_alive(), "the merge did not end")
         finally:
+            open(release, "w").close()
             os.chdir(cwd)
         return seen, result.get("rc", result.get("error")), out.getvalue() + err.getvalue()
 
@@ -7472,11 +7475,11 @@ class SilentWait(Env):
         self.assertRegex(last, r"(?i)waiting|checking|merging", f"while `{step}` was held the last line was {last!r}; printed so far: {seen!r}")
 
     def test_a_held_check_read_names_its_step_before_it_blocks(self):
-        seen, _, _ = self.hold_run("check-runs", 12, self.gh_host())
+        seen, _, _ = self.hold_run("check-runs", self.gh_host())
         self.assert_names_the_held_step(seen, "the check runs read")
 
     def test_a_held_merge_call_names_its_step_before_it_blocks(self):
-        seen, rc, out = self.hold_run("merge", 12, self.gh_host())
+        seen, rc, out = self.hold_run("merge", self.gh_host())
         self.assertEqual(rc, 0, out)
         self.assert_names_the_held_step(seen, "the merge call")
 

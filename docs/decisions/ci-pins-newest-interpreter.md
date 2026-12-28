@@ -18,7 +18,7 @@ The consultant reads the rulings this way; the owner's words are quoted above.
 
 - Each repo states its own tool versions once. Its CI and its people's machines both match that statement. The values are each repo's own; no repo is forced to 3.15.
 - A repo's default Python is the newest that passes its checks. This applies rule `verification-newest-that-passes` (CLAUDE.md, "take the newest version that passes its checks").
-- A repo that needs an older Python makes an explicit carve-out, with its reason. Silence means newest.
+- A repo that needs an older Python makes an explicit carve-out, with its reason. Silence means newest. The carve-out is a comment `pinned: <reason>` at the pin.
 
 ## The mistake and its harm
 

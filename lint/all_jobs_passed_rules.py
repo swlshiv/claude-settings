@@ -13,6 +13,7 @@ Stdlib only, no PyYAML. Check a child workflow with:
 python3 lint/all_jobs_passed_rules.py --workflow PATH
 It prints each problem. It exits 1 on any problem, 0 when clean, and 2 when the file cannot be read.
 """
+import itertools
 import json
 import os
 import re
@@ -25,6 +26,7 @@ from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the repo o
 from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, LINT_FAMILY, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, QUEUE_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of, queue_shard_ok,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
                                 job_if_without_records, push_guard_only, push_off_only, short_run_heavy_jobs, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
 from workflow_steps import job_block, job_names, step_blocks, step_key  # noqa: E402,F401  the one home of the step parser, and of the map from a job id to its check name
+from workflow_steps import ANY_JOB_KEY, JOB_LINE_END, block_scalar, drop_comment, step_inputs, uncommented  # noqa: E402  the same home: the YAML forms
 
 # The comment delta skip (ci-scope.sh's skip_comment_delta) starts the checks job after a records-only skip: it reads the changed text for
 # its comment lints. Its job-level if is the run guard, then the records-only condition, then the clause named here. A clause only runs
@@ -251,13 +253,18 @@ def shape_problems(text):
     return problems
 
 
-def needs_problems(text):
-    """all-jobs-passed needs each job that runs on a non-draft PR once, and nothing else: not a shard, not ci-done."""
+def needs_problems(text, scoped=()):
+    """all-jobs-passed needs each job that runs on a non-draft PR once, and nothing else: not a shard, not ci-done. A job whose if:
+    cannot be read is no problem inside needs:, and outside it has its own line and is not also missing. `scoped`: a child's jobs
+    that only some scope value starts (child_scoped)."""
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     if block is None:
         return [f"no {ALL_JOBS_PASSED_JOB} job in checks.yml"]
     needed, _, problems = split_jobs(text)
+    needed = sorted({*needed, *scoped})
     got = needs_of(block)
+    unread = {line.partition(":")[0] for line in problems}
+    problems = [line for line in problems if line.partition(":")[0] not in (got or [])]
     if got is None:
         return problems + [f"{ALL_JOBS_PASSED_JOB} has no needs key"]
     if not needed:
@@ -266,9 +273,12 @@ def needs_problems(text):
         problems.append(f"{ALL_JOBS_PASSED_JOB} needs {FAN_IN}, which needs it: a cycle")
     if len(set(got)) != len(got):
         problems.append(f"{ALL_JOBS_PASSED_JOB} lists a job twice: {sorted(got)}")
-    if sorted(set(got)) != needed:
+    missing, extra = sorted(set(needed) - set(got) - unread), sorted(set(got) - set(needed))
+    if missing or extra:
         problems.append(f"{ALL_JOBS_PASSED_JOB} needs differ from the jobs that run on a PR: "
-                        f"missing {sorted(set(needed) - set(got))}, extra {sorted(set(got) - set(needed))}")
+                        f"missing {missing}, extra {extra}")
+    problems += [f"{name} is needed and its job-level if reads a scope output, so a run that skips it reads red: put that condition "
+                 f"in its steps, or end the if in the pr_full clause ({PR_FULL_CONDITION})" for name in sorted(set(scoped) & set(got))]
     return problems
 
 
@@ -536,18 +546,76 @@ def child_fast_pr_problems(text):
     return problems
 
 
+UNREAD_WITH = f"{ALL_JOBS_PASSED_JOB}: the with: of the {REMOTE_ACTION} step cannot be read"
+
+
+def plain_jobs(text):
+    """`text` in the form all_jobs reads: LF line ends, no quotes or comment on a job line, and each job-level if: on one line."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    out, at = [], 0
+    while at < len(lines):
+        line = lines[at]
+        at += 1
+        key = re.fullmatch(rf"  ({ANY_JOB_KEY}){JOB_LINE_END}", line)
+        condition = re.fullmatch(r"    if:(?:[ \t]+(.*?))?[ \t]*", line)
+        if key:
+            line = "  %s:" % key.group(1).strip("\"'")
+        elif re.fullmatch(r"jobs:[ \t]+#.*", line):
+            line = "jobs:"
+        elif condition:
+            under = list(itertools.takewhile(lambda later: not later.strip() or later.startswith("     "), lines[at:]))
+            at += len(under)
+            head = drop_comment(condition.group(1) or "")
+            value = block_scalar(head, under, 5)
+            if value is None:
+                value = " ".join(filter(None, (drop_comment(part.strip()) for part in [head, *under])))
+            else:
+                value = value.replace("\n", " ").strip()
+                if value[:1] in ("'", '"'):  # a block's text is no quoted scalar: keep yaml_scalar off its first string
+                    value = "${{ %s }}" % value
+            line = "    if: %s" % value
+        out.append(line)
+    return "\n".join(out)
+
+
+def scope_starts(expr):
+    """True when some value of the scope outputs that `expr`, a job-level if, reads starts its job on a ready pull_request."""
+    names = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)))
+    values = dict.fromkeys(["true", "false", "", "other", *re.findall(r"'([^']*)'", expr)])
+    return bool(names) and any(eval_value(expr, "pull_request", "true", results=AllSucceeded(), values=dict(zip(names, picked)))
+                               for picked in itertools.product(values, repeat=len(names)))
+
+
+def child_scoped(text):
+    """The jobs split_jobs calls off, with every scope output 'true', that another value of a scope output starts. A child's
+    scope job may write any value. split_jobs read each of these ifs, so none raises here."""
+    jobs = rules_jobs(text)
+    return [name for name in split_jobs(text)[1]
+            if scope_starts(readable(yaml_scalar(jobs[name]["if"]).replace(RECORDS_ONLY_CONDITION, "'on' != 'off'")))]
+
+
+def child_action_steps(block):
+    """[(ref, step)] of each step of a job block that uses the shared action, comments cut."""
+    steps = step_blocks(steps_part("\n".join(uncommented(block or ""))))
+    uses = [(yaml_scalar(step_key(st, "uses") or ""), st) for st in steps]
+    return [(u.partition("@")[2], st) for u, st in uses if u.partition("@")[0] == REMOTE_ACTION]
+
+
 def child_action_problems(block):
     """One step uses the shared action at @stable, fed toJSON(needs). Any other ref is red."""
-    uses = [(yaml_scalar(step_key(st, "uses") or ""), st) for st in step_blocks(steps_part(block))]
-    ours = [(u, st) for u, st in uses if u.partition("@")[0] == REMOTE_ACTION]
+    ours = child_action_steps(block)
     if len(ours) != 1:
         return [f"{ALL_JOBS_PASSED_JOB} has {len(ours)} steps that use {REMOTE_ACTION}, want 1"]
-    ref, step = ours[0][0].partition("@")[2], ours[0][1]
+    ref, step = ours[0]
     problems = []
     if ref != ACTION_REF:
         problems.append(f"{REMOTE_ACTION} is pinned to {ref!r}, want @{ACTION_REF}")
-    if step_with(step, "needs") != TO_JSON:
-        problems.append(f"the action gets needs {step_with(step, 'needs')!r}, want {TO_JSON}")
+    inputs = step_inputs(step)
+    needs = None if inputs is None else inputs.get("needs", "")
+    if needs is None:
+        problems.append(UNREAD_WITH)
+    elif "".join(needs.split()).lower() != "".join(TO_JSON.split()).lower():
+        problems.append(f"the action gets needs {needs!r}, want {TO_JSON}")
     return problems + step_key_problems(step)
 
 
@@ -559,8 +627,14 @@ def child_problems(text):
         return [f"no {ALL_JOBS_PASSED_JOB} job in the workflow"]
     # An unreadable `on:` proves no queue, and does not prove there is no push.
     queued, pushed = triggers_on(text, "merge_group") is True, triggers_on(text, "push") is not False
-    return (child_if_problems(block, queued, pushed) + needs_problems(text) + child_action_problems(block)
-            + scope_skips_problems(text, required=False) + child_fast_pr_problems(text))
+    plain = plain_jobs(text)
+    return (child_if_problems(block, queued, pushed) + needs_problems(plain, child_scoped(plain)) + child_action_problems(block)
+            + scope_skips_problems(plain, required=False) + child_fast_pr_problems(plain))
+
+
+def child_unread(text):
+    """The child_problems lines that say a part of the file was not read: unknown, never a gap."""
+    return {UNREAD_WITH, *split_jobs(plain_jobs(text))[2]}.intersection(child_problems(text))
 
 
 def check_workflow(path, rules=child_problems):

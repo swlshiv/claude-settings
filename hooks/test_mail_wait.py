@@ -252,18 +252,18 @@ class RoleWait(WaitCase):
 
     ROLE = "repo/swlshiv-widgets/triage"
 
-    def role_fixture(self):
-        store = self.store()
+    def role_fixture(self, name="triage"):
+        store = self.store(name)
         store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
         origin = os.path.join(self.case, "o", "swlshiv", "widgets.git")
-        os.makedirs(origin)
+        os.makedirs(origin, exist_ok=True)
         git(origin, ["init", "--bare", "-q"], fixture_env(os.path.join(self.case, "fixture-home")))
-        machine = self.machine("b", store, session="cse_b", origin=Path(origin).as_uri())
-        store.seed(self.ROLE, "0a1b2c3d4e74", "request", SENDER, "Body marker: role-wake\n")
+        machine = self.machine("b-" + name, store, session="cse_b", origin=Path(origin).as_uri())
+        store.seed("repo/swlshiv-widgets/" + name, "0a1b2c3d4e74", "request", SENDER, "Body marker: role-wake\n")
         return store, machine
 
-    def take(self, machine):
-        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "lease"), "take", "triage"],
+    def take(self, machine, name="triage"):
+        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "lease"), "take", name],
                               cwd=machine.checkout, env=machine.env, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, combined(done))
 
@@ -273,13 +273,15 @@ class RoleWait(WaitCase):
             return run_wait(machine.env, fake, Procs(), cwd=machine.checkout, max_seconds=60)
 
     def test_a_non_holder_does_not_wake_and_wakes_after_it_takes_the_lease(self):
-        _store, machine = self.role_fixture()
-        code, text = self.wait_once(machine)
-        self.assertEqual(code, 3, "a session with no lease woke for role mail: %r" % text)
-        self.take(machine)
-        code, text = self.wait_once(machine)
-        self.assertEqual(code, 0, "role mail that waited did not wake the new holder: %r" % text)
-        self.assertIn("0a1b2c3d4e74", text)
+        for name in ("triage", "step-alpha"):
+            with self.subTest(name=name):
+                _store, machine = self.role_fixture(name)
+                code, text = self.wait_once(machine)
+                self.assertEqual(code, 3, "a session with no lease woke for %s mail: %r" % (name, text))
+                self.take(machine, name)
+                code, text = self.wait_once(machine)
+                self.assertEqual(code, 0, "%s mail that waited did not wake the new holder: %r" % (name, text))
+                self.assertIn("0a1b2c3d4e74", text)
 
     def test_an_unreadable_lease_says_unknown(self):
         _store, machine = self.role_fixture()
