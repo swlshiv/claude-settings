@@ -6876,6 +6876,28 @@ class LintListedSuites(Job):
         rc, lines, out = self.lint(SuiteSteps.LINT_STEP, unlisted, self.NODE_STEP)  # the listed name must resolve to a step
         self.assert_unknown_names(rc, lines, "glob", "tests/*.test.mjs", out)
 
+    def test_a_listed_step_is_reached_by_the_subject_of_a_file_its_glob_matches(self):
+        suite = "tests/repo_config.test.mjs"
+        named = self.GLOB_SUITES[suite] + "// SUBJECT_UNDER_TEST:-$REPO_ROOT/lib/subject.js}\n"
+        self.base(self.declare(["Listed glob suite"]), more={**self.GLOB_SUITES, suite: named, "lib/subject.js": "export default 1;\n"})
+        self.change("lib/subject.js")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.GLOB_STEP)
+        self.assertTrue(self.ran("glob"), "--lint did not run the listed step whose matched test names the changed file\n" + out)
+        self.assertEqual((rc, by_step(lines).get("Listed glob suite")), (0, "PASS"), out)
+
+    def test_a_discover_pattern_is_not_read_as_a_file_at_the_step_folder(self):
+        """`-p 'test_*.py'` names files under `-s tools`, so a root-level test_x.py is none of them."""
+        discover = step("Discover suite", "python3 -m unittest discover -s tools -p 'test_*.py'", **{"if": self.CODE_IF})
+        self.base(more={"tools/test_a.py": "x = 1\n"})
+        for branch, path, wrong in (("under", "tools/test_a.py", "touches neither it nor a file it tests"),
+                                    ("root", "test_x.py", "the change touches it")):
+            with self.subTest(changed=path):
+                self.lane({path: "x = 2\n"}, name=branch)
+                self.assert_code_on("a change to " + path)
+                rc, lines, out = self.lint(SuiteSteps.LINT_STEP, discover)
+                self.assertIn("PASS", by_step(lines).values(), "the lint pass did not run\n" + out)
+                self.assertEqual([ln for ln in lines if wrong in ln], [], "wrong reach for a change to %s\n%s" % (path, out))
+
     def test_an_absent_file_keeps_the_unknown_line_for_a_reached_node_step(self):
         """Control, green now: with no .github/stamp.json, the reached node suite reads unknown, as the old read does."""
         self.base(None)
