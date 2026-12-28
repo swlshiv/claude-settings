@@ -46,7 +46,7 @@ after round 1 gets a second design read (decision `design-agents`).
      against them. Its brief also asks for the house checklist: it marks each changed screen and
      opened state pass or fail per rule id in `~/.claude/docs/design/checklist.md`. It also names, by
      the act or the figure, each gap or edge that is off, each text that wraps badly, each fact or
-     number shown twice, and the act that it reads in each icon-only press. It marks `unknown` each rule that
+     number shown twice, and where each icon-only press is, with the act that it reads there. It marks `unknown` each rule that
      a picture cannot show. The checklist holds house rules, not the repo's design, so the blind rule
      still holds.
    - Reviewer B is spawned with agentType `reviewer`. It runs `/impeccable audit` and

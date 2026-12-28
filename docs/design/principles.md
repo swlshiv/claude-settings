@@ -156,7 +156,7 @@ An estimate in a figure shows "~" on screen, and a screen reader hears "about". 
 not prose.
 Check: search each changed screen's figures, such as its money, times and counts, for an estimate.
 Pass when each estimate in a figure on screen starts with "~", for example "~$4.50" or "~20 min",
-no figure shows the word "about" before a number, and its accessible name says "about".
+no figure shows the word "about" before a number, and a screen reader reads each one with "about".
 Source: owner, 2026-12-27 19:01 CST: "you can always use ~ instead of the word about in my design
 language". The limit to figures and the screen-reader half are the design record's reading.
 
@@ -183,12 +183,12 @@ Source: banchi D118 and UX-058, q_max D-640.
 
 ## ux-opens-where-pressed
 
-Nothing slides in from a side edge as a panel over the page. Details, a form or a tool open under or
+Nothing slides in from a side edge as a panel, over the page or beside it. Details, a form or a tool open under or
 beside their press, in the page, as a screen, as a phone's bottom sheet, or as a centred window. A side
 navigation menu passes as navigation.
 Check: press each control that opens something: a card, a row's details, a form, a tool, a list of
-choices. Pass when each one opens in one of those places. A panel that slides in from a side edge over
-content fails, unless it is the navigation menu.
+choices. Pass when each one opens in one of those places. A side panel that opens over content or pushes it
+aside fails, unless it is the navigation menu. A pane that is always part of the page passes.
 Source: owner, 2026-12-27 15:37 CST, picture 3: he dislikes the side shelf that the plus opened, and
 dislikes that shelf throughout the app. The shelf's size is the design record's reading. Owner,
 2026-12-27 16:18-16:22 CST: yes to nothing coming in from the side, forms and tools too. The bottom
@@ -202,7 +202,8 @@ the top of its page when it covers nothing usable.
 Check: force each error state on each changed screen. Pass when a failed item's error sits beside
 that item, and no error covers a control, a field or content that the person can still use. A form's
 error summary or a page-wide banner passes when it covers nothing usable. A phone's own alert passes when
-the person must answer it before the next act.
+the person must answer it before the next act. A refused save may give its reason in a notice that names
+the act (ux-refused-save-returns), when the notice covers nothing usable.
 Source: owner, 2026-12-27 15:37 CST, picture 6: he finds an overtly large banner error unwelcome.
 The banner's covering of the tiles and the last capture is the design record's reading of picture 6.
 

@@ -15,7 +15,7 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-no-dead-end (guidance): Does each refusal, error and end page have a control that leads on?
 - [ ] ux-keep-what-was-made: Is typed input still there after close, back, a tab change and a return?
 - [ ] ux-control-earns-place: Does each control change something, and does each disabled one say why?
-- [ ] ux-press-reads-as-press (guidance): Does each press look like a press at rest (an edge, a fill, or a link's color), and does each off press look off and give its reason as ux-control-earns-place says?
+- [ ] ux-press-reads-as-press (guidance): Does each press look like a press at rest (an edge, a fill, or a link's color; a phone's bar button passes), and does each off press look off and give its reason as ux-control-earns-place says?
 - [ ] ux-one-plain-name: Do the nav label and page title match? Does each act keep one name, each icon one meaning, and each enum value a label?
 - [ ] ux-icon-reads-at-once: Does a reviewer who has not read the code name the act of each icon-only press, with no tooltip shown, and is that what the press does? Write each act down: the orchestrator compares them.
 - [ ] ux-label-once: Does each label, status word and count show once, with shape or colour in each other place? Does `label_once.py` print nothing, or only hits that are data? Does no one fact (a count, a stop or a status word) show twice on the screen? Per-row acts and states, and equal numbers for different facts, pass.
@@ -24,8 +24,8 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-a11y-floor (guidance): Is each `a11y.md` CI check that the repo runs green (for native iOS, the XCUITest audit runs only where the repo turns it on), and do its hand checks pass? Is contrast measured on the ground as drawn, a tint over a tint and opacity included?
 - [ ] ux-a11y-floor (touch size) (guidance): Are touch targets 44 by 44 CSS px on touch screens and 24 by 24 CSS px for a mouse? The axe check covers only 24 px, so 44 px on touch is a hand check.
 - [ ] ux-answer-at-press: Does the answer to each press show at the control that was pressed, or beside it? (The reason of a refused save may show in a notice that names the act.)
-- [ ] ux-opens-where-pressed: Do details, forms and tools each open under or beside their press, in the page, as a screen, as a phone's bottom sheet or as a centred window? Does no panel slide in from a side edge over content? A side navigation menu passes as navigation.
-- [ ] ux-error-beside-what-failed: With each error forced, does a failed item's error sit beside that item, and does no error cover usable work? A form's error summary or a page-wide banner passes when it covers nothing usable, and so does a phone's own alert that must be answered first.
+- [ ] ux-opens-where-pressed: Do details, forms and tools each open under or beside their press, in the page, as a screen, as a phone's bottom sheet or as a centred window? Does no side panel open over content or push it aside? A side navigation menu passes as navigation, and so does a pane that is always part of the page.
+- [ ] ux-error-beside-what-failed: With each error forced, does a failed item's error sit beside that item, and does no error cover usable work? A form's error summary or a page-wide banner passes when it covers nothing usable, and so does a phone's own alert that must be answered first. A refused save may give its reason in a notice that names the act.
 - [ ] ux-long-run-stops: For each run that takes more than a few seconds, is there a Stop control that ends it?
 - [ ] ux-all-is-well: Does a status summary name only what is not normal, or say "All is well." when nothing is?
 - [ ] ux-thumb-zone: On each phone layout, can a thumb reach the main input and the main action? (Phone layouts only.)

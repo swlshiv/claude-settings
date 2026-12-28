@@ -42,8 +42,8 @@ The owner's grant (owner, 2026-12-27 19:01 CST), exact words: "let me know if an
   - `ux-variant-extends-home` (L): a variant extends its shared component, never copies it.
   - `ux-fluid-tokens` (L): sizes that grow with the box come from tokens.
 - House rules added under the owner's grant of 2026-12-27 19:01 CST:
-  - `ux-opens-where-pressed` (P): nothing slides in from a side edge as a panel; details, a form or a tool open under or beside their press, in the page, as a screen, as a phone's bottom sheet, or as a centred window; a side navigation menu passes as navigation.
-  - `ux-error-beside-what-failed` (P): one failed item's error stands beside that item, and no error covers usable work.
+  - `ux-opens-where-pressed` (P): nothing slides in from a side edge as a panel, over the page or beside it; details, a form or a tool open under or beside their press, in the page, as a screen, as a phone's bottom sheet, or as a centred window; a side navigation menu passes as navigation.
+  - `ux-error-beside-what-failed` (P): one failed item's error stands beside that item, and no error covers usable work; a phone's own alert passes, and a refused save may give its reason in a notice that names the act.
   - `ux-icon-reads-at-once` (P): an icon stands alone only when it reads at once; a risky press (spends money or cannot be undone) whose icon does not read at once carries a word.
   - `ux-fewest-words` (P): each label and sentence uses the fewest words that say the thing; no word splits across lines, and no label, button or heading wraps awkwardly.
   - `ux-estimate-tilde` (P): an estimate in a figure shows "~" on screen, and a screen reader hears "about".
