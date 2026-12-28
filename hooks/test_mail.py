@@ -111,6 +111,7 @@ sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(REPO, "testing"))
+from _transcript import MAIL_TAKEN_LINE_RE  # noqa: E402  the receipt's reader (lint/_transcript.py)
 import tracked_tree  # noqa: E402  rm_tree clears the read-only bit of git objects (testing/tracked_tree.py)
 sys.path.insert(0, HERE)
 import limits  # noqa: E402  the one reader of hooks/limits.json (hooks/limits.py)
@@ -2695,12 +2696,12 @@ class SettingsDefault(unittest.TestCase):
 class ReceiptStatus(MailCase):
     """`mail status <id>` is the receipt: only a take moves a message out of mail/, and a read writes nothing."""
 
-    def one_send(self):
-        store = self.store()
-        sender = self.machine("a", store, session="sess-a")
-        sent = self.send(sender, "cloud/sess-b", "request", "receipt")
+    def one_send(self, to="cloud/sess-b", origin=None, name=""):
+        store = self.store("store" + name)
+        sender = self.machine("a" + name, store, session="sess-a", origin=origin)
+        sent = self.send(sender, to, "request", "receipt")
         self.assertEqual(sent.returncode, 0, combined(sent))
-        mid = message_id(store.files("mail/cloud/sess-b/")[0])
+        mid = message_id(store.files("mail/%s/" % to)[0])
         return store, sender, sent, mid
 
     def test_send_says_the_message_is_not_received(self):
@@ -2717,6 +2718,28 @@ class ReceiptStatus(MailCase):
         status = run_cli(sender, "status", mid)
         self.assertRegex(status.stdout.strip(), r"^%s taken \S+ by cloud/sess-b$" % mid)
         self.assertEqual(status.returncode, 0, combined(status))
+
+    def test_a_take_by_the_sender_is_no_receipt(self):
+        # The receipt's reader is the pick check (lint/_transcript.py MAIL_TAKEN_LINE_RE). The page's skill reads the
+        # state from message_status (skills/waiting-page/stale_pages.py), which stays `taken` either way.
+        role = "repo/acme-widgets/consultant"
+        for taker, receipt in (("sess-c", True), ("sess-a", False)):
+            with self.subTest(taken_by=taker):
+                origin = "https://github.com/acme/widgets.git"
+                store, sender, _, mid = self.one_send(to=role, origin=origin, name=taker)
+                took = run_cli(self.machine("b" + taker, store, session=taker, origin=origin) if receipt else sender,
+                               "take", "--addr", role, mid)
+                self.assertEqual(took.returncode, 0, "scope: the take failed: %s" % combined(took))
+                self.assertIn("Taken-by: cloud/%s " % taker, store.read("done/%s/%s.md" % (role, mid)),
+                              "scope: the take does not name its taker")
+                status = run_cli(sender, "status", mid)
+                self.assertIn(mid, status.stdout, "scope: mail status does not name the mail: %r" % combined(status))
+                if receipt:
+                    self.assertRegex(status.stdout, MAIL_TAKEN_LINE_RE, "another session's take is no receipt")
+                else:
+                    self.assertNotRegex(status.stdout, MAIL_TAKEN_LINE_RE, "the sender's own take reads as a receipt")
+                self.assertEqual(MAIL_MODULE.message_status(sender.env, mid)[0], "taken",
+                                 "message_status no longer says the mail is taken")
 
     def test_an_unknown_id_is_never_open(self):
         _, sender, _, mid = self.one_send()
