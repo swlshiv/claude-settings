@@ -10,15 +10,18 @@ Owner ruling R6, typed 2026-11-23 10:54 CST. It says:
 - A PR comment says why, and wakes the session that watches the PR.
 - Undo is `gh pr ready N`.
 
+Owner ruling, 2026-12-27 15:57 CST (waiting-page item 1416, option a, "Only your accounts"): the pass leaves a pull request alone when someone else opened it.
+
 ## What the code does
 
 The rule is in `merge/idle_prs.py`. It judges one open PR that is not a draft.
 
+- Author: one of the owner's logins, `GH_DEFAULT_LOGIN` or `GH_FALLBACK_LOGIN` in `hooks/shared_names.py`, in any letter case. Another author's PR is kept, with no call, draft or comment. This holds for the sweep and for the pre-ready clash.
 - Red: the head's checks read red. A run still going on the head keeps the PR ready.
 - Age: the time since the newest run of the head with the event `pull_request` was created. Runs with other events do not count.
 - Two hours (7200 seconds) or more drafts the PR. Less keeps it ready.
 - Clock: GitHub's clock, read from the Date header of the newest GitHub reply the host read. The local clock is never used. With no GitHub clock read, the PR is unknown and stays ready.
-- Unknown, and left as it is: a failed read, a run with no readable time, or a row with no draft field.
+- Unknown, and left as it is: a failed read, a run with no readable time, or a row with no draft field or no author.
 - Drafting is `gh pr ready <n> --undo` on a computer. A cloud session cannot draft that way. It gets the route the merge tool prints, sends nothing, and the PR stays unknown.
 - One comment per drafted PR. It names the head, the red jobs, the hours idle, the ruling, and the way back: fix the failing job, push, and run `merge <n> --ready`.
 - A draft that lands before a failed comment is reported as "drafted, comment failed". Nothing is retried.
@@ -30,7 +33,7 @@ The rule is in `merge/idle_prs.py`. It judges one open PR that is not a draft.
 
 ## Cost
 
-Cost: each sweep reads the repository once with the owner's login (`CostHost`, pinned in `merge/test_idle_prs.py`), then the open PR list once (`CostHost`, pinned in `merge/test_idle_prs.py`). A non-draft PR costs three GitHub calls (`CostHost`, pinned in `merge/test_idle_prs.py`) when required checks are read, and one call when they are not (`CostHost`, pinned in `merge/test_idle_prs.py`). A drafted PR costs one ready-undo call and one comment (`CostHost`, pinned in `merge/test_idle_prs.py`). Each repository the janitor sweeps costs one git read and one merge process (`DraftIdlePassTests`, pinned in `janitor/test_sweep.py`). Unmeasured: a draft also fires the `converted_to_draft` event, which starts the touched-tests workflow.
+Cost: each sweep reads the repository once with the owner's login (`CostHost`, pinned in `merge/test_idle_prs.py`), then the open PR list once (`CostHost`, pinned in `merge/test_idle_prs.py`). A non-draft PR that another account opened costs no call. One of the owner's costs three GitHub calls (`CostHost`, pinned in `merge/test_idle_prs.py`) when required checks are read, and one call when they are not (`CostHost`, pinned in `merge/test_idle_prs.py`). A drafted PR costs one ready-undo call and one comment (`CostHost`, pinned in `merge/test_idle_prs.py`). Each repository the janitor sweeps costs one git read and one merge process (`DraftIdlePassTests`, pinned in `janitor/test_sweep.py`). Unmeasured: a draft also fires the `converted_to_draft` event, which starts the touched-tests workflow.
 
 ## Why
 
@@ -43,7 +46,7 @@ The ruling's undo is `gh pr ready N`. The comment names `merge N --ready` as the
 ## Limits
 
 - A person readies the PR again with no push, while it is red and idle. The next sweep drafts it again and posts a second comment. Note `idle-red-reready-comments-twice`.
-- The sweep also drafts fork, other-author and release-base PRs. The ruling names no exclusion. Dependabot is the likely other-author case. Note `idle-sweep-no-author-filter`.
+- The sweep also drafts the owner's own release-base PRs. No ruling excludes them.
 - A cloud session drafts by MCP, which posts no comment, so the session that watches the PR is not woken. Debt `idle-cloud-mcp-draft-silent`.
 
 Kind: process
