@@ -1630,6 +1630,10 @@ CHILD_ROWS = [
                     ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
                      "requirements-all.txt"]],
         "lockfile": "requirements-all.txt", "link": None}),
+    ("intake_submissions", None, "skills/glen/scripts/deck.py", "skills/glen/tests/test_deck.py", {
+        "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None,
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "select": ["python3", "{settings}/lint/shared_picker.py", "--profile", "intake_submissions", "{path}"]}),
     ("tile_windows", None, "setup-page.ps1", "test/setup-page.ps1", {
         "classify": "fail_line",
         # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
