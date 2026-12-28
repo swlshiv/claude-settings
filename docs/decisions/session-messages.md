@@ -112,14 +112,21 @@ Unmeasured: the wake on a Mac, and the hang stop of a mail git call on Windows. 
 
 Ruling: owner, 13:24 CST Dec 26, 2026: "Is there a way the message could be tied to a lease rather than a actual session? so say if i had this old coordinator no longer in use but move to a new one when it takes the lease it'd at least finally see your msg? if so, spawn a separate session underneath you to tackle this with me". Lane reading: this newer ask builds this one part while `mailbox-core-waits` holds the rest of the mailbox work.
 
-- Address: `repo/<owner>-<repo>/<hat>`, with hat `coordinator`, `triage` or `consultant`. `mail send` refuses any other last part.
-- Reader: the session that holds `lease/<hat>` of that repo, a session that took it after the send included. Turn start, `mail wait`, and `mail read` or `mail take` with no `--addr` see it, in a checkout of that repo. `Taken-by:` names the taker's own address.
+Ruling: owner, 15:50 CST Dec 27, 2026, page item 1415, option b, "Short names and step mail": "Option A, and mail can also be sent to whoever holds a roadmap step." Option A: "Sending to "triage" works, and an address nobody reads is refused." His note: "Yes have this built as part of the session that's taking on the other question I just answered about git messaging include this". For this part it is newer than `mailbox-core-waits`.
+
+- Address: `repo/<owner>-<repo>/<name>`, with name `coordinator`, `triage`, `consultant` or `step-<slug>`. `mail send --to <name>` alone means this checkout's repo, and `sent` prints the full address. Another repo takes the full address.
+- Refused, nothing sent: a short name in a checkout with no origin; a first part other than `cloud`, `pc`, `repo` or `chat`; any other one-part address; an unknown last part under `repo/`; a `cloud/` address that is `cse_<id>` or has not two parts; a `pc/` address with an upper-case host or not three or four parts; a step of this repo with no step file after a fetch of the record branch.
+- Sent with `reader not checked: <why>`: another repo's address under `repo/`, a failed fetch, a repo with no step files, an unreadable step file.
+- Sent unchecked and with no line: a well-formed session address, since whether that session still exists is unknown, and `chat/<label>`. A closed step's mail is sent like any other step's.
+- Reader: the session that holds `lease/<name>` of that repo, a session that took it after the send included. Turn start, `mail wait`, and `mail read` or `mail take` with no `--addr` see it, in a checkout of that repo. `Taken-by:` names the taker's own address.
 - Judged by the local tracking ref of the lease, then asked of origin when the ref names this session, so a holder that was lifted reads nothing. An unreadable lease prints "mail unknown"; `mail wait` prints it, keeps polling and reads the lease again at each poll.
-- Gap: a `lease take` run from a second clone leaves this clone's tracking ref stale, so this clone shows no role mail. Worktrees share refs.
-- `lease take <hat>` prints the line that says to run `mail read`. A running `mail wait` does not see a lease change; new mail or its next start does.
+- Gap: a `lease take` run from a second clone leaves this clone's tracking ref stale, so this clone shows no role mail until a plain `git fetch origin` (with the default refspec) writes it. Worktrees share refs.
+- Gap: a step lease taken before this was built has no tracking ref until its holder takes it again or a fetch writes it.
+- Gap: a lane that never gives its step lease back keeps the mail until the owner lifts it (debt `lane-lease-never-given-back`).
+- `lease take <name>` prints the line that says to run `mail read`. A running `mail wait` does not see a lease change; new mail or its next start does.
 - No holder: the mail stays open until a session takes the lease. A holder that is gone: it waits until the lease is given back or the owner lifts it.
 - Not moved: mail at a session's own address, and a reply, which goes to the sender's own address (`Reply-to:`). A new holder reads an old holder's mail with `mail read --addr <its address>`.
-- Cost: no process or file when no role mail is open. With some open, one local git start per hat with mail, at each turn start and moved poll, and for the holder one lease read of origin (at most four git starts). No new long-lived process.
+- Cost: no process or file when no role mail is open. With some open, one local git start per hat or step with mail, at each turn start and moved poll, and for the holder one lease read of origin (at most four git starts). Measured: a non-holder with mail for three steps made 4 git starts on an unmoved turn start, one `ls-remote` and three `for-each-ref` (`test_a_non_holder_reads_the_tracking_ref_only_for_three_steps_with_mail` in `hooks/test_mail.py`). A send to a step of this repo adds one fetch, one `ls-tree` and one `cat-file` (counted from the code). No new long-lived process.
 - Tests: `hooks/test_mail.py` class `RoleMail`, `hooks/test_mail_wait.py` class `RoleWait`.
 
 ## The 10-message stop on the Mac

@@ -5169,13 +5169,75 @@ test("closed by That answers it: a record with act close takes the card and its 
 });
 
 // Owner, Dec 13 CST: the closing press reads That answers it and writes act close on the answer. Only the question closes; the pick stands.
+// Page item 1429, option a (owner, 15:55 CST Dec 27, 2026): the press saves the close and sends no comment to Claude.
 test("reopen: That answers it on a kept pick writes act close on its answer", async (t) => {
-  const it = mk("kept-close-press", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-close-press-o", 2, { added: NEW_ADDED });
-  const page = await open(t, { items: [it, other], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), clock: LOAD_AT }); if (!page) return;
-  const press = card(page, it).getByRole("button", { name: "That answers it", exact: true });
-  await need(press, `No. ${it.n}, a kept pick the reply returned, has no That answers it button`);
-  await press.click();
-  assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `That answers it on No. ${it.n} did not write act close on its answer`);
+  const it = mk("kept-close-press", 1, { added: at(5), owner: "lane closes-only", reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-close-press-o", 2, { added: NEW_ADDED });
+  const prior = answerOf(it, "a", { note: "Kept it.", followup: true });
+  // Opens the page, presses, and returns once the Send is over, so every comment it makes is out. null with no browser.
+  const pressed = async (st, opts = {}) => {
+    const page = await open(st, { items: [it, other], answers: prior, clock: LOAD_AT, ...opts }); if (!page) return null;
+    const press = card(page, it).getByRole("button", { name: "That answers it", exact: true });
+    await need(press, `No. ${it.n}, a kept pick the reply returned, has no That answers it button`);
+    await press.click();
+    await page.waitForFunction(() => !state.sending);
+    return page;
+  };
+  const closed = (page) => holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id);
+
+  await t.test("the press writes the close, with an Undo, and sends no comment", async (st) => {
+    const page = await pressed(st); if (!page) return;
+    assert.ok(await closed(page), `That answers it on No. ${it.n} did not write act close on its answer`);
+    assert.equal(await page.locator("#undoBtn").count(), 1, "the close has no Undo");
+    assert.deepEqual((await sent(page)).map((s) => s.text), [], "That answers it sent a comment to Claude");
+  });
+
+  for (const can of ["available", "no_session"]) {
+    await t.test(`the receipt says the close is saved for the next wake (comments ${can})`, async (st) => {
+      const page = await pressed(st, { comments: { can } }); if (!page) return;
+      await wakeStatus(page);
+      const line = flat(await page.locator("#sent .sent-line").textContent());
+      assert.doesNotMatch(line, /wake was sent/i, "the receipt of a close says a wake was sent: " + line);
+      assert.doesNotMatch(line, /no session was told|fail|not saved|not sent|Telling/i, "the receipt of a close reads as a failure or as still sending: " + line);
+      assert.match(line, /\bsaved\b/i, "the receipt does not say the close is saved: " + line);
+      assert.match(line, /next wake/i, "the receipt does not say the session files the close at its next wake: " + line);
+    });
+  }
+
+  await t.test("Undo puts the kept answer back and sends no comment", async (st) => {
+    const page = await pressed(st); if (!page) return;
+    const before = (await sent(page)).length;
+    await page.click("#undoBtn");
+    assert.ok(await holds(page, (id) => !(window.__answers()[id] || {}).act, it.id), "Undo did not take the close back");
+    await waitFrames(page);
+    assert.deepEqual((await answers(page))[it.id], prior[it.id], "Undo did not put the kept answer back");
+    assert.equal((await sent(page)).length - before, 0, "the Undo of a quiet close sent a comment");
+  });
+
+  await t.test("a refused write keeps no draft and sends no comment", async (st) => {
+    const page = await pressed(st, { failSet: true }); if (!page) return;
+    await page.locator("#barStatus", { hasText: "Not saved (denied)" }).waitFor();
+    assert.equal(await page.evaluate((id) => !!state.draft[id], it.id), false, "a refused close kept a draft, so a later Send closes the item unasked");
+    assert.equal((await sent(page)).length, 0, "a refused close sent a comment");
+  });
+
+  // A Send that holds this close and another answer: one comment, which names the answer alone. Its Undo names that answer alone too.
+  await t.test("a Send of the close and another answer sends one comment, naming the answer only", async (st) => {
+    const page = await open(st, { items: [it, other], answers: prior, clock: LOAD_AT, storage: { "waiting.draft": JSON.stringify({ [it.id]: { act: "close" } }) } }); if (!page) return;
+    await choose(page, other, "b");
+    await send(page);
+    await page.waitForFunction(() => !state.sending);
+    assert.ok(await closed(page), "setup: the Send did not write the close");
+    assert.equal((await answers(page))[other.id].choice, "b", "setup: the Send did not write the other answer");
+    const texts = (await sent(page)).map((s) => s.text);
+    assert.equal(texts.length, 1, `the mixed Send made ${texts.length} comments, not one`);
+    assert.doesNotMatch(texts[0], /question closed|closes-only/, "the comment names the close: " + texts[0]);
+    assert.match(texts[0], /Items: 2 b\b/, "the comment does not name the other answer: " + texts[0]);
+    await page.click("#undoBtn");
+    await page.waitForFunction(() => window.__sent.length === 2);
+    const undone = (await sent(page))[1].text;
+    assert.match(undone, /Items: 2 are open again/, "the Undo of a mixed Send does not name the answer alone: " + undone);
+    assert.doesNotMatch(undone, /closes-only/, "the Undo of a mixed Send names the close's owner: " + undone);
+  });
 });
 
 // Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
@@ -7453,14 +7515,18 @@ test("the asks list is newest first by at, whatever order the records came in", 
   assert.ok(top["Newest ask text"] < top["Middle ask text"] && top["Middle ask text"] < top["Oldest ask text"], "the asks are not newest first: " + JSON.stringify(top));
 });
 
-test("a seen answer folds to one button row, and Show answer opens its reply", async (t) => {
-  const page = await open(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage: { "waiting.askSeen": "2026-10-31T00:00:00Z" } }); if (!page) return;
-  await shownBox(page, ASK_ANSWERED.text);
-  assert.equal(await page.getByText(ASK_ANSWERED.reply, { exact: true }).isVisible(), false, "a seen answer is open");
-  const show = page.getByRole("button", { name: "Show answer" });
-  assert.equal(await show.count(), 1, "no Show answer control on the folded ask");
-  await show.click();
-  await shownBox(page, ASK_ANSWERED.reply);
+test("a read ask shows its full question and its answer with no press, routed or not", async (t) => {
+  const long = { ...ASK_ANSWERED, id: "ask-open-long", text: "A read question long enough that one folded row would cut it on a phone, so all of it has to show" };
+  const routed = { ...ASK_ANSWERED, id: "ask-open-routed", text: "A read question that was filed", reply: "The filed answer.", home: "decision question-form", filed: "2026-11-12T10:00:00Z", answered: "2026-11-12T10:00:00Z" };
+  const page = await open(t, { viewport: { width: 390, height: 844 }, dbExtra: { asks: { [long.id]: long, [routed.id]: routed } }, storage: { "waiting.askSeen": "2026-12-01T00:00:00Z" } }); if (!page) return;
+  for (const a of [long, routed]) {
+    await shownBox(page, a.text, "#askList");
+    await shownBox(page, a.reply, "#askList");
+    const card = page.locator(`li#row-${a.id}`);
+    assert.equal(await card.getByRole("button", { name: /Show answer|^Fold$/ }).count(), 0, "a fold control is on the read ask " + a.id);
+    await needButton(card, /^That answers it/, "That answers it on " + a.id);
+  }
+  assert.equal(await page.locator("#askList h3").textContent(), "Read");
 });
 
 test("an answer the viewer has not seen stays open, under the New reply heading", async (t) => {
@@ -7756,6 +7822,7 @@ test("a New answer row the owner saw, then scrolled above the fold, still stamps
   const page = await seenRowOpen(t); if (!page) return;
   await page.locator("#asks").scrollIntoViewIfNeeded();
   await page.locator("#row-" + SEEN_ROW.id).scrollIntoViewIfNeeded();
+  await waitFrames(page); // the owner sees the row: a frame draws it before the scroll past it
   assert.equal(await page.locator(`#row-${SEEN_ROW.id} .newmark`).count(), 1, "the row has no New answer mark, so this case cannot show a New row scrolled away");
   assert.equal(await rowOnScreen(page, SEEN_ROW.id), true, "the New row is not in view before the owner scrolls past it, so this case cannot show a row seen and then scrolled away");
   await page.evaluate((k) => window.scrollBy(0, document.getElementById("row-" + k).getBoundingClientRect().bottom + 30), SEEN_ROW.id);
@@ -8932,10 +8999,10 @@ test("ask sheet: control: a new reply and a waiting question both list in the As
 // Close #rx-<k>, Send reply #rs-<k>, Copy reply #rc-<k>. The thread's line is .sline in .replyend; its Undo is #askUndo.
 const RPL_ROOT = ASK_ANSWERED.id;
 const RPL_TEXT = "Did round 3 change the rail guard?";
-// ASK_ANSWERED is answered after RPL_NEW, so it opens as a new answer. Every answer is before RPL_SEEN, so each one folds.
+// ASK_ANSWERED is answered after RPL_NEW, so it opens as a new answer. Every answer is before RPL_SEEN, so none is new: each is in the Read group, drawn open.
 const RPL_NEW = { "waiting.askSeen": "2026-10-29T00:00:00Z" };
 const RPL_SEEN = { "waiting.askSeen": "2026-10-31T00:00:00Z" };
-// RPL_SEEN_AP is after AP_ASK's answer, so that answer folds. RPL_SEEN is before it, so it reads the answer as new.
+// RPL_SEEN_AP is after AP_ASK's answer, so that answer is read. RPL_SEEN is before it, so it reads the answer as new.
 const RPL_SEEN_AP = { "waiting.askSeen": "2026-11-10T19:00:00Z" };
 const RPL_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 // An answer a session gave to a reply: a reply to it names this record in re, not the root ask.
@@ -8967,7 +9034,8 @@ async function replyTo(page, root, text) {
 }
 
 test("reply to an answer: Reply shows only on an unfolded answered ask, not on a waiting ask or a folded row", async (t) => {
-  const seen = { id: "ask-rpl-seen", text: "A seen answer", at: "2026-10-27T09:00:00Z", owner: "triage", answered: "2026-10-27T10:00:00Z", reply: "A seen reply." };
+  // A new routed answer is still one folded line.
+  const seen = { id: "ask-rpl-seen", text: "A filed answer", at: "2026-10-30T09:00:00Z", owner: "triage", answered: "2026-11-10T18:01:00Z", reply: "A filed reply.", home: "step:ask-phase-out" };
   const waiting = { id: "ask-rpl-wait", text: "A question still waiting", at: "2026-10-31T08:00:00Z" };
   const page = await open(t, { dbExtra: { asks: { [RPL_ROOT]: ASK_ANSWERED, [seen.id]: seen, [waiting.id]: waiting } }, storage: RPL_NEW }); if (!page) return;
   // Each card is on the page before its Reply is looked for, so an absent Reply is a missing one.
@@ -8979,10 +9047,10 @@ test("reply to an answer: Reply shows only on an unfolded answered ask, not on a
   await shownBox(page, waiting.text);
   assert.equal(await page.locator(`#reply-${waiting.id}`).count(), 0, "Reply shows on a waiting ask");
   await shownBox(page, seen.text);
-  await mustHave(page, `button.frow[data-ask="${seen.id}"]`, "folded row of the seen answer");
+  await mustHave(page, `button.frow[data-ask="${seen.id}"]`, "folded row of the filed answer");
   assert.equal(await page.locator(`#reply-${seen.id}`).count(), 0, "Reply shows on a folded row");
   await page.click(`button.frow[data-ask="${seen.id}"]`);
-  await mustHave(page, `#reply-${seen.id}`, "Reply after Show answer on the seen answer");
+  await mustHave(page, `#reply-${seen.id}`, "Reply after Show answer on the filed answer");
 });
 
 test("reply to an answer: Send reply writes one asks record {id, text, at, re} and nothing else, and the parent is never written", async (t) => {
@@ -9333,7 +9401,7 @@ test("dismiss: a thread with a reply waiting draws no Mark read, on its open car
 
 test("dismiss: opening a folded answered row writes dismissed, and no Mark read sits beside its button", async (t) => {
   const root = AP_ASK.id;
-  const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_SEEN_AP }); if (!page) return;
+  const page = await open(t, { dbExtra: { asks: { [root]: AP_ASK } }, storage: RPL_NEW }); if (!page) return;
   await mustHave(page, `button.frow[data-ask="${root}"]`, "folded row of the answered ask");
   assert.equal(await page.locator(`#dis-${root}`).count(), 0, "the folded row draws a Mark read beside its button; the sheet design has none (notes items 3 and 11)");
   await openAsk(page, root);
@@ -9438,6 +9506,8 @@ for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
     else assert.ok(Date.parse(ups[0].body.dismissed) >= Date.parse(newest(asks)), "dismissed is earlier than a record of the thread");
     const bad = await page.evaluate(() => window.__log.filter((l) => (l[0] === "set" || l[0] === "delete") && l[1] === "asks").map((l) => l[0] + " " + l[2]));
     assert.deepEqual(bad, [], "the press made set or delete writes");
+    await waitFrames(page);
+    assert.equal((await sent(page)).length, 0, "That answers it on an ask sent a comment");
     for (const a of asks) {
       const kept = await storedAsk(page, a.id) || a;
       assert.deepEqual([kept.text, kept.reply], [a.text, a.reply], `the press changed the words of ${a.id}`);
@@ -9511,7 +9581,12 @@ test("thats-it: an answer that lands after he marked it says so, and his own lat
   await mustHave(own, `li#row-${root.id} #close-${root.id}`, "the press on the thread back by his reply");
   assert.ok(!(await taiRow(own, root.id).innerText()).includes("This reply landed after."), "his own later reply draws This reply landed after.");
   // Opening a folded or routed returned ask marks it read, and the card still says why it came back.
-  for (const [kind, ask] of [["folded", { ...TAI_HOMELESS, dismissed: "2026-10-30T09:30:00Z" }], ["routed", { ...AP_ASK, dismissed: "2026-10-30T12:00:00Z" }]]) {
+  // A returned ask in the Read group is drawn open: it says why with no press, and drawing it writes nothing.
+  const open1 = await taiOpen(t, [{ ...TAI_HOMELESS, dismissed: "2026-10-30T09:30:00Z" }], { storage: RPL_SEEN }); if (!open1) return;
+  await mustHave(open1, `#reply-${TAI_HOMELESS.id}`, "Reply on the returned read card");
+  assert.ok((await taiRow(open1, TAI_HOMELESS.id).innerText()).includes("This reply landed after."), "the returned read card does not say This reply landed after.");
+  assert.equal((await dismissWrites(open1)).length, 0, "drawing a read card marked it read");
+  for (const [kind, ask] of [["routed", { ...AP_ASK, dismissed: "2026-10-30T12:00:00Z" }]]) {
     const shut = await taiOpen(t, [ask], { storage: RPL_SEEN }); if (!shut) return;
     await mustHave(shut, `button.frow[data-ask="${ask.id}"]`, `the ${kind} row to open`);
     await shut.click(`button.frow[data-ask="${ask.id}"]`);
@@ -9613,8 +9688,9 @@ for (const width of [390, 1280]) {
 // compared with itself without the press, so no number depends on the fonts.
 test("thats-it: a folded ask's words are no narrower for the press, at phone and mid widths", async (t) => {
   const narrow = [];
-  for (const [kind, ask, storage] of [["routed", AP_ASK, RPL_NEW], ["seen", TAI_HOMELESS, RPL_SEEN]]) for (const width of [390, 521, 600, 961]) {
-    const page = await taiOpen(t, [ask], { storage, viewport: { width, height: 800 } }); if (!page) return;
+  for (const [kind, asks, storage] of [["routed", [AP_ASK], RPL_NEW], ["waiting", [TAI_HOMELESS, TAI_WAIT], RPL_SEEN]]) for (const width of [390, 521, 600, 961]) {
+    const ask = asks[0];
+    const page = await taiOpen(t, asks, { storage, viewport: { width, height: 800 } }); if (!page) return;
     await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
     const words = await page.locator(`li#row-${ask.id}`).evaluate((li) => {
       const read = () => Math.round(li.querySelector(".frow .ftext").getBoundingClientRect().width);
@@ -9644,12 +9720,13 @@ test("thats-it: the press keeps its width while its save is under way", async (t
 // Owner pick 480 a (09:14 CST Nov 10): Mark read follows the reply's home. An answered ask with no home draws no Mark read. The routed
 // ask on the same page is the control: its Mark read must be there, so the no-home check cannot pass on an empty list.
 for (const [label, storage] of [["a new answer", RPL_NEW], ["a seen answer", RPL_SEEN_AP]]) {
-  test(`ask-no-home: an answered ask with no home draws no Mark read, and the routed ask beside it shows its Show answer press (${label})`, async (t) => {
+  test(`ask-no-home: an answered ask with no home draws no Mark read, and the routed ask beside it draws its own press (${label})`, async (t) => {
     const page = await open(t, { dbExtra: { asks: { [AP_ASK.id]: AP_ASK, [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage }); if (!page) return;
     await mustHave(page, `li#row-${AP_ASK.id}`, `the row of the routed ask ${AP_ASK.id}`);
     await mustHave(page, `li#row-${ASK_ANSWERED.id}`, `the row of the ask with no home ${ASK_ANSWERED.id}`);
     // Notes item 3: the routed ask's press is Show answer, and opening it marks it read.
-    await needButton(page.locator(`li#row-${AP_ASK.id}`), /Show answer/, `Show answer on the routed ask ${AP_ASK.id}, the control`);
+    // A read ask is drawn open, so its control there is Reply.
+    await needButton(page.locator(`li#row-${AP_ASK.id}`), storage === RPL_NEW ? /Show answer/ : /^Reply$/, `the press on the routed ask ${AP_ASK.id}, the control`);
     const bare = await page.locator(`li#row-${ASK_ANSWERED.id}`).getByRole("button", { name: /^Mark read/ }).count();
     assert.equal(bare, 0, `the ask with no home ${ASK_ANSWERED.id} draws a Mark read control, and pick 480 a draws none`);
   });
@@ -20753,6 +20830,8 @@ for (const viewport of SIZES_REPO) {
       view.asks[routed.id] = routed;
       return store;
     };
+    // The routed answer is new to this viewer, so it draws folded and Show answer opens it.
+    const fresh = { "waiting.askSeen": "2026-11-10T18:00:00Z" };
     const markRead = (page) => page.getByRole("button", { name: /^Mark read/ });
     const openBoth = async (page) => {
       await page.locator("#rsb-a-q1").click();
@@ -20760,7 +20839,7 @@ for (const viewport of SIZES_REPO) {
       await waitFrames(page);
     };
     const onStore = marking();
-    const on = await openRepo(t, onStore, { viewport }); if (!on) return;
+    const on = await openRepo(t, onStore, { viewport, storage: fresh }); if (!on) return;
     assert.ok((await markRead(on).count()) > 0, "setup: a repo that takes sends offers no Mark read, so this case proves nothing");
     // Close on a New replies row is Mark read, and the head's sentence names it.
     const stripHeadSays = (page) => page.locator("#rstrip .rs-h").textContent();
@@ -20770,7 +20849,7 @@ for (const viewport of SIZES_REPO) {
     assert.match(await stripHeadSays(on), /It leaves once you close it/, "a repo that takes sends no longer says a reply leaves once closed");
     assert.ok(await onStore.until(() => onStore.writes.length >= 2), "setup: opening the two answers on a repo that takes sends marks nothing");
     const store = marking({ viewMarked: false, marked: false });
-    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    const page = await openRepo(t, store, { viewport, storage: fresh }); if (!page) return;
     assert.equal(await markRead(page).count(), 0, "a repo that takes no sends offers Mark read");
     await openBoth(page);
     const row = page.locator("#rsb-a-q1");
