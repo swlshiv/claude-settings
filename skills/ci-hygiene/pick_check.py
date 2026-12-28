@@ -60,7 +60,7 @@ import limits  # noqa: E402  the home of an outsider's number
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
 from select_words import select_argv, takes_many  # noqa: E402
-from shared_names import LOCK_FILES, SETTINGS_REPO  # noqa: E402
+from shared_names import LOCK_FILES, SETTINGS_REPO, VERSION_HOME_FILES  # noqa: E402
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
@@ -104,7 +104,8 @@ CHECKED_BY = (
     (r"\.claude/layout-extras\.json", "layout probe"),
     (r"\.github/stamp\.json", "ci probe and merge tool"),
     (r"\.claude/shoot\.json", "design probe and bin/shoot"),
-)
+    (r"\.claude/screens-ios\.json", "design probe and bin/screen-check"),
+) + tuple((re.escape(name), "tool-versions probe") for name in VERSION_HOME_FILES)
 # The paths that need no test: a .gitignore and a package manager's lock file. A mockup is one too (`needs_no_test`).
 NEEDS_NO_TEST = r"(?:.*/)?(?:%s)" % "|".join(map(re.escape, (".gitignore",) + LOCK_FILES))
 # The checks of CHECKED_BY that run only where a workflow step runs them: check -> the `uses:` values that do in any
