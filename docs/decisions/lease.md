@@ -50,7 +50,7 @@ The owner grants this one read at an edit, as an exception to "no tracking on ev
 - **Failed or hung read:** the call goes on, the session is told "unknown" once, and no edit tries the network again before the next commit. A hung read ends by the window of row `hook-read-silence-seconds`.
 - **Lane start:** an allowed `create_session` lane start gets the live step leases, in every repo, when the call is made from a checkout of the lane's repo, else one "unknown" line.
 
-**Cost.** One state file per session (`state/edit-lease/<session>.json` under the config folder) and its lock file. A repeat edit of a file on the same branch and lease reads that file and starts no git. A first edit of a file starts at most 18 git processes, one of them a push (`test_a_first_edit_pushes_once_and_a_repeat_edit_starts_no_git`). No timer and no long-lived process.
+**Cost.** The module keeps a state file and its lock file for each session, under the config folder's `state/edit-lease` folder (not pinned). A repeat edit of a file on the same branch and lease reads that file and starts no git. A first edit of a file starts at most 18 git processes, one of them a push (`test_a_first_edit_pushes_once_and_a_repeat_edit_starts_no_git`). No timer and no long-lived process.
 
 ## A merge updates the step lease
 

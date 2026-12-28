@@ -314,7 +314,7 @@ Mechanics that carry out the rulings above. They are not owner rulings.
 - Coordinators share a scarce machine by talking to each other (14:59).
 - The coordinator holds lane state only and talks with the owner (15:11). It leaves merges to each session's own PR, so it stays focused on being coordinator.
 - A wrong-session line saves context in the role that should do the work. It also teaches the owner the setup (15:12).
-- No coded overlap guard refuses: a shared file only gets a notice (decision `lease`, "Edited files"). A false "done" fails at merge, because the merge tool reads GitHub's head and CI (15:01).
+- No coded overlap guard refuses: a shared file only gets a notice (`hooks/guard_edit_lease.py` `after_allow`; decision `lease`, "Edited files"). A false "done" fails at merge, because the merge tool reads GitHub's head and CI (15:01).
 - A lane on one topic does the work it was started for. Unrelated work sent to an idle lane is the failure the owner reported (owner, 2026-11-03 16:36 and 16:40 CST).
 - The guard compares two written slugs: the brief's `Topic:`, and the topic of the target's step lease or start call. It guesses nothing from prose (rule `lane-one-topic`).
 

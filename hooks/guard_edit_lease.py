@@ -24,6 +24,7 @@ import os
 import re
 import time
 
+import cut_list  # the one home of a cut list's total line
 import file_lock
 import guard_core
 import guard_inject  # its no-process readers of a checkout (lint/search_claims.py _repo_of and _git_dir)
@@ -36,7 +37,7 @@ from guard_rule9 import SPAWN_TOOLS
 FOLDER = "edit-lease"   # under the config folder's state/
 REMOTE = "origin"
 NEXT_ACTS = "stack on it, hand over, or go after it"
-FILES_SHOWN = 5   # files one notice names before "and N more"
+FILES_SHOWN = 5   # files one notice names; its list ends with the total
 
 
 def _lease():
@@ -149,12 +150,11 @@ def _notices(records, holder, rels, told):
             touched = calendar.timegm(time.strptime(fields.get("touched") or fields.get("taken", ""), "%Y-%m-%dT%H:%M:%SZ"))
         except ValueError:
             touched = None
-        names = ", ".join(shared[:FILES_SHOWN]) + (" and %d more" % (len(shared) - FILES_SHOWN)
-                                                   if len(shared) > FILES_SHOWN else "")
-        found.append((who, "Same file (a notice, nothing is held): session %s, step %s, branch %s, edited %s, %s%s. Pick "
-                      "one: %s." % (lease._line(who), name[len(shared_names.step_lease_name("")):],
-                                    lease._line(fields.get("branch", "not named")), lease._line(names),
-                                    mail.age(touched, now), "" if touched is None else " ago", NEXT_ACTS)))
+        found.append((who, "Same file (a notice, nothing is held): session %s, step %s, branch %s, last edit %s%s, "
+                      "files: %s. Pick one: %s." % (
+                          lease._line(who), name[len(shared_names.step_lease_name("")):],
+                          lease._line(fields.get("branch", "not named")), mail.age(touched, now),
+                          "" if touched is None else " ago", lease._line(cut_list.joined(shared, FILES_SHOWN)), NEXT_ACTS)))
     return found
 
 
