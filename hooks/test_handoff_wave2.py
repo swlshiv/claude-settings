@@ -4629,10 +4629,23 @@ def opened_command(repo=None):
     return OPENED_COMMAND if repo is None else "gh pr create -R %s --title opened --body opened" % repo
 
 
+class ApiCreate:
+    """A Bash call that opens a PR with `gh api`, and what it printed."""
+
+    def __init__(self, command, out, error=False, call_id="tu-api"):
+        self.command, self.out, self.error, self.id = command, out, error, call_id
+
+
 def pr_create_lines(entry):
     """A `gh pr create` call and its result, as the transcript holds them. `entry` is a PR number in this repo, a (repo,
     number) pair for a PR in another repo, or a list of those: the PRs one Bash call opened, a `gh pr create` for each,
-    joined with `&&`, and a result with each PR's URL on its own line, as the shell prints them."""
+    joined with `&&`, and a result with each PR's URL on its own line, as the shell prints them. An ApiCreate is one Bash
+    call with the command and the result it holds."""
+    if isinstance(entry, ApiCreate):
+        return [rec("assistant", [{"type": "tool_use", "id": entry.id, "name": "Bash",
+                                   "input": {"command": entry.command, "description": "open the PR"}}]),
+                rec("user", [{"type": "tool_result", "tool_use_id": entry.id, "content": entry.out,
+                              "is_error": entry.error}])]
     entries = entry if isinstance(entry, list) else [entry]
     pairs = [e if isinstance(e, tuple) else (GH_LOCAL_REPO, e) for e in entries]
     tu = "tu-open-%d" % pairs[0][1]
@@ -4898,6 +4911,88 @@ def case_opened_named_pr_passes_with_no_read():
              "" if not gh_calls(c) else "gh calls: %r" % gh_calls(c))
     finally:
         c.cleanup()
+
+
+API_CREATE = "gh api -X POST repos/%s/pulls -f title='a b' -f head=x -f base=main -F draft=true" % GH_LOCAL_REPO
+API_WIDGETS = API_CREATE.replace(GH_LOCAL_REPO, "acme/widgets")
+API_SHA = "62b18d5820e623d60ba63e120b785b60113f17ec"
+API_URL = "https://github.com/%s/pull/%d"
+
+
+def case_opened_api_pr_is_required():
+    """Fails on the old code. The session opened #3886 with `gh api -X POST repos/<repo>/pulls`, and GitHub shows it open.
+    The handoff never names it, so Stop refuses the rewrite. The old scan reads no `gh api` create and lets it go."""
+    c = Case("opened-api")
+    try:
+        made = ApiCreate(API_CREATE + " --jq '.number, .head.sha'", "3886\n%s\n" % API_SHA)
+        f = drop_flow(c, (), gh={"#3886": GH_OPEN}, opened=(made,))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops nothing is refused at Stop while #3886, opened with gh api, is not named",
+             rewrite_block_why(f["stop"], "#3886"))
+    finally:
+        c.cleanup()
+
+
+def api_made(*creates):
+    """The PRs OpenedPRs.made holds after the scan of a transcript with these ApiCreate calls: sorted [(number, repo)]."""
+    stall = importlib.import_module("stall_watch")
+    c = Case("api-made")
+    try:
+        path = os.path.join(c.root, "scan.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            for made in creates:
+                f.writelines(json.dumps(r) + "\n" for r in pr_create_lines(made))
+        prs = stall.OpenedPRs()
+        stall.scan_jobs(path, prs=prs)
+        if prs.opened or prs.drafts:
+            return "the create reached the CI wait's own PRs: %r %r" % (prs.opened, prs.drafts)
+        return sorted((number, repo) for (number, _), repo in prs.made.items())
+    finally:
+        c.cleanup()
+
+
+def case_api_create_forms():
+    """Fails on the old code. Each form a `gh api` create prints gives its PR, in the repo the route names. A call that opens
+    nothing, or whose number cannot be told, gives none: a wrong number would hold every later Stop."""
+    here, widgets = GH_LOCAL_REPO, "acme/widgets"
+    body = json.dumps({"url": "https://api.github.com/repos/acme/widgets/pulls/41", "html_url": API_URL % (widgets, 41),
+                       "number": 41, "body": "Follows " + API_URL % (widgets, 7), "comments": 0})
+    good = (
+        ("number and sha lines", API_CREATE + " --jq '.number, .head.sha'", "4011\n%s\n" % API_SHA, [("4011", here)]),
+        ("the number alone", API_CREATE + " --jq .number", "4017", [("4017", here)]),
+        ("a hash number line", API_CREATE + " --jq '\"#\\(.number) draft=\\(.draft)\"' 2>&1 | head -2", "#3929 draft=true",
+         [("3929", here)]),
+        ("a URL in a line", API_WIDGETS + " --jq '\"\\(.number) \\(.html_url)\"'", "39 " + API_URL % (widgets, 39),
+         [("39", widgets)]),
+        ("a small object", API_CREATE + " --jq '{n:.number,head:.head.sha,draft:.draft}'",
+         '{"draft":true,"head":"%s","n":3997}' % API_SHA, [("3997", here)]),
+        ("the whole answer, whose body cites another PR", API_WIDGETS, body, [("41", widgets)]),
+        ("fields and no method", API_CREATE.replace("-X POST ", "") + " --jq .number", "4018", [("4018", here)]),
+        ("a renamed repo: the URL's repo wins", API_WIDGETS + " --jq .html_url", API_URL % ("acme/gadgets", 40),
+         [("40", "acme/gadgets")]),
+        ("other output with no number of its own", "git push origin x && " + API_CREATE + " --jq .number",
+         "branch 'x' set up to track 'origin/x'.\n540\n", [("540", here)]),
+    )
+    for name, command, out, want in good:
+        got = api_made(ApiCreate(command, out))
+        step("gh api create, %s: opens %r" % (name, want), "" if got == want else "got %r" % (got,))
+    none = (
+        ("a read of the pulls list", "gh api 'repos/%s/pulls?state=open' --jq '.[].number'" % here, "4011", False),
+        ("a PATCH of one PR", "gh api -X PATCH repos/%s/pulls/4011 -f title=x --jq .number" % here, "4011", False),
+        ("a create that failed", API_CREATE + " --jq .number", "gh: Validation Failed (HTTP 422)", True),
+        ("a create whose answer is an error", API_CREATE, '{"message":"Validation Failed","status":"422"}', False),
+        ("a quoted create", "echo \"%s\"" % API_CREATE.replace("'", ""), "4011", False),
+        ("two numbers for one create", "echo 12; " + API_CREATE + " --jq .number", "12\n4011\n", False),
+        ("an object with two numbers", API_CREATE + " --jq '{number:.id,n:.number}'", '{"id":9,"n":4011}', False),
+    )
+    for name, command, out, error in none:
+        got = api_made(ApiCreate(command, out, error))
+        step("%s opens no PR" % name, "" if got == [] else "got %r" % (got,))
+    got = api_made(ApiCreate(API_CREATE + " --jq .number && " + API_WIDGETS + " --jq .html_url",
+                             "4020\n%s\n" % (API_URL % (widgets, 42))))
+    want = [("4020", here), ("42", widgets)]
+    step("two creates in one call open both", "" if got == want else "got %r" % (got,))
 
 
 def case_opened_done_pr_may_go():
@@ -6484,6 +6579,8 @@ def main() -> int:
     run_case(case_opened_named_pr_passes_with_no_read)
     run_case(case_opened_done_pr_may_go)
     run_case(case_opened_other_repo_pr_is_required)
+    run_case(case_opened_api_pr_is_required)
+    run_case(case_api_create_forms)
     run_case(case_drop_asks_once_per_distinct_id)
     run_case(case_foreign_bare_name_line_keeps_its_pr)
     run_case(case_foreign_bare_name_past_first_page_keeps_its_pr)
