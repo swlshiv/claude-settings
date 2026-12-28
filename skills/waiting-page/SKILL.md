@@ -227,10 +227,10 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   A follow-up is any text sent beside a pick, or beside Mark done: the record holds the pick (`choice`, or `done: true`),
   the text as `note`, and `followup: true` (owner, Dec 13 CST). The pick is made. Only the question stays open.
   Act on it as "Route and close" says for a kept pick.
-  That answers it is on every open card that carries a `reply`, a task card and a card with no pick included (owner, 19:26 CST Dec 27, 2026). On a card
-  that waits on triage it shows once the line is open. It writes `act: "close"` with a new `at`: the owner closes the item. A pick the record holds stands.
-  With no record the answer is `item`, `n`, `at` and `act` alone. A pick or a park that no session has filed or copied to `lastAnswer` adds
-  `unacted: "pick"` or `"park"`. It sends no comment.
+  That answers it writes `act: "close"` with a new `at` on that record: the owner closes the item. Its pick stands. It sends no comment.
+  It is on every open card that carries a `reply`, a task card and a card with no pick included (owner, 19:26 CST Dec 27, 2026). On a card that waits on
+  triage it shows once the line is open. With no record the answer is `item`, `n`, `at` and `act` alone. A pick or a park that no session has filed or
+  copied to `lastAnswer` adds `unacted: "pick"` or `"park"`.
   The owner may add to a question that waits on triage: the record then holds `messages`, a list of `{text, at}` whose first
   entry is `note` and `at`, and `at` does not change. With no note, the first entry is the first reply he added. A reply to an answer in
   Sent adds `followup: true` and his words to the record, and keeps its pick and `at`. Reply to every message, not to `note` alone. The wake for an add carries
@@ -544,8 +544,9 @@ report (see the park branch below). A `none` answer on this path gets no new opt
   (`--reply-batch`), and the item stays open. Only the owner's "That answers it" (or a park) closes a follow-up, and a reply never does. After a Change (a new `at` and
   a new pick), undo the old act, act on the new pick and rewrite `lastAnswer`.
 - That answers it. An answer with `act: "close"` closes the item, with or without a pick. With no `unacted` it routes nothing: run step 1 and 2's
-  `--close-batch` on it, which needs no `--done`, on an item with `waits` or a routed lane too. With `unacted: "pick"`, act on the pick first,
-  as you would without the press, then close with `--done`. With `unacted: "park"`, take the park path instead, which closes the item itself. The page hides the item from the press on. The press sends no comment, so find closes at your next wake or turn start.
+  `--close-batch` on it. The page hides the item from the press on. The press sends no comment, so find closes at your next wake or turn start.
+  That close needs no `--done`, on an item with `waits` or a routed lane too. With `unacted: "pick"`, act on the pick first, as you would without the
+  press, then close with `--done`. With `unacted: "park"`, take the park path instead, which closes the item itself.
 - Changed. A kept answer with no `act: "park"` or `"close"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
   and rewrite `lastAnswer`, appending the old exchange to `earlier` in the same update (the `earlier` bullet).
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
