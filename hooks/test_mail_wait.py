@@ -56,8 +56,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "testing"))
 import fake_kernel32  # noqa: E402  the one stand-in for the pid reads of kernel32 (testing/fake_kernel32.py)
 import test_mail  # noqa: E402  the mailbox suite's fixtures; only the helpers imported below are used
-from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git, git_subcommand,  # noqa: E402
-                       in_folder, program_name, run_cli, snapshot, turn)
+from test_mail import (CLOCK, MailCase, ORIGIN, PC_BASE, REPO_PAGE, Starts, at_clock, cli_module, combined,  # noqa: E402
+                       fixture_env, git, git_subcommand, in_folder, page_lines, program_name, run_cli, snapshot, turn)
 
 mail_mod = test_mail.MAIL_MODULE
 MAIL_CLI = test_mail.MAIL_CLI
@@ -75,6 +75,7 @@ FAILED_GIT = (128, "", "fatal: unable to access 'store': Could not resolve host:
 HUNG_SECONDS = 720  # about when the hang stop ends a silent git, well past the start read's retry window
 SKILL_REL =os.path.join("skills", "waiting-page", "reference", "routing-and-sessions.md")
 RECORD_REL = os.path.join("docs", "decisions", "session-messages.md")
+PAGE_REL = os.path.join("skills", "waiting-page", "page.html")
 
 
 class HourEnded(BaseException):
@@ -504,6 +505,134 @@ class Wake(WaitCase):
         self.assertIn("sent_at", probe, "the send never landed: the waiter did not reach its second sleep")
         self.assertIn("0a1b2c3d4e21", text, "mail wait on a %d s git did not name the new message: %r"
                       % (test_mail.SLOW_PAST_OLD, text))
+
+
+def page_body(**fields):
+    """A page mail body as the hosted page writes it: JSON.stringify of the record, so no space and no ASCII escape."""
+    return json.dumps(fields, separators=(",", ":"), ensure_ascii=False)
+
+
+AT = "2026-12-27T21:55:00.000Z"
+# page.html answerBody, "That answers it": {item, n, ...held, at, act: "close", ...unacted}.
+CLOSE_BARE = page_body(item="q-one", n=3, at=AT, act="close")
+CLOSE_WITH_PICK = page_body(item="q-two", n=4, choice="a", label="Yes", note="Kept it.", at=AT, act="close",
+                            unacted="pick")
+PICK = page_body(item="q-three", n=5, at=AT, note="", choice="a", label="Yes")
+
+
+class CloseWakesNobody(WaitCase):
+    """The hosted page's "That answers it" press saves and starts no turn (decision answered-returns-waiting). The press
+    is page mail of kind answer whose JSON body holds act "close"."""
+
+    def press(self, store, mid, body=CLOSE_BARE, kind="answer", sender="page/phone"):
+        store.seed(REPO_PAGE, mid, kind, sender, body, re_id="q-one")
+
+    def waiter(self, machine, hook=None):
+        fake = FakeTime(hook=hook)
+        code, text = run_wait(machine.env, fake, Procs(), addrs=[ADDR, REPO_PAGE], max_seconds=180)
+        return code, named_ids(text), len(fake.sleeps), text
+
+    def test_a_close_that_lands_during_the_poll_does_not_wake_and_is_not_named_beside_another_mail(self):
+        store, machine = self.fixture()
+
+        def land(fake):
+            if len(fake.sleeps) == 2:
+                self.press(store, "0a1b2c3d4f01")
+            if len(fake.sleeps) == 4:
+                self.press(store, "0a1b2c3d4f02", CLOSE_WITH_PICK)
+                self.press(store, "0a1b2c3d4f03", PICK)
+
+        code, named, sleeps, text = self.waiter(machine, land)
+        self.assertGreaterEqual(sleeps, 4, "a close that landed alone during the poll ended the wait: %r" % text)
+        self.assertEqual((code, named), (0, ["0a1b2c3d4f03"]),
+                         "(exit, named ids) for a pick that landed with a close: %r" % text)
+
+    def test_a_close_open_at_the_start_does_not_wake_and_is_not_named_beside_another_mail(self):
+        store, machine = self.fixture()
+        code, named, _, text = self.waiter(machine)
+        self.assertEqual((code, named), (3, []), "control: the first waiter did not take a quiet baseline: %r" % text)
+        self.press(store, "0a1b2c3d4f11")
+        code, named, _, text = self.waiter(machine)
+        self.assertEqual((code, named), (3, []), "a close open at the start ended the wait: %r" % text)
+        self.press(store, "0a1b2c3d4f12", CLOSE_WITH_PICK)
+        self.press(store, "0a1b2c3d4f13", PICK)
+        code, named, sleeps, text = self.waiter(machine)
+        self.assertEqual((code, named, sleeps), (0, ["0a1b2c3d4f13"], 0),
+                         "(exit, named ids, sleeps) for a pick open at the start beside closes: %r" % text)
+
+    def test_peek_gives_no_line_and_no_key_for_a_close(self):
+        store, box, env = Peek.local(self)
+
+        def peek():
+            with mock.patch.object(mail_mod, "_holds_role", lambda env, sid, cwd, hat: hat == "triage"):
+                return mail_mod.peek(env, Peek.SID, box.checkout, 0.0)
+
+        self.press(store, "0a1b2c3d4f21")
+        found = peek()
+        self.assertEqual((found["lines"], found["keys"]), ([], []), "peek offered a close as a prompt")
+        self.press(store, "0a1b2c3d4f22", PICK)
+        self.assertEqual(peek()["keys"], [REPO_PAGE + "/0a1b2c3d4f22"], "peek did not offer the pick alone beside a close")
+
+    def test_the_turn_start_line_leaves_a_close_out_on_second_sight(self):
+        store = self.store()
+        box = self.machine("c", store, session="cse_C", origin=ORIGIN)
+
+        def turn_now():
+            with at_clock(CLOCK):
+                return turn(box)
+
+        store.seed(REPO_PAGE, "0a1b2c3d4f31", "answer", "page/phone", CLOSE_BARE, when=CLOCK - 45 * 60)
+        turn_now()
+        lines = turn_now()
+        self.assertEqual(lines, [], "a close still open on second sight gave a turn-start line")
+        store.seed(REPO_PAGE, "0a1b2c3d4f32", "answer", "page/phone", PICK, when=CLOCK - 5 * 60)
+        turn_now()
+        lines = turn_now()
+        self.assertEqual(len(page_lines(lines)), 1, "control: a pick still open beside a close gave no line: %r" % lines)
+        self.assertRegex(lines[0], r"\b1 page message\b.*\boldest 5m\b", "the line counts or ages the close: %r" % lines)
+
+    def test_control_each_other_page_mail_still_wakes(self):
+        store, machine = self.fixture()
+        self.waiter(machine)  # the quiet baseline, so each mail below is new to the next start
+        rows = [
+            ("a plain pick", "answer", "page/phone", PICK),
+            ("a park", "answer", "page/phone", page_body(item="q-one", n=3, at=AT, act="park", note="")),
+            ("a comment with no pick", "answer", "page/phone",
+             page_body(item="q-one", n=3, at=AT, note="Why?", choice="none", label="comment", commentOnly=True)),
+            ("an ask", "ask", "page/phone", page_body(id="ask-1", at=AT, act="close")),
+            ("a read mark", "read", "page/phone", page_body(coll="asks", id="ask-1", at=AT, act="close")),
+            ("an Undo of a close", "undo", "page/phone",
+             page_body(coll="answers", id="q-one", of=AT, prior=json.loads(CLOSE_BARE), at=AT)),
+            ("a close body from a sender that is not the page", "answer", SENDER, CLOSE_BARE),
+            ("a pick whose note quotes the close text", "answer", "page/phone",
+             page_body(item="q-one", n=3, at=AT, note='He wrote "act":"close" here.', choice="a", label="Yes")),
+            ("a body that is not JSON", "answer", "page/phone", "That answers it, act: close"),
+        ]
+        for number, (label, kind, sender, body) in enumerate(rows):
+            with self.subTest(label):
+                mid = "0a1b2c3d4f4%d" % number
+                self.press(store, mid, body, kind, sender)
+                code, named, _, text = self.waiter(machine)
+                self.assertEqual((code, named), (0, [mid]), "%s did not wake the waiter: %r" % (label, text))
+
+    def test_control_mail_read_still_lists_a_close(self):
+        store = self.store()
+        box = self.machine("c", store, session="cse_C", origin=ORIGIN)
+        self.press(store, "0a1b2c3d4f51")
+        done = run_cli(box, "read", "--addr", REPO_PAGE)
+        self.assertEqual(done.returncode, 0, combined(done))
+        self.assertIn("0a1b2c3d4f51", done.stdout, "mail read no longer lists a close, so the writer never files it")
+
+    def test_the_close_bodies_above_have_the_form_the_page_writes(self):
+        page = read_text(os.path.join(REPO, PAGE_REL)) or ""
+        for cause, source in (
+                ("the close record changed shape",
+                 'return { item: it.id, n: it.n, ...held, at, act: "close", ...unactedOf(it, held) };'),
+                ("the answer is no longer sent as kind answer", 'mail = await send("answer", data, id);'),
+                ("the mail body is no longer plain JSON.stringify",
+                 'post("/send", { addr, id, re, kind, body: JSON.stringify(body) })')):
+            with self.subTest(cause):
+                self.assertTrue(source in page, "page.html: %s; update the close fixture and mail.py's filter" % cause)
 
 
 class FalseWake(WaitCase):
