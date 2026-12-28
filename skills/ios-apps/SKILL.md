@@ -18,7 +18,7 @@ shards, simulators on a GitHub Mac, screenshots for a session with no Mac, and s
 | Account IDs (team, phone, API key) | Once, in `~/.config/ios-ship/account.json` on the Mac. Never as `DEVELOPMENT_TEAM` in a project file, Makefile or workflow: `ios-ship` passes the team itself. A repo's `tools/ios-ship.json` may override a value (decision ios-ship-is-one-shared-tool, one shared ship tool), and the probe grades that `partial`. | `account ids` |
 | Phone install and TestFlight | `make phone` first. `make testflight` when `make phone` fails. Both call `ios-ship` directly, with no script of the repo's own, and `ios-ship` queues its own compile (decision ios-mac-install-first, how a build reaches the phone). | `ship path` |
 | Same commands everywhere | `make phone`, `make testflight` and `make native-check` in every repo, and each does the same job. Run the last as `compile-queue run -- make native-check`. | `make targets` |
-| Where app logic lives | A Swift package in the repo (`<App>Kit`). Its tests run in seconds with no simulator. A tiny app may skip it. | `kit package` |
+| Where app logic lives | A Swift package in the repo (`<App>Kit`). Its tests run in seconds with no simulator. A tiny app may skip it, unless it saves to a server. | `kit package` |
 | Project file | A short `project.yml`, made into the `.xcodeproj` by XcodeGen. Never commit the `.xcodeproj`. | `project file` |
 | Swift language mode | 6.0 in the project, and `swift-tools-version` 6 or later in each package, with no language mode 5. | `swift 6` |
 | Lowest iOS | iOS 26, unless a phone that must run the app is older. Write the reason in the repo either way. | by hand |
@@ -160,6 +160,17 @@ Before you report, run `python3 ~/.claude/lint/check_ios_mockup.py <mockup>` on 
 clean. It checks only that a part is there: the system font first, a safe-area inset, and both Duo frames,
 folded first. It does not judge the look. The design reviewer gives each screen a verdict, `native` or
 `web-like` (skill `design-review`).
+
+## Saves and speed
+
+A screen of an app never waits for the server: a press shows its result at once, and the save goes out behind it. The rules are
+`~/.claude/docs/design/principles.md`, section "Saves and speed". They name the five kinds of act that may wait. Before you write or
+change a press that saves, read them and `~/.claude/docs/design/saves.md`. That page names the Swift code to read first.
+
+Test it in the Kit, with no simulator. Hold the answer in the test's own `URLProtocol` stub, and make the three checks of
+`saves.md`: the next press does not wait and nothing says "saved" yet, a refused save comes back with its reason while the others
+go on in press order, and, where the act offers it, Undo works while the save is out. An app with no Kit that saves to a server
+gets a Kit for this: a UI test runs outside the app, so its stub cannot hold the app's answer. The hand row `save-tests` of skill `compliance-check` grades it.
 
 ## Test shapes
 
