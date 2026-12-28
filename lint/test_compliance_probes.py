@@ -886,6 +886,34 @@ class Ios(unittest.TestCase):
         for row in rows:
             self.assertIn("26.5", row, "the SKILL.md row that names the form does not say the iOS 26.5 SDK")
 
+    def test_a_missing_or_changed_ui_wait_copy_is_a_warning_and_never_a_miss(self):
+        helper, launch = "native/TallyUITests/UIWait.swift", "native/TallyUITests/LaunchTests.swift"
+        template = os.path.join(os.path.dirname(HERE), "skills", "ios-apps", "templates", "native",
+                                "__APP__UITests", "UIWait.swift.tmpl")
+
+        def warned(repo):
+            code, out = repo.run("ios")
+            self.assertEqual(code, 0, out)
+            self.assertTrue(out.startswith("ios: in shape"), out)
+            return [line for line in out.splitlines() if "UIWait" in line and "warning" in line]
+
+        def without(repo, *rels):
+            for rel in rels:
+                if os.path.exists(os.path.join(repo.root, *rel.split("/"))):
+                    repo.git("rm", "-qf", rel)
+            return repo
+
+        repo = without(self.gold(), helper)
+        self.assertTrue(warned(repo), "UI tests with no UIWait.swift get no warning")
+        self.assertTrue(os.path.exists(template), "the starter has no UIWait.swift.tmpl to compare with")
+        with open(template, encoding="utf-8") as handle:
+            shared = handle.read()
+        self.assertTrue(warned(repo.write(helper, shared + "\n")), "a copy that differs by one byte gets no warning")
+        self.assertEqual(warned(repo.write(helper, shared)), [], "an equal copy is warned about")
+        bare = without(self.gold(), helper, launch)
+        self.assertFalse(os.path.exists(os.path.join(bare.root, "native", "TallyUITests", "LaunchTests.swift")))
+        self.assertEqual(warned(bare), [], "an app with no UI tests is named")
+
     def test_swift_5_mode_is_red(self):
         repo = self.edit(self.gold(), "native/project.yml", 'SWIFT_VERSION: "6.0"', "SWIFT_VERSION: 5.0")
         self.red(repo, "swift 6: gap - native/project.yml: SWIFT_VERSION 5.0")
