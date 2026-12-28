@@ -10,6 +10,7 @@ final class LaunchTests: XCTestCase {
     func testLaunchShowsTheGreeting() {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Hello from __APP__"].waitForExistence(timeout: UIWait.hang))
+        XCTAssertTrue(app.staticTexts["Hello from __APP__"].waitForExistence(timeout: UIWait.hang),
+                      "the greeting is not on the screen")
     }
 }
