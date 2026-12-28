@@ -225,6 +225,19 @@ pl_case("a failed run by the relative path denies the absolute claim", pl_failed
 pl_allow("a failed run under another folder does not deny the relative claim",
          pl_failed("python3 /elsewhere/hooks/x.py"), line="Verified: %s -> passed" % _REL)
 
+# An absolute path under the commit's folder, in an argument or an assignment, still matches its own run and the
+# relative one.
+_SHAPES = ("python3 lint/x.py %stests/a.py", "python3 -m pytest %stests/a.py", "pytest %stests/a.py",
+           "DATA=%sd python3 lint/x.py", "python3 lint/x.py --root=%ssub")
+for _shape in _SHAPES:
+    _abs, _rel = _shape % (PL_REPO + "/"), _shape % ""
+    _line, _as = "Verified: %s -> passed" % _abs, _shape % "<cwd>/"
+    pl_case("a failed identical run of %r denies it" % _as, pl_failed(_abs), line=_line)
+    pl_case("a failed relative run of %r denies it" % _as, pl_failed(_rel), line=_line)
+    pl_allow("a passing identical run of %r allows it" % _as, pl_passed(_abs), line=_line)
+pl_case("a refused identical run of an absolute argument denies it",
+        pl_hook_refused(_SHAPES[0] % (PL_REPO + "/")), line="Verified: %s -> passed" % (_SHAPES[0] % (PL_REPO + "/")))
+
 pl_allow("a failure of the same script with other arguments", pl_failed(PL_CHECK + " SomeCase"))
 pl_allow("a failure of a script of the same name elsewhere", pl_failed("python3 merge/x.py"))
 pl_allow("a failed cat of the script", pl_failed("cat lint/x.py"))
