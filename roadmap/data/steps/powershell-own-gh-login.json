@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "blocked",
+ "updatedAt": "2026-12-27T23:37:00-06:00",
+ "id": "powershell-own-gh-login",
+ "title": "PowerShell gets its own GitHub login back",
+ "why": "Waits for the owner's yes on the waiting page.",
+ "source": "Token lane question, Dec 27; debt gh-login-shared-by-sessions",
+ "note": "The debt lists two ways back, neither built: a per-call pick in the gh shim plus a launcher, or one gh config folder per login."
+}

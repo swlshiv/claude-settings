@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-27T23:37:00-06:00",
+ "id": "that-answers-it-needs-a-reply",
+ "title": "The waiting page shows That answers it only where a reply exists",
+ "why": "A press on an unanswered question drops it before any session answered.",
+ "source": "Owner, chat, 21:06 CST Dec 27, with a screenshot of an unanswered ask",
+ "note": "Owner: \"I get \"that answers it\" option for questoins i've never heard back from you yet on\". Today the button is on every ask (skill waiting-page, the asks section, from the owner's 14:34 CST Dec 26 words), so that sentence changes too. Read as: show it only after a reply."
+}
