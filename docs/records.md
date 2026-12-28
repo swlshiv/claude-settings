@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit d01651d120d0a136bb663889d7cf137ba8f613a2
+Built from commit ea0b91591d3e66bd24321993dc662cc15480dae0
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -961,7 +961,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-session-load-unbraked` | Status: open. | [`docs/debts/start-session-load-unbraked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-load-unbraked.md) |
 | `start-session-skips-overlap` | A brief sent in a `start_session` call is never checked for overlap with an open lane. | [`docs/debts/start-session-skips-overlap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-skips-overlap.md) |
 | `state-claim-misses-bare-forms` | `STATE_CLAIM` matches a fixed set of phrases: "no stored" followed by a word, "cannot say anything true", "says nothing true", and the absence wording listed in decision `reply-judge-never-refuses`. | [`docs/debts/state-claim-misses-bare-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/state-claim-misses-bare-forms.md) |
-| `stop-asks-refused-in-hold` | While the compaction audit holds a session, the handoff nudge can still ask for a rewrite, which the guard refuses. | [`docs/debts/stop-asks-refused-in-hold.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stop-asks-refused-in-hold.md) |
+| `stop-asks-refused-in-hold` | While the compaction audit holds a session, the Stop asks can still ask for a call that the guard refuses: the handoff nudge asks for a rewrite, and the long-agent check-in asks for a `send_later` check-in. | [`docs/debts/stop-asks-refused-in-hold.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stop-asks-refused-in-hold.md) |
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stops-holds-reword-gap.md) |
 | `subprocess-time-limits-left` | Many calls outside the tests still set their own total-time `timeout=` on a subprocess, so a slow run on a loaded machine is cut and reads as a failure or as unknown. | [`docs/debts/subprocess-time-limits-left.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/subprocess-time-limits-left.md) |
 | `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-cap-default-slow-pc.md) |
