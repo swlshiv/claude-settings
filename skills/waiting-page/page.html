@@ -4930,6 +4930,8 @@ const WAIT_SENT = { kept: ["Pick kept, question sent.", " picks kept, questions 
 // A receipt of one kept pick, or of its close, names the item and says what stands, so it needs no list: [head, the rest].
 function keptSaid(w) {
   const it = w.it, rec = w.act === "close" ? w.prior || keptOf(it) : state.answers[it.id];
+  // A close with no pick made says only that the card closed.
+  if (w.act === "close" && !(rec && pickMade(it, rec))) return ["No. " + it.n + " is closed.", "It leaves the page."];
   if (!rec) return null;
   const letters = it.kind === "task" ? "" : keptLetters(it, rec), many = it.kind !== "task" && keptKeys(rec).length > 1;
   if (w.act === "close") return ["No. " + it.n + " is closed.", (it.kind === "task" ? "It stays done." : !letters ? "Your pick stands." : "Your " + (many ? "picks " : "pick ") + letters + (many ? " stand." : " stands.")) + " It leaves the page."];

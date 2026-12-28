@@ -5209,8 +5209,9 @@ test("closes: Undo after That answers it brings back the note he had typed on th
   await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
   await page.fill(`#n-${it.id}`, "Half a thought");
   await page.click(`#keptclose-${it.id}`);
-  await need(page.locator('[id^="undo-"]').first(), "no Undo after That answers it");
-  await page.locator('[id^="undo-"]').first().click();
+  assert.ok(await holds(page, () => !!document.querySelector("button.undo")), "no Undo after That answers it");
+  assert.match(flat(await page.locator(".sent-line").first().textContent()), /^No\. 1 is closed\. It leaves the page\./, "the receipt of a close with no pick does not say the card closed");
+  await page.locator("button.undo").first().click();
   assert.ok(await holds(page, (id) => (document.getElementById("n-" + id) || {}).value === "Half a thought", it.id), `Undo did not bring back the typed note of No. ${it.n}`);
   assert.equal((await answers(page))[it.id], undefined, "Undo left an answer record");
 });
