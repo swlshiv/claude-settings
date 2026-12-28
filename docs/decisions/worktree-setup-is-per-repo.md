@@ -1,8 +1,15 @@
-# Session setup is one shared command, and each repo names its steps
+# Session setup is one shared command, and each repo builds on it
 
 ## The ruling
 
 Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this". The design below is the lane's.
+
+Owner, 2026-12-28 11:53 CST, on what a repo may own. He confirmed "A repo has its own hook only as a named exception, for a creation step that .session-setup.json and .worktreeinclude cannot do" with "this is exactly right". At the same time: "anything further that a repo needs on top of it btw, it'd still call in claude-settings as its core reference point so it never goes stale and then atop of it build whatever bespoke shit it must need". So:
+
+- A repo's `WorktreeCreate` entry calls `session-setup create`. A repo's start hook calls `session-setup start`.
+- A repo's own steps go in `.session-setup.json`. The git-ignored files it copies go in `.worktreeinclude`.
+- A repo adds its own code only for a step those two files cannot do. That code runs after the shared command, never in its place. The repo's record names the step and why the two files cannot do it.
+- Repo code that is not setup of a checkout's untracked state, such as a check that a local database runs, is not governed here.
 
 `hooks/session_setup.py` (command `~/.claude/bin/session-setup`) sets up the untracked state of a checkout: packages, a venv, caches, git hooks. A repo names only its own steps, in `.session-setup.json` at its root, and calls the command from its own hooks. A repo with no such file gets no step.
 
@@ -39,7 +46,7 @@ A runner holds an OS file lock in the tree's git dir, and each child inherits it
 
 ## What each repo keeps
 
-- `WorktreeCreate` is registered per repo, never here: it replaces Claude Code's creation, so one fault here would stop worktrees in every repo.
+- The `WorktreeCreate` entry sits in each repo's settings, never in the user settings here: it replaces Claude Code's creation, so one fault in a user-level entry would stop worktrees in every repo. The entry calls the shared `create`, as the ruling says.
 - No user-level start entry ships. It would run a repo's commands in a project thread, where Claude Code does not run the repo's own hooks. So a project thread gets no setup from this command. Its environment setup script can call `run --wait --tree <path>`.
 - The command is absent in CI, and in a cloud snapshot older than its landing. The caller says so, and a caller of `create` falls back to a plain `git worktree add --no-track`, with no add lock.
 - Banchi keeps `scripts/primary_sync.py`: its server calls that sync while it serves.
