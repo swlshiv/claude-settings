@@ -4942,7 +4942,10 @@ def api_made(*creates):
         path = os.path.join(c.root, "scan.jsonl")
         with open(path, "w", encoding="utf-8") as f:
             for made in creates:
-                f.writelines(line + "\n" for line in pr_create_lines(made))
+                lines = pr_create_lines(made)
+                if not all(isinstance(json.loads(line), dict) for line in lines):
+                    return "the fixture's lines are no transcript records"
+                f.writelines(line + "\n" for line in lines)
         prs = stall.OpenedPRs()
         stall.scan_jobs(path, prs=prs)
         if prs.opened or prs.drafts:
@@ -4971,6 +4974,16 @@ def case_api_create_forms():
         ("fields and no method", API_CREATE.replace("-X POST ", "") + " --jq .number", "4018", [("4018", here)]),
         ("a renamed repo: the URL's repo wins", API_WIDGETS + " --jq .html_url", API_URL % ("acme/gadgets", 40),
          [("40", "acme/gadgets")]),
+        ("the API's full address", API_WIDGETS.replace("repos/", "https://api.github.com/repos/") + " --jq .number", "43",
+         [("43", widgets)]),
+        ("the folder's own repo", API_CREATE.replace(here, "{owner}/{repo}") + " --jq .number", "44", [("44", None)]),
+        ("a variable route, with the URL", API_CREATE.replace(here, "$R") + " --jq .html_url", API_URL % (widgets, 45),
+         [("45", widgets)]),
+        ("a commit before it, the number", "git commit -m m && git push && " + API_CREATE + " --jq .number",
+         "[x 1a2b3c4] m\n 1 file changed, 2 insertions(+)\n46\n", [("46", here)]),
+        ("a commit before it, the URL", "git commit -m m && " + API_WIDGETS + " --jq .html_url",
+         "[x 1a2b3c4] m\n 1 file changed, 2 insertions(+)\n%s\n" % (API_URL % (widgets, 47)), [("47", widgets)]),
+        ("a word count before it", "wc -l body.md && " + API_CREATE + " --jq .number", "12 body.md\n48\n", [("48", here)]),
         ("other output with no number of its own", "git push origin x && " + API_CREATE + " --jq .number",
          "branch 'x' set up to track 'origin/x'.\n540\n", [("540", here)]),
     )
@@ -4981,6 +4994,11 @@ def case_api_create_forms():
         ("a read of the pulls list", "gh api 'repos/%s/pulls?state=open' --jq '.[].number'" % here, "4011", False),
         ("a PATCH of one PR", "gh api -X PATCH repos/%s/pulls/4011 -f title=x --jq .number" % here, "4011", False),
         ("a create that failed", API_CREATE + " --jq .number", "gh: Validation Failed (HTTP 422)", True),
+        ("a create that failed in a pipe, after a commit", "git commit -m m; " + API_CREATE + " --jq .number 2>&1 | tail -2",
+         " 1 file changed, 2 insertions(+)\ngh: Validation Failed (HTTP 422)", False),
+        ("a create that failed in a pipe, after a number", "echo 12; " + API_CREATE + " --jq .number 2>&1 | tail -3",
+         "12\ngh: Validation Failed (HTTP 422)", False),
+        ("a number for a repo that is a variable", API_CREATE.replace(here, "$R") + " --jq .number", "49", False),
         ("a create whose answer is an error", API_CREATE, '{"message":"Validation Failed","status":"422"}', False),
         ("a quoted create", "echo \"%s\"" % API_CREATE.replace("'", ""), "4011", False),
         ("two numbers for one create", "echo 12; " + API_CREATE + " --jq .number", "12\n4011\n", False),
