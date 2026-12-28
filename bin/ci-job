@@ -221,6 +221,7 @@ ENV_WORD = re.compile(r"[A-Za-z_]\w*=")  # the start of an `NAME=value` word in 
 SUITE_RUNNERS = {"sh", "bash", "node", "pwsh", "powershell", "python3", "python"}  # a command word whose operand may be a suite file (suite_files)
 TEST_FILE = re.compile(r"test_[\w.-]+|[\w.-]+\.test\.\w+|[\w.-]+-tests?\.\w+")  # the basename of a test file in any language: what a suite step's run: line names
 GLOB_WILD = re.compile(r"[*?]|\[[^\]/]+\]")  # a shell wildcard in a word
+VALUELESS = {"--", "--test", "-e", "-u", "-x"}  # runner flags that take no value, so a wildcard after one is an operand (suite_files)
 TOOL_MISSING = "tool missing: "  # starts the detail of a step that this machine lacks a tool or a shell for
 JOB_SETTING = re.compile(r"^    (?:env|defaults):", re.M)  # a job-level key this runner does not read, so it runs no step of that job
 USAGE = "usage: ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]... [--scoped] [--cheap-first [--hold-suites]]"
@@ -1486,10 +1487,43 @@ def glob_match(pattern, path):
     return len(want) == len(got) and all((w.startswith(".") or not g.startswith(".")) and fnmatch.fnmatchcase(g, w) for w, g in zip(want, got))
 
 
+class Discovered(str):
+    """The suite word of a `unittest discover` command, `<start>/<pattern>`: a file of a name `pattern` matches, at any depth under `root`
+    (repo-relative, "" for the top; None when the start folder cannot be read, so any folder)."""
+
+    def __new__(cls, root, start, pattern):
+        word = super().__new__(cls, posixpath.join(start if root is None else root, pattern))
+        word.root, word.pattern = root, pattern
+        return word
+
+    def holds(self, path):
+        return (not self.root or path.startswith(self.root + "/")) and fnmatch.fnmatchcase(posixpath.basename(path), self.pattern)
+
+
+def discovered(argv, folder):
+    """The Discovered word of `argv` when it is `python -m unittest discover`, else None. The values of its other options are no suite."""
+    at = next((i for i in range(1, len(argv) - 2) if argv[i:i + 3] == ["-m", "unittest", "discover"]), None)
+    if at is None:
+        return None
+    given, plain, words = {}, [], iter(argv[at + 3:])
+    for w in words:
+        name, eq, value = w.partition("=")
+        if not w.startswith("-"):
+            plain.append(w)
+        elif name in ("-s", "--start-directory", "-p", "--pattern", "-t", "--top-level-directory", "-k", "--durations"):
+            given[name.lstrip("-")[0]] = value if eq else next(words, "")
+        elif w[:2] in ("-s", "-p"):
+            given[w[1]] = w[2:]
+    start = given.get("s") or (plain[0] if plain else ".")
+    pattern = given.get("p") or (plain[1] if len(plain) > 1 else "test*.py")
+    return Discovered(repo_path(start, folder), start, pattern)
+
+
 def suite_files(step, any_file=False):
     """The test files a CI step runs, in any language, each as a repo-relative path (repo_path) or, when the path cannot be read, as written. A file counts
     only in command position: an operand of a runner (SUITE_RUNNERS) or the command word itself, after any `bin/verdict`, env word, `if` or `env`; so a
-    word in an `echo`, in a comment or in a heredoc is no suite. [] for a lint, install or `uses:` step and for a mutation script, none of which is a suite
+    word in an `echo`, in a comment or in a heredoc is no suite, nor is a wildcard word after an option that may take it as its value.
+    `unittest discover` gives one Discovered word. [] for a lint, install or `uses:` step and for a mutation script, none of which is a suite
     this runner reads. any_file: each file the step runs in command position, whatever its name (a listed step's reach, lint_suites; `bash -n install.sh` names install.sh)."""
     if uses(step) or is_lint(step) or is_install(step):
         return []
@@ -1503,7 +1537,12 @@ def suite_files(step, any_file=False):
         if not argv or any("mutate" in w for w in argv):
             continue
         if posixpath.basename(argv[0]) in SUITE_RUNNERS:
-            operands = [w for w in argv[1:] if not w.startswith("-")]
+            word = discovered(argv, folder)
+            if word is not None:
+                found.append(word)
+                continue
+            operands = [w for before, w in zip(argv, argv[1:]) if not w.startswith("-") and (
+                not GLOB_WILD.search(w) or any_file or not before.startswith("-") or before in VALUELESS)]
         else:
             operands = argv[:1]
         found += [repo_path(w, folder) or w for w in operands if named(w)]
@@ -1568,11 +1607,15 @@ def reached_suites(top, base, owed):
 
     def subjects(suite):
         files = [suite]
-        if GLOB_WILD.search(suite):  # a word that is also a real file (`app/[id]/a.test.js`) keeps its own subjects
+        if isinstance(suite, Discovered):
+            files = [] if suite.root is None else [p for p in (os.path.relpath(f, top).replace(os.sep, "/") for f in glob.glob(
+                os.path.join(glob.escape(top), suite.root, "**", suite.pattern), recursive=True)) if suite.holds(p)]
+        elif GLOB_WILD.search(suite):  # a word that is also a real file (`app/[id]/a.test.js`) keeps its own subjects
             files += [os.path.relpath(f, top).replace(os.sep, "/") for f in glob.glob(os.path.join(glob.escape(top), suite.replace("[^", "[!")))]
         return {norm(p) for f in files for p in suite_subjects(top, f)}
 
-    return {s for s in owed if (touched(posixpath.basename(s), names) if s.startswith(("/", "..")) or "$" in s else
+    return {s for s in owed if (any(map(s.holds, changed)) or bool(changed & subjects(s)) if isinstance(s, Discovered) else
+                                touched(posixpath.basename(s), names) if s.startswith(("/", "..")) or "$" in s else
                                 touched(s, changed) or changed & subjects(s))}
 
 
