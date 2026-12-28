@@ -48,7 +48,7 @@ test('the next act does not wait for a save, and nothing says saved', async ({ p
   await expect(result(page, 1)).toBeVisible()
   await act(page, 2)
   await expect(result(page, 2)).toBeVisible()
-  await expect(page.getByText(/\b(saved|sent)\b/i)).toHaveCount(0)
+  await expect(page.getByText(/\b(saved|sent|deleted)\b/i)).toHaveCount(0)
 })
 
 test('a refused save comes back with its reason, and the next save goes on', async ({ page }) => {
@@ -86,5 +86,6 @@ hold the answer in the test's own `URLProtocol` stub and make the same three che
 
 - Trips of a route: run it on N rows and on 2N rows, and count the database calls. Fail when the count grows. Examples:
   q_max `harness/query-budget.mjs`, banchi `harness/tests/t7/read_budget.py`.
-- Requests of a screen: open it, list its requests, and fail when one address shows twice. Example: banchi
-  `app/tests/request-budget.spec.ts`, which also caps the reads that are out at once.
+- Requests of a screen: open it, list its requests, and fail when one address shows twice. Example: the
+  `BUDGET-<screen>` checks of q_max `harness/browser/verify.test.mjs`. banchi `app/tests/request-budget.spec.ts` holds less:
+  it caps the reads that are out at once, and lets a repeat pass once the first read is answered.

@@ -51,7 +51,7 @@ WCAG level, is not taken on by choice (owner, 2026-11-01 12:23 CST, by triage).
   - `ux-route-trips-budgeted` (P): a route's database trips do not grow with the data.
   - `ux-screen-requests-budgeted` (P): a screen asks for each thing once when it opens.
 - Our reading, not the owner's words, for those eight: the split into rules, the list of acts that wait, and the two
-  budgets (q_max D-716, owner, 2026-10-06). The shared part is the rules, one test in `docs/design/saves.md` and three rows
+  budgets (q_max D-716, owner, 2026-10-06). The shared part is the rules, one test in `docs/design/saves.md` and four rows
   in `compliance-check`. It is no shared code: the three repos run on three stacks, and two already have a line of saves.
   A script that counts the writes was weighed and dropped, because it reads the line that sends and not the press that
   waits: on banchi's Review, the line is in use and a busy flag still drops the next press (refuter, 2026-12-27).

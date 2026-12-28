@@ -226,7 +226,7 @@ Source: q_max D-716 (speed has two budgets) and `harness/query-budget.mjs`; banc
 A screen asks for each thing once when it opens and starts no request that waits on another without need, so it opens in one step.
 Check: a test opens each screen and lists its requests. Pass when no address, query included, shows twice, and a request that
 starts after another one uses its answer. The next page of a list and a read after a save pass.
-Source: q_max D-716 (speed has two budgets); banchi `app/tests/request-budget.spec.ts` (a cap on the reads a screen makes).
+Source: q_max D-716 (speed has two budgets) and its `BUDGET-<screen>` checks in `harness/browser/verify.test.mjs`.
 
 ## Browser and 3D
 
