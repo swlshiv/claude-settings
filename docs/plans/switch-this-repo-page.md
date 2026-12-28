@@ -121,7 +121,7 @@ Gate: A1 to A5 are on stable, and so is the page-check command: `stale_pages.py 
 
 1. The first paste, given at 06:46 CST Dec 25, 2026. It deploys the program, then sets the three `READ_` secrets in one `wrangler secret bulk` call, so the settings are never half set. Run at 11:23 CST Dec 25, 2026: commit cfa6f660, and "3 secrets successfully created". `SEND_ONLY_ADDRS` is still the test address.
 2. Two typed messages. The first is given (15:38 CST Dec 27, 2026): the Q3 reword, the second deploy, and degen's switch as the test. The second is his word for claude-settings' own switch. The test passed on 2026-12-27 (`docs/plans/degen-page-switch.md`).
-3. The second deploy, a paste he runs from a clean checkout at a named commit. It carries A4's settings. The switch needs this one more deploy. Until the mark is set, it opens no Send for claude-settings.
+3. Done at 16:12 CST Dec 27, 2026: the second deploy, his paste. It carries A4's settings. The switch needs no other deploy. Until the mark is set, it opens no Send for claude-settings.
 
 ### Session steps, before triage starts
 
