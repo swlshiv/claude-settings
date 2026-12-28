@@ -699,6 +699,11 @@ def backgrounding_amp(segment: str, tokens, start: int = 0) -> str:
     return jobs[0][0] if jobs else ""
 
 
+# A Windows path with a drive (`C:\Users\x`). Posix shlex reads each backslash as an escape and drops it, so the
+# path's backslashes are doubled first. A path that starts right after a quote is left alone: single quotes keep a backslash.
+_WINDOWS_DRIVE_PATH = re.compile(r"(?<![\w'\"\\])[A-Za-z]:\\[^\s'\"]*")
+
+
 def segment_tokens(segment: str):
     """Tokenize one segment with shlex, or return None when it cannot be parsed.
 
@@ -724,6 +729,8 @@ def segment_tokens(segment: str):
             source = segment   # bash text: shlex keeps its backtick substitutions as they stand
         if "$'" in segment:
             segment = decode_ansi_c(segment)
+        if os.name == "nt":
+            segment = _WINDOWS_DRIVE_PATH.sub(lambda m: m.group().replace("\\", "\\\\"), segment)
         found = _segment_tokens(segment)
     if found is None:
         return None
