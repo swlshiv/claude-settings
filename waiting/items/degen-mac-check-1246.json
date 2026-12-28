@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T00:40:52Z",
+  "alone": true,
+  "context": "Goal: Degen keeps each act that differs per system in one place, merged\nProblem (rule): the check needs a Mac and the free session works on this repo, so may it do this one run in Degen?\nBased on (notes): the adapters lane reports the change is reviewed and linted and merges once this check is green\nDeparts from: a session asks you before work in another repo \u2014 this session runs one Degen check\nWaiting on: the Degen merge; the Mac session runs the check on your yes\nThe run changes no code and posts its own status on the pull request's head.",
+  "home": "adapters-reach-child-repos",
+  "kind": "decision",
+  "n": 1432,
+  "options": [
+    {
+      "gain": "The last check before the merge runs now.",
+      "how": "The session on your computer runs the Degen Mac check once and posts its status.",
+      "id": "run-here",
+      "key": "a",
+      "label": "Yes",
+      "lose": "It uses the Mac's simulators and load while it runs.",
+      "source": "(measured 2026-12-27, the session on your computer reports the target is native-check in the Degen Makefile)"
+    },
+    {
+      "gain": "The Mac stays free of this run.",
+      "how": "The request waits until a Degen session on a Mac takes it.",
+      "id": "wait-degen",
+      "key": "b",
+      "label": "No",
+      "lose": "The change waits for a Degen session on a Mac.",
+      "source": "(measured 2026-12-27, mail c698d0bb1d69 open since 15:46 CST)"
+    }
+  ],
+  "port": false,
+  "rank": 34,
+  "rankAt": "2026-12-28T00:40:52Z",
+  "rankWhy": "It is the last open part of a step you asked for.",
+  "recommended": "a",
+  "ref": "step adapters-reach-child-repos; Degen pull request 1246",
+  "repo": "swlshiv/claude-settings",
+  "short": "Run Degen's Mac check?",
+  "shown": [
+    {
+      "id": "run-here",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "wait-degen",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Run Degen's Mac check for pull request 1246 in this repo's Mac session?",
+  "why": "It is one check that changes no code."
+}
