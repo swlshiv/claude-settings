@@ -2,7 +2,7 @@
  "id": "own-guard-lets-cd-writes-stay",
  "at": "2026-12-28T00:52:00-06:00",
  "title": "The live settings guard stays as it is, for emergency changes",
- "ruling": "Owner, 00:52 CST Dec 28, on card 1444: the guard is not widened. A later check found it already refuses shell writes made after changing into the live copy, and no override lifts that; override frozen-path opens the edit tool by the file's path (mails bfc858bd46f3, 2699c2141e61).",
+ "ruling": "Owner, 00:52 CST Dec 28, on card 1444: the guard is not widened. A later check found it already refuses shell writes made after changing into the live copy, and no override lifts that; override frozen-path opens the edit tool by the file's path (mails bfc858bd46f3, 2699c2141e61). That check was also wrong: some command forms still pass (mail 1324a6e9471a), so card 1446 asks again.",
  "quote": "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right",
  "source": "waiting page card 1444, saved 00:52 CST Dec 28",
  "status": "open",
