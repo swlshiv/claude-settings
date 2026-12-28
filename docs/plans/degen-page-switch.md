@@ -1,26 +1,26 @@
 # Plan: switch degen's waiting page to the hosted page
 
-Status: granted by the owner on 2026-12-27 (his words: decision `page-moves-off-claude-artifacts`, "Order of the switches"), not run. This is the first full test of the page move (decision `page-moves-off-claude-artifacts`, "Order of the switches"). The claude-settings switch has its own plan, `docs/plans/switch-this-repo-page.md`, and runs after this test.
+Status: granted by the owner on 2026-12-27 (his words: decision `page-moves-off-claude-artifacts`, "Order of the switches"). Steps 0 to 11 ran on 2026-12-27, and the test passed. Steps 12 and 13 are open. This is the first full test of the page move (decision `page-moves-off-claude-artifacts`, "Order of the switches"). The claude-settings switch has its own plan, `docs/plans/switch-this-repo-page.md`, and waits for his word.
 
 Read on 2026-12-27: claude-settings main 9f3d5e3e1d; degen `roadmap` 7cb0bf9c7 and `main` 8c285531b.
 
 ## What holds
 
-- degen has 3 open items and 76 saved answers. No saved answer belongs to an open item. It has no `waiting/view.json` and no `waiting/status.json`.
+- degen's live page had 8 open items and 76 saved answers. Its git copy held 3 of the open items. No saved answer belonged to an open item.
 - degen has no custom record branch, and every repo of the org is an allowed address (`skills/waiting-page/host/core.mjs`, line 268).
 - The switch itself needs no code build. The Relayed Grant reword (A6 of `docs/plans/switch-this-repo-page.md`) is built first, from his typed words.
 - This Claude account owns degen's page, `https://claude.ai/artifact/XKHJ4o6Up3BD6tY4f9fbzW`.
 
-## What blocks it
+## What had to come first
 
-- The second deploy. The live program takes sends only for the test address.
-- The old page's code. degen's page copy in git has no "This page has moved" code, so the mark alone would not stop its Send. Republish it first.
+- The second deploy, done at 16:12 CST on 2026-12-27. Before it the live program took sends only for the test address.
+- The old page's code. degen's page copy in git had no "This page has moved" code, so the mark alone would not have stopped its Send. Step 4 republished it first.
 
 ## His acts
 
 1. Done: his typed grants for the Relayed Grant reword, the second deploy, degen's switch and the lift of degen's triage lease.
-2. One paste, the deploy command.
-3. On the phone, after step 8: open the icon, tap the repo name, pick Degen, check the mockup, send one answer, open the Status tab.
+2. Done: one paste, the deploy command.
+3. Done at 18:46 CST on 2026-12-27, on the phone: open the icon, tap the repo name, pick Degen, check the mockup, send one answer, open the Status tab.
 
 He sends or drops any unsent words on degen's old page before step 5. He uses no degen page on another account from then on.
 
@@ -48,6 +48,13 @@ D is a full degen checkout. "Session" is the one session that holds degen's tria
 ## Old pages on other accounts
 
 degen's extras file lists two more pages, one on the outlook account and one on the gmail account. `RESTORE.md` names an older one. All were last built before the freeze code, so each can probably still take a Send that nobody reads. Each may hold a saved answer that git lacks. Before step 5, a session on that account lists its answers, or he says that he saved none there. After the test, a degen pull request drops the two links. Deleting the pages is his choice.
+
+## What the switch showed
+
+- Count the open items on the live page, never in the git copy: the copy was 13 days old and held 3 of 8.
+- Give each option of an item its own mockup file. `store_write.py` refuses two options that share one picture. Items 524 and 525 needed new files, on degen's branch `claude/tg-chats-gone-cards`. Keep that branch until both items are closed.
+- Give `build.py` a live file with `sessions` and `landedPulls`. Without them the Status tab opens with "Steps not read" and "Not read" lines.
+- Cost at the test: 25 requests from 18:35 to 18:55 CST, none failed, at most 7.5 ms of processing time on one.
 
 ## Undo
 
