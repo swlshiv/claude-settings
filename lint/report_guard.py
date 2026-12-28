@@ -2429,7 +2429,7 @@ OWNER_REFUSAL = owner_line(
 LANE_REFUSAL = owner_line(
     "Lane pick guard",
     "a question was asked in a lane session, whose own chat does not reach the owner, and it was not sent to "
-    "its parent")
+    "its parent%s")
 NO_PAGE_NOTE = "pick not sent: this repo has no waiting page"
 NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 # Once the question is on the page, the reply cites the item by its id and names no item number,
@@ -3016,17 +3016,37 @@ def _is_page_writer(root):
 MAILED_TO_TRIAGE = object()
 
 
+def _triage_addr(root):
+    """The triage role address of the checkout `root`, or None with no checkout, no origin or no readable address.
+    Cost: one read of the git config; no process."""
+    if not root:
+        return None
+    # A raise here would drop the whole refusal at the caller, so an address that cannot be read is no address.
+    try:
+        _hooks_on_path()
+        from mail import page_addr
+        page = page_addr(root)
+    except Exception:
+        return None
+    return "%s/%s" % (page, PAGE_WRITER_ROLE) if page else None
+
+
+def _mail_fact(root, parent=None):
+    """The words of a refusal that name the addresses where a `mail send` counts, or "" with no triage address. A parent
+    that is not a cloud session has no `cloud/` address."""
+    role = _triage_addr(root)
+    if not role:
+        return ""
+    cloud = ["cloud/" + parent] if parent and parent.startswith("session_") else []
+    return "; a `mail send` to %s counts as that send" % " or ".join(cloud + [role])
+
+
 def _mailed(records, root):
     """{tool_use id: the targets its mail named} for each `mail send` shown `sent` (_transcript.mail_sends), with
     MAILED_TO_TRIAGE for a mail to the triage role address of the checkout `root`. Cost: with mail, one read of the git
     config; no process."""
     sends = mail_sends(records)
-    role = None
-    if sends and root:
-        _hooks_on_path()
-        from mail import page_addr
-        page = page_addr(root)
-        role = "%s/%s" % (page, PAGE_WRITER_ROLE) if page else None
+    role = _triage_addr(root) if sends else None
     return {use_id: set().union(*(mail_targets(addr) | ({MAILED_TO_TRIAGE} if addr == role else set())
                                   for _, addr in lines)) for use_id, lines in sends.items()}
 
@@ -3223,7 +3243,7 @@ def _question_route(records, turn, hook, text=None):
                 return "", ""
             # A held send to the parent was made, only queued: the lane text must not say it was not sent.
             sent_held = any(t & to_parent and u.get("id") in held for u, t in zip(uses, sends))
-            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
+            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL % _mail_fact(repo_root(hook.get("cwd")), parent)), ""
     if sent_to_writer:
         return form, ""
     root = repo_root(hook.get("cwd"))
@@ -3266,7 +3286,7 @@ def _question_route(records, turn, hook, text=None):
                "the waiting page is %s" % (layout.PAGE_WRITER_KEY, layout.layout().get("extras"), remedy, page))
     else:
         who = "the page writer is not known to this session; the waiting page is " + page
-    return OWNER_REFUSAL % (who + "; " + QUEUED_FACT if queued else who), ""
+    return OWNER_REFUSAL % ((who + "; " + QUEUED_FACT if queued else who) + _mail_fact(root)), ""
 
 
 # rewrite-cite-predates-ruling: a sentence that says a decision was rewritten for a ruling. See the module docstring.

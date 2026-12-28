@@ -223,9 +223,14 @@ def message_status(env, mid):
     """('open', None), ('taken', (addr, time) or None) or ('unknown', None) for one id under any folder: the receipt of a
     send (decision session-messages, "Receipt"). `addr` is the folder's address, as `take` writes it. The id is matched
     by exact basename, so a folder of any depth is found. No write to the store."""
+    return receipt(env, mid)[:2]
+
+
+def receipt(env, mid):
+    """message_status, plus the sender's address of a taken message (None when unread)."""
     tip = sync(env, None)
     if not tip:
-        return "unknown", None
+        return "unknown", None, None
     cache = cache_path(env)
     name = "/%s.md" % mid
     paths = must(["ls-tree", "-r", "-z", "--name-only", "--full-tree", tip], env, cache).split("\0")
@@ -234,8 +239,10 @@ def message_status(env, mid):
     if hits["done"]:
         text = must(["show", "%s:%s" % (tip, hits["done"][0])], env, cache)
         stamped = [m for m in map(TAKEN_BY.match, text.splitlines()) if m]
-        return "taken", ((stamped[-1].group(1), stamped[-1].group(2)) if stamped else None)
-    return ("open", None) if hits["mail"] else ("unknown", None)
+        head = HEADER.match(text)
+        taker = (stamped[-1].group(1), stamped[-1].group(2)) if stamped else None
+        return "taken", taker, (head.group(2) if head else None)
+    return ("open" if hits["mail"] else "unknown"), None, None
 
 
 def commit_tree(env, tip, adds, removes, message):
