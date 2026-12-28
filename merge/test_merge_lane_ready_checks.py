@@ -386,17 +386,33 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
                     self.on("feat", {"more-%d.txt" % i: "a commit the lint never read\n"})
                 if fails:
                     self.use_ci_job([("FAIL", READY_WITH_ACTION[0]), *(("PASS", name) for name in READY_WITH_ACTION[1:])], 1)
+                ran = len(self.lint_calls())
                 rc, out = self.pre_ready()
                 self.assertEqual(self.host.posted, [], "--ready posted a comment for a head with no PASS to add the line to: " + out)
                 if not fails:
-                    self.assertIn("--lane-lint 7", out, "--ready does not say to run the lane lint first: " + out)
+                    self.assertNotEqual(rc, 0, "with no lane-lint PASS and no CI, --ready went on: " + out)
+                    self.assertEqual(len(self.lint_calls()), ran, "with no lane-lint PASS and no CI, a ready row still ran: " + out)
+                    self.assertEqual(verdict_lines(out), [], "with no lane-lint PASS and no CI, a row verdict was printed: " + out)
+                    self.assertEqual(self.host.readies, [], "a head with no lane-lint PASS was marked ready: " + out)
+                    self.assertEqual(len([line for line in out.splitlines() if "--lane-lint 7" in line]), 1,
+                                     "want the one remedy, the lane lint: " + out)
                     self.assertNotEqual(self.join_refusal(), "", "the join counts a head with no lane-lint PASS of its own: " + out)
-                if lint is None:
-                    lines = out.splitlines()
-                    told = [at for at, line in enumerate(lines) if "--lane-lint 7" in line]
-                    rows = [at for at, line in enumerate(lines) if line in verdict_lines(out)]
-                    self.assertTrue(rows, "premise: no row printed a verdict line: " + out)
-                    self.assertLess(told[0], rows[0], "with no lane-lint PASS, the lane lint is named only after the rows ran: " + out)
+        with self.subTest("control: the PASS could not be read, so today's path runs and says unknown"):
+            self.host.posted, self.host.readies[:], self.host.draft, self.host.comments = [], [], True, []
+            self.use_ci_job([("PASS", name) for name in READY_WITH_ACTION], 0)
+            ran = len(self.lint_calls())
+            with unittest.mock.patch.object(self.host, "issue_comments", side_effect=merge.Stop("HTTP 502: the comments read failed")):
+                rc, out = self.pre_ready()
+            self.assertGreater(len(self.lint_calls()), ran, "a PASS read that failed was taken as no PASS, so no row ran: " + out)
+            self.assertIn("could not be read", out, "a PASS read that failed is not named as unknown: " + out)
+        with self.subTest("control: a repo whose CI is on runs its rows with no lane-lint PASS"):
+            self.host.posted, self.host.readies[:], self.host.draft, self.host.comments = [], [], True, []
+            self.declare(list(READY_WITH_ACTION))
+            self.use_ci_job([("PASS", name) for name in READY_WITH_ACTION], 0)
+            ran = len(self.lint_calls())
+            rc, out = self.pre_ready()
+            self.assertEqual(rc, 0, "a repo with CI stopped at a missing lane-lint PASS: " + out)
+            self.assertGreater(len(self.lint_calls()), ran, "a repo with CI ran no ready row: " + out)
 
     def test_a_draft_under_none_posts_the_ready_line_on_a_head_a_pass_carries_to(self):
         self.none_draft()

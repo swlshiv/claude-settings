@@ -1065,6 +1065,20 @@ import { readFileSync } from 'node:fs';
 
 test('value', () => assert.strictEqual(readFileSync('src/value.txt', 'utf8').trim(), '2'));
 """
+# A suite with its own runner: it prints one `FAIL <case name>` line per failed case, as hooks/case_runner_test.py does. %s: the cases,
+# (name, the value widget() must return); an empty name prints a bare `FAIL`, so the output holds no case name.
+PRINTED_SUITE = """import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+import widgets
+
+failed = [name for name, want in %s if widgets.widget() != want]
+for name in failed:
+    print(("FAIL " + name).strip())
+sys.exit(1 if failed else 0)
+"""
+DELTA = "lint/test_delta.py"
 ALPHA, BETA, CRASH, OFF_LINUX, NODE_SUITE = ("lint/test_alpha.py", "lint/test_beta.py", "lint/test_crash.py", "lint/test_win.py",
                                              "lint/test_gamma.mjs")
 FIXTURE_CHECKS = """name: fixture checks
@@ -1078,6 +1092,7 @@ jobs:
       - run: python3 lint/test_crash.py
       - run: node --test lint/test_gamma.mjs
       - run: node --test skills/plain-english-map/tests/typescript-home.test.mjs
+      - run: python3 lint/test_delta.py
   windows:
     runs-on: windows-latest
     steps:
@@ -1352,6 +1367,34 @@ class PendingRedRunsCase(Fixture):
         for sha, name in ((passed_before, BETA), (new_class, CRASH + " WidgetCase")):
             with self.subTest(control=name):
                 self.assertEqual(self.line_of(sha, out), "%s %s: assert" % (sha[:7], name), out)
+
+    def test_a_new_red_case_is_proof_beside_one_that_was_red_at_the_parent(self):
+        """Where the runner prints case names, each case that fails now is compared with the same case at the parent: one new red
+        proves the line, and the cases red at the parent too are listed. Controls: every red case red at the parent, and output
+        with no case name, are refused."""
+        unittest_old = MARKED_SUITE % self.mark(ALPHA)
+        unittest_new = unittest_old.replace('if __name__ == "__main__":', "class GadgetCase(unittest.TestCase):\n    def test_widget(self):\n"
+                                            "        self.assertEqual(widgets.widget(), 3)\n\n\n" 'if __name__ == "__main__":')
+        old_case, new_case, green_case, unnamed = ("CI01 old case", 2), ("CI02 new case", 3), ("CI03 green case", 1), ("", 2)
+        self.start({ALPHA: unittest_old, BETA: PRINTED_SUITE % [old_case], CRASH: PRINTED_SUITE % [old_case], DELTA: PRINTED_SUITE % [unnamed]})
+        same_method = self.pend(ALPHA, text=unittest_new)
+        printed = self.pend(BETA, text=PRINTED_SUITE % [old_case, new_case])
+        none_new = self.pend(CRASH, text=PRINTED_SUITE % [old_case, green_case])
+        no_names = self.pend(DELTA, text=PRINTED_SUITE % [unnamed, ("", 3)])
+        rc, out = self.prove()
+        for sha, rel, listed, new in ((same_method, ALPHA, ("WidgetCase", "test_widget"), "GadgetCase"), (printed, BETA, ("CI01 old case",), "CI02")):
+            with self.subTest(new_red=rel):
+                text = self.line_of(sha, out)
+                self.assertFalse(text.startswith("FAIL:"), "a line with a new red case was refused:\n" + out)
+                self.assertIn(rel + ": assert", text, out)
+                for word in listed:
+                    self.assertIn(word, text, "the line does not list the case that was red at the parent too: " + text)
+                self.assertNotIn(new, text, "the line lists the new case as red at the parent: " + text)
+        for sha, label in ((none_new, "every red case is red at the parent"), (no_names, "no case name in the output")):
+            with self.subTest(control=label):
+                text = self.line_of(sha, out)
+                self.assertTrue(text.startswith("FAIL:") and "parent" in text, "want the refusal of a run red at the parent: " + text)
+        self.assertEqual(rc, 1, out)
 
     def test_a_file_red_at_the_parent_is_reported_once_and_not_also_at_head(self):
         sha = self.pend_on_a_file_red_at_the_parent()
