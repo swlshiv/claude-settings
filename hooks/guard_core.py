@@ -699,9 +699,25 @@ def backgrounding_amp(segment: str, tokens, start: int = 0) -> str:
     return jobs[0][0] if jobs else ""
 
 
-# A Windows path with a drive (`C:\Users\x`). Posix shlex reads each backslash as an escape and drops it, so the
-# path's backslashes are doubled first. A path that starts right after a quote is left alone: single quotes keep a backslash.
-_WINDOWS_DRIVE_PATH = re.compile(r"(?<![\w'\"\\])[A-Za-z]:\\[^\s'\"]*")
+# A Windows path with a drive (`C:\Users\x`).
+_WINDOWS_DRIVE_PATH = re.compile(r"(?<![\w\\])[A-Za-z]:\\[^\s'\"]*")
+_LONE_BACKSLASH = re.compile(r"(?<!\\)\\(?!\\)")
+
+
+def _double_drive_paths(segment: str) -> str:
+    """`segment` with each lone backslash of an unquoted drive path doubled. Posix shlex reads a backslash as an escape
+    and drops it, so `C:\\Users\\x` would read as `C:Usersx`. A path inside quotes is left to shlex (single quotes keep
+    the backslash, double quotes keep it before an ordinary letter), and a backslash already doubled stays as it is."""
+    quote = {index: q for index, _char, q in walk_quotes(segment)}
+    out, last = [], 0
+    for match in _WINDOWS_DRIVE_PATH.finditer(segment):
+        if quote.get(match.start()):
+            continue
+        out.append(segment[last:match.start()])
+        out.append(_LONE_BACKSLASH.sub(lambda _m: "\\\\", match.group()))
+        last = match.end()
+    out.append(segment[last:])
+    return "".join(out)
 
 
 def segment_tokens(segment: str):
@@ -730,7 +746,7 @@ def segment_tokens(segment: str):
         if "$'" in segment:
             segment = decode_ansi_c(segment)
         if os.name == "nt":
-            segment = _WINDOWS_DRIVE_PATH.sub(lambda m: m.group().replace("\\", "\\\\"), segment)
+            segment = _double_drive_paths(segment)
         found = _segment_tokens(segment)
     if found is None:
         return None
