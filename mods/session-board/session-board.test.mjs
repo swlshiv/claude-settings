@@ -2467,6 +2467,60 @@ async function stoppedRow() {
   return { s, resumeShown }
 }
 
+// The do-not-wake mark (decision session-messages, "The doorbell: mail wait"): the file `mail peek` reads (hooks/mail.py
+// hold_path). $.fs has no delete, so the removal is a python start, faked here as the file's delete.
+const HOLD = '/home/u/.claude/state/do-not-wake/' + ID
+async function holdHost({ env = { HOME: '/home/u', MAILBOX_REPO: 'repo' }, ...opts } = {}) {
+  const h = await brakeHost({ env, ...opts })
+  h.python = argv => {
+    if (!argv.join(' ').includes('os.remove')) return pyOk()(argv)
+    h.files.delete(argv.at(-1))
+    return { exitCode: 0, stdout: '', stderr: '' }
+  }
+  await settle()
+  return h
+}
+const holdWrites = h => h.fileWrites.filter(p => p === HOLD).length
+
+await test('do-not-wake mark: a safe stop writes it, a beat does not write it again, and the person\'s prompt removes it', async () => {
+  const h = await holdHost()
+  same(h.files.has(HOLD), false, 'no mark before the stop')
+  await safe(h, '')
+  same(h.files.has(HOLD), true, 'the mark stands after the stop')
+  await tickBeat(h)
+  same(holdWrites(h), 1, 'writes of an unchanged mark')
+  await submit(h, 'check the build log', 'composer')
+  await settle()
+  same(h.files.has(HOLD), false, 'the mark is gone once the stop ends')
+})
+
+await test('do-not-wake mark: written while the level is at or over the wind-down line, and removed when it is under', async () => {
+  const h = await holdHost()
+  h.store.set('usage:' + OTHER, { at: NOW, windows: [seven(95)] }) // a peer's reading: the limit is the account's
+  await tickBeat(h)
+  same(h.files.has(HOLD), true, 'the mark stands over the line')
+  h.store.set('usage:' + OTHER, { at: NOW, windows: [seven(10)] })
+  await tickBeat(h)
+  same(h.files.has(HOLD), false, 'the mark is gone under the line')
+})
+
+await test('do-not-wake mark: session end removes it, and so does an end for a resume', async () => {
+  for (const reason of ['other', 'resume']) {
+    const h = await holdHost()
+    await safe(h, '')
+    same(h.files.has(HOLD), true, `${reason}: the mark before the end`)
+    await fire(h, 'session.end', { sessionId: ID, reason })
+    same(h.files.has(HOLD), false, `${reason}: the mark left after the end`)
+  }
+})
+
+await test('do-not-wake mark: with no mailbox it has no reader, and a safe stop writes none', async () => {
+  const h = await holdHost({ env: { HOME: '/home/u' } })
+  await safe(h, '')
+  await tickBeat(h)
+  same(holdWrites(h), 0, 'mark writes with no mailbox')
+})
+
 await test('stopped mark: a prompt the person types (composer, bridge) clears it; an sdk prompt (child-session note, CI event, auto-resume), a plugin, notice, peer, schedule or continuation prompt keeps it; a turn start alone clears nothing; Resume all stopped sends the cleared session nothing', async () => {
   // One prompt per origin, each to its own stopped session. The first row, the person's own, is the green control.
   const rows = [
@@ -5786,74 +5840,6 @@ await test('agent-mcp-kind: an agent MCP call the matcher does not name is refus
   } finally {
     rmSync(config, { recursive: true, force: true })
   }
-})
-
-// The mail check on the beat (decision session-messages, "The doorbell: mail wait"): the mod is a local session's watcher.
-const MAIL_KEY = 'pc/box/o-r/' + ID + '/0a1b2c3d4e01'
-const mailLine = 'mail: new 0a1b2c3d4e01 from x kind inform; read: `mail read`'
-async function mailHost(opts = {}) {
-  const answer = { tip: 't1', lines: [mailLine], keys: [MAIL_KEY] }
-  const h = await start({ env: { MAILBOX_REPO: 'repo', HOME: '/home/u' }, python: argv => ({ exitCode: 0, stdout: argv.includes('peek') ? JSON.stringify(answer) + '\n' : '', stderr: '' }), ...opts })
-  await fire(h, 'session.start', {})
-  await settle()
-  return h
-}
-const mailCalls = (h, verb) => h.pythonCalls.filter(a => a.includes(verb))
-
-await test('mail: an idle beat sends new mail as one plugin prompt, marks it after, and reads nothing again while the tip stands', async () => {
-  const h = await mailHost()
-  await tickBeat(h)
-  same(h.submits.map(s => [s.text.includes(mailLine), s.asUser]), [[true, undefined]], 'one prompt, not as the person')
-  same(mailCalls(h, 'mark').map(a => a.at(-1)), [MAIL_KEY], 'the id is marked after the submit')
-  same(h.store.get('mailtip'), { tip: 't1', at: NOW }, 'the tip is shared')
-  await tickBeat(h)
-  same(mailCalls(h, 'peek').length, 1, 'a fresh equal tip starts no process')
-  h.now = NOW + lib.HEARTBEAT_MS
-  await tickBeat(h)
-  same(mailCalls(h, 'peek').length, 2, 'a stale tip is checked again')
-  same(mailCalls(h, 'peek')[1].slice(-2), ['--tip', 't1'], 'the last tip goes with the check')
-})
-
-await test('mail: a refused submit marks nothing and the next beat tries again', async () => {
-  const h = await mailHost({ submitFails: true })
-  await tickBeat(h)
-  same(mailCalls(h, 'mark'), [], 'nothing marked')
-  h.submitFails = false
-  await tickBeat(h)
-  same(h.submits.length, 1, 'sent on the next beat')
-})
-
-await test('mail: nothing is checked in a working turn, a cloud session, with no mailbox, after a stop, or over the wind-down line', async () => {
-  const usage = { at: NOW, windows: [{ kind: 'seven_day', percentUsed: 95, resetsAt: '2999-01-01T00:00:00Z' }] }
-  const cases = {
-    working: await mailHost(),
-    cloud: await mailHost({ env: { MAILBOX_REPO: 'repo', HOME: '/home/u', CLAUDE_CODE_REMOTE: 'true' } }),
-    nobox: await mailHost({ env: { HOME: '/home/u' } }),
-    stopped: await mailHost({ seed: [['stopped:' + ID, { at: NOW }]] }),
-    braked: await mailHost({ seed: [['usage:' + OTHER, usage]] }),
-  }
-  await fire(cases.working, 'turn.start', { text: '', turnId: 't1' })
-  for (const [name, h] of Object.entries(cases)) {
-    await tickBeat(h)
-    same([mailCalls(h, 'peek').length, h.submits.length], [0, 0], name)
-  }
-})
-
-await test('mail: a check that cannot read (exit 2) sends nothing and keeps looking', async () => {
-  const h = await mailHost({ python: () => ({ exitCode: 2, stdout: '', stderr: 'mail unknown: x' }) })
-  await tickBeat(h)
-  await tickBeat(h)
-  same([mailCalls(h, 'peek').length, h.submits.length], [2, 0], 'two checks, no prompt')
-})
-
-await test('mail: a turn may change the session\'s folder or leases, so the check after it asks again with no last tip', async () => {
-  const h = await mailHost()
-  await tickBeat(h)
-  await fire(h, 'turn.start', { text: '', turnId: 't1' })
-  await fire(h, 'turn.complete', { durationMs: 1000, isAborted: false, turnId: 't1' })
-  await settle()
-  await tickBeat(h)
-  same(mailCalls(h, 'peek').map(a => a.includes('--tip')), [false, false], 'no tip goes with the check after a turn')
 })
 
 const fails =results.filter(r => r.startsWith('FAIL')).length
