@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4af257e5ff35ea29f090ba6e72f113e2cabcac52
+Built from commit e6aafc8a0e8f45a6c615ce42ab3f6e8f13b5b871
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -606,7 +606,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-silent-undo-reads` | The hand row `silent-undo` audits history for lost lines and reversals only, so a revived note and a lost owner quote pass. | [`docs/debts/child-silent-undo-reads.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-silent-undo-reads.md) |
 | `child-stale-cites` | The rule: No tracked Markdown line names a file or Python name that is gone (stale-cites-at-merge). | [`docs/debts/child-stale-cites.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-stale-cites.md) |
 | `child-test-config-dir` | A child test that removes `CLAUDE_CONFIG_DIR` at import reads the owner's real config folder, and no strict row reads it. | [`docs/debts/child-test-config-dir.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-config-dir.md) |
-| `child-test-map-gaps` | The rule: Each repo's tests are split and mapped, so no file picks more than half of them and each path has a test. | [`docs/debts/child-test-map-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-map-gaps.md) |
+| `child-test-map-gaps` | A strict run asks about every code file. | [`docs/debts/child-test-map-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-map-gaps.md) |
 | `child-test-retries` | The rule: An unfixable flaky test is deleted, never given a retry (test-practices P6, every test and CI run). | [`docs/debts/child-test-retries.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-retries.md) |
 | `child-tests-read-clock` | The rule: An assert never reads the real date or time zone. | [`docs/debts/child-tests-read-clock.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-tests-read-clock.md) |
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) exports the push-skip action's `base` as a job output, but no snippet passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
