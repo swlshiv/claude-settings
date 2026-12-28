@@ -1118,10 +1118,10 @@ SYNTH_AT = datetime.datetime.fromisoformat(SYNTH)
 # scheduled or agent text grants nothing). The owner's typed words carry OWNER_SOURCE, the value the plain asks read as the owner.
 NON_OWNER_SOURCES = ("agent", "loop_wakeup", "schedule_wakeup", "poll_event", "sdk")
 OWNER_SOURCE = "user"
-SHARE_TOTAL = 10 ** 6  # the CPU ticks in one fake window: integer counts, so a share of 0.8 is exactly 0.8
-Run = collections.namedtuple("Run", "returned said sleeps reads end windows timed_out said_at why")  # one wait: returned at all, the lines said, the sleeps, the reads, the end, the windows asked for (window_s, platform), whether CpuWaitTimeout ended it, the fake second each line was said, the words of that timeout
-WIN32 = "win32"  # the platform whose CPU reading is the Busy share from GetSystemTimes (hooks/guard_load_brake.py read_busy_fraction)
-WIN_BUSY_LIMIT = 0.8  # a fixture Busy row for win32: a stand-in, not the owner's value (hooks/limits.json has no win32 row)
+READ_SPAN_S = 0.8  # the fake time of one Windows read: 5 samples, 4 gaps of 0.2 s
+Run = collections.namedtuple("Run", "returned said sleeps reads end windows timed_out said_at why")  # one wait: returned at all, the lines said, the sleeps, the reads, the end, the Windows reads asked for (samples, gap_s, platform), whether CpuWaitTimeout ended it, the fake second each line was said, the words of that timeout
+WIN32 = "win32"  # the platform whose CPU reading is the runnable threads per CPU (hooks/guard_load_brake.py read_run_queue_per_cpu)
+WIN_BUSY_LIMIT = 4.0  # a fixture Busy row for win32 in load per CPU: the owner's 4.0 (hooks/limits.json load-per-cpu-win32)
 
 
 class Parked(BaseException):
@@ -1160,12 +1160,12 @@ class CpuWaitHarness(unittest.TestCase):
     def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None, win_row=WIN_BUSY_LIMIT,
                  host=None, poll=None, limit_s=None, via_queue=False, stand_in=None, memory=None, swap=None):
         """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
-        5-minute load per CPU at fake second s, or, on platform "win32", the Busy share of the CPU at fake second s. `after(n)` runs
+        5-minute load per CPU at fake second s, or, on platform "win32", the runnable threads per CPU at fake second s. `after(n)` runs
         inside the fake sleep after its n-th poll, so a case can type a grant while the wait waits. `cap` parks the wait: the fake
         sleep raises Parked after that many polls. `pid` and `ppid` stand in for this process's ids, so a case can play a spender,
         its child and an unrelated process. A win32 run calls wait_for_cpu as the callers do: no reader, platform win32 passed in.
-        Its default reader is the real read_busy_fraction, fed two fake samples (the share at the window's start, SHARE_TOTAL
-        ticks) and a fake window that moves the clock; each window asked for is recorded as (window_s, platform). `host` is the
+        Its default reader is read_run_queue_per_cpu, replaced by a fake that returns the load at the fake second and moves the clock
+        READ_SPAN_S; each read asked for is recorded as (samples, gap_s, platform). `host` is the
         value patched into sys.platform (win32 on a win32 run), so a case runs on any host. `poll` and `limit_s` go to the wait.
         `memory(s)` is the brake's critical-pressure reading at fake second s (False when left out, so no case reads this Mac's).
         `swap()` is the brake's swap-used read in GB (None, unread, when left out).
@@ -1175,21 +1175,18 @@ class CpuWaitHarness(unittest.TestCase):
         import guard_load_brake
         import limits
         clock, said, said_at, sleeps, reads, windows = [0.0], [], [], [], [], []
-        real_window = guard_load_brake.read_busy_fraction
 
         def read():
             reads.append(clock[0])
             return load_at(clock[0])
 
-        def window_read(window_s=None, sample=None, sleep=None, platform=None):
-            windows.append((window_s, platform))
+        def window_read(samples=None, gap_s=None, platform=None, **more):
+            # The reader's own cost: its samples span (samples - 1) gaps of fake time, so the clock moves as a real read would.
+            windows.append((samples, gap_s, platform))
             reads.append(clock[0])
-            idle = round(SHARE_TOTAL * (1 - load_at(clock[0])))
-            pair = iter([(0, 0, 0), (idle, idle, SHARE_TOTAL - idle)])
-
-            def window_sleep(seconds):
-                clock[0] += seconds
-            return real_window(window_s, sample=lambda: next(pair), sleep=window_sleep, platform=platform)
+            value = load_at(clock[0])
+            clock[0] += READ_SPAN_S
+            return value
 
         def sleep(seconds):
             sleeps.append(seconds)
@@ -1220,7 +1217,7 @@ class CpuWaitHarness(unittest.TestCase):
             patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
         if platform == WIN32:
             patches += [mock.patch.object(limits, "platform_limit", win_rows),
-                        mock.patch.object(guard_load_brake, "read_busy_fraction", window_read, create=True)]
+                        mock.patch.object(guard_load_brake, "read_run_queue_per_cpu", window_read, create=True)]
         if host is not None or platform == WIN32:
             patches.append(mock.patch.object(sys, "platform", host or WIN32))
         if via_queue:
@@ -1324,70 +1321,69 @@ class SharedCpuWaitTest(CpuWaitHarness):
             run = self.wait_run(load_at, platform=WIN32, **kwargs)
         return run, started, self.config_files() - before
 
-    def test_win32_a_busy_share_over_the_limit_holds_the_wait_with_its_waiting_line(self):
-        """On Windows the wait reads the Busy share of the CPU and holds while it is at or over the win32 Busy row (decision
+    def test_win32_a_load_per_cpu_over_the_limit_holds_the_wait_with_its_waiting_line(self):
+        """On Windows the wait reads the load per CPU of the CPU and holds while it is at or over the win32 Busy row (decision
         machine-load-brake). The wait says the existing waiting line."""
-        run = self.wait_run(lambda s: 0.9, platform=WIN32, cap=3)
-        self.assertTrue(run.sleeps, "the wait did not hold at a Windows busy share of 0.9, over the fixture Busy row %s: it returned "
+        run = self.wait_run(lambda s: 4.5, platform=WIN32, cap=3)
+        self.assertTrue(run.sleeps, "the wait did not hold at a Windows load per CPU of 4.5, over the fixture Busy row %s: it returned "
                         "at once, so the wait does not read the Windows CPU" % WIN_BUSY_LIMIT)
         self.assertEqual(len(run.said), 1, "the wait said %d lines at its start, want the one waiting line: %s" % (len(run.said), run.said))
         self.assertTrue(run.said[0].startswith("waiting:"), "the wait's first line is not the existing waiting line: %s" % run.said[0])
 
-    def test_win32_a_busy_share_at_the_limit_holds_the_wait(self):
+    def test_win32_a_load_per_cpu_at_the_limit_holds_the_wait(self):
         """The Busy row holds at or over, as on darwin: a share equal to the row is over."""
         run = self.wait_run(lambda s: WIN_BUSY_LIMIT, platform=WIN32, cap=3)
-        self.assertTrue(run.sleeps, "the wait did not hold at a Windows busy share equal to the fixture Busy row %s: at or over must hold"
+        self.assertTrue(run.sleeps, "the wait did not hold at a Windows load per CPU equal to the fixture Busy row %s: at or over must hold"
                         % WIN_BUSY_LIMIT)
 
-    def test_win32_the_wait_returns_once_the_busy_share_falls_under_the_limit(self):
-        said, slept, end = self.wait(lambda s: 0.9 if s < 60 else 0.5, platform=WIN32)
-        self.assertTrue(slept, "the wait did not hold at a Windows busy share of 0.9 before the fall at 60 s, so no release is shown")
-        self.assertGreaterEqual(end, 60, "the wait returned at fake second %s, before the busy share fell at 60 s" % end)
+    def test_win32_the_wait_returns_once_the_load_per_cpu_falls_under_the_limit(self):
+        said, slept, end = self.wait(lambda s: 4.5 if s < 60 else 0.5, platform=WIN32)
+        self.assertTrue(slept, "the wait did not hold at a Windows load per CPU of 4.5 before the fall at 60 s, so no release is shown")
+        self.assertGreaterEqual(end, 60, "the wait returned at fake second %s, before the load per CPU fell at 60 s" % end)
         self.assertLessEqual(end, 120, "the wait returned at fake second %s, two polls or more after the fall at 60 s" % end)
 
-    def test_win32_control_a_busy_share_under_the_limit_returns_at_once(self):
-        said, slept, _ = self.wait(lambda s: 0.5, platform=WIN32)
-        self.assertEqual(slept, [], "the wait slept at a Windows busy share of 0.5, under the fixture Busy row %s" % WIN_BUSY_LIMIT)
-        self.assertEqual(said, [], "the wait said a line at a Windows busy share of 0.5: %s" % said)
+    def test_win32_control_a_load_per_cpu_under_the_limit_returns_at_once(self):
+        said, slept, _ = self.wait(lambda s: 2.0, platform=WIN32)
+        self.assertEqual(slept, [], "the wait slept at a Windows load per CPU of 2.0, under the fixture Busy row %s" % WIN_BUSY_LIMIT)
+        self.assertEqual(said, [], "the wait said a line at a Windows load per CPU of 2.0: %s" % said)
 
-    def test_win32_the_default_reader_is_asked_for_a_one_second_window(self):
-        """The wait reads the Busy share over a window of 1.0 s (CPU_WINDOW_S): each read is two samples that far apart. It hands
-        the reader the platform win32, because read_busy_fraction gives no share off Windows unless it is handed one."""
-        run = self.wait_run(lambda s: 0.5, platform=WIN32)
-        self.assertTrue(run.windows, "the wait read no Windows busy share: the default reader was never asked for a window")
-        self.assertEqual(run.windows[0][0], 1.0, "the wait asked for a window of %r s, want 1.0 s" % (run.windows[0][0],))
-        self.assertEqual(run.windows[0][1], WIN32, "the wait asked the reader for a share with platform %r, want 'win32': off "
-                         "Windows read_busy_fraction gives no share without it" % (run.windows[0][1],))
+    def test_win32_the_default_reader_is_asked_for_five_samples_200_ms_apart(self):
+        """The wait reads the runnable threads per CPU as the mean of 5 samples 200 ms apart, and hands the reader the platform
+        win32, because read_run_queue_per_cpu gives no reading off Windows unless it is handed one."""
+        run = self.wait_run(lambda s: 2.0, platform=WIN32)
+        self.assertTrue(run.windows, "the wait read no Windows run queue: the default reader was never asked")
+        self.assertEqual(run.windows[0], (5, 0.2, WIN32), "the wait asked for (samples, gap_s, platform) %r, want (5, 0.2, 'win32')"
+                         % (run.windows[0],))
 
-    def test_win32_control_no_busy_row_reads_no_share_and_never_waits(self):
+    def test_win32_control_no_busy_row_reads_no_load_and_never_waits(self):
         """With no win32 row the brake judges no CPU, so the wait reads nothing: a read would cost a window of sleep on every Windows
         lint and ready check."""
         run = self.wait_run(lambda s: 9.0, platform=WIN32, win_row=None)
-        self.assertEqual(run.windows, [], "the wait read a Windows busy share with no win32 row: %s" % (run.windows,))
+        self.assertEqual(run.windows, [], "the wait read a Windows load per CPU with no win32 row: %s" % (run.windows,))
         self.assertEqual(run.sleeps, [], "the wait slept with no win32 row: %s" % (run.sleeps,))
         self.assertEqual(run.said, [], "the wait said a line with no win32 row: %s" % (run.said,))
 
     def test_win32_control_a_wait_under_the_limit_starts_no_child_and_makes_no_file(self):
         """The wait takes nothing (owner ruled no per-machine pass lock, #4130): under the Busy row it starts no process and makes no file."""
-        _, started, made = self.wait_cost(lambda s: 0.5)
+        _, started, made = self.wait_cost(lambda s: 2.0)
         self.assertEqual(started, [], "the wait under the Busy row started %d child process(es): %r" % (len(started), started[:3]))
         self.assertEqual(made, set(), "the wait under the Busy row made %d file(s): %s" % (len(made), sorted(made)[:3]))
 
     def test_win32_a_wait_over_the_limit_starts_no_child_and_writes_only_the_guard_log_row(self):
         """Over the Busy row the wait starts no process and makes one file: the guard.log row each waiting line lands in."""
-        run, started, made = self.wait_cost(lambda s: 0.9, cap=3)
-        self.assertTrue(run.said, "the wait said no line at a Windows busy share of 0.9, so no row is shown: the wait did not hold")
+        run, started, made = self.wait_cost(lambda s: 4.5, cap=3)
+        self.assertTrue(run.said, "the wait said no line at a Windows load per CPU of 4.5, so no row is shown: the wait did not hold")
         self.assertEqual(started, [], "the wait over the Busy row started %d child process(es): %r" % (len(started), started[:3]))
         self.assertEqual(made, {"guard.log"}, "the wait over the Busy row made %s, want only the guard.log row" % (sorted(made)[:3],))
 
-    def test_win32_the_share_is_read_through_the_platform_on_a_host_that_is_not_windows(self):
-        """The wait is handed platform win32 on a Linux host: the reader gives the Windows share, so the wait holds at a busy share
-        over the row. read_busy_fraction gives no share off Windows unless it is handed the platform."""
-        run = self.wait_run(lambda s: 0.9, platform=WIN32, host="linux", cap=3)
-        self.assertTrue(run.windows, "the wait read no busy share on a linux host with platform win32: the reader was never asked")
-        self.assertEqual(run.windows[0][1], WIN32, "the reader was asked with platform %r on a linux host, want 'win32'"
-                         % (run.windows[0][1],))
-        self.assertTrue(run.sleeps, "the wait did not hold at a busy share of 0.9 on a linux host with platform win32, over the row %s"
+    def test_win32_the_load_is_read_through_the_platform_on_a_host_that_is_not_windows(self):
+        """The wait is handed platform win32 on a Linux host: the reader gives the Windows reading, so the wait holds at a load per CPU
+        over the row. read_run_queue_per_cpu gives no reading off Windows unless it is handed the platform."""
+        run = self.wait_run(lambda s: 4.5, platform=WIN32, host="linux", cap=3)
+        self.assertTrue(run.windows, "the wait read no load per CPU on a linux host with platform win32: the reader was never asked")
+        self.assertEqual(run.windows[0][2], WIN32, "the reader was asked with platform %r on a linux host, want 'win32'"
+                         % (run.windows[0][2],))
+        self.assertTrue(run.sleeps, "the wait did not hold at a load per CPU of 4.5 on a linux host with platform win32, over the row %s"
                         % WIN_BUSY_LIMIT)
 
     def test_win32_a_limit_raises_no_later_than_one_poll_past_the_limit(self):
@@ -1395,8 +1391,8 @@ class SharedCpuWaitTest(CpuWaitHarness):
         wait raises by 3.5 s at the latest (the limit and one poll). A 1.0 s window fits that bound: the first read ends at 1 s, and
         the in-loop guard refuses the read that would end at 4 s, so the wait raises at 3 s. A 5 s window's first read, which the
         wait starts before any guard, ends at 5 s, past 3.5 s."""
-        run = self.wait_run(lambda s: 0.9, platform=WIN32, poll=0.5, limit_s=3)
-        self.assertTrue(run.timed_out, "the wait with limit_s 3 did not raise CpuWaitTimeout at a busy share of 0.9 over the row %s"
+        run = self.wait_run(lambda s: 4.5, platform=WIN32, poll=0.5, limit_s=3)
+        self.assertTrue(run.timed_out, "the wait with limit_s 3 did not raise CpuWaitTimeout at a load per CPU of 4.5 over the row %s"
                         % WIN_BUSY_LIMIT)
         bound = 3 + 0.5
         self.assertLessEqual(run.end, bound, "the wait raised CpuWaitTimeout at fake second %s, want no later than %s (limit_s 3 "
@@ -1498,37 +1494,37 @@ class MemoryWaitTest(CpuWaitHarness):
 
 class CompileQueueWin32WaitTest(CpuWaitHarness):
     """The compile queue's CPU wait on Windows (hooks/compile_queue.py wait_for_cpu). The queue passes no reader on a real read, so
-    the brake's default reader reads the busy share over the win32 Busy row. Each case runs through the harness, so it has its own
+    the brake's default reader reads the load per CPU over the win32 Busy row. Each case runs through the harness, so it has its own
     config folder, session and clock. The queue's 5-minute load reading is fixed at 0.0 in every case: a queue that reads it judges
     no CPU over and never holds."""
 
-    def test_the_queue_holds_at_a_busy_share_over_the_win32_row(self):
-        run = self.wait_run(lambda s: 0.9, platform=WIN32, via_queue=True, limit_s=300, cap=3)
-        self.assertTrue(run.sleeps, "the queue's CPU wait did not hold at a Windows busy share of 0.9 over the win32 Busy row %s: "
+    def test_the_queue_holds_at_a_load_per_cpu_over_the_win32_row(self):
+        run = self.wait_run(lambda s: 4.5, platform=WIN32, via_queue=True, limit_s=300, cap=3)
+        self.assertTrue(run.sleeps, "the queue's CPU wait did not hold at a Windows load per CPU of 4.5 over the win32 Busy row %s: "
                         "it read the 5-minute load (fixed at 0.0) instead" % WIN_BUSY_LIMIT)
         self.assertEqual(len(run.said), 1, "the queue's wait said %d lines at its start, want the one waiting line: %s"
                          % (len(run.said), run.said))
         self.assertTrue(run.said[0].startswith("waiting:"), "the queue's first line is not the waiting line: %s" % run.said[0])
 
-    def test_the_queue_returns_once_the_busy_share_falls_under_the_win32_row(self):
-        run = self.wait_run(lambda s: 0.9 if s < 60 else 0.5, platform=WIN32, via_queue=True, limit_s=300)
-        self.assertTrue(run.sleeps, "scope: the queue's CPU wait did not hold at a Windows busy share of 0.9 before the fall at 60 s")
-        self.assertTrue(run.returned and not run.timed_out, "the queue's wait did not return once the busy share fell to 0.5 under "
+    def test_the_queue_returns_once_the_load_per_cpu_falls_under_the_win32_row(self):
+        run = self.wait_run(lambda s: 4.5 if s < 60 else 0.5, platform=WIN32, via_queue=True, limit_s=300)
+        self.assertTrue(run.sleeps, "scope: the queue's CPU wait did not hold at a Windows load per CPU of 4.5 before the fall at 60 s")
+        self.assertTrue(run.returned and not run.timed_out, "the queue's wait did not return once the load per CPU fell to 2.0 under "
                         "the row %s" % WIN_BUSY_LIMIT)
-        self.assertGreaterEqual(run.end, 60, "the queue's wait returned at fake second %s, before the busy share fell at 60 s" % run.end)
+        self.assertGreaterEqual(run.end, 60, "the queue's wait returned at fake second %s, before the load per CPU fell at 60 s" % run.end)
         self.assertLessEqual(run.end, 120, "the queue's wait returned at fake second %s, two polls or more after the fall at 60 s"
                              % run.end)
 
-    def test_control_no_win32_row_the_queue_reads_no_share_and_never_waits(self):
+    def test_control_no_win32_row_the_queue_reads_no_load_and_never_waits(self):
         """With no win32 row the brake judges no CPU, so the queue's wait reads no window and never holds."""
         run = self.wait_run(lambda s: 9.0, platform=WIN32, via_queue=True, limit_s=300, win_row=None)
-        self.assertEqual(run.windows, [], "the queue read a Windows busy share with no win32 row: %s" % (run.windows,))
+        self.assertEqual(run.windows, [], "the queue read a Windows load per CPU with no win32 row: %s" % (run.windows,))
         self.assertEqual(run.sleeps, [], "the queue's wait slept with no win32 row: %s" % (run.sleeps,))
 
     def test_control_the_queue_stand_in_replaces_the_reading_and_reads_no_window(self):
         """COMPILE_QUEUE_LOAD_PER_CPU stands in for the reading, so a queue with the stand-in set reads no window on Windows."""
         run = self.wait_run(lambda s: 9.0, platform=WIN32, via_queue=True, limit_s=300, stand_in="0.5")
-        self.assertEqual(run.windows, [], "the queue read a Windows busy share with its stand-in set: %s" % (run.windows,))
+        self.assertEqual(run.windows, [], "the queue read a Windows load per CPU with its stand-in set: %s" % (run.windows,))
         self.assertEqual(run.sleeps, [], "the queue's wait slept at the stand-in 0.5, under the win32 row %s" % WIN_BUSY_LIMIT)
 
 
@@ -1610,9 +1606,9 @@ class OverrideLiftTest(CpuWaitHarness):
     def test_the_owners_load_brake_grant_lifts_a_wait_while_the_cpu_stays_over(self):
         self.assert_lift_by_the_grant("darwin", 4.1)
 
-    def test_win32_the_owners_grant_lifts_a_wait_while_the_busy_share_stays_over(self):
-        """The same lift on Windows: the Busy share over the fixture row, lifted by the same scoped grant (decision owner-override)."""
-        self.assert_lift_by_the_grant(WIN32, 0.9)
+    def test_win32_the_owners_grant_lifts_a_wait_while_the_load_per_cpu_stays_over(self):
+        """The same lift on Windows: the load per CPU over the fixture row, lifted by the same scoped grant (decision owner-override)."""
+        self.assert_lift_by_the_grant(WIN32, 4.5)
 
     def test_with_no_grant_the_wait_parks_reads_the_override_once_per_poll_and_writes_one_row_per_said_line(self):
         import override
@@ -2390,6 +2386,109 @@ class GentleMacTest(GentleCase):
             self.assertEqual(len(got), 2, "%s: want a compile step and the real command: %s" % (mode, got))
             self.assertLess(got[0], turbo[0], "%s: the compile step's priority %d is not below turbo's %d" % (mode, got[0], turbo[0]))
             self.assertEqual(got[1], turbo[0], "%s: the test itself does not run at turbo's priority" % mode)
+
+
+class Win32RowsTest(CpuWaitHarness):
+    """The shipped win32 CPU rows of hooks/limits.json, read through the brake's own readers (owner, 2026-12-28 11:08 CST, picks A
+    and B: load per CPU, Busy 4.0, Full 8.0, light 2/3, turbo 1.25). The mode is passed, so no case reads a mode file."""
+
+    def limit(self, reader, mode):
+        import guard_load_brake
+        return getattr(guard_load_brake, reader)("win32", mode)
+
+    def test_the_win32_busy_row_is_read_as_a_load_per_cpu_of_4_0(self):
+        got = self.limit("cpu_limit", "normal")
+        self.assertIsNotNone(got, "cpu_limit gives no win32 Busy limit: the row load-per-cpu-win32 is missing or refused as above 1")
+        self.assertAlmostEqual(got, 4.0, msg="the win32 Busy limit is %r, want 4.0 load per CPU" % (got,))
+
+    def test_the_win32_full_row_is_read_as_a_load_per_cpu_of_8_0(self):
+        got = self.limit("cpu_full_limit", "normal")
+        self.assertIsNotNone(got, "cpu_full_limit gives no win32 Full limit: the row load-per-cpu-full-win32 is missing or refused")
+        self.assertAlmostEqual(got, 8.0, msg="the win32 Full limit is %r, want 8.0 load per CPU" % (got,))
+
+    def test_light_mode_on_win32_gives_two_thirds_of_the_busy_row(self):
+        got = self.limit("cpu_limit", "light")
+        self.assertIsNotNone(got, "scope: cpu_limit gives no win32 Busy limit, so light mode proves nothing")
+        self.assertAlmostEqual(got, 4.0 * 2 / 3, places=2, msg="light mode on win32 gives %r, want 2.67" % (got,))
+
+    def test_turbo_mode_on_win32_gives_one_and_a_quarter_times_the_busy_row(self):
+        got = self.limit("cpu_limit", "turbo")
+        self.assertIsNotNone(got, "scope: cpu_limit gives no win32 Busy limit, so turbo mode proves nothing")
+        self.assertAlmostEqual(got, 5.0, msg="turbo mode on win32 gives %r, want 5.0" % (got,))
+
+    def test_light_and_turbo_move_the_win32_full_row_too(self):
+        light, turbo = self.limit("cpu_full_limit", "light"), self.limit("cpu_full_limit", "turbo")
+        self.assertIsNotNone(light, "scope: cpu_full_limit gives no win32 Full limit")
+        self.assertAlmostEqual(light, 8.0 * 2 / 3, places=2, msg="light mode gives a win32 Full limit of %r, want 5.33" % (light,))
+        self.assertAlmostEqual(turbo, 10.0, msg="turbo mode gives a win32 Full limit of %r, want 10.0" % (turbo,))
+
+    def test_control_the_per_call_brake_reads_no_windows_cpu(self):
+        """Per-call refusals judge no Windows CPU (lane 2): read_load_per_cpu has no load average on win32."""
+        import guard_load_brake
+        with mock.patch.object(sys, "platform", WIN32), mock.patch.object(os, "getloadavg", side_effect=AttributeError, create=True):
+            got = guard_load_brake.read_load_per_cpu()
+        self.assertIsNone(got, "read_load_per_cpu gave %r on win32: the per-call brake would judge a Windows CPU" % (got,))
+
+
+class Win32CriticalMemoryTest(CpuWaitHarness):
+    """Critical memory on Windows: the memory share strictly over the memory-full row (`load_full`'s comparator), through the
+    existing reader. No commit charge (the coordinator's change, 2026-12-28, after the commit read 82% on a healthy PC). The
+    row's point is patched to 70.0, so a copied 90 would show."""
+
+    POINT = 70.0
+
+    def critical(self, share, cloud=False):
+        import guard_load_brake
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(sys, "platform", WIN32))
+            stack.enter_context(mock.patch.object(guard_load_brake, "_read_memory", lambda: share))
+            stack.enter_context(mock.patch.object(guard_load_brake, "memory_point", lambda row: self.POINT))
+            stack.enter_context(mock.patch.object(guard_load_brake, "is_cloud", lambda: cloud))
+            return guard_load_brake._read_memory_critical()
+
+    def test_a_share_over_the_full_row_is_critical(self):
+        got = self.critical(self.POINT + 0.1)
+        self.assertIs(got, True, "win32 memory %.1f%% over the Full row %.1f gave %r, want True" % (self.POINT + 0.1, self.POINT, got))
+
+    def test_a_share_at_the_full_row_is_not_critical(self):
+        got = self.critical(self.POINT)
+        self.assertIs(got, False, "win32 memory at the Full row %.1f gave %r, want False: Full is strictly over, as load_full" % (self.POINT, got))
+
+    def test_control_a_share_under_the_full_row_is_not_critical(self):
+        got = self.critical(self.POINT - 10)
+        self.assertIs(got, False, "win32 memory under the Full row gave %r, want False" % (got,))
+
+    def test_a_failed_memory_read_is_unknown(self):
+        got = self.critical(None)
+        self.assertIsNone(got, "win32 with an unread memory share gave %r, want None (unknown holds nothing)" % (got,))
+
+    def test_a_cloud_session_reads_no_critical_pressure(self):
+        got = self.critical(self.POINT + 20, cloud=True)
+        self.assertIsNone(got, "a cloud session on win32 gave %r over the Full row, want None" % (got,))
+
+    def test_the_wait_holds_at_a_win32_critical_share_and_returns_when_it_eases(self):
+        """The caller needs no platform check: wait_for_cpu holds on the real reader's True, with the CPU quiet."""
+        import guard_load_brake
+        clock, said, sleeps = [0.0], [], []
+
+        def share():
+            return 95.0 if clock[0] < 60 else 50.0
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(sys, "platform", WIN32))
+            stack.enter_context(mock.patch.object(time, "monotonic", lambda: clock[0]))
+            stack.enter_context(mock.patch.object(guard_load_brake, "_read_memory", share))
+            stack.enter_context(mock.patch.object(guard_load_brake, "memory_point", lambda row: 90.0))
+            stack.enter_context(mock.patch.object(guard_load_brake, "is_cloud", lambda: False))
+            guard_load_brake.wait_for_cpu("lint", say=said.append, sleep=sleep, read=lambda: 0.0, platform="darwin",
+                                          lift=lambda: False)
+        self.assertTrue(sleeps, "the wait did not hold at a win32 memory share of 95%%, over the Full row 90: it returned at once")
+        self.assertGreaterEqual(clock[0], 60, "the wait returned at fake second %s, before the share eased at 60 s" % clock[0])
+        self.assertTrue(said and "memory pressure is critical" in said[0], "the wait's first line does not name critical memory: %s" % said[:1])
 
 
 if __name__ == "__main__":
