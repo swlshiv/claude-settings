@@ -1625,6 +1625,21 @@ class ClaudeArtifactsDbShape(unittest.TestCase):
         use = self.use_of("mcp__claude-artifacts__db_get", {"slug": self.SLUG, "path": "answers/downloads-filter-layout"})
         self.assertFalse(transcript.is_write(use["input"], transcript.tool_verb(use["name"])),
                          "a claude-artifacts db_get reads as a write")
+        inp = use["input"]
+        self.assertEqual((inp.get("url"), inp.get("collection"), inp.get("doc_id")),
+                         (self.URL, "answers", "downloads-filter-layout"),
+                         "a db_get maps its slug and path to (url, collection, doc_id) %r" % (inp,))
+        for verb in ("db_list", "db_query"):
+            for slug in (self.SLUG, self.URL):
+                use = self.use_of("mcp__claude-artifacts__" + verb, {"slug": slug, "collection": "items"})
+                self.assertEqual((use["input"].get("url"), use["input"].get("collection")), (self.URL, "items"),
+                                 "a %s of slug %r maps to %r" % (verb, slug, use["input"]))
+                self.assertFalse(transcript.exported_write(use["input"], ("items",), transcript.tool_verb(use["name"])),
+                                 "a claude-artifacts %s reads as an export write" % verb)
+        for extra in ({"url": "https://example.invalid/kept"}, {"action": "kept"}):
+            sent = dict(slug=self.SLUG, path="items/a", **extra)
+            self.assertEqual(self.use_of("mcp__claude-artifacts__db_get", sent)["input"], sent,
+                             "a db_get that carries %s is reshaped" % sorted(extra))
 
     def test_an_empty_ops_list_names_no_write(self):
         # Catches: an empty db_write reading as a write of something. A control for the empty state: no op, no writes.
