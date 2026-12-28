@@ -46,7 +46,7 @@ Reader: the owner, when item 163 is reopened. The read is on demand: `gh run lis
 
 A crash stops no other suite. In seven banchi runs of 2026-12-27, two of the three mutants with a proven crash were then killed by another suite (not pinned).
 
-The `typescript` package costs no new kind of start when the tool or the child's install holds it. A child whose install lacks it costs one `npm ci` per run (not per part), shared through the replay's dependency folder. A Python-only change starts no `npm`. A JavaScript change with changed lines but no mutable site still pays the child's install.
+The `typescript` package costs no new kind of start when the tool or the child's install holds it. A child whose install lacks it costs at most one `npm ci` per run (not per part), shared through the replay's dependency folder. A Python-only change starts no `npm`. A JavaScript change with changed lines but no mutable site still pays the child's install.
 
 Per queue run: about 20 s here (one run, not pinned). One banchi replay took 33 s, installs included (not pinned). Process starts: no new kind; the job already starts on a queue run. Files: the replay's temp checkout, removed, and one JSON log, as in the table below. No timer.
 
