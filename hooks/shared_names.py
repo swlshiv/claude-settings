@@ -99,7 +99,8 @@ AGENT_READ_NAMES = (
     "sharepoint_folder_search", "find_meeting_availability", "outlook_find_available_time", "docs", "whoami",
     "inspect", "find", "screenshot")
 # A short name with the shape of a read that returns a usable credential, refused on any server.
-AGENT_SECRET_READS = ("get_connection_string", "get_realtime_secret")
+AGENT_SECRET_READS = (
+    "get_connection_string", "get_realtime_secret", "get_secret_scanning_alert", "list_secret_scanning_alerts")
 # The acts an agent may make, by server. A tool that raises a card or waits on the person is never listed.
 _BROWSER_ACTS = (
     "browser_batch", "computer", "find", "form_input", "get_page_text", "javascript_tool", "navigate",

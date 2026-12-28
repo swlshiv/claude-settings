@@ -6,7 +6,7 @@ for every other MCP call of an agent. Both read `judgment`, and the lists it rea
 Rule index:
   agent-mcp-kind       deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that is neither
                        a read nor an act on shared_names.AGENT_ACTS, or is on AGENT_CARD_TOOLS, judged on the name as sent. Also a read whose
-                       short name is on AGENT_SECRET_READS, and a terminal run that names no cwd. The claude-code-remote
+                       short name is on AGENT_SECRET_READS, and a terminal run that names no absolute cwd. The claude-code-remote
                        outward tools stay with agent-no-remote-tools. The session's own call passes. Judged before
                        agent-no-mcp-tools. An override lifts the guard's refusal. None lifts the mod's (`mod_ask`).
 """
@@ -35,8 +35,8 @@ AGENT_SECRET_REASON = (
     "(decision agent-no-remote-tools, an agent reads no secret)"
 )
 AGENT_CWD_REASON = (
-    "An agent's terminal call must name a `cwd`. Without one it runs in the tab's folder while the guard judges it in "
-    "the session's folder. Send the call again with `cwd` set to the absolute path of the folder it must run in. "
+    "An agent's terminal call must name a `cwd` by its absolute path. Without one it runs in the tab's folder while "
+    "the guard judges it in the session's folder. Send the call again with `cwd` set to the absolute path of the folder it must run in. "
     "(decision agent-no-remote-tools, terminal commands)"
 )
 
@@ -76,7 +76,7 @@ def judgment(tool: str, tool_input) -> str:
         return AGENT_SECRET_REASON
     if tool == TERMINAL_RUN_TOOL:
         cwd = tool_input.get("cwd") if isinstance(tool_input, dict) else None
-        if not isinstance(cwd, str) or not cwd:
+        if not isinstance(cwd, str) or not os.path.isabs(os.path.expanduser(cwd)):
             return AGENT_CWD_REASON
     return "" if _allowed(tool, tool_input) else AGENT_MCP_REASON
 

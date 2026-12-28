@@ -5,7 +5,7 @@
 Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in ultracode. Proceed.", answering "Build these guardrails first, then you open all tools to helpers?". The guardrails that question named include: refuse an agent any call that raises a card; refuse an agent session start, message, archive and schedule, local as well as cloud; live things (Cloudflare, Home Assistant, GitHub) reads open and writes refused; `run_in_terminal` gets the shell checks; an unknown connector's non-read calls refused until listed.
 
 - An agent's MCP call passes only as a read or as an act on the allowed list. Rule `agent-mcp-kind` refuses every other one, under the grant. The agent puts the exact call in its report, and the session makes it.
-- A read that returns a credential is refused to an agent. An agent's terminal run that names no `cwd` is refused.
+- A read that returns a credential is refused to an agent. An agent's terminal run that names no absolute `cwd` is refused.
 - An agent's MCP call whose judgment cannot run is refused.
 - An agent never starts, messages, tags or archives a session, local or cloud. It never sets a scheduled task or attaches a repo. The session that spawned the agent makes such a call. Rule `agent-no-remote-tools` refuses the calls to `claude-code-remote`, and `agent-mcp-kind` refuses the local ones. No session and no agent opens the computer folder card (rule `trust-card-in-build`).
 - An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it at two entry points: the PreToolUse guard, for each MCP tool the guard matcher names, and the PermissionRequest entry, for the prompt of any MCP tool. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer. It stands beside `agent-mcp-kind` until the opening change.
@@ -21,11 +21,11 @@ Lane picks the owner may reverse:
 
 ## The agent-mcp-kind rule
 
-- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of the exact names in `AGENT_READ_NAMES`. No suffix pattern counts. The GitHub reads and the APK reads that the shape misses are listed in `AGENT_ACTS` under `github` and `rea`. A tool in `AGENT_CARD_TOOLS` is refused though its name has the shape of a read: the app raises its own card for `mcp__ccd_session_mgmt__read_cloud_session`. A short name in `AGENT_SECRET_READS` is refused on any server, since it returns a usable credential: `get_connection_string` (Neon, the database login) and `get_realtime_secret`.
+- A read, on any server: the short name matches `AGENT_READ_SHAPE` (it opens with `get`, `list`, `search`, `read` or `describe`, after an optional `ha_`, `ha_config_` or `teams_`) and holds no `and` or `or` word, or it is one of the exact names in `AGENT_READ_NAMES`. No suffix pattern counts. The GitHub reads and the APK reads that the shape misses are listed in `AGENT_ACTS` under `github` and `rea`. A tool in `AGENT_CARD_TOOLS` is refused though its name has the shape of a read: the app raises its own card for `mcp__ccd_session_mgmt__read_cloud_session`. A short name in `AGENT_SECRET_READS` is refused on any server, since it returns a usable credential: `get_connection_string` (Neon, the database login), `get_realtime_secret`, and GitHub's `get_secret_scanning_alert` and `list_secret_scanning_alerts` (an alert holds the secret).
 - An act: `AGENT_ACTS`, by server:
   - the built-in browser and preview tools (not `request_access` or `file_upload`), and the same browser of the `remote-devices` server;
   - the iOS Simulator `control` (not action `set_clipboard`). Not `build`, which would pass the compile queue and the load brake: agents build through the shell;
-  - terminal run (only with a `cwd`), open, read and list (not `stop_terminal_tab`);
+  - terminal run (only with an absolute `cwd`), open, read and list (not `stop_terminal_tab`);
   - computer-use driving (not `request_*`, or `teach_*`, which wait on the person);
   - claude-in-chrome driving (not `switch_browser`, `file_upload`, `upload_image` or `request_credentials`);
   - claude-artifacts database writes, reads, `guide` and publish (no delete);
@@ -41,7 +41,7 @@ Lane picks the owner may reverse:
 ## Terminal commands
 
 - A `mcp__terminal__run_in_terminal` call, the session's and an agent's alike, gets the shell rules: the guard judges its `command` as a background Bash call, in the input's `cwd` when it names one, else the session's folder.
-- An agent's call must name a `cwd`, a non-empty string, or `agent-mcp-kind` refuses it: without one the call runs in the tab's folder while the guard judges it in the session's folder.
+- An agent's call must name a `cwd` that is an absolute path once `~` is expanded, or `agent-mcp-kind` refuses it: without one the call runs in the tab's folder while the guard judges it in the session's folder.
 - The session's side is the owner's ruling (waiting-page item `terminal-checks-main`, 15:46 CST Dec 27 2026, "Yes: a separate pull request adds the shell checks to the terminal panel"; then 15:51 CST, "definitely get that parity resolved"). An agent's side stands on the grant.
 - A build or test run in the terminal meets the compile queue as a shell run does, with the same remedy.
 - For an agent, the shell rules run after `agent-no-mcp-tools`, and no allow entry covers the terminal tool. So they decide an agent's terminal call only once that rule is gone, or an allow entry covers the tool.
@@ -99,11 +99,11 @@ The PermissionRequest entry stays.
 ## Gaps
 
 - The mod judges only where the `session-board` mod is loaded. Home Assistant writes, any unknown connector write, the simulator `build` and the credential reads rest on the mod alone, since the matcher does not name them.
-- Unmeasured: what the host does when the mod's whole `tool.call` hook runs past a host limit. Its `.catch` lets the call through.
+- When the mod's `tool.call` hook fails before it runs the call (it throws, its worker dies or it runs past the host's limit), its `.catch` refuses an agent's MCP call, a read and a matched name too. Unmeasured on a real host. Unmeasured: what the host does when the `.catch` itself fails.
 - A read is judged by its name. A tool that writes under a read name passes, and a read that returns a secret under a name outside `AGENT_SECRET_READS` passes. No connector's tool schemas were searched for more such names.
 - Cards: the matcher does not name `mcp__ccd_session_mgmt__read_cloud_session`, so its refusal rests on the mod. A listed act can raise a card of the app's own, such as the built-in browser's prompts on outside sites (decision `browser-prompts-are-the-apps`). Unmeasured: whether the mod's refusal comes before the app's card for a session tool.
 - Writes by other routes stay: clicks or script on a signed-in site, computer use, shell commands beyond today's guards, artifact database rows and publishing, and Claude Docs edits.
-- Terminal: text typed into a running program is judged as a shell command. The session's own call with no `cwd` runs in the tab's folder, which the guard cannot read. An agent's relative `cwd` passes and is joined to the session's folder. Only the guard's rules run: the other shell hooks of settings.json (`stall_watch.py`, `sim_boot_record.py` and the rest) do not see a terminal call. A Windows terminal is judged as bash.
+- Terminal: text typed into a running program is judged as a shell command. The session's own call with no `cwd` runs in the tab's folder, which the guard cannot read. Only the guard's rules run: the other shell hooks of settings.json (`stall_watch.py`, `sim_boot_record.py` and the rest) do not see a terminal call. A Windows terminal is judged as bash.
 - Terminal: a check that takes an earlier shell run as proof (`merge N --ready`, a `git show` of the plan) does not count a run made in the terminal. The shell tool's run clears its refusal.
 - A guard that fails to load now also refuses a main session's `run_in_terminal`, computer-use and claude-in-chrome input calls, since the matcher names them.
 - The mod has not been measured inside a Workflow agent.

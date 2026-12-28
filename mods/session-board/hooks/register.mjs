@@ -232,7 +232,11 @@ export function register(on, options) {
     } finally {
       try { if (tracker.toolCall(e.tool_use_id)) await soon($, flush($, false)) } catch { /* ignore */ }
     }
-  }).catch(($, e, next) => next(e))
+  }).catch(($, e, next) => {
+    // A hook that failed before next() may never have judged the call, so an agent's MCP call is refused.
+    if (!next.called && e.agentId && String(e.tool).startsWith('mcp__')) return { deny: AGENT_MCP_NOT_RUN }
+    return next(e)
+  })
 
   // The rate-limit windows. At the wind-down row: one prompt per crossing. The level is set first and synchronously, so the next
   // call already sees it.
