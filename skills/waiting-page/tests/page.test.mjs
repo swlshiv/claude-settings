@@ -21986,6 +21986,40 @@ test("files: an upload lost to a reload is not told to be tried again", async (t
   assert.doesNotMatch(await page.locator("#askHint").textContent(), /\btry\b/i, "the hint says to try an upload again, and no press does that");
 });
 
+test("files: a listed ask with no words draws a failed upload's reason clear of its presses", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 1280, height: 800 } }); if (!page) return;
+  await pick(page, SHOT);
+  await page.click("#askAdd");
+  await page.evaluate(() => window.__finishUploads());
+  await upTo(page, () => !!document.querySelector("#askStack .fi.bad"));
+  await frameWait(page, 3);
+  const over = await page.evaluate(() => {
+    const fi = document.querySelector("#askStack .fi.bad"), a = fi.querySelector(".fs").getBoundingClientRect();
+    return [...fi.querySelectorAll("button")].filter((x) => { const b = x.getBoundingClientRect(); return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom; }).length;
+  });
+  assert.equal(over, 0, "the failure reason is drawn under a press");
+});
+
+test("files: an item card's line for a files-only ask does not quote the kind name as his words", async (t) => {
+  const ask = { id: "ask-fo-q", text: "Attached: shot.png", at: "2026-10-31T08:00:00Z", about: DECISION.n, files: [{ id: "a".repeat(32), name: "shot.png", type: "image/png", size: 10 }] };
+  const page = await openFiles(t, { assets: {}, dbExtra: { asks: { [ask.id]: ask } } }); if (!page) return;
+  await mustHave(page, `#item-${DECISION.id} .askline .what`, "the card's ask line");
+  assert.equal(await page.locator(`#item-${DECISION.id} .askline q`).count(), 0, "a file name is quoted as his words");
+});
+
+test("files: at 320x300, a file lost to a reload is in view when the sheet opens", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true }, viewport: { width: 320, height: 300 } }); if (!page) return;
+  await pick(page, SHOT);
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await openAskSheet(page);
+  await mustHave(page, "#askFiles .fi.bad", "lost upload after a reload");
+  await frameWait(page, 3);
+  const cross = (await sheetView(page)).presses.find((p) => p[0] === "Remove shot.png");
+  assert.ok(cross, "setup: the lost file has no cross");
+  assert.equal(cross[1], true, "a file lost to a reload opened out of sight");
+});
+
 shardDone();
 
 // ---------------------------------------------------------------- the hosted page: the device key form (docs/design/page-device-key-box-notes.md)

@@ -1696,6 +1696,8 @@ body.sheet-open { overflow: hidden; }
 .stack > li > .files { grid-column: 2 / -1; padding-block-end: 4px; }
 .stack > li > .sacts { grid-column: 3; grid-row: 1; }
 .stack > li.nowords > .files { grid-column: 2; grid-row: 1; padding-block: 0; }
+/* A file that is not in takes a row of its own, so its reason has the list's width and stays clear of Edit and Remove. */
+.stack > li.nowords > .files:has(> .fi.bad) { grid-column: 2 / -1; grid-row: auto; }
 @media (max-width: 520px) { .stack > li > .sacts { grid-column: 2; grid-row: auto; } }
 /* A sent ask: the whole picture at one height, or the file's name as a link. */
 .afiles { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
@@ -5798,7 +5800,7 @@ function paintAskLines() {
     if ((old ? old.dataset.sig : "") === sig) return;
     const nu = rows.length ? h("div", { class: "asklines", "data-sig": sig }, rows.map((t) => h("p", { class: "askline" },
       askWaitsIn(t) ? glyph("wait") : h("span", { class: "newmark dot", role: "img", "aria-label": "New reply" }),
-      h("span", { class: "what" }, "Your ask: ", h("q", {}, askName(t))),
+      h("span", { class: "what" }, "Your ask: ", askWords(t) ? h("q", {}, askName(t)) : askName(t)),
       askWaitsIn(t) ? (moved() ? null : h("span", {}, "Waiting for " + askWriter())) : h("button", { class: "morebtn", type: "button", onclick: () => openAsk(t.id) }, "Read it")))) : null;
     if (old) old.remove();
     if (nu) card.append(nu);
@@ -6027,6 +6029,9 @@ function openSheet() {
   $("askAboutItem").checked = !!it; $("askAboutNone").checked = !it;
   clearAskNotes(); showSheet(); renderAskForm(); renderStack(); renderLine(); fitSheet(); landStack();
   $("askText").focus({ preventScroll: true });
+  // A file a reload lost holds Send, so the sheet opens with it in view.
+  const lost = [askState, ...stackLive()].flatMap((o) => o.files || []).find((f) => f.st === "fail" && !f.blob);
+  if (lost) showFile(lost);
 }
 function closeSheet() {
   const s = askState, held = $("askSheet").contains(document.activeElement);
