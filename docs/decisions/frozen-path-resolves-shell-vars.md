@@ -19,7 +19,7 @@ Two safe writes pass (owner, 13:53 CST Dec 26, 2026, "approved"):
 - The quoted text of a printer, a commit message or the guard's probe in the last segment is data, also when the command does more than print. A command with a background job, `trap` or `coproc` is read as before. This holds for every rule that uses the shell-write scan.
 - A script file behind a wrapper (`timeout 5 python3 f`) reads as it does with no wrapper (decision `env-file-stays-unread`, the heredoc bullet).
 
-Owner, 2026-12-28 00:52 CST: the guard stays as it is. A write after `cd <live pin>` that the guard refuses by full path (redirects, `sed -i`, `rm`; measured in note `frozen-cd-into-pin-write`) keeps passing. This is kept for emergency changes the owner asks for, since no session is normally there unasked.
+Owner, 2026-12-28 00:52 CST, kept the guard as it is. The owner's words: "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right". Fact, measured 2026-12-28 by calling `pin_hit`: the guard already refuses a write after a `cd` into the live pin (`hooks/guard_frozen.py`, `pin_hit`, which follows the `cd`). An emergency change takes the owner's typed `override frozen-path` (decision `owner-override`).
 
 Rule 7 is a fence, not a wall. `settings.json` deny rules still refuse a direct Write or Edit. Owner, 2026-10-07: a value built from another env var, as `D="$CLAUDE_CONFIG_DIR/state/x"`, stays open. A `cp` with a frozen source is refused (`MUTATING_COMMAND` over-refuses `cp` and `mv` on purpose).
 
