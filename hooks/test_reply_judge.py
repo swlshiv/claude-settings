@@ -17,8 +17,7 @@ a hook that never spawned `claude`.
 The stub writes a canary file when it loads. Every run checks the canary, so a stub that did
 not load cannot make a "never called" check pass for no reason.
 
-Cases from case 8 on run several Stops of one config dir in a row. Each Stop is still a
-new process.
+A case may run several Stops of one config dir in a row. Each Stop is still a new process.
 
 Every Stop with a reply makes one model call: Haiku reads every reply, and every call judges every rule. A finding is a guard.log
 line and one note: the Stop's note holds the older reason and each newer finding, each led by its rule id.
@@ -133,6 +132,8 @@ def _fake_run(argv, **kwargs):
              "api_error_type": "invalid_request_error", "terminal_reason": "prompt_too_long",
              "result": "Prompt is too long - the request is ~1044338 tokens (limit 1000000) but this conversation "
                        "is only ~514514 tokens"}), "")
+    if scenario == "long_error":
+        return subprocess.CompletedProcess(argv, 1, "", "cause " * 60 + "CAUSE-END")
     if scenario == "error":
         return subprocess.CompletedProcess(argv, 1, "", "first stderr line\\nsecond stderr line\\n")
     if scenario == "nonjson_envelope":
@@ -284,9 +285,9 @@ def older_rules():
 
 
 def carries_every_rule(run):
-    """True when the Stop made one model call and its prompt judges every older rule."""
+    """True when the Stop made one model call and its prompt judges every rule."""
     head = prompt_head(run.prompt())
-    return len(run.calls) == 1 and all(rule in head for rule in older_rules())
+    return len(run.calls) == 1 and all(rule in head for rule in judged_rules())
 
 
 # --------------------------------------------------------------------------- case 1
@@ -708,7 +709,7 @@ def case_settings_reply_judge_is_async_and_report_guard_is_not():
 
 # --------------------------------------------------------------------------- every-reply cases
 # Haiku reads every reply, and every rule is judged on every call. A Stop with a reply makes one model call,
-# never two. A finding for either is one guard.log line and one note.
+# never two. A finding is one guard.log line and part of one note.
 
 def case_every_reply_makes_one_call():
     config = case_config("every-reply")
@@ -776,7 +777,7 @@ def case_older_rule_finding_still_prints_its_note():
           isinstance(note, str) and "output-never-paste-passing-output" in note, run.out)
 
 
-def case_failed_new_rules_call_prints_nothing_and_exits_zero():
+def case_failed_call_alerts_and_exits_zero():
     for label, scenario in (("error", "error"), ("timeout", "timeout")):
         config = case_config("fail-" + label)
         run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1
@@ -1020,7 +1021,7 @@ def case_new_rule_ids_are_the_claude_md_anchors():
     check("anchors: JUDGED_RULES holds thirteen rules", len(rules) == 13, rules)
 
 
-# --------------------------------------------------------------------------- cases 8-13
+# --------------------------------------------------------------------------- cases 8-9
 # Several Stops of one session in one config dir. Every Stop with a reply makes one model call; an empty Stop makes none.
 
 SESSION_ALPHA = "sample-session-alpha"
@@ -1256,7 +1257,7 @@ def finding_lines(config):
 
 
 def case_finding_writes_one_guard_log_line():
-    # Line shape: <iso time> TAB Stop TAB noted TAB <rule id> TAB stop=<n> <reason> TAB <session>.
+    # Line shape: <iso time> TAB Stop TAB noted TAB <rule id> TAB <durations> <reason> TAB <session>.
     # Decision "noted" is one the reader counts; the rule is the first known rule id the reason
     # names, else "reply-judge". Pick 94b: the finding's call also writes its judge-call line, so the log holds two lines.
     config = case_config("c45-log")
@@ -1303,6 +1304,8 @@ def case_log_lines_stay_whole():
         check("whole line: the session id stays whole", parts[5] == session, parts[5])
     calls = [line.split("\t") for line in guard_lines(config) if line.split("\t")[3:4] == ["judge-call"]]
     check("whole line: the judge-call line keeps the whole session id", [c[5] for c in calls] == [session], calls)
+    failed = run_hook(MARK, scenario="long_error")
+    check("whole line: a failed call's cause keeps its end, past 200 characters", "CAUSE-END" in failed.err, failed.err)
 
 
 def case_finding_without_known_rule_logs_the_judge_id():
@@ -1357,7 +1360,7 @@ def case_input_needed_finding_never_blocks():
 
 # --------------------------------------------------------------------------- c93
 # style-table-gold-column: a comparison table carries a column for what good looks like. Code
-# judge: the model decides whether the table compares and whether a gold-standard column is there.
+# The model decides whether the table compares and whether a gold-standard column is there.
 
 TABLE_RULE = "style-table-gold-column"
 TABLE_REPLY = (
@@ -1379,8 +1382,7 @@ def case_prompt_asks_for_gold_column():
 
 
 # --------------------------------------------------------------------------- c102
-# questions-go-to-owner: a question whose pick can be undone is taken, not asked. Code already
-# judges every Input Needed Stop; the model reads whether an item's pick can be undone and, if it
+# questions-go-to-owner: a question whose pick can be undone is taken, not asked. The model reads whether an item's pick can be undone and, if it
 # can, notes it. A pick that cannot be undone, or that changes the owner's goal, is never noted.
 
 ASK_RULE = "questions-go-to-owner"
@@ -3173,7 +3175,7 @@ CASES = (
     case_older_and_new_rule_text_make_one_call,
     case_new_rule_finding_logs_one_line_and_prints_its_note,
     case_older_rule_finding_still_prints_its_note,
-    case_failed_new_rules_call_prints_nothing_and_exits_zero,
+    case_failed_call_alerts_and_exits_zero,
     case_new_rules_are_judged_rules_and_counted,
     case_keep_going_reads_next_and_unstarted,
     case_new_rules_prompt_names_the_exemptions,
