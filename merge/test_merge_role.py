@@ -2145,6 +2145,59 @@ class PrOwnerLease(tm.CloudSession):
                     self.assertTrue(self.record(name).released, "the batch landed and this session's lease/%s was not given back" % name)
             self.assertEqual(self.record("pr-9").sha, before, "the landing wrote another session's lease on a carried lane")
 
+    # ---- the landed merge drops its files from this session's step lease (decision lease: only the holder's own run writes it)
+    MERGED_FILE = "docs/decisions/second.md"  # the one file the branch feat changes (test_merge.build_repos)
+    OPEN_FILE = "lib/next.py"  # a file of no merged pull request
+
+    def put_step(self, name, holder, files, branch="feat", by_code=False):
+        """lease/<name> on origin as hooks/lease.py add_files writes it, with `by: code` for a lease that code took. -> its sha."""
+        import lease
+        lines = ["lease " + name, "holder: " + holder, "taken: 2000-01-01T00:00:00Z", "topic: fans",
+                 "files: " + json.dumps(files), "branch: " + branch] + (["by: code"] if by_code else [])
+        sha = lease.put(self.other, "origin", name, "", "\n".join(lines))
+        self.assertIsNotNone(sha, "scope: lease/%s was not planted" % name)
+        return sha
+
+    def step_files(self, name):
+        return json.loads(self.record(name).fields.get("files", "[]"))
+
+    def test_a_landed_merge_drops_its_files_from_this_sessions_own_step_lease_and_keeps_it(self):
+        for where, holder in (("computer", MY_UUID), ("cloud", self.cloud_holder())):
+            for label, files, left in (("a file of another pull request stays", [self.MERGED_FILE, self.OPEN_FILE], [self.OPEN_FILE]),
+                                       ("no file left, and the lease stays", [self.MERGED_FILE], [])):
+                with self.subTest(label, where=where):
+                    self.new_repos()
+                    self.put_step("step-fans", holder, files)
+                    theirs = self.put_step("step-theirs", OTHER_CLOUD, files, by_code=True)
+                    self.assert_passes(where, "confirm")
+                    record = self.record("step-fans")
+                    self.assertFalse(record.released, "the merge gave back a step lease that the lane took itself")
+                    self.assertEqual(self.step_files("step-fans"), left, "the merged file is still on this session's step lease")
+                    self.assertEqual((record.fields.get("holder"), record.fields.get("topic")), (holder, "fans"), "the rewrite lost a line of the lease")
+                    self.assertEqual(self.record("step-theirs").sha, theirs, "the merge wrote another holder's step lease")
+
+    def test_a_landed_merge_gives_back_only_this_sessions_code_taken_step_lease_of_the_merged_branch(self):
+        self.put_step("step-feat", MY_UUID, [self.MERGED_FILE, self.OPEN_FILE], by_code=True)
+        self.put_step("step-side", MY_UUID, [self.MERGED_FILE, self.OPEN_FILE], branch="feat-2", by_code=True)
+        theirs = self.put_step("step-theirs", OTHER_CLOUD, [self.MERGED_FILE], by_code=True)
+        self.assert_passes("computer", "confirm")
+        self.assertTrue(self.record("step-feat").released, "the lease that code took for the merged branch was not given back")
+        self.assertFalse(self.record("step-side").released, "a lease of another branch was given back")
+        self.assertEqual(self.step_files("step-side"), [self.OPEN_FILE], "the merged file is still on the other branch's lease")
+        self.assertEqual(self.record("step-theirs").sha, theirs, "the merge wrote another holder's step lease")
+
+    def test_each_rerun_of_a_landed_merge_drops_the_merged_files_from_this_sessions_step_lease(self):
+        for label, batch in (("a pull request the queue merged", False), ("a batch integration PR that is already merged", True)):
+            with self.subTest(label):
+                self.new_repos()
+                self.land_queue_merge()
+                if batch:
+                    self.carry_lanes(8)
+                self.put_step("step-fans", MY_UUID, [self.MERGED_FILE, self.OPEN_FILE])
+                rc, out, err = self.attempt("computer", "confirm")
+                self.assertEqual(rc, 0, out + err)
+                self.assertEqual(self.step_files("step-fans"), [self.OPEN_FILE], "the rerun left the merged file on the step lease:\n" + out + err)
+
     def test_an_enqueue_has_not_landed_so_it_keeps_the_lease(self):
         self.host.queue = tm.QUEUE_RULE
         self.leave_no_pending_record()
@@ -2179,6 +2232,20 @@ class PrOwnerLease(tm.CloudSession):
             self.assertEqual(len([line for line in (out + err).splitlines() if "pr-8" in line]), 1,
                              "want one line that says the lane's lease was not given back:\n" + out + err)
             self.assertTrue(self.record().released, "the batch's own lease was not given back")
+        with self.subTest("a step lease that cannot be written"):
+            self.new_repos()
+            self.land_queue_merge()
+            before = self.put_step("step-fans", MY_UUID, [self.MERGED_FILE])
+            hook = os.path.join(self.bare, "hooks", "update")
+            tm.put_lf(hook, '#!/bin/sh\n[ "$1" != refs/heads/lease/step-fans ]\n')
+            os.chmod(hook, 0o755)
+            rc, out, err = self.attempt("computer", "confirm")
+            self.assertEqual(rc, 0, "a step lease write that failed stopped a landed merge's run:\n" + out + err)
+            self.assertEqual(len([line for line in (out + err).splitlines() if "step-fans" in line]), 1,
+                             "want one line that says the step lease was not written:\n" + out + err)
+            self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the after-merge steps did not run")
+            self.assertFalse(self.head(), "the branch was not cut")
+            self.assertEqual(self.record("step-fans").sha, before, "scope: origin did not refuse the write")
 
     # ---- cost
     def test_the_owner_check_reads_one_lease_with_one_git_start_when_there_is_none(self):
