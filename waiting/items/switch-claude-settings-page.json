@@ -2,13 +2,26 @@
   "added": "2026-12-28T00:59:00Z",
   "alone": true,
   "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (cannot undo): the switch goes one way and only your word starts it, so may it run at 05:00 CST on Dec 28?\nBased on (notes): the page-move session reports your Degen answer reached git from the new page at 18:45 CST with no failed request\nDeparts from: main takes your answers through the claude.ai page \u2014 they go through the new page, and the claude.ai page stops taking them\nWaiting on: the switch; the page-move session runs it on your yes\nYour yes counts only when typed in that session's chat: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-28T01:02:58.034Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Can't we first have the other page built in full in parallel? So wiht the status/deisgns tabs live and i guess a way to keep it locked in sync with the main page till the switchovers apporved? (also verify that hte page it uses is the exact same page code ie you two havent strayed apart and if yall have address it)\n"
+      },
+      "replied": "2026-12-28T01:19:00Z",
+      "reply": "The side by side copy already runs: https://waiting-page.shivamsemwal01.workers.dev/?addr=repo/swlshiv-claude-settings . It updates itself from the git copy within 30 seconds of each save, with Send off. Its code matches this page. Its Status tab is still from Dec 24; I am building a fresh one now. No picture shows because no open card has one. Nothing starts at 05:00 unless you say yes; look at both, then say yes for whichever morning suits you."
+    }
+  ],
   "home": "page-moves-off-artifacts",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-28T01:02:58.034Z",
-    "choice": "none",
+    "at": "2026-12-28T03:05:59.070Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "Can't we first have the other page built in full in parallel? So wiht the status/deisgns tabs live and i guess a way to keep it locked in sync with the main page till the switchovers apporved? (also verify that hte page it uses is the exact same page code ie you two havent strayed apart and if yall have address it)\n"
+    "followup": true,
+    "note": "Is the degen test still the one happening? Has the status page been confirmed?"
   },
   "n": 1434,
   "options": [
@@ -37,8 +50,8 @@
   "rankWhy": "It cannot be undone and has a set time.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts, the waiting page leaves claude.ai",
-  "replied": "2026-12-28T01:19:00Z",
-  "reply": "The side by side copy already runs: https://waiting-page.shivamsemwal01.workers.dev/?addr=repo/swlshiv-claude-settings . It updates itself from the git copy within 30 seconds of each save, with Send off. Its code matches this page. Its Status tab is still from Dec 24; I am building a fresh one now. No picture shows because no open card has one. Nothing starts at 05:00 unless you say yes; look at both, then say yes for whichever morning suits you.",
+  "replied": "2026-12-28T05:35:15Z",
+  "reply": "Degen: it went first, and your Degen answer reached git from the new page at 18:45 CST. Status tab: I built fresh data at 19:22 CST, but I have no record that anyone checked it on the new page, so it is not confirmed. I asked the page-move session to check. Wait for that before you type yes; nothing starts at 05:00 without it.",
   "repo": "swlshiv/claude-settings",
   "short": "Switch this page?",
   "shown": [

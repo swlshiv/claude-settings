@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T05:35:00Z",
+  "alone": true,
+  "context": "Goal: each shell uses the right GitHub account without showing the token\nProblem (goal): your earlier yes gave up PowerShell's own login, so should I queue work to give it back?\nBased on (read): the debt record lists two ways back, a pick per call with a launcher or one login folder per account, and neither is built\nDeparts from: main has PowerShell use the active account \u2014 adds a login per session for PowerShell\nWaiting on: nothing stopped; a build session starts on your yes",
+  "home": "step powershell-own-gh-login",
+  "kind": "decision",
+  "n": 1438,
+  "options": [
+    {
+      "gain": "PowerShell picks the right account.",
+      "how": "A session builds a way for PowerShell to use its own account.",
+      "id": "queue-login",
+      "key": "a",
+      "label": "Yes",
+      "lose": "More work goes into login code, of a size nobody has measured.",
+      "source": "unmeasured: checked the debt record; it gives no size"
+    },
+    {
+      "gain": "No more work on login code.",
+      "how": "PowerShell keeps using the active account.",
+      "id": "leave-as-is",
+      "key": "b",
+      "label": "No",
+      "lose": "PowerShell can act under the wrong account.",
+      "source": "docs/debts/gh-login-shared-by-sessions.md"
+    }
+  ],
+  "port": false,
+  "rank": 30,
+  "rankAt": "2026-12-28T05:35:00Z",
+  "rankWhy": "Nothing waits on it.",
+  "recommended": "b",
+  "ref": "debt gh-login-shared-by-sessions, one GitHub login shared by sessions",
+  "repo": "swlshiv/claude-settings",
+  "short": "PowerShell login?",
+  "shown": [
+    {
+      "id": "queue-login",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "leave-as-is",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Give PowerShell its own GitHub login back?",
+  "why": "You gave it up with your last yes, and the size of the work is not known."
+}

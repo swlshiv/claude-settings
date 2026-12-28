@@ -30,14 +30,22 @@
       },
       "replied": "2026-12-27T22:11:38Z",
       "reply": "Mostly none. One line is plain parity (the second page-write tool). The other stops auto mode from blocking a session that closes a question you haven't answered; the page's own checks still run, and that is the only reason not to. To merge it I start a session and you tell it \"merge it\" in its chat."
+    },
+    {
+      "answer": {
+        "at": "2026-12-28T01:26:34.222Z",
+        "note": "I put it in the merge queue myself"
+      },
+      "replied": "2026-12-28T01:27:29Z",
+      "reply": "Confirmed: it went into the merge queue at 19:26 CST. It has not merged yet. I will tell you if the queue drops it; press That answers it when you are done with this card."
     }
   ],
   "holds": "PR 5920 is not merged, so the page-write-no-card lane waits.",
   "home": "page-write-no-card",
   "kind": "task",
   "lastAnswer": {
-    "at": "2026-12-28T01:26:34.222Z",
-    "note": "I put it in the merge queue myself"
+    "at": "2026-12-28T03:04:45.702Z",
+    "note": "Did you check ont his?"
   },
   "links": [
     {
@@ -56,8 +64,8 @@
   "rankAt": "2026-12-27T20:01:04Z",
   "rankWhy": "A finished change waits only for your approval.",
   "ref": "PR 5920, the allow entry that lets page writes through in auto mode",
-  "replied": "2026-12-28T01:27:29Z",
-  "reply": "Confirmed: it went into the merge queue at 19:26 CST. It has not merged yet. I will tell you if the queue drops it; press That answers it when you are done with this card.",
+  "replied": "2026-12-28T05:35:15Z",
+  "reply": "Yes. It merged at 19:48 CST. Nothing is left here, so press That answers it.",
   "repo": "swlshiv/claude-settings",
   "short": "Approve PR 5920",
   "status": "open",

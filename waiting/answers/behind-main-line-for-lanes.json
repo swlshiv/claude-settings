@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-27T21:46:01.029Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-28T03:05:59.070Z",
+  "choice": "f",
   "item": "behind-main-line-for-lanes",
-  "label": "comment",
+  "label": "F: Tell it after 20 merged pull requests",
   "n": 1108,
-  "note": "aren't they told upcon compaction? "
+  "note": "",
+  "optionId": "tell-after-20-merges"
 }

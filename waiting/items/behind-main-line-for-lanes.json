@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T13:50:41-06:00",
+  "closed": "2026-12-28T05:35:00Z",
   "context": "Goal: a lane that lived for days is told its checkout is far behind, without moving its work\nProblem (goal): the number of days before the line prints needs your word, since you have not named one.\nBased on (notes): the planning session reports that 2 refuters checked its plan and both kept the idea after fixes\nBased on (notes): on Dec 11, 3 of 33 checkouts on the Mac were over 1 day behind, the longest 46.5 hours\nBased on (ruling): you ruled out a count of 30 commits and building nothing\nDeparts from: main tells a lane only at start, resume, compact, clear and fork \u2014 it also tells a lane with its own work at a prompt, by age\nWaiting on: your number; the planning session builds after it\nThe line says how many days behind it is and tells the session to read other code from main. It never moves the checkout.\nIt tells once, until main is merged in. A cloud lane that never fetches can stay silent.\nPull requests open since Dec 13: half saw 14 or fewer other merges while open, 3 in 4 saw 22 or fewer, 9 in 10 saw 40 or fewer.",
   "dismissed": "2026-12-28T00:48:13.505Z",
   "earlier": [
@@ -118,11 +119,12 @@
   ],
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
+  "lane": "lane-brings-main-in-when-behind",
   "lastAnswer": {
-    "at": "2026-12-28T02:53:40.778Z",
-    "choice": "none",
+    "at": "2026-12-28T03:05:59.070Z",
+    "choice": "f",
     "commentOnly": true,
-    "note": "40 seems way too many no?"
+    "note": ""
   },
   "n": 1108,
   "options": [
@@ -225,7 +227,7 @@
       "label": "Tell it after 20 merged pull requests"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
   "why": "20 speaks before a lane is far behind and stays quiet for most."
 }

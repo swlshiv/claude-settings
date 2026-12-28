@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-28T03:05:59.070Z",
+  "choice": "a",
+  "followup": true,
+  "item": "switch-claude-settings-page",
+  "label": "A: Yes",
+  "n": 1434,
+  "note": "Is the degen test still the one happening? Has the status page been confirmed?",
+  "optionId": "switch"
+}

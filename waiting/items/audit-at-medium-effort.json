@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T05:35:00Z",
+  "alone": true,
+  "context": "Goal: a faster handoff check\nProblem (rule): medium effort cut the check's model time by about a quarter but missed a few more facts, and your model table says high, so may I change that row?\nBased on (notes): the test session measured 126 s of model time at medium against 168 s for the real check at high\nBased on (read): the decision agent-model-cap sets high effort for agents that audit\nDeparts from: main runs every audit at high effort \u2014 every audit runs at medium\nWaiting on: nothing stopped; a session changes the table on your yes\nThe figures are that session's own measure; I did not rerun them.",
+  "home": "step handoff-audit-prepared-list",
+  "kind": "decision",
+  "n": 1439,
+  "options": [
+    {
+      "gain": "Each context reset holds the session about 40 seconds less.",
+      "how": "The model table's row for audit agents changes from high to medium.",
+      "id": "medium",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A check may miss one or two small items that high effort finds.",
+      "source": "(measured 2026-12-27, medium named 47 to 49 of 50 facts, high 49 or 50)"
+    },
+    {
+      "gain": "The check keeps finding nearly everything.",
+      "how": "The check stays at high effort.",
+      "id": "keep-high",
+      "key": "b",
+      "label": "No",
+      "lose": "The check stays at about three minutes.",
+      "source": "(measured 2026-12-27, median 191 s over 11 audits)"
+    }
+  ],
+  "port": false,
+  "rank": 24,
+  "rankAt": "2026-12-28T05:35:00Z",
+  "rankWhy": "It follows the test you asked to hear about.",
+  "recommended": "a",
+  "ref": "step handoff-audit-prepared-list, the faster handoff check",
+  "repo": "swlshiv/claude-settings",
+  "short": "Faster audit for real?",
+  "shown": [
+    {
+      "id": "medium",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "keep-high",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Run the real handoff check at medium effort from now on?",
+  "why": "It saves about a quarter of the check's model time."
+}

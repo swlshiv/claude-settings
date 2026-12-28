@@ -1,0 +1,10 @@
+{
+  "answered": "2026-12-28T05:35:00Z",
+  "at": "2026-12-28T03:04:29.818Z",
+  "filed": "2026-12-28T05:35:00Z",
+  "home": "answered here; nothing to file",
+  "id": "ask-my6p1k6ym3",
+  "read": "2026-12-28T05:35:00Z",
+  "reply": "It is not a crash. The waiter gives up after 7000 seconds (just under 2 hours) with no mail and ends with exit 3 (hooks/mail.py on main). The stop check then says not to start it again after two of those. So a session waiting on you stops listening after about 4 hours, and new mail does not wake it. Typing in its chat does.",
+  "text": "\"The mail waiter has ended twice with exit 3, so I am not starting it again.\" Why do I get this from so many sessions that are idling/remaining dormant while waiting for an answer to. a question?"
+}
