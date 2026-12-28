@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 2ab3b10a99ca781d70f2dea4240939da6bdc8adf
+Built from commit afb32babcf8bc77099111b8110d3adc853dcfac3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -662,6 +662,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `feedback-guard-skips-app-strip` | The four `owner_text` reads in the feedback guard cut the app blocks first (`_owner_typed`). | [`docs/debts/feedback-guard-skips-app-strip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/feedback-guard-skips-app-strip.md) |
 | `ff-first-lane-not-a-tip` | The old tip reader read merge commits only, so a lane that fast-forwarded onto the base had its tip unread and its branch never cut. | [`docs/debts/ff-first-lane-not-a-tip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ff-first-lane-not-a-tip.md) |
 | `find-xargs-test-write` | A builder can write a test by mistake through a path that a shell command supplies. | [`docs/debts/find-xargs-test-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/find-xargs-test-write.md) |
+| `findings-left-outside-git` | The desktop app gives a session a notes folder outside the repo (`side-session-notes`), and a brief can send large findings there. | [`docs/debts/findings-left-outside-git.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/findings-left-outside-git.md) |
 | `fix-verifier-names-all-important` | `review_state` in `merge/merge_review_read.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. | [`docs/debts/fix-verifier-names-all-important.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-names-all-important.md) |
 | `fix-verifier-needs-prior-record` | `merge --review-record --fix-check` refuses (exit 2) unless HEAD is the Head of the newest earlier review log comment on the pull request. | [`docs/debts/fix-verifier-needs-prior-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-needs-prior-record.md) |
 | `fix-verifier-takes-sibling-merge` | `merge <pr> --review-record --fix-check` accepts a fix head whose second parent is a lane commit the base already holds. | [`docs/debts/fix-verifier-takes-sibling-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-takes-sibling-merge.md) |
