@@ -597,7 +597,8 @@ class Ios(unittest.TestCase):
         code, out = self.gold().run("ios")
         self.assertEqual(code, 0, out)
         self.assertTrue(out.startswith("ios: in shape"), out)
-        self.assertEqual(out.count(": pass"), 10, out)
+        self.assertEqual(out.count(": pass"), 11, out)
+        self.assertIn("  ui wait: pass - native/TallyUITests/UIWait.swift equals", out)
         self.assertIn(self.DIAG_PASS, out)  # the gold runs its UI tests through sim-test, which adds the flag
 
     def test_no_ios_app_is_na(self):
@@ -913,6 +914,29 @@ class Ios(unittest.TestCase):
         bare = without(self.gold(), helper, launch)
         self.assertFalse(os.path.exists(os.path.join(bare.root, "native", "TallyUITests", "LaunchTests.swift")))
         self.assertEqual(warned(bare), [], "an app with no UI tests is named")
+
+    def test_ui_tests_are_found_in_swift_code_and_not_in_its_comments(self):
+        repo = self.gold()
+        for name in ("LaunchTests.swift", "UIWait.swift"):
+            path = "native/TallyUITests/" + name
+            if os.path.exists(os.path.join(repo.root, *path.split("/"))):
+                repo.git("rm", "-qf", path)
+        extra = "native/TallyUITests/Extra.swift"
+
+        def waits(source):
+            _, out = repo.write(extra, source).run("ios")
+            return [line for line in out.splitlines() if line.startswith("  ui wait:")]
+
+        self.assertEqual(waits("// XCUIApplication\n/* XCUIApplication\n   XCUIApplication */\n"), [],
+                         "a comment alone counts as a UI test")
+        for name, before in (("line comment opener in a string", 'let a = "//"; '),
+                             ("block comment opener in a string", 'let a = "/*"\n'),
+                             ("multi-line string", 'let a = """\n/* it\'s\n"""\n'),
+                             ("lone quote in a string", 'let a = "\'"\n')):
+            with self.subTest(name):
+                found = waits(before + "let app = XCUIApplication()\n")
+                self.assertEqual([line[:19] for line in found], ["  ui wait: warning "],
+                                 "the UI test after a %s is not found" % name)
 
     def test_swift_5_mode_is_red(self):
         repo = self.edit(self.gold(), "native/project.yml", 'SWIFT_VERSION: "6.0"', "SWIFT_VERSION: 5.0")
