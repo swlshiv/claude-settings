@@ -1,6 +1,6 @@
 # Concept: roles
 
-Built from commit 0b3fba55797a543862b9353af534b4d0f79ff7a8
+Built from commit ef0c7a7b31a97e8574eff6e7b26fade41b460b9f
 
 Roles covers the session roles: coordinator, triage, consultant, lane, and the owner's own sessions. It says what each role may do and what it may not do, how a session picks its hats, who spawns whom, and how roles hand work and words to each other. Agent roles, such as builder and reviewer, are not on this page. Each ruling or record that governs those roles is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -73,9 +73,9 @@ Roles covers the session roles: coordinator, triage, consultant, lane, and the o
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 78658b79ddc54b8f9bc96cb454117a3565bc0913
+Built from store commit e90e7868044554fdf6f6c12e05f651f0ea68a2e9
 
-Built from records commit 0b3fba55797a543862b9353af534b4d0f79ff7a8
+Built from records commit ef0c7a7b31a97e8574eff6e7b26fade41b460b9f
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge

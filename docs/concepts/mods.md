@@ -1,6 +1,6 @@
 # Concept: mods
 
-Built from commit 0b3fba55797a543862b9353af534b4d0f79ff7a8
+Built from commit ef0c7a7b31a97e8574eff6e7b26fade41b460b9f
 
 Mods covers the mods and plugins that change Claude's interface or behaviour. A record or ruling belongs here when its subject is a mod in `mods/` or a plugin: its limits, install route, model-call route, commands, and the deferred and declined list. A hook script is not on this page, even when a mod wraps it. Each ruling or record that governs a mod or plugin is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -21,9 +21,9 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 78658b79ddc54b8f9bc96cb454117a3565bc0913
+Built from store commit e90e7868044554fdf6f6c12e05f651f0ea68a2e9
 
-Built from records commit 0b3fba55797a543862b9353af534b4d0f79ff7a8
+Built from records commit ef0c7a7b31a97e8574eff6e7b26fade41b460b9f
 
 - owner, 2026-11-11T13:36:00-06:00: `"r41 yes on all; tell me how my mods and skills work ... are they even good to keep around anymore, are they under the right folders/locations; no transcript; i also frankly dont see some mods that i do see on local claude like the weather context thing"` — store r41, step decision-watch-finds-transcript
 - record, no date: session-board keeps small records, ruling text: `` The session-board mod (`mods/session-board`, commands `/board` and `/safe-stop`) gives one view of all sessions and a safe stopping point, with no typing of… `` — session-board-mod-limits, no step
