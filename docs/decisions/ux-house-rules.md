@@ -11,14 +11,18 @@ A guideline becomes a house rule only when it makes the build better for the per
 its rule sentence names that outcome. A standard level that is not legally required, such as a higher
 WCAG level, is not taken on by choice (owner, 2026-11-01 12:23 CST, by triage).
 
+The owner's grant (owner, 2026-12-27 19:01 CST), exact words: "let me know if any of the design language ure building here are takeaways to improve both claude-settings gneeral guideliens for front end design + the design-review skill we have, you're welcome to rennovate them as you improve yourself with my input as those come."
+
 - The house rules (owner, item 183 (ux-house-rule-ids, which UX rules are house rules): note
   2026-11-06 11:22 CST, picks 13:11 CST). Each id has its entry in `principles.md` (P) or
   `layout.md` (L) in `docs/design/`:
   - `ux-answer-at-press` (P): the answer to a press shows at the control.
+  - `ux-opens-where-pressed` (P): nothing opens as a panel from the side; details open where pressed, and a form or tool opens in the page or as a centred window.
+  - `ux-error-beside-what-failed` (P): an error shows beside what failed and covers no work the person can still do.
   - `ux-long-run-stops` (P): a run of more than a few seconds has a Stop control.
   - `ux-all-is-well` (P): a status summary names only what is not normal.
   - `ux-thumb-zone` (P): on a phone, the main input and action are in thumb reach.
-  - `ux-label-once` (P): a label or status word shows once on a screen.
+  - `ux-label-once` (P): a label, status word or count shows once on a screen.
   - `ux-works-when-script-fails` (P): content and the main action work with script or WebGL off.
   - `ux-lost-scene-recovers` (P): a 3D scene shows words on context loss and comes back.
   - `ux-still-scene-draws-nothing` (P): a 3D scene at rest draws nothing.
@@ -34,13 +38,17 @@ WCAG level, is not taken on by choice (owner, 2026-11-01 12:23 CST, by triage).
   - `ux-keep-what-was-made` (P): input no server can return survives leaving and coming back.
   - `ux-control-earns-place` (P): a control that changes nothing is absent; an off one says why.
   - `ux-one-plain-name` (P): one name per screen and act, one meaning per icon.
-  - `ux-gap-on-parent` (L): the parent spaces its children with `gap`.
+  - `ux-icon-reads-at-once` (P): an icon stands alone only when it reads at once; a press that spends money or cannot be undone carries a word.
+  - `ux-fewest-words` (P): each label and sentence uses the fewest words that say the thing, and no word wraps awkwardly.
+  - `ux-estimate-tilde` (P): an estimate before a number is "~", never the word "about".
+  - `ux-gap-on-parent` (L): the parent spaces its children with `gap`; the rows of one group share one gap.
+  - `ux-row-edges-line-up` (L): controls in one row share one height and text line; end marks share one edge.
   - `ux-layout-primitives` (L): a page is built from named layout primitives.
   - `ux-component-reads-its-box` (L): a shared component picks its shape from its own width.
   - `ux-variant-extends-home` (L): a variant extends its shared component, never copies it.
   - `ux-fluid-tokens` (L): sizes that grow with the box come from tokens.
 - Guidance, not house rules: `ux-order-holds-still`, `ux-statements-are-true`, `ux-no-dead-end`,
-  `ux-machine-text-hidden`, `ux-a11y-floor`, `ux-text-zooms` (P) and `ux-control-beside-area` (L). Each entry says
+  `ux-machine-text-hidden`, `ux-a11y-floor`, `ux-press-reads-as-press`, `ux-text-zooms` (P) and `ux-control-beside-area` (L). Each entry says
   "Guidance", and a miss is advice, not a finding.
 - Not adopted: `ux-press-moves-nothing` (P), item 183 option b (owner, 2026-11-06 13:11 CST). A lane checks
   `ux-swift-same-intent` (L), roadmap step ux-swift-same-intent-check.

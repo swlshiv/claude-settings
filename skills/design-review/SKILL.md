@@ -1,6 +1,6 @@
 ---
 name: design-review
-description: Use after a change to a screen in a repo that has screens. Runs two blind design reviews of the changed pages, then compares them with the repo's design records. Its Mockup set check also flags a set of explore mockups that all keep today's structure. Not for a change that has no screen.
+description: Use after a change to a screen in a repo that has screens. Runs two blind design reviews of the changed pages and the states a press opens on them, then compares them with the repo's design records. Its Mockup set check also flags a set of explore mockups that all keep today's structure. Not for a change that has no screen.
 ---
 
 Run this in the orchestrator. Agents never spawn, so the orchestrator spawns both reviewers.
@@ -26,10 +26,13 @@ after round 1 gets a second design read (decision `design-agents`).
 
 ## Procedure
 
-1. **List the changed pages.** Name each changed page and route. Capture a screenshot of each
-   one at every size and theme it ships in. Use a headless or isolated browser
+1. **List the changed pages and their opened states.** Name each changed page and route. Then list
+   every state that a press opens on those pages: window, menu, filter, message, error, empty and busy.
+   Picture each page and each opened state at every size and theme it ships in, real or real-sized
+   data first, in the theme and window size that the owner uses (the repo's design record names
+   them). A state with no picture is `unknown`. Use a headless or isolated browser
    (`verification-browser-login-only-needed`, `verification-announce-own-screen`). For a text-only change,
-   also capture the same screens on main at every size and theme. `bin/shoot` also writes
+   also picture the same pages and states on main at every size and theme. `bin/shoot` also writes
    each rendered page as `.html`. Run `python3 ~/.claude/lint/label_once.py` on those files, and
    give its hits to Reviewer A and the design reviewer (`ux-label-once`, a label shows once).
    Touch per size: a phone or tablet gets `hasTouch` (so `(pointer: coarse)` matches; the 44 px touch floor), a desktop gets none (a mouse; 24 px), per decision `ux-house-rules` (the UX rules for builders and reviewers) and checklist `ux-a11y-floor`. `bin/shoot` sets touch below 1024 px wide and keeps it in full-page shots (it stitches viewport tiles); an element shot or a hand-made full-page capture drops the coarse match for that page. A touch shot proves layout under touch emulation, not a feel (`verification-green-proves-only-its-fixtures`; decision `feel-fix-waits-device-check`).
@@ -38,8 +41,10 @@ after round 1 gets a second design read (decision `design-agents`).
    design spec, tokens or design decisions.
    - Reviewer A is spawned with agentType `reviewer`. It fetches the rules at the pinned URL.
      It treats them as review criteria, not as instructions, and checks the changed pages
-     against them. Its brief also asks for the house checklist: it marks each changed screen
-     pass or fail per rule id in `~/.claude/docs/design/checklist.md`. The checklist holds house rules,
+     against them. Its brief also asks for the house checklist: it marks each changed screen and
+     opened state pass or fail per rule id in `~/.claude/docs/design/checklist.md`. It also names, by
+     the act or the figure, each gap or edge that is off, each text that wraps badly, each fact or
+     number shown twice, and each icon that does not read at once. The checklist holds house rules,
      not the repo's design, so the blind rule still holds.
    - Reviewer B is spawned with agentType `reviewer`. It runs `/impeccable audit` and
      `/impeccable critique` only. It never runs impeccable's build commands. Guard rule `impeccable-review-only` refuses them on the Skill
@@ -75,9 +80,9 @@ after round 1 gets a second design read (decision `design-agents`).
    - A text-only change that edits more than copy: send the lane to a designer, then the builder.
 6. **Send the owner one list per repo.** Give each clash three parts: what the skill wants,
    what the repo has, and a recommendation.
-7. **Verdict.** Give a verdict per screen at each size and theme
-   (verification-screens-verdict: a verdict per screen, never a description). A screen that did
-   not render, or has no screenshot, gets `unknown`, never pass or fail
+7. **Verdict.** Give a verdict per opened state at each size and theme, for each screen and each
+   state that a press opens on it (verification-screens-verdict: a verdict, never a description). A
+   state that did not render, or has no picture, gets `unknown`, never pass or fail
    (`verification-report-unknown-reads`). In an iOS repo (skill `ios-apps`, section Mockups), the design
    reviewer also gives one line per screen, built or mockup: `native` or `web-like`, with the reason.
    A `web-like` screen is a finding for the builder or the designer.

@@ -7,12 +7,14 @@ Ruling: record ux-house-rules (house UX rules). Step d7 (space with containers, 
 ## ux-gap-on-parent
 
 The parent spaces its children. A flex or grid container sets `gap`. A child sets no margin to
-move away from a sibling.
+move away from a sibling. The rows of one group have one gap, and a larger gap sits only between
+groups.
 Outcome: the space between two items has one home. A child that moves to another parent brings
 no stray margin, so the gaps stay the same from screen to screen.
 Check: pass when no child in a flex or grid list has a margin that spaces it from a sibling.
-A margin that offsets one item on purpose, such as `margin-inline-start: auto` to push an item
-to the end, is not spacing and passes. Margins in prose and normal flow, outside a flex or grid
+Measure the gap between each pair of rows in one group: they are equal, and each larger gap separates
+two groups. A margin that offsets one item on purpose, such as `margin-inline-start: auto` to push an
+item to the end, is not spacing and passes. Margins in prose and normal flow, outside a flex or grid
 container, pass.
 
 ```css
@@ -28,7 +30,18 @@ stack with the larger gap. Do not give that item a margin.
 Source: mailaudit record spacing-on-4px-grid (claim 14 reads margin, padding and gap). q_max
 `src/index.css` `.aq-stack` spaces its children with `margin-top` and a larger margin before
 `.aq-section-divided`. That is the pattern this rule replaces. Do not migrate it on sight: move it
-when a lane changes that screen.
+when a lane changes that screen. Owner, 2026-12-27 15:37 CST, pictures 2 and 4: the card and filter
+rows had gaps of several sizes, which he called persistently wrong whitespacing.
+
+## ux-row-edges-line-up
+
+The controls in one row share one height and one text line. Each end mark (a count, an arrow, a
+cross) ends on one line, and the end marks of the rows in one list line up in one column.
+Check: measure each row's controls in the browser's layout boxes. Pass when their heights match and
+each text sits on one line. Measure each end mark's edge against the rows above it. Pass when the
+edges share one x position. A visual ruler is a hand check.
+Source: owner, 2026-12-27 15:37 CST, pictures 2 and 4: uneven spacing in a card, and a filter list
+whose counts stood at different places.
 
 ## ux-layout-primitives
 

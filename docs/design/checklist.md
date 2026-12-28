@@ -7,7 +7,7 @@ finding. A line marked (not adopted) is no rule: skip it, and file nothing.
 
 Screen: ____ Size: ____ Theme: ____
 
-- [ ] ux-press-moves-nothing (not adopted): Do all other elements keep their place and size on each press and load?
+- [ ] ux-press-moves-nothing (not adopted): skip; this line is no rule.
 - [ ] ux-order-holds-still (guidance): After an act on one row, do the other rows stay in the open list and keep their order? If that row left, did the next open row, if any, take its slot?
 - [ ] ux-unknown-is-not-empty: Do a failed read and an unknown state each show their own words? Is each empty state one sentence and one control? With no data, are filters hidden? After a filter empties the list, do filters show with a clear control?
 - [ ] ux-statements-are-true (guidance): Is each promise in the copy true of the product now?
@@ -15,11 +15,17 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-no-dead-end (guidance): Does each refusal, error and end page have a control that leads on?
 - [ ] ux-keep-what-was-made: Is typed input still there after close, back, a tab change and a return?
 - [ ] ux-control-earns-place: Does each control change something, and does each disabled one say why?
+- [ ] ux-press-reads-as-press (guidance): Does each press look like a press at rest, and does each off press look off with its reason beside it?
 - [ ] ux-one-plain-name: Do the nav label and page title match? Does each act keep one name, each icon one meaning, and each enum value a label?
-- [ ] ux-label-once: Does each label and status word show once, with shape or colour in each other place? Does `label_once.py` print nothing, or only hits that are data?
-- [ ] ux-a11y-floor (guidance): Is each `a11y.md` CI check that the repo runs green (for native iOS, the XCUITest audit runs only where the repo turns it on), and do its hand checks pass?
+- [ ] ux-icon-reads-at-once: Does a reviewer who has not read the code name the act of each icon-only press, and does each press that spends money or cannot be undone show a word?
+- [ ] ux-label-once: Does each label, status word and count show once, with shape or colour in each other place? Does `label_once.py` print nothing, or only hits that are data? Does any count, stop or act name show twice on the screen?
+- [ ] ux-fewest-words: Does a reviewer find no sentence that a shorter one would carry, no word split across lines, and no text block of two or more lines that ends on one word?
+- [ ] ux-estimate-tilde: Does each estimate start with "~", and does no screen put the word "about" before a number?
+- [ ] ux-a11y-floor (guidance): Is each `a11y.md` CI check that the repo runs green (for native iOS, the XCUITest audit runs only where the repo turns it on), and do its hand checks pass? Is contrast measured on the ground as drawn, a tint over a tint and opacity included?
 - [ ] ux-a11y-floor (touch size) (guidance): Are touch targets 44 by 44 CSS px on touch screens and 24 by 24 CSS px for a mouse? The axe check covers only 24 px, so 44 px on touch is a hand check.
 - [ ] ux-answer-at-press: Does the answer to each press show at the control that was pressed, or beside it?
+- [ ] ux-opens-where-pressed: Does each details part open where its press is, and does each form or tool sit in the page or in a centred window, with no panel from the side?
+- [ ] ux-error-beside-what-failed: With each error forced, does it sit beside the failed item and cover nothing the person can still use?
 - [ ] ux-long-run-stops: For each run that takes more than a few seconds, is there a Stop control that ends it?
 - [ ] ux-all-is-well: Does a status summary name only what is not normal, or say "All is well." when nothing is?
 - [ ] ux-thumb-zone: On each phone layout, can a thumb reach the main input and the main action? (Phone layouts only.)
@@ -31,10 +37,11 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-scroll-stays-native: Do the wheel, trackpad, Space, Page Down and arrow keys each move the page by their usual step, with no section that holds the scroll? A modal's own scroll area, kept inside it with `overscroll-behavior`, passes.
 - [ ] ux-forced-colors-hold: In forced-colors mode, do each control, edge, focus ring and state show?
 - [ ] ux-full-height-fits: Does each `vh` or `lvh` value in the changed CSS, found with `grep -E '[0-9]l?vh'`, have an `svh` or `dvh` declaration on the same property, after it?
-- [ ] ux-vitals-measured: In a mobile lab trace, are LCP, INP (or Total Blocking Time) and CLS "good"? Where field data at the 75th percentile exists, is it "good" too?
+- [ ] ux-vitals-measured: In a mobile lab trace, are LCP, INP (or Total Blocking Time) and CLS "good"? Where field data at the 75th percentile exists, is it "good" too? Does a late load move no content the person is reading or about to press, and does a loading area keep its loaded size?
 - [ ] ux-feature-baseline-or-fallback: Does each new feature that the browser target does not cover sit behind a feature test, with a fallback seen working?
 - [ ] ux-text-zooms (guidance): At 200% zoom and a larger browser default font size, does web text grow and lose no content?
-- [ ] ux-gap-on-parent: Does each flex or grid parent space its children with `gap`, with no child margin between siblings? A `margin-inline: auto` or other one-item offset passes. Prose and flow margins outside flex or grid pass.
+- [ ] ux-gap-on-parent: Does each flex or grid parent space its children with `gap`, with no child margin between siblings? Are the gaps between rows of one group equal, and does each larger gap sit only between groups? A `margin-inline: auto` or other one-item offset passes. Prose and flow margins outside flex or grid pass.
+- [ ] ux-row-edges-line-up: Do the controls in each row share one height and one text line, and do the end marks of the rows in one list share one edge?
 - [ ] ux-control-beside-area (guidance): Does each control sit next to the area it changes? Is each element between them the same in every state of the control?
 - [ ] ux-layout-primitives: Is each page region built from a named layout primitive (stack, cluster, sidebar, grid, center)?
 - [ ] ux-component-reads-its-box (box): Does each shared component that this change touches change shape from a container query, not the screen width?
