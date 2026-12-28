@@ -117,19 +117,21 @@ class Starter(unittest.TestCase):
             self.assertRegex(text, r"\bcontinueAfterFailure\s*=\s*false\b",
                              "%s goes on after a failure, so it can pay the hang bound twice" % rel)
 
-    def test_the_ui_wait_bound_is_the_hang_stop(self):
+    def test_the_ui_wait_bound_is_nine_tenths_of_the_hang_stop(self):
         files = self.made()
         helper = "native/TallyUITests/UIWait.swift"
         self.assertTrue(helper in files, "the starter writes no UIWait.swift")
         found = re.findall(r"\bstatic\s+let\s+hang\b[^=\n]*=\s*([\d_.]+)", files[helper])
         self.assertEqual(len(found), 1, "UIWait.swift does not set `static let hang` to one number")
-        self.assertEqual(float(found[0]), _nowindow.HANG_SECONDS_DEFAULT, "UIWait.hang is not the hang stop's number")
+        bound = float(found[0])
+        # Below the stop, so a test that waits too long names what is missing before the stop ends the run.
+        self.assertEqual(bound, 0.9 * _nowindow.HANG_SECONDS_DEFAULT, "UIWait.hang is not nine tenths of the hang stop")
         with open(os.path.join(REPO, "hooks", "limits.json"), encoding="utf-8") as f:
             rows = [row for row in json.load(f)["rows"]
                     if "UIWait" in json.dumps(row) and "_nowindow" in json.dumps(row)]
         self.assertEqual(len(rows), 1, "no single hooks/limits.json row names both homes, UIWait and _nowindow")
-        self.assertEqual((rows[0]["value"], rows[0]["unit"]), (_nowindow.HANG_SECONDS_DEFAULT, "s"),
-                         "the limits.json row is not the hang stop's number")
+        self.assertEqual((rows[0]["value"], rows[0]["unit"]), (bound, "s"),
+                         "the limits.json row is not UIWait.hang's number")
 
     def test_kit_package_is_swift_6(self):
         files = self.made()
