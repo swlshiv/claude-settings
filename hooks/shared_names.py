@@ -226,7 +226,7 @@ def checkin_tool(name: str) -> Optional[str]:
     return short if short in CI_CHECKIN_TOOLS else None
 
 
-def sets_wake(short: str, inp: dict) -> bool:
+def sets_wake(short: str, inp: Mapping[str, Any]) -> bool:
     """True when a check-in call (its checkin_tool name `short`, its input `inp`) sets a wake. An update_trigger sets one only
     when it gives a run_once_at and does not disable the trigger: one that only renames or disables sets none."""
     return short != "update_trigger" or (isinstance(inp.get("run_once_at"), str) and inp.get("enabled") is not False)
