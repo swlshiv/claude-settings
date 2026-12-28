@@ -850,10 +850,12 @@ class ChangedTests(unittest.TestCase):
 
 
     def test_a_file_or_a_part_that_was_not_read_is_named(self):
-        """One part scores calc.py. One changes only a file that does not parse, and one has its install refused."""
+        """One part scores calc.py. One changes only a file that does not parse. One has its install refused after one of
+        its files did not parse, so the line for that file does not stand for the other."""
         repo = partial_repo({"tool.lock": "x\n"})
         git(repo, "checkout", "-q", "feat")
-        put(repo, {"lib/bad name.py": "def (:\n", "tool/x.py": "def one():\n    return 1\n"})
+        put(repo, {"lib/bad name.py": "def (:\n", "tool/x.py": "def one():\n    return 1\n",
+                   "tool/y.py": "def (:\n"})
         commit(repo, "Add a broken file and a tool")
         git(repo, "checkout", "-q", "main")
         profile = {"parts": {
@@ -866,9 +868,10 @@ class ChangedTests(unittest.TestCase):
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
         self.assertGreater(share_of(out)[1], 0, "scope: one part is scored:\n" + out)
         lines = sorted(line for line in out.split("\n") if line.startswith("not read: "))
-        self.assertEqual(len(lines), 2, "want one `not read:` line for the file and one for the part:\n" + out)
+        self.assertEqual(len(lines), 3, "want one `not read:` line for each broken file and one for the part:\n" + out)
         self.assertRegex(lines[0], r"^not read: lib/bad name\.py \(parse error: .+\)$")
         self.assertEqual(lines[1], "not read: the ts part (install exited 1: boom)")
+        self.assertRegex(lines[2], r"^not read: tool/y\.py \(parse error: .+\)$")
         self.assertEqual(sorted(read_log(log).get("not_read", [])), [line[len("not read: "):] for line in lines])
 
 
