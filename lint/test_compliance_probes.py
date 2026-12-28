@@ -10855,6 +10855,10 @@ class FixedWait(StrictSteps, unittest.TestCase):
     POLL = ("import time\n\n\ndef test_three():\n    end = time.monotonic() + 600\n    while not ready():\n"
             "        if time.monotonic() > end:\n            raise AssertionError\n        time.sleep(0.1)\n")
 
+    # A UI wait with its own number: `ui-wait` to the finder (owner, 16:20 CST Dec 27, 2026).
+    UI = ("import XCTest\nlet app = XCUIApplication()\n"
+          "wait(for: [a], timeout: 5)\nwait(for: [b], timeout: 5)\n")
+
     def tree(self, files):
         repo = Repo(self)
         for path, text in files.items():
@@ -10890,8 +10894,9 @@ class FixedWait(StrictSteps, unittest.TestCase):
 
     def test_each_file_with_a_fixed_wait_is_one_gap_item(self):
         lines = self.graded({"t/test_a.py": self.SLEEPS, "t/test_b.py": self.ELAPSED, "t/test_kept.py": self.KEPT,
-                             "t/test_poll.py": self.POLL}, 1, "out")
-        self.assertEqual(len(lines), 2, "want a line for each of the two files with a gap and no other: %r" % lines)
+                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI}, 1, "out")
+        self.assertEqual(len(lines), 3, "want a line for each of the three files with a gap and no other: %r" % lines)
+        self.item(lines, "UITests/FlowTests.swift", "ui-wait", 2, 3)
         self.item(lines, "t/test_a.py", "sleep", 2, 5)
         self.item(lines, "t/test_b.py", "elapsed-assert", 1, 7)
 
