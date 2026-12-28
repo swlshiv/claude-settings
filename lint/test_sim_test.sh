@@ -841,11 +841,13 @@ end_case "52 reuse path: the Duo it reuses gets no sim-boots.jsonl line"
 # copy_tool DIR: a copy of the script under test and of sim-lease in DIR/bin, and a copy of hooks/ in DIR/hooks without
 # sim_boot_record.py, so the record call finds no hook. sim-lease imports judge_cpu from hooks/guard_load_brake.py, and that
 # module's imports, so the whole folder comes along. The list file beside the script is copied too, when it exists. A case
-# that puts a file beside the copy's script uses it; the real bin/ is never touched.
+# that puts a file beside the copy's script uses it; the real bin/ is never touched. A hold's command runs under
+# hang-shell, which reads verdict, so both come along.
 copy_tool() {
   rm -rf "$1"
   /bin/mkdir -p "$1/bin"
   cp "$script" "$1/bin/sim-test"; cp "$sim_lease" "$1/bin/sim-lease"
+  cp "$(dirname "$script")/hang-shell" "$(dirname "$script")/verdict" "$1/bin/"
   python3 -I -c 'import shutil, sys; shutil.copytree(sys.argv[1], sys.argv[2], ignore=shutil.ignore_patterns("__pycache__"))' "$root/hooks" "$1/hooks"; rm -f "$1/hooks/sim_boot_record.py"
   if [ -f "$(dirname "$script")/sim-noise-services" ]; then cp "$(dirname "$script")/sim-noise-services" "$1/bin/"; fi
   chmod +x "$1/bin/sim-test" "$1/bin/sim-lease"
@@ -2273,6 +2275,40 @@ need "shutdown of the Duo it booted" has_call "simctl shutdown $DUO1"
 need "lease given" lease_released
 need "lock freed" lock_gone
 end_case "143 TERM to a hold with a command: stops the command, shuts the Duo down, gives the lease, frees the lock"
+
+# Case 147: a TERM to the tool signals the command alone, so it can clean up with its own children; what still runs after
+# the 9 s grace is killed, the command's children too.
+tidy_cmd=$work/tidy_cmd.sh
+cat > "$tidy_cmd" <<'SH'
+#!/bin/bash
+sleep 60 & kid=$!
+echo "$kid" > "$RUN/kid_pid"
+trap 'kill -0 "$kid" 2>/dev/null && : > "$RUN/kid_alive_at_term"; : > "$RUN/cmd_termed"' TERM
+echo $$ > "$RUN/cmd_pid"
+while :; do wait "$kid" || sleep 1; done
+SH
+chmod +x "$tidy_cmd"
+# pid_live FILE: the pid in FILE is a process that still runs (a zombie does not).
+pid_live() { local st; st=$(ps -o stat= -p "$(cat "$1" 2>/dev/null)" 2>/dev/null); [[ -n $st && $st != Z* ]]; }
+pid_ended() { ! pid_live "$1"; }
+fresh; rm -f "$work/kid_pid" "$work/kid_alive_at_term" "$work/cmd_termed"
+saved_limit=$LIMIT; LIMIT=40 # the grace alone is 9 s
+ARGS=(--hold -- "$tidy_cmd"); start_tool; ARGS=(-scheme X); LIMIT=$saved_limit
+need "scope: the command runs" poll_for 30 test -s "$work/cmd_pid"
+kill -TERM "$tool_pid" 2>/dev/null
+need "the command gets the TERM" poll_for 30 test -e "$work/cmd_termed"
+need "the command's child is not signalled with it" test -e "$work/kid_alive_at_term"
+"$REAL_SLEEP" 3 # well inside the grace
+need "the command's child still runs inside the grace" pid_live "$work/kid_pid"
+need "the tool ends" poll_for 30 tool_ended
+need "the command is killed once the grace has passed" poll_for 4 pid_ended "$work/cmd_pid"
+need "the command's child is killed once the grace has passed" poll_for 4 pid_ended "$work/kid_pid"
+finish_tool
+need "exit 130 on TERM" rc_is 130
+need "shutdown of the Duo it booted" has_call "simctl shutdown $DUO1"
+need "lease given" lease_released
+need "lock freed" lock_gone
+end_case "147 TERM to a hold: the command alone is signalled, its children are killed after the grace, the Duo is given back"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail
