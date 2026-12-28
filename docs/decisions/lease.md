@@ -49,9 +49,19 @@ After `merge --confirm` lands a pull request, each live step lease that this ses
 | Any other with a `files:` line | The paths that the pull request's commits touched leave the line. The lease stays, even with none left |
 | Another holder's | Not written |
 
-A failed read or write prints one line, and the merge run goes on. A lane brief on a batch integration pull request is not matched by its own branch: only the merged pull request's branch counts.
+A failed read or write prints one line, and the merge run goes on. On a batch integration pull request, a `by: code` lease whose `branch:` is a carried lane's branch is not given back. Its `files:` line, if any, loses the merged paths, as in the second row. Only the merged pull request's own branch counts for the first row.
 
-**Cost.** Each landed merge of a session that has a holder id adds one `ls-remote` of the step leases, and one `fetch` and one `log` when any exists (not pinned). When this session holds one with a `files:` line, the run adds one `fetch` of the base and one `log` (not pinned). Each lease written adds a push, and a dropped file also one `ls-remote` before it (not pinned). No file, timer or process is added.
+**Cost.** Measured on git 2.43 and pinned by `merge/test_merge_role.py`, test `test_the_step_lease_update_of_a_landed_merge_starts_only_these_git_processes`. Each count is the number of git starts for one landed merge:
+
+- No step lease: 1 (`ls-remote`).
+- Another holder's lease only: 3 (`ls-remote`, `fetch`, `log`).
+- This session's lease with no `files:` line: 3.
+- A `by: code` lease of the merged branch, given back: 9 (3, then a push of 6).
+- A `files:` line that drops nothing: 6 (3, then the base `fetch` and `log`, then one `ls-remote`).
+- A `files:` line that drops one file: 12 (6, then a push of 6).
+- Two leases that each drop a file: 19 (3, then the base `fetch` and `log` once, then 7 for each lease: one `ls-remote` and a push of 6).
+
+Every held lease with a `files:` line costs one `ls-remote` whether or not a file drops. Each lease written costs a push of 6. No file, timer or long-lived process is added.
 
 ## Known gaps
 
