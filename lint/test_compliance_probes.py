@@ -12623,7 +12623,7 @@ class ChildCiAuditItems(ChildCiSteps, unittest.TestCase):
             "      - uses: \"foo/bar@%s\"  # v3\n"
             "      - uses: docker://alpine@sha256:%s\n" % (PIN, "a" * 64)
             + "      # - uses: a/comment@v1\n"
-            + "      - name: \"don't /* # uses: a/name@v1\"\n        run: echo 'uses: a/string@v1 # not a ref'\n"
+            + "      - name: \"don't /* # uses: a/name@v1\"\n        run: |\n          echo 'uses: a/string@v1 # not a ref'\n"
             + self.run_step("cat <<'END'\n- uses: a/heredoc@v1\nEND\necho \"/* don't\nuses: a/multi@v1\n\""))
         self.passes(self.files({self.OTHER: text, self.ACTION: self.composite("    - uses: foo/bar@%s\n" % PIN)}),
                     "action-pins")
