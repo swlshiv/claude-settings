@@ -111,7 +111,6 @@ GIT_USAGE_EXIT = 129  # git exits 129 for an option it does not know
 NO_TRACK_REMOTE = "remote.lease-no-track"  # the -c key prefix of the second remote a push carries (see _push_record)
 FETCH_TRIES = 2  # a read's fetch and its one retry
 HOLDER_MAX = 200
-STAMP = "%Y-%m-%dT%H:%M:%SZ"  # a record's `taken:` and `touched:`
 FILE_KEYS = ("files", "branch", "touched")  # the lines add_files writes
 GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}  # a credential prompt would hang until the time runs out
 GIT_IDENT = ["-c", "user.name=lease", "-c", "user.email=lease@localhost"]
@@ -447,7 +446,7 @@ def _without_credential(url):
 def _taken_message(repo, remote, name, holder, roster, pid=None, child=None, topic=None):
     code, url, _ = _git(repo, ["config", "--get", "remote.%s.url" % remote], PUSH_TIMEOUT_S)
     lines = ["lease " + name, "holder: " + _line(holder), "repo: " + _line(_without_credential(url if code == 0 and url else remote)),
-             "taken: " + time.strftime(STAMP, time.gmtime())]
+             "taken: " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())]
     if roster:
         lines.append("roster: " + _line(roster))
     if topic:
@@ -534,7 +533,7 @@ def add_files(repo, remote, name, holder, paths, branch=None):
         fields["files"] = json.dumps(list(dict.fromkeys(held + list(paths))))  # one line, and not through _line: never cut
         if branch:
             fields["branch"] = _line(branch)
-        fields["touched"] = time.strftime(STAMP, time.gmtime())
+        fields["touched"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         message = "\n".join(["lease " + name] + ["%s: %s" % item for item in fields.items()])
         if put(repo, remote, name, record.sha, message) is not None:
             return True
@@ -552,7 +551,7 @@ def step_list(repo, remote, own=None):
             if name == own:
                 continue
             try:
-                sent = calendar.timegm(time.strptime(record.fields.get("taken", ""), STAMP))
+                sent = calendar.timegm(time.strptime(record.fields.get("taken", ""), "%Y-%m-%dT%H:%M:%SZ"))
             except ValueError:
                 sent = None
             lines.append("live step lease: %s, topic %s, held by %s, %s%s" % (
