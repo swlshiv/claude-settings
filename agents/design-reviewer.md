@@ -34,6 +34,7 @@ Judge each changed screen at every size and theme the repo ships, against three 
 3. The house rules: `~/.claude/docs/design/checklist.md`, rule by rule. For `ux-label-once`, run
    `python3 ~/.claude/lint/label_once.py` on each rendered page's `.html`, and judge each hit. When the brief holds saves lines, copy each one
    for its rule, and count `no test` as a fail. A picture that shows a saves rule broken makes that rule a fail, whatever its line says.
+   A busy mark on the pressed control alone, for an act that may wait, breaks no saves rule.
 
 Then set each blind finding against the repo's design. Sort it: agrees with the repo, a plain
 defect (accessibility, broken layout, overflow), or a clash with the repo's design. Never drop a

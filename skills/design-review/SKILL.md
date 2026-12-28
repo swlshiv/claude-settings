@@ -45,6 +45,8 @@ after round 1 gets a second design read (decision `design-agents`).
    offers Undo, `ux-undo-reaches-unsent`. An act that `ux-wait-has-reason` lets wait passes `ux-act-shows-at-once`, with the act's reason.
    Judge `ux-wait-has-reason` itself by its whole check in the checklist, from the repo's test of that act. With no test that
    covers the whole check, hold that act's answer as `saves.md` does, picture the screen while it waits, and press another act on it.
+   Then the line is pass or fail by what that showed, and names the picture. It is `unknown`, with the reason, when the answer cannot be held.
+   It is never `no test`.
    A press that waits for any other reason fails it.
    For each changed save, write one saves line per rule named here: pass or fail with the test's name, `no test`, `n/a` with
    the reason when the rule does not apply, or `unknown` with the reason when nothing could judge it. Any other change skips this part, a text-only one too.
@@ -58,7 +60,8 @@ after round 1 gets a second design read (decision `design-agents`).
      the act or the figure, each gap or edge that is off, each text that wraps badly, each fact or
      number shown twice, and where each icon-only press is, with the act that it reads there. It marks `unknown` each rule that
      a picture cannot show, but copies each saves line, and marks `no test` as a fail. A picture that shows a saves rule broken, such as a
-     whole screen locked while one act waits, makes that rule a fail, whatever its line says. The checklist holds house rules, not the repo's design, so the blind rule
+     whole screen locked while one act waits, makes that rule a fail, whatever its line says. A busy mark on the pressed control alone, for
+     an act that may wait, breaks no saves rule. The checklist holds house rules, not the repo's design, so the blind rule
      still holds.
    - Reviewer B is spawned with agentType `reviewer`. It runs `/impeccable audit` and
      `/impeccable critique` only. It never runs impeccable's build commands. Guard rule `impeccable-review-only` refuses them on the Skill

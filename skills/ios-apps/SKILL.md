@@ -168,8 +168,9 @@ A screen of an app never waits for the server: a press shows its result at once,
 change a press that saves, read them and `~/.claude/docs/design/saves.md`. That page names the Swift code to read first.
 
 Test it in the Kit, with no simulator. Hold the answer in the test's own `URLProtocol` stub, and make the three checks of
-`saves.md`: the next press does not wait, a refused save comes back with its reason, and Undo works while the save is out.
-An app with no Kit makes them in its app test target. The hand row `save-tests` of skill `compliance-check` grades it.
+`saves.md`: the next press does not wait and nothing says "saved" yet, a refused save comes back with its reason while the others
+go on in press order, and, where the act offers it, Undo works while the save is out. An app with no Kit that saves to a server
+gets a Kit for this: a UI test runs outside the app, so its stub cannot hold the app's answer. The hand row `save-tests` of skill `compliance-check` grades it.
 
 ## Test shapes
 
