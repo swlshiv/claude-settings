@@ -20460,7 +20460,7 @@ async function openList(page) {
   assert.ok(await holds(page, () => document.querySelector("header.hdr button").getAttribute("aria-expanded") === "true"), "after a tap on the name the button does not say expanded");
   await repoDialog(page).waitFor();
 }
-const rowNames = (page) => repoDialog(page).getByRole("link").allTextContents().then((all) => all.map((x) => x.trim().replace(/^.(?=(Alpha|beta|claude-settings)$)/, "")));
+const rowNames = (page) => repoDialog(page).getByRole("link").allTextContents().then((all) => all.map((x) => x.trim().replace(/^.(?=(Alpha|beta|claude-settings|Settings|zeta)(, look only)?$)/, "")));
 const listShows = async (page, n) => (await repoDialog(page).getByRole("link").nth(n - 1).waitFor({ timeout: 3000 }).then(() => true, () => false)) && (await repoDialog(page).getByRole("link").count()) === n;
 const focusAt = (page) => page.evaluate(() => { const a = document.activeElement; return a.closest('dialog, [role="dialog"]') ? "list:" + (a.getAttribute("aria-current") || "other") : a.closest("header.hdr") ? "name" : a.id || a.tagName; });
 const openSheetAny = async (page) => { await page.locator((await page.locator("#askFab").isVisible()) ? "#askFab" : "#askNew").click(); await page.locator("#askText").waitFor(); };
@@ -20527,6 +20527,7 @@ for (const viewport of SIZES_REPO) {
     assert.ok(await dialogSays(page, "Loading your repos…"), "while GET /repos is out the list does not say it is loading");
     store.reposFail = "502"; release(); store.reposHold = null;
     assert.ok(await dialogSays(page, /Your repos did not load\.\s*You can still use claude-settings\./), "a failed read does not say so and that this repo still works");
+    assert.equal(await repoDialog(page).getByRole("link").count(), 0, "a failed read adds a row");
     const again = repoDialog(page).getByRole("button", { name: "Try again" });
     assert.equal(await again.count(), 1, "a failed read offers no Try again");
     store.reposFail = "";
@@ -20550,6 +20551,7 @@ for (const viewport of SIZES_REPO) {
     store.reposFail = "refused";
     await openList(page);
     assert.ok(await dialogSays(page, "Your repos did not load: the key was refused."), "a 401 on GET /repos does not say the key was refused");
+    assert.equal(await repoDialog(page).getByRole("link").count(), 0, "a refused key adds a row");
     assert.equal(await repoDialog(page).getByRole("button", { name: "Try again" }).count(), 0, "a refused key offers Try again, which cannot help");
     assert.ok(await sendReads(page, "Paste new key"), "after a 401 the bar offers no Paste new key");
     await page.locator("#send").click();
@@ -20562,6 +20564,44 @@ for (const viewport of SIZES_REPO) {
     await openList(page);
     assert.ok(await listShows(page, 1), "the one repo does not show");
     assert.ok(await dialogSays(page, "No other repo has a page yet."), "with one repo the list does not say there is no other");
+  });
+
+  // The bare link's repo (HERE) is not in GET /repos until it switches, so the list itself must keep a way back to it.
+  test("repo list: a default repo that has not switched is listed as look only, in its sorted place, and a tap opens it" + at, async (t) => {
+    const zeta = { name: "zeta", identity: { name: "zeta" } };
+    const store = repoStore({ repos: [zeta, ...listedRepos(BETA_ADDR, ALPHA_ADDR)] });
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    const all = ["Alpha", "beta", "claude-settings, look only", "zeta"];
+    await openList(page);
+    assert.ok(await listShows(page, 4), "on the bare link the list does not hold the unswitched default repo");
+    assert.deepEqual(await rowNames(page), all, "on the bare link the default repo's row is not look only in its sorted place");
+    await gotoRepo(page, ALPHA_ADDR);
+    await openList(page);
+    assert.ok(await listShows(page, 4), "on a switched repo's page the list does not hold the unswitched default repo");
+    assert.deepEqual(await rowNames(page), all, "on a switched repo's page the default repo's row is not look only in its sorted place");
+    await repoDialog(page).getByRole("link", { name: /look only/ }).click();
+    assert.ok(await holds(page, () => typeof state !== "undefined" && state.loaded && document.body.textContent.includes("Question of claude-settings")), "the tap did not open the default repo's questions");
+    assert.equal(new URL(page.url()).searchParams.get("addr"), HERE_ADDR, "the tap did not open the default repo's address");
+    // The row counts as a repo: beside it, the one switched repo's page is not alone.
+    store.repos = listedRepos(ALPHA_ADDR);
+    await gotoRepo(page, ALPHA_ADDR);
+    await openList(page);
+    assert.ok(await listShows(page, 2), "beside one switched repo the list does not hold the default repo");
+    assert.equal(await repoDialog(page).filter({ hasText: "No other repo has a page yet." }).count(), 0, "with the default repo's row the list still says there is no other");
+  });
+
+  test("repo list: no look only row once the default repo is listed, or in a browser that never opened the bare link" + at, async (t) => {
+    const switched = repoStore({ repos: [...listedRepos(ALPHA_ADDR), { name: "claude-settings", identity: { name: "Settings" } }] });
+    const page = await openRepo(t, switched, { viewport }); if (!page) return;
+    await gotoRepo(page, ALPHA_ADDR);
+    await openList(page);
+    assert.ok(await listShows(page, 2), "a switched default repo does not have exactly one row");
+    assert.deepEqual(await rowNames(page), ["Alpha", "Settings"], "a switched default repo's row does not carry its own name alone");
+    // A link that names the default repo's address is not a bare visit, so the browser keeps no default.
+    const fresh = await openRepo(t, repoStore({ addrs: [BETA_ADDR, ALPHA_ADDR] }), { viewport, query: "?addr=" + encodeURIComponent(HERE_ADDR) }); if (!fresh) return;
+    await openList(fresh);
+    assert.ok(await listShows(fresh, 2), "a browser that never opened the bare link gets a row beyond the two listed");
+    assert.deepEqual(await rowNames(fresh), ["Alpha", "beta"], "a browser that never opened the bare link gets another row");
   });
 
   test("repo list: each opening makes one read, and nothing polls it" + at, async (t) => {
