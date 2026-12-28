@@ -2565,12 +2565,17 @@ function move(it, key, dir) {
   [cur[i], cur[j]] = [cur[j], cur[i]];
   edited(); setDraft(it, { choice: cur }); repaint(it);
 }
+// A pick or a park that no session has filed or copied to `lastAnswer` yet: the close says so, so the writer acts on it first.
+function unactedOf(it, a) {
+  const park = a.act === "park", read = () => filedFor(it, a) || (!!lastOf(it) && ts(lastOf(it).at) === ts(a.at));
+  return (park || (a.act !== "close" && pickMade(it, a))) && !read() ? { unacted: park ? "park" : "pick" } : {};
+}
 function answerBody(it, d, at) {
   if (it.park) return { parked: true, id: it.park.id, act: d.act, ref: String(it.park.ref == null ? "" : it.park.ref), note: String(it.park.note == null ? "" : it.park.note), at };
   const typed = d.note != null ? d.note : "";
   if (d.act === "park") return { item: it.id, n: it.n, at, act: "park", note: typed };
   // That answers it closes the question and nothing else: a pick and its words stand, and with no pick the record holds the close alone.
-  if (d.act === "close") { const rec = state.answers[it.id]; return { item: it.id, n: it.n, ...(keptOf(it) || (rec && !staleAnswer(it, rec) ? rec : {})), at, act: "close" }; }
+  if (d.act === "close") { const rec = state.answers[it.id], held = keptOf(it) || (rec && !staleAnswer(it, rec) ? rec : {}); return { item: it.id, n: it.n, ...held, at, act: "close", ...unactedOf(it, held) }; }
   const body = { item: it.id, n: it.n, at, note: typed };
   if (isRuling(it)) body.choice = OVERTURN; else if (it.kind === "decision") {
     body.choice = d.choice || NONE; body.label = choiceLabel(it, body.choice, d.picked);
@@ -3150,9 +3155,9 @@ async function closeKept(it) {
   if ((state.draft[it.id] || {}).act === "close") { if (was) state.draft[it.id] = was; else delete state.draft[it.id]; }
   saveDraft(); render();
 }
-const closeBtn = (it) => h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it");
+const closeBtn = (it, titled) => h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": titled || "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it");
 // Every open card that carries a session's reply takes the press.
-const closeRow = (it) => (replyOf(it) && !isRuling(it) ? h("div", { class: "keptend" }, closeBtn(it)) : null);
+const closeRow = (it, titled) => (replyOf(it) && !isRuling(it) ? h("div", { class: "keptend" }, closeBtn(it, titled)) : null);
 // The kept card that is back: what is open, a Reply that asks again, and the press that closes the question.
 function keptBackEls(it, rec) {
   const asking = !!state.replying[it.id] || !!typedAdd(it);
@@ -3777,7 +3782,7 @@ function lineEl(it, dl) {
       h("button", { class: "morebtn", type: "button", id: "lfold-" + k, "aria-expanded": "true", onclick: toggle }, "Fold")),
     h("h3", { class: "rtitle", id: "lt-" + n }, it.title),
     h("div", { class: "thread" }, answer, rp ? h("p", { class: "lhead" }, "Reply from " + it.owner) : null, rp ? h("p", { class: "reply" }, rp) : null, h("p", { class: "filed" }, lineWhere(it))),
-    side ? h("div", { class: "replyend" }, h("div", { class: "endrow" }, side)) : null, closeRow(it), markRowLine(g));
+    side ? h("div", { class: "replyend" }, h("div", { class: "endrow" }, side)) : null, closeRow(it, "lt-" + n), markRowLine(g));
 }
 // An open answered item draws as its line when routed, else as its card.
 const entryFor = (it) => (isLine(it) ? lineEl(it, false) : cardFor(it));

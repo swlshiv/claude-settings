@@ -1706,6 +1706,9 @@ def close_batch_mode(argv):
     if ("waits" in item or routed_answer(item, parse_utc(answer.get("at")))) and item.get("status") != "closed" and not args.done and not reply_only and answer.get("act") != "close":
         print("unknown: item waits for a done report (%s has waits or is routed to its lane; pass --done once the act is done)" % doc_id)
         return 2
+    if answer.get("unacted") and item.get("status") != "closed" and not args.done:
+        print("unknown: item waits for a done report (%s was closed over a %s no session has acted on; act on it, then pass --done)" % (doc_id, answer["unacted"]))
+        return 2
     if parse_utc(answer.get("at")) is None:
         print("unknown: the answer of %s has no readable at" % doc_id)
         return 2

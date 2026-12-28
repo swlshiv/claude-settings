@@ -4258,6 +4258,14 @@ class CloseBatch(FolderCase):
                 self.assertIsNotNone(item, "the close of a %s item with no pick has no single items write" % case)
                 self.assertEqual(item.get("data", {}).get("status"), "closed", "That answers it does not close the %s item: %r" % (case, item))
 
+    def test_a_close_batch_over_an_unacted_pick_waits_until_the_writer_has_acted(self):
+        self.store(item=item_data(reply="Which one?"), answer=answer_data(act="close", unacted="pick", note=""))
+        r = self.close()
+        self.assertEqual(r.returncode, 2, "a close over an unacted pick exited %d, want 2: %s" % (r.returncode, r.stdout + r.stderr))
+        self.assertNotIn('"writes"', r.stdout, "the refused close printed a payload: %s" % r.stdout)
+        item = self.write_for(self.good_payload("--done"), "items")
+        self.assertEqual(item.get("data", {}).get("lastAnswer", {}).get("choice"), "a", "the --done close lost the pick: %r" % item)
+
     def test_a_close_batch_with_done_closes_an_item_on_a_lane_or_with_waits(self):
         for case, extra in (("lane", {"lane": "batch-runner"}), ("routed lane", ROUTED_LANE), ("waits", {"waits": WAITS})):
             with self.subTest(case=case):

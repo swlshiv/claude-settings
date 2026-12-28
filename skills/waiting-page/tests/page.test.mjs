@@ -5203,6 +5203,23 @@ for (const [kind, over, answer, lineOpen] of [
   });
 }
 
+test("closes: That answers it marks a pick no session has acted on, and leaves an acted one unmarked", async (t) => {
+  for (const [label, over, receipts, want] of [["a new pick", {}, {}, "pick"], ["a filed pick", {}, { "replied-mark": { filed: FILED_AT_KEPT } }, undefined],
+    ["a pick the writer copied", { lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, {}, undefined]]) {
+    await t.test(label, async (st) => {
+      const it = mk("replied-mark", 1, { added: EARLY_REPLY, reply: "Red, not grey.", replied: REPLIED_AT, ...over });
+      const page = await open(st, { items: [mk("replied-mark-o", 2, { added: NEW_ADDED }), it], answers: answerOf(it, "a"), receipts, clock: LOAD_AT }); if (!page) return;
+      const shown = () => page.locator(`#keptclose-${it.id}, #lrow-${it.id}`).first().isVisible();
+      if (!(await shown())) await page.click("#b-answered");
+      if (!(await page.locator(`#keptclose-${it.id}`).isVisible())) await page.click(`#lrow-${it.id}`);
+      await page.click(`#keptclose-${it.id}`);
+      assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `${label}: no act close written`);
+      const body = (await answers(page))[it.id];
+      assert.deepEqual([body.choice, body.unacted], ["a", want], `${label}: ${JSON.stringify(body)}`);
+    });
+  }
+});
+
 test("closes: Undo after That answers it brings back the note he had typed on the card", async (t) => {
   const it = mk("replied-undo", 1, { added: EARLY_REPLY, reply: "Red, not grey.", replied: REPLIED_AT });
   const page = await open(t, { items: [it, mk("replied-undo-o", 2, { added: NEW_ADDED })] }); if (!page) return;
