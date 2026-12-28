@@ -65,7 +65,7 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
   label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
   shell script sets `-collect-test-diagnostics never`), account IDs in the repo, and `ui wait` (each tracked
-  UIWait.swift of an app with UI tests holds the bytes of the skill's template; it warns and never grades a miss). A repo with no
+  UIWait.swift of an app with UI tests equals the skill's template but for line ends; it warns and never grades a miss). A repo with no
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
@@ -1326,7 +1326,7 @@ def probe_playwright(root):
 
 IOS_TARGETS = ("phone", "testflight", "native-check")
 WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
-# The one home of the UI tests' wait bound: each app commits a byte-equal copy of it.
+# The one home of the UI tests' wait bound: each app commits an equal copy of it.
 IOS_UI_WAIT = os.path.join(os.path.dirname(HERE), "skills", "ios-apps", "templates", "native", "__APP__UITests",
                            "UIWait.swift.tmpl")
 PBXPROJ = re.compile(r"(^|/)[^/]+\.xcodeproj/project\.pbxproj$")
@@ -1833,20 +1833,21 @@ def ios_sources(root, files):
 
 
 def file_bytes(path):
-    """The bytes of the file at `path`, or None when it cannot be read."""
+    """The bytes of the file at `path` with CRLF read as LF, so a checkout's line ends are no difference; None when
+    it cannot be read."""
     try:
         with open(path, "rb") as handle:
-            return handle.read()
+            return handle.read().replace(b"\r\n", b"\n")
     except OSError:
         return None
 
 
 def swift_code(source):
-    """`source`, a Swift file's text, without its comments."""
+    """`source`, a Swift file's text, without its comments and the text of its strings."""
     source = source.replace("\r\n", "\n")
-    spans, _ = swift_scan.scan(source)
+    comments, strings = swift_scan.scan(source)
     kept, done = [], 0
-    for start, end in spans:
+    for start, end in sorted(comments + [span for literal in strings for span in literal.spans]):
         kept.append(source[done:start])
         done = end
     return "".join(kept + [source[done:]])
