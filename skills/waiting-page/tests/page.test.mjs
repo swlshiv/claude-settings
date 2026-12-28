@@ -9836,6 +9836,47 @@ test("replies strip: an ask reply he has since replied to in its thread is not d
   assert.equal(await stripOf(page).locator("li").count(), 1, "the reply he has since replied to still has a row");
 });
 
+// An ask row is about its thread and, with `about`, about that item: what he does on the item counts too. The item was added before the reply.
+const ABOUT_ITEM = mk("about-item", 7, { added: at(5) });
+const ABOUT_ASK = { ...STRIP_ASK, id: "ask-about", about: ABOUT_ITEM.n, reply: "The reply to the ask about No. 7." };
+const AFTER_ASK = "2026-11-12T00:00:00Z", BEFORE_ASK = "2026-11-09T00:00:00Z";
+const askRowFor = (page) => stripOf(page).locator("li").filter({ hasText: ABOUT_ASK.reply });
+for (const [kind, make] of [
+  ["a saved answer on the item", (when) => ({ answers: answerOf(ABOUT_ITEM, "a", { at: when }) })],
+  ["a message on the item's answer", (when) => ({ answers: answerOf(ABOUT_ITEM, "a", { followup: true, note: "More.", messages: [{ text: "More.", at: when }] }) })],
+  ["That answers it on the item", (when) => ({ answers: answerOf(ABOUT_ITEM, "a", { at: when, act: "close" }) })],
+  ["a filed answer on the closed item", (when) => ({ items: [TASK, { ...ABOUT_ITEM, status: "closed", closed: when, lastAnswer: { choice: "a", note: "", at: when } }] })],
+  ["another ask about the item", (when) => ({ asks: { "ask-about-two": { id: "ask-about-two", text: "And this?", about: ABOUT_ITEM.n, at: when } } })],
+]) {
+  test(`replies strip: an ask reply about an item leaves once he acts on that item: ${kind}`, async (t) => {
+    for (const [when, rows] of [[BEFORE_ASK, 1], [AFTER_ASK, 0]]) {
+      const { asks = {}, items = [TASK, ABOUT_ITEM], answers = {} } = make(when);
+      const page = await open(t, { items, answers, dbExtra: { asks: { [ABOUT_ASK.id]: ABOUT_ASK, ...asks } } }); if (!page) return;
+      // The control row proves the strip drew, so an absent row is not an early read.
+      if (rows) await stripMust(page); else await page.locator("#tier-answered, #tier-calm, #asks").first().waitFor({ state: "attached" });
+      assert.ok(await holds(page, ([words, n]) => [...document.querySelectorAll(".rstrip li.rs-row")].filter((li) => li.textContent.includes(words)).length === n, [ABOUT_ASK.reply, rows]), `what he did at ${when}: ${await askRowFor(page).count()} rows, not ${rows}`);
+    }
+  });
+}
+
+test("replies strip: an item reply leaves once he replies in a thread about the item, though his later ask carries no about", async (t) => {
+  const root = { id: "ask-root", text: "What is grey here?", about: STRIP_ITEM.n, at: "2026-10-27T00:00:00Z", answered: "2026-10-27T01:00:00Z", reply: "The old state." };
+  const later = { id: "ask-follow", text: "And now?", re: root.id, at: "2026-10-29T00:00:00Z" };
+  const page = await open(t, { items: [TASK, STRIP_ITEM], dbExtra: { asks: { [root.id]: root, [later.id]: later } } }); if (!page) return;
+  await page.locator("#tier-calm, #asks").first().waitFor({ state: "attached" });
+  assert.ok(await holds(page, () => !!document.querySelector("#asks li")), "setup: the Ask area drew no thread");
+  assert.equal(await stripOf(page).locator("li").filter({ hasText: `No. ${STRIP_ITEM.n}` }).count(), 0, "the item reply he has since replied to still has a row");
+});
+
+test("replies strip: That answers it on an ask takes away the row he opened", async (t) => {
+  const page = await open(t, { items: [TASK], dbExtra: { asks: { [STRIP_ASK.id]: STRIP_ASK } } }); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, "Your ask");
+  await headOf(row).click();
+  await page.locator(`#close-${STRIP_ASK.id}`).click();
+  assert.ok(await srRowGone(row), "the row stays after That answers it");
+});
+
 test("replies strip: an answer on the card takes the open row away, and a newer reply brings it back folded", async (t) => {
   const page = await open(t, { items: [TASK, STRIP_ITEM], clock: LOAD_AT }); if (!page) return;
   await stripMust(page);
