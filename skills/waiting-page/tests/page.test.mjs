@@ -20588,6 +20588,11 @@ for (const viewport of SIZES_REPO) {
     await openList(page);
     assert.ok(await listShows(page, 2), "beside one switched repo the list does not hold the default repo");
     assert.equal(await repoDialog(page).filter({ hasText: "No other repo has a page yet." }).count(), 0, "with the default repo's row the list still says there is no other");
+    // The Home Screen icon's bare link reopens the repo chosen last: the address to keep is still the link's default, not that one.
+    const icon = await openRepo(t, repoStore({ addrs: [BETA_ADDR, ALPHA_ADDR] }), { viewport, storage: { "waiting.repo": ALPHA_ADDR } }); if (!icon) return;
+    await openList(icon);
+    assert.ok(await listShows(icon, 3), "with another repo remembered, the bare link's list does not hold the unswitched default repo");
+    assert.deepEqual(await rowNames(icon), ["Alpha", "beta", "claude-settings, look only"], "with another repo remembered, the bare link keeps the wrong default");
   });
 
   test("repo list: no look only row once the default repo is listed, or in a browser that never opened the bare link" + at, async (t) => {
