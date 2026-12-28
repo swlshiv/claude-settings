@@ -20,6 +20,16 @@
       "note": "would it be better if it were a workflow?",
       "optionId": "keep-high"
     },
+    "audit-from-last-notes-write": {
+      "at": "2026-12-28T06:53:11.958Z",
+      "choice": "a",
+      "followup": true,
+      "item": "audit-from-last-notes-write",
+      "label": "A: Yes",
+      "n": 1445,
+      "note": "it was already always like this, no?\n",
+      "optionId": "read-from-last-notes"
+    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -28,6 +38,16 @@
       "label": "comment",
       "n": 1388,
       "note": "Send two refuters on this idea"
+    },
+    "frozen-path-after-cd": {
+      "at": "2026-12-28T06:52:53.343Z",
+      "choice": "b",
+      "followup": true,
+      "item": "frozen-path-after-cd",
+      "label": "B: No",
+      "n": 1444,
+      "note": "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right ",
+      "optionId": "leave"
     },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
@@ -926,6 +946,12 @@
       "context": "Goal: a faster notes audit at the same effort\nProblem (rule): the test cut the audit's model time about in half but missed a few small things, and nothing is built without your yes, so may a session build it?\nBased on (notes): the speed-test session reports that on four old records the shorter audit found most of what the full audits found and took about half the model time, counted by hand on Dec 28\nDeparts from: main has the audit read from the previous compaction on \u2014 it reads from the last full notes write on, or from the previous compaction when there is none\nWaiting on: nothing stopped; a build session starts on your yes",
       "home": "step handoff-audit-prepared-list",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-28T06:53:11.958Z",
+        "choice": "a",
+        "followup": true,
+        "note": "it was already always like this, no?\n"
+      },
       "n": 1445,
       "options": [
         {
@@ -953,6 +979,8 @@
       "rankWhy": "You asked for a faster audit and the test is done.",
       "recommended": "a",
       "ref": "step handoff-audit-prepared-list, a faster notes audit",
+      "replied": "2026-12-28T06:54:39Z",
+      "reply": "No, not until now. Today the audit reads the record from the previous compaction on. With your Yes it reads from the last full notes write, which is usually later. I am telling the speed-test session to build it.",
       "repo": "swlshiv/claude-settings",
       "short": "Faster audit?",
       "shown": [
@@ -970,57 +998,6 @@
       "status": "open",
       "title": "May the audit read the record only from the last full notes write on?",
       "why": "It cuts about half the audit's work and keeps every message you typed."
-    },
-    "brake-reset-button-when-equal": {
-      "added": "2026-12-28T06:44:00Z",
-      "alone": true,
-      "context": "Goal: the usage brake pane does what you ruled\nProblem (rule): you ruled the reset button shows only while saved lines differ from the defaults, and the new shared lines made a session show it for any saved line, so which do you want?\nBased on (read): the usage brake record says the button shows whenever lines are saved, equal to the shared ones or not\nDeparts from: main shows the button for any saved line \u2014 it hides when the saved lines equal the shared ones\nWaiting on: nothing stopped; a build session changes the pane on a yes",
-      "home": "decision usage-brake",
-      "kind": "decision",
-      "n": 1443,
-      "options": [
-        {
-          "gain": "The button shows only when pressing it would change a number.",
-          "how": "The button hides when your saved lines equal the shared lines.",
-          "id": "hide-when-same",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A saved copy stays and you cannot clear it, so a later change to the shared lines does not reach that machine.",
-          "source": "docs/decisions/usage-brake.md, the shared lines sentence"
-        },
-        {
-          "gain": "You can always clear a saved copy and follow the shared lines again.",
-          "how": "The button shows whenever lines are saved on that machine.",
-          "id": "keep-showing",
-          "key": "b",
-          "label": "No",
-          "lose": "It can show when pressing it changes no number.",
-          "source": "docs/decisions/usage-brake.md, the shared lines sentence"
-        }
-      ],
-      "port": false,
-      "rank": 30,
-      "rankAt": "2026-12-28T06:44:00Z",
-      "rankWhy": "It is small and nothing waits on it.",
-      "recommended": "b",
-      "ref": "decision usage-brake, the usage brake lines",
-      "repo": "swlshiv/claude-settings",
-      "short": "Reset button?",
-      "shown": [
-        {
-          "id": "hide-when-same",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "keep-showing",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should Reset to defaults hide when your saved usage lines equal the shared ones?",
-      "why": "A saved copy you cannot clear would stop later shared changes reaching that machine."
     },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
@@ -1096,6 +1073,12 @@
       "context": "Goal: nothing changes your live settings without a pull request\nProblem (risk): after changing into the live copy the guard lets through edits and deletes of live files, so should it refuse them, although it then refuses more?\nBased on (notes): the asking session reports that on Dec 28 most of its test writes passed the guard after changing folder and were refused by full path, with no write run\nDeparts from: main lets a write to a live file through after changing into the live copy \u2014 it refuses it\nWaiting on: nothing stopped; a build session starts on your yes",
       "home": "step frozen-path-after-cd",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-28T06:52:53.343Z",
+        "choice": "b",
+        "followup": true,
+        "note": "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right "
+      },
       "n": 1444,
       "options": [
         {
@@ -1123,6 +1106,8 @@
       "rankWhy": "It leaves your live rules open to an unreviewed change.",
       "recommended": "a",
       "ref": "step frozen-path-after-cd, the live settings guard",
+      "replied": "2026-12-28T06:54:39Z",
+      "reply": "Noted: the guard stays as it is. You are mostly right: no normal step sends a session into that folder to write. But nothing stops one from changing into it by mistake, and how often that happens is not measured.",
       "repo": "swlshiv/claude-settings",
       "short": "Guard the live copy?",
       "shown": [
@@ -1155,15 +1140,25 @@
           },
           "replied": "2026-12-28T06:33:04Z",
           "reply": "Today: it checks the mailbox every 30 seconds. One wait runs up to 6600 seconds by default (this session uses 7000), under the 2 hour limit on a background command. After a timeout it starts once more; after a fault it never does. Why: every time the wait ends, the session wakes and uses your usage, so the limits stop an idle session waking forever. The 30 seconds came from timing one mailbox check at about 0.3 to 0.4 seconds. I found no written reason for the limit of one restart."
+        },
+        {
+          "answer": {
+            "at": "2026-12-28T06:42:52.060Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "I strongly disagree with setting a limitaiton to the restarts. Get me some ideas on this please. also Why is it 2 hours btw?"
+          },
+          "replied": "2026-12-28T06:44:56Z",
+          "reply": "Ideas are options C and D. I would test D first, since it ends the limit and the empty wakes, and use C if the test fails. Why 2 hours: the app stops any background command after 2 hours at most, so the waiter ends itself a little before that. A longer single wait is not possible; only starting it again is."
         }
       ],
       "home": "step mail-waiter-listens-longer",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-28T06:42:52.060Z",
+        "at": "2026-12-28T06:52:53.343Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "I strongly disagree with setting a limitaiton to the restarts. Get me some ideas on this please. also Why is it 2 hours btw?"
+        "note": "ok go test D"
       },
       "n": 1441,
       "options": [
@@ -1210,8 +1205,8 @@
       "rankWhy": "You asked about it twice tonight.",
       "recommended": "d",
       "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-      "replied": "2026-12-28T06:44:56Z",
-      "reply": "Ideas are options C and D. I would test D first, since it ends the limit and the empty wakes, and use C if the test fails. Why 2 hours: the app stops any background command after 2 hours at most, so the waiter ends itself a little before that. A longer single wait is not possible; only starting it again is.",
+      "replied": "2026-12-28T06:54:39Z",
+      "reply": "Starting a cloud session now to test D. I will report the result here.",
       "repo": "swlshiv/claude-settings",
       "short": "Listen longer?",
       "shown": [
@@ -1473,7 +1468,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-28T06:42:52.060Z",
+    "lastSend": "2026-12-28T06:53:11.958Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {
@@ -1491,11 +1486,19 @@
       "filed": "2026-12-28T06:44:56Z",
       "read": "2026-12-28T06:44:56Z"
     },
+    "audit-from-last-notes-write": {
+      "filed": "2026-12-28T06:54:39Z",
+      "read": "2026-12-28T06:54:39Z"
+    },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
     },
+    "frozen-path-after-cd": {
+      "filed": "2026-12-28T06:54:39Z",
+      "read": "2026-12-28T06:54:39Z"
+    },
     "mail-waiter-listens-longer": {
-      "read": "2026-12-28T06:44:56Z"
+      "read": "2026-12-28T06:54:39Z"
     },
     "powershell-own-gh-login": {
       "read": "2026-12-28T06:28:07Z"

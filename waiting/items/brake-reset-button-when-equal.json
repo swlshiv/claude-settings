@@ -1,9 +1,15 @@
 {
   "added": "2026-12-28T06:44:00Z",
   "alone": true,
+  "closed": "2026-12-28T06:54:00Z",
   "context": "Goal: the usage brake pane does what you ruled\nProblem (rule): you ruled the reset button shows only while saved lines differ from the defaults, and the new shared lines made a session show it for any saved line, so which do you want?\nBased on (read): the usage brake record says the button shows whenever lines are saved, equal to the shared ones or not\nDeparts from: main shows the button for any saved line \u2014 it hides when the saved lines equal the shared ones\nWaiting on: nothing stopped; a build session changes the pane on a yes",
   "home": "decision usage-brake",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-28T06:52:53.343Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 1443,
   "options": [
     {
@@ -31,6 +37,8 @@
   "rankWhy": "It is small and nothing waits on it.",
   "recommended": "b",
   "ref": "decision usage-brake, the usage brake lines",
+  "replied": "2026-12-28T06:54:00Z",
+  "reply": "Kept as it is.",
   "repo": "swlshiv/claude-settings",
   "short": "Reset button?",
   "shown": [
@@ -45,7 +53,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should Reset to defaults hide when your saved usage lines equal the shared ones?",
   "why": "A saved copy you cannot clear would stop later shared changes reaching that machine."
 }

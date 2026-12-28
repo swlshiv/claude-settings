@@ -12,15 +12,25 @@
       },
       "replied": "2026-12-28T06:33:04Z",
       "reply": "Today: it checks the mailbox every 30 seconds. One wait runs up to 6600 seconds by default (this session uses 7000), under the 2 hour limit on a background command. After a timeout it starts once more; after a fault it never does. Why: every time the wait ends, the session wakes and uses your usage, so the limits stop an idle session waking forever. The 30 seconds came from timing one mailbox check at about 0.3 to 0.4 seconds. I found no written reason for the limit of one restart."
+    },
+    {
+      "answer": {
+        "at": "2026-12-28T06:42:52.060Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I strongly disagree with setting a limitaiton to the restarts. Get me some ideas on this please. also Why is it 2 hours btw?"
+      },
+      "replied": "2026-12-28T06:44:56Z",
+      "reply": "Ideas are options C and D. I would test D first, since it ends the limit and the empty wakes, and use C if the test fails. Why 2 hours: the app stops any background command after 2 hours at most, so the waiter ends itself a little before that. A longer single wait is not possible; only starting it again is."
     }
   ],
   "home": "step mail-waiter-listens-longer",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-28T06:42:52.060Z",
+    "at": "2026-12-28T06:52:53.343Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I strongly disagree with setting a limitaiton to the restarts. Get me some ideas on this please. also Why is it 2 hours btw?"
+    "note": "ok go test D"
   },
   "n": 1441,
   "options": [
@@ -67,8 +77,8 @@
   "rankWhy": "You asked about it twice tonight.",
   "recommended": "d",
   "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-  "replied": "2026-12-28T06:44:56Z",
-  "reply": "Ideas are options C and D. I would test D first, since it ends the limit and the empty wakes, and use C if the test fails. Why 2 hours: the app stops any background command after 2 hours at most, so the waiter ends itself a little before that. A longer single wait is not possible; only starting it again is.",
+  "replied": "2026-12-28T06:54:39Z",
+  "reply": "Starting a cloud session now to test D. I will report the result here.",
   "repo": "swlshiv/claude-settings",
   "short": "Listen longer?",
   "shown": [
