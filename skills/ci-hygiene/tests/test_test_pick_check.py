@@ -735,6 +735,28 @@ class Batched(unittest.TestCase):
             self.assertEqual(got, want, "a `{paths}` picker's batched answer differs from the one-path answer")
             self.assertEqual(runs, [" ".join(paths)], "a `{paths}` picker was not asked once for all the paths")
 
+    def test_a_long_list_of_paths_goes_out_in_runs_under_the_limit(self):
+        limit = pick_check.MOST_PATH_CHARS
+        # three of `short` pass the limit, two do not; `long` alone passes it
+        short = ["src/%d%s.py" % (number, "s" * (limit // 3)) for number in range(5)]
+        long = "src/%s.py" % ("l" * limit)
+        paths = short[:3] + [long] + short[3:]
+        log = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "runs")
+        home, command = picker(NOTING_PICKER % {"log": log})
+        with mock.patch.object(pick_check.mutate_shared, "job_count", return_value=1):  # the runs append to one log
+            with pick_check.Selects(home) as selects:
+                selects.ask_all(command, paths)
+                got = {path: selects.answer(command, path) for path in paths}
+        with open(log, encoding="utf-8") as handle:
+            runs = sorted(line.split() for line in handle.read().splitlines())
+        self.assertEqual([len(run) for run in runs if len(run) > 1 and sum(len(path) + 3 for path in run) - 3 >= limit],
+                         [], "a run of this many paths passes the limit")
+        self.assertEqual(sorted(path for run in runs for path in run), sorted(paths), "a path was not asked once")
+        self.assertEqual(got, {path: (["t/for_" + os.path.basename(path)], None) for path in paths},
+                         "a path did not get its own answer")
+        self.assertEqual(runs, sorted([short[:2], [short[2]], [long], short[3:]]),
+                         "the list was not cut into the fewest runs that the limit allows")
+
 
 class SuiteReads(unittest.TestCase):
     """`is_test` reads the text of a suite that a `suite_filter` covers."""
