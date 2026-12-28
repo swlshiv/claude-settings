@@ -3,6 +3,7 @@
 
     python3 skills/ci-hygiene/pick_check.py --root <repo> [--profile NAME | --profile-file JSON] [--count 20]
                                             [--replay-only] [--also PATH]...
+                                            [--every-code-file]
 
 It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
 changed file that is not `.md`, one run per core at most. The stored runs share those answers. The profile is a replay
@@ -13,6 +14,13 @@ profile of hooks/mutate_guard.py. The tests of its `pick_only` parts cover a pat
 for it or the picker answers `all:`, or `also: <path> gone` when HEAD does not hold it. An `all:` answer also gives
 `note: <path> all: <reason>`. A listed test that does not exist gives `missing-test`, as for a changed path. It changes
 no other line. A failed select gives `select-failed` and no `also` line.
+`--every-code-file` also asks each code file that HEAD holds, whether or not a change holds it, and judges it as a
+changed path is judged. Code is what `lint/code_check_standard.json` names by suffix or first line, the NOT_ASKED rows
+aside, or what a part's `code` matches. Not asked: a test of the profile, a file under the layout's design folder, and
+every other path (data, SQL, templates, Dockerfile, Makefile, a language that the standard does not list and no part's
+`code` matches). A test that over half the tests import is not seen. It
+prints one `every-code-file` line that counts them. `skip-any` still reads the changes alone. Cost: one `select` process
+per code file, with no time cap (a picker that takes many paths is asked in runs of many).
 It also replays the stored red runs of that profile, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`:
 `pick-miss` when today's pick of the run's changes leaves a failed test out, `stale-case` when a stored test or
 changed path is gone. claude_settings picks by the checkout's `queue_pick`, any other profile by its `select`,
@@ -52,6 +60,7 @@ import guard_pointer  # noqa: E402  the one reader of the pointer checkout
 if __name__ == "__main__":
     guard_pointer.run_from_pointer(__file__)  # before the imports that an installed copy cannot make
 import _nowindow  # noqa: E402
+import check_comment_narration  # noqa: E402  the home of which language a file is
 from all_jobs_passed_rules import job_key, needs_of, steps_part, unwrap, yaml_scalar  # noqa: E402
 from guard_core import basename, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections  # noqa: E402
 from workflow_steps import job_block, job_names, run_body, step_blocks, step_key  # noqa: E402
@@ -94,7 +103,11 @@ print(json.dumps({"picks": picks, "always": list(mutate_guard.WHOLE_TREE_SUITES)
 
 # Every `kind: ...` line a report prints. lint/compliance_probes.py reads a line of any other kind as unknown.
 LINE_KINDS = ("changes", "skip-any", "no-rule", "shared", "checked-by", "gone", "every-test", "whole-tree",
-              "select-failed", "missing-test", "pick-miss", "stale-case", "note", "replayed", "also")
+              "select-failed", "missing-test", "pick-miss", "stale-case", "note", "replayed", "also",
+              "every-code-file")
+# The languages of the standard that --every-code-file leaves out: text that another program loads, such as a frozen
+# migration or a template.
+NOT_ASKED = ("sql", "jinja")
 WORKFLOW_PATH = r"\.github/workflows/[^/]+\.ya?ml"
 # The config paths that a shared check reads: (path pattern, the check).
 CHECKED_BY = (
@@ -348,6 +361,22 @@ def test_reader(root, parts):
     if not every:
         raise Unread("no tracked file matches the profile's `tests`")
     return is_test, every
+
+
+def code_files(root, parts, held, every):
+    """The paths of `held` that --every-code-file asks, sorted. `every`: the tests of the profile."""
+    try:
+        std = check_comment_narration.load_standard()
+    except check_comment_narration.Unread as error:
+        raise Unread("the code languages cannot be read: %s" % error)
+    names = [name for name in std["languages"] if name not in NOT_ASKED]
+    try:
+        designs = tuple(folder + "/" for folder in layout.candidates(root, "design"))
+    except layout.LayoutError:  # a layout that cannot be read leaves no folder out
+        designs = ()
+    return sorted(path for path in held - every - {""} if not path.startswith(designs) and (
+        any(re.search(part["code"], path) for part in parts if part.get("code"))
+        or check_comment_narration.language_of(os.path.join(root, path), std, names)))
 
 
 def needs_no_test(root, path):
@@ -688,24 +717,35 @@ def judge(args, selects):
     also = sorted(set(args.also))
     defects, no_defects = planted_defects(args.root)
     asked, unread = defect_plan(defects, held, every)
+    code_paths = code_files(args.root, parts, held, every) if args.every_code_file else []
     # All asks start before the first answer is read, so they run side by side. `selects` runs each path once.
     wanted = ([path for change in history for path in change] + [path for path in also if path in held]
-              + [path for _, path, _ in asked])
+              + [path for _, path, _ in asked] + code_paths)
     for part in parts:
         selects.ask_all(tuple(part["select"]), wanted)
+    also_failed = []  # of the paths that no change holds: a failed select of a changed one is in `failed`
+
+    def take(path, broken):
+        """Ask `path` once, and keep its pick. `broken` takes its select-failed lines."""
+        if path in picks:
+            return
+        tests, broke, lost = path_tests(args.root, parts, path, is_test, selects.answer, said)
+        broken += broke
+        if broke:
+            failed_paths.add(path)
+        missing.update(lost)
+        if lost:
+            missed.add(path)
+        picks[path] = None if tests is None else tests & every
+
     for number, change in enumerate(history, 1):
         print("change %d of %d" % (number, len(history)), file=sys.stderr, flush=True)
         for path in change:
-            if path in picks:
-                continue
-            tests, broke, lost = path_tests(args.root, parts, path, is_test, selects.answer, said)
-            failed += broke
-            if broke:
-                failed_paths.add(path)
-            missing |= lost
-            if lost:
-                missed.add(path)
-            picks[path] = None if tests is None else tests & every
+            take(path, failed)
+    for number, path in enumerate(code_paths, 1):
+        if not number % 25:
+            print("code file %d of %d" % (number, len(code_paths)), file=sys.stderr, flush=True)
+        take(path, also_failed)
     out = ["changes: %d" % len(history)]
     if not failed:  # a failed select leaves the score unknown
         skips = sum(1 for change in history
@@ -742,7 +782,6 @@ def judge(args, selects):
     if gone:
         out.append("gone: %d" % gone)
     out += ["every-test: %s" % path for path in whole]
-    also_failed = []  # of the --also paths that no change holds: a failed select of a changed one is in `failed`
     for path in also:
         if path not in held:
             out.append("also: %s gone" % path)
@@ -761,6 +800,10 @@ def judge(args, selects):
         out += ["whole-tree: %s" % suite for suite in mutate_guard.WHOLE_TREE_SUITES]
     else:
         out.append("whole-tree: none known for this profile")
+    if args.every_code_file:
+        tests_held = len(every & held)
+        out.append("every-code-file: %d asked; not asked: %d tests, %d other paths (data, SQL, templates, the design folder)"
+                   % (len(code_paths), tests_held, len(held - {""}) - len(code_paths) - tests_held))
     misses, broke, lost = defect_misses(args.root, parts, asked, is_test, every, selects, said)
     # A file that the history changed too has its failed and missing lines already.
     broke = [line for line in dict.fromkeys(broke) if line not in failed + also_failed]
@@ -787,7 +830,11 @@ def main(argv=None):
     parser.add_argument("--replay-only", action="store_true", help="replay the stored red runs and read no history")
     parser.add_argument("--also", action="append", default=[], metavar="PATH",
                         help="a path to judge as `shared` does, whether or not a change holds it")
+    parser.add_argument("--every-code-file", action="store_true",
+                        help="also judge each code file that HEAD holds, whether or not a change holds it")
     args = parser.parse_args(argv)
+    if args.every_code_file and args.replay_only:
+        parser.error("--replay-only asks about no code file")
     if args.also and args.replay_only:
         parser.error("--replay-only picks no --also path")
     if args.count < 1:
