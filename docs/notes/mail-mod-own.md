@@ -1,0 +1,1 @@
+- mail-mod-own: move the git mail watching from mods/session-board into its own mod, cover cloud sessions and measure it there (decision session-messages, "Own mod"). Seen: 2026-12-27 x1

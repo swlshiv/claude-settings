@@ -30,7 +30,7 @@ session whose tracking ref names it, one lease read of origin (at most four git 
 
 `mail send` to a step of this checkout's repo adds one fetch of the record branch, one ls-tree and one cat-file (judge).
 
-`mail peek` (the session-board mod's check for a local session) costs one ls-remote; a moved tip adds one fetch, one ls-tree
+`mail peek` (the git-mail mod's check) costs one ls-remote; a moved tip adds one fetch, one ls-tree
 and one grep, and a wake what a `mail wait` wake costs. `mail mark` writes the seen file and starts no git.
 
 send, read, take, status and wait name no bound, so each of their git starts runs under the hang stop (decision hang-stop), which
@@ -785,15 +785,30 @@ def _wait_stem(env, addr):
     return os.path.join(cache_path(env), "wait-%s" % addr.replace("/", "_"))
 
 
+def _cloud_stem(env):
+    """The waiter file stem of this cloud session, the one `mail wait` uses, or None in a local session."""
+    if not env.get("CLAUDE_CODE_REMOTE_SESSION_ID"):
+        return None
+    addrs = own_addrs(None, None, env)  # a cloud address reads no checkout
+    return _wait_stem(env, addrs[0]) if addrs else None
+
+
 def _session_stem(env, addr, session_id):
-    """The waiter file stem that holds `addr`'s ids for this local session: the one `mail wait` uses in that repo."""
+    """The waiter file stem that holds `addr`'s ids for this session: the one `mail wait` uses, in a cloud session for every
+    address, and in a local one per repo."""
+    cloud = _cloud_stem(env)
+    if cloud:
+        return cloud
     parts = addr.split("/")
     slug = parts[2] if parts[0] == "pc" else parts[1]
     return _wait_stem(env, "pc/%s/%s/%s" % (host_slug(), slug, session_id))
 
 
 def _session_files(env, session_id, suffix):
-    """This session's waiter files of `suffix`, one per repo it has waited in."""
+    """This session's waiter files of `suffix`: one in a cloud session, else one per repo it has waited in."""
+    cloud = _cloud_stem(env)
+    if cloud:
+        return [cloud + suffix] if os.path.exists(cloud + suffix) else []
     head, tail = "wait-pc_%s_" % host_slug(), "_%s%s" % (session_id, suffix)
     try:
         names = os.listdir(cache_path(env))
@@ -802,13 +817,25 @@ def _session_files(env, session_id, suffix):
     return [os.path.join(cache_path(env), n) for n in names if n.startswith(head) and n.endswith(tail)]
 
 
+def hold_path(env, session_id):
+    """This session's do-not-wake mark. The session-board mod writes it at a usage limit or a safe stop and removes it when
+    that ends; peek is its one reader."""
+    config = env.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    return os.path.join(config, "state", "do-not-wake", session_id)
+
+
 def peek(env, session_id, cwd, now, known_tip=None):
-    """One check for a local session, run by the session-board mod on its beat (decision session-messages, "The doorbell:
+    """One check for an idle session, run by the git-mail mod on its beat (decision session-messages, "The doorbell:
     mail wait"). Returns {tip, lines, keys}: the wake lines of open mail no waiter or mark has named, and their
-    `<addr>/<id>` keys for `mark`. None when a live `mail wait` of this session holds its lock. Raises MailError.
-    The session's addresses are found by its id under every repo of this host, so a change of folder loses no mail. The
-    shared repo address takes a quiet baseline, as `mail wait` does: its open mail wakes no new session.
-    Cost: one ls-remote, and no more while the tip is `known_tip`. A moved tip adds one fetch, one ls-tree and one grep."""
+    `<addr>/<id>` keys for `mark`. None when a live `mail wait` of this session holds its lock, or while its do-not-wake
+    mark stands. Raises MailError.
+    A cloud session has its cloud/<id> address. A local session's addresses are found by its id under every repo of this
+    host, so a change of folder loses no mail. The shared repo address takes a quiet baseline, as `mail wait` does: its
+    open mail wakes no new session.
+    Cost: one ls-remote, and no more while the tip is `known_tip`. A moved tip adds one fetch, one grep, and locally one
+    ls-tree."""
+    if os.path.exists(hold_path(env, session_id)):
+        return None
     for lock in _session_files(env, session_id, ".lock"):
         if not _lock_is_stale(_read_lock(lock), now, _pid_alive, _start_time):
             return None
@@ -817,14 +844,19 @@ def peek(env, session_id, cwd, now, known_tip=None):
     if not tip or tip == known_tip:
         return nothing
     fetch(env)
-    host = "pc/%s" % host_slug()
-    listed = must(["ls-tree", "-d", "--name-only", tip, "--", "mail/%s/" % host], env, cache_path(env)).split()
-    addrs = ["%s/%s/%s" % (host, path.rpartition("/")[2], session_id) for path in listed]
     slug, page = repo_slug(cwd), page_addr(cwd)
-    shared = "%s/%s" % (host, slug) if slug else None
+    if env.get("CLAUDE_CODE_REMOTE_SESSION_ID"):
+        addrs, shared = own_addrs(session_id, cwd, env), None
+    else:
+        host = "pc/%s" % host_slug()
+        listed = must(["ls-tree", "-d", "--name-only", tip, "--", "mail/%s/" % host], env, cache_path(env)).split()
+        addrs = ["%s/%s/%s" % (host, path.rpartition("/")[2], session_id) for path in listed]
+        shared = "%s/%s" % (host, slug) if slug else None
+        if shared:
+            own = "%s/%s" % (shared, session_id)
+            addrs += [shared] + ([] if own in addrs else [own])
     if slug:
-        own = "%s/%s" % (shared, session_id)
-        addrs += [shared] + role_addrs(cwd) + ([] if own in addrs else [own])
+        addrs += role_addrs(cwd)
         if _holds_role(env, session_id, cwd, "triage"):
             addrs.append(page)
     if not addrs:
