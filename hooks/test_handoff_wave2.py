@@ -4942,7 +4942,7 @@ def api_made(*creates):
         path = os.path.join(c.root, "scan.jsonl")
         with open(path, "w", encoding="utf-8") as f:
             for made in creates:
-                f.writelines(json.dumps(r) + "\n" for r in pr_create_lines(made))
+                f.writelines(line + "\n" for line in pr_create_lines(made))
         prs = stall.OpenedPRs()
         stall.scan_jobs(path, prs=prs)
         if prs.opened or prs.drafts:
