@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4ed0d3db1407002cdf21f318e6114b45ce13785e
+Built from commit d951bc7999778c45a97b044075c8239ca9fec741
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -502,7 +502,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 
 | Slug | Gist | Link |
 |---|---|---|
-| `act-beside-its-refused-check` | A session sends a check and the commit that reports it in one message. | [`docs/debts/act-beside-its-refused-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/act-beside-its-refused-check.md) |
+| `act-beside-its-refused-check` | A session sends `EnterWorktree` and a git call in one message. | [`docs/debts/act-beside-its-refused-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/act-beside-its-refused-check.md) |
 | `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-bash-handoff-write.md) |
 | `agent-model-report-check-missing` | Lane reports named "Sonnet" for test-author runs while the test-author row of decision `agent-model-cap` named "haiku"; the owner moved that row to Sonnet on Dec 13, 2026, so the two now agree, and the gap that stays is that no check reads the served model. | [`docs/debts/agent-model-report-check-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-model-report-check-missing.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |
@@ -1000,7 +1000,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `verdict-rewritten-xcode-output` | `verdict` needs a sign of a test run to fail a run with no test count. | [`docs/debts/verdict-rewritten-xcode-output.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-rewritten-xcode-output.md) |
 | `verdict-skip-label-false-alarm` | `bin/verdict` prints `SKIP <cmd>, N skipped` for a run that passes, when the unittest labels in its output contain the word "skipped". | [`docs/debts/verdict-skip-label-false-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-skip-label-false-alarm.md) |
 | `verified-line-before-run-ends` | A commit in the same call as the read of its own test run writes its `Verified:` line before the run ends: on pull request 5692 such a commit said `Verified: ... -> OK` while the run was red, and was amended before the push. | [`docs/debts/verified-line-before-run-ends.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verified-line-before-run-ends.md) |
-| `verified-line-before-the-run` | A commit's `Verified:` line can name a check that has not run yet, and no guard compares the two. | [`docs/debts/verified-line-before-the-run.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verified-line-before-the-run.md) |
+| `verified-line-before-the-run` | A commit's `Verified:` line can name a check that has not run yet, and no guard stops a line whose check has no run at all. | [`docs/debts/verified-line-before-the-run.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verified-line-before-the-run.md) |
 | `verifier-chain-refuses-prose` | `merge --review-record --fix-check` refuses to chain from the newest review log on a pull request when that log has a prose line below the line `CI: read live by merge --reviewed`. | [`docs/debts/verifier-chain-refuses-prose.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verifier-chain-refuses-prose.md) |
 | `wait-moves-card-order` | The page orders cards inside a tier by latest activity, and counts the writer's `replied` time as activity (ruling `page-newest-first`, owner, 2026-12-11 13:35 CST: comment times count). | [`docs/debts/wait-moves-card-order.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wait-moves-card-order.md) |
 | `wait-pid-unknown-no-next-step` | On macOS, a session's own job whose program is Apple-signed (`sleep`, `sh`, `env`) hides its environment from other processes. | [`docs/debts/wait-pid-unknown-no-next-step.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wait-pid-unknown-no-next-step.md) |

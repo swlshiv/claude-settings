@@ -1,6 +1,6 @@
 # Concept: testing
 
-Built from commit 4ed0d3db1407002cdf21f318e6114b45ce13785e
+Built from commit d951bc7999778c45a97b044075c8239ca9fec741
 
 Testing covers test practices, red runs, and mutants. A record or ruling belongs here when it governs how a test is written, how it is isolated, how it is proven red, how mutants score it, how it is timed, or how its cases are kept from being lost in a merge. Where suites run, how browsers install, and how CI steps stop belong on other pages. Each ruling or record that governs these things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -36,9 +36,9 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3065fd66c50c815f286fac870c0f9b5720061961
+Built from store commit 93c16a41d0f5a9e47fb94bc320b158029f96f91c
 
-Built from records commit 4ed0d3db1407002cdf21f318e6114b45ce13785e
+Built from records commit d951bc7999778c45a97b044075c8239ca9fec741
 
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
 - owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
@@ -74,7 +74,7 @@ Built from records commit 4ed0d3db1407002cdf21f318e6114b45ce13785e
 - record, no date: A test server is reused only with proof of its checkout, ruling text: `Lanes run in separate worktrees of one clone.` — reuse-needs-checkout-proof, no step
 - record, 2026-11-17: A merge that unions entries, or renames or flips a registered case, loses none, ruling text: `Mistake: the builder merge check refused a correct merge.` — merge-union-reads-lost, no step
 - record, no date: A list-form subprocess call ignores a PATH shim on Windows, ruling text: `A blind-command fixture cannot shadow a real executable for a list-form subprocess call on Windows.` — windows-list-argv-skips-shim, no step
-- record, no date: A commit says how it was verified, in a Verified line, ruling text: `Each non-merge, non-revert commit on a lane carries a Verified line in its message.` — verified-trailer, no step
+- record, 2026-12-27: A commit says how it was verified, in a Verified line, ruling text: `Each non-merge, non-revert commit on a lane carries a Verified line in its message.` — verified-trailer, no step
 - record, no date: Once a week, an agent reads every new test for repeats, ruling text: `Owner, 14:18 and 14:53 CST Dec 12, 2026.` — test-spot-check, no step
 - record, 2026-12-16: A fixture copies a tool by its imports, never by a typed list, ruling text: `A test that copies a tool into a scratch tree copies the tool and every repo module it imports, found by the import walk.` — fixture-copies-by-import, no step
 <!-- concept-rulings:end -->
