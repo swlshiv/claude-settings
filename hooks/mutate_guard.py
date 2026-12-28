@@ -4460,7 +4460,7 @@ def report_main(argv) -> int:
 # imports dev-only pins (PyYAML, openapi_core, jsonschema) installs. A commit before that file landed reads "no lockfile".
 # ofci: a suite is a tests/test_*.py file that runs alone through OFCI_SUITE_RUNNER, which sets sys.path as run_tests.py does and OFCI_NO_EXCEL=1 as its
 # checks job does. Product is a top-level .py file. The install is requirements.txt into the runner's own python.
-# Measured on Windows, 6 suites at once, 2026-12-28: 66 files, 35 green on a clean checkout without Excel, 25 red and
+# Measured on Windows, 6 suites at once: 66 files, 35 green on a clean checkout without Excel, 25 red and
 # test_stage.py over 400 s. Each green file runs 1 to 390 s (test_supply_demand.py 6 s, test_alignment.py 176 s,
 # test_budget.py 333 s, test_tracker_estimate_source.py 381 s), so a runner needs a suite timeout of 400 s or more.
 # The reds are mostly the tab tests, which build workbooks; run_tests.py leaves out their Excel cases, this runner does not.
