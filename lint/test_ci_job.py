@@ -6826,7 +6826,7 @@ class LintListedSuites(Job):
     GLOB_SUITES = {path: "import { writeFileSync } from 'node:fs';\nwriteFileSync('ran-%s.txt', '');\n" % marker
                    for path, marker in (("tests/repo_config.test.mjs", "glob"), ("tests/other.test.mjs", "glob-other"),
                                         ("tests/test_strict_sync.mjs", "glob-explicit"), ("tests/check1.mjs", "question"),
-                                        ("tests/part2.mjs", "bracket"))}
+                                        ("tests/part2.mjs", "bracket"), ("app/[id]/a.test.mjs", "literal"))}
     GLOB_STEP = step("Listed glob suite", "node --test tests/*.test.mjs tests/test_strict_sync.mjs", **{"if": CODE_IF})
 
     def change(self, *paths):
@@ -6871,10 +6871,18 @@ class LintListedSuites(Job):
 
     def test_an_unlisted_glob_suite_the_change_reaches_prints_its_unknown_line(self):
         self.base(self.declare(["Listed scanner suite"]), more=self.GLOB_SUITES)
-        self.change("tests/repo_config.test.mjs")
-        unlisted = step("Unlisted glob suite", "node --test tests/*.test.mjs", **{"if": self.CODE_IF})
-        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, unlisted, self.NODE_STEP)  # the listed name must resolve to a step
-        self.assert_unknown_names(rc, lines, "glob", "tests/*.test.mjs", out)
+        changed = ("tests/repo_config.test.mjs", "app/[id]/a.test.mjs")
+        self.lane({**{p: self.GLOB_SUITES[p] + "// changed\n" for p in changed}, self.BASH[0]: self.BASH[1] + "# changed\n"})
+        self.assert_code_on("a change to two node suites and a bash suite")
+        for run, marker, word in (("node --test tests/*.test.mjs", "glob", "tests/*.test.mjs"),
+                                  ("node --test --test-reporter=spec tests/*.test.mjs", "glob", "tests/*.test.mjs"),
+                                  ("node --test --test-force-exit tests/*.test.mjs", "glob", "tests/*.test.mjs"),
+                                  ('node --no-warnings "app/[id]/a.test.mjs"', "literal", "app/[id]/a.test.mjs"),
+                                  ("bash -eu lint/test_l*.sh", "listed-bash", "lint/test_l*.sh")):
+            with self.subTest(run=run):
+                unlisted = step("Unlisted glob suite", run, **{"if": self.CODE_IF})
+                rc, lines, out = self.lint(SuiteSteps.LINT_STEP, unlisted, self.NODE_STEP)  # the listed name must resolve to a step
+                self.assert_unknown_names(rc, lines, marker, word, out)
 
     def test_a_listed_step_is_reached_by_the_subject_of_a_file_its_glob_matches(self):
         suite = "tests/repo_config.test.mjs"
