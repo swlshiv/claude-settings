@@ -49,26 +49,6 @@
       "n": 1388,
       "note": "Send two refuters on this idea"
     },
-    "frozen-path-after-cd": {
-      "at": "2026-12-28T06:52:53.343Z",
-      "choice": "b",
-      "followup": true,
-      "item": "frozen-path-after-cd",
-      "label": "B: No",
-      "messages": [
-        {
-          "at": "2026-12-28T06:52:53.343Z",
-          "text": "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right "
-        },
-        {
-          "at": "2026-12-28T06:58:54.413Z",
-          "text": "have a local session check"
-        }
-      ],
-      "n": 1444,
-      "note": "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right ",
-      "optionId": "leave"
-    },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
@@ -1103,80 +1083,56 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
-    "frozen-path-after-cd": {
-      "added": "2026-12-28T06:46:00Z",
+    "frozen-path-other-commands": {
+      "added": "2026-12-28T07:35:00Z",
       "alone": true,
-      "context": "Goal: nothing changes your live settings without a pull request\nProblem (risk): this card asked whether the guard should refuse writes made after changing into the live copy, and it already does, so nothing needs deciding?\nBased on (notes): the session on your computer reports that both checks of the guard were not tested the first time, and the second one refuses these writes\nDeparts from: main refuses such a write already \u2014 nothing changes\nWaiting on: nothing",
-      "earlier": [
-        {
-          "replied": "2026-12-28T06:54:39Z",
-          "reply": "Noted: the guard stays as it is. You are mostly right: no normal step sends a session into that folder to write. But nothing stops one from changing into it by mistake, and how often that happens is not measured."
-        }
-      ],
+      "context": "Goal: nothing changes your live settings unless you asked for it\nProblem (risk): after changing into the live copy some commands can still change or delete live files, so should the guard refuse them, which needs your word because your earlier no rested on a wrong measure?\nBased on (notes): the asking session reports that on Dec 28 several command forms passed the whole guard on a test copy, while the common redirect, edit and delete forms were refused\nDeparts from: main lets those commands through after changing into the live copy \u2014 it refuses them until you type the override\nWaiting on: nothing stopped; a build session starts on your yes",
       "home": "step frozen-path-after-cd",
       "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-28T06:52:53.343Z",
-        "choice": "b",
-        "followup": true,
-        "messages": [
-          {
-            "at": "2026-12-28T06:52:53.343Z",
-            "text": "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right "
-          },
-          {
-            "at": "2026-12-28T06:58:54.413Z",
-            "text": "have a local session check"
-          }
-        ],
-        "note": "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right "
-      },
-      "n": 1444,
+      "n": 1446,
       "options": [
         {
-          "gain": "Your live rule and settings files can no longer be changed this way.",
-          "how": "The guard refuses an edit or delete of a live settings file made after changing into the live copy, as it already does by full path.",
-          "id": "refuse",
+          "gain": "No session changes live files unasked, and your emergency changes stay possible.",
+          "how": "The guard also refuses the other commands that change live files after changing into the live copy, and your typed override opens them.",
+          "id": "refuse-others",
           "key": "a",
-          "label": "Yes",
-          "lose": "A safe command may now be refused by mistake.",
-          "source": "unmeasured: checked the asking session's test writes; none of them was a safe command"
+          "label": "Yes, refuse them",
+          "lose": "An emergency change needs one typed line.",
+          "source": "unmeasured: checked hooks/guard.py never_lifted; the lift is not built yet"
         },
         {
-          "gain": "The guard refuses nothing new.",
+          "gain": "Nothing changes, and those commands work with no typed line.",
           "how": "The guard stays as it is.",
-          "id": "leave",
+          "id": "keep-allowed",
           "key": "b",
-          "label": "No",
-          "lose": "A session can still change a live file with no pull request or review.",
-          "source": "the asking session's test of Dec 28, where most such writes passed"
+          "label": "No, keep as it is",
+          "lose": "A session can change or delete live files with no pull request.",
+          "source": "the asking session's test of Dec 28 on a copy, where several command forms passed the whole guard"
         }
       ],
       "port": false,
-      "rank": 12,
-      "rankAt": "2026-12-28T06:46:00Z",
-      "rankWhy": "It leaves your live rules open to an unreviewed change.",
+      "rank": 11,
+      "rankAt": "2026-12-28T07:35:00Z",
+      "rankWhy": "Your earlier No rested on a wrong measure, and live files can be changed.",
       "recommended": "a",
       "ref": "step frozen-path-after-cd, the live settings guard",
-      "replied": "2026-12-28T07:26:00Z",
-      "reply": "Second correction. The override does not open a shell write into your live settings copy, and no override does. For an emergency change, type override frozen-path, then have the session change the file with its edit tool by its path in the live copy. That covers your rule file, settings file and hooks; other files may stay shut. Nobody has run it from start to end. Your No needs no new pick.",
       "repo": "swlshiv/claude-settings",
-      "short": "Guard the live copy?",
+      "short": "Guard other commands?",
       "shown": [
         {
-          "id": "refuse",
+          "id": "refuse-others",
           "key": "a",
-          "label": "Yes"
+          "label": "Yes, refuse them"
         },
         {
-          "id": "leave",
+          "id": "keep-allowed",
           "key": "b",
-          "label": "No"
+          "label": "No, keep as it is"
         }
       ],
       "status": "open",
-      "title": "Should the live settings guard refuse writes made after changing into that folder?",
-      "why": "A change to your live rules should always go through a pull request."
+      "title": "Should the guard refuse the other commands that can still change your live files?",
+      "why": "Live files should change only when you asked for it."
     },
     "mail-waiter-listens-longer": {
       "added": "2026-12-28T06:28:00Z",
@@ -1544,10 +1500,6 @@
     },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
-    },
-    "frozen-path-after-cd": {
-      "filed": "2026-12-28T06:59:12Z",
-      "read": "2026-12-28T06:59:12Z"
     },
     "mail-waiter-listens-longer": {
       "read": "2026-12-28T06:54:39Z"

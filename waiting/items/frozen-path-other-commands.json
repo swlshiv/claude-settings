@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T07:35:00Z",
+  "alone": true,
+  "context": "Goal: nothing changes your live settings unless you asked for it\nProblem (risk): after changing into the live copy some commands can still change or delete live files, so should the guard refuse them, which needs your word because your earlier no rested on a wrong measure?\nBased on (notes): the asking session reports that on Dec 28 several command forms passed the whole guard on a test copy, while the common redirect, edit and delete forms were refused\nDeparts from: main lets those commands through after changing into the live copy \u2014 it refuses them until you type the override\nWaiting on: nothing stopped; a build session starts on your yes",
+  "home": "step frozen-path-after-cd",
+  "kind": "decision",
+  "n": 1446,
+  "options": [
+    {
+      "gain": "No session changes live files unasked, and your emergency changes stay possible.",
+      "how": "The guard also refuses the other commands that change live files after changing into the live copy, and your typed override opens them.",
+      "id": "refuse-others",
+      "key": "a",
+      "label": "Yes, refuse them",
+      "lose": "An emergency change needs one typed line.",
+      "source": "unmeasured: checked hooks/guard.py never_lifted; the lift is not built yet"
+    },
+    {
+      "gain": "Nothing changes, and those commands work with no typed line.",
+      "how": "The guard stays as it is.",
+      "id": "keep-allowed",
+      "key": "b",
+      "label": "No, keep as it is",
+      "lose": "A session can change or delete live files with no pull request.",
+      "source": "the asking session's test of Dec 28 on a copy, where several command forms passed the whole guard"
+    }
+  ],
+  "port": false,
+  "rank": 11,
+  "rankAt": "2026-12-28T07:35:00Z",
+  "rankWhy": "Your earlier No rested on a wrong measure, and live files can be changed.",
+  "recommended": "a",
+  "ref": "step frozen-path-after-cd, the live settings guard",
+  "repo": "swlshiv/claude-settings",
+  "short": "Guard other commands?",
+  "shown": [
+    {
+      "id": "refuse-others",
+      "key": "a",
+      "label": "Yes, refuse them"
+    },
+    {
+      "id": "keep-allowed",
+      "key": "b",
+      "label": "No, keep as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Should the guard refuse the other commands that can still change your live files?",
+  "why": "Live files should change only when you asked for it."
+}

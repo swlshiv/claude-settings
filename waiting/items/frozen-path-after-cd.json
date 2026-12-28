@@ -1,6 +1,7 @@
 {
   "added": "2026-12-28T06:46:00Z",
   "alone": true,
+  "closed": "2026-12-28T07:35:00Z",
   "context": "Goal: nothing changes your live settings without a pull request\nProblem (risk): this card asked whether the guard should refuse writes made after changing into the live copy, and it already does, so nothing needs deciding?\nBased on (notes): the session on your computer reports that both checks of the guard were not tested the first time, and the second one refuses these writes\nDeparts from: main refuses such a write already \u2014 nothing changes\nWaiting on: nothing",
   "earlier": [
     {
@@ -53,8 +54,8 @@
   "rankWhy": "It leaves your live rules open to an unreviewed change.",
   "recommended": "a",
   "ref": "step frozen-path-after-cd, the live settings guard",
-  "replied": "2026-12-28T07:26:00Z",
-  "reply": "Second correction. The override does not open a shell write into your live settings copy, and no override does. For an emergency change, type override frozen-path, then have the session change the file with its edit tool by its path in the live copy. That covers your rule file, settings file and hooks; other files may stay shut. Nobody has run it from start to end. Your No needs no new pick.",
+  "replied": "2026-12-28T07:35:00Z",
+  "reply": "Replaced by a new question with the right measure.",
   "repo": "swlshiv/claude-settings",
   "short": "Guard the live copy?",
   "shown": [
@@ -69,7 +70,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the live settings guard refuse writes made after changing into that folder?",
   "why": "A change to your live rules should always go through a pull request."
 }
