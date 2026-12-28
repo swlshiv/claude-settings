@@ -39,6 +39,22 @@ WCAG level, is not taken on by choice (owner, 2026-11-01 12:23 CST, by triage).
   - `ux-component-reads-its-box` (L): a shared component picks its shape from its own width.
   - `ux-variant-extends-home` (L): a variant extends its shared component, never copies it.
   - `ux-fluid-tokens` (L): sizes that grow with the box come from tokens.
+- The screen never waits for the server (owner, 2026-12-27 19:42 CST, typed to the Banchi lead session, about three
+  server repos: "essentially assuming optimism everywehre"; "in review queue after i pick a number it waits for that to
+  svae/loda before feeding me the next when inr eality that should be in the back end while it feels zippy for me"):
+  - `ux-act-shows-at-once` (P): an act shows its result at the press and saves behind.
+  - `ux-saves-keep-order` (P): saves of one thing go out in press order.
+  - `ux-refused-save-returns` (P): a refused save undoes its own act, with the reason, and stops no other.
+  - `ux-saved-means-saved` (P): nothing says saved before the server answers.
+  - `ux-undo-reaches-unsent` (P): undo works on an act whose save is still out.
+  - `ux-wait-has-reason` (P): five kinds of act wait, and no other.
+  - `ux-route-trips-budgeted` (P): a route's database trips do not grow with the data.
+  - `ux-screen-requests-budgeted` (P): a screen asks each route once when it opens.
+- Our reading, not the owner's words, for those eight: the split into rules, the list of acts that wait, and the two
+  budgets (q_max D-716, owner, 2026-10-06). The shared part is the rules, one test in `docs/design/saves.md` and two rows
+  in `compliance-check`. It is no shared code: the three repos run on three stacks, and two already have a line of saves.
+  A script that counts the writes was weighed and dropped, because it reads the line that sends and not the press that
+  waits: on banchi's Review, the line is in use and a busy flag still drops the next press (refuter, 2026-12-27).
 - Guidance, not house rules: `ux-order-holds-still`, `ux-statements-are-true`, `ux-no-dead-end`,
   `ux-machine-text-hidden`, `ux-a11y-floor`, `ux-text-zooms` (P) and `ux-control-beside-area` (L). Each entry says
   "Guidance", and a miss is advice, not a finding.
