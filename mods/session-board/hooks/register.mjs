@@ -6,7 +6,7 @@ import {
   AGENTS_TIMEOUT_MS, GC_MS, GIT_IDLE_MS, GIT_TIMEOUT_MS, GRACE_MS, HEARTBEAT_MS, MAX_KEYS, MAX_PATH, MAX_POLLS, READ_BUDGET_MS,
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
-  BRAKE_PY, START_LOAD_PY, AGENT_MCP_PY, agentMcpInput, LANE_START_TOOL, LOCAL_START_TOOLS, takeLanePass, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
+  BRAKE_PY, START_LOAD_PY, AGENT_MCP_PY, agentMcpInput, LANE_START_TOOL, LOCAL_START_TOOLS, takeLanePass, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeSource, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
   INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, matchCounts, intercomList, INTERCOM_STATES, activeText, byRepo, clockText, intercomClock, intercomLate, intercomState, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
@@ -42,6 +42,7 @@ let usageWindows = [] // each window read then: { kind, percentUsed, resetsAt }
 let own // this session's own last reading, { at, windows }: null when it held no window, undefined before any
 let resuming = false // a resume prompt is being sent
 let brake = { lines: BRAKE_DEFAULT_LINES.slice(), custom: false, rows: BRAKE_LEVELS } // the lines in force, set at each session.measure
+let sharedLines = null // the userConfig option brake_lines as five numbers, or null when it is missing or bad
 let windLine = 0 // the wind-down line the marker was set under: a crossing ends under the lower of this and the line now
 let windFor = '' // the id whose wind-down marker (store key brake:<id>) is known to be set
 let windClear = '' // the id whose wind-down marker is known to be absent
@@ -66,7 +67,10 @@ let brakeNote = { lines: '', mode: '', refused: false } // the last press's answ
 let loadedAt = null // when this process first started the mod: a session open at a message's due time gets it
 const cleared = new Set() // ids a /clear left behind: a message listed under one still reaches this session
 
-export function register(on) {
+export function register(on, options) {
+  sharedLines = parseLinesText(options?.brake_lines)
+  const atLoad = brakeLines(null, sharedLines).lines // in force until the first reading reads the store
+  brake = { lines: atLoad, custom: false, rows: brakeRows(atLoad) }
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     try { await startUp($) } catch (err) { note($, 'start failed: ' + (err && err.message)) } // never breaks a session
@@ -321,7 +325,7 @@ export function register(on) {
       const edit = word === 'usage' ? parseLineEdit(given) : null
       let lines = parseLinesText(given)
       if (edit) {
-        const next = brakeLines(await bounded($, $.store.get(BRAKE_LEVELS_KEY))).lines // a failed read saves nothing
+        const next = brakeLines(await bounded($, $.store.get(BRAKE_LEVELS_KEY)), sharedLines).lines // a failed read saves nothing
         next[edit.row] = edit.n
         lines = parseLines(next)
       }
@@ -426,12 +430,12 @@ async function windDown($) {
 }
 
 // The lines in force, read from the store at each reading: one bounded store read, no process, no timer. A value that is
-// missing, bad or out of order, or a read that fails, gives the defaults, so the brake never turns off.
-// With strict set, a failed read throws instead: a pane press must never build or save lines from the defaults it fell back to.
+// missing, bad or out of order, or a read that fails, gives the shared lines, else the defaults, so the brake never turns off.
+// With strict set, a failed read throws instead: a pane press must never act on the lines it fell back to.
 async function readLines($, strict = false) {
   let raw = null
   try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch (err) { if (strict) throw err }
-  const { lines, custom } = brakeLines(raw)
+  const { lines, custom } = brakeLines(raw, sharedLines)
   brake = { lines, custom, rows: brakeRows(lines) }
 }
 
@@ -1216,7 +1220,7 @@ async function boardMarks($, rows, now) {
   return { stopped, untold }
 }
 
-const brakeText = now => brakeReadout(usageWindows, now, brake.lines, brake.custom)
+const brakeText = now => brakeReadout(usageWindows, now, brake.lines, brake.custom, !!sharedLines)
 
 // The mode file and hooks/limits.json, read once each: two file reads, no process. limits is '' where no CPU row applies.
 async function loadState($) {
@@ -1657,6 +1661,8 @@ const stepLine = ($, i, dir) => brakePress($, 'lines', async () => {
   return ''
 })
 
+const LINES_SAVED = 'Saved. The lines reach every session on this machine at its next reading.'
+
 // pick is read inside the press, so a press from a tree drawn before the draft closed (or before the lines were reset) finds
 // nothing to save, writes nothing and keeps the last answer.
 const saveLines = ($, pick) => brakePress($, 'lines', async () => {
@@ -1665,7 +1671,18 @@ const saveLines = ($, pick) => brakePress($, 'lines', async () => {
   try { await readLines($, true) } catch (err) { return unreadable(err) }
   if (!(await linesSave($, lines))) return refusal('Not saved. The lines must be five ascending numbers from 1 to 100.')
   brakeDraft = null
-  return 'Saved. The lines reach every session on this machine at its next reading.'
+  return LINES_SAVED
+})
+
+// Deletes the saved lines, so the shared lines, else the defaults, apply. Only while the saved lines differ from those, so a
+// press from an older tree does nothing.
+const resetLines = $ => brakePress($, 'lines', async () => {
+  if (!brake.custom) return KEEP
+  try { await readLines($, true) } catch (err) { return unreadable(err) }
+  await $.store.delete(BRAKE_LEVELS_KEY)
+  await readLines($)
+  brakeDraft = null
+  return LINES_SAVED
 })
 
 const cancelLines = $ => brakePress($, 'lines', async () => {
@@ -1740,8 +1757,8 @@ async function brakePaneTree($, surface, Box, Text, Button) {
     ...(brakeDraft && brakeDraft.sel === i ? { variant: 'primary' } : {}),
     onPress: () => openLine($, i),
   })))
-  // Drawn only while the saved lines differ from the defaults, so a press from an older tree finds no difference and writes nothing.
-  const reset = brake.custom ? Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => saveLines($, () => (brake.custom ? BRAKE_DEFAULT_LINES.slice() : null)) }) : null
+  // Drawn only while the saved lines differ from the shared lines, else the defaults.
+  const reset = brake.custom ? Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => resetLines($) }) : null
   const changed = !!brakeDraft && brakeDraft.lines.some((v, i) => v !== brake.lines[i])
   const edit = brakeDraft ? (() => {
     const i = brakeDraft.sel
@@ -1755,7 +1772,7 @@ async function brakePaneTree($, surface, Box, Text, Button) {
       changed ? text('Not saved yet. Saved lines reach every session on this machine at its next reading.', { dimColor: true }) : null)
   })() : null
   const lineBlock = box({ flexDirection: 'column', gap: 'xs' },
-    text(`Lines (${brake.custom ? 'saved with /brake' : 'default'})`, { bold: true }),
+    text(`Lines (${brakeSource(brake.custom, !!sharedLines)})`, { bold: true }),
     ticks,
     edit,
     reset,
