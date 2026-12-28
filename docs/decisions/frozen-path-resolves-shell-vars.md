@@ -13,6 +13,12 @@ Why this option: it refuses only when the resolved target is frozen, so ordinary
 
 The shell-write scan reads the `--command` value of the guard's own probe as data, for every rule that uses the scan (owner, about 18:12 CST Dec 19, 2026). The guard's own probe is a `probe.py` whose `hooks/` folder also holds `guard.py` and `guard_core.py`. A relative script path after a `cd` is judged as before. Accepted loss: a `probe.py` edited to run its argument could hide a write.
 
+Two safe writes pass (owner, 13:53 CST Dec 26, 2026, "approved"):
+
+- A command that opens with its one `cd <folder>` passes a redirect onto a plain relative name when that folder accepts it. It only removes a refusal. The `cd` joins what follows by `&&`, `;` or a newline, and no word is `.`, `source` or `eval`. The redirect is one the scan reads as the shell's own, and its segment names the file nowhere else (edges: note `frozen-safe-write-edges`). The command runs nothing in the background, sets no `trap` or `coproc`, makes no link with `ln`, `mklink` or `cp -s`, holds no text the scan cannot read (`$(`, a backtick, a function), and is not PowerShell. A name with `~`, `$` or a backtick, and a command's operand, are judged in the session's folder. A folder that exists when the command is checked is trusted.
+- The quoted text of a printer, a commit message or the guard's probe in the last segment is data, also when the command does more than print. A command with a background job, `trap` or `coproc` is read as before. This holds for every rule that uses the shell-write scan.
+- Still refused: a script that `timeout` or another wrapper hands to `python3` is read as shell lines (note `frozen-timeout-python-heredoc`).
+
 Rule 7 is a fence, not a wall. `settings.json` deny rules still refuse a direct Write or Edit. Owner, 2026-10-07: a value built from another env var, as `D="$CLAUDE_CONFIG_DIR/state/x"`, stays open. A `cp` with a frozen source is refused (`MUTATING_COMMAND` over-refuses `cp` and `mv` on purpose).
 
 Kind: process

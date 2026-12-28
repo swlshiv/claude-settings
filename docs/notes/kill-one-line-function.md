@@ -1,0 +1,1 @@
+- kill-one-line-function: machine-wide-kill passes a pattern kill in a one-line function body, such as `cleanup() { pkill node; }` before `trap cleanup EXIT`; main passes it too. Decision: a-kill-by-pid-needs-an-owned-pid. Seen: 2026-12-26 x1

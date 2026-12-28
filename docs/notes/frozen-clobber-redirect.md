@@ -1,0 +1,1 @@
+- frozen-clobber-redirect: the shell-write scan does not read `>|` or the zsh `>!`, so `echo hi >| <frozen file>` passes frozen-path (hooks/guard_frozen.py, `writes_to`). Found by a review probe; main does the same. Seen: 2026-12-26 x1\n

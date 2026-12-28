@@ -40,7 +40,8 @@ CI MODES (decision mutation-report-scores-suites, owner item mutation-ci-job): t
 action actions/mutation-report.
 `--changed <repo> (--profile NAME | --profile-file JSON) --base REF [--head REF] [--limit N] [--budget S] [--suite-timeout S]
 [--jobs N] [--log PATH]` mutates the product lines a change adds past merge-base(base, head), runs the suites the profile's `select`
-lists for each file, and prints `catch share: K/R` and each `untested: path:line`. Exit 1 when mutants were made and none ran,
+lists for each file, and prints `catch share: K/R` and each `untested: path:line`. A file whose listed suites are all in
+parts that do not score it prints `not scored: path:line (why)` instead, and its mutants count as not run. Exit 1 when mutants were made and none ran,
 or when none ran because the run stopped first (the diff could not be read, a file did not parse, the checkout or the
 install was refused, or the replay raised). A `no mutant ran: ...` line says so, with the cause. Exit 0 otherwise, whatever the share.
 `--known-defects FILE --repo REPO (--profile NAME | --profile-file JSON) [--base REF] [--suite-timeout S] [--log PATH]`
@@ -342,6 +343,54 @@ MUTATIONS = [
      '                if first(header) or _PIPED_SHELL(header) or _runs_written_file(text, [header], runner)\n'
      '                or not _feeds_data(header, shells_only)]',
      '        keep = []', "guard", 'frozen shell: a heredoc body fed to bash, naming a cat-write onto the config settings'),
+    ("frozen-path: a relative target after an opening cd is judged in the session folder",
+     'predicate, _holds_frozen, leaves_cwd=True)', 'predicate, _holds_frozen)', "guard",
+     'frozen: from the pin, cd out and write a relative file is allowed'),
+    ("frozen-path: a cd followed by || moves the judged folder",
+     'and ends[0] in ("&&", ";", "\\n")', 'and True', "guard",
+     'frozen: from the pin, a write that runs when the cd fails is refused'),
+    ("frozen-path: a cd that does not open the command moves the judged folder",
+     'and parsed[0][0] in CD_WORDS', 'and True', "guard",
+     "frozen: from the pin, a cd inside a shell's heredoc moves no later write"),
+    ("frozen-path: a cd given two folders moves the judged folder",
+     'and len(bare[0]) == 2', 'and True', "guard",
+     'frozen: from the pin, a cd given two folders may fail, so the write stays refused'),
+    ("frozen-path: a sourced file cannot move the folder",
+     'word in (".", "source", "eval")', 'word in ()', "guard",
+     'frozen: from the pin, a sourced file may move back, so the write stays refused'),
+    ("frozen-path: a second folder move keeps the opening cd's folder",
+     'for word in words) == 1\n', 'for word in words) >= 1\n', "guard",
+     'frozen: from the pin, a second folder move keeps the write refused'),
+    ("frozen-path: the last segment's quoted text is read as code",
+     'or (last == len(kinds) - 1 and not _may_run_later(parsed, scans))):', '):', "guard",
+     'frozen: from the pin, a last printf whose text holds an arrow is allowed'),
+    ("frozen-path: any printer's quoted text is data, a later segment or not",
+     'or (last == len(kinds) - 1 and not _may_run_later(parsed, scans))):', 'or True):', "guard",
+     'frozen: a printed script that a later segment runs is still read'),
+    ("frozen-path: an opening cd moves a name the shell expands",
+     '_PLAIN_NAME.fullmatch(word) and ', '', "guard",
+     'frozen: from the pin, after an opening cd, a previous-folder tilde stays refused'),
+    ("frozen-path: an opening cd moves a child's own redirect",
+     '_only_redirected(raw, word)\n', 'True\n', "guard",
+     "frozen: from the pin, after an opening cd, a child shell's own redirect stays refused"),
+    ("frozen-path: a background job cannot run the last printf",
+     'any(_BACKGROUND.search(', 'any(False and _BACKGROUND.search(', "guard",
+     "frozen: a background job can run the last printf's script, so it is read"),
+    ("frozen-path: a trap cannot run the last printf",
+     'in ("trap", "coproc")', 'in ()', "guard",
+     "frozen: from the pin, a trap can run the last printf's script, so it is read"),
+    ("frozen-path: a background job keeps the opening cd's folder",
+     'and not _may_run_later(parsed, scans) and not _MAKES_LINK', 'and not _MAKES_LINK', "guard",
+     'frozen: an and-list in the background moves no later write'),
+    ("frozen-path: unread text keeps the opening cd's folder",
+     'leaves_cwd and not closed and', 'leaves_cwd and', "guard",
+     'frozen: a background job in text the scan cannot read moves no later write'),
+    ("frozen-path: a new link keeps the opening cd's folder",
+     'and not _MAKES_LINK.search(cmd)\n', '\n', "guard",
+     'frozen: from the pin, a link made after an opening cd keeps the write refused'),
+    ("frozen-path: PowerShell keeps the opening cd's folder",
+     'and not is_powershell(cmd) and _opens_with', 'and _opens_with', "guard",
+     'frozen: from the pin, a PowerShell write after an opening cd stays refused'),
     ("frozen-path: freeze nothing",
      '    if not path:\n        return False\n    try:\n        literal = _literal_resolved(path, cwd)\n'
      '        resolved = _resolved(path, cwd)',
@@ -425,8 +474,8 @@ MUTATIONS = [
      '    return delete or any(spec.startswith(":") for spec in plain)',
      '    return delete', "guard", 'a delete refspec'),
     ("force-push: --delete is not a delete",
-     '            elif name == "--delete":\n                delete = True',
-     '            elif name == "--delete":\n                delete = False', "guard", 'with --delete'),
+     '            elif len(name) >= 4 and "--delete".startswith(name):\n                delete = True',
+     '            elif len(name) >= 4 and "--delete".startswith(name):\n                delete = False', "guard", 'with --delete'),
     ("force-push: -d is not a delete",
      '                delete = delete or letter == "d"', '                delete = delete', "guard",
      'with -d'),
@@ -1970,6 +2019,28 @@ MUTATIONS = [
      '    return "git" in command and any(',
      '    return False and "git" in command and any(',
      "guard", "a git -C commit into a separate clone of the same repo is refused"),
+    # A `for` loop over literal words read as its passes (`unrolled_loops`), the destination a refused cp names, and a
+    # written script that runs, read as its language (`written_scripts_as_lines`).
+    ("other-checkout: the write scan reads a loop as written, so a looped copy out to a variable target is refused",
+     '        passes = unrolled_loops(raw)\n        looped =',
+     '        passes = raw\n        looped =',
+     "guard", "other-checkout: a loop that copies from a separate clone to a variable target outside"),
+    ("other-checkout: a refused cp is logged with its source, not its destination",
+     '        hit = destination(hit, judge) if hit else hit',
+     '        hit = hit',
+     "guard", "other-checkout: the logged detail of a refused cp names the destination"),
+    ("rm-var: no for loop is read as its passes",
+     '    if "for" not in cmd or is_powershell(cmd):',
+     '    if True:',
+     "guard", "handoff-sections: a loop that copies handoffs and inboxes out to a variable folder passes"),
+    ("handoff-shell-write: a loop over literal words is read as written, so a looped copy out is refused",
+     '    passes = unrolled_loops(raw)\n    found = _handoff_shell_reading(passes, cwd, tool)',
+     '    passes = raw\n    found = _handoff_shell_reading(passes, cwd, tool)',
+     "guard", "handoff-sections: a loop that copies handoffs and inboxes out to a variable folder passes"),
+    ("env-file: a written script that runs is read as shell, so its prose is refused",
+     '    if "<<" not in raw:\n        return raw\n    try:\n        scripts =',
+     '    if True:\n        return raw\n    try:\n        scripts =',
+     "guard", "env: run-file: a Python string with a Markdown sentence"),
     # RULE 0, session-home: the `session_home_*_case` log checks.
     ("session-home: an agent call writes the session's record",
      '        return\n    where = drive_form_cwd(cwd)\n    primary, lane = session_home_place(where)\n    record = session_home_record(payload, primary) if primary else ""',
@@ -3202,10 +3273,6 @@ MUTATIONS = [
      'rule.lower() in SERVICE_NEVER', 'False', "override", "in service: a guard.py grant lifts no handoff"),
     # THE VETO AND THE TAKE (decision owner-override). never_lifted names the acts an override may not lift, and
     # override.take reads the one-act override. A mutant that lifts a never-lifted act, or reads no override, must go red.
-    ("never-lifted: a shell kill of pid 1 is liftable, so an override reaches it",
-     'or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))',
-     'or False',
-     "guard", 'override: a kill of pid 1 ends with the no-override line'),
     ("never-lifted: a write of the frozen config settings is liftable, so an override reaches it",
      '            if is_frozen(target, cwd):\n                return True\n        if ((role',
      '        if ((role',
@@ -4238,7 +4305,7 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
     # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",
-                               "handoff-lost-ask"],
+                               "handoff-lost-ask", "handoff-sections"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -4418,7 +4485,7 @@ if not passed:
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
-MAILAUDIT_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+MAILAUDIT_SELECT = ["python3", SHARED_PICKER, "--profile", "mailaudit", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
@@ -4456,6 +4523,7 @@ ZSH_INSTALL = ["sh", "-c", "command -v zsh || { sudo -n apt-get update -qq && su
 NO_PRODUCT = r"(?!)"
 # A part marked `pick_only` serves skills/ci-hygiene/pick_check.py alone: its suites need a Mac, a browser or node, which the
 # replay's Linux job does not give them. The mutation report and actions/touched-tests skip it, so it claims no defect caught.
+# The report reads its `tests` only to say that a line whose suites are all there is not scored.
 # Its `code` only keeps it out of NO_PRODUCT. A part's `tests` names only suites that a job of the child's CI runs.
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;
@@ -4523,6 +4591,12 @@ REPLAY_PROFILES = {
             "argv": ["node", "{suite}"], "classify": "fail_line",
             "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "lockfile": "package-lock.json",
             "sparse_skip": [], "select": MAILAUDIT_SELECT,
+            # repo-config reads every file under both folders for a dialog call. extension-ui reads options.html by a
+            # name that two files bear.
+            "picks": {"src/": ["test/repo-config.test.mjs"], "extension/": ["test/repo-config.test.mjs"],
+                      "extension/options.html": ["test/extension-ui.test.mjs"]},
+            # It drives the whole app and runs past the suite timeout.
+            "last_resort": ["test/app.test.mjs"],
         },
         "swift": {
             "code": r"\.swift$", "tests": r"^native/(ManifestKit/Tests|ManifestUITests)/([^/]+/)*[^/]*Tests\.swift$",
@@ -4714,7 +4788,7 @@ def load_profile(args) -> dict:
 
 def changed_main(argv) -> int:
     """The CI report of a change: mutate the product lines it adds past the merge base, run the suites the profile's `select`
-    lists for each file, print the replay row, `catch share: K/R` and each `untested: path:line`. Exit 1 when mutants were made
+    lists for each file, print the replay row, `catch share: K/R`, each `untested: path:line` and each `not scored:` line. Exit 1 when mutants were made
     and none ran, or when none ran because the run stopped first (`no_run_cause` in `replay_pr`'s row), after a
     `no mutant ran: ...` line that names the cause. Exit 0 otherwise, whatever the share: a low share is a report, never a
     failure. `--budget` is a wall deadline (see `replay_pr`, `wall_deadline`). A bad argument, or a ref the repository cannot read, exits 2."""
@@ -4769,6 +4843,11 @@ def changed_main(argv) -> int:
     if made > 0 and made - not_run == 0:
         why = ("the budget ran out, or no selected suite reaches the changed files" if args.budget is not None
                else "no selected suite reaches the changed files")
+        unscored = sum(len(row.get("not_scored_at", [])) for row in rows)
+        if unscored == not_run:
+            why = "the suites that reach the changed files are not scored"
+        elif unscored:
+            why = "the suites that reach %d of them are not scored; for the rest, %s" % (unscored, why)
         print("no mutant ran: %d of %d mutants not run (%s)" % (not_run, made, why))
         return 1
     return 0
