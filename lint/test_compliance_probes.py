@@ -74,10 +74,11 @@ def kind_path(name):
 
 
 class Repo:
-    def __init__(self, test, origin=False):
+    def __init__(self, test, origin=False, parent=None):
         """`origin`: a child clone of a bare origin, on main. `publish()` then makes origin/main, the base
-        a child's `git diff origin/main...HEAD` reads."""
-        self.root = tempfile.mkdtemp(prefix="probes-", dir=RUN_FOLDER)
+        a child's `git diff origin/main...HEAD` reads.
+        `parent`: the folder of the run folder that holds the repo, for a case that puts a file above the root."""
+        self.root = tempfile.mkdtemp(prefix="probes-", dir=parent or RUN_FOLDER)
         test.addCleanup(shutil.rmtree, self.root, True)
         subprocess.run(["git", "init", "-q", self.root], check=True)
         # No background gc or maintenance: a commit here can start one, and its lock file then shows in a case's listing.
@@ -421,6 +422,35 @@ class Design(unittest.TestCase):
         code, out = repo.run("design")
         self.assertEqual(code, 1, out)
         self.assertIn("token file: partial - 2 token sources", out)
+
+    @staticmethod
+    def screens_ios(*names):
+        """A .claude/screens-ios.json with one screen for each name."""
+        return json.dumps({"build": "make", "app": "build/App.app", "bundle": "dev.example.app",
+                           "screens": [{"name": name} for name in names]})
+
+    def test_a_good_iphone_screen_list_passes_with_its_count(self):
+        repo = Repo(self).write("App.swift").write(".claude/shoot.json", SHOOT).write("src/tokens.css")
+        without = repo.run("design")[1]
+        code, out = repo.write(".claude/screens-ios.json", self.screens_ios("a", "b", "c")).run("design")
+        added = [line for line in out.splitlines() if line not in without.splitlines()]
+        self.assertEqual(len(added), 1, "a good iPhone screen list adds no item of its own:\n" + out)
+        self.assertRegex(added[0], r": pass - .*\b3\b", "the item is not a pass with the number of screens")
+        self.assertEqual((code, out.startswith("design: in shape")), (0, True), out)
+
+    def test_an_iphone_screen_list_the_tool_refuses_is_a_gap_read_only_at_the_root(self):
+        above = tempfile.mkdtemp(prefix="above-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, above, True)
+        os.mkdir(os.path.join(above, ".claude"))
+        with open(os.path.join(above, ".claude", "screens-ios.json"), "w", encoding="utf-8") as handle:
+            handle.write(self.screens_ios("a", "a"))
+        repo = Repo(self, parent=above).write("App.swift").write(".claude/shoot.json", SHOOT).write("src/tokens.css")
+        code, out = repo.run("design")
+        self.assertEqual((code, ": gap - " in out), (0, False), "a list above the root was read, or no list is a miss:\n" + out)
+        code, out = repo.write(".claude/screens-ios.json", self.screens_ios("a", "a")).run("design")
+        self.assertRegex(out, r"(?m): gap - .*each screen has its own `name`",
+                         "the refused list is not a gap with screen-check's reason")
+        self.assertEqual((code, out.startswith("design: out")), (1, True), out)
 
     BAD_SWIFT = 'Text("In order to save, press it.")\n'
     CLEAN_SWIFT = 'Text("Press the key to save.")\n'
