@@ -27,7 +27,8 @@
      with `oid` and `entries`, and data.repository.ref.target.history.nodes: the first node's `author.name` is the
      folder's last-commit author. A blob's `object` holds `text`. The request names `mail:mail/<addr>` in the mailbox repo.
    - GET /state replies {"v":1,"view":<view bytes>,"mail":[{id,text,author}...]}, the view spliced in verbatim. GET
-     /status replies the status file's bytes. Both carry a quoted ETag, and If-None-Match on it gets 304 with no body.
+     /status replies GitHub's body of the status file as a stream it never reads, with GitHub's content-encoding.
+     /state carries a quoted ETag, and If-None-Match on it gets 304 with no body. /status carries none.
    - GET /design?addr=&item=&design= takes the key and address as the other read routes do. The design is the entry of
      view.items[item].designs (a list) whose `slug` is `design`, and holds `file` and `commit`. The file is read from the
      repo STORE_REPOS maps the address to, at `commit`, through the Contents API with the raw media type. A design that
@@ -82,6 +83,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
+import { gzipSync } from "node:zlib";
 import { route } from "./core.mjs";
 import { buildMessage } from "./message.mjs";
 
@@ -251,7 +253,9 @@ const metaFile = (name, brand, extra = { hosted: true }) =>
    file, as GitHub answers a PUT with no sha to a file that exists. A 422 carries GitHub's own message for that case.
    `files` seeds the branch: path -> text. `gets` queues the answer to each GET of a file on the branch: a status, or
    "throw". A GET past the queue reads the stored file as GitHub does (base64 with a line break every 60 characters),
-   or 404 when the path holds no file. */
+   or 404 when the path holds no file.
+   A raw read of the status file answers a body that no byte leaves until a reader asks: `state.statusPulls` counts the
+   asks, and `state.statusHeaders` adds GitHub's headers to that reply. */
 const NO_SHA = 'Invalid request.\n\n"sha" wasn\'t supplied.';
 const wrap64 = (text) => Buffer.from(text, "utf8").toString("base64").replace(/(.{60})/g, "$1\n");
 const blobSha = (text) => createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0${text}`).digest("hex");
@@ -274,7 +278,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
      missing one of which answers 404. `org` is what GET /repos reads: pages of GraphQL nodes, and `fail`. */
   /* The repos the token sees are STORE_REPO and `repos`, matched without case as GitHub does. `repoFails` is "throw" or
      the status GET /repos/{owner}/{repo} answers. `repoLocation` makes that read a 301 to the URL it holds. `moved` maps a repo's old "owner/name" to its new one. */
-  const state = { repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
+  const state = { repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, statusPulls: 0, statusHeaders: {}, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
   const answer = (response) => {
@@ -332,13 +336,20 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
       if (new Headers(init.headers).get("accept") === RAW_TYPE) return new Response(text, { status: 200 });
       return json({ type: "file", encoding: "base64", content: wrap64(text) }, 200);
     };
+    const unread = (text) => new Response(new ReadableStream({
+      pull(body) {
+        state.statusPulls++;
+        body.enqueue(Buffer.from(text));
+        body.close();
+      },
+    }, { highWaterMark: 0 }), { status: 200, headers: state.statusHeaders });
     const stored = inStore && /^waiting\/(view|status|meta\/page)\.json$/.exec(fileAt[2]);
     if (stored) {
       const kind = stored[1] === "meta/page" ? "meta" : stored[1];
       return storeRead(kind, () => {
         const text = (held === STORE_REPO ? state : state.repos[held])[kind];
         if (new URL(u).searchParams.get("ref") !== STORE_BRANCH || text === undefined) return json({ message: "Not Found" }, 404);
-        return served(text);
+        return kind === "status" && new Headers(init.headers).get("accept") === RAW_TYPE ? unread(text) : served(text);
       });
     }
     // A file of a store repo outside waiting/: `state.mockups` maps `path@ref` to its text.
@@ -1330,9 +1341,9 @@ function assertStoreRead(w, kind, route) {
 const repoReads = (w, repo = "[^/]+/[^/?]+") => w.calls.filter((c) => c.method === "GET" && new RegExp(`^https://api\\.github\\.com/repos/${repo}$`).test(c.url));
 const graphQL = (w) => w.calls.filter((c) => c.url === GRAPHQL && c.method === "POST");
 const etagOf = (res) => res.headers.get("etag") || "";
-/* The body each route serves, and a changed copy of it: the ETag must move when that body does. */
+/* The store file each route serves, and a changed copy of the view: /state's ETag must move when its body does. */
 const BODY_OF = { "/state": "view", "/status": "status" };
-const CHANGED = { "/state": VIEW.replace("answer", "question"), "/status": STATUS.replace("waiting", "ready") };
+const CHANGED_VIEW = VIEW.replace("answer", "question");
 /* A GET of a read route for one address, as the page sends it: the address in the query, percent-encoded. */
 function readReq({ route = "/state", addr = ADDR, key = KEY, ifNoneMatch = null } = {}) {
   const id = { "/mail": "&id=ans-1", "/design": "&item=q-1&design=m1" }[route] || "";
@@ -1346,7 +1357,7 @@ function designWorld(view = designView()) {
   return w;
 }
 
-/* The key, address and header rules hold for every GET read route; the ETag rules only for those that serve a file. */
+/* The key, address and header rules hold for every GET read route; the ETag rules only for /state. */
 for (const route of [...READ_ROUTES, "/mail", "/design"]) {
   const cacheControl = route === "/design" ? "private, no-cache" : "no-store";
   for (const [label, key] of [
@@ -1410,7 +1421,7 @@ for (const route of [...READ_ROUTES, "/mail", "/design"]) {
 
 }
 
-for (const route of READ_ROUTES) {
+for (const route of ["/state"]) {
   test(`GET ${route} gives a quoted ETag`, async () => {
     const w = world();
     const res = await run(w, readReq({ route }));
@@ -1442,7 +1453,7 @@ for (const route of READ_ROUTES) {
     const w = world();
     const first = await run(w, readReq({ route }));
     assert.equal(first.status, 200, `GET ${route}, first read: status`);
-    w.state[BODY_OF[route]] = CHANGED[route];
+    w.state.view = CHANGED_VIEW;
     const second = await run(w, readReq({ route }));
     assert.equal(second.status, 200, `GET ${route}, after a change: status`);
     assert.notEqual(etagOf(second), etagOf(first), `GET ${route}: ETag after its body changed`);
@@ -1453,10 +1464,10 @@ for (const route of READ_ROUTES) {
     const first = await run(w, readReq({ route }));
     assert.equal(first.status, 200, `GET ${route}, first read: status`);
     const stale = etagOf(first);
-    w.state[BODY_OF[route]] = CHANGED[route];
+    w.state.view = CHANGED_VIEW;
     const second = await run(w, readReq({ route, ifNoneMatch: stale }));
     assert.equal(second.status, 200, `GET ${route}, stale ETag: status`);
-    assert.ok((await second.text()).includes(CHANGED[route]), `GET ${route}, stale ETag: body does not carry the new bytes`);
+    assert.ok((await second.text()).includes(CHANGED_VIEW), `GET ${route}, stale ETag: body does not carry the new bytes`);
   });
 }
 
@@ -1883,7 +1894,38 @@ test("GET /status with a good key gets 200 with the status file's bytes verbatim
   const w = world();
   const res = await run(w, readReq({ route: "/status" }));
   assert.equal(res.status, 200, "GET /status: status");
+  assert.equal(w.state.statusPulls, 0, "GET /status: the Worker read the status body before it replied");
   assert.equal(await res.text(), STATUS, "GET /status: body is not the status file's bytes");
+});
+
+test("GET /status keeps GitHub's content-encoding and its bytes, and sends no ETag", async () => {
+  const packed = gzipSync(STATUS);
+  const w = world();
+  w.state.status = packed;
+  w.state.statusHeaders = { "content-encoding": "gzip", etag: 'W/"github-etag"' };
+  const res = await run(w, readReq({ route: "/status" }));
+  assert.equal(res.status, 200, "GET /status, packed: status");
+  assert.equal(res.headers.get("content-encoding"), "gzip", "GET /status: GitHub's content-encoding is lost");
+  assert.equal(res.headers.get("etag"), null, "GET /status: the reply carries an ETag");
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), packed, "GET /status, packed: the bytes changed");
+});
+
+test("GET /status sends no header of GitHub's but content-encoding, and names its own JSON type", async () => {
+  const w = world();
+  w.state.statusHeaders = {
+    "content-type": RAW_TYPE,
+    "cache-control": "private, max-age=60",
+    "last-modified": "Wed, 01 Jan 2031 00:00:00 GMT",
+    "set-cookie": "a=b",
+    "x-ratelimit-remaining": "4999",
+  };
+  const res = await run(w, readReq({ route: "/status" }));
+  assert.equal(res.status, 200, "GET /status: status");
+  assert.equal(res.headers.get("content-type"), "application/json", "GET /status: content-type");
+  assert.equal(res.headers.get("cache-control"), "no-store", "GET /status: cache-control");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff", "GET /status: x-content-type-options");
+  const leaked = ["last-modified", "set-cookie", "x-ratelimit-remaining", "content-encoding"].filter((h) => res.headers.has(h));
+  assert.deepEqual(leaked, [], "GET /status: headers of GitHub's reply, or one it never sent, reached the page");
 });
 
 test("GET /status reads the status file once, for the address", async () => {
@@ -1901,7 +1943,7 @@ test("GET /status answers 502 that names the status when its read fails", async 
     const res = await run(w, readReq({ route: "/status" }));
     const text = await res.text();
     assert.equal(res.status, 502, `GET /status, read ${how}: status`);
-    assert.match(text, /status/i, `GET /status, read ${how}: text does not name the status`);
+    assert.equal(text, '{"error":"status read failed"}', `GET /status, read ${how}: text`);
     assert.ok(!text.includes("ghs_test_"), `GET /status, read ${how}: the reply echoes the App token`);
   }
 });
@@ -1911,6 +1953,7 @@ test("GET /status of a repo with no status file answers 200 none yet, not a fail
   w.state.status = undefined;
   const res = await run(w, readReq({ route: "/status" }));
   assert.equal(res.status, 200, "GET /status, no status file: status");
+  assert.equal(res.headers.get("content-type"), "application/json", "GET /status, no status file: content-type");
   assert.deepEqual(await res.json(), { none: true }, "GET /status, no status file: body");
   assert.equal(repoReads(w).length, 1, "GET /status, no status file: repo reads");
 });

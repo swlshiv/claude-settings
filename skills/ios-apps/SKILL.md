@@ -174,7 +174,10 @@ Pick the shape by what the test proves. Extends decision `test-practices` (P1: a
 - Never test a rule through the UI, and never launch the app to see a layout. Each costs a simulator for what a faster shape proves.
 - A render test names every size the app ships in. A size left out is untested.
 - Every UI tap goes through one helper in the UI test target. The helper taps at the centre of the drawn shape's frame, never at a guessed offset. On the Duo, the helper anchors on the window, as in "Folding the iPhone Duo simulator".
-- A UI test waits on state: `waitForExistence`, or a predicate on an element's value. It never sleeps and never reads a clock (P5).
+- A UI test waits on state: `waitForExistence`, `waitForNonExistence`, or a predicate on an element's value. It never sleeps and never reads a clock (P5).
+- Each wait takes the one bound, `UIWait.hang`, and no number of its own: `waitForExistence(timeout: UIWait.hang)`. The bound ends a hang only, and a wait returns as soon as what it waits for is there. It is nine tenths of the hang stop, so the test names what is missing before the stop ends the run. The assert around a wait has a message that names it: without one the error line says only that the assert failed. A wait that no XCTest call makes uses `UIWait.until { ... }`. An absence check first waits for an event, then looks once.
+- Its home is `templates/native/__APP__UITests/UIWait.swift.tmpl` of this skill. Each app commits an equal copy as `UIWait.swift` in its UI test folder. The `ios` probe of skill `compliance-check` warns when a copy differs in more than its line ends.
+- Each UI test class sets `continueAfterFailure = false`, so one failed wait does not pay the bound twice.
 - A bug a press or gesture lets through gets a smoke case on its screen. A bug a rule lets through gets a Kit test.
 - A compact or minimal Dynamic Island view gets a render test at its widest value, the longest text it can
   show. Frame each compact view at 52.33 pt wide, and the minimal view at 36.67 pt, its narrowest width. The

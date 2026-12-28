@@ -171,7 +171,7 @@ after(async () => { if (browser) await browser.close(); });
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
 async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [], init = null, query = "", assets = null } = {}) {
-  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
   // timezone: a Playwright timezoneId for the page, so a case that reads a time with no offset sees the local zone it would mean.
@@ -10026,6 +10026,17 @@ for (const [kind, make] of [
   });
 }
 
+// A card a session posts to answer an ask names that ask's id in `ref`: what he does on the card counts for the ask.
+test("replies strip: an ask reply with no about leaves once he answers the card that names the ask", async (t) => {
+  const ask = { ...STRIP_ASK, id: "ask-carded", reply: "I posted it as a card." };
+  for (const [ref, when, rows] of [["your ask ask-carded", AFTER_ASK, 0], ["your ask ask-carded", BEFORE_ASK, 1], ["your ask ask-carded2", AFTER_ASK, 1]]) {
+    const card = mk("from-ask", 8, { added: at(5), ref });
+    const page = await open(t, { items: [TASK, card], answers: answerOf(card, "a", { at: when }), dbExtra: { asks: { [ask.id]: ask } } }); if (!page) return;
+    await page.locator("#tier-answered").first().waitFor({ state: "attached" });
+    assert.ok(await holds(page, ([words, n]) => !!document.querySelector("#asks li") && [...document.querySelectorAll(".rstrip li.rs-row")].filter((li) => li.textContent.includes(words)).length === n, [ask.reply, rows]), `ref "${ref}", answered ${when}: not ${rows} rows`);
+  }
+});
+
 test("replies strip: an item reply leaves once he replies in a thread about the item, though his later ask carries no about", async (t) => {
   const root = { id: "ask-root", text: "What is grey here?", about: STRIP_ITEM.n, at: "2026-10-27T00:00:00Z", answered: "2026-10-27T01:00:00Z", reply: "The old state." };
   const later = { id: "ask-follow", text: "And now?", re: root.id, at: "2026-10-29T00:00:00Z" };
@@ -14958,7 +14969,7 @@ function builtRoadmapHtml(live) {
   return r.stdout;
 }
 async function openRoadmap(t, html, viewport = { width: 1280, height: 900 }) {
-  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(Number(process.env.WP_TIMEOUT) || 5000);
@@ -18748,7 +18759,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   };
   const readStatus = async () => {
     if (store.statusFail === "502") throw new Error("down");
-    return typeof store.status === "string" ? store.status : JSON.stringify(store.status);
+    return new Response(typeof store.status === "string" ? store.status : JSON.stringify(store.status));
   };
   const answerStatus = async (r) => {
     const req = r.request(), headers = await req.allHeaders();

@@ -4,7 +4,9 @@
 
    Routes: POST /send writes one mail file through the GitHub Contents API, GET / serves the page (page.html of
    PAGE_URL, under a nonce policy), GET /form serves a bare send form, and GET
-   /state and GET /status read the store (the view and status files, and the open mail). GET /design?addr=&item=&design=
+   /state and GET /status read the store (the view and status files, and the open mail). GET /status passes GitHub's body of
+   the status file through unread, with its content-encoding and no ETag: the file is too large to read, hash and encode
+   inside the CPU limit. GET /design?addr=&item=&design=
    reads one mockup of one item. GET /frame is the fixed
    page that shows a mockup full size. GET /mail?addr=&id= says whether one mail is open, taken or gone. POST /undo {addr, id} deletes
    one open mail the page wrote: its first line says it is from page/<label>, for any label. GET /repos lists the org's
@@ -20,7 +22,8 @@
    org or one that keeps its files elsewhere), SEND_ONLY_ADDRS (comma-joined: the addresses POST /send and POST /undo
    may write for, each with or without the page mark; `*` alone for every marked address; unset or empty for none), MAILBOX_REPO, APP_ID, INSTALLATION_ID and APP_PRIVATE_KEY (PKCS#8 PEM): the App that reads and
    writes mail. READ_APP_ID, READ_INSTALLATION_ID, READ_APP_PRIVATE_KEY: the read-only App for the store reads; with
-   none set, those use the mail App, and GET /repos is refused. deps: fetch, now, readView(addr), readStatus(addr).
+   none set, those use the mail App, and GET /repos is refused. deps: fetch, now, readView(addr), the view's
+   text, and readStatus(addr), a 200 Response whose body nothing has read.
 
    The chat view reads all mail and sends to a session: GET /chat serves host/chat.html, GET /threads lists messages and
    POST /chat/send {to, id, body, kind, re} writes one mail. It has two key lists of its own: CHAT_KEY_HASHES reads
@@ -282,7 +285,7 @@ async function takesSends(addr, env, deps, view) {
   if (!writeAllowed(addr, env)) return false;
   if (listOf(env.SEND_ONLY_ADDRS).includes(addr) || viewMarked(view)) return true;
   try {
-    return JSON.parse(await readStoreFile("meta/page", addr, env, deps, true))?.hosted === true;
+    return JSON.parse(await readStoreText("meta/page", addr, env, deps, true))?.hosted === true;
   } catch (err) {
     if (err instanceof ReadFailed && err.status === 404) return false;
     throw err;
@@ -547,7 +550,7 @@ async function readRepo(env, deps, repo, moved = false) {
   return found;
 }
 
-/* One file's text at a branch, read raw through the Contents API: the raw host's CDN serves a branch name's old bytes.
+/* GitHub's unread 200 reply with one file at a branch, read raw through the Contents API: the raw host's CDN serves a branch name's old bytes.
    A failed token or fetch, or a non-200 answer, rejects; `what` names the file in that error. No redirect is followed: it
    would read another repo. GitHub answers 404 for a repo the token cannot see as for a missing file, so a 404 asks for
    the repo too, unless the caller has `seen` it. */
@@ -564,7 +567,7 @@ async function readRaw(env, deps, repo, path, ref, what, seen = false) {
     if (res.status === 404 && !seen) await readRepo(env, deps, repo);
     throw new ReadFailed(`${what} answered ${res.status}`, res.status);
   }
-  return res.text();
+  return res;
 }
 
 /* The repo and branch that hold an address's store: its STORE_REPOS entry, else the org repo it names. Neither throws. */
@@ -578,19 +581,21 @@ function storeTarget(addr, env) {
   return { repo: target.slice(0, at), branch: target.slice(at + 1) };
 }
 
-/* The store file waiting/<kind>.json for one address. The text is returned as it stands and is never parsed here. A
+/* The store file waiting/<kind>.json for one address, as readRaw's reply: the file is never parsed here. A
    missing mapping or a failed read rejects. */
 async function readStoreFile(kind, addr, env, deps, seen) {
   const { repo, branch } = storeTarget(addr, env);
   return readRaw(env, deps, repo, `waiting/${kind}.json`, branch, `${kind} file`, seen);
 }
 
+const readStoreText = async (...args) => (await readStoreFile(...args)).text();
+
 // A repo whose first status file is not written yet: that is a state, not a failed read.
 async function readStatusFile(addr, env, deps) {
   try {
     return await readStoreFile("status", addr, env, deps);
   } catch (err) {
-    if (err instanceof ReadFailed && err.status === 404) return '{"none":true}';
+    if (err instanceof ReadFailed && err.status === 404) return new Response('{"none":true}');
     throw err;
   }
 }
@@ -718,7 +723,7 @@ async function designRoute(addr, request, env, deps) {
     // isMockupPath allows only characters that a URL path takes as they are.
     const text = etagMatches(request.headers.get("if-none-match"), etag)
       ? null
-      : await readRaw(env, deps, storeTarget(addr, env).repo, file, commit, "design file");
+      : await (await readRaw(env, deps, storeTarget(addr, env).repo, file, commit, "design file")).text();
     return bytesReply(request, text, etag, "text/plain; charset=utf-8", "private, no-cache");
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
@@ -745,14 +750,18 @@ async function readRoute(kind, request, env, deps) {
     return bytesReply(request, body, `"${await sha256hex(body)}"`);
   }
   if (kind === "status") {
-    let status;
+    let upstream;
     try {
-      status = await readText(deps.readStatus, addr);
+      upstream = await deps.readStatus(addr);
     } catch (err) {
       if (err instanceof ConfigError) return reply({ error: err.message }, 500);
       return reply({ error: `status read failed${repoReason(err)}` }, 502);
     }
-    return bytesReply(request, status, `"${await sha256hex(status)}"`);
+    // The body stays unread, so the runtime sends GitHub's packed bytes on as they are and content-encoding names them.
+    const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    const packing = upstream.headers.get("content-encoding");
+    if (packing) headers["content-encoding"] = packing;
+    return new Response(upstream.body, { headers });
   }
   // Mail first, then the view. A capture writes the view and then takes the mail, so one that lands between the two
   // reads leaves the answer in the reply. Reads started together could miss it in both.
@@ -1183,7 +1192,7 @@ $("f").addEventListener("submit", async (event) => {
 export async function route(request, env, deps = {}) {
   // A bare fetch taken off globalThis throws "illegal invocation" in a Worker, so the default wraps it.
   const d = { fetch: deps.fetch || ((...args) => fetch(...args)), now: deps.now || (() => Date.now()) };
-  d.readView = deps.readView || ((addr) => readStoreFile("view", addr, env, d));
+  d.readView = deps.readView || ((addr) => readStoreText("view", addr, env, d));
   d.readStatus = deps.readStatus || ((addr) => readStatusFile(addr, env, d));
   const path = new URL(request.url).pathname;
   if (path === "/") return request.method === "GET" ? servePage(request, env, d) : reply({ error: "method not allowed" }, 405);

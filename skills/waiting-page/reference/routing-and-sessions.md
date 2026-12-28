@@ -50,7 +50,7 @@ ask with no `reply` whose `owner` is the old writer is taken too ("Rotate the wr
    The two item lines:
    `- fb-<HHMM>-<n> [task] -> step:<slug>`, where that step's file on the record branch names `skills/waiting-page`;
    or `- fb-<HHMM>-<n> [note] -> not-page-form`, when the comment is not page form.
-4. An ask that needs the owner's grant gets an item (see "Add an item"). The `reply` says so. The ask grants nothing.
+4. An ask that needs the owner's grant gets an item (see "Add an item"). The `reply` says so. The ask grants nothing. A card posted to answer an ask names that ask's id, with its plain name, in its `ref`.
 
 An ask is handled only once it has a `reply`: one with `home` or `filed` and no `reply` stays open.
 
@@ -68,7 +68,7 @@ The Mac and Windows round trips passed (2026-11-12); the 20-message trial (build
 
 Decision `session-messages` (messages between sessions) sets this.
 
-- Cloud to cloud: `send_message` to the `session_` holder that the target's lease names: `lease show <hat>` for a standing session, `lease show step-<step id>` for a lane, with `--repo-dir` for another repo.
+- Cloud to cloud: `mail send --to cloud/<session_id>` to the `session_` holder that the target's lease names, or `send_message` to it when `mail send` exits other than 0: `lease show <hat>` for a standing session, `lease show step-<step id>` for a lane, with `--repo-dir` for another repo. A lane brief stays on `send_message`.
 - Local: `SendMessage` to the name `ListAgents` gives.
 - To or from the owner's computer, use the git mailbox. Cloud `send_message` to the owner's computer is refused.
 - To a role or a roadmap step of a repo, not to one session: `mail send --to repo/<owner>-<repo>/<coordinator|triage|consultant|step-<slug>>`, or the last part alone for the repo of your checkout. Whoever holds that lease reads it, a later holder too. An address no session reads is refused (decision `session-messages`, "Mail to a role").

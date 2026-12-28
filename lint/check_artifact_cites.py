@@ -9,7 +9,7 @@ link, so a move edits one entry. This check refuses two things:
      inside a code fence, a span or a comment: no context makes a link safe;
   2. an `artifact:<id>` cite whose id is not in the registry.
 
-It reads the decisions folder and the debts folder of the working tree (each `.md`, any depth), and every string of
+It reads the decisions folders and the debts folders of the working tree (`record_files`; each `.md`, any depth), and every string of
 each roadmap step (`roadmap/data/steps/*.json`) on origin's record branch, read by `ruled_store.step_texts`; a local
 record branch that origin does not hold is not read. Briefs, handoffs and every other folder are working files and are
 not read.
@@ -72,20 +72,29 @@ def strings(node):
 
 
 def record_files(root, kind):
-    """[(path relative to root with `/`, text)] of each .md under the folder of layout kind `kind`."""
-    top = os.path.join(root, *layout.path(root, kind).split("/"))
+    """[(path relative to root with `/`, text)] of each .md under the folders of layout kind `kind`: a repo that is not
+    rolled out to the layout may keep its records at either of `layout.candidates`."""
     found = []
-    for folder, names, files in os.walk(top):
-        names.sort()
-        for name in sorted(files):
-            if name.endswith(".md"):
-                full = os.path.join(folder, name)
-                with open(full, encoding="utf-8", errors="replace") as handle:
-                    found.append((os.path.relpath(full, root).replace(os.sep, "/"), handle.read()))
+
+    def unread(err):
+        if not isinstance(err, (FileNotFoundError, NotADirectoryError)):  # a folder that is not there holds no record
+            raise Unknown("%s cannot be read (%s)" % (err.filename, err.strerror))
+
+    for place in layout.candidates(root, kind):
+        for folder, names, files in os.walk(os.path.join(root, *place.split("/")), onerror=unread):
+            names.sort()
+            for name in sorted(files):
+                if name.endswith(".md"):
+                    full = os.path.join(folder, name)
+                    try:
+                        with open(full, encoding="utf-8", errors="replace") as handle:
+                            found.append((os.path.relpath(full, root).replace(os.sep, "/"), handle.read()))
+                    except OSError as err:
+                        raise Unknown("%s cannot be read (%s)" % (full, err.strerror))
     return found
 
 
-def step_files(root):
+def step_files(root, seen=None):
     """[(path, text)] of each step on origin's record branch, as `ruled_store.step_texts` reads them. [] when origin
     holds no such branch or no steps folder. Raises Unknown when the read could not run, and when `root` is no git
     repository (the reader answers "absent" for that, so a check that scanned no step would pass)."""
@@ -94,6 +103,11 @@ def step_files(root):
         raise Unknown("%s is no git repository, or git cannot be read" % root)
     texts, state = ruled_store.step_texts(root)
     if state == "absent":
+        why = ruled_store.why_unread(root)
+        if why:
+            raise Unknown("the steps cannot be read (%s)" % why)
+        if seen is not None:
+            seen["steps"] = None
         return []
     if state != "ok":
         raise Unknown("the steps cannot be read (%s)" % state)
@@ -110,14 +124,21 @@ def step_findings(text, known):
     return [(0, what) for piece in strings(parsed) for _, what in findings(piece, known)]
 
 
-def check(root, steps_mode):
-    """(fail lines, list lines) for the repo at `root`."""
+def check(root, steps_mode, seen=None):
+    """(fail lines, list lines) for the repo at `root`. `seen`, a dict, is filled with "records", the number of
+    decision and debt files read, and "steps", the number of steps read, or None when origin holds none."""
     fails, listed = [], []
     known = {entry["id"] for entry in layout.artifacts(root)}
     for kind in ("decisions", "debts"):
-        for rel, text in record_files(root, kind):
+        found = record_files(root, kind)
+        if seen is not None:
+            seen["records"] = seen.get("records", 0) + len(found)
+        for rel, text in found:
             fails.extend("%s%s:%d: %s" % (FAIL, rel, number, what) for number, what in findings(text, known))
-    for rel, text in step_files(root):
+    steps = step_files(root, seen)
+    if seen is not None:
+        seen.setdefault("steps", len(steps))
+    for rel, text in steps:
         lines = ["%s: %s" % (rel, what) for _, what in step_findings(text, known)]
         if steps_mode == "refuse":
             fails.extend(FAIL + line for line in lines)

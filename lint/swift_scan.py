@@ -22,10 +22,10 @@ _UNICODE = re.compile(r"u\{([0-9a-fA-F]{1,8})\}")
 
 class Literal:
     """One string literal. `pieces` holds (offset, text) runs in order, where the text of an interpolation is
-    PLACEHOLDER. `calls` are the callee names of the parentheses around it, and `label` its argument label."""
+    PLACEHOLDER. `spans` are the (start, end) of each text run in the source, so no interpolation. `calls` are the callee names of the parentheses around it, and `label` its argument label."""
 
     def __init__(self, calls, label):
-        self.pieces, self.calls, self.label = [], calls, label
+        self.pieces, self.spans, self.calls, self.label = [], [], calls, label
 
 
 def block_end(src, i):
@@ -53,6 +53,7 @@ def _string_end(src, i, hashes, triple, comments, strings, literal):
     start, text = i, []
 
     def cut():
+        literal.spans.append((start, i))
         if text:
             literal.pieces.append((start, "".join(text)))
             del text[:]

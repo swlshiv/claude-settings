@@ -4638,5 +4638,47 @@ class RuleAuditAnchorHomeTests(unittest.TestCase):
                          "rule_audit's reader gives other prose for the anchor home-rule: %r" % (found,))
 
 
+class TreeRootTests(StaleCase):
+    """`scan_tree` reads the repo its `root` names, and says in a field where a dead path's file went: a caller outside
+    that repo parses no message."""
+
+    FILES = {"lib/old.py": "x = 1\n", "src/keep.py": "x = 1\n"}
+
+    def repo(self, files):
+        return self.make_range({**self.FILES, **files}, lambda repo: None)
+
+    def scan(self, cwd, **kwargs):
+        module = load_module_under_test()
+        before = os.getcwd()
+        os.chdir(cwd)
+        try:
+            return module.scan_tree("HEAD", **kwargs)[0]
+        finally:
+            os.chdir(before)
+
+    def test_a_root_argument_reads_that_repo_and_its_exclude_file_from_another_folder(self):
+        repo = self.repo({"README.md": "See `src/old.py`.\n", "vendor/a.md": "See `src/old.py`.\n",
+                          ".ste-lint-exclude": "vendor\n"})
+        other = self.repo({"other.md": "plain\n"}).repo
+        try:
+            found = self.scan(other, root=repo.repo)
+        except TypeError as exc:
+            self.fail("scan_tree takes no root argument: %s" % exc)
+        self.assertEqual(sorted(found), [("README.md", 1, "STALE003")])
+
+    def test_a_moved_file_is_named_in_a_field_and_a_gone_one_names_none(self):
+        repo = self.repo({"lib/tools/new.py": "x = 1\n", "README.md": "See `src/tools/new.py`.\nSee `src/gone.py`.\n"})
+        found = self.scan(repo.repo)
+        moved, gone = found[("README.md", 1, "STALE003")][0], found[("README.md", 2, "STALE003")][0]
+        self.assertEqual((getattr(moved, "moved_to", None), getattr(gone, "moved_to", None)), ("lib/tools/new.py", None))
+
+    def test_the_tree_mode_still_flags_an_elided_path_and_a_notes_or_readme_hint(self):
+        # The child's probe leaves these out; the check this repo's own CI runs keeps them.
+        rows = "See `src/.../old.py`.\nSee `src/notes.md`.\nSee `src/README.md`.\n"
+        code, out = self.run_tree(self.repo({"lib/notes.md": "n\n", "lib/README.md": "n\n", "docs/a.md": rows}))
+        self.assertEqual((code, [(p, n, c) for p, n, c, _ in parse(out)]), (1, [("docs/a.md", n, "STALE003") for n in (1, 2, 3)]), out)
+        self.assertIn("(did you mean lib/README.md?)", out)
+
+
 if __name__ == "__main__":
     unittest.main()
