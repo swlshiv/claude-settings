@@ -1650,7 +1650,7 @@ def close_batch_mode(argv):
     update and the answer delete (no delete in a reply batch of a follow-up answer, whose reply also keeps its `filed`). --close-batch closes the item (receipt read and filed; status, closed, lastAnswer, and reply with replied).
     --reply-batch leaves it open (receipt read; lastAnswer, reply, replied) and needs --reply. Either keeps an overwritten exchange in `earlier`.
     A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
-    starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done, except a --reply-batch to a follow-up, which leaves the item open. A --close-batch is refused for a note on an answer that asks something back (a follow-up, a task, a comment-only mark), except a decision's plain pick or `none` answer
+    starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done, except a --reply-batch to a follow-up, which leaves the item open, and an answer the owner closed (`act` "close", That answers it). A --close-batch is refused for a note on an answer that asks something back (a follow-up, a task, a comment-only mark), except a decision's plain pick or `none` answer
     with a note and no follow-up, which needs --reply instead, and for an answer whose `messages` hold an owner message that no reply covers (unanswered_message), or any
     owner message of a follow-up, covered or not, whether or not --reply is passed, unless it is a park or That answers it (`act`): a reply never closes a follow-up.
     An item already closed is never refused for either. An answer older than the item's `lastAnswer.at` is refused."""
@@ -1701,10 +1701,13 @@ def close_batch_mode(argv):
                 "receipt": args.receipt_version or (docs["receipt"][1] if "receipt" in docs else None)}
     # An item with a wait, or one routed to its lane, stays open until the receiver reports the act done (SKILL.md, "Route and close").
     # A lane with a plain pick (no matching lastAnswer) is not routed, so it closes.
-    # A reply batch to a follow-up leaves the item open, so no done report is owed first.
+    # A reply batch to a follow-up leaves the item open, so no done report is owed first. That answers it is the owner's own close, so none is owed either.
     reply_only = args.reply_batch and answer.get("followup") is True
-    if ("waits" in item or routed_answer(item, parse_utc(answer.get("at")))) and item.get("status") != "closed" and not args.done and not reply_only:
+    if ("waits" in item or routed_answer(item, parse_utc(answer.get("at")))) and item.get("status") != "closed" and not args.done and not reply_only and answer.get("act") != "close":
         print("unknown: item waits for a done report (%s has waits or is routed to its lane; pass --done once the act is done)" % doc_id)
+        return 2
+    if answer.get("unacted") and item.get("status") != "closed" and not args.done:
+        print("unknown: item waits for a done report (%s was closed over a %s no session has acted on; act on it, then pass --done)" % (doc_id, answer["unacted"]))
         return 2
     if parse_utc(answer.get("at")) is None:
         print("unknown: the answer of %s has no readable at" % doc_id)

@@ -4630,10 +4630,10 @@ def opened_command(repo=None):
 
 
 class ApiCreate:
-    """A Bash call that opens a PR with `gh api`, and what it printed."""
+    """A Bash call that opens a PR with `gh api`, and what it printed. cwd is the folder its record names, if any."""
 
-    def __init__(self, command, out, error=False, call_id="tu-api"):
-        self.command, self.out, self.error, self.id = command, out, error, call_id
+    def __init__(self, command, out, error=False, call_id="tu-api", cwd=None):
+        self.command, self.out, self.error, self.id, self.cwd = command, out, error, call_id, cwd
 
 
 def pr_create_lines(entry):
@@ -4642,10 +4642,11 @@ def pr_create_lines(entry):
     joined with `&&`, and a result with each PR's URL on its own line, as the shell prints them. An ApiCreate is one Bash
     call with the command and the result it holds."""
     if isinstance(entry, ApiCreate):
-        return [rec("assistant", [{"type": "tool_use", "id": entry.id, "name": "Bash",
-                                   "input": {"command": entry.command, "description": "open the PR"}}]),
-                rec("user", [{"type": "tool_result", "tool_use_id": entry.id, "content": entry.out,
-                              "is_error": entry.error}])]
+        lines = [rec("assistant", [{"type": "tool_use", "id": entry.id, "name": "Bash",
+                                    "input": {"command": entry.command, "description": "open the PR"}}]),
+                 rec("user", [{"type": "tool_result", "tool_use_id": entry.id, "content": entry.out,
+                               "is_error": entry.error}])]
+        return lines if entry.cwd is None else [json.dumps(dict(json.loads(line), cwd=entry.cwd)) for line in lines]
     entries = entry if isinstance(entry, list) else [entry]
     pairs = [e if isinstance(e, tuple) else (GH_LOCAL_REPO, e) for e in entries]
     tu = "tu-open-%d" % pairs[0][1]
@@ -4960,6 +4961,7 @@ def case_api_create_forms():
     """Fails on the old code. Each form a `gh api` create prints gives its PR, in the repo the route names. A call that opens
     nothing, or whose number cannot be told, gives none: a wrong number would hold every later Stop."""
     here, widgets = GH_LOCAL_REPO, "acme/widgets"
+    own = API_CREATE.replace(here, "{owner}/{repo}")
     body = json.dumps({"url": "https://api.github.com/repos/acme/widgets/pulls/41", "html_url": API_URL % (widgets, 41),
                        "number": 41, "body": "Follows " + API_URL % (widgets, 7), "comments": 0})
     good = (
@@ -4992,6 +4994,10 @@ def case_api_create_forms():
         ("a word count before it", "wc -l body.md && " + API_CREATE + " --jq .number", "12 body.md\n48\n", [("48", here)]),
         ("other output with no number of its own", "git push origin x && " + API_CREATE + " --jq .number",
          "branch 'x' set up to track 'origin/x'.\n540\n", [("540", here)]),
+        ("an object with the answer's id beside the number", API_CREATE + " --jq '{id:.id,n:.number}'",
+         '{"id":2938472934,"n":4011}', [("4011", here)]),
+        ("another folder's own repo, with the URL", "cd ../w && " + own + " --jq .html_url",
+         API_URL % (widgets, 53), [("53", widgets)]),
     )
     for name, command, out, want in good:
         got = api_made(ApiCreate(command, out))
@@ -5012,6 +5018,10 @@ def case_api_create_forms():
         ("a create whose answer is an error", API_CREATE, '{"message":"Validation Failed","status":"422"}', False),
         ("a quoted create", "echo \"%s\"" % API_CREATE.replace("'", ""), "4011", False),
         ("two numbers for one create", "echo 12; " + API_CREATE + " --jq .number", "12\n4011\n", False),
+        ("an object with only the answer's id", API_CREATE + " --jq '{id:.id}'", '{"id":2938472934}', False),
+        ("the number alone, for another folder's own repo", "cd ../w && " + own + " --jq .number", "54", False),
+        ("the number alone, for another folder's own repo, in a subshell", "(cd ../w && " + own + " --jq .number)", "55", False),
+        ("the number alone, after a popd", "popd && " + own + " --jq .number", "56", False),
         ("an object with two numbers", API_CREATE + " --jq '{number:.id,n:.number}'", '{"id":9,"n":4011}', False),
     )
     for name, command, out, error in none:
@@ -5021,6 +5031,8 @@ def case_api_create_forms():
                              "4020\n%s\n" % (API_URL % (widgets, 42))))
     want = [("4020", here), ("42", widgets)]
     step("two creates in one call open both", "" if got == want else "got %r" % (got,))
+    got = api_made(ApiCreate("cd /w/repo && " + own + " --jq .number", "57", cwd="/w/repo"))
+    step("a cd to the folder the call is in opens its PR", "" if got == [("57", None)] else "got %r" % (got,))
 
 
 def case_opened_done_pr_may_go():
