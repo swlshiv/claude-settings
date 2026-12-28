@@ -1,6 +1,6 @@
 # Concept: review
 
-Built from commit 567c11b02e23a623e0e69213f329dbcc1a0431b4
+Built from commit da0b52a0d48710ee348c2a58f5e090a0cd07e0ba
 
 Review covers review rounds, fix verifiers, refuters, and review records. A ruling or record belongs here when its subject is how a change is reviewed: the round count and order, fix verifiers, and the net-value hold. It also covers the review record's form, its carry across a merge and its posting, refuter and challenger agents, the models that review, and the classes of change that skip review. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -80,9 +80,9 @@ Review covers review rounds, fix verifiers, refuters, and review records. A ruli
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 7abfbdec1b54a7e488befe9dc47286ed29007a6b
+Built from store commit 9a89cae9ebd7248cd3321622c2e25c72b7013ed7
 
-Built from records commit 567c11b02e23a623e0e69213f329dbcc1a0431b4
+Built from records commit da0b52a0d48710ee348c2a58f5e090a0cd07e0ba
 
 - owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
