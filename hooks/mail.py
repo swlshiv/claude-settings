@@ -501,8 +501,12 @@ def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
     if code not in (0, 1):  # 1 is no match
         raise MailError(reason(err))
     found, closes = {}, set()
-    for row in out.splitlines():
-        _, path, content = row.split(":", 2)
+    # A row ends at a newline only: a body may hold U+2028, U+2029, U+0085 or a lone CR, where splitlines() also splits.
+    for row in out.split("\n"):
+        parts = row.split(":", 2)
+        if len(parts) != 3 or not parts[1].startswith("mail/"):
+            continue  # no grep row: skipped, so it never hides the other mail
+        _, path, content = parts
         match = HEADER.match(content)
         if match and path not in found and named(path[len("mail/"):path.rindex("/")]):
             found[path] = match
