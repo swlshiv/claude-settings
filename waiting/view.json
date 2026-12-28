@@ -1171,6 +1171,7 @@
           "key": "b",
           "label": "Pushed work only",
           "lose": "It misses work not yet pushed, and you ruled it out.",
+          "note": "Ruled out by you.",
           "source": "(measured 2026-12-27, your comment on this card)"
         },
         {
@@ -1189,17 +1190,36 @@
           "key": "d",
           "label": "Hold at 3 shared files",
           "lose": "Most held starts would be false, and it goes past your ruling to stop only real clashes.",
+          "note": "Ruled out by you.",
           "source": "(measured 2026-12-27, 189 of 254 pairs did not conflict)"
+        },
+        {
+          "gain": "The new session hears before it starts, and nobody has to guess file names.",
+          "how": "A new session and a step lease take print every live step lease with its step, topic and holder, and the starter judges the fit.",
+          "id": "show-live-leases",
+          "key": "e",
+          "label": "Show the live step leases",
+          "lose": "It relies on the starter reading the lines, and old leases left by finished sessions add noise.",
+          "source": "hooks/lease.py and (measured 2026-12-27, 2 of 4 live step leases date from Dec 24)"
+        },
+        {
+          "gain": "There are no names to guess, and it sees unpushed work.",
+          "how": "Code adds each file a session edits to its own lease, and the next session to edit that file is told who holds it.",
+          "id": "lease-records-edits",
+          "key": "f",
+          "label": "The lease records what you edit",
+          "lose": "You hear at the first edit, not at the start, and it needs your exception to the no tracking on every tool call rule.",
+          "source": "(measured 2026-12-27, open pull requests sharing a file conflicted 6% to 20% of the time, three replays)"
         }
       ],
       "port": false,
       "rank": 43,
       "rankAt": "2026-12-27T20:01:04Z",
       "rankWhy": "A plan stops until you answer.",
-      "recommended": "c",
+      "recommended": "e",
       "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
-      "replied": "2026-12-28T00:44:15Z",
-      "reply": "Noted: not B and not D. I asked the planning session for more ideas built on the leases, and they come back to this card.",
+      "replied": "2026-12-28T00:58:00Z",
+      "reply": "Two new ideas, both built on step leases: E shows the live leases at a start, and F records each file a session edits on its lease. I recommend E, and F only if clashes still get through. Both first need every session to take a step lease, which few do today.",
       "repo": "swlshiv/claude-settings",
       "short": "Planned folders",
       "shown": [
@@ -1222,11 +1242,21 @@
           "id": "hold-three",
           "key": "d",
           "label": "Hold at 3 shared files"
+        },
+        {
+          "id": "show-live-leases",
+          "key": "e",
+          "label": "Show the live step leases"
+        },
+        {
+          "id": "lease-records-edits",
+          "key": "f",
+          "label": "The lease records what you edit"
         }
       ],
       "status": "open",
       "title": "Should a new session also see work another session has planned but not pushed?",
-      "why": "Most pairs that share a file do not conflict, so a stop would mostly be false."
+      "why": "It tells a new session before it starts and tracks nothing new."
     },
     "mac-fetches-merges-job": {
       "added": "2026-12-27T22:03:00Z",
