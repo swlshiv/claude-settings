@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-28T02:19:00Z",
+  "context": "Goal: mail between sessions keeps being watched, on your Mac and in the cloud\nProblem (rule): installing a mod changes your Mac's app, so may the session install the new mail mod once its change merges?\nBased on (notes): the change moves mail watching out of the session board mod into a new mod that also runs in cloud sessions\nBased on (notes): its description says neither mod has been loaded in the real app yet\nBased on (ruling): decisions/questions-go-to-owner (2026-10-26), may be stale: it only brings questions to you and does not decide this install\nDeparts from: main watches mail from the session board mod \u2014 the Mac gets a new mail mod that does it\nWaiting on: your answer, which also counts if you type it in that Mac session's chat",
+  "home": "step git-mail-practice-findings-dec23",
+  "kind": "decision",
+  "n": 1437,
+  "options": [
+    {
+      "gain": "Mail keeps being watched on your Mac after the move.",
+      "how": "The session installs the new mod on your Mac after the change merges.",
+      "id": "install",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A mod not yet loaded in the real app runs on your Mac.",
+      "source": "unmeasured: checked the change's description; it says no load in the real app was done"
+    },
+    {
+      "gain": "Your Mac stays as it is while the mod is untested.",
+      "how": "Nothing is installed until you say so.",
+      "id": "not-yet",
+      "key": "b",
+      "label": "Not yet",
+      "lose": "Once the change merges, your Mac may stop watching mail until you install it.",
+      "source": "unmeasured: checked the change's description; it does not say what the old mod keeps doing"
+    }
+  ],
+  "rank": 34,
+  "rankAt": "2026-12-28T02:19:00Z",
+  "rankWhy": "Nothing waits on it until that change merges.",
+  "recommended": "a",
+  "ref": "the new git-mail mod, asked by a session on your Mac",
+  "repo": "swlshiv/claude-settings",
+  "short": "Install git-mail mod?",
+  "shown": [
+    {
+      "id": "install",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "not-yet",
+      "key": "b",
+      "label": "Not yet"
+    }
+  ],
+  "status": "open",
+  "title": "May a session install the new git-mail mod on your Mac once its change merges?",
+  "why": "The move only works on your Mac once the new mod is installed."
+}
