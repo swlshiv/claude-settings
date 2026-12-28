@@ -43,6 +43,9 @@ import _test_blobless  # noqa: E402  the one home of the blobless clone and of t
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; rm_tree removes the run folder
+sys.path.append(os.path.join(HERE, "..", "hooks"))
+import _nowindow  # noqa: E402  run_until_hang: stops a child on a hang, not on total time
+import test_lane_touched_fetch as lane  # noqa: E402  the one home of the harness that runs a workflow step
 from workflow_steps import _IfParser, job_block, job_re, run_body, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
 SCRIPT = os.environ.get("TOUCHED_TESTS") or os.path.join(HERE, "..", ".github", "scripts", "touched-tests.py")
 # The reason keys a skipped line carries: a word from each bucket's reason, never a whole sentence.
@@ -3512,6 +3515,225 @@ class ClassShardRunner(SelectorBase):
         run, _ = self.run_class_shard(self.write_fixture(with_main=False), "Halves", "1/2")
         self.assertNotEqual(run.returncode, 0, "class-shard exited 0 on a file that runs no unittest.main, so no test ran")
         self.assertIn("ran no unittest.main", run.stderr, f"class-shard did not name the file with no unittest.main: {run.stderr!r}")
+
+
+MAIN_RUN = "merge/test_merge_main_run.py"  # sharded by MERGE_SHARD, about 32 min whole on Windows
+PROBES_SUITE = "lint/test_compliance_probes.py"  # sharded by COMPLIANCE_SHARD, about 39 min whole on Linux
+ROOT = os.path.dirname(HERE)
+LEG_STEPS = {"windows-latest": (lane.WINDOWS_STEP, "Windows"), "ubuntu-latest": ("Run the touched Linux tests", "Linux")}
+SPLIT_CHECKS = ("name: fixture checks\non: pull_request\njobs:\n"
+                "  windows:\n    runs-on: windows-latest\n    steps:\n"
+                f"      - env:\n          MERGE_SHARD: 1/10\n        run: python {MAIN_RUN}\n"
+                "  linux:\n    runs-on: ubuntu-latest\n    steps:\n"
+                f"      - env:\n          MERGE_SHARD: 1/2\n        run: python3 {MAIN_RUN}\n"
+                f"      - env:\n          COMPLIANCE_SHARD: 1/4\n        run: python3 {PROBES_SUITE}\n")
+SMALL_SPLIT = ["lint/test_small_%s.py" % c for c in "abcd"]
+# Put on PYTHONPATH as sitecustomize.py: unittest.main writes the ids of the tests it would run to $SHARD_RECORD and runs none. So a
+# run of a real test file, under whatever switch or runner the step gives it, records its own listing in place of running it.
+LISTER = """import os
+import unittest
+
+def list_tests(program):
+    def walk(suite):
+        for test in suite:
+            yield from walk(test) if isinstance(test, unittest.TestSuite) else [test]
+    with open(os.environ["SHARD_RECORD"], "a", encoding="utf-8") as f:
+        f.writelines(test.id() + "\\n" for test in walk(program.test))
+    raise SystemExit(0)
+
+if os.environ.get("SHARD_RECORD"):
+    unittest.TestProgram.runTests = list_tests
+"""
+
+
+class ShardedFileSplit(SelectorBase):
+    """A draft run spreads a test file that has its own shard switch over the runners of a leg. Each case reads the planned matrix and
+    then runs the workflow's own run step on each entry, with the real test file (or a fixture one), so no item syntax is pinned here:
+    LISTER makes the file list the tests its entry point would run."""
+
+    def entries(self, outputs, runner, path):
+        """The matrix entries of `runner` that hold an item of the file `path` (the path, or `path::...`), each cut to those items."""
+        found = []
+        for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
+            items = [f for f in self.json_list(entry["files"], "files") if f.split("::")[0] == path]
+            if entry["os"] == runner and items:
+                found.append(dict(entry, files=json.dumps(items)))
+        return found
+
+    def listing(self, env, record):
+        """The ids LISTER wrote to `record`, sorted."""
+        self.assertTrue(os.path.isfile(record), f"no unittest.main listed a test under {env}")
+        with open(record, encoding="utf-8") as f:
+            return sorted(f.read().splitlines())
+
+    def lister_env(self):
+        """-> (the env that makes a python run list its tests, the record file), in a new folder of this run."""
+        folder = tempfile.mkdtemp(dir=self.run_dir)
+        write(folder, "sitecustomize.py", LISTER)
+        record = os.path.join(folder, "record.txt")
+        return {"PYTHONPATH": folder, "SHARD_RECORD": record, "TMPDIR": folder, "PYTHONDONTWRITEBYTECODE": "1"}, record
+
+    def whole_listing(self, root, path):
+        """The listing of the file `root/path` run with no switch and no name."""
+        env, record = self.lister_env()
+        clean = {k: v for k, v in os.environ.items() if not k.endswith("_SHARD") and k != "MERGE_TESTS"}
+        code, out, stopped = _nowindow.run_until_hang([sys.executable, os.path.join(root, path)], cwd=root, env=dict(clean, **env),
+                                                      stderr=subprocess.STDOUT)
+        self.assertEqual((code, stopped), (0, False), f"{path} does not list its own tests:\n{out}")
+        names = self.listing(env, record)
+        self.assertGreater(len(names), 1, f"{path} lists {len(names)} test(s), so a split of it probes nothing")
+        return names
+
+    def assert_parts_hold_each_case_once(self, outputs, runner, path, files=None):
+        """Run the leg's run step on each entry's items of `path`, and compare the tests listed with the file's whole listing. `files`
+        ({path: text}) are fixture test files; with none, the step runs on the real tree (each top folder linked, bin apart)."""
+        step_name, runner_os = LEG_STEPS[runner]
+        step = lane.named_run_step(lane.read_lane(), step_name)
+        self.assertIsNotNone(step, f"the run job has no step {step_name!r}")
+
+        def tree(folder):
+            for name in os.listdir(ROOT):
+                if name not in ("bin", ".git"):
+                    os.symlink(os.path.join(ROOT, name), os.path.join(folder, name))
+            for rel, text in (files or {}).items():
+                write(folder, rel, text)
+
+        ran, entries = [], self.entries(outputs, runner, path)
+        self.assertTrue(entries, f"no {runner} entry holds {path}: {outputs['matrix']}")
+        for entry in entries:
+            env, record = self.lister_env()
+            if entry.get("env"):  # the run job's export step, which puts an entry's env into the run step's
+                export = lane.named_run_step(lane.read_lane(), "Export the entry's env")
+                exported = os.path.join(env["TMPDIR"], "github-env.txt")
+                proc, _, _ = lane.run_step(export, dict(env, ENTRY_ENV=entry["env"], GITHUB_ENV=exported, SHARD_RECORD=""),
+                                           runner_os, tree=tree)
+                self.assertEqual(proc.returncode, 0, f"the export step refused {entry['env']}:\n{proc.stdout}{proc.stderr}")
+            values = {k: lane.resolve(v, {}, entry, outputs) for k, v in lane.step_env(step).items()}
+            values.update(env, VERDICT_LOG=os.path.join(env["TMPDIR"], "verdict.log"))
+            if entry.get("env"):
+                values.update(lane.read_outputs(exported))
+            proc, _, _ = lane.run_step(step, values, runner_os, tree=tree)
+            self.assertEqual(proc.returncode, 0, f"the {runner_os} run step is red on {entry['files']}:\n{proc.stdout}{proc.stderr}")
+            names = self.listing(values, record)
+            self.assertTrue(names, f"the entry {entry['name']} runs no test of {path}")
+            ran += names
+        if files:
+            root = tempfile.mkdtemp(dir=self.run_dir)
+            tree(root)
+        else:
+            root = ROOT
+        whole = self.whole_listing(root, path)
+        self.assertEqual(len(ran), len(whole), f"the parts of {path} on {runner_os} run {len(ran)} cases, and the file holds {len(whole)}")
+        self.assertEqual(sorted(ran), whole, f"the parts of {path} on {runner_os} do not run each case of the file exactly once")
+
+    def plan(self, *paths):
+        """The selector's outputs for a draft that edits `paths`, each run by SPLIT_CHECKS or a plain Windows and Linux job."""
+        checks = SPLIT_CHECKS + "".join(f"      - run: python3 {p}\n" for p in paths if p in SMALL_SPLIT)
+        checks = checks.replace("  linux:\n", "".join(f"      - run: python {p}\n" for p in paths if p in SMALL_SPLIT) + "  linux:\n")
+        base = with_checks({p: "x = 1\n" for p in paths}, checks)
+        return self.run_outputs(base, {p: "x = 2\n" for p in paths})[0]
+
+    def assert_on_every_runner(self, outputs, runner, path, constant):
+        count = getattr(self.selector_module(), constant)
+        entries = self.entries(outputs, runner, path)
+        self.assertEqual(len(entries), count, f"{path} runs on {len(entries)} {runner} job(s), not split over all {count}: {outputs['matrix']}")
+
+    def test_an_edited_merge_main_run_suite_runs_over_every_windows_runner(self):
+        outputs = self.plan(MAIN_RUN)
+        self.assert_on_every_runner(outputs, "windows-latest", MAIN_RUN, "WINDOWS_SHARDS")
+        for runner in LEG_STEPS:
+            self.assert_parts_hold_each_case_once(outputs, runner, MAIN_RUN)
+
+    def test_an_edited_compliance_probe_suite_runs_over_every_linux_runner(self):
+        outputs = self.plan(PROBES_SUITE)
+        self.assert_on_every_runner(outputs, "ubuntu-latest", PROBES_SUITE, "LINUX_SHARDS")
+        self.assert_parts_hold_each_case_once(outputs, "ubuntu-latest", PROBES_SUITE)
+
+    def test_a_draft_of_both_long_suites_and_small_files_keeps_each_in_the_plan_once(self):
+        outputs = self.plan(MAIN_RUN, PROBES_SUITE, *SMALL_SPLIT)
+        include = self.json_value(outputs["matrix"], "matrix")["include"]
+        for runner, long_suite in (("windows-latest", MAIN_RUN), ("ubuntu-latest", PROBES_SUITE)):
+            held = [f for e in include if e["os"] == runner for f in self.json_list(e["files"], "files")]
+            small = sorted(f for f in held if f.split("::")[0] in SMALL_SPLIT)
+            self.assertEqual(small, SMALL_SPLIT, f"the {runner} jobs do not hold each small file exactly once: {held}")
+            self.assertGreater(len(self.entries(outputs, runner, long_suite)), 1,
+                               f"{long_suite} stays on one {runner} job beside other files: {outputs['matrix']}")
+            self.assert_parts_hold_each_case_once(outputs, runner, long_suite)
+
+    def seconds_table(self):
+        """-> the real seconds table."""
+        with open(os.path.join(ROOT, ".github", "scripts", "suite-seconds.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def linux_plan(self, table, path, seconds):
+        """-> the files of each Linux job the script plans under `table` for `path` beside fillers sized from its `seconds`: two just
+        under and two of half, so a smaller count of `path` moves it to another job. A tiny file with a switch makes the leg balance by
+        seconds."""
+        fillers = {"zz/a.py": {"s": seconds - 1}, "zz/b.py": {"s": seconds - 1}, "zz/c.py": {"s": seconds / 2},
+                   "zz/d.py": {"s": seconds / 2}, "zz/test_switched.py": {"s": 2, "shard": "THIRD_SHARD"}}
+        module = self.use_table(json.dumps(dict(table, files={**table["files"], **fillers})))
+        picked = [path, *fillers]
+        return [json.loads(e["files"]) for e in module.linux_entries(picked, {f: "python3" for f in picked})]
+
+    def test_a_file_split_on_windows_has_its_linux_seconds_too(self):
+        table = self.seconds_table()
+        files, units = table["files"], table["windows_units"]
+        switched = sorted(entry for entry, row in units.items() if "shard" in row)
+        self.assertTrue(switched, "no windows_units row has a shard, so this case probes nothing")
+        self.assertEqual([entry for entry in switched if entry not in files and "linux_s" not in units[entry]], [],
+                         "neither a `files` row nor `linux_s`, so the Linux split counts each of these as windows_unlisted_s")
+        for path in switched:
+            with self.subTest(file=path):
+                seconds = files[path]["s"] if path in files else units[path]["linux_s"]
+                as_row = dict(table, files={**files, path: {**files.get(path, {}), "s": seconds}})
+                unlisted = dict(table, files={**files, path: {"s": table["windows_unlisted_s"]}})
+                want = self.linux_plan(as_row, path, seconds)
+                self.assertNotEqual(self.linux_plan(unlisted, path, seconds), want,
+                                    f"the plan is the same when {path} counts as unlisted, so this case probes nothing")
+                self.assertEqual(self.linux_plan(table, path, seconds), want,
+                                 f"the Linux plan does not count {path} by the {seconds} s the table records for it")
+
+    def test_each_rows_shard_word_is_the_one_its_file_reads(self):
+        table = self.seconds_table()
+        named = [(entry, row["shard"]) for rows in (table["files"], table["windows_units"]) for entry, row in rows.items() if "shard" in row]
+        self.assertTrue(named, "no row has a shard, so this case probes nothing")
+        for path, var in named:
+            with self.subTest(file=path, shard=var):
+                with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+                    calls = [n for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.Call)]
+                read = [c.args[0].value for c in calls if getattr(c.func, "attr", getattr(c.func, "id", None)) == "shard_loader"
+                        and c.args and isinstance(c.args[0], ast.Constant)]
+                self.assertIn(var, read, f"{path} passes shard_loader {read}, not {var}: each part would run the whole file")
+
+    def fixture_plan(self, path, row):
+        """-> (write_outputs's outputs for the Windows and Linux pick `path` with the seconds table's `files` row `row`, {path: text})."""
+        module = self.use_table(json.dumps({"windows_unlisted_s": 60, "files": {path: row}, "windows_units": {}}))
+        printed = io.StringIO()
+        with mock.patch.dict(os.environ), contextlib.redirect_stdout(printed):
+            os.environ.pop("GITHUB_OUTPUT", None)  # unset, so write_outputs prints its lines
+            module.write_outputs([path], [], {"windows": {path: "python"}, "macos": {}, "linux": {path: "python3"}}, [path])
+        text = shard_fixture_text().replace("unittest.main()", "unittest.main(testLoader=shard_loader('THIRD_SHARD'))").replace(
+            "import unittest\n", "import sys\nimport unittest\n"
+            "sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'testing'))\n"
+            "from shards import shard_loader\n", 1)
+        return dict(line.split("=", 1) for line in printed.getvalue().splitlines() if "=" in line), {path: text}
+
+    def test_a_third_file_splits_from_its_table_row_alone(self):
+        path = "zz/test_third.py"
+        outputs, files = self.fixture_plan(path, {"s": 900, "shard": "THIRD_SHARD"})
+        for runner, constant in (("windows-latest", "WINDOWS_SHARDS"), ("ubuntu-latest", "LINUX_SHARDS")):
+            with self.subTest(leg=runner):
+                self.assert_on_every_runner(outputs, runner, path, constant)
+                self.assert_parts_hold_each_case_once(outputs, runner, path, files)
+
+    def test_a_long_file_with_no_switch_in_its_row_stays_whole(self):  # the control of the third-file case: the same file and seconds
+        path = "zz/test_third.py"
+        outputs, files = self.fixture_plan(path, {"s": 900})
+        for runner in LEG_STEPS:
+            with self.subTest(leg=runner):
+                self.assertEqual([json.loads(e["files"]) for e in self.entries(outputs, runner, path)], [[path]],
+                                 f"a file with no switch is not one whole item: {outputs['matrix']}")
+                self.assert_parts_hold_each_case_once(outputs, runner, path, files)
 
 
 if __name__ == "__main__":

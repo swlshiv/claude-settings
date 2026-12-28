@@ -368,7 +368,7 @@ class TwoWaiters(WaitCase):
 
 
 class Peek(WaitCase):
-    """`mail peek` and `mail mark`: the one check the session-board mod runs for a local session (decision
+    """`mail peek` and `mail mark`: the one check the git-mail mod runs for an idle session (decision
     session-messages, "The doorbell: mail wait"). peek writes only a shared address's quiet baseline to the seen
     file; mark records what the host took as a prompt."""
     SID = "S1"
@@ -382,6 +382,7 @@ class Peek(WaitCase):
         box = self.machine("pc", store, origin=test_mail.ORIGIN)
         env = dict(box.env)
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        env["CLAUDE_CONFIG_DIR"] = os.path.join(self.case, "config")  # where the do-not-wake mark sits
         return store, box, env
 
     def peek(self, env, cwd, tip=None):
@@ -399,6 +400,32 @@ class Peek(WaitCase):
         self.assertEqual(self.peek(env, self.case)["keys"], [], "a marked message must not wake twice")
         store.seed(addr, "0a1b2c3d4ef2", "inform", SENDER, "Body marker: peek-two\n")
         self.assertEqual(self.peek(env, self.case)["keys"], [addr + "/0a1b2c3d4ef2"])
+
+    def test_peek_finds_a_cloud_sessions_mail_until_it_is_marked_and_is_quiet_beside_a_live_waiter(self):
+        store, box = self.fixture()
+        env = dict(box.env, CLAUDE_CONFIG_DIR=os.path.join(self.case, "config"))
+        store.seed(ADDR, "0a1b2c3d4ef7", "inform", SENDER, "Body marker: peek-cloud\n")
+        first = self.peek(env, self.case)
+        self.assertEqual(first["keys"], [ADDR + "/0a1b2c3d4ef7"], "a cloud session's own cloud/<id> mail")
+        self.assertIn("peek-cloud", first["lines"][0])
+        mail_mod.mark(env, self.SID, first["keys"])
+        self.assertEqual(self.peek(env, self.case)["keys"], [], "a marked message must not wake twice")
+        lock = mail_mod._wait_stem(env, ADDR) + ".lock"
+        with open(lock, "w", encoding="utf-8") as handle:
+            json.dump({"pid": os.getpid(), "deadline": FAR}, handle)
+        self.assertIsNone(self.peek(env, self.case), "a live `mail wait` watches this cloud session already")
+
+    def test_the_do_not_wake_mark_keeps_peek_quiet_until_it_is_removed(self):
+        store, box, env = self.local()
+        addr = PC_BASE + "/" + self.SID
+        store.seed(addr, "0a1b2c3d4ef8", "inform", SENDER, "Body marker: held\n")
+        mark = os.path.join(env["CLAUDE_CONFIG_DIR"], "state", "do-not-wake", self.SID)
+        os.makedirs(os.path.dirname(mark))
+        with open(mark, "w", encoding="utf-8") as handle:
+            handle.write("held")
+        self.assertIsNone(self.peek(env, self.case), "a session with a do-not-wake mark is told of no mail")
+        os.remove(mark)
+        self.assertEqual(self.peek(env, self.case)["keys"], [addr + "/0a1b2c3d4ef8"])
 
     def test_an_unmoved_tip_reads_nothing_more(self):
         store, box, env = self.local()
