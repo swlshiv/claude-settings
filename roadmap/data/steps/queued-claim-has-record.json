@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-28T04:39:00-06:00",
+ "id": "queued-claim-has-record",
+ "title": "A reply that says a step is queued needs its record",
+ "why": "The owner believes a guard is coming that nobody builds.",
+ "source": "lane session_017No8sesbDSALRtrXK83jCo, mail f06f4c8f63e4, 04:38 CST Dec 28",
+ "note": "Mistake: 02:10 CST Dec 28 a lane told the owner step 1 was queued and only its report held it. Report guard would refuse a queued claim with no mail, record or roadmap step."
+}
