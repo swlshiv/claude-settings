@@ -27,7 +27,7 @@ The tree is the top level of the payload's `cwd`, else of `--tree`. With neither
 
 - `start` runs the foreground steps, starts the background steps in one detached runner, and always exits 0. It names each failed step. It reads stdin to its end, so a caller outside a Claude hook passes `</dev/null`.
 - `run --wait` runs every step to its end, waits for a runner that already works, and exits non-zero when a step fails.
-- `create` answers a `WorktreeCreate` hook. It fetches origin's default branch and makes `<main>/.claude/worktrees/<name>` on branch `worktree-<name>` with `--no-track`. It reuses a tree or a branch that is there. It copies each file that `.worktreeinclude` lists and git ignores, because a `WorktreeCreate` hook turns off Claude Code's own copy. It skips a listed file at or under a step's `clone` folder. Then it does what `start` does. Stdout holds the path and nothing else. A failed step never fails the creation. Only `git worktree add` runs under the add lock.
+- `create` answers a `WorktreeCreate` hook. With `--base head`, it cuts the branch from HEAD of the payload's checkout; without it, from origin's default branch. It makes `<main>/.claude/worktrees/<name>` on branch `worktree-<name>` with `--no-track`. Under the add lock, it first claims a finished agent's tree that the agent-end reap would remove, and moves that tree to the new path (decision `worktree-reuse`). With no claim, it adds a tree. It reuses a tree or a branch that is there. It copies each file that `.worktreeinclude` lists and git ignores, because a `WorktreeCreate` hook turns off Claude Code's own copy. It skips a listed file at or under a step's `clone` folder. Then it does what `start` does. Stdout holds the path and nothing else. A failed step never fails the creation. The claim and `git worktree add` run under the add lock.
 
 ## The steps file
 
@@ -60,7 +60,7 @@ A runner holds an OS file lock in the tree's git dir, and each child inherits it
 
 ## The cost
 
-One Python start and a few `git rev-parse` reads for each call. Each check of a step with no matching `done`, where it names one, adds one `git check-ignore`, and one `git ls-files` with `clone`. With a background step owed, one detached runner that ends with its steps. Files: one lock, one marker and one log per step, in the tree's git dir. No timer. Nothing runs in a repo that does not call it.
+One Python start and a few `git rev-parse` reads for each call. A `create` call also pays for its claim of a finished agent's tree (decision `worktree-reuse`). Each check of a step with no matching `done`, where it names one, adds one `git check-ignore`, and one `git ls-files` with `clone`. With a background step owed, one detached runner that ends with its steps. Files: one lock, one marker and one log per step, in the tree's git dir. No timer. Nothing runs in a repo that does not call it.
 
 Kind: build
 Plan: docs/decisions/worktree-setup-is-per-repo.md#the-ruling (all)
