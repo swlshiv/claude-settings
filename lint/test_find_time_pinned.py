@@ -3519,13 +3519,39 @@ class UIWaitTest(FinderCase):
                 "        e.waitForExistence(timeout: timeout) // in %s" % name,
                 "    }",
             ]
-        text = src("import XCTest", "extension XCTestCase {", *helpers, "}")
+        # Two requirements with no body, before the class: neither may take the class's braces as its own.
+        text = src("import XCTest", "protocol Screen {",
+                   "    func tap(_ id: String, timeout: TimeInterval)",
+                   "    func settle(timeout: TimeInterval)",
+                   "}", "class Flow: XCTestCase {", *helpers, "}")
         self.put(self.PATH, text)
-        code, out = self.report()
+        proc = run(self.root, "--json")
+        self.assertNotIn("Traceback", proc.stderr, "the finder crashed: " + proc.stderr[-200:])
+        out = json.loads(proc.stdout)
         self.assertEqual(out["unread"], [], "the fixture is not read")
         self.assertEqual([row for row in listed(out, self.PATH) if row[1] == "ui-wait"],
                          ui_rows(text, "// in soon", "// in later"),
                          "a forwarded UIWait.hang default is a ui-wait, or another default is not")
+
+    def test_a_requirement_with_no_body_lends_no_parameter_to_a_later_function(self):
+        # Swift takes no default on a requirement. The fixture gives one, so that a lent parameter shows.
+        # `timeout` in `open` is inherited, so no declaration in this file hides the lent one.
+        text = src(
+            "import XCTest",
+            "protocol Screen {",
+            "    func settle(timeout: TimeInterval = UIWait.hang)",
+            "}",
+            "class Flow: XCTestCase {",
+            "    func open(_ e: XCUIElement) {",
+            "        e.waitForExistence(timeout: timeout)",
+            "    }",
+            "}",
+        )
+        self.put(self.PATH, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        self.assertEqual(listed(out, self.PATH), ui_rows(text, "e.waitForExistence"),
+                         "a function with no body lent its parameter to a later function")
 
     def test_the_file_uiwait_swift_has_no_ui_wait(self):
         text = ui_src('        app.buttons["a"].waitForExistence(timeout: 5)')
