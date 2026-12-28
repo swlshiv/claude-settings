@@ -1,6 +1,6 @@
 # Concept: mods
 
-Built from commit f5a7edca93e29ae3b9a85a55740d6850cf692195
+Built from commit 0d40a36eaf43bbd651516980f771a155c8e2365d
 
 Mods covers the mods and plugins that change Claude's interface or behaviour. A record or ruling belongs here when its subject is a mod in `mods/` or a plugin: its limits, install route, model-call route, commands, and the deferred and declined list. A hook script is not on this page, even when a mod wraps it. Each ruling or record that governs a mod or plugin is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -23,7 +23,7 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 <!-- concept-rulings:begin -->
 Built from store commit 20732f0e6ef26625a3a7f0f1d1ea967b2a46cfab
 
-Built from records commit f5a7edca93e29ae3b9a85a55740d6850cf692195
+Built from records commit 0d40a36eaf43bbd651516980f771a155c8e2365d
 
 - owner, 2026-11-11T13:36:00-06:00: `"r41 yes on all; tell me how my mods and skills work ... are they even good to keep around anymore, are they under the right folders/locations; no transcript; i also frankly dont see some mods that i do see on local claude like the weather context thing"` — store r41, step decision-watch-finds-transcript
 - record, no date: session-board keeps small records, ruling text: `` The session-board mod (`mods/session-board`, commands `/board` and `/safe-stop`) gives one view of all sessions and a safe stopping point, with no typing of… `` — session-board-mod-limits, no step
@@ -34,6 +34,6 @@ Built from records commit f5a7edca93e29ae3b9a85a55740d6850cf692195
 - record, no date: Mods install from the claude-settings GitHub marketplace, with no installer step, ruling text: `` The shared `settings.json` declares one marketplace, `claude-settings`, from the GitHub repo `swlshiv/claude-settings`, with `autoUpdate` set to true. `` — mods-install-via-marketplace, no step
 - record, no date: Mods make model calls with `$.model.complete`, with no CLI key, ruling text: `No CLI API key for headless runs.` — mods-no-cli-key-headless, no step
 - record, no date: /safe-stop queues one prompt, ruling text: `` `/safe-stop` is a command of the session-board mod (`session-board-mod-limits`, session-board keeps small records). `` — safe-stop-queues-one-prompt, no step
-- record, 2026-12-13: Usage brake: 82% no Workflow, 85% no new sessions, 88% wind-down, 92% saving step, 96% hardstop, ruling text: `Owner, 2026-12-13 21:47 CST: "Yes, build them", the five lines: 82, 85, 88, 92 and 96.` — usage-brake, no step
+- record, 2026-12-27: Usage brake: 82% no Workflow, 85% no new sessions, 88% wind-down, 92% saving step, 96% hardstop, ruling text: `Owner, 2026-12-27 19:06 CST, typed in the mods-work lane: "go", to "set your brake numbers once for Mac and cloud" by the session-board mod reading them from th…` — usage-brake, no step
 - record, 2026-12-22: Adoptions declined on 2026-09-28, ruling text: `The owner declined each candidate below.` — adoptions-declined-2026-09-28, no step
 <!-- concept-rulings:end -->

@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit f5a7edca93e29ae3b9a85a55740d6850cf692195
+Built from commit 0d40a36eaf43bbd651516980f771a155c8e2365d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -493,7 +493,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `strict-run` | What a strict run checks, and what it may excuse | [`docs/decisions/strict-run.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/strict-run.md) |
 | `tool-names-one-table` | Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`): "expand its scope after it solves it to have all kinds of "derived translator" helppers in a sense". | [`docs/decisions/tool-names-one-table.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/tool-names-one-table.md) |
 | `two-worktrees-one-branch` | Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. | [`docs/decisions/two-worktrees-one-branch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/two-worktrees-one-branch.md) |
-| `usage-brake` | Owner, 2026-12-13 21:47 CST: "Yes, build them", the five lines: 82, 85, 88, 92 and 96. | [`docs/decisions/usage-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/usage-brake.md) |
+| `usage-brake` | Owner, 2026-12-27 19:06 CST, typed in the mods-work lane: "go", to "set your brake numbers once for Mac and cloud" by the session-board mod reading them from the shared settings file, each shared change by pull request. | [`docs/decisions/usage-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/usage-brake.md) |
 | `verdict-claim-on-send` | Coordinator pick, 2026-12-17 05:27 CST, process-only, reversible: the send rule for a verdict forecast has its own record, this one, and cites `claims-carry-backing`. | [`docs/decisions/verdict-claim-on-send.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/verdict-claim-on-send.md) |
 | `windows-shell-job-keeper` | Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026. | [`docs/decisions/windows-shell-job-keeper.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-shell-job-keeper.md) |
 | `worktree-setup-is-per-repo` | Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this". | [`docs/decisions/worktree-setup-is-per-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/worktree-setup-is-per-repo.md) |
