@@ -1,4 +1,8 @@
 {
+  "claudeMdExcludes": [
+    "**/Clones/claude-settings/CLAUDE.md",
+    "**/Clones/claude-settings/.claude/worktrees/*/CLAUDE.md"
+  ],
   "permissions": {
     "allow": [
       "mcp__terminal__read_terminal",
