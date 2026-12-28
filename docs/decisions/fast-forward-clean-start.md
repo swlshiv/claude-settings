@@ -27,7 +27,7 @@ Owner, 2026-12-27 21:06 CST (waiting-page card 1108, option F, "Tell it after 20
 
 ## Cost
 
-No timer, no long-lived process. A move writes no file but git's own; the behind-main line writes `<session_id>.behind`. A start runs a python process and reads local git. For a move, an owner prompt starts no git where the files show nothing to move, and reads local git only otherwise. For the behind-main line, every prompt starts no git where HEAD and the two tips stand as last judged, else up to 5 git reads; a branch 20 or more behind with no work of its own pays them on each prompt. A checkout that is behind and otherwise free also reads each transcript the session's process wrote. The time it takes is unmeasured.
+No timer, no long-lived process. A move writes no file but git's own; the behind-main line writes `<session_id>.behind`. A start runs a python process and reads local git. For a move, an owner prompt starts no git where the files show nothing to move, and reads local git only otherwise. For the behind-main line, every prompt starts no git where the files show HEAD at or on top of origin/main, or HEAD and the two tips stand as last judged, else up to 5 git reads; a branch 20 or more behind with no work of its own pays them on each prompt. A checkout that is behind and otherwise free also reads each transcript the session's process wrote. The time it takes is unmeasured.
 
 ## Known gaps
 

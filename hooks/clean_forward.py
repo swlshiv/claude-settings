@@ -21,7 +21,8 @@ A checkout that is behind and otherwise free also reads each transcript the sess
 (decision hang-stop).
 
 `local_time.py` calls `behind_line` on every prompt, a notice or a peer's message included, after any move. Cost: no
-network. No git start where the files show HEAD at origin/main, or HEAD and both tips as the checkout was last judged.
+network. No git start where the files show HEAD at or on top of origin/main, or HEAD and both tips as the checkout was
+last judged.
 Else up to 5 git reads, and <session_id>.behind is rewritten. One case is not kept and pays on each prompt: a branch 20
 or more behind with no work of its own.
 """
@@ -200,7 +201,7 @@ def behind_line(payload, base):
         return ""
     top = _checkout_of(cwd)
     tips = None if top is None else git_reads.tips_from_files(top, REF)
-    if tips is None or tips[0] == tips[1]:
+    if tips is None or git_reads.loose_descends(top, *tips):  # nothing lacked, as the files show: no git start
         return ""
     try:
         with open(base + ".behind", encoding="utf-8") as handle:

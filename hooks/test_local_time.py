@@ -1142,6 +1142,9 @@ def case_behind_line_starts_no_git_while_tips_stand():
     again, said = behind_reads(base, one, two, on_main)
     check("behind: cost, first judge reads git", 0 < first <= 10, str(first))
     check("behind: cost, unchanged tips start no git", again == 0 and said == "", "%d %r" % (again, said))
+    ahead, _land = behind_repo(0)
+    count, said = behind_reads(base, ahead)
+    check("behind: cost, a lane on top of main starts no git", count == 0 and said == "", "%d %r" % (count, said))
 
 
 def case_behind_line_counts_one_per_merge():
