@@ -711,6 +711,8 @@ MACOS_REACH = {
     ("hooks/git_reads.py", "_git_pids"): lambda family, session: family == "kill",
     ("hooks/git_reads.py", "_named_git_dirs"): lambda family, session: family == "kill",
     ("hooks/git_reads.py", "_process_cwd_lsof"): lambda family, session: family == "kill",
+    # Only the main follower calls it, and no guard case does: the row adds no case.
+    ("hooks/shared_names.py", "user_cache_folder"): lambda family, session: family == "kill",
     ("hooks/guard_kill.py", "_process_parents"): lambda family, session: family == "kill",
     ("hooks/guard_kill.py", "_pid_cwd"): lambda family, session: family == "kill",
     ("hooks/guard_kill.py", "_ps_ppid"): lambda family, session: family == "kill",
