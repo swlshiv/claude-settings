@@ -4700,6 +4700,49 @@ def case_relay_quote_grants_a_timed_override():
           relay_granted_timed(cfg), "got %r; files %r" % (got, ov_pass_files(cfg)))
 
 
+def relay_guard_call(cfg, payload):
+    """The (decision, reason) of the real guard on one call of the session that receives, at OV_NOW. A lifted act
+    prints no decision, so it reads as "allow"."""
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, LOCAL_TIME_NOW=OV_NOW.isoformat())
+    env.pop("CLAUDE_CODE_REMOTE", None)
+    env.pop("CLAUDE_CODE_SESSION_ID", None)
+    run = subprocess.run([sys.executable, os.path.join(HERE, "guard.py")], capture_output=True, text=True, timeout=120,
+                         input=json.dumps(dict(payload, session_id=OV_SESSION, cwd=cfg)), env=env)
+    if run.returncode != 0:
+        return "exit %d" % run.returncode, run.stderr[-200:]
+    if not run.stdout.strip():
+        return "allow", ""
+    out = json.loads(run.stdout.strip().splitlines()[-1])["hookSpecificOutput"]
+    return out.get("permissionDecision", "allow"), out.get("permissionDecisionReason", "")
+
+
+def case_relay_lifts_neither_git_env_nor_a_role_guard():
+    """a relayed override lifts neither the git location variable limit nor a model or role guard, while one the owner
+    typed lifts each (ruling own-override-lifts-two-never-stay, 14:34 CST Dec 26, 2026; the relayed-yes grant)"""
+    acts = (
+        ("a command that sets GIT_DIR", {"tool_name": "Bash", "tool_input": {"command": "export GIT_DIR=/x"}}),
+        ("a spawn on Haiku", {"tool_name": "Agent", "tool_input": {"prompt": "do it", "model": "haiku"}}),
+        ("a reviewer's second round on Opus", {"tool_name": "Agent", "tool_input": {
+            "prompt": "Round 2 of 3. Re-check the diff.", "model": "opus", "subagent_type": "reviewer"}}),
+        ("a builder's edit of a test file", {"tool_name": "Edit", "agent_id": "bld1", "agent_type": "builder",
+                                             "tool_input": {"file_path": "src/test_app.py", "new_string": "x = 1"}}),
+    )
+    typed = ov_cfg()
+    ov_type(typed, "override 15m")
+    for name, payload in acts:
+        got, reason = relay_guard_call(typed, payload)
+        check("relay: control: a typed override lifts %s" % name, got == "allow", "%s (%s)" % (got, reason[-200:]))
+    relayed = ov_cfg()
+    relay_sender(relayed, [owner_turn("override 15m")])
+    relay_run(relayed, relay_text("override 15m"))
+    got, reason = relay_guard_call(relayed, {"tool_name": "Bash", "tool_input": {"command": "kill $(pgrep -f x)"}})
+    check("relay: control: the relayed override is live and lifts a plain refusal", got == "allow",
+          "%s (%s)" % (got, reason[-200:]))
+    for name, payload in acts:
+        got, reason = relay_guard_call(relayed, payload)
+        check("relay: a relayed override does not lift %s" % name, got == "deny", "%s (%s)" % (got, reason[-200:]))
+
+
 def case_relay_old_time_still_grants():
     """a relay whose time is months old still grants: ruling own-relayed-override-checked-quote sets no clock or age limit"""
     cfg = ov_cfg()
@@ -6811,6 +6854,7 @@ def suite_cases():
         case_opus_scope_seed_record_names_reviewer_outside_a_cloud_session,
         case_override_ask_that_names_a_rule_grants_that_rule_alone,
         case_override_ask_judge_yes_grants,
+        case_relay_lifts_neither_git_env_nor_a_role_guard,
         case_relay_quote_grants_a_timed_override,
         case_relay_old_time_still_grants,
         case_relay_quote_in_a_prior_chat_file_grants,
