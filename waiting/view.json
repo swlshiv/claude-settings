@@ -1158,8 +1158,8 @@
       "rankWhy": "It leaves your live rules open to an unreviewed change.",
       "recommended": "a",
       "ref": "step frozen-path-after-cd, the live settings guard",
-      "replied": "2026-12-28T07:20:00Z",
-      "reply": "The question I put to you was wrong: there is no gap. The session on your computer checked, and the guard already refuses a write made after changing into that folder. For an emergency change you type override frozen-path in that session. Nothing sends a session there to work, though sessions do change into it on their own, mostly to read. Your No needs no new pick.",
+      "replied": "2026-12-28T07:26:00Z",
+      "reply": "Second correction. The override does not open a shell write into your live settings copy, and no override does. For an emergency change, type override frozen-path, then have the session change the file with its edit tool by its path in the live copy. That covers your rule file, settings file and hooks; other files may stay shut. Nobody has run it from start to end. Your No needs no new pick.",
       "repo": "swlshiv/claude-settings",
       "short": "Guard the live copy?",
       "shown": [
