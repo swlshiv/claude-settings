@@ -322,8 +322,12 @@ MAIN_KINDS = {
     "load-per-cpu-cloud": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
     "load-per-cpu-full-darwin": "owner-ruling",
+    "load-per-cpu-full-win32": "owner-ruling",
     "load-per-cpu-light-factor-darwin": "owner-ruling",
+    "load-per-cpu-light-factor-win32": "owner-ruling",
     "load-per-cpu-turbo-factor-darwin": "owner-ruling",
+    "load-per-cpu-turbo-factor-win32": "owner-ruling",
+    "load-per-cpu-win32": "owner-ruling",
     "ps-lstart-step": "outside-code",
     "local-time-hook-timeout": "owner-ruling",
     "mail-fetch-seconds": "owner-ruling",
@@ -638,25 +642,29 @@ class PlatformLimitTest(ReaderCase):
                           "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
 
     def test_shipped_mode_factors_read_on_darwin_and_give_no_limit_on_linux(self):
-        """The two mode factors of hooks/limits.json (MODE_FACTORS) are darwin rows: platform_limit gives each factor on darwin,
-        and none on linux, so a machine with no CPU row has no mode limit."""
+        """The mode factors of hooks/limits.json (MODE_FACTORS) are darwin and win32 rows: platform_limit gives each factor on its own
+        platform, and none on linux, so a machine with no CPU row has no mode limit."""
         with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
             module = self.reader(json.load(handle)["rows"])
         for row_id, factor in sorted(MODE_FACTORS.items()):
-            base = row_id[:-len("-darwin")]
+            base, _, where = row_id.rpartition("-")
             with self.subTest(row=row_id):
-                self.assertEqual(module.platform_limit(base, "darwin"), factor,
-                                 "platform_limit(%r, 'darwin') is not the row's factor %r" % (base, factor))
+                self.assertEqual(module.platform_limit(base, where), factor,
+                                 "platform_limit(%r, %r) is not the row's factor %r" % (base, where, factor))
                 self.assertIsNone(module.platform_limit(base, "linux"),
                                   "platform_limit(%r, 'linux') gives a mode factor: a linux machine would judge by a mode" % base)
 
 
 # The brake modes' factors (owner, 16:08 CST Dec 10 2026, own-1089-modes-third-less-quarter-more): light allows a third less load
 # than normal and turbo a quarter more. Each is a factor of the darwin Busy and Full limits (hooks/guard_load_brake.py).
-MODE_FACTORS = {"load-per-cpu-light-factor-darwin": 2 / 3, "load-per-cpu-turbo-factor-darwin": 1.25}
+# The win32 factors are the same two numbers, on the owner's 11:08 CST Dec 28 2026 "yes go" to the Windows run-queue reading.
+MODE_FACTORS = {"load-per-cpu-light-factor-darwin": 2 / 3, "load-per-cpu-turbo-factor-darwin": 1.25,
+                "load-per-cpu-light-factor-win32": 2 / 3, "load-per-cpu-turbo-factor-win32": 1.25}
 MODE_FACTOR_CITES = {
     "load-per-cpu-light-factor-darwin": ("16:08 CST Dec 10", "a third less"),
     "load-per-cpu-turbo-factor-darwin": ("16:08 CST Dec 10", "a quarter more"),
+    "load-per-cpu-light-factor-win32": ("11:08 CST Dec 28", "yes go"),
+    "load-per-cpu-turbo-factor-win32": ("11:08 CST Dec 28", "yes go"),
 }
 
 
