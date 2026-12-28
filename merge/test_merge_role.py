@@ -2246,6 +2246,22 @@ class PrOwnerLease(tm.CloudSession):
             self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the after-merge steps did not run")
             self.assertFalse(self.head(), "the branch was not cut")
             self.assertEqual(self.record("step-fans").sha, before, "scope: origin did not refuse the write")
+        with self.subTest("step leases that cannot be read"):
+            self.new_repos()
+            self.land_queue_merge()
+            import lease  # an act's record on another host cannot be told live, so the step lease read raises Unknown
+            self.assertIsNotNone(lease.put(self.other, "origin", "step-far", "", "\n".join(
+                ["lease step-far", "holder: " + MY_UUID, "pid: 1", "host: another-host.invalid"])), "scope: lease/step-far was not planted")
+            try:
+                rc, out, err = self.attempt("computer", "confirm")
+            except lease.Unknown as e:
+                self.fail("a step lease read that failed stopped a landed merge's run: %s" % e)
+            self.assertEqual(rc, 0, "a step lease read that failed stopped a landed merge's run:\n" + out + err)
+            self.assertEqual(len([line for line in (out + err).splitlines() if "step leases could not be read" in line]), 1,
+                             "want one line that says the step leases were not read:\n" + out + err)
+            self.assertNotIn("Traceback", err)
+            self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the after-merge steps did not run")
+            self.assertFalse(self.head(), "the branch was not cut")
 
     # ---- cost
     def test_the_owner_check_reads_one_lease_with_one_git_start_when_there_is_none(self):
@@ -2258,6 +2274,60 @@ class PrOwnerLease(tm.CloudSession):
                 self.assertEqual(rc, 0, out + err)
                 self.assertEqual(names, [PR_LEASE], "a computer's ready mark reads the pull request's lease once")
                 self.assertTrue(1 <= starts <= most, "the lease read started %d git processes, want at most %d" % (starts, most))
+
+    def after_merge_git_starts(self, run):
+        """Run `run()` -> (the git subcommand of each git start that lease.after_merge made, in order, its reads of the merged files
+        included, run's result). No start of the merge's other steps counts."""
+        import lease
+        starts, real_after, real_git, real_merge_git = [], lease.after_merge, lease._git, merge.git
+
+        def verb(args):
+            args = list(args)
+            while args[0] == "-c":
+                args = args[2:]
+            return args[0]
+
+        def git(repo, args, *rest, **kwargs):
+            starts.append(verb(args))
+            return real_git(repo, args, *rest, **kwargs)
+
+        def merge_git(cwd, *args, **kwargs):
+            starts.append(verb(args))
+            return real_merge_git(cwd, *args, **kwargs)
+
+        def after_merge(*args):
+            with unittest.mock.patch.object(lease, "_git", git), unittest.mock.patch.object(merge, "git", merge_git):
+                return real_after(*args)
+        with unittest.mock.patch.object(lease, "after_merge", after_merge):
+            result = run()
+        return starts, result
+
+    def test_the_step_lease_update_of_a_landed_merge_starts_only_these_git_processes(self):
+        listing = ["ls-remote", "fetch", "log"]  # the step leases, read once for all of them
+        merged = ["fetch", "log"]  # the base, then the merged files, once however many leases hold files
+        push = ["remote", "for-each-ref", "mktree", "commit-tree", "push", "for-each-ref"]
+        for label, leases, want in (
+                ("no step lease", (), ["ls-remote"]),
+                ("another holder's only", (("step-theirs", OTHER_CLOUD, [self.MERGED_FILE], "feat", True),), listing),
+                ("this session's with no files: line", (("step-fans", MY_UUID, None, "feat", False),), listing),
+                ("code-taken for the merged branch, given back", (("step-feat", MY_UUID, [self.MERGED_FILE], "feat", True),), listing + push),
+                ("a files: line that nothing drops from", (("step-fans", MY_UUID, [self.OPEN_FILE], "feat", False),),
+                 listing + merged + ["ls-remote"]),
+                ("a files: line that drops a file", (("step-fans", MY_UUID, [self.MERGED_FILE], "feat", False),),
+                 listing + merged + ["ls-remote"] + push),
+                ("two leases that drop a file", (("step-a", MY_UUID, [self.MERGED_FILE], "feat", False),
+                                                 ("step-b", MY_UUID, [self.MERGED_FILE], "feat", False)),
+                 listing + merged + (["ls-remote"] + push) * 2)):
+            with self.subTest(label):
+                self.new_repos()
+                for name, holder, files, branch, by_code in leases:
+                    if files is None:
+                        self.take_lease(name, holder=holder)
+                    else:
+                        self.put_step(name, holder, files, branch=branch, by_code=by_code)
+                starts, (rc, out, err) = self.after_merge_git_starts(lambda: self.attempt("computer", "confirm"))
+                self.assertEqual(rc, 0, out + err)
+                self.assertEqual(starts, want, "the step lease update started other git processes:\n" + out + err)
 
 
 if __name__ == "__main__":
