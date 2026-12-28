@@ -2355,14 +2355,14 @@ LOG_PATH_MARK = "..."
 LOG_MIN_PATH = LOG_MAX_MATCHED - 1 - 82
 
 
-def log_cut(text: str, limit: int) -> str:
-    """Return one log field, whitespace folded to spaces, no longer than `limit`, cut MARKED.
+def log_cut(text: str, limit) -> str:
+    """Return one log field, whitespace folded to spaces, no longer than `limit`, cut MARKED. A `limit` of None cuts nothing.
 
     The mark is inside the limit, never added past it, so a caller can budget a field by adding up
     the parts and trust the sum.
     """
     text = re.sub(r"\s+", " ", text or "")
-    if len(text) <= limit:
+    if limit is None or len(text) <= limit:
         return text
     return (text[:max(limit - len(LOG_CUT_MARK), 0)] + LOG_CUT_MARK)[:limit]
 
@@ -2411,8 +2411,8 @@ _SESSION_LOG_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _log_session = SESSION_LOG_PLACEHOLDER
 
 
-def session_log_field(value) -> str:
-    """Return the guard.log session column: the id without control characters, cut at 64, else "-".
+def session_log_field(value, limit=SESSION_LOG_MAX) -> str:
+    """Return the guard.log session column: the id without control characters, cut at `limit` (None: no cut), else "-".
 
     A guard.log line carries it sixth, and an agent's call adds the agent's id after it. It reads the hook input's id only, never the environment
     (an environment id can belong to a parent session), so it is not session_id_of. It never raises.
@@ -2420,7 +2420,7 @@ def session_log_field(value) -> str:
     try:
         if not isinstance(value, str):
             return SESSION_LOG_PLACEHOLDER
-        text = _SESSION_LOG_CONTROL.sub("", value).strip()[:SESSION_LOG_MAX]
+        text = _SESSION_LOG_CONTROL.sub("", value).strip()[:limit]
         text = _SESSION_LOG_SURROGATE.sub("", text).strip()
         return text or SESSION_LOG_PLACEHOLDER
     except Exception:
@@ -2438,7 +2438,7 @@ def set_log_session(value) -> None:
 
 
 def log_line(tool: str, decision: str, rule: str, matched: str, session=None,
-             limit: int = LOG_MAX_MATCHED, agent=None) -> str:
+             limit=LOG_MAX_MATCHED, agent=None) -> str:
     """Return one guard.log line, no newline: time with its UTC offset, tool, decision, rule, matched
     cut at `limit`, and the session when there is one. A call an agent made adds the agent's id as a seventh
     field, so a reader can tell the session's own refusal from its agent's (override._refusal_rows); a line with no
