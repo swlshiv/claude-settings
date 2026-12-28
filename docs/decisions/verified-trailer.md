@@ -18,12 +18,15 @@ Each non-merge, non-revert commit on a lane carries a Verified line in its messa
 4. `gaps()` and `judge()` never read a Verified line. The push guard calls them in every repo, so a push is never refused on a Verified line.
 5. `merge/merge_records.py` `commit_claim()` writes the line on the claim commit. That commit carries `VERIFIED_CLAIM`: the stamp's `--claim` run, with the verdict `exited 0`, never `none`. The merge tool writes no page commit (decision `records-index-at-merge`).
 6. CI runs the read in the step "Red-run trailer" of `.github/workflows/checks.yml`. That step runs only when `lint_red_run` is set. `.github/scripts/ci-scope.sh` sets it for a non-.md path, or for a .md path under a test folder. A docs-only pull request reads no Verified line.
-7. No refusal is built. No commit-time, push-time or merge-time check refuses a commit for a missing line. A refusal needs its own ruling, after the observe run.
+7. One refusal is built, at commit time. Owner, 2026-12-27 15:57 CST (waiting-page item 1420, option a, "Yes, refuse it"): "A commit whose proof line names a refused, failed or still running check is stopped." Guard rule `verdict-claim-needs-run` in `hooks/guard_send_verdict.py` does it; its header says what it reads and what it lets through. It refuses only on positive evidence, so a command with no run in the session is allowed.
+8. No check refuses a commit for a missing line, and no push-time or merge-time check reads the line to refuse. Either needs its own ruling.
 
 ## Known limits
 
-- The check reads that a valid line is present. It does not read that the command ran, or that the verdict is true. A reviewer reads each line.
-- Observe mode fails nothing. A commit with no line stays as it is until a refusal exists.
+- The check in `lint/check_red_run.py` reads that a valid line is present, not that it is true. The guard of item 7 reads one kind of false line only. A reviewer reads each line.
+- The guard of item 7 reads the judged session's own shell calls. It does not see another agent's run or a run on CI. So a later pass there does not clear a failure it does see.
+- It reads a sibling call of the same message only once the harness has written it to the transcript. Measured in headless runs on 2026-12-27 (Claude Code 2.1.358): a second call that runs after the first sees both calls; calls that run side by side start before either is written.
+- Observe mode fails nothing. A commit with no line stays as it is.
 - A gap prints no remedy. The check prints `REMEDY` only for a Red-run gap.
 - Item 6 holds. A docs-only pull request is never read.
 
@@ -37,9 +40,11 @@ Why: the Red-run line records the proof of a test commit. The Verified line cove
 
 Source: the coordinator's brief for the verified-trailer lane, 2026-11-18.
 
+Mistake of item 7 (debt `act-beside-its-refused-check`): a session sent a check and its commit together, the check was refused or still running, and the line said it passed. Harm: a reader trusts a proof that did not exist.
+
 ## Cost
 
-No long-lived process, log file or timer. The Verified read starts no process for an empty range. Otherwise it starts one `git grep -q` on HEAD's check file, and, only when that finds the marker, one on the parent of each commit with no valid Verified line that is not a revert. The one `git log --numstat` for the range is shared with the Red-run read and is not the Verified read's. Each is a short child process (unmeasured).
+No long-lived process, log file or timer. The guard of item 7 starts no process and reads the transcript only for a commit with a pass-claim line. The Verified read starts no process for an empty range. Otherwise it starts one `git grep -q` on HEAD's check file, and, only when that finds the marker, one on the parent of each commit with no valid Verified line that is not a revert. The one `git log --numstat` for the range is shared with the Red-run read and is not the Verified read's. Each is a short child process (unmeasured).
 
 Kind: process
 Home: lint/check_red_run.py

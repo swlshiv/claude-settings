@@ -1,4 +1,5 @@
-"""The guard's send-verdict family: a send that forecasts what a check will do needs the check's run this turn, or a cite.
+"""The guard's verdict-claim family: a send that forecasts what a check will do needs the check's run this turn, or a cite,
+and a commit whose `Verified:` line claims a pass needs that command's latest run not to be refused, failed or running.
 
 guard.py is the only entry point, and it runs `hit(call)` for every judged call and `shell_hit(call)` for every shell
 call, in _FAMILY_MODULES order (decision guard-split-by-family). Other files reach these names through `guard`.
@@ -18,10 +19,21 @@ Rule index:
       (or a passive verb) and a check is the actor; a question, an ask word, a directive ("so that", "make sure"), a spec "should ... when", a quote, a blockquote, a fence, a code span that quotes text and a past
       tense are no claim; a code span that holds only a check word (`CI`) is the subject. A transcript that cannot be read allows with one stderr line. An override lifts it. There is no
       model call. (decision claims-carry-backing)
+      deny also: a `git commit` whose readable message holds a `Verified: <command> -> <verdict>` line (lint/check_red_run.py
+      VERIFIED) with a verdict that opens with a pass word (PASS_VERDICT), when the latest run of a command it names, in
+      this session's shell calls (an agent's own transcript), was refused, failed or is still running. A command matches
+      by its argv and `VAR=x` assignments, less wrappers, redirects and the runner word. It refuses only on positive
+      evidence: no run found, a failure that cannot be pinned on the command (a chain or a pipe), a call that was
+      refused and also holds a `git commit`, a command the committing call itself runs first, and a transcript that
+      cannot be read all allow. Not seen: a run by another agent, and a run before the newest compaction. (decision
+      verified-trailer)
 
 Cost: a send with no forecast word and verdict word costs two regex passes: no import, no process, no transcript read.
 A send with both imports lint/stale_cites.py. Each cite to a file costs one `git show`. A claim that names a file and has
-no backing cite reads this turn's records once. Nothing is written but a refusal's guard.log line.
+no backing cite reads this turn's records once. A shell call with no `commit` in it costs one substring test. A commit
+costs a parse of its segments, and reads its message file only for `-F <file>`. Only a message with a pass-claim
+`Verified:` line reads the transcript, once, from the newest compaction on. No process starts for the commit rule.
+Nothing is written but a refusal's guard.log line.
 """
 # INSTALL_ID = "uninstalled"
 import os
@@ -30,7 +42,8 @@ import sys
 
 import shared_names
 from shared_names import SHELL_TOOLS
-from guard_core import basename, refuse, resolve_command, segment_tokens, split_segments
+from guard_core import (ASSIGNMENT, basename, refuse, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies,
+                        strip_redirections)
 from send_text import send_texts
 
 RULE = "verdict-claim-needs-run"
@@ -348,12 +361,16 @@ def turn_commands(transcript_path):
             if use.get("name") in SHELL_TOOLS]
 
 
-def _stale_cites():
-    """lint/stale_cites.py, the one home of what a cite and a source path look like. The guard runs with hooks/ alone on
-    the path."""
+def _lint_on_path():
+    """Put the lint folder on the path. The guard runs with hooks/ alone on it."""
     lint = os.path.join(shared_names.install_root(os.path.dirname(os.path.abspath(__file__))), "lint")
     if lint not in sys.path:
         sys.path.append(lint)
+
+
+def _stale_cites():
+    """lint/stale_cites.py, the one home of what a cite and a source path look like."""
+    _lint_on_path()
     import stale_cites
     return stale_cites
 
@@ -389,6 +406,222 @@ def verdict_hit(call):
             refuse(call.tool, "deny", "verdict-claim-needs-run", REMEDY + " " + CITE, " ".join(claim.split())[:MATCH_MAX])
 
 
+# ------------------------------------------------------------------ the commit side: a `Verified:` pass needs its run
+PROOF_REMEDY = ("This commit's `Verified:` line says `%s` passed, but its latest run in this session %s. Run it, wait for "
+                "the result, then commit. If it did not pass, write the verdict it gave, or `Verified: none: <reason>`. ")
+PROOF_CITE = "(decision verified-trailer, a proof line that names a refused, failed or still running check is stopped)"
+PROOF_STATES = {"refused": "was refused and never ran", "failed": "failed", "running": "has not finished"}
+# A verdict that opens with one of these claims a pass.
+PASS_VERDICT = re.compile(r"(?:pass(?:ed|es)?|ok|green|exit(?:ed)? 0)(?![\w-])", re.I)
+# The word ahead of a script, dropped so `python3 x.py` and `x.py` are one command, and the flags that sit between.
+RUNNER_WORD = re.compile(r"python[\d.]*|py|node|bash|sh|zsh")
+RUNNER_FLAGS = ("-u", "-B", "-I", "-E")
+# An error result that opens so means the call never ran.
+NOT_RUN = re.compile(r"\s*(?:<tool_use_error>|PreToolUse:\w+ hook error|Permission to use |Permission for this action was denied|"
+                     r"The user doesn't want to proceed|This session is isolated in the worktree)")
+BACKGROUND_STARTED = re.compile(r"Command (?:running|was \w+ backgrounded) .*?ID: ([\w-]+)")
+_NOTICE = re.compile(r"<task-notification>.*?</task-notification>", re.S)
+
+
+def check_key(segment):
+    """(assignments, argv) of the check one segment runs, or None: less wrappers, redirects and the runner word."""
+    tokens = segment_tokens(strip_redirections(segment)) or []
+    assignments = []
+    while True:
+        index = resolve_command(tokens) if tokens else None
+        if index is None:
+            return None
+        assignments += [token for token in tokens[:index] if ASSIGNMENT.match(token)]
+        tokens = list(tokens[index:])
+        if basename(tokens[0]) not in ("verdict", "compile-queue"):
+            break
+        tokens = tokens[1:]
+        while tokens and tokens[0] in ("run", "--"):
+            tokens = tokens[1:]
+    if basename(tokens[0]) == "cd":
+        return None
+    if RUNNER_WORD.fullmatch(basename(tokens[0])) and len(tokens) > 1:
+        tokens = tokens[1:]
+        while len(tokens) > 1 and tokens[0] in RUNNER_FLAGS:
+            tokens = tokens[1:]
+    return frozenset(assignments), (tokens[0].removeprefix("./"), *tokens[1:])
+
+
+def same_script(key, other):
+    """True when two keys are one command, one of them maybe by an absolute path. Only a pass is matched this loosely."""
+    if other is None or key[0] != other[0] or key[1][1:] != other[1][1:]:
+        return False
+    first, second = key[1][0], other[1][0]
+    return first == second or (os.path.isabs(first) and first.endswith("/" + second)) \
+        or (os.path.isabs(second) and second.endswith("/" + first))
+
+
+def claimed_checks(message, check_red_run):
+    """(command text, key) of each command that a pass-claiming `Verified:` line of `message` names."""
+    found = []
+    for line in message.splitlines():
+        line = line.rstrip()
+        if check_red_run.VERIFIED_NONE.match(line) or not check_red_run.VERIFIED.match(line):
+            continue
+        command, verdict = line.split(": ", 1)[1].split(" -> ", 1)
+        if not PASS_VERDICT.match(verdict.lstrip(" `*")):
+            continue
+        ends = []
+        for number, segment in enumerate(split_segments(command.strip().strip("`"), ends)):
+            key = None if number and ends[number - 1] == "|" else check_key(segment)
+            if key:
+                found.append((" ".join(segment.split()), key))
+    return found
+
+
+def _block_text(content):
+    if isinstance(content, list):
+        return "\n".join(str(block.get("text", "")) for block in content if isinstance(block, dict))
+    return content if isinstance(content, str) else ""
+
+
+def _tag(name, text):
+    found = re.search(r"<%s>\s*(.*?)\s*</%s>" % (name, name), text, re.S)
+    return found.group(1) if found else ""
+
+
+def transcript_runs(records, agent):
+    """(calls, results, ended) of the transcript records: {call id: command} in order, {call id: (text, is_error,
+    background task id)}, and {task id: its end status}. The main session's read skips sidechain records."""
+    calls, results, ended, outputs = {}, {}, {}, set()
+
+    def end(task, status, code):
+        if task and status in ("completed", "failed", "killed", "stopped"):
+            ended[task] = "failed" if status == "failed" or code not in ("", "0") else status
+
+    for record in records:
+        if record.get("isSidechain") and not agent:
+            continue
+        kind = record.get("type")
+        message = record.get("message") if isinstance(record.get("message"), dict) else {}
+        content = message.get("content")
+        said = ""
+        if kind == "queue-operation":
+            said = _block_text(record.get("content"))
+        elif kind == "attachment" and isinstance(record.get("attachment"), dict):
+            if record["attachment"].get("type") == "queued_command":
+                said = _block_text(record["attachment"].get("prompt"))
+        elif kind == "user":
+            said = _block_text(content)
+        if said.lstrip().startswith("<task-notification>"):
+            for notice in _NOTICE.findall(said):
+                code = re.search(r"exit code (\d+)", _tag("summary", notice))
+                end(_tag("task-id", notice), _tag("status", notice), code.group(1) if code else "")
+        for block in content if isinstance(content, list) else ():
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use":
+                if block.get("name") in SHELL_TOOLS:
+                    calls[block.get("id")] = str((block.get("input") or {}).get("command", ""))
+                elif block.get("name") == "TaskOutput":
+                    outputs.add(block.get("id"))
+            elif block.get("type") == "tool_result":
+                text, use = _block_text(block.get("content")), block.get("tool_use_id")
+                if use in outputs:
+                    end(_tag("task_id", text), _tag("status", text), _tag("exit_code", text))
+                elif use in calls:
+                    extra = record.get("toolUseResult")
+                    task = extra.get("backgroundTaskId") if isinstance(extra, dict) else None
+                    started = None if task else BACKGROUND_STARTED.match(text)
+                    results[use] = (text, bool(block.get("is_error")), task or (started.group(1) if started else None))
+    return calls, results, ended
+
+
+def run_state(command, key, result, ended):
+    """What one shell call says of the check `key`: "pass", "refused", "failed", "running", "unknown", or None when it
+    says nothing."""
+    import guard_merge  # loaded before any shell_hit runs: the one reader of a git call
+    command = strip_heredoc_bodies(command)
+    segments = [segment for segment in split_segments(command) if segment.strip()]
+    keys = [check_key(segment) for segment in segments]
+    exact = key in keys
+    if not any(same_script(key, other) for other in keys):
+        return None
+    # A failure is the check's own only when it is the call's one command: no chain and no pipe.
+    pinned = sum(1 for segment in segments
+                 if not all(ASSIGNMENT.match(t) for t in (segment_tokens(segment) or [""]))
+                 and (segment_tokens(segment) or [""])[0] != "cd") == 1
+    text, is_error, task = result if result else ("", False, None)
+    if result is None or (is_error and NOT_RUN.match(text)):
+        # A call that also commits was stopped for the commit, or is a commit still being judged: it says nothing.
+        if any((guard_merge.git_call_of(segment) or ("",))[0] == "commit" for segment in segments):
+            return None
+        state = "running" if result is None else "refused"
+    elif task:
+        status = ended.get(task)
+        state = {None: "running", "completed": "pass", "failed": "failed" if pinned else "unknown"}.get(status, "unknown")
+    elif is_error:
+        state = "failed" if pinned and text.startswith("Exit code") else "unknown"
+    else:
+        state = "pass"
+    return state if exact or state == "pass" else None
+
+
+def session_records(payload):
+    """(records, is an agent's) of the transcript that judges this call: an agent's own one. None records when the payload
+    names no transcript. Raises OSError or ValueError when it cannot be read."""
+    path, agent = payload.get("transcript_path"), payload.get("agent_id")
+    if not path:
+        return None, False
+    if agent:
+        from guard_checkout import AGENT_ID
+        if not isinstance(agent, str) or not AGENT_ID.match(agent):
+            return None, True
+        import own_session
+        path = own_session.agent_transcript_path(path, agent)
+    _lint_on_path()
+    import _transcript
+    return _transcript.read_transcript_tail_counted(path)[0], bool(agent)
+
+
+def proof_line_hit(call):
+    """Refuse a `git commit` whose `Verified:` line claims a pass for a check whose latest run did not pass. See the rule
+    index."""
+    stripped = call.stripped
+    if "commit" not in stripped:
+        return
+    import guard_merge  # loaded before any shell_hit runs: the one reader of a commit's message
+    messages = [message for message in guard_merge.commit_messages(stripped, call.raw, call.cwd or "")
+                if "Verified:" in message]
+    if not messages:
+        return
+    try:
+        check_red_run = guard_merge._red_run_module()
+    except ImportError:  # a copy of the hooks with no lint folder beside it
+        return
+    claims = [claim for message in messages for claim in claimed_checks(message, check_red_run)]
+    # A check this very call runs ahead of its commit is run again before the commit: it is not judged.
+    for segment in split_segments(stripped):
+        if (guard_merge.git_call_of(segment) or ("",))[0] == "commit":
+            break
+        own = check_key(segment)
+        claims = [claim for claim in claims if not same_script(claim[1], own)]
+    if not claims:
+        return
+    try:
+        records, agent = session_records(call.payload)
+    except (OSError, ValueError) as exc:
+        print("verified line check unknown: transcript unreadable (%s)" % exc.__class__.__name__, file=sys.stderr)
+        return
+    if records is None:
+        return
+    calls, results, ended = transcript_runs(records, agent)
+    calls.pop(call.payload.get("tool_use_id"), None)  # the commit's own call
+    for text, key in claims:
+        latest = None
+        for use, command in calls.items():
+            if basename(key[1][0]) in command:  # the cheap test ahead of the parse
+                latest = run_state(command, key, results.get(use), ended) or latest
+        if latest in PROOF_STATES:
+            refuse(call.tool, "deny", "verdict-claim-needs-run",
+                   PROOF_REMEDY % (text[:MATCH_MAX], PROOF_STATES[latest]) + PROOF_CITE, text[:MATCH_MAX])
+
+
 def hit(call):
     if call.tool not in SHELL_TOOLS:
         verdict_hit(call)
@@ -396,3 +629,4 @@ def hit(call):
 
 def shell_hit(call):
     verdict_hit(call)
+    proof_line_hit(call)
