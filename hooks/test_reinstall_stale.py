@@ -532,7 +532,7 @@ class Fixture:
             return None
 
     def run_hook(self, guard=HOOK_GUARD, no_posix=False, hook=HOOK, payload=PAYLOAD, args=(), record_starts=False,
-                 **options):
+                 cwd=None, **options):
         """One hook run. The hook gets its own session and writes its output to files, so a stop at `guard`
         seconds ends the hook and everything it started, and the stop cannot hang on a pipe a child holds.
         `no_posix` runs it with os.killpg and signal.SIGKILL absent, as on Windows. `hook` is the path it is run
@@ -549,7 +549,7 @@ class Fixture:
         argv += list(args)
         with open(out_path, "w", encoding="utf-8") as out, open(err_path, "w", encoding="utf-8") as err:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=out, stderr=err,
-                                    cwd=self.home, env=self.hook_env(**options), start_new_session=True, text=True)
+                                    cwd=cwd or self.home, env=self.hook_env(**options), start_new_session=True, text=True)
             proc.stdin.write(payload)
             proc.stdin.close()
             try:

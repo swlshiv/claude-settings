@@ -38,6 +38,15 @@ printf '%s|%s|%s\n' "$*" "$top" "$(git -C "$top" rev-parse HEAD)" >> "$AFTER_LOG
 [ -n "$AFTER_OUT" ] && printf '%s\n' "$AFTER_OUT"
 exit "${AFTER_EXIT:-0}"
 '''
+# Put on PYTHONPATH as sitecustomize.py: every replace of the state file fails, as on a full disk.
+NO_STATE_WRITE = r'''import errno, os
+_replace = os.replace
+def replace(source, target, *args, **options):
+    if os.path.basename(os.fspath(target)) == "follow-main-state.json":
+        raise OSError(errno.ENOSPC, "No space left on device", os.fspath(target))
+    return _replace(source, target, *args, **options)
+os.replace = replace
+'''
 BROKEN_BUILD = "error: the chrome build broke at slice 3"
 HELD_FOLDER = "after-main: held open-inline: local changes (open-inline/background.js)"
 
@@ -71,9 +80,9 @@ class Follow(prompt.Fixture):
     def prompt(self, **options):
         return self.call("UserPromptSubmit", record_starts=True, **options)
 
-    def follow(self, **env):
+    def follow(self, cwd=None, **env):
         """One runner in the foreground. -> the run."""
-        return self.call("SessionStart", hook=FOLLOW, args=("run",), env=env)
+        return self.call("SessionStart", hook=FOLLOW, args=("run",), env=env, cwd=cwd)
 
     def runners(self):
         return [start for start in self.starts() if start["runner"]]
@@ -180,6 +189,33 @@ class Runner(unittest.TestCase):
             self.assertTrue(fx.entry().get("time"), "the state holds no time")
             trees.append(tree)
         self.assertEqual(trees[0], trees[1], "the second run made a second build worktree")
+        # Clean, behind main and with no commit of its own, but not on main.
+        fx.git("-C", fx.checkout, "checkout", "-q", "-b", "release")
+        before = fx.sha(fx.checkout, "HEAD")
+        new = fx.advance({})
+        run = fx.follow()
+        self.assertEqual((len(fx.builds()), fx.builds()[-1][2]), (3, new),
+                         "a checkout on another branch stopped the build; stderr: %s" % run.tail())
+        self.assertEqual(fx.sha(fx.checkout, "HEAD"), before, "a checkout on a branch other than main was moved")
+        self.assertEqual(fx.entry().get("result"), "held", "a checkout on another branch is not recorded as held")
+        self.assertIn("release", fx.entry().get("cause", ""), "the cause does not name the branch")
+
+    def test_relative_and_home_list_lines_are_read_against_home_from_any_folder(self):
+        for form, line in (("tilde", "~/claude-settings"), ("relative", "claude-settings")):
+            with self.subTest(line=form):
+                fx = Follow("line-" + form)
+                fx.write_list(line)
+                elsewhere = os.path.join(fx.root, "session")
+                os.makedirs(elsewhere)
+                run = fx.prompt(cwd=elsewhere)
+                self.assertEqual((run.rc, run.lines), (0, []), "a prompt did not read the line against home; "
+                                 "stderr: %s" % run.tail())
+                self.assertEqual(len(fx.runners()), 1, "a prompt started no runner for the line")
+                new = fx.advance({})
+                run = fx.follow(cwd=elsewhere)
+                self.assertTrue(os.path.exists(fx.after_log), "a runner did not read the line against home; "
+                                "stderr: %s" % run.tail())
+                self.assertEqual(fx.sha(fx.checkout, "HEAD"), new, "the runner did not move the listed checkout")
 
     def test_held_checkout_still_builds_at_the_fetched_commit_and_the_state_names_why(self):
         def dirty(fx):
@@ -251,6 +287,16 @@ class Results(unittest.TestCase):
         self.assertIn("open-inline", first[0], "the line does not name the held folder")
         self.assertIn("local changes", first[0], "the line does not say why")
         self.assertEqual(self.shown(fx, "a"), [], "the held line printed twice in one session")
+        # A failed build beside a held folder and a held checkout.
+        fx.git("-C", fx.checkout, "checkout", "-q", "--detach")
+        fx.advance({})
+        run = fx.follow(AFTER_EXIT="1", AFTER_OUT=HELD_FOLDER + "\n" + BROKEN_BUILD)
+        entry = fx.entry()
+        self.assertEqual(entry.get("result"), "failed", "a failed build beside holds is not failed; stderr: %s"
+                         % run.tail())
+        self.assertIn(BROKEN_BUILD, entry.get("cause", ""), "the holds replaced the failure")
+        self.assertIn("open-inline", entry.get("cause", ""), "the failure dropped the held folder")
+        self.assertIn("detached", entry.get("cause", ""), "the failure dropped the held checkout")
 
     def test_broken_state_file_is_one_line_and_the_next_run_rewrites_it(self):
         fx = Follow(self._testMethodName)
@@ -262,6 +308,26 @@ class Results(unittest.TestCase):
         run = fx.follow()
         self.assertEqual(fx.entry().get("result"), "done", "a broken state file stopped the run; stderr: %s"
                          % run.tail())
+
+    def test_state_file_that_cannot_be_written_is_one_line_and_starts_no_runner_at_every_prompt(self):
+        fx = Follow(self._testMethodName)
+        fault = os.path.join(fx.root, "fault")
+        prompt.write_file(os.path.join(fault, "sitecustomize.py"), NO_STATE_WRITE)
+        env = {"PYTHONPATH": fault}
+        run = fx.follow(**env)
+        self.assertEqual((len(fx.builds()), os.path.exists(fx.state_path)), (1, False),
+                         "scope: the run did not build with its state unwritten; stderr: %s" % run.tail())
+        lines, started = [], []
+        for _ in range(3):
+            run = fx.prompt(env=env)
+            self.assertEqual(run.rc, 0, "the prompt failed; stderr: %s" % run.tail())
+            lines += run.lines
+            started.append(len(fx.runners()))
+        with self.subTest("told"):
+            self.assertEqual(len(lines), 1, "the unwritten state did not print as one line: %r" % lines)
+            self.assertIn("follow-main-state", lines[0], "the line does not name the state file")
+        with self.subTest("runners"):
+            self.assertEqual(started[1:], [0, 0], "later prompts of one session started the runner again")
 
     def test_listed_path_that_is_missing_or_no_repo_is_one_line_and_the_others_still_run(self):
         for name in ("missing", "plain"):
