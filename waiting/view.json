@@ -27,20 +27,21 @@
       "n": 1414,
       "note": "definitely not B but maybe A's not rihgt, but the goal is correct and i thought step leases were supposed to tackle this, is it falling short? "
     },
+    "mac-fetches-merges-job": {
+      "at": "2026-12-28T00:50:42.869Z",
+      "choice": "c",
+      "followup": true,
+      "item": "mac-fetches-merges-job",
+      "label": "C: Keep it as it is",
+      "n": 1430,
+      "note": "Oh that's fine ",
+      "optionId": "keep"
+    },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
       "n": 1389,
       "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
-    },
-    "reply-checker-remaining-limits": {
-      "at": "2026-12-27T21:46:01.029Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "reply-checker-remaining-limits",
-      "label": "comment",
-      "n": 1405,
-      "note": "Ok so let's review the log first before deciding?"
     },
     "start-pr-reason-tagging": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -50,15 +51,6 @@
       "label": "comment",
       "n": 1347,
       "note": "The mechanical gap has since been fixed, correcT?"
-    },
-    "typed-message-lifts-handoff-stop": {
-      "at": "2026-12-27T21:46:01.029Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "typed-message-lifts-handoff-stop",
-      "label": "comment",
-      "n": 1398,
-      "note": "Has the speed work occured? "
     }
   },
   "asks": {
@@ -437,6 +429,7 @@
     },
     "ask-mw79tmz6x2": {
       "at": "2026-11-08T03:26:47.442Z",
+      "dismissed": "2026-12-28T00:50:40.163Z",
       "id": "ask-mw79tmz6x2",
       "reply": "Agreed. Rule speak-cite-id-plus-gloss already says to give each id a short name, but no check holds it for page item numbers. Filed step item-cite-carries-name: a handoff or report that cites an item number also gives its short name or slug, checked by the handoff writer and the report guard. Triage, 21:31 CST.",
       "status": "closed",
@@ -444,6 +437,7 @@
     },
     "ask-mw79tt4bwr": {
       "at": "2026-11-08T03:26:47.442Z",
+      "dismissed": "2026-12-28T00:50:36.720Z",
       "id": "ask-mw79tt4bwr",
       "reply": "Filed both. (1) New step archive-push-gates-delete: a remote branch delete runs only when the archive push before it succeeded, with no `| tail` or `;` between them. (2) The plain-writing lint before a record push is already step lint-before-record-push, in progress after your pick on item 377; the Degen 32-word sentence is added as its second incident. The Degen CI-fast-checks guard stays with Degen's debt notes. Triage, 21:31 CST.",
       "status": "closed",
@@ -624,6 +618,7 @@
     "ask-mxjvq49zq3": {
       "answered": "2026-12-26T20:09:00Z",
       "at": "2026-12-12T03:52:51.239Z",
+      "dismissed": "2026-12-28T00:51:16.168Z",
       "id": "ask-mxjvq49zq3",
       "owner": "cs triage (cloud)",
       "read": "2026-12-26T20:04:00Z",
@@ -633,6 +628,7 @@
     "ask-my2bxs3hk4": {
       "answered": "2026-12-26T20:09:00Z",
       "at": "2026-12-25T01:46:33.725Z",
+      "dismissed": "2026-12-28T00:50:59.936Z",
       "filed": "2026-12-24T19:47:00-06:00",
       "home": "step new-replies-clear-on-later-reply",
       "id": "ask-my2bxs3hk4",
@@ -644,11 +640,22 @@
     "ask-my4vo6fzux": {
       "answered": "2026-12-26T20:35:00Z",
       "at": "2026-12-26T20:34:30.431Z",
+      "dismissed": "2026-12-28T00:50:57.536Z",
       "id": "ask-my4vo6fzux",
       "owner": "cs triage (cloud)",
       "read": "2026-12-26T20:35:00Z",
       "reply": "Agreed, asks have no dismiss. I am starting a session to add \"That answers it\" to them.",
       "text": "I need a \"that answers it\" type setup here just like other areas else all I can do here is just fold it doesn't seem like theres a way to dismiss from here?"
+    },
+    "ask-my6ka5szao": {
+      "answered": "2026-12-28T00:53:00Z",
+      "at": "2026-12-28T00:51:12.995Z",
+      "id": "ask-my6ka5szao",
+      "owner": "cs triage (cloud)",
+      "re": "ask-my2bxs3hk4",
+      "read": "2026-12-28T00:53:00Z",
+      "reply": "It is built (pull request 5807) and this page runs it. That reply came back because rebuilding the page dropped your read marks; you had read it on Dec 26. A reply also stays unread until you open it, or leaves once you answer after it. Press \"That answers it\" to clear it.",
+      "text": "Doesn't seem like it's been buit?"
     }
   },
   "groups": {
@@ -798,6 +805,7 @@
     "behind-main-line-for-lanes": {
       "added": "2026-12-11T13:50:41-06:00",
       "context": "Goal: a lane that lived for days is told its checkout is far behind, without moving its work\nProblem (goal): the number of days before the line prints needs your word, since you have not named one.\nBased on (notes): the planning session reports that 2 refuters checked its plan and both kept the idea after fixes\nBased on (notes): on Dec 11, 3 of 33 checkouts on the Mac were over 1 day behind, the longest 46.5 hours\nBased on (ruling): you ruled out a count of 30 commits and building nothing\nDeparts from: main tells a lane only at start, resume, compact, clear and fork \u2014 it also tells a lane with its own work at a prompt, by age\nWaiting on: your number; the planning session builds after it\nThe line says how many days behind it is and tells the session to read other code from main. It never moves the checkout.\nIt tells once, until main is merged in. A cloud lane that never fetches can stay silent.",
+      "dismissed": "2026-12-28T00:48:13.505Z",
       "earlier": [
         "Two things, both asked of the session start lane. First: does the stable branch move after any green run, not only after the nightly all-checks run. I have not read that, so I will not say yes or no; I only know from the record that the stable mover reads a main run's result. Second: you do not want a commit count as the measure, and you say the answer is not B. I asked the lane to propose a measure that is not a number of commits, such as whether the checkout is behind the stable branch, and to answer the first question with facts. The item stays open.",
         {
@@ -880,15 +888,25 @@
           },
           "replied": "2026-12-27T22:11:38Z",
           "reply": "No: a lane with its own work is not told when pull requests merge, only at start and after a compaction. A count could work, but main took 40 to 168 merges a day (a reviewer's count, Dec 23 to 27), so a small count fires within hours. Age is steadier. Name a count if you still want one."
+        },
+        {
+          "answer": {
+            "at": "2026-12-28T00:42:47.059Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "Verify there's currently nothing that brings a lane's checkout/work back up to main and no given time like are u usre lanes go that stale and there's no hceck on them that we should remold?"
+          },
+          "replied": "2026-12-28T00:44:15Z",
+          "reply": "Partly. At a session start, and at a prompt you type, a clean checkout with no commits of its own moves up to main; this session moved 160 commits that way today. A lane with its own commits or unsaved work never moves, and is told it is behind only at a start. The plan remolds that start line to also print at a prompt. How stale lanes get was last measured Dec 11: 3 of 33 over a day, longest 46 hours."
         }
       ],
       "home": "step lane-brings-main-in-when-behind",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-28T00:42:47.059Z",
+        "at": "2026-12-28T00:50:42.869Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Verify there's currently nothing that brings a lane's checkout/work back up to main and no given time like are u usre lanes go that stale and there's no hceck on them that we should remold?"
+        "note": "explain option b's \"resume\" what defines resume?"
       },
       "n": 1108,
       "options": [
@@ -937,8 +955,8 @@
       "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
       "recommended": "c",
       "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-      "replied": "2026-12-28T00:44:15Z",
-      "reply": "Partly. At a session start, and at a prompt you type, a clean checkout with no commits of its own moves up to main; this session moved 160 commits that way today. A lane with its own commits or unsaved work never moves, and is told it is behind only at a start. The plan remolds that start line to also print at a prompt. How stale lanes get was last measured Dec 11: 3 of 33 over a day, longest 46 hours.",
+      "replied": "2026-12-28T00:52:42Z",
+      "reply": "Resume means Claude Code loads an earlier conversation into a new process: claude --resume, claude --continue or /resume. A message to a session that is still running is not a resume, and neither is a usage limit reset. Whether a cloud session that gets a new machine counts, I have not checked.",
       "repo": "swlshiv/claude-settings",
       "short": "Behind-main line for lanes",
       "shown": [
@@ -1214,13 +1232,26 @@
       "added": "2026-12-27T22:03:00Z",
       "alone": true,
       "context": "Goal: a merged change reaches your Mac by itself, for Claude's rules and for Chrome's folders\nProblem (rule): Should a small job on your Mac fetch merged changes every 15 minutes, since your Nov 17 ruling rules out a timer that asks GitHub?\nBased on (read): no lookup runs on any prompt and no fallback timer asks on a clock (docs/decisions/stale-install-cost.md:5)\nBased on (ruling): decisions/stale-install-cost (2026-11-17 09:34), may be stale: it was made for Claude's rules, before Chrome's folders needed updates.\nBased on (notes): the asking session reports that two refuters checked the design and both said revise\nDeparts from: main has no fallback timer asking GitHub on a clock \u2014 a job on the Mac asks every 15 minutes\nWaiting on: nothing built yet; that session acts next\nThe same question is in that session's chat, and an answer there closes this: https://claude.ai/code/session_017No8sesbDSALRtrXK83jCo",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-28T00:42:47.059Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "How does fetching currently work?"
+          },
+          "replied": "2026-12-28T00:44:15Z",
+          "reply": "Nothing fetches on a clock, and typing a prompt makes no network call. A fetch happens when a session starts or resumes (it pulls main and reinstalls the rules if they changed) and when a session or a merge runs a fetch. Between those, a prompt only reads what was last fetched. So a merge can sit unseen on your Mac until one of those happens."
+        }
+      ],
       "home": "step mac-gets-merges-by-itself",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-28T00:42:47.059Z",
-        "choice": "none",
+        "at": "2026-12-28T00:50:42.869Z",
+        "choice": "c",
         "commentOnly": true,
-        "note": "How does fetching currently work?"
+        "followup": true,
+        "note": "Oh that's fine "
       },
       "n": 1430,
       "options": [
@@ -1258,8 +1289,8 @@
       "rankWhy": "A session waits on it before it builds.",
       "recommended": "a",
       "ref": "step:mac-gets-merges-by-itself, a merged change reaches your Mac by itself",
-      "replied": "2026-12-28T00:44:15Z",
-      "reply": "Nothing fetches on a clock, and typing a prompt makes no network call. A fetch happens when a session starts or resumes (it pulls main and reinstalls the rules if they changed) and when a session or a merge runs a fetch. Between those, a prompt only reads what was last fetched. So a merge can sit unseen on your Mac until one of those happens.",
+      "replied": "2026-12-28T00:52:42Z",
+      "reply": "Kept as it is: no scheduled job on your Mac. Press That answers it to close the card.",
       "repo": "swlshiv/claude-settings",
       "short": "Mac fetches merges",
       "shown": [
@@ -1319,125 +1350,6 @@
         "Tell me here when it is done, and a session tests that the key is used."
       ],
       "title": "Add the checks key on the Windows PC"
-    },
-    "reply-checker-remaining-limits": {
-      "added": "2026-12-26T19:28:30Z",
-      "alone": true,
-      "context": "Goal: no limit in the reply checker stands without your yes\nProblem (rule): four limits that save cost remain, and only you can name one as an exception\nBased on (notes): the checker reads every reply, but runs all 13 rules on only 1 reply in 5 or on a reply with a warning sign\nBased on (notes): one warning sign, a search word beside a total, counts only when the two are within 120 characters of each other\nBased on (notes): you approved the 1 in 5 share on Oct 13, and no record shows a yes for the other three limits\nDeparts from: main keeps all four limits \u2014 the recommended pick removes only the 120 character distance\nWaiting on: nothing stopped; a later pull request acts on your answer\nThe second limit: after the checker restarts a stopped session once, it does not restart it again until a new prompt arrives.\nThe fourth limit: the checker's log cuts each line short, to 120, 64 or 200 characters.\nAlso on this card (was card 1349): should a reply that names an unchecked cause be blocked? My pick is no.",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-26T20:34:31.395Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "Do we have a log then?"
-          },
-          "replied": "2026-12-26T20:35:00Z",
-          "reply": "Yes. Each thing it finds is one line in guard.log in the .claude folder, and it keeps a small count and note file per session."
-        },
-        {
-          "answer": {
-            "at": "2026-12-27T21:46:01.029Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "Ok so let's review the log first before deciding?"
-          },
-          "replied": "2026-12-27T21:51:42Z",
-          "reply": "I read the log here: one session, about 2 hours, 19 replies, 2 notes, no restarts, so it settles none of the four. Your computer's log could show skipped restarts and cut lines. It cannot show what the 1 in 5 share or the 120-character distance missed."
-        },
-        {
-          "answer": {
-            "at": "2026-12-27T21:57:57.937Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "ok give me a prompt to carry into a local sesison to read far more logs on this question"
-          },
-          "replied": "2026-12-27T21:59:20Z",
-          "reply": "Merged: card 1349's question now sits on this card. Paste this into a local session:\n\nRead the reply checker's logs on this computer for claude-settings waiting-page card 1405. Change nothing. Read every guard.log under ~/.claude, old copies too, and ~/.claude/state/reply-judge/. For each of the four limits (all 13 rules run on only 1 reply in 5; the 120-character distance for a search word beside a total; a stopped session is restarted once per prompt; log lines cut short) say how often it bit, with counts and dates, and what it hid. Where the log cannot show it, replay saved replies from the session transcripts. Also count how often a reply named a cause it never checked (card 1349). Give one line per limit, keep or remove."
-        }
-      ],
-      "home": "fixed-number-limits-census",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-28T00:42:47.059Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "I had a local session run this did it ever git message back or no "
-      },
-      "n": 1405,
-      "options": [
-        {
-          "gain": "The one limit with no yes and no measure goes, and the cost-saving ones stay.",
-          "how": "A search word and a total count as a warning sign however far apart they are.",
-          "id": "drop-window",
-          "key": "a",
-          "label": "Keep three, drop the distance",
-          "lose": "A second stall before your next prompt still gets only a note.",
-          "source": "hooks/reply_judge.py:902"
-        },
-        {
-          "gain": "No new cost and no code change.",
-          "how": "Nothing changes, and each is written down as your named exception.",
-          "id": "keep-all",
-          "key": "b",
-          "label": "Keep all four",
-          "lose": "A search total far from its search word does not get the full check on most replies.",
-          "source": "hooks/test_reply_judge.py:2800"
-        },
-        {
-          "gain": "No limit is left without your yes.",
-          "how": "Every reply gets every rule, any stall can restart the session, and log lines are kept whole.",
-          "id": "drop-all",
-          "key": "c",
-          "label": "Remove all four",
-          "lose": "More restarts, each costing a model turn, when about 2 warnings in 5 were wrong.",
-          "source": "docs/decisions/keep-going-check-one-concept.md:60"
-        },
-        {
-          "gain": "No reply skips rules, and a log line can be read in full.",
-          "how": "All 13 rules run on every reply, and the checker's log keeps whole lines.",
-          "id": "remove-share-and-cut",
-          "key": "d",
-          "label": "Remove the 1 in 5 share and the log cut; keep the other two",
-          "lose": "Every reply costs a full check.",
-          "source": "unmeasured: checked the local session's study; it reports no cost figure for running all rules"
-        }
-      ],
-      "port": false,
-      "rank": 45,
-      "rankAt": "2026-12-26T19:28:30Z",
-      "rankWhy": "You asked to see every limit nobody approved.",
-      "recommended": "d",
-      "ref": "step:fixed-number-limits-census, the census of fixed limits",
-      "replied": "2026-12-28T00:44:15Z",
-      "reply": "No, it sent no message; its results sat in its own chat, and I read them there. It says: remove the 1 in 5 share, keep the 120 character distance, keep the one restart, remove the log cut. That is now option D, which I recommend. For replies that name an unchecked cause, it counts about 11 in 100 with words like \"because\", and says they need their own rule.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Reply checker limits",
-      "shown": [
-        {
-          "id": "drop-window",
-          "key": "a",
-          "label": "Keep three, drop the distance"
-        },
-        {
-          "id": "keep-all",
-          "key": "b",
-          "label": "Keep all four"
-        },
-        {
-          "id": "drop-all",
-          "key": "c",
-          "label": "Remove all four"
-        },
-        {
-          "id": "remove-share-and-cut",
-          "key": "d",
-          "label": "Remove the 1 in 5 share and the log cut; keep the other two"
-        }
-      ],
-      "status": "open",
-      "title": "Which of the reply checker's four remaining limits stay?",
-      "why": "It follows the study of the logs on your computer."
     },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
@@ -1514,113 +1426,10 @@
       "status": "open",
       "title": "Start tagging why recently closed pull requests closed?",
       "why": "You asked for this, and the first set shows the cost before more is spent."
-    },
-    "typed-message-lifts-handoff-stop": {
-      "added": "2026-12-25T09:45:30Z",
-      "alone": true,
-      "context": "Goal: a request you type is worked on without a wait, and no session acts on a handoff that lost one of your rulings\nProblem (rule): may a message you type lift the check's stop for that turn, when you ruled on 2026-12-16 to keep the stop as it is?\nBased on (notes): the CI speed lane reports the stop lasts a median of 3.7 minutes over 54 checks\nBased on (notes): the lane reports the local banchi session saw it hold up a request you had just typed at 03:15 CST Dec 25, unmeasured\nBased on (read): you can already lift the stop once by typing override compaction-audit\nDeparts from: main the stop lifts only on the check's report or your typed override \u2014 a message you type also lifts it for that turn\nWaiting on: nothing stopped; the lane corrects the stop's misleading text either way",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-25T09:53:02.908Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "can we first get some ideas on how we can have the audit itself be faster? maybe some stuff pre readied before the compaction occurs so that way the audit when it fires is a rapid cross check "
-          },
-          "replied": "2026-12-25T10:50:00Z",
-          "reply": "Holding less is built and in review. Prepared list: fix three gaps, then try one audit with a hand-made list before building. Read less: no foolproof version exists and it saves 3 to 11 percent, so I recommend not building it."
-        },
-        {
-          "answer": {
-            "at": "2026-12-26T20:56:18.541Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "what about the work to improve the audit agent's speed itself? ie pre auditing, determining what needs tob e held, etc?"
-          },
-          "replied": "2026-12-26T20:57:00Z",
-          "reply": "What the check holds is already narrowed. The speed work, a script that prepares the list it checks, was not started. I am starting a session to plan it now, with one trial check before any build."
-        },
-        {
-          "answer": {
-            "at": "2026-12-27T21:46:01.029Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "Has the speed work occured? "
-          },
-          "replied": "2026-12-27T21:51:42Z",
-          "reply": "No. The list script isn't built, and I found no plan or pull request for it; a planning session was due Dec 26 and I can't tell if it ran. One speed change did ship Dec 25: most reading carries on while the check runs."
-        },
-        {
-          "replied": "2026-12-27T21:59:20Z",
-          "reply": "Started: a session plans the speed work, refutes the plan and runs one trial check, then brings it to you before building."
-        },
-        {
-          "answer": {
-            "at": "2026-12-27T21:58:42.693Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "Ok so make a session to tackle that first?"
-          },
-          "replied": "2026-12-28T00:38:51Z",
-          "reply": "The trial ran. Its result and the pick to close the step are on card 1431. This card's own question stands."
-        }
-      ],
-      "home": "typed-message-lifts-handoff-stop",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-28T00:42:47.059Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "if there's a new question then why isn't this one closed?"
-      },
-      "n": 1398,
-      "options": [
-        {
-          "gain": "You never wait for the check.",
-          "how": "A message you type lets the session work on it for that one turn.",
-          "id": "typed-lifts",
-          "key": "a",
-          "label": "Yes, my message lifts it",
-          "lose": "The session may act before it learns of a ruling its handoff dropped."
-        },
-        {
-          "gain": "No session acts on a handoff that lost a ruling.",
-          "how": "Only the check's report or your typed override lifts it.",
-          "id": "keep-stop",
-          "key": "b",
-          "label": "No, keep the stop",
-          "lose": "A request you type in those minutes waits unless you add the override."
-        }
-      ],
-      "port": false,
-      "rank": 35,
-      "rankAt": "2026-12-25T09:45:30Z",
-      "rankWhy": "A session reported that your own request had to wait.",
-      "recommended": "b",
-      "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-      "replied": "2026-12-28T00:44:15Z",
-      "reply": "It is a different question. This card asks whether a message you type may lift the audit's stop. Card 1431 asked whether to build the trial's script. Pick B to keep the stop as it is and this card closes.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Typed message and stop",
-      "shown": [
-        {
-          "id": "typed-lifts",
-          "key": "a",
-          "label": "Yes, my message lifts it"
-        },
-        {
-          "id": "keep-stop",
-          "key": "b",
-          "label": "No, keep the stop"
-        }
-      ],
-      "status": "open",
-      "title": "When you type while a session checks its handoff, may it work on it at once?",
-      "why": "Your override already covers an urgent request."
     }
   },
   "meta": {
-    "lastSend": "2026-12-28T00:44:00Z",
+    "lastSend": "2026-12-28T00:50:42.869Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {
@@ -1638,7 +1447,7 @@
       "read": "2026-12-27T22:11:38Z"
     },
     "behind-main-line-for-lanes": {
-      "read": "2026-12-28T00:44:15Z"
+      "read": "2026-12-28T00:52:42Z"
     },
     "drop-audit-prepared-list": {
       "read": "2026-12-28T00:44:15Z"
@@ -1650,19 +1459,14 @@
       "read": "2026-12-28T00:44:15Z"
     },
     "mac-fetches-merges-job": {
-      "read": "2026-12-28T00:44:15Z"
+      "filed": "2026-12-28T00:52:42Z",
+      "read": "2026-12-28T00:52:42Z"
     },
     "put-checks-key-on-windows-and-cloud": {
       "read": "2026-12-26T20:57:00Z"
     },
-    "reply-checker-remaining-limits": {
-      "read": "2026-12-28T00:44:15Z"
-    },
     "start-pr-reason-tagging": {
       "read": "2026-12-27T21:51:42Z"
-    },
-    "typed-message-lifts-handoff-stop": {
-      "read": "2026-12-28T00:44:15Z"
     }
   },
   "v": 1

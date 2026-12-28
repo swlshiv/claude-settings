@@ -1,6 +1,7 @@
 {
   "added": "2026-12-11T13:50:41-06:00",
   "context": "Goal: a lane that lived for days is told its checkout is far behind, without moving its work\nProblem (goal): the number of days before the line prints needs your word, since you have not named one.\nBased on (notes): the planning session reports that 2 refuters checked its plan and both kept the idea after fixes\nBased on (notes): on Dec 11, 3 of 33 checkouts on the Mac were over 1 day behind, the longest 46.5 hours\nBased on (ruling): you ruled out a count of 30 commits and building nothing\nDeparts from: main tells a lane only at start, resume, compact, clear and fork \u2014 it also tells a lane with its own work at a prompt, by age\nWaiting on: your number; the planning session builds after it\nThe line says how many days behind it is and tells the session to read other code from main. It never moves the checkout.\nIt tells once, until main is merged in. A cloud lane that never fetches can stay silent.",
+  "dismissed": "2026-12-28T00:48:13.505Z",
   "earlier": [
     "Two things, both asked of the session start lane. First: does the stable branch move after any green run, not only after the nightly all-checks run. I have not read that, so I will not say yes or no; I only know from the record that the stable mover reads a main run's result. Second: you do not want a commit count as the measure, and you say the answer is not B. I asked the lane to propose a measure that is not a number of commits, such as whether the checkout is behind the stable branch, and to answer the first question with facts. The item stays open.",
     {
@@ -83,15 +84,25 @@
       },
       "replied": "2026-12-27T22:11:38Z",
       "reply": "No: a lane with its own work is not told when pull requests merge, only at start and after a compaction. A count could work, but main took 40 to 168 merges a day (a reviewer's count, Dec 23 to 27), so a small count fires within hours. Age is steadier. Name a count if you still want one."
+    },
+    {
+      "answer": {
+        "at": "2026-12-28T00:42:47.059Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Verify there's currently nothing that brings a lane's checkout/work back up to main and no given time like are u usre lanes go that stale and there's no hceck on them that we should remold?"
+      },
+      "replied": "2026-12-28T00:44:15Z",
+      "reply": "Partly. At a session start, and at a prompt you type, a clean checkout with no commits of its own moves up to main; this session moved 160 commits that way today. A lane with its own commits or unsaved work never moves, and is told it is behind only at a start. The plan remolds that start line to also print at a prompt. How stale lanes get was last measured Dec 11: 3 of 33 over a day, longest 46 hours."
     }
   ],
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-28T00:42:47.059Z",
+    "at": "2026-12-28T00:50:42.869Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Verify there's currently nothing that brings a lane's checkout/work back up to main and no given time like are u usre lanes go that stale and there's no hceck on them that we should remold?"
+    "note": "explain option b's \"resume\" what defines resume?"
   },
   "n": 1108,
   "options": [
@@ -140,8 +151,8 @@
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
   "recommended": "c",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-28T00:44:15Z",
-  "reply": "Partly. At a session start, and at a prompt you type, a clean checkout with no commits of its own moves up to main; this session moved 160 commits that way today. A lane with its own commits or unsaved work never moves, and is told it is behind only at a start. The plan remolds that start line to also print at a prompt. How stale lanes get was last measured Dec 11: 3 of 33 over a day, longest 46 hours.",
+  "replied": "2026-12-28T00:52:42Z",
+  "reply": "Resume means Claude Code loads an earlier conversation into a new process: claude --resume, claude --continue or /resume. A message to a session that is still running is not a resume, and neither is a usage limit reset. Whether a cloud session that gets a new machine counts, I have not checked.",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [

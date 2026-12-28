@@ -1,5 +1,6 @@
 {
   "at": "2026-11-08T03:26:47.442Z",
+  "dismissed": "2026-12-28T00:50:36.720Z",
   "id": "ask-mw79tt4bwr",
   "reply": "Filed both. (1) New step archive-push-gates-delete: a remote branch delete runs only when the archive push before it succeeded, with no `| tail` or `;` between them. (2) The plain-writing lint before a record push is already step lint-before-record-push, in progress after your pick on item 377; the Degen 32-word sentence is added as its second incident. The Degen CI-fast-checks guard stays with Degen's debt notes. Triage, 21:31 CST.",
   "status": "closed",
