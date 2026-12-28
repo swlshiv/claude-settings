@@ -1,5 +1,6 @@
 {
   "at": "2026-11-09T00:37:15.914Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw8j7h8qhn",
   "reply": "Routed 18:40 CST Nov 8 to step stray-push-ask-source (lane push-head-upstream-name, session_013NEJL1YxsYqim39RK6JeZP), roadmap 563819a24. The push it fired on is in the session that raised it or in guard.log on the machine that ran it; triage's container has none. Your 10-line report comes from that lane.",
   "status": "closed",

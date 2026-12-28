@@ -1,6 +1,7 @@
 {
   "answered": "2026-11-07T18:14:00Z",
   "at": "2026-11-07T18:09:09.185Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "home": "claude-settings hooks/call_judge.py (item 8, the past-ruling check)",
   "id": "ask-mw6pwif5wv",
   "reply": "Cause: before a session shows you a question, a check asks a model whether the question goes against one of your past rulings (hooks/call_judge.py, item 8). That model call timed out. So the hook refused the question and told the session to add an `Unvetted:` line. The guard's own text then reached you, but that text was meant for the session.\nFix: the check should retry once before it refuses. A session should add the `Unvetted:` line itself and never pass the guard's instructions to you. I sent both fixes to the coordinator to file.",

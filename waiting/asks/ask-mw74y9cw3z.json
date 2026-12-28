@@ -1,5 +1,6 @@
 {
   "at": "2026-11-08T01:10:24.992Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw74y9cw3z",
   "reply": "Yes, real, read on main today. (a) The guard refuses any sleep of 25 s or more, and any sleep loop, even in the background (hooks/guard_stream.py:210, waiter_verdict). Its remedy text (line 248) still says to run the long command in the background. A remedy the guard refuses is a false alarm. (c) No allowed form waits for a clock time: only wait-pid exists. (b) Your override not lifting it is unverified: this cloud session has no guard log, and override.py names no waiter exception, so the lane must reproduce it. Whether the guard sees the Monitor tool today is also unknown. Home: step waiter-wait-until, building since 19:11 CST in its own lane: a wait-until <time> helper, one bounded background wait allowed, and a remedy that names only allowed forms, with red tests first. The lane also reproduces the override and the Monitor reach. Triage, 19:15 CST.",
   "status": "closed",

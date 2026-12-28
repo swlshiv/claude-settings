@@ -1,5 +1,6 @@
 {
   "at": "2026-11-08T03:28:35.262Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw79vy66rf",
   "reply": "Yes, a small fix belongs in claude-settings. The local triage worked from a stale copy of the roadmap branch: git only updates that copy on a fetch. The guard refuses its push before git reaches GitHub, so the refusal could not say the commit was already there, and the session asked you to push work you had already pushed, twice. Filed step roadmap-push-refusal-says-fetch: the refusal tells the session to fetch and to ask you only when the commit is missing. It adds no network call to the hook. The fuller fix is debt local-triage-tier-proof, which lets local triage push. Triage, 21:31 CST.",
   "status": "closed",

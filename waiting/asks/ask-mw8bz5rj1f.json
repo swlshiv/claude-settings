@@ -1,5 +1,6 @@
 {
   "at": "2026-11-08T21:14:50.479Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw8bz5rj1f",
   "reply": "Filed 15:16 CST Nov 8 as step past-ruling-timeout, sent to the coordinator to start a lane. The step that retries once on a timeout (judge-timeout-retries-once) is waiting to merge, but a retry does not help when every run takes longer than 15 seconds, so this step measures first.",
   "status": "closed",

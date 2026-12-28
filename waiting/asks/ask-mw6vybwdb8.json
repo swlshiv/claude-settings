@@ -1,5 +1,6 @@
 {
   "at": "2026-11-07T20:58:31.740Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw6vybwdb8",
   "reply": "14:59 CST: filed as steps banchi-make-hooks-arms (part 1) and banchi-t7-root-ipv6-skip (part 2), sent to the coordinator to start banchi lanes. For part 2, the lane files your options question with your named-SKIP pick as the recommendation before it builds.\n\nUpdate 21:38 CST Nov 7: banchi-make-hooks-arms is in progress in its own lane; banchi-t7-root-ipv6-skip is done, merged. Source: the roadmap. Triage.",
   "status": "closed",

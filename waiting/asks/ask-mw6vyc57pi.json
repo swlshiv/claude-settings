@@ -1,5 +1,6 @@
 {
   "at": "2026-11-07T20:58:31.740Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw6vyc57pi",
   "reply": "14:59 CST: filed as steps repo-typecheck-hook (part 1) and repo-protected-paths (part 2), sent to the coordinator to start lanes. Each records the 2026-11-03 thread probe as its incident and starts with a red test; opt-in per repo through .claude/layout-extras.json.\n\nUpdate 21:38 CST Nov 7: repo-typecheck-hook is in progress in its own lane; repo-protected-paths is in progress in its own lane. Source: the roadmap. Triage.",
   "status": "closed",

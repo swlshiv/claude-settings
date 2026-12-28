@@ -48,6 +48,7 @@
     "ask-mw18jkyan1": {
       "answered": "2026-11-03T22:06:00Z",
       "at": "2026-11-03T22:04:21.586Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-03T22:06:00Z",
       "home": "roadmap steps option-key-guard-gap, page-stale-asks-sink (done), page-answered-sink (new)",
       "id": "ask-mw18jkyan1",
@@ -60,6 +61,7 @@
     "ask-mw18vywh8g": {
       "answered": "2026-11-03T22:16:00Z",
       "at": "2026-11-03T22:13:59.537Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-03T22:16:00Z",
       "home": "roadmap step small-text-skips-designer (roadmap 91773487)",
       "id": "ask-mw18vywh8g",
@@ -72,6 +74,7 @@
     "ask-mw19oqeg4w": {
       "answered": "2026-11-03T22:38:00Z",
       "at": "2026-11-03T22:36:21.544Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-03T22:38:00Z",
       "home": "roadmap step one-lane-one-step (roadmap a2e73a52)",
       "id": "ask-mw19oqeg4w",
@@ -84,6 +87,7 @@
     "ask-mw1exqmkne": {
       "answered": "2026-11-04T01:06:00Z",
       "at": "2026-11-04T01:03:19.820Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-04T01:06:00Z",
       "home": "step:roadmap-blank-pages",
       "id": "ask-mw1exqmkne",
@@ -94,6 +98,7 @@
     "ask-mw1eyq8iij": {
       "answered": "2026-11-04T01:08:00Z",
       "at": "2026-11-04T01:04:05.970Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-04T01:08:00Z",
       "home": "step:parked-line-id-guard",
       "id": "ask-mw1eyq8iij",
@@ -104,6 +109,7 @@
     "ask-mw2rl21hpt": {
       "answered": "2026-11-04T23:48:00Z",
       "at": "2026-11-04T23:45:09.269Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-04T23:48:00Z",
       "home": "step:ask-reply-back",
       "id": "ask-mw2rl21hpt",
@@ -114,6 +120,7 @@
     "ask-mw3lh382c9": {
       "answered": "2026-11-05T13:46:00Z",
       "at": "2026-11-05T13:41:52.658Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-05T13:46:00Z",
       "home": "step:page-park-any-item",
       "id": "ask-mw3lh382c9",
@@ -124,6 +131,7 @@
     "ask-mw3lqb8bwx": {
       "answered": "2026-11-05T13:53:00Z",
       "at": "2026-11-05T13:49:02.939Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-05T13:53:00Z",
       "home": "step:owner-word-relay",
       "id": "ask-mw3lqb8bwx",
@@ -134,6 +142,7 @@
     "ask-mw3lqbojbc": {
       "answered": "2026-11-05T13:53:00Z",
       "at": "2026-11-05T13:49:02.939Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-05T13:53:00Z",
       "home": "step:page-unpark-completes",
       "id": "ask-mw3lqbojbc",
@@ -157,6 +166,7 @@
     "ask-mw58ykeqal": {
       "answered": "2026-11-06T17:36:00Z",
       "at": "2026-11-06T17:27:05.426Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-06T17:36:00Z",
       "home": "page item 273 (the messaging test)",
       "id": "ask-mw58ykeqal",
@@ -169,6 +179,7 @@
     "ask-mw59xljoxp": {
       "answered": "2026-11-06T18:22:00Z",
       "at": "2026-11-06T17:54:19.860Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-06T18:13:00Z",
       "home": "step:checks-and-balances-audit",
       "id": "ask-mw59xljoxp",
@@ -181,6 +192,7 @@
     "ask-mw5a0ekdlv": {
       "answered": "2026-11-06T18:13:00Z",
       "at": "2026-11-06T17:56:30.781Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-06T18:13:00Z",
       "home": "step:peer-message-turn-cap",
       "id": "ask-mw5a0ekdlv",
@@ -193,6 +205,7 @@
     "ask-mw5a7fr8p9": {
       "answered": "2026-11-06T18:13:00Z",
       "at": "2026-11-06T18:01:58.916Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw5a7fr8p9",
       "owner": "Triage (session_013NEJL42Sv3tJkjpzY7bExj)",
       "read": "2026-11-06T18:13:00Z",
@@ -203,6 +216,7 @@
     "ask-mw5aaa9gvg": {
       "answered": "2026-11-06T18:13:00Z",
       "at": "2026-11-06T18:04:11.764Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw5aaa9gvg",
       "owner": "Triage (session_013NEJL42Sv3tJkjpzY7bExj)",
       "read": "2026-11-06T18:13:00Z",
@@ -213,6 +227,7 @@
     "ask-mw5av97rcg": {
       "answered": "2026-11-06T18:36:00Z",
       "at": "2026-11-06T18:20:30.183Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-06T18:36:00Z",
       "home": "step:auto-mode-middle-ground",
       "id": "ask-mw5av97rcg",
@@ -288,6 +303,7 @@
     "ask-mw5b4vigxh": {
       "answered": "2026-11-06T18:36:00Z",
       "at": "2026-11-06T18:27:58.984Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "2026-11-06T18:36:00Z",
       "home": "step:page-reply-uncollapse",
       "id": "ask-mw5b4vigxh",
@@ -299,6 +315,7 @@
     },
     "ask-mw5d5lum8r": {
       "at": "2026-11-06T19:24:32.350Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw5d5lum8r",
       "reply": "It had fallen off; lane local-lane-start-no-click (step c107) holds it now.\n\nFinding, 13:37 CST: our hooks and settings raise no card on a lane start. The card is the desktop app's own: it shows even in Bypass mode, where allow rules have no effect. So only Anthropic's product can remove it.\n\nThe nearest fix: one typed line per batch (\"start the lanes\") starts every ready lane on that turn, if a test on your Mac shows no card for starts on a turn you typed. Task 296 is that test: one paste into a Mac session. Its result picks the fix.",
       "status": "closed",
@@ -307,6 +324,7 @@
     "ask-mw5m8up8g8": {
       "answered": "2026-11-06T23:41:00Z",
       "at": "2026-11-06T23:39:00.332Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "filed": "roadmap",
       "home": "step override-strips-status-block",
       "id": "ask-mw5m8up8g8",
@@ -317,6 +335,7 @@
     "ask-mw6pwif5wv": {
       "answered": "2026-11-07T18:14:00Z",
       "at": "2026-11-07T18:09:09.185Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "home": "claude-settings hooks/call_judge.py (item 8, the past-ruling check)",
       "id": "ask-mw6pwif5wv",
       "reply": "Cause: before a session shows you a question, a check asks a model whether the question goes against one of your past rulings (hooks/call_judge.py, item 8). That model call timed out. So the hook refused the question and told the session to add an `Unvetted:` line. The guard's own text then reached you, but that text was meant for the session.\nFix: the check should retry once before it refuses. A session should add the `Unvetted:` line itself and never pass the guard's instructions to you. I sent both fixes to the coordinator to file.",
@@ -326,6 +345,7 @@
     "ask-mw6pwiq4n4": {
       "answered": "2026-11-07T18:14:00Z",
       "at": "2026-11-07T18:09:09.185Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "home": "premise P4 (your 17:31 CST Nov 6 note on item 316); step answered-leaves-page (PR #1383)",
       "id": "ask-mw6pwiq4n4",
       "reply": "Correction 12:48 CST Nov 13. The earlier reply said guard PR #1383 (answered-leaves-page) takes answered items off the page. That PR closed unmerged, so there is no guard. The true state: step answered-leaves-page is blocked, with no PR and no live lane; main's waiting-page text has no 'close at routing' rule. Answered items still stay on the page until a session closes them by hand. I sweep at each wake, and the retrospective's ledger row page-answered-not-closed (the items answered Nov 6 to 10 and never closed) is mine to clear. Lane owner-asks-express (session_013NEJKyqQmpj2FNxeZzDV7s, started 12:48 CST) now builds the real fix: answered items leave the questions area. Original reply, from Nov 7: they were sent to their lanes when you answered; each reply names the lane; I closed 10 answered decisions then (203, 222, 234, 308 to 311, 313, 179, 182), each with its home.",
@@ -335,6 +355,7 @@
     "ask-mw6q8p58kl": {
       "answered": "2026-11-07T18:21:00Z",
       "at": "2026-11-07T18:18:37.772Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "home": "step sim-lease-gaps (roadmap, phase now)",
       "id": "ask-mw6q8p58kl",
       "reply": "Read it: 7 gaps in the shared simulator tools (sim-lease and sim-test). The worst is that reusing an already-booted phone takes no lease, so two repos drove Duo 1 at once today and the Home review lost 7 tries. Two runs also held the one Mac lock at once, and a stopped run leaves Duo 1 in Dark mode. I filed it as step sim-lease-gaps, near the top of the roadmap, and sent it to the coordinator to start a lane. Gaps 1-3 get a failing test first, then the fix. Gaps 4-7 each get a measure or a question to you. Slot 2 (the second Duo) is one of those questions.\n\nUpdate 21:38 CST Nov 7: sim-lease-gaps is in progress in its own lane. Source: the roadmap. Triage.",
@@ -353,6 +374,7 @@
     },
     "ask-mw6r5ldefg": {
       "at": "2026-11-07T18:44:12.530Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw6r5ldefg",
       "reply": "You are right. Only the Opus refusal got the plain-word route (step opus-plain-ask, #1204 and #1208). The general override still takes only the keyword forms, and 'override 15m please' grants nothing on purpose (decision owner-override). Filed step override-plain-ask: a plain typed override ask gets the same judged, fail-closed route. Triage, 12:47 CST.\n\nUpdate 21:38 CST Nov 7: override-plain-ask is built, its PR waits on the batch runner (#1463, open). Source: the roadmap. Triage.",
       "status": "closed",
@@ -376,6 +398,7 @@
     },
     "ask-mw6sdbes7t": {
       "at": "2026-11-07T19:18:12.484Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw6sdbes7t",
       "reply": "The check is one Sonnet call with a fixed 15-second limit (hooks/call_judge.py, unchanged since Nov 2). It runs on every question and every page decision. Since then it has more to read: 26 new decision records (183 in all), longer item text, and many more page items written each hour. That is the likely cause, but how often it times out is not measured: this cloud session has no guard log to count from. Step judge-timeout-retries-once (lane running since 12:20 CST) makes it try once more before it refuses. I added to that step that each timeout is logged with its prompt size, so the rate can be read. Triage, 13:30 CST.",
       "status": "closed",
@@ -383,6 +406,7 @@
     },
     "ask-mw6vybwdb8": {
       "at": "2026-11-07T20:58:31.740Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw6vybwdb8",
       "reply": "14:59 CST: filed as steps banchi-make-hooks-arms (part 1) and banchi-t7-root-ipv6-skip (part 2), sent to the coordinator to start banchi lanes. For part 2, the lane files your options question with your named-SKIP pick as the recommendation before it builds.\n\nUpdate 21:38 CST Nov 7: banchi-make-hooks-arms is in progress in its own lane; banchi-t7-root-ipv6-skip is done, merged. Source: the roadmap. Triage.",
       "status": "closed",
@@ -390,6 +414,7 @@
     },
     "ask-mw6vyc57pi": {
       "at": "2026-11-07T20:58:31.740Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw6vyc57pi",
       "reply": "14:59 CST: filed as steps repo-typecheck-hook (part 1) and repo-protected-paths (part 2), sent to the coordinator to start lanes. Each records the 2026-11-03 thread probe as its incident and starts with a red test; opt-in per repo through .claude/layout-extras.json.\n\nUpdate 21:38 CST Nov 7: repo-typecheck-hook is in progress in its own lane; repo-protected-paths is in progress in its own lane. Source: the roadmap. Triage.",
       "status": "closed",
@@ -413,6 +438,7 @@
     },
     "ask-mw74y9cw3z": {
       "at": "2026-11-08T01:10:24.992Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw74y9cw3z",
       "reply": "Yes, real, read on main today. (a) The guard refuses any sleep of 25 s or more, and any sleep loop, even in the background (hooks/guard_stream.py:210, waiter_verdict). Its remedy text (line 248) still says to run the long command in the background. A remedy the guard refuses is a false alarm. (c) No allowed form waits for a clock time: only wait-pid exists. (b) Your override not lifting it is unverified: this cloud session has no guard log, and override.py names no waiter exception, so the lane must reproduce it. Whether the guard sees the Monitor tool today is also unknown. Home: step waiter-wait-until, building since 19:11 CST in its own lane: a wait-until <time> helper, one bounded background wait allowed, and a remedy that names only allowed forms, with red tests first. The lane also reproduces the override and the Monitor reach. Triage, 19:15 CST.",
       "status": "closed",
@@ -436,6 +462,7 @@
     },
     "ask-mw79vy66rf": {
       "at": "2026-11-08T03:28:35.262Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw79vy66rf",
       "reply": "Yes, a small fix belongs in claude-settings. The local triage worked from a stale copy of the roadmap branch: git only updates that copy on a fetch. The guard refuses its push before git reaches GitHub, so the refusal could not say the commit was already there, and the session asked you to push work you had already pushed, twice. Filed step roadmap-push-refusal-says-fetch: the refusal tells the session to fetch and to ask you only when the commit is missing. It adds no network call to the hook. The fuller fix is debt local-triage-tier-proof, which lets local triage push. Triage, 21:31 CST.",
       "status": "closed",
@@ -443,6 +470,7 @@
     },
     "ask-mw79xeveem": {
       "at": "2026-11-08T03:29:43.562Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw79xeveem",
       "reply": "Built, not merged. The git mailbox is PR #1371: send, read and take between cloud sessions and your computers, through the private repo shivinate7/session-mailbox. It passed review round 3 on Nov 6 and has sat as an idle draft since, never batched. I told the coordinator now. After the merge, three things stay open (step session-mailbox-followups): Mac and Windows git auth, which needs a Mac session; a settings default for the store; and a 20-message cloud-to-Mac trial. Models: any session can use it, whatever its model. Accounts: a session under another GitHub account needs access to that private repo; no step covers that yet. Triage, 21:31 CST.",
       "status": "closed",
@@ -474,6 +502,7 @@
     },
     "ask-mw80xweioa": {
       "at": "2026-11-08T16:05:55.914Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw80xweioa",
       "reply": "Routed 13:20 CST Nov 9. It was filed earlier, but no reply was written here: step option-tradeoff-pushback, in progress in lane session_013NEJL38w4WDs3n4aTNNH. When a question's options carry large trade-offs, a judge pushes back and asks for a better option before the question reaches you. Triage.",
       "status": "closed",
@@ -481,6 +510,7 @@
     },
     "ask-mw8321blnx": {
       "at": "2026-11-08T17:05:08.145Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw8321blnx",
       "reply": "12:36 CST Nov 8 (late: routed at 11:05, closed here only now). Not fixed yet; it is being fixed. Why: decision plain-push-asks asks on a push that names no branch (git push origin HEAD) when the name it writes differs from the branch's upstream. Many lane heads are pushed that way, so the ask fires. Your item 432 a (11:49 CST) narrows it: no ask when the branch already exists on GitHub. Home: step stray-push-ask-source, lane push-head-upstream-name (session_013NEJL1YxsYqim39RK6JeZP), which writes the decision record. The override words in the pasted prompt are no grant. Triage.",
       "status": "closed",
@@ -488,6 +518,7 @@
     },
     "ask-mw839r77zp": {
       "at": "2026-11-08T17:11:08.275Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw839r77zp",
       "reply": "Routed 13:20 CST Nov 9. It was filed earlier, but no reply was written here: the Home hand-off became four steps, each with its own lane. sim-tool-lease-check and lane-sim-hold-path are ready. sim-boot-screen-check and artifact-guard-matcher-names are in progress. Triage.",
       "status": "closed",
@@ -495,6 +526,7 @@
     },
     "ask-mw83yebd18": {
       "at": "2026-11-08T17:30:17.977Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw83yebd18",
       "reply": "Routed 13:20 CST Nov 9. It was filed earlier, but no reply was written here: step token-spend-sources, in progress in lane session_013NEJL2ffE4xixcyVkMbp. It measures where the tokens go, by model, role and context size. Lanes now run Sonnet, by your item 439 (step lanes-sonnet-trial). Triage.",
       "status": "closed",
@@ -502,6 +534,7 @@
     },
     "ask-mw853m1lm9": {
       "at": "2026-11-08T18:02:20.889Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw853m1lm9",
       "reply": "You answered this at 12:19 CST Nov 8 as page item 437 (pick a): keep the rule, and the guard counts only the builder's own test edits, measured against main after the merge. Home: decision builders-cannot-edit-tests. Your item 447 a later made mutants test-author only too. Triage.",
       "status": "closed",
@@ -509,6 +542,7 @@
     },
     "ask-mw864dcumn": {
       "at": "2026-11-08T18:30:55.902Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw864dcumn",
       "reply": "12:34 CST Nov 8: filed as step handoff-keeps-owner-waits. Lane handoff-keeps-owner-waits (session_013NEJL1h7mKMtSVohetjaW1, Sonnet) builds it: each coordinator's handoff gets a section that lists what waits on you in that session (an allow-once or always-allow prompt, a typed grant, an open question), plus a check that refuses a handoff without it. The coordinator answered you in the comment thread at 12:31 CST. Triage.",
       "status": "closed",
@@ -516,6 +550,7 @@
     },
     "ask-mw8bz5rj1f": {
       "at": "2026-11-08T21:14:50.479Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw8bz5rj1f",
       "reply": "Filed 15:16 CST Nov 8 as step past-ruling-timeout, sent to the coordinator to start a lane. The step that retries once on a timeout (judge-timeout-retries-once) is waiting to merge, but a retry does not help when every run takes longer than 15 seconds, so this step measures first.",
       "status": "closed",
@@ -523,6 +558,7 @@
     },
     "ask-mw8gfqzlws": {
       "at": "2026-11-08T23:19:42.945Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw8gfqzlws",
       "reply": "Good feedback, with one correction. hooks/session_start.sh already fetches at start, but only when the session is on the main branch, so a lane on its own branch never fetches. The coordinator put this into step grants-read-from-main, which is in progress; that lane widens the existing fetch rather than adding a second hook (roadmap 3a1a74871).",
       "status": "closed",
@@ -530,6 +566,7 @@
     },
     "ask-mw8j7h8qhn": {
       "at": "2026-11-09T00:37:15.914Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw8j7h8qhn",
       "reply": "Routed 18:40 CST Nov 8 to step stray-push-ask-source (lane push-head-upstream-name, session_013NEJL1YxsYqim39RK6JeZP), roadmap 563819a24. The push it fired on is in the session that raised it or in guard.log on the machine that ran it; triage's container has none. Your 10-line report comes from that lane.",
       "status": "closed",
@@ -537,6 +574,7 @@
     },
     "ask-mw8lneqo26": {
       "at": "2026-11-09T01:45:38.400Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw8lneqo26",
       "reply": "Routed 19:46 CST Nov 8: it is now page item 452 testflight-from-actions (a: adopt the shared rule, recommended; b: keep shipping from the Mac only). It departs from decision ios-ship-is-one-shared-tool, so it needs your pick. Roadmap step testflight-from-actions holds it.",
       "status": "closed",
@@ -544,6 +582,7 @@
     },
     "ask-mw8lt9pjm7": {
       "at": "2026-11-09T01:50:11.815Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw8lt9pjm7",
       "reply": "Routed 19:51 CST Nov 8: claude-settings parks step testflight-from-actions until home's hand-off and closes item 452 as overtaken. No claude-settings work on a shared screen-check action was open. Decision ios-ship-is-one-shared-tool still says the .p8 lives only on the Mac; the lift rewrites it.",
       "status": "closed",
@@ -551,6 +590,7 @@
     },
     "ask-mw8n7hxr14": {
       "at": "2026-11-09T02:29:15.279Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw8n7hxr14",
       "reply": "Routed 20:30 CST Nov 8 to step branch-cleanup (roadmap 0ee228971): your Mac session holds these acts. Triage marks each one done from GitHub once it runs. Still outside the list: #1801 (closes after #2359 has its record) and the lane-step-dup-check -tests branches (after #2328 merges).",
       "status": "closed",
@@ -558,6 +598,7 @@
     },
     "ask-mw9n4rzeb6": {
       "at": "2026-11-09T19:14:54.506Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mw9n4rzeb6",
       "reply": "You see these because the push-agent-branch rule asks instead of refusing, so its prompt reaches you instead of the session that made the push. An agent pushed its worktree-agent-<hex> branch by name, and the guard asked (decision plain-push-asks). Filed 13:19 CST Nov 9 as step agent-branch-push-refuses (roadmap fee6fbd1d): the rule refuses with its remedy, `git push origin HEAD:<lane-branch>`, so the session fixes the push itself. Approving one of these prompts lets only that one push through. Triage.",
       "status": "closed",
@@ -565,6 +606,7 @@
     },
     "ask-mwa09pjosw": {
       "at": "2026-11-10T01:22:39.636Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mwa09pjosw",
       "reply": "Filed as roadmap step page-answer-no-receipt-list (ready, order 937), with your brief word for word: reuse the receipt fields, no new store, tests first and red on main, one Sonnet lane, PR to main. The coordinator starts the lane. Roadmap 84920f334, 19:23 CST.",
       "status": "closed",
@@ -572,6 +614,7 @@
     },
     "ask-mwa3hdpa1j": {
       "at": "2026-11-10T02:52:36.382Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mwa3hdpa1j",
       "reply": "Both queued (roadmap e4a786ba6, 20:53 CST). 1: the read is correct. page.html optPic caps a picture at 1x and 480 px tall, so a phone mockup draws about 0.57 scale, near 220 px wide. Filed as step page-pics-fill-card with your brief: fill the card width, shown at phone and desktop, light and dark. A designer goes first, since it changes a screen. 2: added as a second incident (Degen PR 577) to the existing step fix-check-chain, which already has a lane. Intake: claude-settings has a coordinator (session_013NEJL2hB1pLZPDpzas7VgB) and this triage session; send notes for claude-settings to either one.",
       "status": "closed",
@@ -600,6 +643,7 @@
     "ask-mxjees000m": {
       "answered": "2026-12-11T17:44:40-06:00",
       "at": "2026-12-11T19:48:08.640Z",
+      "dismissed": "2026-12-28T02:56:00.000Z",
       "id": "ask-mxjees000m",
       "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
       "read": "2026-12-11T17:44:30-06:00",

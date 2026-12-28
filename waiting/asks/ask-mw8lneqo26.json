@@ -1,5 +1,6 @@
 {
   "at": "2026-11-09T01:45:38.400Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw8lneqo26",
   "reply": "Routed 19:46 CST Nov 8: it is now page item 452 testflight-from-actions (a: adopt the shared rule, recommended; b: keep shipping from the Mac only). It departs from decision ios-ship-is-one-shared-tool, so it needs your pick. Roadmap step testflight-from-actions holds it.",
   "status": "closed",

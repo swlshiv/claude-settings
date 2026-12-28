@@ -1,5 +1,6 @@
 {
   "at": "2026-11-08T17:05:08.145Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw8321blnx",
   "reply": "12:36 CST Nov 8 (late: routed at 11:05, closed here only now). Not fixed yet; it is being fixed. Why: decision plain-push-asks asks on a push that names no branch (git push origin HEAD) when the name it writes differs from the branch's upstream. Many lane heads are pushed that way, so the ask fires. Your item 432 a (11:49 CST) narrows it: no ask when the branch already exists on GitHub. Home: step stray-push-ask-source, lane push-head-upstream-name (session_013NEJL1YxsYqim39RK6JeZP), which writes the decision record. The override words in the pasted prompt are no grant. Triage.",
   "status": "closed",

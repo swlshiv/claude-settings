@@ -1,5 +1,6 @@
 {
   "at": "2026-11-08T23:19:42.945Z",
+  "dismissed": "2026-12-28T02:56:00.000Z",
   "id": "ask-mw8gfqzlws",
   "reply": "Good feedback, with one correction. hooks/session_start.sh already fetches at start, but only when the session is on the main branch, so a lane on its own branch never fetches. The coordinator put this into step grants-read-from-main, which is in progress; that lane widens the existing fetch rather than adding a second hook (roadmap 3a1a74871).",
   "status": "closed",
