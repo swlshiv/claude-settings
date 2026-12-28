@@ -1219,6 +1219,13 @@
         ]
       }
     },
+    "hidden-starts": {
+      "child": {
+        "rows": [
+          "excel: hidden-starts"
+        ]
+      }
+    },
     "mutation-report": {
       "child": {
         "none": "no-file",
