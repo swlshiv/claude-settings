@@ -1920,6 +1920,11 @@ KEPT = {
     ("lint/layout.py", "read_mark"): "reads the page mark, waiting/meta/page.json, which is no step or ruling; stays",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
+    ("hooks/feedback_guard.py", "<module>"): "GRANT_HOMES, the refusal text that names roadmap/rulings/ as a home; it reads none; stays",
+    ("hooks/feedback_guard.py", "grant_problem"): "returns the refusal text with GRANT_HOMES; it reads no folder; stays",
+    ("hooks/prose_judge.py", "<module>"): "RULE_CITE, ONE_TIME and RULES, prompt and refusal text that names roadmap/rulings/; reads none; stays",
+    ("hooks/prose_judge.py", "main"): "puts the RULES text in the judge prompt; it reads no folder; stays",
+    ("hooks/prose_judge.py", "refuse"): "appends RULE_CITE to the refusal text; it reads no folder; stays",
 }
 
 
