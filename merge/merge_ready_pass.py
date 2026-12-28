@@ -641,7 +641,7 @@ def lint_ran_ready_checks(root, host, n, info):
         unread = []
         lint = _m.lint_verdict(host, n, info, root, _m.DEFAULT_CONFIG, unsaid_counts=True, unread=unread)
         if lint == "none" and unread:
-            raise _m.Stop(f"a carried PASS was not read: {', '.join(sorted(set(unread)))}")
+            raise _m.Stop(f"a carried PASS was not read: {', '.join(sorted(set(unread)))} {_m.UNKNOWN_CITE}")
     except _m.Stop as e:
         _m.say(f"merge: whether a lane-lint PASS ran the ready checks of {info['head'][:9]} could not be read ({' '.join(str(e).split())[:200]}); each runs here.")
         return False
