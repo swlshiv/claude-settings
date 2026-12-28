@@ -32,6 +32,7 @@
       "key": "a",
       "label": "Yes",
       "lose": "There is no built way back if the bigger Status tab proves too heavy for the free host.",
+      "note": "Now means: not at 05:00 CST on Dec 28. Say yes only after the Status tab works on the new page.",
       "source": "docs/plans/switch-this-repo-page.md:153"
     },
     {
@@ -45,13 +46,13 @@
     }
   ],
   "port": false,
-  "rank": 20,
-  "rankAt": "2026-12-28T00:59:00Z",
-  "rankWhy": "It cannot be undone and has a set time.",
-  "recommended": "a",
+  "rank": 10,
+  "rankAt": "2026-12-28T05:39:00Z",
+  "rankWhy": "It asks for a time that is hours away and is not ready.",
+  "recommended": "b",
   "ref": "step page-moves-off-artifacts, the waiting page leaves claude.ai",
-  "replied": "2026-12-28T05:35:15Z",
-  "reply": "Degen: it went first, and your Degen answer reached git from the new page at 18:45 CST. Status tab: I built fresh data at 19:22 CST, but I have no record that anyone checked it on the new page, so it is not confirmed. I asked the page-move session to check. Wait for that before you type yes; nothing starts at 05:00 without it.",
+  "replied": "2026-12-28T05:39:00Z",
+  "reply": "Do not switch at 05:00. The page-move session says the Status tab is not ready on the new page: nobody has opened it there, and it expects it to fail because the Status file is 6.27 MB. The Questions tab is ready. It is planning a fix. Degen is switched, and its Status tab loaded on your phone at 18:46 CST.",
   "repo": "swlshiv/claude-settings",
   "short": "Switch this page?",
   "shown": [
@@ -68,5 +69,5 @@
   ],
   "status": "open",
   "title": "Switch this waiting page to the new host at 05:00 CST on Dec 28?",
-  "why": "The same steps just worked on Degen, and 05:00 to 11:00 is your quiet time."
+  "why": "The Status tab on the new page is not ready."
 }
