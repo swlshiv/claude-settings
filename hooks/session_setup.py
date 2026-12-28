@@ -668,7 +668,8 @@ def _process_names():
     try:
         if sys.platform.startswith("win"):
             return {pid: (ppid, name) for pid, ppid, name in git_reads._toolhelp_process_entries(names=True)} or None
-        done = _nowindow.run(["ps", "-axo", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=10)
+        done = _nowindow.run(["ps", "-axo", "pid=,ppid=,comm="], capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
         table = {}
         for line in done.stdout.splitlines():
             fields = line.split(None, 2)
