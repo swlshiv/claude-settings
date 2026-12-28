@@ -3,9 +3,9 @@
 
 Modes:
 - PreToolUse: Before a Bash call that names simulator tooling (simctl, xcodebuild) and a device,
-  or a simulator MCP launch, saves the state of each simulator.
+  or a simulator MCP launch or attach, saves the state of each simulator.
 - PostToolUse: After such a call, appends each simulator that the call took from Shutdown to
-  Booted to the boot record. After a `simctl boot` or an MCP `launch`, first checks each such
+  Booted to the boot record. After a `simctl boot` or an MCP `launch` or `attach`, first checks each such
   device. A device that fails the check is stopped and booted once more.
 
 PreToolUse saves every device's state. PostToolUse of the same call appends each device that went
@@ -29,8 +29,12 @@ import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
-    from shared_names import config_dir  # the one home of the config dir
+    from shared_names import SIM_BOOT_ACTIONS, UDID_RE, config_dir  # the one home of the boot actions, the UDID shape and the config dir
 except ImportError:  # a copy by need: this hook exits 0 in every case, and lands before its sibling in an install
+    # copy-of: hooks/shared_names.py: the hook still records a boot when the sibling is missing or older than it
+    SIM_BOOT_ACTIONS = ("launch", "attach")
+    UDID_RE = re.compile(r"\b[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\b")
+
     def config_dir():
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 try:
@@ -80,7 +84,6 @@ def launchd(udid):
         return None, None
 
 
-UDID_RE = re.compile(r"\b[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\b")
 BOOT_ARG_RE = re.compile(r"\bsimctl\s+boot\s+(\"[^\"]+\"|'[^']+'|\S+)")
 DEST_RE = re.compile(r"-destination[= ]\s*('[^']*'|\"[^\"]*\"|\S+)")
 OS_RE = re.compile(r"\bOS=([0-9][0-9.]*)")
@@ -186,7 +189,7 @@ def main():
         if payload.get("tool_name") == "Bash":   # bash-only: as in named()
             if not BASH_GUARD.search(str(tool_input.get("command", ""))):
                 return
-        elif tool_input.get("action") != "launch":  # the MCP tool boots only on `launch`
+        elif tool_input.get("action") not in SIM_BOOT_ACTIONS:  # the MCP tool boots on these actions only
             return
         names = named(payload)
         if not names or not shutil.which("xcrun"):  # a call that names no device records nothing
