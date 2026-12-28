@@ -3148,7 +3148,7 @@ function changeKept(it, rec) {
   if (at) at.focus({ preventScroll: true });
 }
 function keepPick(it) { delete state.changing[it.id]; delete state.draft[it.id]; edited(); saveDraft(); render(); }
-// That answers it goes through Send, so it has Send's Undo and its wake. A refused write keeps no draft, so no later Send closes the item unasked.
+// That answers it goes through Send, so it has Send's Undo, but sends no comment: the writer finds the close at its next wake. A refused write keeps no draft, so no later Send closes the item unasked.
 async function closeKept(it) {
   state.draft[it.id] = { act: "close" };
   await sendAll([it], it);
@@ -4524,6 +4524,8 @@ addEventListener("resize", queueFitBarNote);
 // record's `read` confirms a read. The writer reads asks/ at each wake and turn start (SKILL.md), so the unsent case says that.
 // SKILL.md forbids a session to reply in a comment thread, so neither line sends the owner there.
 const TOLD = "A wake was sent.";
+// A close starts no turn, so its receipt claims only the save.
+const CLOSE_SAVED = () => "Saved. " + askWriter() + " files it at its next wake.";
 const NOT_TOLD = (code) => withCode("No session was told. It waits for " + askWriter() + "'s next wake or turn start.", code);
 // The page writer reads an answer at its wake, and the answer's receiver is the item's roadmap step, so no session is told.
 const ANSWER_NOT_TOLD = (code) => withCode("No session was told. " + askWriter() + " reads its answer at its next wake or turn start.", code);
@@ -4544,7 +4546,7 @@ function fitBytes(text) {
 const ownerCut = (o) => { const cp = [...plain(o)]; return cp.length > MAX_OWNER ? cp.slice(0, MAX_OWNER - 1).join("") + "…" : cp.join("") || "?"; };
 function noticeText(entries, head, tail) {
   const owners = [...new Set(entries.map((e) => ownerCut(e.owner)))].join(", ");
-  const line = entries.map((e) => { const note = plain(e.note).slice(0, MAX_NOTE); return e.n + (tail ? "" : " " + (e.act === "park" ? "park" : e.act === "close" ? "question closed" : e.act === "added" ? "added" : e.commentOnly ? "comment" : e.choice ? choiceText(e.choice) : e.done ? "done" : "note, not done") + (note ? " (" + note + ")" : "")); }).join(", ");
+  const line = entries.map((e) => { const note = plain(e.note).slice(0, MAX_NOTE); return e.n + (tail ? "" : " " + (e.act === "park" ? "park" : e.act === "added" ? "added" : e.commentOnly ? "comment" : e.choice ? choiceText(e.choice) : e.done ? "done" : "note, not done") + (note ? " (" + note + ")" : "")); }).join(", ");
   return fitBytes(head + " Owners: " + owners + ". Items: " + line + (tail || "."));
 }
 // Asked before the answer write, so only the write and the send sit between the click and the send.
@@ -4640,7 +4642,7 @@ async function sendAll(list, solo, words) {
       delete state.changing[it.id];
       if (more) { state.add[it.id] = more; saveAdd(); }
       shutStripBox(it.id);
-      entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : closes ? { n: it.n, act: "close", owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
+      if (!closes) entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
     for (const it of refused ? [] : adds) {
       const text = typed.get(it.id);
@@ -4789,7 +4791,8 @@ function openSent(wrote, at, solo, page) {
   // An earlier bar Send whose Undo still counts keeps its receipt until that window ends.
   if (page) state.sentPanels.filter((x) => x.page).forEach((x) => { if (undoLeft(x) > 0 || x.busy) x.replaced = true; else dropPanel(x); });
   sayUndone("");
-  const p = { wrote, at, solo: solo || null, page: !!page, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
+  const saved = wrote.filter((w) => !w.withdrawn);
+  const p = { wrote, at, solo: solo || null, page: !!page, status: !saved.length ? "" : saved.every((w) => w.act === "close") ? CLOSE_SAVED() : "Telling Claude…" };
   state.sentPanels.push(p);
   renderSent();
   p.undoTimer = setInterval(() => {
@@ -5003,7 +5006,7 @@ async function undoSend(p) {
   hold();
   const back = undone.find((w) => w.boxed), box = back && $("srt-i-" + back.it.id);
   if (box) box.focus({ preventScroll: true });
-  const told = undone.filter((w) => !w.withdrawn); // a withdraw told no session, so its undo tells none
+  const told = undone.filter((w) => !w.withdrawn && w.act !== "close"); // a withdraw and a close told no session, so their undo tells none
   if (told.length) {
     const can = await canTell();
     // An undone overturn leaves the ruling in force, so it is told apart from items that are open again.
