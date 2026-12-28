@@ -346,7 +346,7 @@ class Device:
                    % (self.udid, TEXT_SIZE, "it reads %s" % size if size else "it could not be read"))
 
     def restore(self):
-        """Put the device back. The steps run at once, because sim-test kills 10 s after it says stop; uninstall ends
+        """Put the device back. The steps run at once, because CMD is killed 9 s after sim-test says stop; uninstall ends
         the app too. Each runs off the main thread, where no signal is passed on to it."""
         began = time.monotonic()
         simctl = ["xcrun", "simctl"]

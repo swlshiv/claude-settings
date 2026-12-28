@@ -47,7 +47,8 @@
 # Hold (--hold, no xcodebuild): takes the lock and a device as above, prints one `sim-test: holding <UDID> as pid <PID>`
 # line on stdout, and exports SIM_TEST_UDID. With `-- CMD`, CMD runs as its child, the hold ends when CMD ends and the exit
 # code is CMD's; no total time limit stops it (decision time-limits-end-hangs-only). --for is still checked there, but stops
-# nothing. This tool does not judge a hung CMD: the caller's own hang stop (bin/verdict, a CI step's) or a signal ends it.
+# nothing. CMD runs under `hang-shell --` (bin/hang-shell, beside this script), so a hung CMD ends: the hang stop of decision
+# hang-stop judges CMD's own processes, not this tool's loop, exits 124 and prints one HANG line.
 # With no CMD it waits for S (--for S: default 300, max 900, exit 0) or INT, TERM, HUP (exit 130); a session runs that in
 # the background so its MCP launch can use the device the live lease of this pid holds. The crash watch runs for the
 # whole hold. It cleans up as a test run does.
@@ -102,8 +103,9 @@
 # a waiting take costs one sysctl and one ps per poll there, and writes leases.json (see
 # the header of sim-lease). A run whose every booted device of its role is in use adds one `sim-lease take --wait 0` (one
 # python3, one sysctl, one ps per lease, writes leases.json) before it waits. One folder listing per poll while the child
-# runs (a waiting run also reads the held lock every poll, and starts one `date` per line it prints). A hold adds no
-# process: its polls cost the same, for as long as its CMD runs, or for at most 900 s with none, with the device's lock held. It writes no file beyond the lock folders' pid files (the device's, and the boot lock's during an own boot) and, during a take, the take's
+# runs (a waiting run also reads the held lock every poll, and starts one `date` per line it prints). A hold with no
+# CMD adds no process, for at most 900 s. A hold with a CMD adds one python3 (hang-shell) and its temp log file, removed unless the
+# hang stop fires, and one `ps` per quiet check; its polls cost the same, for as long as CMD runs, with the device's lock held. It writes no other file beyond the lock folders' pid files (the device's, and the boot lock's during an own boot) and, during a take, the take's
 # output file state/sim-test.take.<pid>, removed on exit; no log.
 # It adds `-collect-test-diagnostics never` unless the caller sets that flag: a failed test then starts no simctl diagnose.
 # The exit code is otherwise xcodebuild's.
@@ -561,7 +563,7 @@ if [ -n "$hold" ]; then
   export SIM_TEST_UDID=$udid
   if [ $# -gt 0 ]; then
     echo "sim-test: holding $udid as pid $$ until its command ends"
-    "$@" &
+    "$self_dir/hang-shell" -- "$@" &
     child=$!
   else
     echo "sim-test: holding $udid as pid $$ for ${hold_for}s"
