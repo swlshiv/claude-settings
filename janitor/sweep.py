@@ -2276,8 +2276,29 @@ def _sim_device_tree(table, udid):
     return tree
 
 
-def sim_keep_code(device, boots, table, now):
-    """None when DEVICE is idle (ruling 2, all four tests), else the code naming why it is not.
+def sim_lock_held(state_dir, udid, now):
+    """True when a run holds UDID's lock folder, read as bin/sim-test's try_dir reads it: the pid in its file pid is alive, or
+    there is no pid yet and the folder is under 60 s old. A lock that cannot be read counts as held."""
+    lock = os.path.join(state_dir, "sim-test.lock." + udid)
+    try:
+        with open(os.path.join(lock, "pid"), encoding="utf-8") as handle:
+            pid = handle.read().strip()
+    except FileNotFoundError:
+        pid = ""
+    except Exception:
+        return True
+    if pid:
+        return pid.isdecimal() and not _owner_dead(int(pid))
+    try:
+        return now - os.stat(lock).st_mtime < 60
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def sim_keep_code(device, boots, table, now, state_dir=None):
+    """None when DEVICE is idle (ruling 2, every test), else the code naming why it is not. STATE_DIR holds the lock folders.
     DEVICE must have a line in BOOTS. TABLE is the `_read_ps_table` answer, or None when unreadable."""
     if table is None:
         return "process-table-unreadable"
@@ -2300,6 +2321,9 @@ def sim_keep_code(device, boots, table, now):
     for pid, (_, _, cmd) in table.items():
         if pid not in own and any(n in cmd for n in needles):
             return "held-by-process"
+    # A hold whose command names no device is seen only here.
+    if sim_lock_held(state_dir or os.path.join(git_reads.config_dir(), "state"), device["udid"], now):
+        return "held-by-lock"
     return None
 
 
@@ -2321,7 +2345,7 @@ def sim_tier(confirm, record_path=None):
         dev = next((d for d in devices or () if d["udid"] == udid), None)
         if devices is not None and (dev is None or dev["state"] != "Booted"):
             continue
-        code = "simctl-unreadable" if devices is None else sim_keep_code(dev, boots, table, now)
+        code = "simctl-unreadable" if devices is None else sim_keep_code(dev, boots, table, now, os.path.dirname(record_path))
         if code is None and planned >= SIM_SHUTDOWN_CAP:
             code = "run-cap-reached"
         decision = {"udid": udid, "name": dev["name"] if dev else "", "action": "keep",
