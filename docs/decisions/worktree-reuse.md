@@ -4,7 +4,7 @@
 
 - owner, 2026-12-28 11:20 CST: keep Windows Defender as light on this PC as we can, as part of the brake work. Defender scans each file we write. Debt `win-defender-scans-our-churn` tracks the cost.
 - owner, 2026-12-28 12:17 CST: reusing a pool of worktrees is a good idea, and he is open to it. The design below claims one finished tree at a time. It keeps no pool.
-- owner, 2026-12-28 (time not recorded): he will hear out ideas on sparse checkouts and on fewer worktrees.
+- owner, 2026-12-28 12:17 CST: he will hear out ideas on sparse checkouts and on fewer worktrees.
 
 The design below is the lane's.
 
