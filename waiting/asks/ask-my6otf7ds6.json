@@ -1,0 +1,11 @@
+{
+  "answered": "2026-12-28T02:59:00Z",
+  "at": "2026-12-28T02:58:10.105Z",
+  "filed": "2026-12-28T02:59:00Z",
+  "home": "step lane-refusal-names-the-command",
+  "id": "ask-my6otf7ds6",
+  "owner": "session_017No8sevQdBeDWAJ3Ggdver",
+  "read": "2026-12-28T02:59:00Z",
+  "reply": "A cloud session may merge its own work only after it records which task it is on, with one command. That session never ran it, so the merge tool refused and it passed the pull request to me. I merged it, so nothing was lost but time. Two causes: my brief did not tell it to run the command, and the refusal does not say the command exists. I will put the command in each brief. The refusal message is noted to fix, not started.",
+  "text": "I archived the session that said this but what is this gap? \"My merge is barred by the merge-confirm-repo guard, which refused merge 6020 --ready with \"this session has no lane step on record\", so triage has the pull request; the new event is for the replaced head and needs nothing.\""
+}

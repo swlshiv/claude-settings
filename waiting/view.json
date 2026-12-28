@@ -691,6 +691,28 @@
       "read": "2026-12-28T00:53:00Z",
       "reply": "It is built (pull request 5807) and this page runs it. That reply came back because rebuilding the page dropped your read marks; you had read it on Dec 26. A reply also stays unread until you open it, or leaves once you answer after it. Press \"That answers it\" to clear it.",
       "text": "Doesn't seem like it's been buit?"
+    },
+    "ask-my6otf7ds6": {
+      "answered": "2026-12-28T02:59:00Z",
+      "at": "2026-12-28T02:58:10.105Z",
+      "filed": "2026-12-28T02:59:00Z",
+      "home": "step lane-refusal-names-the-command",
+      "id": "ask-my6otf7ds6",
+      "owner": "session_017No8sevQdBeDWAJ3Ggdver",
+      "read": "2026-12-28T02:59:00Z",
+      "reply": "A cloud session may merge its own work only after it records which task it is on, with one command. That session never ran it, so the merge tool refused and it passed the pull request to me. I merged it, so nothing was lost but time. Two causes: my brief did not tell it to run the command, and the refusal does not say the command exists. I will put the command in each brief. The refusal message is noted to fix, not started.",
+      "text": "I archived the session that said this but what is this gap? \"My merge is barred by the merge-confirm-repo guard, which refused merge 6020 --ready with \"this session has no lane step on record\", so triage has the pull request; the new event is for the replaced head and needs nothing.\""
+    },
+    "ask-my6ou1p2tb": {
+      "answered": "2026-12-28T02:59:00Z",
+      "at": "2026-12-28T02:58:39.254Z",
+      "filed": "2026-12-28T02:59:00Z",
+      "home": "step page-ask-takes-images",
+      "id": "ask-my6ou1p2tb",
+      "owner": "session_017No8sevQdBeDWAJ3Ggdver",
+      "read": "2026-12-28T02:59:00Z",
+      "reply": "Add to list parks what you typed and sends nothing, so you can write several. Send ask sends the whole list and the box together. Screenshots and files in this box: noted to build. I have not started, since usage is near its five-hour limit, and I have not yet checked how this page can store an upload.",
+      "text": "What is add to list vs send ask do?\nAlso, I should be allowed to send screenshots here in this blurb (like take images/fiels not just text)"
     }
   },
   "groups": {
