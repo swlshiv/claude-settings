@@ -883,7 +883,8 @@ class Ios(unittest.TestCase):
         code, out = self.gold().run("ios")
         self.assertEqual(code, 0, out)
         self.assertTrue(out.startswith("ios: in shape"), out)
-        self.assertEqual(out.count(": pass"), 10, out)
+        self.assertEqual(out.count(": pass"), 11, out)
+        self.assertIn("  ui wait: pass - native/TallyUITests/UIWait.swift equals", out)
         self.assertIn(self.DIAG_PASS, out)  # the gold runs its UI tests through sim-test, which adds the flag
 
     def test_no_ios_app_is_na(self):
@@ -1171,6 +1172,74 @@ class Ios(unittest.TestCase):
         self.assertTrue(rows, "no SKILL.md table row names the one CI exemption form")
         for row in rows:
             self.assertIn("26.5", row, "the SKILL.md row that names the form does not say the iOS 26.5 SDK")
+
+    def test_a_missing_or_changed_ui_wait_copy_is_a_warning_and_never_a_miss(self):
+        helper, launch = "native/TallyUITests/UIWait.swift", "native/TallyUITests/LaunchTests.swift"
+        template = os.path.join(os.path.dirname(HERE), "skills", "ios-apps", "templates", "native",
+                                "__APP__UITests", "UIWait.swift.tmpl")
+
+        def warned(repo):
+            code, out = repo.run("ios")
+            self.assertEqual(code, 0, out)
+            self.assertTrue(out.startswith("ios: in shape"), out)
+            return [line for line in out.splitlines() if "UIWait" in line and "warning" in line]
+
+        def without(repo, *rels):
+            for rel in rels:
+                if os.path.exists(os.path.join(repo.root, *rel.split("/"))):
+                    repo.git("rm", "-qf", rel)
+            return repo
+
+        repo = without(self.gold(), helper)
+        self.assertTrue(warned(repo), "UI tests with no UIWait.swift get no warning")
+        self.assertTrue(os.path.exists(template), "the starter has no UIWait.swift.tmpl to compare with")
+        with open(template, encoding="utf-8") as handle:
+            shared = handle.read()
+        self.assertTrue(warned(repo.write(helper, shared + "\n")), "a copy that differs by one byte gets no warning")
+        self.assertEqual(warned(repo.write(helper, shared)), [], "an equal copy is warned about")
+
+        def checked_out_crlf(text):
+            # Bytes, so no platform changes the line ends again.
+            data = text.replace("\n", "\r\n").encode("utf-8")
+            self.assertTrue(b"\r\n" in data and b"\r\r" not in data, "the fixture is not a CRLF copy")
+            with open(os.path.join(repo.root, *helper.split("/")), "wb") as handle:
+                handle.write(data)
+            return warned(repo)
+
+        self.assertNotIn("\r", shared)
+        self.assertEqual(checked_out_crlf(shared), [], "an equal copy with CRLF line ends is warned about")
+        self.assertTrue(checked_out_crlf(shared + "\n"), "a changed copy with CRLF line ends gets no warning")
+        bare = without(self.gold(), helper, launch)
+        self.assertFalse(os.path.exists(os.path.join(bare.root, "native", "TallyUITests", "LaunchTests.swift")))
+        self.assertEqual(warned(bare), [], "an app with no UI tests is named")
+
+    def test_ui_tests_are_found_in_swift_code_and_not_in_its_comments(self):
+        repo = self.gold()
+        for name in ("LaunchTests.swift", "UIWait.swift"):
+            path = "native/TallyUITests/" + name
+            if os.path.exists(os.path.join(repo.root, *path.split("/"))):
+                repo.git("rm", "-qf", path)
+        extra = "native/TallyUITests/Extra.swift"
+
+        def waits(source):
+            _, out = repo.write(extra, source).run("ios")
+            return [line for line in out.splitlines() if line.startswith("  ui wait:")]
+
+        self.assertEqual(waits("// XCUIApplication\n/* XCUIApplication\n   XCUIApplication */\n"), [],
+                         "a comment alone counts as a UI test")
+        for name, source in (("plain string", 'let a = "XCUIApplication"\n'),
+                             ("multi-line string", 'let a = """\nXCUIApplication\n"""\n'),
+                             ("raw string", 'let a = #"a "XCUIApplication" b"#\n')):
+            with self.subTest(only_in=name):
+                self.assertEqual(waits(source), [], "XCUIApplication in a %s alone counts as a UI test" % name)
+        for name, before in (("line comment opener in a string", 'let a = "//"; '),
+                             ("block comment opener in a string", 'let a = "/*"\n'),
+                             ("multi-line string", 'let a = """\n/* it\'s\n"""\n'),
+                             ("lone quote in a string", 'let a = "\'"\n')):
+            with self.subTest(name):
+                found = waits(before + "let app = XCUIApplication()\n")
+                self.assertEqual([line[:19] for line in found], ["  ui wait: warning "],
+                                 "the UI test after a %s is not found" % name)
 
     def test_swift_5_mode_is_red(self):
         repo = self.edit(self.gold(), "native/project.yml", 'SWIFT_VERSION: "6.0"', "SWIFT_VERSION: 5.0")

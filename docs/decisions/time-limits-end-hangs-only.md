@@ -49,6 +49,7 @@ Paraphrase, not his words. The compaction-settings lane's record says the goal i
 - **Dec 13 22:08 and 22:09 CST, the CI job caps. RELAYED by another lane.** His words: at 22:08 "remove the cap" (the 75-minute CI job cap; that gloss is the lane's), and at 22:09 "anything that can be determined to be hung should noo longer have a cap in ci".
 - **Dec 13 23:30 CST, all time caps. RELAYED in the brief of lane `drop-75-job-caps`.** His words: "remove all time caps and implement the same hang job detection that was already done for a few CI items on all of them". Decision `hang-stop` holds the build: every CI run step runs under `bin/hang-shell`, and no job or step sets `timeout-minutes`.
 - **Dec 14 11:04 CST, mutation-run time limits. RELAYED in the brief of lane `drop-75-job-caps`.** His words: "b) Remove them". The brief reads them as covering the mutation-run time limits: the inline `timeout=` of the mutation runs, and the `--suite-timeout` and `--budget` of the mutation tool. The question they answered is not carried.
+- **Dec 27 16:20 CST, UI test waits. TYPED in the Mac session; RELAYED by it** (mail 4b146e8cbd5f). On simulator tests that failed because a screen came late on a busy Mac: "why the hell is there a stringent time check like this ? did i ever permit that". A UI test waits on the one bound `UIWait.hang` (row `ui-wait-hang-seconds`).
 
 ## Surviving time limits
 
