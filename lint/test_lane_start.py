@@ -328,6 +328,9 @@ class LaneStartHelper(unittest.TestCase):
         lease = LEASE_TAKE_TEXT % (step_lease_name(SLUG), TOPIC)
         self.assertGreater(len(lines), 3, "the prompt ends at the switch line: it has no lease line")
         self.assertIn(lease, lines[3], "the prompt's fourth line does not tell the lane to run %r" % lease)
+        back = "lease give back %s" % step_lease_name(SLUG)
+        self.assertIn(back, lines[3], "the prompt's fourth line does not tell the lane to give its step lease back with %r" % back)
+        self.assertRegex(lines[3], r"(?i)\bdone\b", "the lease line does not say to give the lease back when the step is done")
         self.assertIn("Do the task.", lines[4:])
         self.assertIn("Touch only lib/fan.py.", lines[4:])
 
@@ -436,6 +439,17 @@ class LaneStartHelper(unittest.TestCase):
         self.assertRegex(rows[0], r"\b3 ?d", "the listed lease does not give its age")
         self.assertNotIn("given-back", run.stderr, "a given-back lease is listed")
         self.assertEqual(json.loads(run.stdout)["source_url"], ORIGIN_URL, "stdout is not the one JSON object of the start")
+        with self.subTest("the started step's own lease is left out"):
+            own = step_lease_name(SLUG)
+            lease_fixture.plant(bare, own, lease_fixture.step_text(own, "session_gamma", TOPIC, 3600))
+            run = self.run_helper(*args, cwd=where)
+            self.assertIn("fan-motor", run.stderr, "scope: the other step's lease is not listed")
+            self.assertNotIn("session_gamma", run.stderr, "the started step's own lease is listed")
+        with self.subTest("a checkout of another repo than the start's lists nothing"):
+            run = self.run_helper(*args, "--repo", "other/repo", cwd=where)
+            self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
+            self.assertNotIn("fan-motor", run.stderr, "a start of another repo lists this checkout's step leases")
+            self.assertIn("unknown", run.stderr.lower(), "a start of another repo printed no unknown line: %r" % run.stderr)
 
     def test_a_failed_lease_read_says_unknown_on_stderr_and_still_prints_the_start(self):
         where = self.lease_checkout(os.path.join(self.work, "no-such-remote.git"), "unreadable")
