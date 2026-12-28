@@ -51,6 +51,7 @@ CLOUD_PEER = "session_peer1"  # a cloud session that sends a peer message
 # The last part of a local `pc/` mail address: the session's CLAUDE_CODE_SESSION_ID, a bare uuid (hooks/mail.py own_addrs).
 CLI_SESSION = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
 OTHER_CLI_SESSION = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+REPLY_ID = "99a2934857cc"  # a mail reply's id
 SELF_ID = "session_01LeaseSelf1"  # a cloud id as the app names it (session_<digit>...), so the lease row's send id is this id
 SELF_ENV = "cse_01LeaseSelf1"  # the remote id override.remote_session_id() reads as SELF_ID
 REMOTE_TRIGGER = "mcp__claude-code-remote__create_trigger"  # the one-time check-in on the remote server: it counts
@@ -1191,6 +1192,64 @@ class MailSendTests(PickFixture, unittest.TestCase):
                               "a mail to %s, not the parent, passed once %s" % (OTHER_ID, label))
         self.assertEqual(refusal(self.mail("cloud/" + PARENT_ID), PARENT_ID), "",
                          "the parent's ack after a mail to it started a new turn")
+
+
+    def mail_wake(self, env):
+        """The records a mail reply leaves in an idle session: the `mail wait` task notification that starts the turn, and
+        the turn start hook's line for the mail, as hooks/mail.py lists and renders it from the cache of `env`."""
+        line = hooks_mail.render(hooks_mail.open_messages(env, hooks_mail.REF, ["cloud/" + SELF_ID], grep_bound=None,
+                                                          log_bound=None), 0)
+        self.assertEqual(sum(REPLY_ID in one for one in line), 1, "scope: the cache does not list the reply: %r" % line)
+        notice = ("<task-notification>\n<task-id>bmailwait1</task-id>\n<summary>Background command \"mail wait\" "
+                  "completed</summary>\n</task-notification>")
+        return [{"type": "user", "isSidechain": False, "origin": {"kind": "task-notification"},
+                 "message": {"role": "user", "content": notice}},
+                {"type": "attachment", "isSidechain": False,
+                 "attachment": {"type": "hook_success", "hookName": "UserPromptSubmit",
+                                "hookEvent": "UserPromptSubmit", "content": "\n".join(line)}}]
+
+    def stop_after_reply(self, name, to, re_id):
+        """The Stop hook's output for a pick mailed to `to`, then the writer's mail reply `re <re_id>` saying "got it",
+        then the reply that offers the pick. With `re_id` None, no reply arrives."""
+        root = self.mail_root(name, FIXTURE_WRITER)
+        acts = self.mail(to)
+        stored = [(to, mail_fixture.MAIL_ID, "Two ways\n", "mail")]
+        replies = []
+        if re_id is not None:
+            sender = "cloud/" + FIXTURE_WRITER
+            replies = [("cloud/" + SELF_ID, REPLY_ID, sender, re_id, "got it")]
+        env = dict(os.environ, **mail_fixture.cache_env(os.path.join(self.run_dir, name + "-cache"), stored, replies))
+        if re_id is not None:
+            acts += self.mail_wake(env)
+        env[REMOTE_ENV] = SELF_ENV
+        records = [trg.human("decide"), *acts, trg.assistant_text(self.reply(self.PICK))]
+        hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
+                "stop_hook_active": False, "cwd": root}
+        run = trg.run_guard(trg.REPORT_GUARD, hook, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout
+
+    def test_ms_red_a_mail_reply_that_names_the_send_is_its_ack(self):
+        # Catches: a mail reply read as a new turn, so a pick mailed to the triage role and answered "got it" by the
+        # page writer is refused as unsent and unconsulted.
+        sent = self.stop_after_reply("role_alone", self.ROLE, None)
+        for guard in ("consult-before-ask", "Pick guard"):
+            self.assertNotIn(guard, sent, "scope: a pick mailed to the triage role with no reply was refused")
+        out = self.stop_after_reply("role_acked", self.ROLE, mail_fixture.MAIL_ID)
+        for guard in ("consult-before-ask", "Pick guard"):
+            with self.subTest(guard=guard):
+                self.assertNotIn(guard, out, "the writer's reply re the sent mail started a turn with no send")
+
+    def test_ms_green_a_mail_reply_that_names_no_counted_send_is_no_ack(self):
+        other = "cloud/" + OTHER_ID
+        rows = (("re another id, after a mail elsewhere", other, "f5e4d3c2b1a0"),
+                ("no re, after a mail elsewhere", other, "-"),
+                ("re the send, but the send was elsewhere", other, mail_fixture.MAIL_ID),
+                ("re another id, after a mail to the triage role", self.ROLE, "f5e4d3c2b1a0"))
+        for n, (label, to, re_id) in enumerate(rows):
+            with self.subTest(reply=label):
+                self.assertIn("consult-before-ask", self.stop_after_reply("noack%d" % n, to, re_id),
+                              "a mail reply %s let the pick pass" % label)
 
 
 class BoxProblemTests(PickFixture, unittest.TestCase):

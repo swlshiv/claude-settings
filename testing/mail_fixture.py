@@ -7,17 +7,21 @@ from pathlib import Path
 MAIL_ID = "0a1b2c3d4e5f"
 
 
-def cache_env(folder, stored=()):
+def cache_env(folder, stored=(), replies=()):
     """The env of a session whose local mail cache, under `folder`, holds `stored`: (address, mail id, body, box), box
-    "mail" for an open mail and "done" for a taken one. MAILBOX_REPO names no store, so a fetch cannot succeed. The cache
+    "mail" for an open mail and "done" for a taken one; and `replies`: (address, mail id, sender, re id or "-", body), each
+    an open mail of kind reply. MAILBOX_REPO names no store, so a fetch cannot succeed. The cache
     is hooks/test_mail.py's Store, a bare repo with the mail ref."""
     hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
     if hooks not in sys.path:
         sys.path.append(hooks)
     from test_mail import Store
+    os.makedirs(folder, exist_ok=True)
     cache = Store(folder, "mail-cache")
     for addr, mid, body, box in stored:
         cache.seed(addr, mid, "request", "cloud/session_me", body, folder=box)
+    for addr, mid, sender, re_id, body in replies:
+        cache.seed(addr, mid, "reply", sender, body, re_id=re_id)
     return {"MAILBOX_CACHE": cache.path, "MAILBOX_REPO": Path(os.path.join(folder, "no-store.git")).as_uri()}
 
 
