@@ -7,6 +7,7 @@ a bare remote's refs/heads/lease/<name>. No case calls
 lease.take: the take on the old code writes no `local:` line, so a fixture built with it would differ from the tree
 the reader reads.
 """
+import json
 import time
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree: the tree of a lease commit, as lease.take writes it
@@ -35,10 +36,14 @@ def released_text(hat):
     return "lease %s\nexpires: 0\nreleased: 1768000000\nby: give" % hat
 
 
-def step_text(name, holder, topic, ago_s):
-    """A step's live lease record with its topic, taken `ago_s` seconds before now."""
+def step_text(name, holder, topic, ago_s, files=None, branch=None):
+    """A step's live lease record with its topic, taken `ago_s` seconds before now. `files` and `branch` add the lines
+    lease.add_files writes, with `touched:` at the same time as `taken:`."""
     taken = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago_s))
-    return "\n".join(["lease " + name, "holder: " + holder, "repo: " + REPO, "taken: " + taken, "topic: " + topic])
+    lines = ["lease " + name, "holder: " + holder, "repo: " + REPO, "taken: " + taken, "topic: " + topic]
+    if files is not None:
+        lines += ["files: " + json.dumps(files), "branch: " + (branch or "lane/fixture"), "touched: " + taken]
+    return "\n".join(lines)
 
 
 def plant(bare, name, text):

@@ -4308,6 +4308,9 @@ GUARD_MODULE_FAMILIES = {
     # option C). Its cases are in hooks/test_guard_inject.py, which CI runs whole. The role-model section holds the cost case
     # for its one search process in a git repo.
     "hooks/guard_inject.py": ["role-model"],
+    # hooks/guard_edit_lease.py records edited files on a step lease and tells the next editor. It refuses nothing. Its cases
+    # are in hooks/test_guard_edit_lease.py; the edit-lease section holds the NotebookEdit case.
+    "hooks/guard_edit_lease.py": ["edit-lease"],
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
     # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",
