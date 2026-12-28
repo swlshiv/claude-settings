@@ -175,26 +175,30 @@ Source: degen record stored-write-queue (a tap changes the screen at once and a 
 ## ux-saves-keep-order
 
 Saves of one thing reach the server in the order of the presses, so the last press is what stays.
-Check: act twice on one thing while the first save is held. Pass when the server gets the two saves in press order.
+Check: act twice on one thing while the first save is held. Pass when the second save goes out only after the first is
+answered. Two saves out at once can arrive in either order.
 Source: banchi `app/src/writeLine.ts` (one save at a time, in press order).
 
 ## ux-refused-save-returns
 
-A refused save puts back what its act changed and says why at that act, so the person can act on it. The other saves go on.
-Check: act twice, then refuse the first save. Pass when the first act is undone on screen with its reason, and the
+A refused save puts back what its act changed and says why, at that act or in a notice that names it, so the person can act
+on it. The other saves go on.
+Check: act on two things, then refuse the first save. Pass when the first act is undone on screen with its reason, and the
 second save still goes out and stands.
 Source: degen record stored-write-queue (a refusal undoes that one change); banchi `app/src/OrdersWalkPane.tsx` (the row
 goes back, with a toast).
 
 ## ux-saved-means-saved
 
-No word or mark says "saved" or "sent" before the server has answered, so the person can trust it.
-Check: hold the save and read the screen. Pass when no such word or mark shows until the answer.
-Source: q_max D-678 (a save note claims only what happened).
+No word or mark says that the server has an act before the server has answered, so the person can trust it.
+Check: hold the save and read the screen. Pass when no "saved", "sent" or "deleted" shows until the answer. A toggle whose
+own name is such a word, such as a bookmark that reads "Saved", may change at the press.
+Source: degen `ChatSaveModel.swift` (the toast says "Chat saved" only when nothing waits to be sent).
 
 ## ux-undo-reaches-unsent
 
-Undo works on an act whose save is still out or not yet sent, so a wrong press costs nothing.
+Where an act offers Undo, the Undo works while the save is still out or not yet sent, so a wrong press costs nothing. An act
+that `ux-wait-has-reason` makes wait is not covered.
 Check: hold the save, act, then undo. Pass when the screen shows the undo at once, and after the answers the server
 holds no trace of the act.
 Source: banchi `docs/specs/undo.md` section 10 (a sale still in the line is cancelled, one in flight is reversed).
@@ -206,7 +210,8 @@ money, a paid run, a send to an outside service such as a shop, a delete with no
 the server can make, such as a sign-in, an import or a preview. The screen says at the press that the act runs, and every other act
 on the screen still works.
 Check: list each act that waits. Pass when each is one of the five and shows that it runs. An act of the first four kinds
-that shows as done before the answer fails. A delete may hide its row at once, and then nothing says "deleted" before the answer.
+that shows as done before the answer fails, with one exception: a delete may hide its row at once, and says "deleted" only
+after the answer.
 Source: degen records stored-copy-first (adding a source and the Telegram login wait) and stored-write-queue (a delete
 hides at once and goes out from the queue).
 
@@ -218,9 +223,10 @@ Source: q_max D-716 (speed has two budgets) and `harness/query-budget.mjs`; banc
 
 ## ux-screen-requests-budgeted
 
-A screen asks each route once when it opens and starts no request that waits on another without need, so it opens in one step.
-Check: a test opens each screen and lists its requests. Pass when no route shows twice, and a request that starts after another one uses its answer.
-Source: q_max D-716 (speed has two budgets); banchi `app/tests/request-budget.spec.ts`.
+A screen asks for each thing once when it opens and starts no request that waits on another without need, so it opens in one step.
+Check: a test opens each screen and lists its requests. Pass when no address, query included, shows twice, and a request that
+starts after another one uses its answer. The next page of a list and a read after a save pass.
+Source: q_max D-716 (speed has two budgets); banchi `app/tests/request-budget.spec.ts` (a cap on the reads a screen makes).
 
 ## Browser and 3D
 

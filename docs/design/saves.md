@@ -14,7 +14,7 @@ what goes back on a refusal is each screen's own.
 
 Hold each save, then press as a person does. Give the test four names for the screen: `act` and `undo` press, `result` is what
 the act shows, and `save` is text that only that act's save holds. `route.fallback()` hands an answered save to the
-repo's own stub.
+repo's own stub. Let a POST that only reads through at once, and leave out a label whose own name is "Saved".
 
 ```ts
 import { expect, test, type Page } from '@playwright/test'
@@ -37,7 +37,9 @@ async function holdSaves(page: Page) {
     await expect.poll(() => held.length, 'a save is out').toBeGreaterThan(0)
     held.shift()?.(refusal)
   }
-  return { sent, answer }
+  /** Lets each save that the page has started reach `sent`: a later request goes through the same handler. */
+  const settle = () => page.evaluate(() => fetch('/?settle').then(() => null, () => null))
+  return { sent, answer, settle }
 }
 
 test('the next act does not wait for a save, and nothing says saved', async ({ page }) => {
@@ -46,7 +48,7 @@ test('the next act does not wait for a save, and nothing says saved', async ({ p
   await expect(result(page, 1)).toBeVisible()
   await act(page, 2)
   await expect(result(page, 2)).toBeVisible()
-  await expect(page.getByText(/\bsaved\b/i)).toHaveCount(0)
+  await expect(page.getByText(/\b(saved|sent)\b/i)).toHaveCount(0)
 })
 
 test('a refused save comes back with its reason, and the next save goes on', async ({ page }) => {
@@ -63,12 +65,14 @@ test('a refused save comes back with its reason, and the next save goes on', asy
   expect(saves.sent[1]).toContain(save(2))
 })
 
-test('undo works while the save is out', async ({ page }) => {
+test('undo works while the save is out, and the two saves go in order', async ({ page }) => {
   const saves = await holdSaves(page)
   await act(page, 1)
   await expect.poll(() => saves.sent.length, 'the save is out').toBe(1)
   await undo(page, 1)
   await expect(result(page, 1)).toBeHidden()
+  await saves.settle()
+  expect(saves.sent, 'the undo waits for the save before it').toHaveLength(1)
   await saves.answer()
   await saves.answer()
   expect(saves.sent, 'the save, then the save that takes it back').toHaveLength(2)
@@ -82,5 +86,5 @@ hold the answer in the test's own `URLProtocol` stub and make the same three che
 
 - Trips of a route: run it on N rows and on 2N rows, and count the database calls. Fail when the count grows. Examples:
   q_max `harness/query-budget.mjs`, banchi `harness/tests/t7/read_budget.py`.
-- Requests of a screen: open it, list its requests, and fail when a route shows twice. Example: banchi
-  `app/tests/request-budget.spec.ts`.
+- Requests of a screen: open it, list its requests, and fail when one address shows twice. Example: banchi
+  `app/tests/request-budget.spec.ts`, which also caps the reads that are out at once.
