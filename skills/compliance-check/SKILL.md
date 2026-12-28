@@ -164,7 +164,7 @@ The reviewer of the child's pull request runs strict again on the same head, and
 
 ## 4. Scorecard
 
-One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts:
+One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts. A warning group (Fixed-wait) gets no line:
 
 ```
 <Group>: <in shape | partial | out | parent-covered | not rolled out | n/a | unknown> - <finding> (<file:line or command>)
