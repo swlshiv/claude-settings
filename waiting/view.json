@@ -1277,6 +1277,36 @@
       ],
       "title": "Add the checks key on the Windows PC"
     },
+    "rotate-gh-token": {
+      "added": "2026-12-28T01:19:00Z",
+      "command": {
+        "mac": "gh auth login -h github.com -p https -w",
+        "powershell": "gh auth login -h github.com -p https -w"
+      },
+      "context": "Goal: nobody who can read your Mac's files or process list can act as your GitHub account shivinate7.\nThe fix that keeps a new token out of the process list is now released, so you can do this.\nThe old token stays exposed until you replace it.\nPick a quiet moment: revoking may also sign out the same tool on your other machines.\nWhy yours: revoking and signing in need your login.",
+      "home": "step rotate-gh-token-shivinate7",
+      "kind": "task",
+      "links": [
+        {
+          "label": "Authorized OAuth apps",
+          "url": "https://github.com/settings/applications"
+        }
+      ],
+      "minutes": 5,
+      "n": 1262,
+      "rank": 1,
+      "rankAt": "2026-12-28T01:19:00Z",
+      "rankWhy": "A live token is exposed until you do this.",
+      "repo": "swlshiv/claude-settings",
+      "short": "Rotate gh token",
+      "status": "open",
+      "steps": [
+        "Open the link below, find GitHub CLI and revoke it, signed in as shivinate7.",
+        "Paste the command below and finish the sign-in in the browser.",
+        "Restart any session you started before this, so it drops the old token."
+      ],
+      "title": "Replace your GitHub command line token"
+    },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (ruling): decisions/pr-close-needs-reason (time unknown), may be stale: it quotes your Dec 26 comment on this card, and the mechanical gap it put first is now closed.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.\nThe trial run you asked for wrote nothing and had no read errors.",
@@ -1392,8 +1422,8 @@
       "rankWhy": "It cannot be undone and has a set time.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts, the waiting page leaves claude.ai",
-      "replied": "2026-12-28T01:03:55Z",
-      "reply": "The page code has not strayed: I compared this page with the file the new host serves, and they match apart from the wrapper, the title, your roadmap data and four mockups. For a parallel copy, the new host reads this page's git copy, which is saved after every change, with Send off until you approve. I asked the page move session to fill in its Status and design views and give you the link here.",
+      "replied": "2026-12-28T01:19:00Z",
+      "reply": "The side by side copy already runs: https://waiting-page.shivamsemwal01.workers.dev/?addr=repo/swlshiv-claude-settings . It updates itself from the git copy within 30 seconds of each save, with Send off. Its code matches this page. Its Status tab is still from Dec 24; I am building a fresh one now. No picture shows because no open card has one. Nothing starts at 05:00 unless you say yes; look at both, then say yes for whichever morning suits you.",
       "repo": "swlshiv/claude-settings",
       "short": "Switch this page?",
       "shown": [

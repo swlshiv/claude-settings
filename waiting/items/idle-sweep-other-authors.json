@@ -5,7 +5,6 @@
   "context": "Goal: your merge queue stays clear of failing pull requests without touching work that is not yours\nProblem (goal): the daily pass drafts any long-failing pull request in a repo you can push to, whoever opened it\nBased on (read): merge/idle_prs.py:12\nDeparts from: main drafts and comments on any author's idle failing pull request \u2014 only pull requests from your accounts\nWaiting on: nothing stopped; a session builds it after your answer",
   "home": "idle-sweep-other-authors",
   "kind": "decision",
-  "lane": "sweep-and-proof-line",
   "lastAnswer": {
     "at": "2026-12-27T21:57:57.937Z",
     "choice": "a",

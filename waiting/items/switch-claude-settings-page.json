@@ -37,8 +37,8 @@
   "rankWhy": "It cannot be undone and has a set time.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts, the waiting page leaves claude.ai",
-  "replied": "2026-12-28T01:03:55Z",
-  "reply": "The page code has not strayed: I compared this page with the file the new host serves, and they match apart from the wrapper, the title, your roadmap data and four mockups. For a parallel copy, the new host reads this page's git copy, which is saved after every change, with Send off until you approve. I asked the page move session to fill in its Status and design views and give you the link here.",
+  "replied": "2026-12-28T01:19:00Z",
+  "reply": "The side by side copy already runs: https://waiting-page.shivamsemwal01.workers.dev/?addr=repo/swlshiv-claude-settings . It updates itself from the git copy within 30 seconds of each save, with Send off. Its code matches this page. Its Status tab is still from Dec 24; I am building a fresh one now. No picture shows because no open card has one. Nothing starts at 05:00 unless you say yes; look at both, then say yes for whichever morning suits you.",
   "repo": "swlshiv/claude-settings",
   "short": "Switch this page?",
   "shown": [

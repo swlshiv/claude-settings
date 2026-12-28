@@ -4,7 +4,6 @@
   "context": "Goal: programs that list what is running cannot read your GitHub token.\nProblem (risk): the fix ends an automatic PowerShell login that you approved, so may it merge?\nBased on (notes): the open fix says the token now shows in the list of running commands.\nBased on (notes): the fix keeps the token in a protected file, which PowerShell cannot read the login from.\nBased on (notes): after the fix, PowerShell uses whichever GitHub account is active.\nDeparts from: main gives PowerShell each session's own account \u2014 a yes ends that.\nWaiting on: the token fix cannot merge; a session updates, reviews and merges it on your yes.",
   "home": "gh-token-out-of-process-arguments",
   "kind": "decision",
-  "lane": "gh-token-out-of-args",
   "lastAnswer": {
     "at": "2026-12-27T21:55:26.536Z",
     "choice": "a",
