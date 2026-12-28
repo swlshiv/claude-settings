@@ -911,14 +911,14 @@ class RunStepBinding(unittest.TestCase):
         self.assertTrue(has_value(bound[0], MATRIX_FILES), "the Linux run step does not read matrix.files")
 
     def run_one_linux_file(self, step, path, command):
-        """(process, recorded lines, verdict calls) of the Linux run step for a one-file shard: `path` with its `command` as the
-        selector writes it, the step's matrix values read from that shard's entry."""
+        """(process, recorded lines, verdict calls, items) of the Linux run step for the first Linux shard of a one-file pick: `path` with
+        its `command` as the selector writes it, the step's matrix values and the items (the file, or its parts) read from that entry."""
         sel = selector_outputs([], [], [path], {path: command})
         entry = next((e for e in entries_of(sel["matrix"]) if e.get("os") == LINUX_OS), None)
         self.assertIsNotNone(entry, f"the selector wrote no Linux entry for {path}: {sel['matrix']}")
         outputs = job_outputs(job_block(read_lane(), "touched"))
         env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(step).items()}
-        return run_step(step, env_values, "Linux")
+        return (*run_step(step, env_values, "Linux"), json.loads(entry["files"]))
 
     def test_the_linux_run_step_runs_only_its_shards_list(self):
         bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
@@ -939,7 +939,7 @@ class RunStepBinding(unittest.TestCase):
         for modules in (["hooks/guard_core.py"], ["hooks/guard_core.py", "hooks/guard_stream.py"]):
             with self.subTest(arm="modules", modules=modules):
                 command = " ".join([LINUX_CMD, "--modules", *modules])
-                proc, recorded, calls = self.run_one_linux_file(bound[0], REACHED_SUITE, command)
+                proc, recorded, calls, _ = self.run_one_linux_file(bound[0], REACHED_SUITE, command)
                 self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode} for {command!r}: {proc.stdout.strip()}")
                 want = f"{LINUX_CMD} {REACHED_SUITE} --modules {' '.join(modules)}"
                 self.assertEqual(recorded, [want], "the Linux run step does not pass the --modules paths after the file")
@@ -955,10 +955,13 @@ class RunStepBinding(unittest.TestCase):
         )
         for label, command in refusals:
             with self.subTest(refusal=label):
-                proc, recorded, calls = self.run_one_linux_file(bound[0], REACHED_SUITE, command)
+                proc, recorded, calls, items = self.run_one_linux_file(bound[0], REACHED_SUITE, command)
+                self.assertEqual({item.split("::")[0] for item in items}, {REACHED_SUITE},
+                                 f"the shard holds other items than {REACHED_SUITE} and its parts: {items}")
                 self.assertEqual(proc.returncode, 1, f"the Linux run step exits {proc.returncode}, not 1, for {label} in {command!r}")
-                self.assertIn(f"FAIL {REACHED_SUITE} (exit 1)", proc.stdout,
-                              f"the Linux run step does not name {REACHED_SUITE} as failed for {label}: {proc.stdout.strip()}")
+                self.assertEqual([line for line in proc.stdout.splitlines() if line.startswith("FAIL ")],
+                                 [f"FAIL {item} (exit 1)" for item in items],
+                                 f"the Linux run step does not name each item of its shard as failed for {label}: {proc.stdout.strip()}")
                 self.assertEqual(recorded, [], f"the Linux run step ran {REACHED_SUITE} for {label}: {recorded}")
                 self.assertFalse(os.path.exists(sentinel), f"the Linux run step ran the command substitution in {command!r}")
 

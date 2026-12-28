@@ -748,6 +748,50 @@ class T(unittest.TestCase):
         """Control for the progress rows: a percent at the end does not make an ordinary line a progress row."""
         self.assert_fake_repeat_stop(["waiting for the server [ 45%]\n", 0.5] * 40)
 
+    def test_hang_stop_finished_test_lines_alike_but_for_digits_are_not_stopped(self):
+        """One test run over and over is healthy: each line that says a test case finished is new, though it differs from the last
+        only in digits, and though each is printed after a started line that repeats (decision hang-stop)."""
+        started = "Test Case '-[SimTests testTap]' started (iteration %d).\n"
+        shapes = {"XCTest passed": "Test Case '-[SimTests testTap]' passed (%d.234 seconds).\n",
+                  "XCTest failed": "Test Case '-[SimTests testTap]' failed (%d.234 seconds).\n",
+                  "XCTest skipped": "Test Case '-[SimTests testTap]' skipped (%d.234 seconds).\n",
+                  "xcodebuild on a device": "Test case 'SimTests.testTap()' passed on 'iPhone 18 Pro' (%d.234 seconds)\n",
+                  "Swift Testing passed": "\u2714 Test \"taps the row\" passed after %d.123 seconds.\n",
+                  "Swift Testing failed": "\u2718 Test tapsTheRow() failed after %d.123 seconds with 1 issue.\n",
+                  "Swift Testing in colour": "\x1b[92m\u2714\x1b[0m Test tapsTheRow() passed after %d.123 seconds.\n",
+                  "Swift Testing run summary": "\u2714 Test run with 1 test in 1 suite passed after %d.123 seconds.\n"}
+        for shape, line in shapes.items():
+            with self.subTest(shape=shape):
+                self.assert_fake_runs_to_end([x for i in range(40) for x in (started % i, 0.5, line % i)],
+                                             "finished test cases were counted as repeats")
+
+    def test_hang_stop_started_test_lines_alone_are_stopped(self):
+        """Control. A loop that starts tests and finishes none is a hang."""
+        lines = {"XCTest": "Test Case '-[SimTests testTap]' started (iteration %d).\n",
+                 "Swift Testing": "\u25c7 Test \"taps the row\" started (iteration %d).\n"}
+        for shape, line in lines.items():
+            with self.subTest(shape=shape):
+                self.assert_fake_repeat_stop([x for i in range(40) for x in (line % i, 0.5)])
+
+    def test_hang_stop_a_line_that_only_mentions_passed_is_stopped(self):
+        """Control. A repeated line with "passed" but no finished test case's seconds figure in its place stays a repeat."""
+        lines = {"prose": "retrying %d: last run passed\n",
+                 "no seconds figure": "Test Case '-[SimTests testTap]' passed (attempt %d).\n",
+                 "seconds in another sentence": "health check passed, retry in %d seconds\n"}
+        for name, line in lines.items():
+            with self.subTest(line=name):
+                self.assert_fake_repeat_stop([x for i in range(40) for x in (line % i, 0.5)])
+
+    def test_hang_stop_repeats_after_the_last_finished_test_are_stopped(self):
+        """Control. Finished lines hold the stop off only while they come: once they end, lines that only repeat are stopped."""
+        names = "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima".split()
+        finished = [x for name in names for x in ("Test Case '-[SimTests test%s]' passed (1.234 seconds).\n" % name, 0.5)]
+        stop, now, end, out, _, _ = self.fake_run(finished + ["retry failed\n", 0.5] * 40)
+        self.assertIsNotNone(stop, "repeats after the last finished test were not stopped")
+        self.assertEqual(stop[2:], (_nowindow.REPEAT_WORDS,), "the stop is not the repeat stop")
+        self.assertGreater(now, len(names) * 0.5, "stopped while test cases were still finishing")
+        self.assertLess(now, end, "the repeating loop ran to its end before the stop")
+
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_stop_waits_for_cpu_to_go_still_too(self):
         """The child prints once, burns CPU silently for 3 s, then sits idle. At N = 2 s the stop needs the CPU still for

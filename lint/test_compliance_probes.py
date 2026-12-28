@@ -5574,6 +5574,40 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
             other = self.flow(self.job(steps=self.STEP.replace("@stable", "@0123abc")))
             line = self.item(self.child(other))[2]
             self.assertTrue(line.startswith("  edited-tests: pass - ") and line.endswith("(%s)" % self.TOUCHED), line)
+        with self.subTest(case="the merge tool reads the sharded jobs' check names"):
+            self.judged_by_the_merge_tool(sharded)
+
+    def judged_by_the_merge_tool(self, block, parts=2):
+        """The check names `block`'s jobs get, read from its own YAML with `parts` matrix legs, judged by the merge tool's draft_run_state:
+        green parts pass, a failed part stops and a running part waits. The job named `touched` only counts and needs nothing."""
+        sys.path.append(os.path.join(os.path.dirname(HERE), "merge"))  # appended, so no merge module shadows a lint module
+        from test_merge import DraftRunReads, draft_row  # the one home of the scripted check-run read and row
+        pieces = re.split(r"^  ([\w-]+):\n", block.split("\njobs:\n", 1)[1] if "\njobs:\n" in block else block.split("jobs:\n", 1)[1], flags=re.M)
+        names, counting = [], None
+        for key, body in zip(pieces[1::2], pieces[2::2]):
+            named = re.search(r"^    name: (.+)$", body, re.M)
+            matrix = re.search(r"^      matrix:", body, re.M)
+            for leg in range(1, parts + 1 if matrix else 2):
+                if named:
+                    name = re.sub(r"\$\{\{ *matrix\.\w+ *\}\}", str(leg), named.group(1).strip())
+                    name = re.sub(r"\$\{\{ *strategy\.job-total *\}\}", str(parts), name)
+                else:
+                    name = "%s (%d)" % (key, leg) if matrix else key  # as GitHub names an unnamed matrix leg
+                names.append(name)
+                if name == "touched":
+                    counting = body
+        sha = "c" * 40
+
+        def judged(last_conclusion="success", last_status="completed"):
+            rows = [draft_row(name, job=at) for at, name in enumerate(names, 1)]
+            rows[-1] = draft_row(names[-1], last_conclusion, last_status, job=len(names))
+            return DraftRunReads({sha: rows}, []).draft_run_state(sha)[0]
+
+        got = {"green parts": judged(), "a failed part": judged("failure"), "a running part": judged(last_status="in_progress")}
+        self.assertEqual(got, {"green parts": "pass", "a failed part": "fail", "a running part": "wait"},
+                         "the merge tool does not judge the published check names %s" % names)
+        self.assertNotIn("needs:", counting, "the `touched` job waits on another job, so its check is late")
+        self.assertNotIn(self.ACTION.split("@")[0], counting, "the `touched` job runs tests, so it does not only count")
 
     def test_the_item_follows_the_rollup_items_and_reads_every_workflow(self):
         inside = self.swap(self.green(), "  all-jobs-passed:\n", self.job() + "  all-jobs-passed:\n")

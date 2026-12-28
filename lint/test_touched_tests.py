@@ -3128,12 +3128,14 @@ class ReachedSuiteList(SelectorBase):
     SUITE = "hooks/test_checks_never_raise.py"
 
     def linux_commands(self, outputs, suite):
-        """The command that each ubuntu-latest matrix entry listing `suite` holds for it. Fails by name when no entry lists it."""
+        """The command that each ubuntu-latest matrix entry holds for each item of `suite` (the path, or a part `path::...`).
+        Fails by name when no entry lists it."""
         self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
         commands = []
         for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
-            if entry.get("os") == "ubuntu-latest" and suite in self.json_list(entry.get("files", "[]"), "files"):
-                commands.append(self.json_value(entry.get("commands", "{}"), "commands").get(suite))
+            if entry.get("os") == "ubuntu-latest":
+                held = self.json_value(entry.get("commands", "{}"), "commands")
+                commands += [held.get(item) for item in self.json_list(entry.get("files", "[]"), "files") if item.split("::")[0] == suite]
         self.assertTrue(commands, f"no Linux matrix entry lists {suite}: {outputs.get('matrix')}")
         return commands
 
@@ -3145,9 +3147,30 @@ class ReachedSuiteList(SelectorBase):
             self.assertEqual(sorted(named), sorted(changed),
                              f"the --modules argument of {suite} is not the changed modules {sorted(changed)}: {command!r}")
 
+    def assert_run_lines_name_modules(self, outputs, suite, changed):
+        """Run the Linux run step on each entry that holds an item of `suite`: each line that runs the suite names the `changed`
+        modules after `--modules`, since a command in the map narrows nothing when the step drops its words."""
+        step = lane.named_run_step(lane.read_lane(), LEG_STEPS["ubuntu-latest"][0])
+        self.assertIsNotNone(step, "the run job has no Linux run step")
+        lines, items = [], 0
+        for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
+            held = [i for i in self.json_list(entry.get("files", "[]"), "files") if i.split("::")[0] == suite]
+            if entry.get("os") != "ubuntu-latest" or not held:
+                continue
+            items += len(held)
+            values = {k: lane.resolve(v, {}, entry, outputs) for k, v in lane.step_env(step).items()}
+            values["VERDICT_LOG"] = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "verdict.log")
+            proc, ran, _ = lane.run_step(step, values, "Linux")
+            self.assertEqual(proc.returncode, 0, f"the Linux run step is red on {entry['files']}:\n{proc.stdout}{proc.stderr}")
+            lines += [line for line in ran if suite in line.split()]
+        self.assertEqual(len(lines), items, f"the Linux run step does not run each item of {suite} once: {lines}")
+        for line in lines:
+            self.assertEqual(sorted(modules_named(line) or []), sorted(changed),
+                             f"the Linux run step runs {suite} without the changed modules after --modules: {line!r}")
+
     def test_a_changed_guard_module_names_each_changed_module_in_the_suite_command(self):
         """A touched or deleted guard module gives the never-raise suite a Linux entry whose command carries `--modules` with exactly the
-        changed modules. The suite is reached, not edited, so it runs on Linux only."""
+        changed modules, and the Linux run step passes them on to each part. The suite is reached, not edited, so it runs on Linux only."""
         changed = ["hooks/guard_core.py", "hooks/guard_stream.py"]
         base = with_checks({**{module: "old\n" for module in changed}, self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
         with self.subTest(arm="touched"):
@@ -3155,6 +3178,7 @@ class ReachedSuiteList(SelectorBase):
             for module in changed:
                 self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
             self.assert_modules(outputs, self.SUITE, changed)
+            self.assert_run_lines_name_modules(outputs, self.SUITE, changed)
         with self.subTest(arm="deleted"):
             outputs, stdout = self.run_outputs(base, delete=["hooks/guard_stream.py"])
             self.assertIn("deleted hooks/guard_stream.py", stdout, "the selector did not read the delete of hooks/guard_stream.py")
@@ -3190,7 +3214,7 @@ class ReachedSuiteList(SelectorBase):
         base = with_checks({self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
         outputs, stdout = self.run_outputs(base, {self.SUITE: "new\n"})
         self.assertIn(f"touched {self.SUITE}", stdout, f"the selector did not read the change to {self.SUITE}, so this case probes nothing")
-        self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
+        self.assertEqual(set(self.linux_commands(outputs, self.SUITE)), {"python3"},
                          f"an edited {self.SUITE} does not keep the interpreter of its checks.yml job: {outputs.get('matrix')}")
 
     def suite_fuzzed_modules(self):
@@ -3226,7 +3250,7 @@ class ReachedSuiteList(SelectorBase):
         outputs, stdout = self.run_outputs(base, {guard: "new\n", self.SUITE: "new\n"})
         for path in (guard, self.SUITE):
             self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
-        self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
+        self.assertEqual(set(self.linux_commands(outputs, self.SUITE)), {"python3"},
                          f"an edit to {self.SUITE} with a guard module changed does not run the suite whole on Linux: {outputs.get('matrix')}")
 
 
@@ -3382,8 +3406,9 @@ class MacShardSplit(SelectorBase):
 
     def mac_leg(self, picks, seconds):
         """-> (macOS matrix entries, each entry's files, commands_macos) that write_outputs gives the macOS pick `picks`, read with a
-        fixture table whose `files` rows are `seconds` ({path: s}); a path with no row is unlisted."""
-        table = {"windows_unlisted_s": 60, "files": {p: {"s": s} for p, s in seconds.items()}, "windows_units": {}}
+        fixture table whose `files` rows are `seconds` ({path: s, or the whole row}); a path with no row is unlisted."""
+        rows = {p: s if isinstance(s, dict) else {"s": s} for p, s in seconds.items()}
+        table = {"windows_unlisted_s": 60, "files": rows, "windows_units": {}}
         module = self.use_table(json.dumps(table))
         printed = io.StringIO()
         with mock.patch.dict(os.environ), contextlib.redirect_stdout(printed):
@@ -3406,6 +3431,15 @@ class MacShardSplit(SelectorBase):
         self.assertEqual(sorted(shards), [[files[0], files[3]], [files[1], files[2], files[4]]],
                          f"the macOS shards are not the balance by seconds: {shards}")
         self.assertEqual(commands, {p: "python3" for p in files}, "commands_macos does not name each file's command")
+
+    def test_a_rows_macos_seconds_balance_the_macos_shards(self):
+        """A row's `macos_s` is its macOS time; a row with none counts its `s`. By `s` alone the first file takes a shard by itself,
+        by the macOS times the third one does."""
+        files = ["lint/test_w%02d.py" % i for i in range(4)]
+        rows = dict(zip(files, ({"s": 100}, {"s": 90}, {"s": 10, "macos_s": 700}, {"s": 5, "macos_s": 500})))
+        _, shards, _ = self.mac_leg(files, rows)
+        self.assertEqual(sorted(shards), [[files[0], files[1], files[3]], [files[2]]],
+                         f"the macOS shards are not the balance by the rows' macos_s: {shards}")
 
     def test_every_macos_pick_of_two_or_more_files_splits_and_one_file_stays_one_job(self):
         """As the Windows leg does: no cut-off on the seconds a split saves. One file cannot be divided."""
@@ -3519,8 +3553,11 @@ class ClassShardRunner(SelectorBase):
 
 MAIN_RUN = "merge/test_merge_main_run.py"  # sharded by MERGE_SHARD, about 32 min whole on Windows
 PROBES_SUITE = "lint/test_compliance_probes.py"  # sharded by COMPLIANCE_SHARD, about 39 min whole on Linux
+REPORT_SUITE = "lint/test_report_guard.py"  # sharded by REPORT_GUARD_SHARD, the longest file of the macOS leg
+NEVER_RAISE_SUITE = "hooks/test_checks_never_raise.py"  # sharded by NEVER_RAISE_SHARD, which cuts its inputs, not unittest cases
 ROOT = os.path.dirname(HERE)
 LEG_STEPS = {"windows-latest": (lane.WINDOWS_STEP, "Windows"), "ubuntu-latest": ("Run the touched Linux tests", "Linux")}
+ALL_STEPS = {**LEG_STEPS, "macos-latest": (lane.MACOS_STEP, "macOS")}
 SPLIT_CHECKS = ("name: fixture checks\non: pull_request\njobs:\n"
                 "  windows:\n    runs-on: windows-latest\n    steps:\n"
                 f"      - env:\n          MERGE_SHARD: 1/10\n        run: python {MAIN_RUN}\n"
@@ -3529,9 +3566,21 @@ SPLIT_CHECKS = ("name: fixture checks\non: pull_request\njobs:\n"
                 f"      - env:\n          COMPLIANCE_SHARD: 1/4\n        run: python3 {PROBES_SUITE}\n")
 SMALL_SPLIT = ["lint/test_small_%s.py" % c for c in "abcd"]
 # Put on PYTHONPATH as sitecustomize.py: unittest.main writes the ids of the tests it would run to $SHARD_RECORD and runs none. So a
-# run of a real test file, under whatever switch or runner the step gives it, records its own listing in place of running it.
+# run of a real test file, under whatever switch or runner the step gives it, records its own listing in place of running it. A suite
+# with its own main() that cuts inputs (shards.cut_shard with unit="input") records the input indexes its shard keeps.
 LISTER = """import os
+import sys
 import unittest
+sys.path.append(@TESTING@)
+import shards
+
+def list_inputs(items, value, var, unit="item", count=True, cut=shards.cut_shard):
+    kept = cut(items, value, var, unit=unit, count=count)
+    if unit == "input" and os.environ.get("SHARD_RECORD"):
+        with open(os.environ["SHARD_RECORD"], "a", encoding="utf-8") as f:
+            f.writelines("input %d\\n" % i for i in kept)
+        raise SystemExit(0)
+    return kept
 
 def list_tests(program):
     def walk(suite):
@@ -3543,6 +3592,7 @@ def list_tests(program):
 
 if os.environ.get("SHARD_RECORD"):
     unittest.TestProgram.runTests = list_tests
+    shards.cut_shard = list_inputs
 """
 
 
@@ -3569,7 +3619,7 @@ class ShardedFileSplit(SelectorBase):
     def lister_env(self):
         """-> (the env that makes a python run list its tests, the record file), in a new folder of this run."""
         folder = tempfile.mkdtemp(dir=self.run_dir)
-        write(folder, "sitecustomize.py", LISTER)
+        write(folder, "sitecustomize.py", LISTER.replace("@TESTING@", repr(os.path.join(ROOT, "testing"))))
         record = os.path.join(folder, "record.txt")
         return {"PYTHONPATH": folder, "SHARD_RECORD": record, "TMPDIR": folder, "PYTHONDONTWRITEBYTECODE": "1"}, record
 
@@ -3587,7 +3637,7 @@ class ShardedFileSplit(SelectorBase):
     def assert_parts_hold_each_case_once(self, outputs, runner, path, files=None):
         """Run the leg's run step on each entry's items of `path`, and compare the tests listed with the file's whole listing. `files`
         ({path: text}) are fixture test files; with none, the step runs on the real tree (each top folder linked, bin apart)."""
-        step_name, runner_os = LEG_STEPS[runner]
+        step_name, runner_os = ALL_STEPS[runner]
         step = lane.named_run_step(lane.read_lane(), step_name)
         self.assertIsNotNone(step, f"the run job has no step {step_name!r}")
 
@@ -3627,9 +3677,13 @@ class ShardedFileSplit(SelectorBase):
         self.assertEqual(sorted(ran), whole, f"the parts of {path} on {runner_os} do not run each case of the file exactly once")
 
     def plan(self, *paths):
-        """The selector's outputs for a draft that edits `paths`, each run by SPLIT_CHECKS or a plain Windows and Linux job."""
-        checks = SPLIT_CHECKS + "".join(f"      - run: python3 {p}\n" for p in paths if p in SMALL_SPLIT)
+        """The selector's outputs for a draft that edits `paths`. SPLIT_CHECKS runs the two sharded suites. A small file has a plain
+        Windows, Linux and macOS job, NEVER_RAISE_SUITE a Linux one and REPORT_SUITE a macOS one."""
+        linux = (*SMALL_SPLIT, NEVER_RAISE_SUITE)
+        checks = SPLIT_CHECKS + "".join(f"      - run: python3 {p}\n" for p in paths if p in linux)
         checks = checks.replace("  linux:\n", "".join(f"      - run: python {p}\n" for p in paths if p in SMALL_SPLIT) + "  linux:\n")
+        checks += "  macos:\n    runs-on: macos-latest\n    steps:\n" + "".join(
+            f"      - run: python3 {p}\n" for p in paths if p in (*SMALL_SPLIT, REPORT_SUITE))
         base = with_checks({p: "x = 1\n" for p in paths}, checks)
         return self.run_outputs(base, {p: "x = 2\n" for p in paths})[0]
 
@@ -3649,10 +3703,21 @@ class ShardedFileSplit(SelectorBase):
         self.assert_on_every_runner(outputs, "ubuntu-latest", PROBES_SUITE, "LINUX_SHARDS")
         self.assert_parts_hold_each_case_once(outputs, "ubuntu-latest", PROBES_SUITE)
 
+    def test_an_edited_report_guard_suite_runs_over_every_macos_runner(self):
+        outputs = self.plan(REPORT_SUITE)
+        self.assert_on_every_runner(outputs, "macos-latest", REPORT_SUITE, "MACOS_SHARDS")
+        self.assert_parts_hold_each_case_once(outputs, "macos-latest", REPORT_SUITE)
+
+    def test_an_edited_never_raise_suite_runs_over_every_linux_runner(self):
+        outputs = self.plan(NEVER_RAISE_SUITE)
+        self.assert_on_every_runner(outputs, "ubuntu-latest", NEVER_RAISE_SUITE, "LINUX_SHARDS")
+        self.assert_parts_hold_each_case_once(outputs, "ubuntu-latest", NEVER_RAISE_SUITE)
+
     def test_a_draft_of_both_long_suites_and_small_files_keeps_each_in_the_plan_once(self):
-        outputs = self.plan(MAIN_RUN, PROBES_SUITE, *SMALL_SPLIT)
+        outputs = self.plan(MAIN_RUN, PROBES_SUITE, REPORT_SUITE, NEVER_RAISE_SUITE, *SMALL_SPLIT)
         include = self.json_value(outputs["matrix"], "matrix")["include"]
-        for runner, long_suite in (("windows-latest", MAIN_RUN), ("ubuntu-latest", PROBES_SUITE)):
+        for runner, long_suite in (("windows-latest", MAIN_RUN), ("ubuntu-latest", PROBES_SUITE),
+                                   ("ubuntu-latest", NEVER_RAISE_SUITE), ("macos-latest", REPORT_SUITE)):
             held = [f for e in include if e["os"] == runner for f in self.json_list(e["files"], "files")]
             small = sorted(f for f in held if f.split("::")[0] in SMALL_SPLIT)
             self.assertEqual(small, SMALL_SPLIT, f"the {runner} jobs do not hold each small file exactly once: {held}")
@@ -3700,18 +3765,26 @@ class ShardedFileSplit(SelectorBase):
         for path, var in named:
             with self.subTest(file=path, shard=var):
                 with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-                    calls = [n for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.Call)]
-                read = [c.args[0].value for c in calls if getattr(c.func, "attr", getattr(c.func, "id", None)) == "shard_loader"
-                        and c.args and isinstance(c.args[0], ast.Constant)]
-                self.assertIn(var, read, f"{path} passes shard_loader {read}, not {var}: each part would run the whole file")
+                    tree = ast.parse(f.read())
+                calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+                # The variable is shard_loader's first argument, or, for a suite with its own main(), cut_shard's third; either may
+                # be a module constant.
+                consts = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                          for t in n.targets if isinstance(t, ast.Name)}
+                at = {"shard_loader": 0, "cut_shard": 2}
+                args = [c.args[at[name]] for c in calls if (name := getattr(c.func, "attr", getattr(c.func, "id", None))) in at
+                        and len(c.args) > at[name]]
+                read = [a.value if isinstance(a, ast.Constant) else consts.get(getattr(a, "id", None)) for a in args]
+                self.assertIn(var, read, f"{path} gives the shard helper {read}, not {var}: each part would run the whole file")
 
     def fixture_plan(self, path, row):
-        """-> (write_outputs's outputs for the Windows and Linux pick `path` with the seconds table's `files` row `row`, {path: text})."""
+        """-> (write_outputs's outputs for the Windows, macOS and Linux pick `path` with the seconds table's `files` row `row`, {path: text})."""
         module = self.use_table(json.dumps({"windows_unlisted_s": 60, "files": {path: row}, "windows_units": {}}))
         printed = io.StringIO()
         with mock.patch.dict(os.environ), contextlib.redirect_stdout(printed):
             os.environ.pop("GITHUB_OUTPUT", None)  # unset, so write_outputs prints its lines
-            module.write_outputs([path], [], {"windows": {path: "python"}, "macos": {}, "linux": {path: "python3"}}, [path])
+            module.write_outputs([path], [path], {"windows": {path: "python"}, "macos": {path: "python3"},
+                                                  "linux": {path: "python3"}}, [path])
         text = shard_fixture_text().replace("unittest.main()", "unittest.main(testLoader=shard_loader('THIRD_SHARD'))").replace(
             "import unittest\n", "import sys\nimport unittest\n"
             "sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'testing'))\n"
@@ -3721,7 +3794,8 @@ class ShardedFileSplit(SelectorBase):
     def test_a_third_file_splits_from_its_table_row_alone(self):
         path = "zz/test_third.py"
         outputs, files = self.fixture_plan(path, {"s": 900, "shard": "THIRD_SHARD"})
-        for runner, constant in (("windows-latest", "WINDOWS_SHARDS"), ("ubuntu-latest", "LINUX_SHARDS")):
+        for runner, constant in (("windows-latest", "WINDOWS_SHARDS"), ("ubuntu-latest", "LINUX_SHARDS"),
+                                 ("macos-latest", "MACOS_SHARDS")):
             with self.subTest(leg=runner):
                 self.assert_on_every_runner(outputs, runner, path, constant)
                 self.assert_parts_hold_each_case_once(outputs, runner, path, files)
@@ -3729,7 +3803,7 @@ class ShardedFileSplit(SelectorBase):
     def test_a_long_file_with_no_switch_in_its_row_stays_whole(self):  # the control of the third-file case: the same file and seconds
         path = "zz/test_third.py"
         outputs, files = self.fixture_plan(path, {"s": 900})
-        for runner in LEG_STEPS:
+        for runner in ALL_STEPS:
             with self.subTest(leg=runner):
                 self.assertEqual([json.loads(e["files"]) for e in self.entries(outputs, runner, path)], [[path]],
                                  f"a file with no switch is not one whole item: {outputs['matrix']}")

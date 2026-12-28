@@ -101,7 +101,7 @@ NAMED_FIXTURELESS = (
     "handoff-unread: install-hooks-whole: a missing reread_check's refusal names install.sh as the fix",
     'handoff-unread: install-hooks-whole: a guard copy without swlshiv_precompaction.py refuses as guard-crash, never allows',
     # s40805-role-model.py
-    'role-model: the no-model refusal stays under an owner override, and spends none',
+    'role-model: an owner override lifts the no-model refusal once',
     # s42840-simulator.py, which makes each one a skip row on Windows
     "simulator: the lease read writes nothing: a dead lease is refused and sim-lease's files keep their bytes",
     "lease names: a duo take resolves slot 1 and slot 2 each to its own device's udid",
