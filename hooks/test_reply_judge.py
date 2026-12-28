@@ -78,7 +78,7 @@ NEW_FINDING_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_FINDING_
 NEW_WAIT_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_WAIT_RULE,
                              "reason": NEW_WAIT_REASON}]})
 # The program names of the claude call (claude.EXE on Windows: the resolved path of the CLI). One home: the child-process
-# stub below is built from it, and the cost cases check their process starts against it (started_only_claude).
+# stub below is built from it.
 CLAUDE_NAMES = ("claude", "claude.exe", "claude.cmd")
 
 STUB_SOURCE = '''
@@ -98,10 +98,6 @@ def _is_claude(argv):
 def _fake_run(argv, **kwargs):
     if not _is_claude(argv):
         return _real_run(argv, **kwargs)
-    if os.environ.get("RJ_SPAWNS"):
-        # The claude answer is a process start too. The spy below sees every other start in Popen.
-        with open(os.environ["RJ_SPAWNS"], "a", encoding="utf-8") as f:
-            f.write(json.dumps({"argv": list(argv)}) + "\\n")
     env = kwargs.get("env") or {}
     cfg = env.get("CLAUDE_CONFIG_DIR")
     cwd = kwargs.get("cwd")
@@ -166,27 +162,6 @@ if os.environ.get("RJ_OPENS"):
 
 with open(os.environ["RJ_LOADED"], "w", encoding="utf-8") as f:
     f.write("loaded")
-if os.environ.get("RJ_SPAWNS"):
-    # A spy on each process start in the hook process: every subprocess.Popen (subprocess.run calls it) and
-    # every os.system. Each start writes one line to RJ_SPAWNS, so a case reads how many starts a Stop made.
-    _real_popen = subprocess.Popen
-    _real_system = os.system
-
-    def _log_start(argv):
-        with open(os.environ["RJ_SPAWNS"], "a", encoding="utf-8") as f:
-            f.write(json.dumps({"argv": argv}) + "\\n")
-
-    class _SpyPopen(_real_popen):
-        def __init__(self, args, *rest, **kwargs):
-            _log_start(list(args) if isinstance(args, (list, tuple)) else [str(args)])
-            super().__init__(args, *rest, **kwargs)
-
-    def _spy_system(command):
-        _log_start(["os.system", str(command)])
-        return _real_system(command)
-
-    subprocess.Popen = _SpyPopen
-    os.system = _spy_system
 subprocess.run = _fake_run
 '''.replace("@CLAUDE_NAMES@", ", ".join(json.dumps(name) for name in CLAUDE_NAMES))
 
@@ -428,26 +403,24 @@ def case_model_failure_fails_open():
 # the raw and the repr-escaped form of the prompt.
 
 def case_prompt_too_long_retries_once_without_the_reads():
-    # Stop 1 sends the older rules' prompt and Stop 2 the newer two, so both prompts retry.
     config = case_config("too-long-retry")
     reads = read_records([read_of("docs/too-long-read.md")])
     answer = two_field_answer(False, BLOCK_REASON, [new_entry(NEW_FINDING_RULE, NEW_FINDING_REASON)])
-    for stop, wanted in ((1, BLOCK_REASON), (2, BLOCK_REASON)):
-        run = run_hook(MARK, scenario="too_long_with_reads", answer=answer, config=config, session="too-long-retry",
-                       transcript=reads)
-        prompts = [call.get("stdin") or "" for call in run.calls]
-        check("too long, Stop %d, control: the first prompt carries the session's read" % stop,
-              bool(prompts) and "docs/too-long-read.md" in prompts[0], len(prompts))
-        check("too long, Stop %d: the model is called a second time" % stop, len(prompts) == 2, len(prompts))
-        retry = prompts[1] if len(prompts) == 2 else ""
-        check("too long, Stop %d: the retry carries the reply and its rules" % stop,
-              MARK in retry and NEW_FINDING_RULE in retry.split("\n\nReply:\n", 1)[0], retry[:200])
-        check("too long, Stop %d: the retry carries no read and no instruction to use a Reads list" % stop,
-              bool(retry) and "docs/too-long-read.md" not in retry and "Reads list" not in retry, retry[-300:])
-        note = note_of(run)
-        check("too long, Stop %d: the retry's finding is the note, exit 0" % stop,
-              run.code == 0 and isinstance(note, str) and wanted in note, (run.code, run.out))
-        check("too long, Stop %d: the Stop does not fail open" % stop, "failed open" not in run.err, run.err)
+    run = run_hook(MARK, scenario="too_long_with_reads", answer=answer, config=config, session="too-long-retry",
+                   transcript=reads)
+    prompts = [call.get("stdin") or "" for call in run.calls]
+    check("too long, control: the first prompt carries the session's read",
+          bool(prompts) and "docs/too-long-read.md" in prompts[0], len(prompts))
+    check("too long: the model is called a second time", len(prompts) == 2, len(prompts))
+    retry = prompts[1] if len(prompts) == 2 else ""
+    check("too long: the retry carries the reply and its rules",
+          MARK in retry and NEW_FINDING_RULE in retry.split("\n\nReply:\n", 1)[0], retry[:200])
+    check("too long: the retry carries no read and no instruction to use a Reads list",
+          bool(retry) and "docs/too-long-read.md" not in retry and "Reads list" not in retry, retry[-300:])
+    note = note_of(run)
+    check("too long: the retry's finding is the note, exit 0",
+          run.code == 0 and isinstance(note, str) and BLOCK_REASON in note, (run.code, run.out))
+    check("too long: the Stop does not fail open", "failed open" not in run.err, run.err)
 
 
 def case_only_a_too_long_prompt_with_reads_is_retried_once():
@@ -823,26 +796,23 @@ def case_new_rules_are_judged_rules_and_counted():
     config = case_config("count-words")
     full = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1
     m = re.search(r"against (\w+) rules", prompt_head(full.prompt()))
-    check("new rules: the full prompt's count word is thirteen", bool(m) and m.group(1) == "thirteen",
+    check("new rules: the prompt's count word is thirteen", bool(m) and m.group(1) == "thirteen",
           prompt_head(full.prompt())[:120])
 
 
-def case_keep_going_reads_next_and_unstarted_in_every_prompt():
-    # The judge is the only keep-going check (decision keep-going-check-one-concept), so the prompt asks it to judge each Next and Unstarted item, and does not tell it to skip a wait or work
-    # because such a line lists it.
+def case_keep_going_reads_next_and_unstarted():
+    # The judge is the only keep-going check (decision keep-going-check-one-concept), so the prompt asks it to judge
+    # each Next and Unstarted item, and does not tell it to skip a wait or work because such a line lists it.
     config = case_config("keep-going-next")
-    full = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1
-    only = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2
-    for label, run in (("older", full), ("new only", only)):
-        sentences = rule_sentences(run, MARK)
-        check("keep going, %s: each Next and Unstarted line is read" % label,
-              has_pin(sentences, ("next line",), ("unstarted line",), ("each item",)), sentences)
-        check("keep going, %s: work that could start now is flagged" % label,
-              has_pin(sentences, ("could start now",), ("no real wait",)), sentences)
-        check("keep going, %s: one item's wait excuses no other" % label,
-              has_pin(sentences, ("excuses no other",)), sentences)
-        check("keep going, %s: no line exempts a wait or work" % label,
-              not has_pin(sentences, ("unstarted",), ("next",), ("never flag",), ("wait", "work")), sentences)
+    sentences = rule_sentences(run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA), MARK)
+    check("keep going: each Next and Unstarted line is read",
+          has_pin(sentences, ("next line",), ("unstarted line",), ("each item",)), sentences)
+    check("keep going: work that could start now is flagged",
+          has_pin(sentences, ("could start now",), ("no real wait",)), sentences)
+    check("keep going: one item's wait excuses no other",
+          has_pin(sentences, ("excuses no other",)), sentences)
+    check("keep going: no line exempts a wait or work",
+          not has_pin(sentences, ("unstarted",), ("next",), ("never flag",), ("wait", "work")), sentences)
 
 
 def case_new_rules_prompt_names_the_exemptions():
@@ -937,25 +907,22 @@ def case_note_holds_older_reason_and_each_new_entry_led_by_its_id():
 
 
 def case_full_prompt_answer_carries_note_and_new_entry():
-    config = case_config("full-prompt-both-fields")
+    config = case_config("both-fields")
     answer = two_field_answer(False, BLOCK_REASON, [new_entry(NEW_FINDING_RULE, NEW_ENTRY_TEXT)])
     run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 1
     note = note_of(run)
-    check("full prompt, two-field answer: the note holds the older reason",
+    check("two-field answer: the note holds the older reason",
           isinstance(note, str) and OLDER_ID in note, run.out)
     rules = guard_rules(config)
-    check("full prompt, two-field answer: the new entry arrives as its own guard.log line",
+    check("two-field answer: the new entry arrives as its own guard.log line",
           rules.count(NEW_FINDING_RULE) == 1, rules)
 
 
-def case_both_prompts_ask_for_the_two_fields():
-    config = case_config("prompts-two-fields")
-    full = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1
-    only = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2
-    for label, run in (("first prompt", full), ("second prompt", only)):
-        head = prompt_head(run.prompt())
-        for phrase in FIELD_PHRASES:
-            check("prompt, two fields: the %s asks for the two fields, phrase %r" % (label, phrase), phrase in head, head[:200])
+def case_prompt_asks_for_the_two_fields():
+    run = run_hook(MARK, answer=OK_ANSWER)
+    head = prompt_head(run.prompt())
+    for phrase in FIELD_PHRASES:
+        check("prompt, two fields: asks for the two fields, phrase %r" % phrase, phrase in head, head[:200])
 
 
 def case_two_new_entries_log_two_lines_and_print_one_note():
@@ -1140,11 +1107,10 @@ IMPORT_PROBE = (
 )
 
 
-def probe_ignored_stop(payload, config=None, starts=None, answer=FINDING_ANSWER):
+def probe_ignored_stop(payload, config=None, answer=FINDING_ANSWER):
     """Return (the hook's stdout, the GUARD_FAMILY modules its process imported, the model calls).
     The model is the stub, so a Stop that is wrongly judged reaches no real claude. A shared
-    `config` carries state from an earlier Stop. A list passed as `starts` is filled
-    with one entry per process start in the hook process (the stub's spy); None leaves the spy off.
+    `config` carries state from an earlier Stop.
     `answer` is the stub's answer. Each judged Stop writes its judge-call line to guard.log whatever the answer (ruling 107a)."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "probe-%03d" % RUNS[0])
@@ -1152,13 +1118,8 @@ def probe_ignored_stop(payload, config=None, starts=None, answer=FINDING_ANSWER)
     os.makedirs(base, exist_ok=True)
     os.makedirs(config, exist_ok=True)
     record = os.path.join(base, "calls.jsonl")
-    spawns = os.path.join(base, "spawns.jsonl")
     env = dict(os.environ, CLAUDE_CONFIG_DIR=config, PYTHONPATH=STUB_DIR, RJ_SCENARIO="",
                RJ_ANSWER=answer, RJ_RECORD=record, RJ_LOADED=os.path.join(base, "loaded"))
-    if starts is None:
-        env.pop("RJ_SPAWNS", None)
-    else:
-        env["RJ_SPAWNS"] = spawns
     proc = subprocess.run(
         [sys.executable, "-c", IMPORT_PROBE, MODULE_PATH],
         input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -1167,9 +1128,6 @@ def probe_ignored_stop(payload, config=None, starts=None, answer=FINDING_ANSWER)
     out, mark, tail = proc.stdout.rpartition("PROBE ")
     if not mark:
         raise RuntimeError("the probe did not finish: %s" % proc.stderr[-300:])
-    if starts is not None and os.path.exists(spawns):
-        with open(spawns, encoding="utf-8") as f:
-            starts.extend(json.loads(line) for line in f if line.strip())
     return out, json.loads(tail), os.path.exists(record)
 
 
@@ -2482,7 +2440,7 @@ def case_prompt_flags_a_state_claim_with_no_read():
 
 # --------------------------------------------------------------------------- the privacy rule
 # Decision public-paths-no-scrub: only secrets are private. A reply that uses a privacy word carries the rule in the Stop's
-# one call, on either prompt. The first text is the incident's own sentence (Dec 24, 2026, 15:18 CST).
+# one call, on the prompt. The first text is the incident's own sentence (Dec 24, 2026, 15:18 CST).
 PRIVACY_RULE = "public-paths-no-scrub"
 PRIVACY_INCIDENT = ("`claude-settings` is public and six of these repos are private, so nothing from the private ones can end "
                     "up in the skill.")
@@ -3218,11 +3176,11 @@ CASES = (
     case_older_rule_finding_still_prints_its_note,
     case_failed_new_rules_call_prints_nothing_and_exits_zero,
     case_new_rules_are_judged_rules_and_counted,
-    case_keep_going_reads_next_and_unstarted_in_every_prompt,
+    case_keep_going_reads_next_and_unstarted,
     case_new_rules_prompt_names_the_exemptions,
     case_note_holds_older_reason_and_each_new_entry_led_by_its_id,
     case_full_prompt_answer_carries_note_and_new_entry,
-    case_both_prompts_ask_for_the_two_fields,
+    case_prompt_asks_for_the_two_fields,
     case_two_new_entries_log_two_lines_and_print_one_note,
     case_malformed_new_field_prints_nothing_and_logs_nothing_for_it,
     case_reason_naming_an_older_and_a_newer_id_is_logged_and_printed,
