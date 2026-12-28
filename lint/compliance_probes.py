@@ -19,6 +19,7 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
+    python3 lint/compliance_probes.py fixed-wait <child root>
     python3 lint/compliance_probes.py stale-cites <child root>
     python3 lint/compliance_probes.py artifacts <child root>
     python3 lint/compliance_probes.py lists <child root>
@@ -320,12 +321,21 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
   because, until or since, in at least four words), is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
+fixed-wait: a warning group: `strict` and `parent` print its findings and count none. Each file of the child's whole
+  tree with a fixed wait, one item per file with the count per category and the first line. lint/find_time_pinned.py
+  chooses the files and judges them, and the group grades what its `--check` fails on (CHECK_FAILS): a `sleep`, an
+  `elapsed-assert` or a `retry`; and a `ui-wait`, a UI wait whose bound is not `UIWait.hang` (the finder's docstring
+  says which waits are UI waits), which `--check` allows. A hang guard (`wait-cap`, `test-cap`) and a finding that `time-pinned-ok` keeps are
+  no gap. A file it cannot read makes the group unknown unless a gap stands. A child where it reads no file is n/a.
 stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
   one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
   new place is known (STALE003 <cite> moved to <path>): git renamed it there, or the one tracked file of its name holds
   like content. Not counted: a path with `...`, a new place named notes.md or README.md, a dead path with no new place, one
-  whose only match is a file of its name (shown as `no such file`), a line that also names the new path or its folder, and
-  a cite in a code fence, a CHANGELOG or a dated folder. n/a: no tracked .md. A git or file read that fails is unknown.
+  whose only match is a file of its name (shown as `no such file`), a line that also names the new path or its folder, a
+  dead path on a line marked `ste-disable-line STALE001` or STALE003, a cite in a code fence or a CHANGELOG, and a cite on
+  a page under a dated folder, save a line anchor past a file of that page's own folder, and a cite of a file moved in
+  that folder (a file there of the cite's name is its new place with no move in git only where the cite names that
+  folder or holds its date, or the page is `<stem>-notes.md` for a cite of `<stem>` with any ending). n/a: no tracked .md. A git or file read that fails is unknown.
 artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cite in a decision or a debt, by
   lint/check_artifact_cites.py `check`, one item per find. A find in a roadmap step is shown and not counted. With no
   record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
@@ -814,6 +824,10 @@ def shoot_steps_ok(steps):
 # A dot folder holds a tool's copy (a vendored skill), and these folders hold another's code or a build's output: none
 # is the repo's own.
 NOT_OWN = re.compile(r"(^|/)(\.|node_modules/|vendor/|third_party/|dist/)")
+# The same for a read of what someone writes, where a repo's own dot folder counts (.github/, .githooks/, .claude/hooks/):
+# only a dot folder that holds a copy of a tool, or a build's output, is left out.
+TOOL_COPY = re.compile(r"(^|/)(\.(claude|agents|codex|cursor|gemini)/(skills|plugins|worktrees)/|\.github/skills/"
+                       r"|\.(yarn|venv|build)/|node_modules/|vendor/|third_party/|dist/)")
 # A file's own claim that a tool wrote it, as a comment or as a JSON key. A bare "generated" or "do not edit" is none:
 # a generator, a file that only names what it reads, and a list that asks for care are written by hand.
 SAYS_GENERATED = re.compile(
@@ -829,12 +843,12 @@ def says_generated(text):
 
 
 def hand_written(root, rel):
-    """False for a file that nobody writes by hand: not the repo's own (NOT_OWN), a lock file, a minified file, or one
+    """False for a file that nobody writes by hand: a tool's copy (TOOL_COPY), a lock file, a minified file, or one
     that says it is generated."""
     at = rel.rfind("/") + 1
     name = rel[at:]
     # the folders only: a dot file at hand, such as .zshrc, is the repo's own
-    if NOT_OWN.search(rel[:at]) or name in LOCK_FILES or ".min." in name.lower():
+    if TOOL_COPY.search(rel[:at]) or name in LOCK_FILES or ".min." in name.lower():
         return False
     return not says_generated(read(root, rel) or "")
 
@@ -994,9 +1008,10 @@ def own_scripts(root, files, excluded=True):
 
 
 def hidden_screen_copy(root, files):
-    """(entry, screen file) of each thing that hides screen text from the lint: an .ste-lint-exclude entry, a .ste
-    setting that excludes a file or turns a rule off, or a ste-disable mark. One that hides no error in a screen file
-    by a rule or a mark, or no screen file by a path, is none. A plain script counts only where it hides an error."""
+    """([(entry, screen file)] of each thing that hides screen text from the lint, [hidden scripts that cannot be read]).
+    Such a thing is an .ste-lint-exclude entry, a .ste setting that excludes a file or turns a rule off, or a ste-disable
+    mark. One that hides no error in a screen file by a rule or a mark, or no screen file by a path, is none. A plain
+    script counts only where it hides an error."""
     import ste_lint  # lazy, as in ui_copy_grade
     import stale_cites
     shown = screen_files(root, files)
@@ -1017,10 +1032,17 @@ def hidden_screen_copy(root, files):
     for rel in shown:
         hidden += set_excludes(rel)
     scripts = own_scripts(root, files)
+    unread = []
     for rel in own_scripts(root, files, excluded=False):
         by_path = set_excludes(rel) if rel in scripts else [(entry, rel) for entry, rx in entries if rx.match(rel)][:1]
-        if by_path and any(f.severity == "error" for f in whole.check_ui(
-                rel, ste_lint.read_ui_text(os.path.join(root, *rel.split("/"))), marks=False)):
+        if not by_path:
+            continue
+        try:
+            found = whole.check_ui(rel, ste_lint.read_ui_text(os.path.join(root, *rel.split("/"))), marks=False)
+        except Exception:  # ui_copy_grade reads no hidden file, so it is named here
+            unread.append(rel)
+            continue
+        if any(f.severity == "error" for f in found):
             hidden += by_path
     for rel in shown + scripts:
         if not (has_reader(rel) or rel.lower().endswith(SCRIPT_UI_SUFFIXES)):
@@ -1036,7 +1058,7 @@ def hidden_screen_copy(root, files):
         hidden += [("%s (%s)" % (code, name), rel) for code in sorted({f.code for f in unmarked} - linter.enabled)]
         hidden += [("ste-disable mark for %s on line %d" % (f.code, f.line), rel)
                    for f in unmarked if (f.line, f.code) not in marked]
-    return hidden
+    return hidden, unread
 
 
 def probe_design(root):
@@ -1080,10 +1102,12 @@ def probe_design(root):
         item("token file", "partial", "%d token sources: %s" % (len(sources), ", ".join(sources)))
     item("ui copy", *ui_copy_grade(root, files))
     try:
-        hidden = hidden_screen_copy(root, files)
+        hidden, unread = hidden_screen_copy(root, files)
     except Exception as err:
         item("ui copy", "unknown", "what hides screen text cannot be read: %s" % one_line(str(err)))
-        hidden = []
+        hidden, unread = [], []
+    if unread:
+        item("ui copy", "unknown", "what hides screen text cannot be read: %s" % ", ".join(unread))
     for entry, rel in hidden:
         item("ui copy", "gap", "%s hides screen file %s" % (entry, rel))
     if not is_settings(root, live_anchors()):  # claude-settings is the tools' home
@@ -6841,6 +6865,48 @@ def probe_ci(root):
     return finish("ci", lines, "in shape", 0)
 
 
+def probe_fixed_wait(root):
+    import find_time_pinned as finder  # the one home of which files are read and what is a fixed wait
+    seen, scan = [], finder.scan_file
+
+    def counted(top, rel, kind):
+        seen.append(rel)
+        return scan(top, rel, kind)
+
+    # The finder's report does not say whether it read any file, which is what tells n/a from in shape.
+    finder.scan_file = counted
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            finder.main([root, "--check", "--json"])
+    finally:
+        finder.scan_file = scan
+    try:
+        found = json.loads(out.getvalue())
+    except ValueError:
+        raise CannotRun("find_time_pinned.py: %s" % one_line(out.getvalue()))
+    waits = {}  # path -> the findings that the group grades
+    graded = finder.CHECK_FAILS + (finder.UI_WAIT,)
+    for finding in found["findings"]:
+        if finding["category"] in graded:
+            waits.setdefault(finding["path"], []).append(finding)
+    lines = []
+    for rel, hits in sorted(waits.items()):
+        kinds = [hit["category"] for hit in hits]
+        counts = ", ".join("%s %d" % (name, kinds.count(name)) for name in graded if name in kinds)
+        lines.append("  %s: gap - %s, first at line %d (find_time_pinned.py)"
+                     % (rel, counts, min(hit["line"] for hit in hits)))
+    unread = [entry["path"] for entry in found["unread"]]
+    lines += unread_lines(unread)
+    if waits:
+        return finish("fixed-wait", lines, "out - %d file(s) with a fixed wait" % len(waits), 1)
+    if unread:
+        return finish("fixed-wait", lines, "unknown - %d file(s) cannot be read" % len(unread), 2)
+    if not seen:
+        return finish("fixed-wait", lines, "n/a - no file the finder reads", 0)
+    return finish("fixed-wait", lines, "in shape - %d file(s) read" % len(seen), 0)
+
+
 def pick_line_kinds():
     """pick_check.LINE_KINDS, read beside this file: a case may point PICK_CHECK at a stub."""
     folder = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene")
@@ -7360,10 +7426,12 @@ def new_home(root, cite, named, renamed, files):
     return named if named and like_content(root, cite, named) else None
 
 
+DAY = r"20\d\d-\d\d-\d\d"
+
+
 def of_its_day(rel):
-    """True for a page that records a day: a change log, or a page under a folder named for a date."""
-    return (posixpath.basename(rel).lower().startswith("changelog")
-            or bool(re.search(r"20\d\d-\d\d-\d\d", posixpath.dirname(rel))))
+    """True for a page under a folder named for a date, which records that day."""
+    return bool(re.search(DAY, posixpath.dirname(rel)))
 
 
 def tells_of_the_move(line, new, runs):
@@ -7395,19 +7463,32 @@ def probe_stale_cites(root):
         return rows, stale_cites.fenced_lines(rows)
 
     for (rel, number, code), messages in sorted(found.items()):
-        if of_its_day(rel):
+        if posixpath.basename(rel).lower().startswith("changelog"):
             continue
         rows, fenced = page(rel)
         if number in fenced:
             continue
+        # A dated page records its day, so its cites stand, save a cite of a file that sits in the page's own folder.
+        own = posixpath.dirname(rel) if of_its_day(rel) else None
         for message in messages:
             if code == "STALE003":
                 # Only a move counts. A record may speak of a file that is gone, and `...` elides a path.
-                if "..." in message.cite:
+                # STALE001 is the mark the range check asks for on a gone path, so it holds here too.
+                if "..." in message.cite or "STALE001" in stale_cites.disabled(rows[number - 1]):
                     continue
-                new = new_home(root, message.cite, message.moved_to, renamed, files)
+                # A dated page's own file, cited by a wrong path, needs no move in git to be the place meant.
+                # Its name alone may be another file's, so the cite names the page's folder or holds that folder's date, or
+                # the page is named for that file, as `x-notes.md` is for `x.html`.
+                beside, stem = None, posixpath.splitext(posixpath.basename(message.cite))[0]
+                if own is not None and (posixpath.basename(posixpath.dirname(message.cite)) == posixpath.basename(own)
+                                        or re.findall(DAY, own)[-1] in message.cite
+                                        or posixpath.basename(rel) == stem + "-notes.md"):
+                    beside = posixpath.join(own, posixpath.basename(message.cite))
+                new = beside if beside in files else new_home(root, message.cite, message.moved_to, renamed, files)
                 # A file name as common as these two says nothing about where this one went.
                 if posixpath.basename(new or message.moved_to or "") in ("", "notes.md", "README.md"):
+                    continue
+                if own is not None and (new is None or posixpath.dirname(new) != own):
                     continue
                 if new is None:
                     # Not indented: strict adds a group's indented lines to its first miss.
@@ -7416,6 +7497,8 @@ def probe_stale_cites(root):
                 if tells_of_the_move(rows[number - 1], new, stale_cites.RUN_RE):
                     continue
                 message = "%s moved to %s" % (message.cite, new)
+            elif own is not None and posixpath.dirname(message.split(":", 1)[0]) != own:
+                continue
             items.append("  %s line %d: gap - %s %s" % (rel, number, code, message))
     return graded("stale-cites", items, notes)
 
@@ -8615,9 +8698,13 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
           "secrets": probe_secrets, "scripts": probe_scripts, "markers": probe_markers, "map": probe_map,
           "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard,
           "stale-cites": probe_stale_cites, "artifacts": probe_artifacts, "lists": probe_lists,
-          "suites": probe_suites, "tool-versions": probe_tool_versions}
+          "suites": probe_suites, "tool-versions": probe_tool_versions,
+          "fixed-wait": probe_fixed_wait}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
+# A new group warns until the owner has its trial numbers: `strict` and `parent` print its findings and count none
+# (decision `strict-run`).
+WARNING_GROUPS = ("fixed-wait",)
 
 
 # The events whose hook can answer allow for a tool call.
@@ -8948,6 +9035,10 @@ def main_parent(argv):
     for group, probe in list(GROUPS.items()):
         if group in PARENT_SKIPS:
             print("%s: n/a on parent - %s" % (group, PARENT_SKIPS[group]))
+            continue
+        if group in WARNING_GROUPS:
+            report_only(group, root)
+            sys.stdout.flush()
             continue
         try:
             codes.add(parent_group(group, probe, root))
@@ -9746,9 +9837,13 @@ def main_strict(argv):
         PICK_ALSO.clear()
         PICK_ALSO.update(exceptions.picked)
         PICK_EVERY[:] = ["--every-code-file"]
+        warnings = []
         RETIRED_WHOLE_TREE = True
         for group in GROUPS:
-            if group not in NOT_STRICT:
+            if group in WARNING_GROUPS:
+                exceptions.unread_groups.add(group)  # its rows are not judged, so no exception row of it is stale
+                warnings += ["warning: " + line for _, line in strict_group(group, root)]
+            elif group not in NOT_STRICT:
                 rows += strict_group(group, root, exceptions, lag_left_out(root, rows) if group == "lag" else None)
         rows += strict_copies(root)
         rows += strict_agents(root)
@@ -9761,7 +9856,7 @@ def main_strict(argv):
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
     rows += exceptions.own_rows()
-    notes += exceptions.use_lines()
+    notes += warnings + exceptions.use_lines()
     for line in [line for _, line in rows] + notes:
         print(line)
     rows = [row for row in rows if row[0] not in UNCOUNTED]  # shown above, and neither a miss nor an unknown

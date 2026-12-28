@@ -18726,7 +18726,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   };
   const readStatus = async () => {
     if (store.statusFail === "502") throw new Error("down");
-    return typeof store.status === "string" ? store.status : JSON.stringify(store.status);
+    return new Response(typeof store.status === "string" ? store.status : JSON.stringify(store.status));
   };
   const answerStatus = async (r) => {
     const req = r.request(), headers = await req.allHeaders();

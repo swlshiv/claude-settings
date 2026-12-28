@@ -929,6 +929,9 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
             parent, triage = found[0].find("parent"), found[0].find("lease show triage")
             self.assertNotEqual(parent, -1, "the mail line does not send a question to the parent")
             self.assertLess(parent, triage, "the mail line names the triage before the parent")
+        with self.subTest("parent address"):
+            self.assertTrue([part for part in re.split(r"\.\s", found[0]) if "parent" in part and re.search(r"\bcloud/<[^>]+>", part)],
+                            "the mail line gives no mail address for the parent: %r" % found[0])
         with self.subTest("free lease"):
             self.assertTrue([part for part in re.split(r"\.\s", found[0]) if re.search(r"\bfree\b", part) and re.search(r"\bchat\b", part)],
                             "the mail line does not say to ask in its own chat when the triage lease is free")
