@@ -32,6 +32,7 @@ decision_watch.emit_judge_alert). The object is the whole of stdout, so no line 
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
+A typed prompt that says "prior work" also prints the search command (decision check-before-add, "The words trigger the search").
 This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Each UserPromptSubmit prompt that
 passes the skips below is appended verbatim, less any app block ahead of the typed words, to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
 backtick fence longer than any backtick run in the text. No word opens or closes capture. Three prompts are never saved.
@@ -489,6 +490,18 @@ def title_line(raw, titles=()):
         return None
 
 
+# The owner's words for the search of what already exists (GLOSSARY.md "prior work", decision check-before-add).
+PRIOR_WORK_WORDS = re.compile(r"\bprior[- ]work\b", re.I)
+PRIOR_WORK_LINE = ('The owner said "prior work": before you build or answer, run `~/.claude/bin/item-search --prior-work '
+                   '"<a few words for the job>"` and say what it found.')
+
+
+def prior_work_line(raw):
+    """The search command, when an owner's typed message says "prior work", or None. No process and no file."""
+    prompt = json.loads(raw.decode("utf-8")).get("prompt")
+    return PRIOR_WORK_LINE if isinstance(prompt, str) and PRIOR_WORK_WORDS.search(prompt) else None
+
+
 def checkout_move_line(raw):
     """An owner prompt fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, decision
     fast-forward-clean-start). Prints its line when it moved. Advisory: an error goes to stderr."""
@@ -853,6 +866,9 @@ def main(argv):
                     rename = title_line(raw, titles)
                     if rename:
                         print(rename)
+                    search = prior_work_line(raw)
+                    if search:
+                        print(search)
                     checkout_move_line(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)

@@ -38,6 +38,10 @@ Status: the open sheet this check reads is to be ported to roadmap steps and arc
 
 The refusal says what to run and what to add (`bin/item-search --in <the sheet being edited> <words of the gripe>`, then one of the three marks; `--in` names the sheet in the stores line, so a session with no stores file complies in one call), and names no refused path. It lists what is missing. It lives with decision `search-claim-matches-search`, which holds the tool, the matcher and the send side, and which the owner's 15:03 ruling above also rewrote.
 
+## The words trigger the search
+
+Owner, 21:00 CST Dec 27, 2026: "there's like a bin command we have bin prior work or something? Idk how to mechanically trigger u to use that command ideally if u could patch that gap so me saying prior work triggers the bin command i'd aprpeciate it". A typed owner message that says "prior work" or "prior-work" makes `hooks/local_time.py` print the `bin/item-search --prior-work` command (`PRIOR_WORK_LINE`). It blocks nothing. Cost: one pattern match per owner message, no process and no file (case `case_prior_work_words_name_the_search`, `hooks/test_local_time.py`).
+
 ## Incident, risk and cost
 
 Incident, Dec 2, 2026: a planning session queued a new gripe to the open sheet ("nothing checks at a resume that every lane has a next item") without searching the sheet first. A related item already stood there (the every-reply judge). Its search of the sheet the same day, for an item the owner remembered, read a part of the file only and missed the nearest match.
