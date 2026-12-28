@@ -544,8 +544,8 @@ report (see the park branch below). A `none` answer on this path gets no new opt
   (`--reply-batch`), and the item stays open. Only the owner's "That answers it" (or a park) closes a follow-up, and a reply never does. After a Change (a new `at` and
   a new pick), undo the old act, act on the new pick and rewrite `lastAnswer`.
 - That answers it. An answer with `act: "close"` closes the item, with or without a pick. With no `unacted` it routes nothing: run step 1 and 2's
-  `--close-batch` on it, which needs no `--done`, on an item with `waits` or a routed lane too. With `unacted`, act on the pick or the park first,
-  as you would without the press, then close with `--done`. The page hides the item from the press on.
+  `--close-batch` on it, which needs no `--done`, on an item with `waits` or a routed lane too. With `unacted: "pick"`, act on the pick first,
+  as you would without the press, then close with `--done`. With `unacted: "park"`, take the park path instead, which closes the item itself. The page hides the item from the press on.
 - Changed. A kept answer with no `act: "park"` or `"close"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
   and rewrite `lastAnswer`, appending the old exchange to `earlier` in the same update (the `earlier` bullet).
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
