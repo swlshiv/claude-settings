@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 541e7bd2f4054e758dc1056b4ba722f640cf1d2c
+Built from commit c62e50408cdb7cccd0315558845bf208a864c8f2
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -152,7 +152,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit b108bd43812c8f9708cd5a11e2c9817bfa407165
 
-Built from records commit 541e7bd2f4054e758dc1056b4ba722f640cf1d2c
+Built from records commit c62e50408cdb7cccd0315558845bf208a864c8f2
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -260,7 +260,7 @@ Built from records commit 541e7bd2f4054e758dc1056b4ba722f640cf1d2c
 - record, no date: "Started sessions." — machine-load-brake, no step
 - record, no date: "Not covered." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
-- record, 2026-12-24: "Critical memory (owner, 2026-12-24 16:46 CST; the ruling above)." — machine-load-brake, no step
+- record, 2026-12-24: "Critical memory (owner, 2026-12-24 16:46 CST; the ruling above; Windows, owner, 2026-12-28 11:08 CST, pick B)." — machine-load-brake, no step
 - record, 2026-12-24: "Critical memory: the accepted hole (owner, 2026-12-24 16:46 CST)." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
@@ -269,7 +269,7 @@ Built from records commit 541e7bd2f4054e758dc1056b4ba722f640cf1d2c
 - record, no date: "Which calls read." — machine-load-brake, no step
 - record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
-- record, no date: "How it reads." — machine-load-brake, no step
+- record, 2026-12-28: "How it reads." — machine-load-brake, no step
 - record, no date: "An owner override lifts a refusal, and a CPU wait" — machine-load-brake, no step
 - record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `` Owner, 23:29 CST Dec 23 2026, relayed (ruling `own-cloud-merges-in-any-repo`): "Approved, just like claude-settings", to:… `` — merge-confirm-repo, no step
 - record, 2026-11-06: A mistake Claude made means a guard is missing, ruling text: `Owner, 2026-11-06 11:38 CST: AI sometimes assumes it broke something by accident.` — mistake-means-missing-guard, no step

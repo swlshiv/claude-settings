@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 541e7bd2f4054e758dc1056b4ba722f640cf1d2c
+Built from commit c62e50408cdb7cccd0315558845bf208a864c8f2
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -29,7 +29,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit b108bd43812c8f9708cd5a11e2c9817bfa407165
 
-Built from records commit 541e7bd2f4054e758dc1056b4ba722f640cf1d2c
+Built from records commit c62e50408cdb7cccd0315558845bf208a864c8f2
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -57,7 +57,7 @@ Built from records commit 541e7bd2f4054e758dc1056b4ba722f640cf1d2c
 - record, no date: "Started sessions." — machine-load-brake, no step
 - record, no date: "Not covered." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
-- record, 2026-12-24: "Critical memory (owner, 2026-12-24 16:46 CST; the ruling above)." — machine-load-brake, no step
+- record, 2026-12-24: "Critical memory (owner, 2026-12-24 16:46 CST; the ruling above; Windows, owner, 2026-12-28 11:08 CST, pick B)." — machine-load-brake, no step
 - record, 2026-12-24: "Critical memory: the accepted hole (owner, 2026-12-24 16:46 CST)." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
@@ -66,7 +66,7 @@ Built from records commit 541e7bd2f4054e758dc1056b4ba722f640cf1d2c
 - record, no date: "Which calls read." — machine-load-brake, no step
 - record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
-- record, no date: "How it reads." — machine-load-brake, no step
+- record, 2026-12-28: "How it reads." — machine-load-brake, no step
 - record, no date: "An owner override lifts a refusal, and a CPU wait" — machine-load-brake, no step
 - record, 2026-12-27: Usage brake: 82% no Workflow, 85% no new sessions, 88% wind-down, 92% saving step, 96% hardstop, ruling text: `Owner, 2026-12-27 19:06 CST, typed in the mods-work lane: "go", to "set your brake numbers once for Mac and cloud" by the session-board mod reading them from th…` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
