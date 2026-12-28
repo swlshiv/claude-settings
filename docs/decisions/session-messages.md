@@ -63,6 +63,8 @@ The mailbox stays the route for every message between sessions, as "One route" a
 
 ## The doorbell: mail wait
 
+Own mod. Owner, 18:54 CST Dec 27, 2026: "I'd prefer independent mods that aren't reliant on a claude code feature if possible tho it makes me semi platform depenedent and also i feel like we're jerry rigging sessoin board to do a lot more than its actual intent is meant to be". The mail watching moves out of `mods/session-board` into its own mod, step `mail-mod-own`, not built yet; the cloud measurement goes with it (owner, 18:52 CST Dec 27, 2026, on the card "Mod watches mail in cloud sessions too": "Do this task here").
+
 Who watches. A session remembers nothing where it can (owner, 13:21 CST Dec 26, 2026: "make the mail watcher a little more mechanically robust so that it's not at the victim of other sessions having to remember to turn ti back on"; granted 13:38 CST; this one change is ahead of decision `mailbox-core-waits`).
 
 - A local session with the session-board mod starts no `mail wait`. The mod's beat is its watcher (paragraph "Local: the mod").
