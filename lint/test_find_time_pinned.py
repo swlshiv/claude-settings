@@ -666,7 +666,7 @@ class SwiftCategoriesTest(FinderCase):
             "Tests/WaitCapTests.swift", text,
             ("wait(for: [exp], timeout: 5)", "wait-cap"),
             ("waitForExpectations(timeout: 3)", "wait-cap"),
-            ("waitForExistence(timeout: 3)", "wait-cap"),
+            ("waitForExistence(timeout: 3)", "ui-wait"),
             ("XCTWaiter().wait(for:", "wait-cap"),
             ("fulfillment(of:", "wait-cap"),
         ))
