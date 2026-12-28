@@ -30,7 +30,7 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-all-is-well: Does a status summary name only what is not normal, or say "All is well." when nothing is?
 - [ ] ux-thumb-zone: On each phone layout, can a thumb reach the main input and the main action? (Phone layouts only.)
 - [ ] ux-haptics-feel-substantial: On a device with haptics, does each control that changes a value, such as a slider, stepper or toggle, give a haptic on a change? If not, does the design record say why? (Devices with haptics only.)
-- [ ] ux-act-shows-at-once: While a save is held, does each act show its result, and does the next act work? (An act that `ux-wait-has-reason` lets wait shows that it runs, not its result.)
+- [ ] ux-act-shows-at-once: While a save is held, does each act show its result, and does the next act work? (An act that `ux-wait-has-reason` lets wait passes.)
 - [ ] ux-saves-keep-order: Does the second save of one thing go out only after the first is answered?
 - [ ] ux-refused-save-returns: Does a refused save undo its own act on screen, with the reason at the act or in a notice that names it, while the other saves go on?
 - [ ] ux-saved-means-saved: While a save is held, does no word or mark say that the server has it? (A toggle whose own name is "Saved" may change.)
