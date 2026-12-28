@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit e033bcc4a9fc3127e7b85da76f0f034229bde547
+Built from commit be7f2fd6bcc809729a211b3c74157346d4879289
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -163,6 +163,7 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 | `session-start-body-cut-chars` | 400 | bytes | owner (owner-picked) | owner, 15:22 CST Dec 8 2026, typed in the consultant's chat, "add it", in answer to the consultant's offer to add the 400-character cap to hooks/limits.json; it followed his 14:51 CST question "do they exist in the table of static numbers" (words as relayed by the consultant, mail 21519b7355a5). His typed "add it" picked 400, the number hooks/session_start.sh already cuts at: at 11:5x CST Dec 9 2026 (minute not relayed) he typed "approved" in the consultant's chat, on the consultant's option that his "add it" picked 400 (words as relayed by the consultant). | 2026-12-09 |
 | `stale-install-run-seconds` | 300 | s | owner (owner-picked) | owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109: "can you just do whatever's generous in making sure it works for rn with no time worry". The owner then asked in the Sim Manager's chat, 11:20 CST Dec 7 2026, "add those into the table?", and at 14:17 CST Dec 7 2026 he asked whether every static number is in the table and said to add any that are missing (a paraphrase of his typed words). He then picked 300 s: 17:47 CST Dec 7 2026, option a of page item 1061 (a 300 s stale-install bound with a 600 s hook time-out), typed in the Mac triage chat and relayed by Triage (mail 99589441774d), filed as ruling own-1061-a-300s-hook-600s. The option text is the proposal, not his words. The installer's real duration is unmeasured. | 2026-12-07 |
 | `transcript-cleanup-days` | 30 | days | Claude Code transcript cleanup | https://code.claude.com/docs/en/settings-reference.md, cleanupPeriodDays: "Claude Code runs the deletion as a background sweep after a session starts, as long as it can safely determine the retention period." Default: 30 | 2026-12-02 |
+| `ui-wait-hang-seconds` | 540 | s | the hang stop's window, measured on CI runs | Nine tenths of the number the hang stop holds (HANG_SECONDS_DEFAULT, hooks/_nowindow.py), which is 2 x the longest silent gap, 291.1 s, over n = 150 jobs in 10 green push runs (decision hang-stop, read 2026-11-23). | 2026-11-23 |
 | `windows-cmdline-chars` | 32767 | chars | Windows CreateProcessW | https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw, lpCommandLine: "The maximum length of this string is 32,767 characters, including the Unicode terminating null character." | 2026-12-02 |
 
 ## External plugins
