@@ -911,6 +911,18 @@ class Ios(unittest.TestCase):
             shared = handle.read()
         self.assertTrue(warned(repo.write(helper, shared + "\n")), "a copy that differs by one byte gets no warning")
         self.assertEqual(warned(repo.write(helper, shared)), [], "an equal copy is warned about")
+
+        def checked_out_crlf(text):
+            # Bytes, so no platform changes the line ends again.
+            data = text.replace("\n", "\r\n").encode("utf-8")
+            self.assertTrue(b"\r\n" in data and b"\r\r" not in data, "the fixture is not a CRLF copy")
+            with open(os.path.join(repo.root, *helper.split("/")), "wb") as handle:
+                handle.write(data)
+            return warned(repo)
+
+        self.assertNotIn("\r", shared)
+        self.assertEqual(checked_out_crlf(shared), [], "an equal copy with CRLF line ends is warned about")
+        self.assertTrue(checked_out_crlf(shared + "\n"), "a changed copy with CRLF line ends gets no warning")
         bare = without(self.gold(), helper, launch)
         self.assertFalse(os.path.exists(os.path.join(bare.root, "native", "TallyUITests", "LaunchTests.swift")))
         self.assertEqual(warned(bare), [], "an app with no UI tests is named")
@@ -929,6 +941,11 @@ class Ios(unittest.TestCase):
 
         self.assertEqual(waits("// XCUIApplication\n/* XCUIApplication\n   XCUIApplication */\n"), [],
                          "a comment alone counts as a UI test")
+        for name, source in (("plain string", 'let a = "XCUIApplication"\n'),
+                             ("multi-line string", 'let a = """\nXCUIApplication\n"""\n'),
+                             ("raw string", 'let a = #"a "XCUIApplication" b"#\n')):
+            with self.subTest(only_in=name):
+                self.assertEqual(waits(source), [], "XCUIApplication in a %s alone counts as a UI test" % name)
         for name, before in (("line comment opener in a string", 'let a = "//"; '),
                              ("block comment opener in a string", 'let a = "/*"\n'),
                              ("multi-line string", 'let a = """\n/* it\'s\n"""\n'),
