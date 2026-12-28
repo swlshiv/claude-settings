@@ -183,6 +183,27 @@ pl_case("a transcript that does not yet hold the commit call", pl_hook_refused()
 pl_allow("a passing run", pl_passed())
 pl_allow("no run of the command at all", [])
 pl_allow("a later pass clears an earlier failure", pl_failed() + pl_passed())
+# A later successful call whose text names the script, outside a read, clears the failure, however it is written.
+for _ran in ("~/.claude/bin/red-run HEAD -- " + PL_CHECK, "cd lint && python3 x.py", 'bash -c "%s"' % PL_CHECK,
+             "(cd /r && %s)" % PL_CHECK, "python3 -X utf8 lint/x.py", 'python3 "$PWD/lint/x.py"',
+             "python3 ~/claude-settings/lint/x.py", "verdict --tail 5 " + PL_CHECK,
+             "out=$(%s); echo $out" % PL_CHECK):
+    pl_allow("a later successful %r clears the failure" % _ran, pl_failed() + pl_passed(_ran))
+for _ran in ("cat lint/x.py", "head lint/x.py", "grep main lint/x.py", "python3 -m py_compile lint/x.py"):
+    pl_case("a later successful %r only reads the script and clears nothing" % _ran, pl_failed() + pl_passed(_ran))
+pl_case("a later errored call that names the script clears nothing", pl_failed() + pl_failed('bash -c "%s"' % PL_CHECK))
+pl_case("a later pass under an assignment the line does not name clears nothing",
+        pl_failed() + pl_passed("MODE=full " + PL_CHECK))
+
+# A proof command that is a bare name matches runs of that name at any path.
+_BARE_LINE = "Verified: cheap-lints -> PASS"
+_BARE_PATH = "~/.claude/bin/cheap-lints"
+pl_case("a bare name matches a failed run of it by path", pl_failed(_BARE_PATH), line=_BARE_LINE)
+pl_case("a bare name matches a refused verdict run of it by path", pl_hook_refused("verdict " + _BARE_PATH),
+        line=_BARE_LINE)
+pl_allow("a later pass by path clears a bare name's failure", pl_failed("cheap-lints") + pl_passed(_BARE_PATH),
+         line=_BARE_LINE)
+
 pl_allow("a failure of the same script with other arguments", pl_failed(PL_CHECK + " SomeCase"))
 pl_allow("a failure of a script of the same name elsewhere", pl_failed("python3 merge/x.py"))
 pl_allow("a failed cat of the script", pl_failed("cat lint/x.py"))
