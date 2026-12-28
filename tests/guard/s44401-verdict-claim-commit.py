@@ -60,6 +60,18 @@ def pl_running(command=PL_CHECK, task="bplrun1", asked=True):
                    background=asked, extra={"stdout": "", "stderr": "", "backgroundTaskId": task})
 
 
+PL_MOVED = (  # the harness's two texts for a call it moved to the background
+    ("timeout", "Command did not complete within its 120s timeout and was moved to the background (ID: %s). "
+                "Output is being written to: /tmp/out. You will be notified when it finishes."),
+    ("moved", "Command was moved to the background (ID: %s) after running for 180s. Output is being written to: "
+              "/tmp/out. You will be notified when it completes. It is running now."))
+
+
+def pl_moved(command=PL_CHECK, form="timeout", task="bplrun1", tool="Bash"):
+    """A moved call as an agent's transcript often records it: the text alone, with no `toolUseResult`."""
+    return pl_call(command, dict(PL_MOVED)[form] % task, tool=tool)
+
+
 def pl_notice(form, code=0, task="bplrun1"):
     """The harness's notice that background job `task` ended, in one of the three record forms it takes."""
     status = "completed" if code == 0 else "failed"
@@ -139,6 +151,26 @@ pl_case("a background run whose only notice is another job's", pl_running() + pl
 # ALLOWED: a background run that is seen to end with exit 0, in each record form.
 for _form in ("queue", "attachment", "said"):
     pl_allow("a background run with its completion as a %s record" % _form, pl_running() + pl_notice(_form))
+
+# A moved run known only by its result text: refused until it is seen to end with exit 0, or a rerun passes.
+for _form, _ in PL_MOVED:
+    pl_case("a run with only the %r moved text has not passed" % _form, pl_moved(form=_form))
+    pl_allow("a run with only the %r moved text, then its completion notice" % _form,
+             pl_moved(form=_form) + pl_notice("attachment"))
+    pl_allow("a run with only the %r moved text, then a passing rerun" % _form, pl_moved(form=_form) + pl_passed())
+    pl_case("an agent's run with only the %r moved text has not passed" % _form, [], agent=PL_AGENT,
+            agent_records=pl_moved(form=_form))
+    pl_allow("an agent's run with only the %r moved text, then its completion notice" % _form, [], agent=PL_AGENT,
+             agent_records=pl_moved(form=_form) + pl_notice("queue"))
+pl_case("a moved PowerShell run has not passed", pl_moved(tool="PowerShell"))
+pl_case("a moved run that ended failed", pl_moved() + pl_notice("attachment", code=1))
+pl_case("a moved run whose only notice is another job's", pl_moved() + pl_notice("queue", task="bother9"))
+pl_case("a failed run, then a rerun by another spelling that is moved, stays refused",
+        pl_failed() + pl_moved('bash -c "%s"' % PL_CHECK))
+pl_allow("a failed run, then a moved rerun by another spelling that ends with exit 0",
+         pl_failed() + pl_moved('bash -c "%s"' % PL_CHECK) + pl_notice("said"))
+pl_allow("a passing run whose output quotes the moved text", pl_call(PL_CHECK, "PASS\n" + PL_MOVED[0][1] % "bquoted1"))
+pl_allow("a moved run of another check leaves the passed one", pl_passed() + pl_moved("python3 lint/y.py"))
 
 # The pass words, each in any case, each behind a refused run.
 for _verdict in ("pass", "passed", "passes", "ok", "OK", "green", "Green, 12 cases", "exit 0", "Exited 0", "PASS (3 cases)"):
