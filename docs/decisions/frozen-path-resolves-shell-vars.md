@@ -19,7 +19,12 @@ Two safe writes pass (owner, 13:53 CST Dec 26, 2026, "approved"):
 - The quoted text of a printer, a commit message or the guard's probe in the last segment is data, also when the command does more than print. A command with a background job, `trap` or `coproc` is read as before. This holds for every rule that uses the shell-write scan.
 - A script file behind a wrapper (`timeout 5 python3 f`) reads as it does with no wrapper (decision `env-file-stays-unread`, the heredoc bullet).
 
-Owner, 2026-12-28 00:52 CST, kept the guard as it is. The owner's words: "This is preferred for when I ask for emergency changes as normally there's no unasked for way that claude would be there right". Fact, measured 2026-12-28 by calling `pin_hit` (`hooks/guard_frozen.py`, which follows a `cd`): a shell write into the live pin after a `cd` into it is refused. The refused forms are a redirect, `tee`, `sed -i`, `cp`, `mv` and `rm`; this ruling names no other form. No override lifts a shell write into the pin (`never_lifted`, `hooks/guard.py`). An emergency change is an edit-tool change of an opened file, by its pin path, after the owner types `override frozen-path` (decision `owner-override`, "The frozen paths an override opens").
+Status: open. A new pick is asked (waiting page, card 1444).
+
+Measured 2026-12-28 through the whole guard (fixture live pin, commit 3619b1e7c378, session outside any checkout, no command run):
+
+- After `cd <live pin>`, a redirect, `tee`, `sed -i`, `cp`, `mv` or `rm` into the pin is refused, and no override lifts it.
+- `dd of=`, `touch`, `rsync`, `perl -pi`, `sort -o`, `unlink` and inline `python3 -c` are allowed on the pin's CLAUDE.md (`dd`, `touch` and `perl` also on settings.json, bin/merge, a skill and merge/merge.py). Those are pin files that no installed name links to (`hooks/guard_frozen.py`, lines 196 and 305-317). On a linked hook they are refused, and a typed `override frozen-path` lifts them.
 
 Rule 7 is a fence, not a wall. `settings.json` deny rules still refuse a direct Write or Edit. Owner, 2026-10-07: a value built from another env var, as `D="$CLAUDE_CONFIG_DIR/state/x"`, stays open. A `cp` with a frozen source is refused (`MUTATING_COMMAND` over-refuses `cp` and `mv` on purpose).
 
