@@ -227,6 +227,10 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   What cannot be read is unknown. A child whose CI waits for compliance (ci_off) is judged on `needs:`, inputs and
   `continue-on-error` alone. One whole call passes; else the faults of the call with the fewest gaps are printed.
   claude-settings is n/a.
+  action-pins, checkout-creds, pipe-exit, fetch-depth: audit items 8, 9, 14 and 16 of skill ci-hygiene, over every
+  tracked workflow and action.yml. pipe-exit also reads each shell script that a `run:` step calls by a path, one level
+  down, and a sourced one with the step's pipefail. fetch-depth asks only that a comment in reach speaks of the history; a person judges whether it is right. Not
+  seen: scripts called by scripts, make recipes, npm scripts, paths in other variables, the text of `bash -c '...'`.
   rollup, on the raw text: each all_jobs_passed_rules.child_problems line is a gap, or unknown when child_unread holds it
   or `on:` cannot be read. The shared action's step with no `workflow:` is a gap: the child's own CI would not check its
   needs:. claude-settings is n/a. Not seen: a left-out job that runs only on merge_group, and a job written as
@@ -386,7 +390,7 @@ from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nes
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
 from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy command (the CPU brake's read)
-from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
+from guard_env import SUBSTITUTION_PLACE_RE, _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the rollup job's name (hooks/required_check.py)
@@ -5289,6 +5293,418 @@ def ci_rollup(rel, text, parent):
     return [(grade, "%s (%s)" % (why, rel)) for grade, why in found]
 
 
+# The `ci` items `action-pins`, `checkout-creds`, `pipe-exit` and `fetch-depth`: audit items 8, 9, 14 and 16 of skill
+# ci-hygiene, read from every tracked workflow and action file.
+CI_AUDIT_PASSES = (
+    ("action-pins", "each uses: is a full commit SHA, this repo's own action, or a claude-settings action at @stable"),
+    ("checkout-creds", "each actions/checkout sets persist-credentials: false"),
+    ("pipe-exit", "no check loses its exit code to tail or head"),
+    ("fetch-depth", "each full-history checkout has a comment about its reader; a person judges whether it is the true one"),
+)
+CI_ACTION_FILE = re.compile(r"(?:^|/)action\.ya?ml$")
+CI_USES_LINE = re.compile(r"""^[ -]*["']?uses["']?[ \t]*:""")
+CI_LINE_MARK = re.compile(r" #@(\d+)$")  # the file's line number, put on each `uses:` line before the line readers
+CI_PINNED = re.compile(r"\$/.*|[\w.-]+/[\w.-]+(/[^@\s]+)?@[0-9a-fA-F]{40}|docker://[^@\s]+@sha256:[0-9a-f]{64}")
+CI_ZIZMOR_SELF = re.compile(r"#\s*zizmor:\s*ignore\[[^]]*\bself-repository\b")
+CI_CUT_PIPE = re.compile(r"\|&?(?:\s|\\\n)*(?:[\w/.-]*/)?(?:tail|head)\b")
+CI_SHELL_SCRIPT = re.compile(r"#!.*\b(?:ba|da|z)?sh\b")
+CI_SOURCE = re.compile(r"(?:^|[\s({;])(?:source|\.)[ \t]")  # a text that may read a script into this shell
+CI_BLOCK_VALUE = re.compile(r"\s*[|>][0-9+-]*(?:\s+#.*)?")
+CI_WRAPPER_VALUES = frozenset(("--spec", "--from", "--package", "-p", "-u"))  # options of a wrapper that take a value
+CI_SYNTAX_RUN = re.compile(r"\b(?:ba)?sh +-n\b[^;&|\n]*")  # `bash -n x.sh` reads the script and runs none of it
+CI_JOB_LINE = re.compile(r"""^  ["']?[\w-]+["']?:""")
+# The words that a comment on a full-history checkout may hold. Near the step it may also name a commit or a base.
+CI_HISTORY_FAR = re.compile(r"depth|histor|diff|merge[ -]base|git log", re.I)
+CI_HISTORY_NEAR = re.compile(CI_HISTORY_FAR.pattern + "|base|commit|ancestr", re.I)
+
+
+def ci_marked(text):
+    return "\n".join("%s #@%d" % (line, number) if CI_USES_LINE.match(line) else line
+                     for number, line in enumerate(text.lstrip("\ufeff").split("\n"), 1))
+
+
+def ci_pipe_shell(value):
+    """(False when the `shell:` value is no POSIX shell, True when it starts with pipefail on). None: no `shell:`."""
+    from workflow_steps import hang_shell_line
+    shell = "" if value is None else ci_scalar(value)
+    wrapped = hang_shell_line(shell)
+    word = (wrapped.group(2) or "") if wrapped else shell
+    if word and not re.match(r"(?:\S*/)?(?:ba)?sh\b", word):
+        return False, False
+    return True, word == "bash" or bool(re.search(r"-\w*o +pipefail\b", word))
+
+
+def ci_default_folder(*blocks):
+    """The `working-directory` of the first of `blocks` (a job, then the workflow) that sets a default one, "" for none."""
+    for block in blocks:
+        found = re.search(r"^ +working-directory:[ \t]*(\S.*?)[ \t]*$", block.split("    steps:")[0], re.M)
+        if found:
+            return ci_folder(".", ci_scalar(found.group(1)))
+    return ""
+
+
+def ci_every_step(root, files, workflows):
+    """(steps, unread). A step is (file, line of its `uses:` or 0, job or None, raw step or None, `shell:` value, default
+    folder, `uses:` of a job-level call or None) of each tracked workflow and action file. `unread` is (why, file)."""
+    from workflow_steps import job_block, step_value, workflow_parts
+    steps, unread = [], []
+
+    def mark(value):
+        found = CI_LINE_MARK.search(value or "")
+        return int(found.group(1)) if found else 0
+
+    for rel in sorted(set(workflows) | {rel for rel in files if CI_ACTION_FILE.search(rel)}):
+        text = read(root, rel)
+        if text is None:
+            unread.append(("it is not UTF-8 text", rel))
+            continue
+        try:
+            if rel not in workflows:
+                for step in ci_action_steps(ci_marked(text)):
+                    steps.append((rel, mark(step_value(step, "uses")), None, step, step_value(step, "shell"), "", None))
+                continue
+            cleaned = ci_jobs_text(ci_marked(text))
+            top, jobs = workflow_parts(cleaned)
+            shell = ci_default_shell(top.split("\n"), "")
+        except ValueError as err:
+            unread.append((str(err), rel))
+            continue
+        for job, _, _ in jobs:
+            block = job_block(cleaned, job) or ""
+            try:
+                found = ci_job_steps(block)
+                own = ci_default_shell(block.split("\n"), "    ")
+                folder = ci_default_folder(block, top)
+                call = re.search(r"^    uses:[ \t]*(.*?)[ \t]*$", block, re.M)
+                if call:
+                    steps.append((rel, mark(call.group(1)), job, None, None, "", call.group(1)))
+                for step in found:
+                    value = step_value(step, "shell")
+                    value = value if value is not None else own if own is not None else shell
+                    steps.append((rel, mark(step_value(step, "uses")), job, step, value, folder, None))
+            except ValueError as err:
+                unread.append(("job %s: %s" % (job, err), rel))
+    return steps, unread
+
+
+def ci_where(job, step):
+    if step is None:
+        return "job %s" % job
+    label = "step %s" % ci_label(step)
+    return label if job is None else "job %s, %s" % (job, label)
+
+
+def ci_action_pins(where, value, raw_line):
+    """(grade, why) of one `uses:` value, or None when it is pinned as item 8 asks."""
+    try:
+        ref = ci_scalar(value)
+    except ValueError:
+        return "unknown", "cannot be read: %s: its `uses:` value" % where
+    if CI_PINNED.fullmatch(ref) and not ref.lower().startswith(SETTINGS_REPO.lower()) or CI_DOWNLOADS.fullmatch(ref):
+        return None
+    if ref.startswith("./"):
+        if CI_ZIZMOR_SELF.search(raw_line):
+            return None
+        return "gap", ("%s uses %s; call this repo's own action as $/<path>, or mark the line "
+                       "# zizmor: ignore[self-repository]" % (where, ref))
+    if ref.lower().startswith(SETTINGS_REPO.lower()):
+        return "gap", "%s uses %s; call a claude-settings action at the literal @stable" % (where, ref)
+    if ref.startswith("docker://"):
+        return "gap", "%s uses %s; pin the image by its digest: docker://<image>@sha256:<digest>" % (where, ref)
+    return "gap", ("%s uses %s, which is no full commit SHA; pin it as %s@<40-character SHA> # <version>"
+                   % (where, ref, ref.split("@")[0]))
+
+
+def ci_checkout_creds(where, inputs):
+    """(grade, why) of one actions/checkout step with the inputs `inputs` (step_inputs), or None when it keeps no token."""
+    value = None if inputs is None else inputs.get("persist-credentials", "")
+    if value is None or "${{" in value:
+        return "unknown", "%s: persist-credentials cannot be read; write persist-credentials: false" % where
+    if value.lower() == "false":
+        return None
+    return "gap", ("%s: actions/checkout leaves the token in the checkout; add persist-credentials: false under its with:"
+                   % where)
+
+
+def ci_comments(lines):
+    """The comment of each line of a YAML file, "" for none. A line of a block scalar is content, so it has none."""
+    from workflow_steps import BLOCK_HEADER
+    found, column = [], None
+    for line in lines:
+        if column is not None and (not line.strip() or len(line) - len(line.lstrip(" ")) > column):
+            found.append("")
+            continue
+        column = None
+        if line.lstrip().startswith("#"):
+            found.append(line.strip())
+            continue
+        found.append(line[len((uncommented(line) or [""])[0]):])
+        if BLOCK_HEADER.search(line):
+            column = len(re.match(r"[ -]*", line).group(0))
+    return found
+
+
+def ci_history_comment(text, number, in_job, alone):
+    """True when a comment in reach of the checkout whose `uses:` is line `number` speaks of its reader. `alone`: the file
+    has one full-history checkout, so a comment at its head counts."""
+    lines = text.lstrip("\ufeff").split("\n")
+    comments = ci_comments(lines)
+
+    def bare(at):  # a line that holds only a comment
+        return lines[at].lstrip().startswith("#") and bool(comments[at])
+
+    def above(at):
+        found = []
+        while at > 0 and bare(at - 1):
+            at -= 1
+            found.append(comments[at])
+        return found
+
+    start = number - 1
+    if not lines[start].lstrip().startswith("- "):
+        dash = len(lines[start]) - len(lines[start].lstrip(" ")) - 2
+        while start > 0 and not lines[start].startswith(" " * dash + "- "):
+            start -= 1
+    dash = len(lines[start]) - len(lines[start].lstrip(" "))
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or bare(end) or len(lines[end]) - len(lines[end].lstrip(" ")) > dash):
+        end += 1
+    while bare(end - 1) and len(lines[end - 1]) - len(lines[end - 1].lstrip(" ")) <= dash or not lines[end - 1].strip():
+        end -= 1
+    if any(CI_HISTORY_NEAR.search(comment) for comment in comments[start:end] + above(start)):
+        return True
+    far = []
+    if in_job:
+        job = next((at for at in range(start, -1, -1) if CI_JOB_LINE.match(lines[at])), None)
+        if job is not None:
+            far += above(job) + comments[job:start]
+    if alone:
+        far += itertools.takewhile(bool, (comments[at] if bare(at) else "#" if not lines[at].strip() else ""
+                                          for at in range(len(lines))))
+    return any(CI_HISTORY_FAR.search(comment) for comment in far)
+
+
+def ci_called_scripts(runs, files, folder, action):
+    """The tracked files that the shell text `runs` calls by a path, from `folder`. `action`: the folder of the action
+    file that holds the text, None in a workflow. CannotRun when the calls cannot be read."""
+    text = CI_SYNTAX_RUN.sub("true", "\n".join(uncommented(strip_heredoc_bodies(runs))))
+    places = [(r"\$\{GITHUB_WORKSPACE\}|\$GITHUB_WORKSPACE\b|\$\{\{\s*github\.workspace\s*\}\}", "")]
+    if action is not None:
+        places.append((r"\$\{GITHUB_ACTION_PATH\}|\$GITHUB_ACTION_PATH\b|\$\{\{\s*github\.action_path\s*\}\}", action))
+    if folder is None:
+        if any(script and not script.startswith(ANCHORED) for _, script, _, _ in script_runs(text)):
+            raise CannotRun("the working directory is no folder of the tree")
+        return []
+    for pattern, place in places:
+        to = posixpath.relpath(place or ".", folder or ".")
+        text = re.sub(pattern, lambda _: to, text)
+    return list(dict.fromkeys(relative_scripts("cd %s\n%s" % (shlex.quote(folder or "."), text), files)))
+
+
+def ci_cut_pipes(script, pipefail, called, sourced=None):
+    """(command, `tail` or `head`) of each check in the shell `script` whose exit code that pipe loses, and (None, None)
+    for a text that does not parse. `pipefail`: it is on when the script starts. `called(part)`: the command runs a
+    script of the repo. `sourced(part, on)` hears each `source` or `.` command and the pipefail state it runs under.
+    The commands of a `{ }` group or a loop that feeds a pipe are judged as its first stage."""
+    texts, too_deep = _substitutions(strip_heredoc_bodies(script), arithmetic=False, numbered=0)
+    found = [(None, None)] if too_deep else []
+
+    def words_of(part):  # read only where it can matter: a long script holds thousands of commands
+        words = segment_tokens(strip_redirections(part))
+        while words and (words[0] in CI_SHELL_WORDS or ASSIGNMENT.match(words[0])):
+            words = words[1:]
+        return words and [GLUED_OPEN.sub("", words[0]), *words[1:]]
+
+    def walk(number, on, captured):
+        ends = []
+        segments = split_segments(texts[number][0], ends)
+        stages = []  # the commands of the pipeline so far
+        groups = {}  # stage number -> the commands of the group or loop that the stage closes
+        history, opens = [], []
+        for at, (segment, end) in enumerate(zip(segments, ends)):
+            part = segment.lstrip("& \t") if stages else segment
+            if not on and CI_CUT_PIPE.search(part) and words_of(part) is None:
+                found.append((None, None))
+            if "pipefail" in part:
+                words = words_of(part)
+                if words and words[0] == "set":
+                    for flag, value in zip(words[1:], words[2:]):
+                        if value == "pipefail" and flag[:1] in "-+" and "o" in flag[1:]:
+                            on = flag[0] == "-"
+            if "\x02" in segment:
+                for child in SUBSTITUTION_PLACE_RE.findall(segment):
+                    walk(int(child), on, True)
+            if sourced and CI_SOURCE.search(part):
+                words = words_of(part)
+                if words and words[0] in ("source", "."):
+                    sourced(part, on)
+            if part.strip():
+                tokens = part.split()
+                lead = list(itertools.takewhile((CI_SHELL_WORDS - {"}", "done"} | {"for"}).__contains__, tokens))
+                head = tokens[len(lead)] if len(lead) < len(tokens) else ""
+                if head.rstrip(");") in ("}", "done") and opens:
+                    groups[len(stages)] = history[opens.pop():]
+                opens += [len(history)] * sum(token in ("{", "for", "while", "until") for token in lead)
+                if tokens[-1] == "{" and len(lead) < len(tokens):  # `name() {`
+                    opens.append(len(history))
+                history.append(part)
+                stages.append(part)
+            if end == "|" or end == "\n" and not part.strip():
+                continue
+            if not on and any("tail" in stage or "head" in stage for stage in stages[1:]):
+                commands = [words_of(stage) for stage in stages]
+                cut = next((n for n, words in enumerate(commands)
+                            if n and words and basename(words[0]) in ("tail", "head")), None)
+                after = itertools.islice((segments[n] for n in range(at + 1, len(segments)) if segments[n].strip()), 2)
+                if cut is not None and not any("PIPESTATUS" in later for later in after):
+                    kept = captured or any(CI_PASSES_ON.search(stage) for stage in stages)
+                    for member in (member for n in range(cut) for member in groups.get(n, [stages[n]])):
+                        words = words_of(member)
+                        if words and ci_pipe_check(member, words, called, kept):
+                            shown = SUBSTITUTION_PLACE_RE.sub("$(...)", member).strip().split("\n")[0][:60]
+                            found.append((shown, basename(commands[cut][0])))
+                            break
+            stages, groups = [], {}
+
+    if texts:
+        walk(len(texts) - 1, pipefail, False)
+    return found
+
+
+def ci_pipe_check(part, words, called, kept):
+    """True when the command `words` is a check: its exit code says that something is wrong. `kept`: its output is
+    captured or sent to a file, so a script of the repo is then a read."""
+    if {"--version", "-V", "--help"} & set(words):
+        return False
+    if called(part):
+        return not kept
+    wrapped = False
+    while words and (words[:2] == ["pipx", "run"] or basename(words[0]) in ("npx", "uvx", "sudo")):
+        words = words[2 if basename(words[0]) == "pipx" else 1:]
+        while words and words[0].startswith("-"):
+            words = words[2 if words[0] in CI_WRAPPER_VALUES else 1:]
+        wrapped = True
+    if not words or ci_install(words):
+        return False
+    if wrapped:  # `zizmor==1.2.3` and `eslint@9` name the command before the version
+        words = [re.sub(r"(?<=.)(?:==|@)[^/]*$", "", words[0]), *words[1:]]
+        part = shlex.join(words)
+    command = basename(words[0])
+    if "-showdestinations" in words or command == "make" and {"-v", "-n"} & set(words):
+        return False
+    return (command in CI_LIGHT_LINTERS | {"zizmor", "make"} or words[:2] in (["npm", "run"], ["pnpm", "run"])
+            or ci_hit_heavy(part))
+
+
+def ci_pipe_exit(where, step, shell, folder, action, files, reader):
+    """[(grade, why)] of one `run:` step and of the shell scripts it calls, one level down."""
+    from workflow_steps import step_value
+    script = ci_script(step)
+    if shell is not None and CI_BLOCK_VALUE.fullmatch(shell) and CI_CUT_PIPE.search(script):
+        return [("unknown", "%s: its shell: is a block scalar, which is not read; write it on one line" % where)]
+    posix, pipefail = ci_pipe_shell(shell)
+    if not posix:
+        return []
+    if step_value(step, "working-directory") is not None:
+        folder = ci_folder(".", ci_scalar(step_value(step, "working-directory")))
+    found = []
+    inherited = collections.defaultdict(list)  # script -> the pipefail state of each `source` of it in the step
+
+    def judge_text(text, on, start, lead, note=None):
+        cuts = CI_CUT_PIPE.search(text)
+        if not cuts and not (note is not None and CI_SOURCE.search(text)):
+            return
+
+        def paths_of(part):
+            try:
+                return ci_called_scripts(part, files, start, action)
+            except CannotRun:
+                return []
+
+        def sourced(part, state):
+            for path in paths_of(part):
+                note[path].append(state)
+
+        hear = None if note is None else sourced
+        for command, into in ci_cut_pipes(text, on, lambda part: bool(paths_of(part)), hear):
+            if not cuts:
+                break
+            if command is None:
+                found.append(("unknown", "%s: a command piped into tail or head does not parse as shell; put "
+                              "set -o pipefail above it" % lead))
+            else:
+                found.append(("gap", "%s%s is piped into %s, so its failure is lost; put set -o pipefail above it"
+                              % (lead + (", where " if " runs " in lead else ": "), command, into)))
+
+    judge_text(script, pipefail, folder, where, inherited)
+    try:
+        paths = ci_called_scripts(script, files, folder, action)
+    except CannotRun:
+        if not any(posixpath.basename(rel) in script for rel in files):  # no call by a path can name a file of the tree
+            return found
+        return found + [("unknown", "%s: which scripts it calls cannot be read; write each call as a plain path" % where)]
+    for path in paths:
+        text = reader(path)
+        if not (path.endswith((".sh", ".bash")) or CI_SHELL_SCRIPT.match(text or "")):
+            continue
+        if text is None:
+            found.append(("unknown", "%s cannot be read as UTF-8" % path))
+        else:
+            # A sourced script keeps the step's pipefail. Any other mention of its name may be a call that does not.
+            states = inherited.get(path, [])
+            named = "\n".join(uncommented(script)).count(posixpath.basename(path))
+            judge_text(text, bool(states) and all(states) and len(states) == named, folder, "%s runs %s" % (where, path))
+    return found
+
+
+def ci_audit_items(root, files, workflows):
+    """[(item, grade, why, where)] of the four items; an item with no finding passes."""
+    from workflow_steps import step_value
+    steps, unread = ci_every_step(root, files, workflows)
+    reader = functools.lru_cache(maxsize=None)(lambda rel: read(root, rel))  # each file is read once
+    found = [(item, "unknown", "cannot be read: %s" % why, rel) for why, rel in unread for item, _ in CI_AUDIT_PASSES]
+    full = []  # (file, line, job) of each full-history checkout
+    for rel, line, job, step, shell, folder, call in steps:
+        where = ci_where(job, step)
+        value = call if step is None else step_value(step, "uses")
+        at = "%s:%d" % (rel, line)
+        if value is not None:
+            pin = ci_action_pins(where, value, reader(rel).lstrip("\ufeff").split("\n")[line - 1])
+            if pin:
+                found.append(("action-pins", *pin, at))
+        if step is None:
+            continue
+        try:
+            checkout = ci_scalar(value).lower().startswith("actions/checkout@")
+        except ValueError:
+            checkout = False
+        if checkout:
+            inputs = step_inputs(step)
+            creds = ci_checkout_creds(where, inputs)
+            if creds:
+                found.append(("checkout-creds", *creds, at))
+            depth = None if inputs is None else inputs.get("fetch-depth", "1")
+            if depth is None:
+                found.append(("fetch-depth", "unknown", "cannot be read: %s: its fetch-depth" % where, at))
+            elif not re.fullmatch(r"0*[1-9]\d*", depth):
+                full.append((rel, line, job, where))
+        if step_value(step, "run") is not None:
+            action = None if rel in workflows else posixpath.dirname(rel)
+            found += [("pipe-exit", grade, why, rel)
+                      for grade, why in ci_pipe_exit(where, step, shell, folder, action, files, reader)]
+    count = collections.Counter(rel for rel, _, _, _ in full)
+    for rel, line, job, where in full:
+        if not ci_history_comment(reader(rel), line, job is not None, count[rel] == 1):
+            why = ("%s fetches the full history and no comment names its reader; add above the checkout: # Full history: "
+                   "<the CI step> reads <what>. With no such reader, delete fetch-depth" % where)
+            found.append(("fetch-depth", "gap", why, "%s:%d" % (rel, line)))
+    for item, fine in CI_AUDIT_PASSES:
+        if not any(one[0] == item for one in found):
+            found.append((item, "pass", fine, ""))
+    order = [item for item, _ in CI_AUDIT_PASSES]
+    return sorted(dict.fromkeys(found), key=lambda one: order.index(one[0]))
+
+
 def probe_ci(root):
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup
     files = set(tracked(root))
@@ -5325,6 +5741,9 @@ def probe_ci(root):
         lines.append("  shared-checks: %s - %s (%s)" % (grade, why, where))
         if grade != "n/a":
             grades.add(grade)
+    for item, grade, why, where in ci_audit_items(root, files, workflows):
+        lines.append("  %s: %s - %s%s" % (item, grade, why, " (%s)" % where if where else ""))
+        grades.add(grade)
     lines += ["  group-clash: %s - %s (%s)" % item for item in clash]
     grades |= {grade for grade, _, _ in clash}
     if not clash:
