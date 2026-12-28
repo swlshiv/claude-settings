@@ -406,7 +406,7 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
             self.assertGreater(len(self.lint_calls()), ran, "a PASS read that failed was taken as no PASS, so no row ran: " + out)
             self.assertIn("could not be read", out, "a PASS read that failed is not named as unknown: " + out)
         def fetch_fails(cwd, *a, **k):
-            if a[0] == "fetch" and "+refs/heads/feat:refs/remotes/origin/feat" in a:
+            if not failed and a[0] == "fetch" and "+refs/heads/feat:refs/remotes/origin/feat" in a:
                 failed.append(a)
                 return 128, "fatal: the branch fetch failed"
             return real_git(cwd, *a, **k)
