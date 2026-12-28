@@ -164,10 +164,9 @@ AMK_NEWLY_MATCHED = (
     "mcp__ccd_host__sync_with_base_branch", "mcp__terminal__stop_terminal_tab",
     "mcp__github__add_reply_to_pull_request_comment", "mcp__github__resolve_review_thread",
 )
-# Matched for rule one-driver (section 44400) and, for the terminal, for an agent's shell rules (the owner's grant is
-# guardrails around agents). The session's own call meets no other rule and no hold.
+# Matched for rule one-driver (section 44400). The session's own call meets no other rule and no hold.
 AMK_NEWLY_MATCHED += (
-    "mcp__terminal__run_in_terminal", "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__navigate",
+    "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__navigate",
     "mcp__computer-use__left_click", "mcp__computer-use__computer_batch",
 )
 for _name in AMK_NEWLY_MATCHED:
@@ -220,13 +219,13 @@ def amk_cost_case():
     own = mcp_call("mcp__ccd_session_mgmt__delete_session", {})
     main_opens = probe_run("amk-main", AMK_GUARD, own)
     main_starts = probe_run("amk-main-starts", AMK_GUARD, own, event="subprocess.Popen")
-    terminal = mcp_call("mcp__terminal__run_in_terminal", {"command": "git stash"})
+    terminal = mcp_call("mcp__terminal__run_in_terminal", {"command": "echo hi"})
     term_opens = probe_run("amk-term", AMK_GUARD, terminal)
     term_starts = probe_run("amk-term-starts", AMK_GUARD, terminal, event="subprocess.Popen")
     if None in (allowed, refused, main_opens, main_starts, term_opens, term_starts):
         return False, "a probe did not finish"
     if term_opens[0].strip() or any(is_write_open(e) for e in term_opens[1]) or term_starts[1]:
-        return False, "the session's terminal call printed, wrote or started a process"
+        return False, "the session's plain terminal call printed, wrote or started a process"
     if allowed[0].strip() or any(is_write_open(e) for e in allowed[1]):
         return False, "an allowed agent call printed or wrote"
     if AMK_RULE + ": " not in refused[0]:
@@ -247,8 +246,7 @@ LOG_CHECKS = LOG_CHECKS + ((AMK_COST_LABEL, amk_cost_case),)
 
 
 # An agent's terminal command gets the shell rules, as a Bash command does. Its own `cwd` is the folder judged, and it
-# counts as a background call. The session's own terminal call gets no new refusal: the owner's grant is guardrails
-# around agents. Uses from earlier sections: VCS, SUBJCLEANWT, SUBJDIRTY (00442).
+# counts as a background call. The session's own terminal call meets the same rules (owner, 15:46 CST Dec 27 2026). Uses from earlier sections: VCS, SUBJCLEANWT, SUBJDIRTY (00442).
 AMK_TERMINAL = "mcp__terminal__run_in_terminal"
 AMK_STASH = VCS + " stash"
 
@@ -261,8 +259,20 @@ def amk_terminal(command, cwd, tool_cwd=None, agent_id=None):
     return json.dumps(dict(json.loads(mcp_call(AMK_TERMINAL, tool_input, agent_id)), cwd=cwd))
 
 
-add("terminal shell rules: the session's stash in a terminal is allowed", "allow", raw=amk_terminal(AMK_STASH, NOGIT),
-    silent=True)
+def amk_session_terminal(name, expected, command, cwd, tool_cwd=None, rule=None, **more):
+    add("terminal shell rules: the session's " + name, expected, guard=AMK_GUARD, rule=rule,
+        raw=amk_terminal(command, cwd, tool_cwd), **more)
+
+
+amk_session_terminal("stash in a terminal is refused", "deny", AMK_STASH, NOGIT, rule="shared-tree")
+amk_session_terminal("echo in a terminal is allowed", "allow", "echo hi", NOGIT, silent=True)
+amk_session_terminal("hard reset is judged in the input's dirty cwd, not the clean payload folder", "deny",
+                     VCS + " reset --hard", SUBJCLEANWT, SUBJDIRTY, rule="shared-tree")
+amk_session_terminal("server start in a terminal passes, since it has no field for the until note", "allow",
+                     "npm run dev", NOGIT)
+add("terminal shell rules: the session's terminal call is refused while its handoff is unread", "deny",
+    rule="handoff-unread", tool=AMK_TERMINAL, cwd=NOGIT, session=HU_SID, config=HU_BOTH,
+    carries=((HU_HANDOFF, slash(HU_HANDOFF)),), command="echo hi")
 
 
 def amk_agent_terminal(name, expected, command, cwd, tool_cwd=None, rule=None, guard=AMK_GUARD):

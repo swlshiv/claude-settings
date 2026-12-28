@@ -35,6 +35,9 @@ UNNAMED_REASON = (
 )
 
 
+TERMINAL_API_ERRORS = ("rate_limit", "authentication_failed")  # the `error` of the harness's API error record
+
+
 def _chrome_items(short: str, tool_input: dict):
     """(tool short name, input) of each call a Chrome tool makes: a batch makes one per item."""
     if short != AGENT_BATCH_TOOL:
@@ -117,7 +120,8 @@ def _locked(judge):
 
 
 def _interrupted(transcript, agent: str) -> bool:
-    """True when the last record of the agent's transcript is the harness's interrupt note: TaskStop or Esc ended it."""
+    """True when the last record of the agent's transcript says the harness ended it: the interrupt note (TaskStop or
+    Esc), or a terminal API error. Any other API error keeps the hold."""
     if not isinstance(transcript, str) or not transcript:
         return False
     import override
@@ -128,7 +132,11 @@ def _interrupted(transcript, agent: str) -> bool:
         path = next((found for found in own_session.workflow_agent_transcripts(transcript)
                      if os.path.basename(found) == name), "")
     last = next(override._records_backward(path), None)
-    return (isinstance(last, dict) and last.get("type") == "user"
+    if not isinstance(last, dict):
+        return False
+    if last.get("isApiErrorMessage") is True and last.get("error") in TERMINAL_API_ERRORS:
+        return True
+    return (last.get("type") == "user"
             and override._assistant_text(last).startswith(override.INTERRUPT_NOTE))  # the text blocks of any record
 
 
