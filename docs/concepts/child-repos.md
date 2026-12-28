@@ -1,6 +1,6 @@
 # Concept: child-repos
 
-Built from commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
+Built from commit a7cc0c4b889f489448e6027f1b96addfa22fb8b4
 
 Child repos covers what child repos inherit from claude-settings and how they sync. Each member says what a child repo's tree or CI must hold, or how a child departs from or catches up to claude-settings. A ruling that only names a child is not a member. Each ruling or record that governs this is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -46,7 +46,7 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 <!-- concept-rulings:begin -->
 Built from store commit b108bd43812c8f9708cd5a11e2c9817bfa407165
 
-Built from records commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
+Built from records commit a7cc0c4b889f489448e6027f1b96addfa22fb8b4
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
@@ -67,7 +67,7 @@ Built from records commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
 - record, 2026-10-31: A claude-settings rule wins over a child repo's text, ruling text: `Owner, 2026-10-31 15:04 CDT, waiting-page item 104: a claude-settings rule wins over a child repo's text on the same question, unless that text names the rule a…` — compliance-defined, no step
 - record, 2026-12-21: The compliance check covers everything claude-settings makes or does, ruling text: `No check proves that every one of these holds.` — compliance-scope, no step
-- record, no date: The child list is one file, read only through its reader, and holds names only, ruling text: `` Owner ruling, 14:27 CST, Nov 25, 2026, typed "yes" in the consultant's chat to this statement, relayed by the coordinator: `private repo names and ids may appea… `` — child-list, no step
+- record, no date: The child list is one file, read only through its reader, and holds names only, ruling text: `` Owner ruling, 14:27 CST, Nov 25, 2026, relayed by the coordinator: `private repo names and ids may appear in this public repo`. `` — child-list, no step
 - record, 2026-11-02: "Child repos." — session-tiers, no step
 - record, 2026-11-10: "Session roles" — session-tiers, no step
 - record, 2026-11-10: "Plain names" — session-tiers, no step
@@ -120,7 +120,7 @@ Built from records commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
 - record, 2026-10-26: CI pins of claude-settings actions, ruling text: `Owner, 2026-10-26 (gripe on the degen Duo batch): "doesn't this just mean CI is old? why would we conform".` — action-pins-follow-sessions, no step
 - record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename.` — one-shared-record-stamp, no step
 - record, 2026-11-28: How CI works in a private (paid) repo, ruling text: `This record says how CI works in a private (paid) repo.` — private-repos-no-ci, no step
-- record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
+- record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner confirmed the summary this outline comes from.` — shared-savings-mandate, no step
 - record, 2026-12-22: Session setup is one shared command, and each repo names its steps, ruling text: `Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this".` — worktree-setup-is-per-repo, no step
 - record, 2026-11-06: Merging practices that held up in more than one repo, ruling text: `` Owner, page item 150, pick a, 2026-11-06 12:58 CST ("Build the small proof"): decision `test-practices` stays the testing chapter. `` — merge-practices, no step
 - unknown: record strict-run has no ruling section

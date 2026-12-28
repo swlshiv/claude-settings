@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
+Built from commit a7cc0c4b889f489448e6027f1b96addfa22fb8b4
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -152,7 +152,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit b108bd43812c8f9708cd5a11e2c9817bfa407165
 
-Built from records commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
+Built from records commit a7cc0c4b889f489448e6027f1b96addfa22fb8b4
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -226,7 +226,7 @@ Built from records commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
 - record, 2026-10-17: Every guard and check stops Claude's mistakes, not attacker-crafted forms, ruling text: `Owner, 2026-10-17 09:07 CDT, "widen": every guard and check stops Claude's mistakes, never an attacker.` — guard-guards-mistakes-only, no step
 - record, 2026-10-12: Guard hooks fail closed, ruling text: `Owner, 2026-10-12: a guard whose script or python is missing refuses the call.` — guard-hooks-fail-closed, no step
 - record, 2026-10-20: Refuse an install or recursive delete through a linked node_modules, ruling text: `Yes.` — guard-linked-node-modules, no step
-- record, 2026-10-17: The stream and delete guards read the command a wrapper runs, ruling text: `The guards judge the command a wrapper runs, not the raw text.` — guard-reads-wrapped-commands, no step
+- record, no date: The stream and delete guards read the command a wrapper runs, ruling text: `The guards judge the command a wrapper runs, not the raw text.` — guard-reads-wrapped-commands, no step
 - record, 2026-10-12: "One flat module per rule family; guard.py stays the entry point." — guard-split-by-family, no step
 - record, 2026-11-25: "Family moves should be mechanizable, not one-time." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner refused a size budget." — guard-split-by-family, no step
@@ -343,7 +343,7 @@ Built from records commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
 - record, no date: A pull request body is never blanked, ruling text: `Question: may a session send an empty body, or a lone placeholder, to a pull request?` — blank-pr-body-refused, no step
 - record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
 - record, 2026-12-23: A cloud session opens a pull request with `gh api` only as a draft, ruling text: `` Question: what does a cloud session owe for a `gh` write that a computer does not? `` — gh-write-cloud, no step
-- record, 2026-12-03: The guard reads the code inside python3 -c and node -e, and a call with a single-quoted body runs with no prompt, ruling text: `` Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a, "approved": build the guard fix first, so the guard reads the code inside `python3 -c` and `node -e`. `` — inline-code-guard, no step
+- record, 2026-12-03: The guard reads the code inside python3 -c and node -e, and a call with a single-quoted body runs with no prompt, ruling text: `` Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a: the guard reads the code inside `python3 -c` and `node -e`, and both are allowed (the two entries below). `` — inline-code-guard, no step
 - record, no date: Every pull request names its session in the body, ruling text: `Question: may a session open a pull request whose body does not name that session?` — pr-create-session-link, no step
 - record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, and `gh pr checkout`, run by a read-only agent … `` — readonly-agent-moves-no-checkout, no step
 - record, no date: A re-run after a pull request body edit reads the old body, ruling text: `Question: may a session re-run a CI run after it edits the pull request body, with no push between?` — rerun-after-body-edit-guard, no step

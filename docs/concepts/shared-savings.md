@@ -1,6 +1,6 @@
 # Concept: shared savings
 
-Built from commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
+Built from commit a7cc0c4b889f489448e6027f1b96addfa22fb8b4
 
 Shared savings covers the owner's core idea: one shared home for each job, and a lesson learned in one place reaching every place it applies. Each member is a record that sets the idea, the prior-work search, or the three reads every check surface uses (prior work by depth, a ruling with a home, the concept index). Also see: `docs/map/homes.md` (the list of capability homes), roadmap step `shared-job-finder` (the cross-repo copy finder), roadmap step `culture-as-concepts-not-patterns` (the owner's culture item, needs an owner session), and the practice records `test-practices` and `merge-practices`, which hold the lessons the closed shivpedia plan would have collected (see `shared-savings-every-surface`). The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -19,9 +19,9 @@ Shared savings covers the owner's core idea: one shared home for each job, and a
 <!-- concept-rulings:begin -->
 Built from store commit b108bd43812c8f9708cd5a11e2c9817bfa407165
 
-Built from records commit 87ed5d0f7bb625a393fd4e2e6c2d9ebf5f5fc661
+Built from records commit a7cc0c4b889f489448e6027f1b96addfa22fb8b4
 
-- record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
+- record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner confirmed the summary this outline comes from.` — shared-savings-mandate, no step
 - record, no date: Every check surface uses the same three savings reads, ruling text: `Lane's design, kept by the owner (item 1131): Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record…` — shared-savings-every-surface, no step
 - record, no date: Prior work: find what exists and remold it, ruling text: `The owner's words, 18:16 and 18:17 CST, Dec 5, 2026, on notes and feedback:…` — check-before-add, no step
 - record, 2026-12-17: A spawn gets or names the prior work, unless exempt or blind, ruling text: `` An Agent or Task spawn needs no `Prior work:` line: the guard runs the search itself and adds the hits to the brief (see What the guard adds). `` — spawn-searches-existing-builds, no step
