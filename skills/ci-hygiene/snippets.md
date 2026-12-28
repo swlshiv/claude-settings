@@ -430,7 +430,8 @@ When the edited files take too long in one job, split them over runners. The inp
 The `touched` job only counts: it starts one shard per edited file under the test folder, three at most. It runs no test and
 needs no job, so a check named `touched` exists from the start of the run. The parts are named `run (ubuntu, i of n)`. The
 merge tool reads these two names, and a part under any other name is not judged. In a folder that holds only test files,
-no shard is then empty. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
+no shard is then empty when a test was edited. A change with no edited test starts one
+empty part. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
 shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. The `touched` job has a
 `run:` step, so the file takes the hang stop's `defaults:` too ("Hang stop in a child repo"). Replace the one `touched` job with these two jobs:
 

@@ -695,6 +695,9 @@ def queued_send_cleared(records, use_id, failed, checkin_tools, aliases=None):
             continue
         for use in uses:
             delay = checkin_delay(use, at)
+            # A check-in moved to a time that is not after its own call set no timer.
+            if delay == 0 and _checkin_tool(str(use.get("name", ""))) == "update_trigger":
+                continue
             if delay is not None and one_time_checkin(use, failed, checkin_tools):
                 fire_times.append(at + delay)
     return False
