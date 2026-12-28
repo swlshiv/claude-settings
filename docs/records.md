@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 04e0135e3b8dc714de6e779a124e5b98f0d97218
+Built from commit 64c1e891009ea6eebe62d54d620363e289ecf6e2
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -713,10 +713,8 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `inplace-edit-under-0-9-flagged` | A branch can edit a line that main only added. | [`docs/debts/inplace-edit-under-0-9-flagged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/inplace-edit-under-0-9-flagged.md) |
 | `install-hkcu-msix-copy` | An install started from a Claude-spawned shell on a packaged (MSIX) Claude may write its HKCU Path change to the package's private copy (machine note this-machine-msix-appdata). | [`docs/debts/install-hkcu-msix-copy.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-hkcu-msix-copy.md) |
 | `install-manifest-test-gaps` | No case makes `git ls-files` fail during an install, so the branch of `shipped` that treats a failed read as shipped (`SHIP_RC` not 0) never runs under test. | [`docs/debts/install-manifest-test-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-manifest-test-gaps.md) |
-| `install-sh-retries-every-error` | mv_retry retries any mv error. | [`docs/debts/install-sh-retries-every-error.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-sh-retries-every-error.md) |
 | `install-src-fixed-tmp-names` | `hooks/test_install_src.sh` sends the stderr of ten cases to fixed files under /tmp, then reads each file's size and removes the file. | [`docs/debts/install-src-fixed-tmp-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-src-fixed-tmp-names.md) |
 | `install-waits-for-merge` | `merge/install_from_main.sh` read main at 20:48:11Z. | [`docs/debts/install-waits-for-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-waits-for-merge.md) |
-| `install-writes-in-place` | Still written in place: the install log append, the skills copy in copy mode (`land_refresh`) and the marker. | [`docs/debts/install-writes-in-place.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-writes-in-place.md) |
 | `intercom-pane-nits` | Left open at the last review round of the /intercom pane. | [`docs/debts/intercom-pane-nits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/intercom-pane-nits.md) |
 | `intercom-resume-gets-message` | An unfiltered `/intercom` message reaches a conversation that was resumed in a process that loaded at or before the due time. | [`docs/debts/intercom-resume-gets-message.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/intercom-resume-gets-message.md) |
 | `ios-adblock-auto-merges` | The compliance list of 2026-12-21 19:57 CST shows 6 of 7 repos merge only through the merge tool. | [`docs/debts/ios-adblock-auto-merges.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ios-adblock-auto-merges.md) |
