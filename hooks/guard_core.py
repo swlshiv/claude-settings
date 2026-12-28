@@ -1219,14 +1219,30 @@ def _plain_words(words):
     return [word[2:] if word.startswith("./") else word for word in words if not re.match(r"\w+=", word)]
 
 
+def _past_script_wrappers(words):
+    """The words of one pipeline stage without each wrapper that hands its command to a python, perl, ruby or node
+    (`timeout 5 python3 f` reads as `python3 f`). A wrapper of any other command stays, and so does `eval` or `ssh`."""
+    out, at = [], 0
+    while at < len(words):
+        if basename(words[at]) in COMMAND_WRAPPERS:
+            command, _ = _walk_wrappers(tuple(words[at:]))
+            if command and _SCRIPT_RUNNER(basename(words[at + command])):
+                at += command
+        out.append(words[at])
+        at += 1
+    return out
+
+
 def _runs_written_file(text: str, headers, runner=_RUNNER) -> str:
     """The word that runs a file a heredoc writes, else '': the first `runner` word of its pipeline (by default a
     shell, an interpreter or a wrapper: `sh < f`, `cat f | sh`, `timeout 5 sh f`), or the file itself when it is
     the command (`./f`). A read such as `wc -c f` runs nothing. The word is compared as written, so `$HOME/f`
-    matches only itself."""
+    matches only itself. With `_SHELL_RUNNER` a wrapper is read by the command it runs (`_past_script_wrappers`)."""
     written = {word for header in headers for word in _plain_words(_WRITE_TARGET.findall(header))}
     for pipeline in re.split(r"\n|;|&&|\|\||&", _WRITE_TARGET.sub(" ", text)) if written else ():
         stages = [_plain_words(_WORDS(stage)) for stage in pipeline.split("|")]
+        if runner is _SHELL_RUNNER:
+            stages = [_past_script_wrappers(words) for words in stages]
         runs = next((word.rsplit("/", 1)[-1] for words in stages for word in words
                      if runner(word.rsplit("/", 1)[-1])), "")
         for words in stages:
@@ -2355,14 +2371,14 @@ LOG_PATH_MARK = "..."
 LOG_MIN_PATH = LOG_MAX_MATCHED - 1 - 82
 
 
-def log_cut(text: str, limit: int) -> str:
-    """Return one log field, whitespace folded to spaces, no longer than `limit`, cut MARKED.
+def log_cut(text: str, limit) -> str:
+    """Return one log field, whitespace folded to spaces, no longer than `limit`, cut MARKED. A `limit` of None cuts nothing.
 
     The mark is inside the limit, never added past it, so a caller can budget a field by adding up
     the parts and trust the sum.
     """
     text = re.sub(r"\s+", " ", text or "")
-    if len(text) <= limit:
+    if limit is None or len(text) <= limit:
         return text
     return (text[:max(limit - len(LOG_CUT_MARK), 0)] + LOG_CUT_MARK)[:limit]
 
@@ -2411,8 +2427,8 @@ _SESSION_LOG_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _log_session = SESSION_LOG_PLACEHOLDER
 
 
-def session_log_field(value) -> str:
-    """Return the guard.log session column: the id without control characters, cut at 64, else "-".
+def session_log_field(value, limit=SESSION_LOG_MAX) -> str:
+    """Return the guard.log session column: the id without control characters, cut at `limit` (None: no cut), else "-".
 
     A guard.log line carries it sixth, and an agent's call adds the agent's id after it. It reads the hook input's id only, never the environment
     (an environment id can belong to a parent session), so it is not session_id_of. It never raises.
@@ -2420,7 +2436,7 @@ def session_log_field(value) -> str:
     try:
         if not isinstance(value, str):
             return SESSION_LOG_PLACEHOLDER
-        text = _SESSION_LOG_CONTROL.sub("", value).strip()[:SESSION_LOG_MAX]
+        text = _SESSION_LOG_CONTROL.sub("", value).strip()[:limit]
         text = _SESSION_LOG_SURROGATE.sub("", text).strip()
         return text or SESSION_LOG_PLACEHOLDER
     except Exception:
@@ -2438,7 +2454,7 @@ def set_log_session(value) -> None:
 
 
 def log_line(tool: str, decision: str, rule: str, matched: str, session=None,
-             limit: int = LOG_MAX_MATCHED, agent=None) -> str:
+             limit=LOG_MAX_MATCHED, agent=None) -> str:
     """Return one guard.log line, no newline: time with its UTC offset, tool, decision, rule, matched
     cut at `limit`, and the session when there is one. A call an agent made adds the agent's id as a seventh
     field, so a reader can tell the session's own refusal from its agent's (override._refusal_rows); a line with no
@@ -2940,6 +2956,7 @@ def is_move_into(tool: str, command: str, cwd: str, home: str) -> bool:
 # The `&` in `sh -c 'cmd &'` sits inside one quoted token, where no per-segment read above can see it.
 INLINE_SCRIPT_SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "sh.exe", "bash.exe"}
 _C_FLAG = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
+_NAMED_OPTION = re.compile(r"[-+][A-Za-z]*[oO]")   # a shell flag cluster whose next word is an option's name
 
 
 def inline_script(tokens) -> str:
@@ -2949,8 +2966,9 @@ def inline_script(tokens) -> str:
         return ""
     has_c, rest = False, iter(tokens[index + 1:])
     for tok in rest:
-        if tok in ("-o", "+o", "-O", "+O"):
-            next(rest, None)   # a shell option's name (`bash -o pipefail -c`), never the script
+        if _NAMED_OPTION.fullmatch(tok):
+            has_c = has_c or bool(_C_FLAG.match(tok))
+            next(rest, None)   # a shell option's name (`bash -euo pipefail -c`), never the script
             continue
         if tok.startswith("-"):
             has_c = has_c or bool(_C_FLAG.match(tok))

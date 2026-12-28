@@ -362,7 +362,6 @@ REPORT_NOTICE = re.compile(r"\s*(?:\[harness:|(?:<|&lt;)artifact-content-authore
 HEADING = re.compile(r"\s{0,3}#{1,6}\s")  # a Markdown heading line: a section of a report or a plan starts here
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 BRIEF_WORDS = 12  # how many words of a run's brief a refusal prints beside its line
-TOOL_USE_ID = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
 NOTICE_RESULT = re.compile(r"<result>(.*)</result>", re.S)
 
 
@@ -447,7 +446,7 @@ def finished_refuter_runs(records):
             if block.get("tool_use_id") in spawns and agent and block.get("is_error") is not True and not launched:
                 runs.append((when, report_verdict(_transcript.result_text(block)), agent))
         for text in pace_numbers.notice_texts(rec):
-            task, use, status, report = (pace_numbers.TASK_ID.search(text), TOOL_USE_ID.search(text),
+            task, use, status, report = (pace_numbers.TASK_ID.search(text), _transcript.TOOL_USE_ID.search(text),
                                          pace_numbers.STATUS.search(text), NOTICE_RESULT.search(text))
             agent = task.group(1) if task and task.group(1) in agents else agent_of.get(use.group(1)) if use and use.group(1) in spawns else None
             if agent and status and status.group(1) == "completed" and report:
@@ -675,16 +674,24 @@ CONSULT_STOP_FACTS = ("A run counts when the question cites its agent id on a `R
 
 def consultant_sent(records, where):
     """True when `records` hold a delivered send, by the session itself, to the consultant's lease id in the checkout `where`
-    (own_session.lease_send_id, `_transcript.send_targets`, `_transcript.delivered_tool_use_ids`). Cost: one local
-    `git for-each-ref`, no network; the records are held already."""
+    (own_session.lease_send_id, `_transcript.send_targets`, `_transcript.delivered_tool_use_ids`), or a mail to that id or
+    to the repo's consultant role address (mail.role_addrs) that a `mail status` result shows taken
+    (`_transcript.mail_sends`, `mail_taken_ids`). Cost: one local `git for-each-ref`, no network, and with a taken mail one
+    read of the git config; the records are held already."""
     import own_session
     import _transcript
     sid = own_session.lease_send_id(where, "consultant")
-    if not sid:
+    delivered = _transcript.delivered_tool_use_ids(records) if sid else set()
+    if any(use.get("id") in delivered and sid in _transcript.send_targets(use)
+           for rec in records if not rec.get("isSidechain") for use in _transcript.tool_uses(rec)):
+        return True
+    taken = _transcript.mail_taken_ids(records)
+    if not taken:
         return False
-    delivered = _transcript.delivered_tool_use_ids(records)
-    return any(use.get("id") in delivered and sid in _transcript.send_targets(use)
-               for rec in records if not rec.get("isSidechain") for use in _transcript.tool_uses(rec))
+    import mail
+    roles = {addr for addr in mail.role_addrs(where) if addr.endswith("/consultant")}
+    return any(mid in taken and (addr in roles or sid in _transcript.mail_targets(addr))
+               for sends in _transcript.mail_sends(records).values() for mid, addr in sends)
 
 
 def consult_gap(records, questions, where=""):
@@ -692,8 +699,8 @@ def consult_gap(records, questions, where=""):
     option labels). Any one of these backs it: a line `Owner-only: <reason>` with a listed reason
     (question_form.CONSULT_EXEMPT_REASONS); a `Refuter: <agent id>` in its text that names a finished refuter run of the session
     (finished_refuter_runs: a background run counts once it finished); a finished refuter run whose whole brief holds every
-    option label, compared folded (a question with no label is never backed this way); a delivered send to the consultant,
-    which backs every question. Cost: `records` are held; the one local git read of the consultant lease starts only when
+    option label, compared folded (a question with no label is never backed this way); a delivered send or a taken mail to the
+    consultant, which backs every question. Cost: `records` are held; the one local git read of the consultant lease starts only when
     a refuter run leaves a question unbacked, and once for the call."""
     _search_claims()
     import question_form

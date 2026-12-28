@@ -1,0 +1,1 @@
+- usage-brake-final-report: `usage-brake` (BRAKE_RULE in mods/session-board/hooks/lib.mjs) refused an agent's final report. Decision `usage-brake` names no exception for a final report, so the refusal may be a false alarm; the code path is not read here. Possible false alarm. Seen: 2026-12-27 x1

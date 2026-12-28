@@ -1,0 +1,1 @@
+- readonly-arrow-scratch-refused: `readonly-shell-write` refused a refuter's write into its own scratchpad folder. The reporter's guess is a JavaScript arrow `=>` in the written text; not confirmed, and no guard-outcome was recorded here. Possible false alarm. Seen: 2026-12-27 x1

@@ -555,6 +555,24 @@ def case_cwd_gone_prints_one_remedy_line():
           "line=%r" % (lines[0] if lines else None))
 
 
+def case_prior_work_words_name_the_search():
+    """An owner message that says "prior work" prints the search command; other words print none."""
+    folder = tempfile.mkdtemp(dir=ROOT)
+    for label, prompt, rows in (("says it", "take this on, do a bin prior work first", 1),
+                                ("hyphen and case", "Check Prior-Work before you build", 1),
+                                ("control", "the work from before is fine", 0),
+                                ("only quoted", "> did you check prior work?\n\nhello there", 0),
+                                ("only in an app block", "<system-reminder>prior work</system-reminder>\nhello there", 0),
+                                ("a notice", "<task-notification>prior work</task-notification>", 0)):
+        proc, why = cwd_run(os.path.join(folder, "config"), folder, prompt=prompt)
+        if proc is None:
+            check("prior work, %s: the hook finishes within 30 s" % label, False, why)
+            continue
+        lines = [ln for ln in proc.stdout.splitlines() if "item-search --prior-work" in ln]
+        check("prior work, %s: %d command lines" % (label, rows), proc.returncode == 0 and len(lines) == rows,
+              "rc=%d lines=%r" % (proc.returncode, lines))
+
+
 def case_cwd_present_prints_no_remedy_line():
     """Control: the folder exists, so no line carries the remedy text, and the hook exits 0."""
     reason = session_home_reason()
@@ -6571,6 +6589,7 @@ def suite_cases():
         case_page_note_failure_remedy_first,
         case_page_note_saves_an_added_message_once,
         case_cli_no_tz_database,
+        case_prior_work_words_name_the_search,
         case_cwd_gone_prints_one_remedy_line,
         case_cwd_present_prints_no_remedy_line,
         case_cwd_stat_denied_prints_nothing,

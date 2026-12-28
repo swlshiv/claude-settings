@@ -31,8 +31,8 @@ ROWS = [
      'if tool in AGENT_ONLY_MATCHED_TOOLS and not payload.get("agent_id"):',
      'if False:',
      'guard', "the session's mcp__ccd_session_mgmt__stop_session passes while its handoff is unread"),
-    ('agent-mcp-kind: the session\'s terminal call meets the shell rules',
+    ('agent-mcp-kind: the session\'s terminal call skips the shell rules',
      'if tool in AGENT_ONLY_MATCHED_TOOLS and not payload.get("agent_id"):',
-     'if tool in AGENT_ONLY_MATCHED_TOOLS and tool != TERMINAL_RUN_TOOL and not payload.get("agent_id"):',
-     'guard', "the session's stash in a terminal is allowed"),
+     'if (tool in AGENT_ONLY_MATCHED_TOOLS or tool == TERMINAL_RUN_TOOL) and not payload.get("agent_id"):',
+     'guard', "the session's stash in a terminal is refused"),
 ]

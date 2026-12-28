@@ -1,0 +1,1 @@
+- unread-none-note-closed-by-press: 2026-12-27, fix check of pull request 6033. "That answers it" marks no `unacted` on a "None of these" note that gives a direction, so a press on an older reply closes it before any session acts on the note. Code: `unactedOf` in `skills/waiting-page/page.html`. Seen: 2026-12-27 x1

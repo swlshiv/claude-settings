@@ -252,18 +252,18 @@ class RoleWait(WaitCase):
 
     ROLE = "repo/swlshiv-widgets/triage"
 
-    def role_fixture(self):
-        store = self.store()
+    def role_fixture(self, name="triage"):
+        store = self.store(name)
         store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
         origin = os.path.join(self.case, "o", "swlshiv", "widgets.git")
-        os.makedirs(origin)
+        os.makedirs(origin, exist_ok=True)
         git(origin, ["init", "--bare", "-q"], fixture_env(os.path.join(self.case, "fixture-home")))
-        machine = self.machine("b", store, session="cse_b", origin=Path(origin).as_uri())
-        store.seed(self.ROLE, "0a1b2c3d4e74", "request", SENDER, "Body marker: role-wake\n")
+        machine = self.machine("b-" + name, store, session="cse_b", origin=Path(origin).as_uri())
+        store.seed("repo/swlshiv-widgets/" + name, "0a1b2c3d4e74", "request", SENDER, "Body marker: role-wake\n")
         return store, machine
 
-    def take(self, machine):
-        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "lease"), "take", "triage"],
+    def take(self, machine, name="triage"):
+        done = subprocess.run([sys.executable, os.path.join(REPO, "bin", "lease"), "take", name],
                               cwd=machine.checkout, env=machine.env, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, combined(done))
 
@@ -273,13 +273,15 @@ class RoleWait(WaitCase):
             return run_wait(machine.env, fake, Procs(), cwd=machine.checkout, max_seconds=60)
 
     def test_a_non_holder_does_not_wake_and_wakes_after_it_takes_the_lease(self):
-        _store, machine = self.role_fixture()
-        code, text = self.wait_once(machine)
-        self.assertEqual(code, 3, "a session with no lease woke for role mail: %r" % text)
-        self.take(machine)
-        code, text = self.wait_once(machine)
-        self.assertEqual(code, 0, "role mail that waited did not wake the new holder: %r" % text)
-        self.assertIn("0a1b2c3d4e74", text)
+        for name in ("triage", "step-alpha"):
+            with self.subTest(name=name):
+                _store, machine = self.role_fixture(name)
+                code, text = self.wait_once(machine)
+                self.assertEqual(code, 3, "a session with no lease woke for %s mail: %r" % (name, text))
+                self.take(machine, name)
+                code, text = self.wait_once(machine)
+                self.assertEqual(code, 0, "%s mail that waited did not wake the new holder: %r" % (name, text))
+                self.assertIn("0a1b2c3d4e74", text)
 
     def test_an_unreadable_lease_says_unknown(self):
         _store, machine = self.role_fixture()
@@ -365,7 +367,7 @@ class TwoWaiters(WaitCase):
 
 
 class Peek(WaitCase):
-    """`mail peek` and `mail mark`: the one check the session-board mod runs for a local session (decision
+    """`mail peek` and `mail mark`: the one check the git-mail mod runs for an idle session (decision
     session-messages, "The doorbell: mail wait"). peek writes only a shared address's quiet baseline to the seen
     file; mark records what the host took as a prompt."""
     SID = "S1"
@@ -379,6 +381,7 @@ class Peek(WaitCase):
         box = self.machine("pc", store, origin=test_mail.ORIGIN)
         env = dict(box.env)
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        env["CLAUDE_CONFIG_DIR"] = os.path.join(self.case, "config")  # where the do-not-wake mark sits
         return store, box, env
 
     def peek(self, env, cwd, tip=None):
@@ -396,6 +399,32 @@ class Peek(WaitCase):
         self.assertEqual(self.peek(env, self.case)["keys"], [], "a marked message must not wake twice")
         store.seed(addr, "0a1b2c3d4ef2", "inform", SENDER, "Body marker: peek-two\n")
         self.assertEqual(self.peek(env, self.case)["keys"], [addr + "/0a1b2c3d4ef2"])
+
+    def test_peek_finds_a_cloud_sessions_mail_until_it_is_marked_and_is_quiet_beside_a_live_waiter(self):
+        store, box = self.fixture()
+        env = dict(box.env, CLAUDE_CONFIG_DIR=os.path.join(self.case, "config"))
+        store.seed(ADDR, "0a1b2c3d4ef7", "inform", SENDER, "Body marker: peek-cloud\n")
+        first = self.peek(env, self.case)
+        self.assertEqual(first["keys"], [ADDR + "/0a1b2c3d4ef7"], "a cloud session's own cloud/<id> mail")
+        self.assertIn("peek-cloud", first["lines"][0])
+        mail_mod.mark(env, self.SID, first["keys"])
+        self.assertEqual(self.peek(env, self.case)["keys"], [], "a marked message must not wake twice")
+        lock = mail_mod._wait_stem(env, ADDR) + ".lock"
+        with open(lock, "w", encoding="utf-8") as handle:
+            json.dump({"pid": os.getpid(), "deadline": FAR}, handle)
+        self.assertIsNone(self.peek(env, self.case), "a live `mail wait` watches this cloud session already")
+
+    def test_the_do_not_wake_mark_keeps_peek_quiet_until_it_is_removed(self):
+        store, box, env = self.local()
+        addr = PC_BASE + "/" + self.SID
+        store.seed(addr, "0a1b2c3d4ef8", "inform", SENDER, "Body marker: held\n")
+        mark = os.path.join(env["CLAUDE_CONFIG_DIR"], "state", "do-not-wake", self.SID)
+        os.makedirs(os.path.dirname(mark))
+        with open(mark, "w", encoding="utf-8") as handle:
+            handle.write("held")
+        self.assertIsNone(self.peek(env, self.case), "a session with a do-not-wake mark is told of no mail")
+        os.remove(mark)
+        self.assertEqual(self.peek(env, self.case)["keys"], [addr + "/0a1b2c3d4ef8"])
 
     def test_an_unmoved_tip_reads_nothing_more(self):
         store, box, env = self.local()

@@ -21,7 +21,7 @@ This plan's own aim, not a ruling: no answer he saved on the old page is lost, a
 
 ## Premises
 
-- The deployed program (commit cfa6f660, deployed 11:23 CST Dec 25, 2026) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS` and `/repos`. Its three `READ_` names are set. Its host code equals origin/main's. The switch still needs one more deploy (His acts, step 3). Read.
+- The deployed program (commit 5c46078c, deployed 16:12 CST Dec 27, 2026) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS` and `/repos`. Its three `READ_` names are set. It does not yet stream `GET /status`. The switch needs one more deploy for that, on his grant (His acts, step 3). Read.
 - With `SEND_ONLY_ADDRS = "*"`, a repo sends only when its record-branch mark is `hosted: true` (`takesSends`, `skills/waiting-page/host/core.mjs`, line 281). A deploy with `*` opens no Send. Read.
 - The old page's `noSends()` reads only `feed.takesSends` (`skills/waiting-page/page.html`, line 1932). It does not read the page's own mark. Build step A1 changes that. Read.
 - Setting `hosted: true` in the old page's `meta/page` freezes the old Send. The export then carries the answers, the mark and the view in one commit. Its push opens the new Send. Read.
@@ -107,7 +107,7 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 
 ## A6, Relayed Grant reads the mailbox (built after his typed message)
 
-- Files: `settings.json` (the Relayed Grant entry, only on his typed words), `hooks/test_auto_mode_allow.py` (pins that entry, near line 529), `skills/waiting-page/page_grant.py` (`NO_GRANT_YET`, the quoted command), `skills/waiting-page/test_page_grant.py`, and the existing decision `relayed-grant-read-from-page`.
+- Files: `settings.json` (the Relayed Grant entry, only on his typed words), `hooks/test_auto_mode_allow.py` (pins that entry, near line 529), `skills/waiting-page/page_grant.py` (`MAIL_COMMAND`, the quoted command), `skills/waiting-page/test_page_grant.py`, and the existing decision `relayed-grant-read-from-page`.
 - Red first: the entry does not quote the `--mail` command.
 - Red first: `--mail` counts only while the mark holds the key `hosted`, true or false. A repo with no key never counts by mail.
 - The reword's text is in decision `relayed-grant-read-from-page`.
@@ -120,8 +120,8 @@ Gate: A1 to A5 are on stable, and so is the page-check command: `stale_pages.py 
 ### His acts, two messages and one paste
 
 1. The first paste, given at 06:46 CST Dec 25, 2026. It deploys the program, then sets the three `READ_` secrets in one `wrangler secret bulk` call, so the settings are never half set. Run at 11:23 CST Dec 25, 2026: commit cfa6f660, and "3 secrets successfully created". `SEND_ONLY_ADDRS` is still the test address.
-2. Two typed messages. The first is given (15:38 CST Dec 27, 2026): the Q3 reword, the second deploy, and degen's switch as the test. The second is his word for claude-settings' own switch, after that test.
-3. The second deploy, a paste he runs from a clean checkout at a named commit. It carries A4's settings. The switch needs this one more deploy. Until the mark is set, it opens no Send for claude-settings.
+2. Two typed messages. The first is given (15:38 CST Dec 27, 2026): the Q3 reword, the second deploy, and degen's switch as the test. The second is his word for claude-settings' own switch. The test passed on 2026-12-27 (`docs/plans/degen-page-switch.md`).
+3. Done at 16:12 CST Dec 27, 2026: the second deploy, his paste. It carries A4's settings. Until the mark is set, it opens no Send for claude-settings. One more deploy of his is needed: the streamed `GET /status`. It waits for his grant. After it, and before his yes to the switch, he opens claude-settings' Status tab on the hosted page, where Send is still off. A session reads Cloudflare's CPU figure for that minute. Pass: the lists draw and no request is refused.
 
 ### Session steps, before triage starts
 
@@ -142,7 +142,7 @@ Gate: A1 to A5 are on stable, and so is the page-check command: `stale_pages.py 
     Then list the old answers again. If any changed since step 9, drop the worktree and run step 9 again in a new one: a second export on an unpushed commit is refused (`check_record_branch`, `skills/waiting-page/export_page.py`). Then push. New Send on. An open page shows it at its next 30-second poll.
 11. Write a fresh `status.json` to a scratch path, outside the record worktree. Commit it with `store_write.py --status <scratch file>`. It waits for the push in step 10: the store writer refuses the record branch until the mark is on origin.
 12. After the push, list the old answers once more. An answer new since step 10 is a risk. See Risks.
-13. He opens the icon. It may still remember the test address, which no longer opens. Then he taps the repo name and picks claude-settings, once. He sends one real answer and opens the Status tab. Triage runs `mail take --addr repo/swlshiv-claude-settings <id> --store-branch roadmap` for that mail. Then `page_grant.py --mail` must print `counted`.
+13. He opens the icon. It may still remember the test address, which no longer opens. Then he taps the repo name and picks claude-settings, once. He sends one real answer. Triage runs `mail take --addr repo/swlshiv-claude-settings <id> --store-branch roadmap` for that mail. Then `page_grant.py --mail` must print `counted`.
 
 Two live Sends cannot overlap, except in an old tab still running pre-A1 code.
 
@@ -161,7 +161,7 @@ Emergency route (not built, not tested):
 3. `export_page.py --rebuild` gives the batches. On the frozen old page, delete each doc the batches lack, then send the batches, with `meta/page` last and without its `hosted` key. That opens the old Send.
 4. Export and push. Git's mark is gone.
 
-It needs two small code changes: `refuse_switched` (`skills/waiting-page/export_page.py`) lets `false` pass when the listing has no key, and `--mail` as in A6. It needs one named exception to "Never write `answers/`": a restore of git's own records.
+It needs one small code change: `refuse_switched` (`skills/waiting-page/export_page.py`) lets `false` pass when the listing has no key. `--mail` counts under `false` already (A6). It needs one named exception to "Never write `answers/`": a restore of git's own records.
 
 ## (c) What waits
 
@@ -176,7 +176,7 @@ It needs two small code changes: `refuse_switched` (`skills/waiting-page/export_
 - An old tab with pre-A1 code can still send after step 8. Whether a republish reloads open tabs is unread. Step 13 catches a problem only if someone looks. Repeat step 12 the next day.
 - An answer sent from an old tab after the push reaches the old page but not git. A2 refuses that export once origin's mark is true. Triage reads it on the old page and runs `page_grant.py --fetched`, which counts it (A3). Triage then closes the item from it, so he does not send it again. How often this happens is unmeasured.
 - Between the first paste's deploy and its secret call, the program has no key. The gap is short. Unmeasured.
-- Worker CPU: `/status` hashes 5.9 MB against the free plan's 10 ms CPU limit. That route alone is unmeasured. On the test page 4 minutes held a request over 10 ms, up to 36 ms, and none was refused (the page-move decision, "The live test"). Step 13 tests it once: read the analytics for that minute.
+- Worker CPU: `/status` passes the 6.27 MB status file on unread, against the free plan's 10 ms CPU limit. Its cost on the live host is unmeasured. On the test page 4 minutes held a request over 10 ms, up to 36 ms, and none was refused (the page-move decision, "The live test"). His acts, step 3, tests it once, before his yes.
 - After each store write, triage's record worktree is behind. Triage pulls before its next roadmap push.
 - Five answers in git are for open items. All five match their item's `lastAnswer`. Whether the live page still lists them is unknown. Step 10 decides from the live list.
 - Without the throwaway test (step 6), no send is tested before the switch.
@@ -186,7 +186,7 @@ It needs two small code changes: `refuse_switched` (`skills/waiting-page/export_
 
 - The first paste ran at 11:23 CST Dec 25, 2026 (step 1 above). Its CPU use is in the page-move decision, "The live test".
 - A throwaway marked repo with no act by him: unread.
-- Worker CPU on the 5.9 MB status and the 1.2 MB view: unmeasured.
+- Worker CPU on the live host for the streamed 6.27 MB status and the 0.12 MB view: unmeasured.
 - Whether a republish reloads open tabs: unread.
 - Whether his phone holds the device key: unknown.
 - Line numbers and symbols: from cfa6f660b7. Spot checks at 71056e754d matched the names. Lines not re-read.
@@ -194,5 +194,5 @@ It needs two small code changes: `refuse_switched` (`skills/waiting-page/export_
 ## The three weakest premises
 
 1. His phone is ready: the icon holds the key and opens the bare address. Only his own use shows it.
-2. The Worker stays inside 10 ms on the real 5.9 MB status and 1.2 MB view. The test page went over 10 ms a few times and no request was refused. A refusal under steady load is not ruled out.
+2. The Worker stays inside 10 ms on the real 6.27 MB status, streamed, and the 0.12 MB view. The test page went over 10 ms a few times and no request was refused. A refusal under steady load is not ruled out.
 3. No old tab sends after the freeze. Whether a republish reloads open tabs is unread.
