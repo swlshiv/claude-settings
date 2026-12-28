@@ -36,10 +36,10 @@ pictures 2 and 4.
 
 ## ux-row-edges-line-up
 
-The end marks (a count, an arrow, a cross) of the rows in one list share one edge, and each end mark
-ends on one line.
+The end marks (a count, an arrow, a cross) of the rows in one list share one edge, and no end mark
+wraps.
 Check: measure each end mark's edge against the rows above it in the browser's layout boxes. Pass
-when the edges share one x position and no end mark wraps. A visual ruler is a hand check.
+when the edges share one x position and no end mark wraps.
 Source: owner, 2026-12-27 15:37 CST: poor filtering centerings, in his words. That the counts of picture
 4 stand at different places is the design record's reading.
 

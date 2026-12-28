@@ -46,7 +46,7 @@ after round 1 gets a second design read (decision `design-agents`).
      against them. Its brief also asks for the house checklist: it marks each changed screen and
      opened state pass or fail per rule id in `~/.claude/docs/design/checklist.md`. It also names, by
      the act or the figure, each gap or edge that is off, each text that wraps badly, each fact or
-     number shown twice, and each icon that does not read at once. It marks `unknown` each rule that
+     number shown twice, and the act that it reads in each icon-only press. It marks `unknown` each rule that
      a picture cannot show. The checklist holds house rules, not the repo's design, so the blind rule
      still holds.
    - Reviewer B is spawned with agentType `reviewer`. It runs `/impeccable audit` and
@@ -67,7 +67,8 @@ after round 1 gets a second design read (decision `design-agents`).
 3. **Write the full list first.** When both reports return, record every finding. Tag each
    one with its reviewer (A or B) and the commit the reviewers saw. Nobody edits a page until
    the list is complete. Then a fix never hides a flaw or blurs the cause of one.
-4. **Compare.** Only now read the repo's design spec, tokens and design decisions. Spawn one
+4. **Compare.** First hold each act that Reviewer A named for an icon against what the press does. A wrong
+   act fails `ux-icon-reads-at-once`. Only now read the repo's design spec, tokens and design decisions. Spawn one
    design reviewer with agentType `design-reviewer` (`agents/design-reviewer.md`). Its brief names the
    changed pages, the screenshots, the step's mockup in the design folder, and the full list. A
    text-only change has no mockup, so its brief names the main screenshots from step 1 instead, plus the lane's branch to diff against main. It

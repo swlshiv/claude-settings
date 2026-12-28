@@ -8,10 +8,10 @@ also read [`layout.md`](layout.md). An entry marked Guidance is not a house rule
 ## ux-press-moves-nothing
 
 Not adopted, not a house rule: a miss is no finding (record ux-house-rules; owner, 2026-11-06
-13:11 CST, item 183 option b). A press may move rows: a sold row may close up and a list may
-reorder, with a short, calm motion that never gets in the way of the next press (owner, 2026-12-27
-16:18-16:22 CST). The order of rows is in ux-order-holds-still. A late load that shoves the page
-is a fault in ux-vitals-measured.
+13:11 CST, item 183 option b). A press may move rows (owner, 2026-12-27 16:18-16:22 CST: "Yes, if it
+looks good"). That the motion is short, calm and never in the way of the next press is the design
+record's reading. The order of rows is in ux-order-holds-still. A late load that shoves the page is a
+fault in ux-vitals-measured.
 Check: none, while not adopted.
 Source: banchi D118 (a press never moves other content) and D313 (nothing moves unless moved);
 home `SPEC.md` "Look and feel" (owner, 2026-10-11); q_max D-684 (a pick moves nothing beside
@@ -98,8 +98,8 @@ button is absent, not disabled, until its preflight answers).
 Guidance, not a house rule: a miss is advice, not a finding (record ux-house-rules). A press looks
 like a press at rest, and a press that is off looks off. Its reason shows as ux-control-earns-place
 says.
-Check: at rest, each press shows an edge or a fill, and its words or icon. No press looks like a
-plain label or a dull block. Each off press is flat and quiet, and gives its reason as
+Check: at rest, each press shows an edge, a fill or the color of a link, and its words or icon. A text
+link and a phone's bar button pass. No press looks like a plain label or a dull block. Each off press is flat and quiet, and gives its reason as
 ux-control-earns-place says. Pass when so.
 Source: the design record's reading of the owner's picture 1 (2026-12-27 15:37 CST): a wide, dark
 press with only a dollar sign, which looked off. Not his words.
@@ -118,7 +118,7 @@ banchi `docs/DESIGN.md` UX-118 (one icon, one meaning) and `CLAUDE.md` "Register
 An icon stands alone only when the person reads its act at once. A risky press whose icon does not
 read at once carries a word beside it. A risky press is one that spends money or cannot be undone.
 Check: a reviewer who has not read the code names the act of each icon-only press, with no tooltip
-shown. Pass when the reviewer names the act of each icon-only press, with no tooltip shown.
+shown. Pass when the act that the reviewer names is what the press does. The orchestrator compares them.
 Judge icon by icon: a clear icon stays alone, even on a risky press, such as a sale mark or a trash
 icon that reads at once.
 Source: owner, 2026-12-27 16:18-16:22 CST: a word on the risky presses, and each icon judged on its
@@ -156,9 +156,9 @@ An estimate in a figure shows "~" on screen, and a screen reader hears "about". 
 not prose.
 Check: search each changed screen's figures, such as its money, times and counts, for an estimate.
 Pass when each estimate in a figure on screen starts with "~", for example "~$4.50" or "~20 min",
-and no figure puts the word "about" before a number.
-Source: owner, 2026-12-27 19:01 CST: in his design language, use ~ instead of the word about. The
-screen-reader half is the design record's reading, not his words.
+no figure shows the word "about" before a number, and its accessible name says "about".
+Source: owner, 2026-12-27 19:01 CST: "you can always use ~ instead of the word about in my design
+language". The limit to figures and the screen-reader half are the design record's reading.
 
 ## ux-a11y-floor
 
@@ -167,12 +167,11 @@ Each screen meets the accessibility floor in `a11y.md`.
 Check: run the CI check in `a11y.md` on the changed screens, at each size and theme they ship in.
 For native iOS the check is the XCUITest audit, which is optional: run it only where the repo turns it on.
 Pass when each CI check the repo runs is green and the hand checks there pass. Contrast is measured
-on the ground as drawn: a tint over a tint, and opacity, count. Nearly every contrast miss in
-Banchi was a word on a tint over a tint (the design record's reading, not his words).
+on the ground as drawn: a tint over a tint, and opacity, count.
 Source: q_max D-648 (contrast floor); banchi `app/tests/gallery.spec.ts` (axe on the kit);
 sillage `CLAUDE.md` (axe reads contrast as incomplete under jsdom, and a placeholder passes axe);
 ios-adblock `ios/App/AdBlockApp.swift` (Dynamic Type). Banchi design system, section 5 (the
-contrast reading).
+ground as drawn).
 
 ## ux-answer-at-press
 
@@ -183,13 +182,12 @@ Source: banchi D118 and UX-058, q_max D-640.
 
 ## ux-opens-where-pressed
 
-Nothing slides in from a side edge as a panel over the page. Details open under or beside the press
-that opened them. A form or a tool opens in the page, as a screen, as a phone's bottom sheet, or as a
-centred window.
+Nothing slides in from a side edge as a panel over the page. Details, a form or a tool open under or
+beside their press, in the page, as a screen, as a phone's bottom sheet, or as a centred window. A side
+navigation menu passes as navigation.
 Check: press each control that opens something: a card, a row's details, a form, a tool, a list of
-choices. Pass when each details part opens under or beside its press, or as a fixed part of the page,
-and each form or tool opens as a page, a screen, a phone's bottom sheet or a centred window. A side
-navigation menu passes as navigation. A panel that slides in from a side edge over content fails.
+choices. Pass when each one opens in one of those places. A panel that slides in from a side edge over
+content fails, unless it is the navigation menu.
 Source: owner, 2026-12-27 15:37 CST, picture 3: he dislikes the side shelf that the plus opened, and
 dislikes that shelf throughout the app. The shelf's size is the design record's reading. Owner,
 2026-12-27 16:18-16:22 CST: yes to nothing coming in from the side, forms and tools too. The bottom
@@ -202,7 +200,8 @@ or summary that covers usable work fails. A form's error summary, or a page-wide
 the top of its page when it covers nothing usable.
 Check: force each error state on each changed screen. Pass when a failed item's error sits beside
 that item, and no error covers a control, a field or content that the person can still use. A form's
-error summary or a page-wide banner passes when it covers nothing usable.
+error summary or a page-wide banner passes when it covers nothing usable. A phone's own alert passes when
+the person must answer it before the next act.
 Source: owner, 2026-12-27 15:37 CST, picture 6: he finds an overtly large banner error unwelcome.
 The banner's covering of the tiles and the last capture is the design record's reading of picture 6.
 
