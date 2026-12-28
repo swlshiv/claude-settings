@@ -91,7 +91,7 @@ What breaks first on each, read in its docs on Dec 26, 2026 and run on none:
 - A PowerShell write to the memory folder by a path with backslashes.
 - `sim_boot_record.py` reads Bash alone, because the settings send it no PowerShell call.
 - A raw process probe or cloud read in a shell or JavaScript file, through an alias, or with its signal or variable name held in a variable. An `in` test on any mapping but `os.environ`. Any of these in a test file, `tests/` or `testing/`.
-- A lease keeps its own read of a dead holder. A lease has no expiry, so an unknown answer read as alive would hold it until someone lifts it (read hooks/lease.py:303).
+- A lease keeps its own read of a dead holder. A lease has no expiry, so an unknown answer read as alive would hold it until someone lifts it (read `hooks/lease.py` `_pid_alive`).
 - Some files read a process their own way (the list: note `pid-alive-copies-differ`), and `bin/wait-pid` does not cover Windows (read bin/wait-pid:16).
 - Reads of a parent, a command line and a working folder still have copies in `hooks/guard_kill.py`, `hooks/git_reads.py` and `janitor/sweep.py` (read hooks/guard_kill.py:211, hooks/git_reads.py:1437, janitor/sweep.py:572).
 
