@@ -2180,7 +2180,7 @@ await test('usage brake read-out: /brake and /board text show the last reading, 
   const shared = (await brakeCmd(s, 'usage')).text
   assert.match(shared, /^Lines \(.*shared.*\):$/m, 'with only the shared option, /brake does not say the lines are the shared ones')
   same(roRowsMissing(shared, SHARED_LINES), [], 'with only the shared option, the rows are not the shared lines')
-  for (const local of [[81, 84, 88, 92, 96], lib.BRAKE_DEFAULT_LINES]) {
+  for (const local of [[81, 84, 88, 92, 96], lib.BRAKE_DEFAULT_LINES, SHARED_LINES]) {
     const own = (await brakeCmd(s, `usage ${local.join(' ')}`)).text
     assert.match(own, /^Lines \(saved with \/brake\):$/m, `with ${local.join(' ')} saved here over the shared option, /brake does not say the lines are the saved ones`)
     same(roRowsMissing(own, local), [], `with ${local.join(' ')} saved here over the shared option, the rows are not the saved lines`)
@@ -3026,15 +3026,19 @@ await test('brake pane reset: a Reset press repeated from the tree drawn before 
   assert.ok(await brakeTree(h), 'a repeated Reset press left the pane undrawn')
 })
 
-await test('brake pane reset: with a shared option, Reset is drawn only while the saved lines differ from the shared ones', async () => {
+await test('brake pane reset: with a shared option, saved lines are headed saved and draw Reset even when equal to the shared ones, and Reset deletes them', async () => {
   const resetDrawn = async (saved, why) => {
     const h = await brakeHost({ seed: saved ? [[LEVELS_KEY, { levels: saved, at: 1 }]] : [], ...sharedOpts() })
     await measure(h, [win('seven_day', 40)]) // a reading reads the lines in force
     const tree = await brakeTree(h)
     assert.ok(tree, `${why}: the brake pane is not drawn`)
-    return { drawn: buttons(tree).some(n => n.props.key === 'reset-lines'), text: paneTexts(tree).map(String).join('\n') }
+    return { h, drawn: buttons(tree).some(n => n.props.key === 'reset-lines'), text: paneTexts(tree).map(String).join('\n') }
   }
-  same((await resetDrawn(SHARED_LINES, 'saved equal to shared')).drawn, false, 'saved lines equal to the shared ones draw Reset')
+  const equal = await resetDrawn(SHARED_LINES, 'saved equal to shared')
+  same(equal.drawn, true, 'saved lines equal to the shared ones draw no Reset')
+  assert.match(equal.text, /^Lines \(saved with \/brake\)$/m, 'saved lines equal to the shared ones are not headed saved with /brake')
+  await pressKey(equal.h, 'reset-lines', 'Reset with saved lines equal to the shared ones')
+  same(equal.h.store.has(LEVELS_KEY), false, 'Reset left the saved lines that equal the shared ones')
   same((await resetDrawn(lib.BRAKE_DEFAULT_LINES, 'saved equal to the defaults')).drawn, true, 'Reset is drawn for saved lines equal to the code defaults, not the shared ones')
   const none = await resetDrawn(null, 'nothing saved')
   same(none.drawn, false, 'with nothing saved here, Reset is drawn')
