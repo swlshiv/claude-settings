@@ -403,9 +403,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (guard-hooks-fail-closed)
 
 Other tools, in `judge` order:
-  An agent's desktop terminal call (`run_in_terminal`) meets the shell rules above as a background Bash call, in its
-  own `cwd` when it names one. The session's own terminal call meets no rule. `background-end` alone skips it: it has
-  no field for the `until:` note. The MCP rules below judge its sent name. (agent-no-remote-tools)
+  A desktop terminal call (`run_in_terminal`), the session's and an agent's alike, meets the shell rules above as a
+  background Bash call, in its own `cwd` when it names one. `background-end` alone skips it: it has no field for the
+  `until:` note. The MCP rules below judge an agent's sent name. (agent-no-remote-tools)
   worktree-home        deny. Text: hooks/guard_checkout.py
   protected-path       deny. A write to a path the repo that holds it lists under "protected-paths" in its layout
                        extras file, and to that file itself: a Write family call, a shell write (redirect, `tee`,
@@ -2334,7 +2334,7 @@ def judge(payload) -> None:
     if not isinstance(cwd, str):
         cwd = ""
     keep_cwd = cwd  # the folder of the session itself, which a terminal call's own `cwd` never replaces
-    # An agent's terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
+    # A terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
     # becomes that Bash call too, since rules that read it (the send readers) judge its tool name. `sent_tool` keeps the name
     # sent, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
     if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
