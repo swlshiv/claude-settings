@@ -3028,9 +3028,13 @@ def _triage_addr(root):
 
 
 def _mail_fact(root, parent=None):
-    """The words of a refusal that name the addresses where a `mail send` counts, or "" with no triage address. A parent
-    that is not a cloud session has no `cloud/` address."""
-    role = _triage_addr(root)
+    """The words of a refusal that name the addresses where a `mail send` counts, or "" with no triage address, or none that
+    can be read. A parent that is not a cloud session has no `cloud/` address."""
+    # An address that cannot be read is left out: a raise here would drop the whole refusal at the caller.
+    try:
+        role = _triage_addr(root)
+    except Exception:
+        return ""
     if not role:
         return ""
     cloud = ["cloud/" + parent] if parent and parent.startswith("session_") else []
