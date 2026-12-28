@@ -5240,6 +5240,63 @@ test("reopen: That answers it on a kept pick writes act close on its answer", as
   });
 });
 
+// Owner, 19:26 CST Dec 27, 2026: every open card with a reply from a session shows That answers it, and pressing it closes the card.
+const EARLY_REPLY = "2026-10-01T00:00:00Z";
+for (const [kind, over, answer, lineOpen] of [
+  ["a decision he has not picked on", {}, null, false],
+  ["a task", { ...TASK }, null, false],
+  ["a plain saved pick", {}, {}, false],
+  ["a line that waits on triage", { replied: EARLY_REPLY }, { choice: "none", note: "Which shade?" }, true],
+]) {
+  test(`closes: That answers it on ${kind} with a reply writes act close and takes the card off the page`, async (t) => {
+    const it = mk("replied-close", 1, { added: EARLY_REPLY, reply: "Red, not grey.", replied: REPLIED_AT, ...over, id: "replied-close", n: 1 });
+    const bare = mk("replied-close-bare", 2, { added: NEW_ADDED });
+    const page = await open(t, { items: [bare, it], answers: answer ? answerOf(it, "a", answer) : {}, clock: LOAD_AT }); if (!page) return;
+    await need(card(page, bare), `No. ${bare.n} is not on the page`);
+    assert.equal(await page.locator(`#keptclose-${bare.id}`).count(), 0, `No. ${bare.n}, with no reply, shows That answers it`);
+    if (lineOpen) await page.click(`#wl-${it.id}`);
+    else if (!(await page.locator(`#keptclose-${it.id}`).isVisible())) await page.click("#b-answered");
+    const press = page.locator(`#keptclose-${it.id}`);
+    await need(press, `No. ${it.n}, ${kind} with a reply, has no That answers it button`);
+    assert.equal(await press.textContent(), "That answers it");
+    // A card with its own Send draws the press outlined, so Send stays the way to finish an answer.
+    if (!answer) assert.equal(await press.getAttribute("class"), "btn alt", `No. ${it.n}, ${kind}, draws That answers it as solid as Send`);
+    await press.click();
+    assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `That answers it on No. ${it.n} did not write act close`);
+    assert.ok(await holds(page, (id) => !document.getElementById("item-" + id), it.id), `No. ${it.n} is still on the page after That answers it`);
+  });
+}
+
+test("closes: That answers it marks a pick no session has acted on, and leaves an acted one unmarked", async (t) => {
+  for (const [label, over, receipts, want] of [["a new pick", {}, {}, "pick"], ["a filed pick", {}, { "replied-mark": { filed: FILED_AT_KEPT } }, undefined],
+    ["a pick the writer copied", { lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, {}, undefined]]) {
+    await t.test(label, async (st) => {
+      const it = mk("replied-mark", 1, { added: EARLY_REPLY, reply: "Red, not grey.", replied: REPLIED_AT, ...over });
+      const page = await open(st, { items: [mk("replied-mark-o", 2, { added: NEW_ADDED }), it], answers: answerOf(it, "a"), receipts, clock: LOAD_AT }); if (!page) return;
+      const shown = () => page.locator(`#keptclose-${it.id}, #lrow-${it.id}`).first().isVisible();
+      if (!(await shown())) await page.click("#b-answered");
+      if (!(await page.locator(`#keptclose-${it.id}`).isVisible())) await page.click(`#lrow-${it.id}`);
+      await page.click(`#keptclose-${it.id}`);
+      assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `${label}: no act close written`);
+      const body = (await answers(page))[it.id];
+      assert.deepEqual([body.choice, body.unacted], ["a", want], `${label}: ${JSON.stringify(body)}`);
+    });
+  }
+});
+
+test("closes: Undo after That answers it brings back the note he had typed on the card", async (t) => {
+  const it = mk("replied-undo", 1, { added: EARLY_REPLY, reply: "Red, not grey.", replied: REPLIED_AT });
+  const page = await open(t, { items: [it, mk("replied-undo-o", 2, { added: NEW_ADDED })] }); if (!page) return;
+  await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
+  await page.fill(`#n-${it.id}`, "Half a thought");
+  await page.click(`#keptclose-${it.id}`);
+  assert.ok(await holds(page, () => !!document.querySelector("button.undo")), "no Undo after That answers it");
+  assert.match(flat(await page.locator(".sent-line").first().textContent()), /^No\. 1 is closed\. It leaves the page\./, "the receipt of a close with no pick does not say the card closed");
+  await page.locator("button.undo").first().click();
+  assert.ok(await holds(page, (id) => (document.getElementById("n-" + id) || {}).value === "Half a thought", it.id), `Undo did not bring back the typed note of No. ${it.n}`);
+  assert.equal((await answers(page))[it.id], undefined, "Undo left an answer record");
+});
+
 // Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
 // triage again, since the later message is newer than the writer's reply. Item search (skills/waiting-page/tests) found no case for the kept card's Reply.
 test("reopen: Reply on a kept pick saves its message with its own time, keeps the pick, and puts the question back in Waiting on triage", async (t) => {
