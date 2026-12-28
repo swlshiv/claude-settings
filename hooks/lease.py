@@ -33,8 +33,8 @@ run     takes the lease with this process's pid, records the `child:` pid, runs 
         (the stand-in runs CMD and exits with its code). A SIGINT or SIGTERM to the run goes to CMD (on Windows as a CTRL_BREAK to its process group). One that lands before
         CMD starts ends the stand-in: the run gives back, exits 128 plus the signal, and says CMD never ran.
 
-Tracking ref: after `take`, `give back` or `lift` of a hat on the remote `origin`, whatever the result and also after an UNKNOWN, the command
-(never the library calls, never `show` or `run`) fetches the hat's ref into refs/remotes/origin/lease/<hat>, which local readers of a hat read.
+Tracking ref: after `take`, `give back` or `lift` of a hat or a step on the remote `origin`, whatever the result and also after an UNKNOWN, the command
+(never the library calls, never `show` or `run`) fetches the lease's ref into refs/remotes/origin/lease/<name>, which local readers of a hat or a step read.
 A failed fetch, one of an absent ref included, prints one stderr line, keeps the exit code and leaves the tracking ref as it was. A take, give
 back or lift made from another clone, machine or cloud session stays unseen until the next fetch.
 
@@ -75,6 +75,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import own_session  # noqa: E402  the one home of the local id shape (_LOCAL_ID)
 import override  # noqa: E402  the one home of the cloud session id (hooks/override.py, remote_session_id)
+import shared_names  # noqa: E402  the one home of a step lease name
 
 PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
@@ -84,6 +85,15 @@ HATS = STANDING_HATS  # the hats that name a session role: a take of one prints 
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
 DELEGATE_FIRST = "Delegate first: send independent reads and checks to agents, and a read-only sweep to Explore."
+
+
+def reads_mail(name):
+    """True for a lease whose holder reads the mail sent to its name: a standing hat or a roadmap step (decision session-messages,
+    "Mail to a role"). The name shared_names.step_lease_name("*") gives the pattern of every step passes too."""
+    prefix = shared_names.step_lease_name("")
+    return name in STANDING_HATS or (name.startswith(prefix) and name != prefix)
+
+
 DELEGATE_HATS = ("coordinator", "triage")  # the hats whose take prints DELEGATE_FIRST
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
 HOST_ID_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop host's name for the session: `local_<uuid>`, the id a send_message takes
@@ -601,10 +611,10 @@ def _start_act(cmd):
 
 
 def _refresh_hat_ref(repo, remote, name):
-    """Fetch a hat's lease ref from origin into its tracking ref, which local readers of a hat read (own_session.LEASE_TRACKING).
+    """Fetch a hat's or a step's lease ref from origin into its tracking ref, which local readers read (own_session.LEASE_TRACKING).
     No other name and no other remote writes one. It starts no auto maintenance, which would outlive the command. It never raises: a
     failure is one stderr line."""
-    if name not in BRAKE_HATS or remote != "origin":
+    if not (name in BRAKE_HATS or reads_mail(name)) or remote != "origin":
         return
     try:
         code, out, err = _git(repo, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--refmap=", remote,
@@ -617,7 +627,7 @@ def _refresh_hat_ref(repo, remote, name):
 
 
 def _then_refresh(act, repo, remote, name, *args, **kwargs):
-    """act(repo, remote, name, ...), then the hat's tracking ref is refreshed, also when `act` raised: its push may have landed."""
+    """act(repo, remote, name, ...), then the lease's tracking ref is refreshed, also when `act` raised: its push may have landed."""
     try:
         return act(repo, remote, name, *args, **kwargs)
     finally:
@@ -788,7 +798,7 @@ def main(argv=None):
             return 1
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
         paths = role_paths(args.name)
-        mail_lines = ["mail to this role: `~/.claude/bin/mail read`"] if args.name in STANDING_HATS else []
+        mail_lines = ["mail to this role: `~/.claude/bin/mail read`"] if reads_mail(args.name) else []
         for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []):
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))
