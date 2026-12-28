@@ -7,7 +7,7 @@ For each line that check_red_run.pending_runs keeps, it runs the file at that co
 It then runs the same file and words at the commit's parent, and refuses the line when that run is `assert` too: a test that fails
 without the new cases proves nothing about them, and the copy holds no git data, so a test that reads the repo through git can fail
 there on unchanged code. No other class at the parent refuses, since the commit may add the file or the named class.
-Where the runner prints case names (failed_cases), a parent run that is `assert` refuses the line only when no case is red now that
+Where the runner prints whole case names (failed_cases), a parent run that is `assert` refuses the line only when no case is red now that
 was not red there; else the line passes and lists the cases that were red at the parent too.
 When later commits of the range change a path that is no test and no Markdown, the command must also be green with those commits in: a
 test that fails because of the copy or the runner is red either way, so it proves nothing.
@@ -54,14 +54,17 @@ def load_selector():
 UNITTEST_HEADER = re.compile(r"^={60,}\r?\n(FAIL|ERROR): (\S+) \(([\w.]+)\)", re.M)
 UNITTEST_RAN = re.compile(r"^Ran \d+ tests? in ", re.M)
 PRINTED_CASE = re.compile(r"^FAIL (\S.*?)[ \t\r]*$", re.M)  # the line of a suite with its own runner (hooks/case_runner_test.py)
+# That runner's summary line. Only under it is a `FAIL` line the whole case name: other runners add a detail there that can differ by run.
+RUNNER_SUMMARY = re.compile(r"^\d+ cases, \d+ failed, \d+ skipped[ \t\r]*$", re.M)
 
 
 def failed_cases(out, errors=False):
     """The names of the cases `out` reports as failed, empty when it names none. A unittest case is `Class.method` (with `errors`,
-    one that raised counts too), and unittest output is read by its headers only. Other output is read by its `FAIL <name>` lines."""
+    one that raised counts too), and unittest output is read by its headers only. Other output is read by its `FAIL <name>` lines,
+    and only when it holds the case runner's summary line."""
     heads = UNITTEST_HEADER.findall(out)
     if not (heads or UNITTEST_RAN.search(out)):
-        return set(PRINTED_CASE.findall(out))
+        return set(PRINTED_CASE.findall(out)) if RUNNER_SUMMARY.search(out) else set()
     names = set()
     for word, method, where in heads:
         if word == "FAIL" or errors:
