@@ -48,6 +48,9 @@ REMOTE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"  # set only in a lane; unset here, 
 DESKTOP_WRITER = "local_6f1c2a7e-0b8d-4c3e-9a51-2d7f4e8b9c01"  # the page writer id of a desktop session, as the extras key names it
 DESKTOP_PEER = "local_3e4d5c6b-7a89-4b0c-9d1e-2f3a4b5c6d7e"  # a desktop session that sends a peer message
 CLOUD_PEER = "session_peer1"  # a cloud session that sends a peer message
+# The last part of a local `pc/` mail address: the session's CLAUDE_CODE_SESSION_ID, a bare uuid (hooks/mail.py own_addrs).
+CLI_SESSION = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+OTHER_CLI_SESSION = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
 SELF_ID = "session_01LeaseSelf1"  # a cloud id as the app names it (session_<digit>...), so the lease row's send id is this id
 SELF_ENV = "cse_01LeaseSelf1"  # the remote id override.remote_session_id() reads as SELF_ID
 REMOTE_TRIGGER = "mcp__claude-code-remote__create_trigger"  # the one-time check-in on the remote server: it counts
@@ -1087,9 +1090,9 @@ class MailSendTests(PickFixture, unittest.TestCase):
         # delivered send passes the same turn today (scope).
         rows = (("triage role address", self.ROLE, FIXTURE_WRITER, None, FIXTURE_WRITER),
                 ("writer, cloud", "cloud/" + FIXTURE_WRITER, FIXTURE_WRITER, None, FIXTURE_WRITER),
-                ("writer, pc", "pc/host1/acme-widgets/" + DESKTOP_WRITER, DESKTOP_WRITER, None, DESKTOP_WRITER),
+                ("writer, pc", "pc/host1/acme-widgets/" + CLI_SESSION, CLI_SESSION, None, CLI_SESSION),
                 ("parent, cloud", "cloud/" + PARENT_ID, FIXTURE_WRITER, PARENT_ID, PARENT_ID),
-                ("parent, pc", "pc/host1/acme-widgets/" + DESKTOP_PEER, FIXTURE_WRITER, DESKTOP_PEER, DESKTOP_PEER))
+                ("parent, pc", "pc/host1/acme-widgets/" + CLI_SESSION, FIXTURE_WRITER, CLI_SESSION, CLI_SESSION))
         for n, (label, to, writer, parent, native) in enumerate(rows):
             with self.subTest(address=label):
                 os.environ.pop(REMOTE_ENV, None)
@@ -1106,7 +1109,7 @@ class MailSendTests(PickFixture, unittest.TestCase):
     def test_ms_green_a_mail_to_another_address_is_refused(self):
         root = self.mail_root("wrong", FIXTURE_WRITER)
         for to in ("cloud/" + OTHER_ID, "repo/acme-other/triage", "repo/acme-widgets/coordinator",
-                   "pc/host1/acme-widgets/" + DESKTOP_PEER):
+                   "pc/host1/acme-widgets/" + OTHER_CLI_SESSION):
             with self.subTest(to=to):
                 self.assertNotEqual(self.question_refusal(root, self.mail(to)), "",
                                     "a question mailed to %s counted as sent to the page writer" % to)
@@ -1151,7 +1154,7 @@ class MailSendTests(PickFixture, unittest.TestCase):
             return trg.RG.consult_problem(records, records[1:], text, hook)
 
         rows = (("mailed to the parent, cloud", PARENT_ID, self.mail("cloud/" + PARENT_ID)),
-                ("mailed to the parent, pc", DESKTOP_PEER, self.mail("pc/host1/acme-widgets/" + DESKTOP_PEER)),
+                ("mailed to the parent, pc", CLI_SESSION, self.mail("pc/host1/acme-widgets/" + CLI_SESSION)),
                 ("native to the parent's raw id", PARENT_ID, self.send(session_id=PARENT_ID, result=self.DELIVERED)),
                 ("mailed to the writer", None, self.mail("cloud/" + FIXTURE_WRITER)),
                 ("mailed to the triage role", None, self.mail(self.ROLE)))
@@ -1162,6 +1165,32 @@ class MailSendTests(PickFixture, unittest.TestCase):
                 own = self.parent_session(parent) if parent else []
                 self.assertIn("consult-before-ask", refusal(root, own), "scope: an unsent pick owes no consult")
                 self.assertEqual(refusal(root, [*own, *acts]), "", "a pick %s still owes a consult" % label)
+
+
+    def test_ms_red_an_ack_after_a_mail_to_the_parent_keeps_the_turn(self):
+        # Catches: the ack readers seeing native send targets only, so the parent's "got it" after a mail starts a turn
+        # that holds no send, and the pick is refused.
+        root = self.mail_root("ack", FIXTURE_WRITER)
+        own = self.parent_session(PARENT_ID)
+
+        def refusal(acts, sender):
+            """consult_problem as the Stop hook calls it: the turn starts after the last incoming message."""
+            text = self.reply(self.PICK)
+            records = [trg.human("decide"), *own, *acts, trg.peer_msg("got it", from_session=sender),
+                       trg.assistant_text(text)]
+            turn = records[transcript.last_incoming_index(records) + 1:]
+            hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
+                    "stop_hook_active": False, "cwd": root}
+            return trg.RG.consult_problem(records, turn, text, hook)
+
+        self.assertEqual(refusal(self.send(session_id=PARENT_ID, result=self.DELIVERED), PARENT_ID), "",
+                         "scope: a native send to the parent then its ack was refused")
+        for label, sender in (("the parent acks", PARENT_ID), ("the other session acks", OTHER_ID)):
+            with self.subTest(control=label):
+                self.assertIn("consult-before-ask", refusal(self.mail("cloud/" + OTHER_ID), sender),
+                              "a mail to %s, not the parent, passed once %s" % (OTHER_ID, label))
+        self.assertEqual(refusal(self.mail("cloud/" + PARENT_ID), PARENT_ID), "",
+                         "the parent's ack after a mail to it started a new turn")
 
 
 class BoxProblemTests(PickFixture, unittest.TestCase):
