@@ -2,12 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "doing",
- "updatedAt": "2026-12-28T00:56:00-06:00",
+ "status": "blocked",
+ "updatedAt": "2026-12-28T01:01:00-06:00",
  "id": "mail-waiter-listens-longer",
  "title": "A session waiting on the owner keeps listening past two timeouts",
- "why": "Owner said test D.",
+ "why": "Waits for the owner to approve a rebuild of the cloud setup copy.",
  "source": "Owner, asks ask-my6p1k6ym3 and ask-my6w9w9dw2, Dec 27 and 28",
- "note": "docs/decisions/session-messages.md: restart at most once after exit 3; default 6600 s under the 2 hour cap. The owner rejected a send_message doorbell, so the route stays the mail waiter.\nCard 1441, 00:53 CST Dec 28: \"ok go test D\". Test lane session_017No8scWSfmbydvut4HUNeJ (test only).",
- "lane": "session_017No8scWSfmbydvut4HUNeJ"
+ "note": "docs/decisions/session-messages.md: restart at most once after exit 3; default 6600 s under the 2 hour cap. The owner rejected a send_message doorbell, so the route stays the mail waiter.\nCard 1441, 00:53 CST Dec 28: \"ok go test D\". Test lane session_017No8scWSfmbydvut4HUNeJ (test only).\n01:00 CST Dec 28, mail eace157c5f13: CANNOT TEST, git-mail does not load in cloud sessions; the environment's setup copy predates f6a3e4378. Rebuild it as PR 5751 did (date comment on line 1 of the setup script, update_environment), then rerun: receiver runs `mail wait --max-seconds 1` twice, ends its turn, gets one mail."
 }
