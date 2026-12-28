@@ -4,6 +4,12 @@
   "context": "Goal: your answer reaches a session that waits, hours later\nProblem (goal): a waiting session stops listening after two timeouts of about 2 hours, so should it go on longer at a small cost in usage?\nBased on (read): the session messaging record says to start the waiter again at most once after a timeout\nDeparts from: main stops after two timeouts \u2014 a session keeps listening for up to a day\nWaiting on: nothing stopped; a build session starts on your yes",
   "home": "step mail-waiter-listens-longer",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-28T06:32:15.997Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "What's the current intervals and can you explain why they're set first i need more detail "
+  },
   "n": 1441,
   "options": [
     {
@@ -31,6 +37,8 @@
   "rankWhy": "You asked about it twice tonight.",
   "recommended": "a",
   "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
+  "replied": "2026-12-28T06:33:04Z",
+  "reply": "Today: it checks the mailbox every 30 seconds. One wait runs up to 6600 seconds by default (this session uses 7000), under the 2 hour limit on a background command. After a timeout it starts once more; after a fault it never does. Why: every time the wait ends, the session wakes and uses your usage, so the limits stop an idle session waking forever. The 30 seconds came from timing one mailbox check at about 0.3 to 0.4 seconds. I found no written reason for the limit of one restart.",
   "repo": "swlshiv/claude-settings",
   "short": "Listen longer?",
   "shown": [

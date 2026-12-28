@@ -4,6 +4,16 @@
   "followup": true,
   "item": "audit-at-medium-effort",
   "label": "B: No",
+  "messages": [
+    {
+      "at": "2026-12-28T06:25:26.678Z",
+      "text": "would it be better if it were a workflow?"
+    },
+    {
+      "at": "2026-12-28T06:31:54.460Z",
+      "text": "Ya i'd allow more ideation on this, along with some ingenuinity about just when the preparation for it starts inthe first place"
+    }
+  ],
   "n": 1439,
   "note": "would it be better if it were a workflow?",
   "optionId": "keep-high"
