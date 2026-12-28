@@ -64,7 +64,8 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests (one gap line
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
   label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
-  shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
+  shell script sets `-collect-test-diagnostics never`), account IDs in the repo, and `ui wait` (each tracked
+  UIWait.swift of an app with UI tests holds the bytes of the skill's template; it warns and never grades a miss). A repo with no
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
@@ -377,6 +378,7 @@ import layout  # noqa: E402  the one home of every kind's path
 import git_reads  # noqa: E402  the one home of the shallow probe (hooks/git_reads.py)
 import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
+import swift_scan  # noqa: E402  the one home of the Swift reader (lint/swift_scan.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
@@ -1324,6 +1326,9 @@ def probe_playwright(root):
 
 IOS_TARGETS = ("phone", "testflight", "native-check")
 WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
+# The one home of the UI tests' wait bound: each app commits a byte-equal copy of it.
+IOS_UI_WAIT = os.path.join(os.path.dirname(HERE), "skills", "ios-apps", "templates", "native", "__APP__UITests",
+                           "UIWait.swift.tmpl")
 PBXPROJ = re.compile(r"(^|/)[^/]+\.xcodeproj/project\.pbxproj$")
 XCODEGEN = re.compile(r"(^|/)project\.yml$")
 SWIFT_VERSION = re.compile(r"\bSWIFT_VERSION\s*[:=]\s*\"?([0-9][0-9.]*)")
@@ -1827,6 +1832,47 @@ def ios_sources(root, files):
             [f for f, text in specs.items() if text is None])
 
 
+def file_bytes(path):
+    """The bytes of the file at `path`, or None when it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def swift_code(source):
+    """`source`, a Swift file's text, without its comments."""
+    source = source.replace("\r\n", "\n")
+    spans, _ = swift_scan.scan(source)
+    kept, done = [], 0
+    for start, end in spans:
+        kept.append(source[done:start])
+        done = end
+    return "".join(kept + [source[done:]])
+
+
+def ui_wait(root, files):
+    """(grade, why) of the `ui wait` item, or None for an app with no UI tests: a tracked Swift file whose code names
+    XCUIApplication. The grade is `pass` or `warning`, never a miss."""
+    swift = [f for f in files if f.endswith(".swift")]
+    sources = {f: read(root, f) for f in swift}
+    lost = [f for f, source in sources.items() if source is None]
+    if not any(source is not None and "XCUIApplication" in swift_code(source) for source in sources.values()):
+        return ("warning", "%s cannot be read, so whether the app has UI tests is unknown" % ", ".join(lost)) if lost else None
+    home = file_bytes(IOS_UI_WAIT)
+    if home is None:
+        return "warning", "the template UIWait.swift.tmpl of skill ios-apps cannot be read, so no copy is compared"
+    copies = {f: file_bytes(os.path.join(root, *f.split("/"))) for f in swift if f.split("/")[-1] == "UIWait.swift"}
+    if not copies:
+        return "warning", "the UI tests hold no UIWait.swift; copy the UIWait.swift.tmpl of skill ios-apps"
+    off = ["%s %s" % (f, "cannot be read" if data is None else "differs from the template of skill ios-apps")
+           for f, data in copies.items() if data != home]
+    if off:
+        return "warning", "; ".join(off)
+    return "pass", "%s equals the template of skill ios-apps" % ", ".join(copies)
+
+
 def newer_xcode(label):
     """True for a preview image `xcode-<N>` whose Xcode major is greater than the pinned image's."""
     major = label[len("xcode-"):]
@@ -2040,6 +2086,13 @@ def probe_ios(root):
              "; ".join(ids + overrides) + "; the default home is ~/.config/ios-ship/account.json", named)
     else:
         item("account ids", "pass", "none in the repo", named)
+    waits = ui_wait(root, files)
+    if waits:
+        grade, why = waits
+        if grade == "warning":  # beside the grades, so it changes neither the verdict nor the exit code
+            lines.append("  ui wait: warning - %s" % why)
+        else:
+            item("ui wait", grade, why)
     worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
     return finish("ios", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
