@@ -59,8 +59,8 @@ a turn end in these cases:
     the owner's message, an ArtifactData get, list or query (or a claude-artifacts db_get, db_list or db_query)
     of collection `items` of the waiting page
     (layout.is_waiting_page_url), with no out_dir, whose tool_result is no error and returns a document whose data n
-    equals the number (Pages.read_back; local_time._documents reads the result). A read-back skips the copy
-    read. A number in neither blocks. The remedy says to ask the page writer to export the waiting copy and
+    equals the number (Pages.read_back; local_time._documents reads the result, and call_judge._result_docs a
+    db_get's). A read-back skips the copy read. A number in neither blocks. The remedy says to ask the page writer to export the waiting copy and
     to fetch the record branch, or to read the item back, and says the copy is read as of the last fetch: the
     hook fetches nothing. A copy that cannot be read (no record branch ref, no items
     folder, an item file that is not a JSON object, the read fails) blocks nothing: a systemMessage "Feedback

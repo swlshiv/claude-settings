@@ -1247,10 +1247,11 @@ def _page_reads(records):
 
 
 def page_writer_id(records):
-    """The `writer` string in the newest ArtifactData get of meta/page result in the main session, else None."""
+    """The `writer` string in the newest result of an ArtifactData get or a db_get of meta/page in the main session,
+    else None."""
     return _page_reads(records)[1]
 
 
 def page_read_ran(records):
-    """True when the main session ran an ArtifactData get of meta/page, whatever its result named."""
+    """True when the main session ran an ArtifactData get or a db_get of meta/page, whatever its result named."""
     return _page_reads(records)[0]
