@@ -1,8 +1,8 @@
-# Strict reads no stale cite in a child's old Markdown
+# Strict misses some cites of a child's file or heading that is gone
 
-- **What.** The rule: No tracked Markdown line names a file or Python name that is gone (stale-cites-at-merge). A breach that passes today: A child README that cites src/old.py, deleted in a pull request merged before the repo adopted ste-lint. Another: An old child doc cites src/old.py:40 after the file was deleted.
-- **Where.** lint/stale_cites.py; actions/ste-lint; actions/ste-lint (stale_cites).
+- **What.** The rule: No tracked Markdown line names a file or Python name that is gone (stale-cites-at-merge). Breaches that pass today. A file renamed to a new name, or moved, with so much new text that git sees no rename. A renamed heading that a cite names by `#anchor`. A moved top folder: a cite whose first folder is no longer tracked is not read. A file deleted with no new place. A Python name that its file no longer binds.
+- **Where.** lint/compliance_probes.py (probe_stale_cites); lint/stale_cites.py (scan_tree).
 - **Decision.** `strict-run` (what a strict run checks).
-- **Retire.** Add a strict row that runs stale_cites.py --tree in the child. Also: Run `stale_cites.py --tree` as a strict group. A case in `lint/test_compliance_probes.py` shows the breach red.
+- **Retire.** The `stale-cites` group counts each breach above, with a case in `lint/test_compliance_probes.py` that shows it red, and still passes a record that says a file is gone.
 
 Holes: 6, 49
