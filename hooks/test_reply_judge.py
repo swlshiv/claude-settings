@@ -707,7 +707,7 @@ def case_settings_reply_judge_is_async_and_report_guard_is_not():
 
 
 # --------------------------------------------------------------------------- every-reply cases
-# Haiku reads every reply, and the new rules are judged on every call. A Stop with a reply makes one model call,
+# Haiku reads every reply, and every rule is judged on every call. A Stop with a reply makes one model call,
 # never two. A finding for either is one guard.log line and one note.
 
 def case_every_reply_makes_one_call():
@@ -906,7 +906,7 @@ def case_note_holds_older_reason_and_each_new_entry_led_by_its_id():
     check("note, two-field answer: the older finding keeps its own guard.log line", rules.count(OLDER_ID) == 1, rules)
 
 
-def case_full_prompt_answer_carries_note_and_new_entry():
+def case_two_field_answer_carries_note_and_new_entry():
     config = case_config("both-fields")
     answer = two_field_answer(False, BLOCK_REASON, [new_entry(NEW_FINDING_RULE, NEW_ENTRY_TEXT)])
     run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 1
@@ -1002,7 +1002,7 @@ def case_reason_naming_only_newer_ids_is_printed():
           one_note(run) and NEWER_ONLY_REASON in note_of(run), run.out)
 
 
-def case_newer_only_reason_on_the_older_prompt_is_logged_under_its_newer_id():
+def case_newer_only_reason_is_logged_under_its_newer_id():
     # A newer rule's line is keyed under that rule's id, so the per-rule reader command finds it.
     config = case_config("newer-only-reason-key")
     run_hook(MARK, answer=two_field_answer(False, NEWER_ONLY_REASON, []), config=config, session=SESSION_ALPHA)  # Stop 1
@@ -2095,8 +2095,7 @@ def case_prompt_flags_a_search_total_read_as_a_count():
     sentences = rule_sentences(run, SEARCH_COUNT_REPLY)
     check("prompt: names %s with a colon before the reply" % SEARCH_RULE,
           any(SEARCH_RULE + ":" in s for s in sentences), run.prompt()[:300])
-    # Each pin holds the rule id, so it reads the flag sentence and no other. SEARCH_TOTAL_PHRASES takes the old
-    # wording (total_count, result count) and the new one (search total, result total) alike.
+    # Each pin holds the rule id, so it reads the flag sentence and no other.
     check("prompt: a sentence flags a search total read as a count",
           has_pin(sentences, (SEARCH_RULE,), ("flag",), ("search",), ("count",)), sentences)
     check("prompt: a sentence flags a search total read as a state (open, closed, merged, CI status)",
@@ -2449,7 +2448,7 @@ PRIVACY_FLAG = json.dumps({"ok": True, "new_rules": [{"rule": PRIVACY_RULE, "rea
 
 
 def privacy_stops(reply, answer):
-    """(label, run) for Stop 1, which carries the older rules, and Stop 2, which does not."""
+    """(label, run) for two Stops of one session."""
     config = tempfile.mkdtemp(dir=ROOT)
     return [(label, run_hook(reply, answer=answer, config=config, session="privacy"))
             for label in ("Stop 1", "Stop 2")]
@@ -2572,7 +2571,7 @@ def reads_sentence(run):
 
 
 
-def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
+def case_reads_list_rides_the_prompt_and_flags_a_bare_claim():
     reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"}),
              read_of("docs/decisions/reply-judge-never-refuses.md")]
     run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG}),
@@ -3179,13 +3178,13 @@ CASES = (
     case_keep_going_reads_next_and_unstarted,
     case_new_rules_prompt_names_the_exemptions,
     case_note_holds_older_reason_and_each_new_entry_led_by_its_id,
-    case_full_prompt_answer_carries_note_and_new_entry,
+    case_two_field_answer_carries_note_and_new_entry,
     case_prompt_asks_for_the_two_fields,
     case_two_new_entries_log_two_lines_and_print_one_note,
     case_malformed_new_field_prints_nothing_and_logs_nothing_for_it,
     case_reason_naming_an_older_and_a_newer_id_is_logged_and_printed,
     case_reason_naming_only_newer_ids_is_printed,
-    case_newer_only_reason_on_the_older_prompt_is_logged_under_its_newer_id,
+    case_newer_only_reason_is_logged_under_its_newer_id,
     case_new_rule_ids_are_the_claude_md_anchors,
     case_ignored_stop_imports_no_guard_family_module,
     case_judged_stop_imports_no_guard_family_module,
@@ -3271,7 +3270,7 @@ CASES = (
     case_judged_rules_names_the_main_claim_rule,
     case_prompt_flags_a_main_claim_with_no_read,
     case_main_claim_finding_logs_its_rule,
-    case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim,
+    case_reads_list_rides_the_prompt_and_flags_a_bare_claim,
     case_reads_claim_backed_by_a_listed_read_sends_that_read,
     case_unreadable_transcript_sends_no_list_and_no_note,
     case_reads_list_rides_every_judged_stop,
