@@ -1,4 +1,4 @@
-# section 44400
+# section 44401
 FAMILY = "verdict-claim-needs-run"  # a commit's passing `Verified:` line needs its command's latest run to have passed
 # The commit side of rule verdict-claim-needs-run (a commit whose proof line names a
 # refused, failed or still running check is stopped). Only a `Verified:` verdict that opens with a pass word is judged. The

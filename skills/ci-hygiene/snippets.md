@@ -391,9 +391,9 @@ jobs:
         with: {fetch-depth: 2, persist-credentials: false}
       # The action sets up neither Python nor Node. Before it, set up the versions this repo's CI pins:
       # - uses: actions/setup-python@<full-sha>  # v5.x.x
-      #   with: {python-version: <the version the CI pins>}
+      #   with: {python-version-file: .tool-versions}
       # - uses: actions/setup-node@<full-sha>  # v4.x.x
-      #   with: {node-version: <the version the CI pins>}
+      #   with: {node-version-file: .tool-versions}
       - uses: swlshiv/claude-settings/actions/touched-tests@stable
         with:
           profile: <REPLAY_PROFILES name>
@@ -416,7 +416,7 @@ jobs:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {fetch-depth: 2, persist-credentials: false}  # 0 only where tests read history
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c  # v6.0.0
-        with: {python-version: <the version the CI pins>}
+        with: {python-version-file: .tool-versions}
       - uses: swlshiv/claude-settings/actions/touched-tests@stable
         with:
           profile: <REPLAY_PROFILES name>
