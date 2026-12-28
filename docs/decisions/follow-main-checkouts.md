@@ -15,10 +15,10 @@ Owner, 18:50 CST Dec 27, 2026, relayed by triage: he picked C on page item 1430,
 - One detached runner at a time per machine, under `<config dir>/follow-main.lock`.
 - Per checkout: fetch origin main, move a build worktree under the user's cache folder to the fetched commit, fast-forward the checkout when it stands on `main` and `hooks/clean_forward.py` may (decision `fast-forward-clean-start`), then run the build worktree's `tools/after-main <sha> --into <checkout>`. The checkout's state never stops the build.
 - The hang stop ends a build that hangs (decision `hang-stop`).
-- Result: `<config dir>/follow-main-state.json` holds per checkout the commit, `done`, `held` or `failed`, the time, and for the last two the cause and the log path. An `after-main: held ` line of the script, or a checkout that did not move, is `held`; a checkout on another branch is named by it. A failed run's cause also names what was held.
+- Result: `<config dir>/follow-main-state.json` holds per checkout the commit, `done`, `held` or `failed`, the time, and for the last two the cause and the log path. An `after-main: held ` line of the script, or a checkout that did not move, is `held`; a checkout on another branch is named by it. A checkout that holds the commit already is `done`, whatever its branch. A failed run's cause also names what was held.
 - Each session prints a held or failed result once, at its next prompt. A run that succeeds ends it.
 - A failure never breaks a start or a prompt: the hook prints one line.
-- A run that cannot write its state leaves `unrecorded` in the cache folder. Each session then prints one line, and starts at most one more runner per commit.
+- A run that cannot write its state leaves `unrecorded` in the cache folder. Each session then prints one line, and starts at most one more runner per commit. When the config folder cannot be written either, each prompt prints the line and none starts a runner.
 
 ## Cost
 
@@ -28,7 +28,7 @@ No timer. The runner is the only process that outlives its hook, and it ends wit
 - With no list, a start runs a shell test only, and a prompt opens one missing file (unmeasured in time).
 - Process starts, at a prompt with nothing new (`test_after_a_run_a_prompt_is_quiet_and_a_start_still_starts_one_runner` pins `prompt`): none.
 - At a prompt that sees a new commit it starts the runner (not pinned as a count: while a runner is at work, each such prompt starts one that ends at once on the lock).
-- Git calls per run and checkout, measured with a git shim, not pinned: 4 when the checkout holds the commit already, 14 when it moves. `tools/after-main` and what it starts come on top.
+- Git calls per run and checkout, measured with a git shim, not pinned: 5 when the checkout holds the commit already, 15 when it moves. `tools/after-main` and what it starts come on top.
 - Network calls: one fetch per checkout per run, not pinned.
 - Files written, not pinned: per run the state file once, one log per checkout (overwritten) and the lock file; the build worktree, kept and reused; and `follow-main-seen` in the config folder, only when a prompt prints a line or starts a runner after an unrecorded run, at most 100 lines; `unrecorded` in the cache folder, only after a run that could not write.
 
