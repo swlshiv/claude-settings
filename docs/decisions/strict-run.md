@@ -9,13 +9,13 @@ slug: strict-run
 
 Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hosted CI", holds them: the 2026-12-22 23:34 CST ruling on "brought to compliance" and the 2026-12-23 00:43 CST ruling on a strict run.
 
-Five rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
+The rulings below are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
 
 Owner, 14:53 CST Dec 26, 2026, typed to the Mac session and relayed by mail a6a0b8400b7f, on the two gaps behind a screen check that waited a fixed six seconds (the finder of fixed waits skipped check tools, and a strict run never looked for a fixed wait in a child): "fix the other two gaps as mentioned here as well, that's a large fault in how compliance check was consturcted". The probe `fixed-wait` closes the second gap.
 
-Owner, 14:57 CST Dec 26, 2026, on a list of holes through which a child repo reads in shape while a check is off: "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone. So the item `ci: rollup` runs `child_problems` on the workflow that holds `all-jobs-passed`, and asks for the action's `workflow:` input, so the child's own CI checks its wiring on each change. A rollup written by hand is a gap.
+Owner, 14:57 CST Dec 26, 2026, typed to the Mac session and relayed by mail d1bb3f0769e6, on "I'll send you the full list, along with a change that stops a new rule from slipping through this way": "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". The words answer a list of holes through which a child repo reads in shape while a check is off. So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone. So the item `ci: rollup` runs `child_problems` on the workflow that holds `all-jobs-passed`, and asks for the action's `workflow:` input, so the child's own CI checks its wiring on each change. A rollup written by hand is a gap.
 
 Owner, 13:56 CST Dec 27, 2026: "New compliance checks start as warnings; bring me the trial numbers before one refuses a merge." So `fixed-wait` is a warning group (`WARNING_GROUPS` in `lint/compliance_probes.py`): `strict` prints its findings as `warning:` lines and `parent` as one CI warning, and neither counts them.
 
@@ -136,6 +136,14 @@ The audit items in `skills/ci-hygiene/SKILL.md`, section "Audit a repo", each an
 
 - The `pick_check` row and the audit items do not both count ci-hygiene: audit item 17 is read by the `test-pick` probe.
 - Audit item 3 is a hand row. The session that reads it asks GitHub; the strict command does not.
+
+## Which shared rules a strict run reads: the table
+
+The ruling of 14:57 CST Dec 26, 2026, under The owner's rulings, asks for this.
+
+`lint/rule_mechanisms.json` holds a `child` answer for each lint (`lint/check_*.py` and `lint/find_*.py`), each shared action, each strict row with a known gap and each record that an open gap names: the strict rows that read it, the debts it leaves open, or `none` with a reason. `child_problems` in `lint/rule_audit.py` fails a missing entry for a lint or a shared action only: a new guard, strict row or record asks for no line yet. It fails an answer that does not resolve. It also fails a debt whose slug starts with `child-`, or that holds a `Holes:` line, when no entry names it and it has no line `- **Outside the table.** <reason>`. It cannot judge that a row reads its whole rule, or that a reason is true. A reviewer does.
+
+It runs inside the rule audit, on the plain path and on `--base`, so twice in a pull request's run here (`.github/workflows/checks.yml`) and never in a child. Cost: no new process and no file written. Measured Dec 26, 2026: 0.5 s of CPU on a 4-CPU cloud container at a 1-minute load of 18.
 
 ## Red cases
 

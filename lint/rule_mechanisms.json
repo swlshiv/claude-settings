@@ -1,5 +1,5 @@
 {
-  "_note": "Checked-in map for lint/rule_audit.py. Each key is a `<!-- rule:<slug> -->` anchor in a file that lint/rule_audit.py RULE_FILES names. `mechanism.kind` is one of guard, check, ci, unmechanized, judgment. guard.ref must name a rule string passed to refuse()/record() in hooks/guard.py. check.ref must be a file path, relative to the repo root, that exists; a check row cites `test` (path::name, resolved by AST) and/or `setting` (a JSON value in settings.json), never a `needle`. ci.ref must name a `- name:` step in .github/workflows/checks.yml. unmechanized.reason must say what a hook or check would have to see. judgment.reason must say why only judgment can apply the rule.",
+  "_note": "Checked-in map for lint/rule_audit.py. Each key is a `<!-- rule:<slug> -->` anchor in a file that lint/rule_audit.py RULE_FILES names. `mechanism.kind` is one of guard, check, ci, unmechanized, judgment. guard.ref must name a rule string passed to refuse()/record() in hooks/guard.py. check.ref must be a file path, relative to the repo root, that exists; a check row cites `test` (path::name, resolved by AST) and/or `setting` (a JSON value in settings.json), never a `needle`. ci.ref must name a `- name:` step in .github/workflows/checks.yml. unmechanized.reason must say what a hook or check would have to see. judgment.reason must say why only judgment can apply the rule. A `child` answer says how a source reaches a child repo (child_problems in lint/rule_audit.py): `rows` are strict rows that read it, `open` are debts, and `none` gives a reason. A check judges that an answer resolves, not that it is true. Other lanes build rows for some debts (fixed-wait, lifts): leave those `open`, and each lane moves its own entry when it lands. No row grades the caution listing of a child, because the listing is for the owner to prune (skills/compliance-check/SKILL.md, the line `Caution`).",
   "rules": {
     "outcomes-judge-by-outcome": {
       "mechanism": {
@@ -830,6 +830,715 @@
         "kind": "check",
         "ref": "lint/check_comment_narration.py",
         "test": "lint/test_check_comment_narration.py::FlagsAddedLines.test_each_pattern_flags_an_added_comment"
+      }
+    }
+  },
+  "checks": {
+    "check_agent_models": {
+      "child": {
+        "rows": [
+          "agents"
+        ],
+        "open": [
+          "child-agent-models"
+        ]
+      }
+    },
+    "check_all_jobs_passed": {
+      "child": {
+        "rows": [
+          "ci: rollup",
+          "hand:ci-rollup-job",
+          "hand:ci-rollup-needs"
+        ]
+      }
+    },
+    "check_artifact_cites": {
+      "child": {
+        "rows": [
+          "artifacts"
+        ]
+      }
+    },
+    "check_comment_narration": {
+      "child": {
+        "rows": [
+          "ci: shared-checks"
+        ],
+        "open": [
+          "child-old-comments"
+        ]
+      }
+    },
+    "check_copied_lists": {
+      "child": {
+        "rows": [
+          "lists"
+        ],
+        "open": [
+          "child-copied-lists"
+        ]
+      }
+    },
+    "check_cost_pins": {
+      "child": {
+        "rows": [
+          "hand:local-rule-checks"
+        ]
+      }
+    },
+    "check_cut_lists": {
+      "child": {
+        "none": "parent-only",
+        "names": "hooks/cut_list.py",
+        "why": "The rule sends a cut list to one helper of this repo, and binds no child."
+      }
+    },
+    "check_debt_retire": {
+      "child": {
+        "open": [
+          "child-debt-close"
+        ]
+      }
+    },
+    "check_git_arg_lists": {
+      "child": {
+        "open": [
+          "child-git-arg-lists"
+        ]
+      }
+    },
+    "check_glossary": {
+      "child": {
+        "rows": [
+          "words"
+        ],
+        "open": [
+          "child-old-names"
+        ]
+      }
+    },
+    "check_guardset_lists": {
+      "child": {
+        "none": "parent-only",
+        "names": "hooks/guard-set.txt",
+        "why": "It reads the list of guard files, which only this repo installs."
+      }
+    },
+    "check_hook_dup_names": {
+      "child": {
+        "none": "parent-only",
+        "names": "hooks/test_guard.py",
+        "why": "It reads the hook modules and guard test sections that only this repo holds."
+      }
+    },
+    "check_hook_stubs": {
+      "child": {
+        "open": [
+          "child-hook-stubs"
+        ]
+      }
+    },
+    "check_ios_mockup": {
+      "child": {
+        "open": [
+          "child-ios-mockups"
+        ]
+      }
+    },
+    "check_landed_dirs": {
+      "child": {
+        "none": "parent-only",
+        "names": "landed-dirs.txt",
+        "why": "It compares the folders that this repo's install script lands under the config folder."
+      }
+    },
+    "check_layout": {
+      "child": {
+        "none": "parent-only",
+        "names": "lint/layout.json",
+        "why": "It judges the readers of the layout list, and only this repo holds that list."
+      }
+    },
+    "check_list_lines": {
+      "child": {
+        "open": [
+          "list-lines-check-unwired"
+        ]
+      }
+    },
+    "check_mod_versions": {
+      "child": {
+        "none": "parent-only",
+        "names": ".claude-plugin/marketplace.json",
+        "why": "It reads the plugins that this repo publishes through its own marketplace file."
+      }
+    },
+    "check_mutant_anchors": {
+      "child": {
+        "none": "parent-only",
+        "names": "hooks/mutate_guard.py",
+        "why": "It reads the mutant table of the guard, which only this repo holds."
+      }
+    },
+    "check_no_window_spawn": {
+      "child": {
+        "open": [
+          "child-console-windows"
+        ]
+      }
+    },
+    "check_one_home": {
+      "child": {
+        "none": "parent-only",
+        "names": "hooks/shared_names.py",
+        "why": "It holds this repo's tools to its own one home for stream encoding, process probe and cloud read."
+      }
+    },
+    "check_plan_refuter": {
+      "child": {
+        "open": [
+          "child-plan-refuter"
+        ]
+      }
+    },
+    "check_project_ops_roles": {
+      "child": {
+        "none": "parent-only",
+        "names": "skills/project-ops/templates/operating-model.md",
+        "why": "It compares the role texts of the project-ops skill, which only this repo holds."
+      }
+    },
+    "check_prompt_rule_ids": {
+      "child": {
+        "none": "parent-only",
+        "names": "hooks/agent_brief.py",
+        "why": "It reads the model prompts in the hooks, which only this repo writes."
+      }
+    },
+    "check_python_floor": {
+      "child": {
+        "none": "parent-only",
+        "names": "lint/ste_lint.py",
+        "why": "The Python floor is promised for the guards and lints that this repo ships."
+      }
+    },
+    "check_record_slugs": {
+      "child": {
+        "rows": [
+          "slugs"
+        ],
+        "open": [
+          "child-long-slugs",
+          "child-feel-fix-close"
+        ]
+      }
+    },
+    "check_red_run": {
+      "child": {
+        "rows": [
+          "hand:tests-first"
+        ],
+        "open": [
+          "child-red-run-trailer"
+        ]
+      }
+    },
+    "check_retired_names": {
+      "child": {
+        "rows": [
+          "words"
+        ],
+        "open": [
+          "child-old-names"
+        ]
+      }
+    },
+    "check_ruling_kind": {
+      "child": {
+        "open": [
+          "child-ruling-kind"
+        ]
+      }
+    },
+    "check_shared_resources": {
+      "child": {
+        "rows": [
+          "layout"
+        ]
+      }
+    },
+    "check_silent_undo": {
+      "child": {
+        "rows": [
+          "hand:silent-undo"
+        ],
+        "open": [
+          "child-silent-undo-reads"
+        ]
+      }
+    },
+    "check_skill_model_rows": {
+      "child": {
+        "none": "parent-only",
+        "names": "docs/decisions/agent-model-cap.md",
+        "why": "It compares the shared skills with the model table that only this repo holds."
+      }
+    },
+    "check_stable_readers": {
+      "child": {
+        "none": "parent-only",
+        "names": "merge/merge.py",
+        "why": "It guards the merge tool that runs from the stable branch of this repo."
+      }
+    },
+    "check_standin_signatures": {
+      "child": {
+        "none": "parent-only",
+        "names": "merge/merge.py",
+        "why": "It guards this repo against an incident of its merge tool, and no rule binds a child."
+      }
+    },
+    "check_suites_have_main": {
+      "child": {
+        "rows": [
+          "suites"
+        ]
+      }
+    },
+    "check_tests_set_config": {
+      "child": {
+        "open": [
+          "child-test-config-dir"
+        ]
+      }
+    },
+    "check_tool_pins": {
+      "child": {
+        "rows": [
+          "tool-versions"
+        ]
+      }
+    },
+    "check_unknown_reads_contract": {
+      "child": {
+        "rows": [
+          "hand:own-checks"
+        ]
+      }
+    },
+    "find_copies": {
+      "child": {
+        "rows": [
+          "copies",
+          "design: own shared tool"
+        ],
+        "open": [
+          "child-own-tool-copies",
+          "child-old-copied-tools"
+        ]
+      }
+    },
+    "find_time_pinned": {
+      "child": {
+        "rows": [
+          "fixed-wait"
+        ],
+        "open": [
+          "child-fixed-waits",
+          "child-fixed-numbers",
+          "child-tests-read-clock",
+          "child-test-retries",
+          "child-same-check-kinds"
+        ]
+      }
+    }
+  },
+  "actions": {
+    "all-jobs-passed": {
+      "child": {
+        "rows": [
+          "ci: rollup",
+          "hand:ci-rollup-job",
+          "hand:ci-rollup-needs"
+        ]
+      }
+    },
+    "branch-sweep": {
+      "child": {
+        "open": [
+          "child-branch-sweep"
+        ]
+      }
+    },
+    "ci-alarm": {
+      "child": {
+        "open": [
+          "child-ci-alarm"
+        ]
+      }
+    },
+    "ci-done-comment": {
+      "child": {
+        "rows": [
+          "hand:ci-done"
+        ]
+      }
+    },
+    "claude-md-cites": {
+      "child": {
+        "rows": [
+          "ci: shared-checks",
+          "restates",
+          "aligned",
+          "facts",
+          "supersede",
+          "slugs",
+          "hookpaths"
+        ]
+      }
+    },
+    "code-check": {
+      "child": {
+        "rows": [
+          "ci: shared-checks"
+        ],
+        "open": [
+          "child-exempts-itself",
+          "child-scope-assert"
+        ]
+      }
+    },
+    "excel-checks": {
+      "child": {
+        "rows": [
+          "excel: excel-checks"
+        ],
+        "open": [
+          "child-excel-scope"
+        ]
+      }
+    },
+    "mutation-report": {
+      "child": {
+        "none": "no-file",
+        "names": "",
+        "why": "The action scores a live run of the suites, and no rule asks a child to call it."
+      }
+    },
+    "pages": {
+      "child": {
+        "rows": [
+          "hand:records-page"
+        ]
+      }
+    },
+    "phone-install": {
+      "child": {
+        "open": [
+          "child-phone-install"
+        ]
+      }
+    },
+    "playwright-setup": {
+      "child": {
+        "rows": [
+          "playwright"
+        ],
+        "open": [
+          "child-playwright-apt"
+        ]
+      }
+    },
+    "push-skip": {
+      "child": {
+        "open": [
+          "child-push-skip"
+        ]
+      }
+    },
+    "queue-scope": {
+      "child": {
+        "rows": [
+          "ci: queue-ready"
+        ],
+        "open": [
+          "child-queue-split"
+        ]
+      }
+    },
+    "readme-links": {
+      "child": {
+        "open": [
+          "child-readme-links"
+        ]
+      }
+    },
+    "ruling-kind": {
+      "child": {
+        "open": [
+          "child-ruling-kind"
+        ]
+      }
+    },
+    "silent-undo": {
+      "child": {
+        "rows": [
+          "hand:silent-undo"
+        ],
+        "open": [
+          "child-silent-undo-reads"
+        ]
+      }
+    },
+    "stable-mover": {
+      "child": {
+        "none": "no-file",
+        "names": "",
+        "why": "Where a stable branch points is a ref on GitHub, and no tracked file holds it."
+      }
+    },
+    "stamp": {
+      "child": {
+        "open": [
+          "child-long-slugs"
+        ]
+      }
+    },
+    "ste-lint": {
+      "child": {
+        "rows": [
+          "ci: shared-checks",
+          "hand:child-prose-ste",
+          "design: ui copy",
+          "stale-cites"
+        ],
+        "open": [
+          "child-prose-ste",
+          "child-stale-cites",
+          "child-exempts-itself"
+        ]
+      }
+    },
+    "touched-tests": {
+      "child": {
+        "rows": [
+          "ci: edited-tests"
+        ]
+      }
+    },
+    "zizmor": {
+      "child": {
+        "rows": [
+          "ci: shared-checks",
+          "hand:ci-audit-step"
+        ],
+        "open": [
+          "child-exempts-itself"
+        ]
+      }
+    }
+  },
+  "rows": {
+    "ci": {
+      "child": {
+        "open": [
+          "child-ci-scope-if"
+        ]
+      }
+    },
+    "ci: hang-stop": {
+      "child": {
+        "open": [
+          "child-ci-time-caps"
+        ]
+      }
+    },
+    "hand:ci-action-pins": {
+      "child": {
+        "open": [
+          "child-ci-hand-rows"
+        ]
+      }
+    },
+    "hand:ci-checkout-creds": {
+      "child": {
+        "open": [
+          "child-ci-hand-rows"
+        ]
+      }
+    },
+    "hand:ci-fetch-depth": {
+      "child": {
+        "open": [
+          "child-ci-hand-rows"
+        ]
+      }
+    },
+    "hand:ci-pipe-exit": {
+      "child": {
+        "open": [
+          "child-ci-hand-rows"
+        ]
+      }
+    },
+    "hand:cited-id-names": {
+      "child": {
+        "open": [
+          "child-cited-id-names"
+        ]
+      }
+    },
+    "hand:folder-rules": {
+      "child": {
+        "open": [
+          "child-folder-rules"
+        ]
+      }
+    },
+    "hand:local-rule-checks": {
+      "child": {
+        "open": [
+          "child-rules-no-check"
+        ]
+      }
+    },
+    "hand:main-by-pr": {
+      "child": {
+        "open": [
+          "child-merge-outside-tool"
+        ]
+      }
+    },
+    "hand:model-raise": {
+      "child": {
+        "open": [
+          "child-model-raise"
+        ]
+      }
+    },
+    "hand:own-ports-data": {
+      "child": {
+        "open": [
+          "child-own-ports"
+        ]
+      }
+    },
+    "hand:readme-serves-person": {
+      "child": {
+        "open": [
+          "child-old-text-kept"
+        ]
+      }
+    },
+    "hand:screen-checks": {
+      "child": {
+        "open": [
+          "child-screens-by-hand"
+        ]
+      }
+    },
+    "hand:waiter-loops": {
+      "child": {
+        "open": [
+          "child-fixed-waits"
+        ]
+      }
+    },
+    "ios: account ids": {
+      "child": {
+        "open": [
+          "child-apple-ids"
+        ]
+      }
+    },
+    "lanecap": {
+      "child": {
+        "open": [
+          "child-lane-caps"
+        ]
+      }
+    },
+    "playwright": {
+      "child": {
+        "open": [
+          "child-playwright-apt"
+        ]
+      }
+    },
+    "supersede": {
+      "child": {
+        "open": [
+          "child-code-beats-rule"
+        ]
+      }
+    },
+    "test-pick": {
+      "child": {
+        "open": [
+          "child-test-map-gaps"
+        ]
+      }
+    }
+  },
+  "decisions": {
+    "a-kill-by-pid-needs-an-owned-pid": {
+      "child": {
+        "rows": [
+          "scripts"
+        ]
+      }
+    },
+    "commit-refuses-conflict-markers": {
+      "child": {
+        "rows": [
+          "markers"
+        ]
+      }
+    },
+    "map-facts-are-checked": {
+      "child": {
+        "rows": [
+          "map"
+        ]
+      }
+    },
+    "public-paths-no-scrub": {
+      "child": {
+        "rows": [
+          "secrets"
+        ],
+        "open": [
+          "child-secret-values"
+        ]
+      }
+    },
+    "render-browser-no-keychain": {
+      "child": {
+        "rows": [
+          "scripts"
+        ],
+        "open": [
+          "child-shell-browser-launch"
+        ]
+      }
+    },
+    "rm-after-cd-names-absolute-path": {
+      "child": {
+        "rows": [
+          "scripts"
+        ],
+        "open": [
+          "child-rm-after-cd"
+        ]
+      }
+    },
+    "strict-run": {
+      "child": {
+        "open": [
+          "child-scorecard-fresh",
+          "parent-tools-unread"
+        ]
       }
     }
   }
