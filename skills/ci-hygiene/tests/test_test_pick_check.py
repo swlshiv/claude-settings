@@ -610,6 +610,9 @@ class Excused(ReportCase):
 # A select that notes each ask and each overlap: it holds a marker file in `folder` while it runs.
 TIMED_SELECT = """\
 import os, sys, time
+if len(sys.argv) > 2:  # a run of many paths, answered with no `== ` line: each path is then asked alone
+    print("harness/tests/a.test.mjs")
+    sys.exit(0)
 path, folder = sys.argv[-1], %(folder)r
 mine = os.path.join(folder, "run-%%d" %% os.getpid())
 open(mine, "w").close()
@@ -651,7 +654,56 @@ for path in paths:
 """
 
 
+# Two pickers that note the paths of each run. PLAIN prints no `== ` line, and with `refuses` takes one path only.
+# HEADED prints a `== ` line for each path, also for one alone.
+PLAIN_PICKER = """\
+import os, sys
+paths = sys.argv[1:]
+with open(%(log)r, "a") as log:
+    log.write(" ".join(paths) + "\\n")
+if %(refuses)r and len(paths) > 1:
+    sys.exit(2)
+for path in paths:
+    print("t/for_" + os.path.basename(path))
+"""
+HEADED_PICKER = """\
+import os, sys
+for path in sys.argv[1:]:
+    print("== " + path)
+    print("tests/test_" + os.path.basename(path))
+"""
+
+
+def picker(text):
+    """(a folder, the command of a `{paths}` picker in it whose source is `text`)."""
+    home = tempfile.mkdtemp(dir=RUN_FOLDER)
+    script = os.path.join(home, "picker.py")
+    with open(script, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return home, (sys.executable, script, "{paths}")
+
+
 class Batched(unittest.TestCase):
+    def test_a_paths_picker_with_no_header_lines_answers_as_one_ask_per_path(self):
+        paths = ["src/b.py", "src/a.py"]
+        want = {"src/b.py": (["t/for_b.py"], None), "src/a.py": (["t/for_a.py"], None)}
+        for name, refuses in (("answers many as one union", False), ("refuses a second path", True)):
+            with self.subTest(picker=name):
+                log = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "runs")
+                home, command = picker(PLAIN_PICKER % {"log": log, "refuses": refuses})
+                with pick_check.Selects(home) as selects:
+                    selects.ask_all(command, paths)
+                    got = {path: selects.answer(command, path) for path in paths}
+                self.assertEqual(got, want, "a `{paths}` picker with no `== ` line lost the answer of one ask per path")
+                with open(log, encoding="utf-8") as handle:
+                    self.assertEqual(sorted(handle.read().splitlines()), sorted(paths + [" ".join(paths)]),
+                                     "not one run of many, then one run for each path")
+
+    def test_a_paths_picker_asked_one_path_answers_without_its_header(self):
+        home, command = picker(HEADED_PICKER)
+        self.assertEqual(pick_check.select(home, command, "src/a.py"), (["tests/test_a.py"], None),
+                         "the `== ` line of a `{paths}` picker is read as a line of the answer")
+
     def test_the_shared_picker_is_asked_once_for_many_paths(self):
         home = tempfile.mkdtemp(dir=RUN_FOLDER)
         log = os.path.join(home, "runs")
@@ -679,6 +731,48 @@ class Batched(unittest.TestCase):
             got, runs = asked((sys.executable, "{settings}/lint/own_picker.py", "{path}"))
             self.assertEqual(got, want, "another picker's answer differs")
             self.assertEqual(runs, sorted(paths), "another picker was not asked path by path")
+            got, runs = asked((sys.executable, "{settings}/lint/own_picker.py", "{paths}"))
+            self.assertEqual(got, want, "a `{paths}` picker's batched answer differs from the one-path answer")
+            self.assertEqual(runs, [" ".join(paths)], "a `{paths}` picker was not asked once for all the paths")
+
+
+class SuiteReads(unittest.TestCase):
+    """`is_test` reads the text of a suite that a `suite_filter` covers."""
+
+    def reader(self, name, *filters):
+        """(root, the parts, one for each filter, is_test) over two suites of t/t7, and the list of files read."""
+        fixture = Fixture(name, {})
+        fixture.put("t/t7/group.py", "CHECKS = []\n")
+        fixture.put("t/t7/none.py", "# no checks\n")
+        fixture.commit([], "suites")
+        parts = [{"tests": r"^t/t7/[^/]+\.py$", **({"suite_filter": rule} if rule else {})} for rule in filters]
+        real, read = pick_check.mutate_shared._file_at, []
+
+        def noted(repo, sha, path):
+            read.append(path)
+            return real(repo, sha, path)
+
+        patch = mock.patch.object(pick_check.mutate_shared, "_file_at", noted)
+        patch.start()
+        self.addCleanup(patch.stop)
+        is_test, _ = pick_check.test_reader(fixture.root, parts)
+        return parts, is_test, read
+
+    def test_a_suite_is_read_once_in_a_run(self):
+        rule = {"paths": r"^t/t7/", "keep": "defines_checks"}
+        parts, is_test, read = self.reader("read-once", rule, dict(rule))
+        for _ in ("one changed path", "a second that picks the same suites"):
+            for part in parts:
+                self.assertTrue(is_test(part, "t/t7/group.py"))
+                self.assertFalse(is_test(part, "t/t7/none.py"))
+        self.assertEqual(sorted(read), ["t/t7/group.py", "t/t7/none.py"], "a suite was read more than once in one run")
+
+    def test_parts_with_different_filters_keep_their_own_answers(self):
+        parts, is_test, _ = self.reader("own-answers", {"paths": r"^t/t7/", "keep": "defines_checks"},
+                                        {"paths": r"^other/", "keep": "defines_checks"}, None)
+        for order in (parts, parts[::-1]):
+            self.assertEqual([is_test(part, "t/t7/none.py") for part in order],
+                             [part is not parts[0] for part in order], "one part answered with another part's filter")
 
 
 class SideBySide(ReportCase):

@@ -43,12 +43,13 @@ unknown.
 """
 import argparse
 import fnmatch
+import functools
 import json
 import os
 import re
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 sys.dont_write_bytecode = True  # the check writes no file
 # The skill folder is a link into the checkout, so the hooks and lint sit beside its real path.
@@ -193,22 +194,32 @@ def run_select(root, command, paths):
 def select(root, command, path):
     """(the lines `command` prints for `path`, None), or (None, why it failed)."""
     output, why = run_select(root, command, [path])
-    return (None, why) if why else ([line.strip() for line in output.splitlines() if line.strip()], None)
-
-
-def select_many(root, command, paths):
-    """{path: what `select` answers for it}, from one run of a command that `takes_many`. A failed run
-    is asked again path by path, so each reason names its own path."""
-    output, why = run_select(root, command, paths)
     if why:
-        return {path: select(root, command, path) for path in paths}
+        return None, why
+    header = "== " if takes_many(command) else None  # it names the one path asked, and is no part of the answer
+    return [line.strip() for line in output.splitlines()
+            if line.strip() and not (header and line.startswith(header))], None
+
+
+def select_many(root, command, paths, alone):
+    """{path: a future of what `select` answers for it}, from one run of a command that `takes_many`. A path that the
+    run does not answer after its own `== ` line, and each path of a failed run, is asked by `alone(path)`, which
+    starts that ask and returns its future. A failed ask then names its own path."""
+    output, why = run_select(root, command, paths)
     found, lines = {}, []
-    for line in output.splitlines():
+    for line in [] if why else output.splitlines():
         if line.startswith("== "):
             lines = found.setdefault(line[3:], [])
         elif line.strip():
             lines.append(line.strip())
-    return {path: (found[path], None) if path in found else select(root, command, path) for path in paths}
+    answers = {}
+    for path in paths:
+        if path in found:
+            answers[path] = Future()
+            answers[path].set_result((found[path], None))
+        else:
+            answers[path] = alone(path)  # not waited for here: this run holds a place in the pool
+    return answers
 
 
 class Shared:
@@ -218,7 +229,7 @@ class Shared:
         self.run, self.path = run, path
 
     def result(self):
-        return self.run.result()[self.path]
+        return self.run.result()[self.path].result()
 
 
 def swallowed(segments, ends, at):
@@ -330,13 +341,17 @@ def test_reader(root, parts):
     """(is_test, the tracked paths that are tests of any part)."""
     tracked = mutate_shared._git(root, "ls-files", "-z").split("\0")
     known = set(tracked)
+    kept = {}  # (suite_filter, path) -> is a suite: each read is a `git` run
 
     def is_test(part, path):
         """`path` matches the part's `tests`, and its `suite_filter` does not drop it. A deleted path has no text to read."""
         if not re.search(part["tests"], path):
             return False
+        key = repr(part.get("suite_filter")), path
         try:
-            return path not in known or mutate_shared._is_suite(root, "HEAD", part, path)
+            if path in known and key not in kept:
+                kept[key] = mutate_shared._is_suite(root, "HEAD", part, path)
+            return path not in known or kept[key]
         except (KeyError, TypeError) as error:  # `_is_suite` reads the filter's keys, value types and `keep` name
             raise Unread("the profile is malformed: its suite_filter has a missing key, a wrong type or an unknown filter: %s"
                          % error)
@@ -412,7 +427,8 @@ class Selects:
             if len(batch) == 1:
                 self.ask(command, batch[0])
                 continue
-            run = self.pool.submit(select_many, self.root, command, batch)
+            alone = functools.partial(self.pool.submit, select, self.root, command)
+            run = self.pool.submit(select_many, self.root, command, batch, alone)
             self.asked.update(((command, path), Shared(run, path)) for path in batch)
         for path in new:
             self.ask(command, path)
