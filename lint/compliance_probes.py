@@ -380,7 +380,8 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   score with ungraded lines shows them under its group line. They add nothing to the miss count.
   Each row the parent marks `hand:<id>` (HAND_FILES) is read from the `hand` group of the child's scorecard. A `gap`,
   `partial` or `out` reading is a miss. A `pass` whose source is not proven is unknown, and so is a missing, duplicate,
-  unknown or stale id. A marker is `<!-- hand:<id>[ n/a][ w<N>][ reads: <git pathspec> ...] -->`. A reading is stale
+  unknown or stale id. A marker is `<!-- hand:<id>[ n/a][ warn][ w<N>][ reads: <git pathspec> ...] -->`. On a `warn`
+  row, each of these prints one `warning:` line and counts as neither a miss nor an unknown. A reading is stale
   when a file that its row reads or that it cites changed since the named child commit, the scorecard aside; a row with
   no `reads:` reads every file. It is also stale when the row's text changed since the named parent commit and some
   change did not raise `w`. The group line may add `; child <sha>, parent <sha>: <id>, <id>` for rows read later.
@@ -9123,7 +9124,7 @@ def one_line(text):
     return " ".join(str(text).split())
 
 
-UNCOUNTED = ("excepted", "left", "note")  # classes that strict prints and counts neither as a miss nor as an unknown
+UNCOUNTED = ("excepted", "left", "note", "warn")  # classes that strict prints and counts neither as a miss nor as an unknown
 
 
 def judge(group, text, exceptions=None, left_out=None):
@@ -9275,15 +9276,16 @@ def strict_child(root):
 # up to the next item or heading.
 HAND_FILES = (("skills/compliance-check/probes.md", "Probes per group", r"(?m)^\|.*"),
               ("skills/ci-hygiene/SKILL.md", "Audit a repo", r"(?ms)^\d+\. .*?(?=^\d+\. |^#{1,6} |\Z)"))
-HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)?(?: w(\d+))?(?: reads:((?: [^\s>]+)+))? -->")
+HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)?( warn)?(?: w(\d+))?(?: reads:((?: [^\s>]+)+))? -->")
 HAND_ANY = re.compile(r"<!-- hand:.*?(?:-->|$)")  # a marker, one that HAND_MARK cannot parse included
 # One pair of the gap cell of the `hand` group line; a pair after the first names the rows that were read at it.
 HAND_HEAD = re.compile(r"child ([0-9a-f]{40}), parent ([0-9a-f]{40})(?:: ([\w.-]+(?:, [\w.-]+)*))?")
 HAND_MISS = ("gap", "known gap", "partial", "out", "not rolled out")
 QUOTE_MIN = 12  # characters of a quote from a cited line
 # may_na: the marker allows n/a. words: the row without its markers. raised: the marker's w number. reads: the git
-# pathspecs of the files the row reads, empty when any file can break its answer.
-HandRow = collections.namedtuple("HandRow", "may_na words raised reads")
+# pathspecs of the files the row reads, empty when any file can break its answer. warn: a fault of its reading is a
+# warning, and counts neither as a miss nor as an unknown.
+HandRow = collections.namedtuple("HandRow", "may_na words raised reads warn")
 
 
 def hand_rows(text, heading, row):
@@ -9302,10 +9304,10 @@ def hand_rows(text, heading, row):
         for mark in HAND_ANY.findall(block):
             found = HAND_MARK.fullmatch(mark)
             if found:
-                name, na, raised, reads = found.groups()
-                rows[name] = HandRow(bool(na), words, int(raised or 0), tuple((reads or "").split()))
+                name, na, warn, raised, reads = found.groups()
+                rows[name] = HandRow(bool(na), words, int(raised or 0), tuple((reads or "").split()), bool(warn))
             else:  # kept under its raw text, so it has no reading and is never dropped
-                rows[mark] = HandRow(False, words, 0, ())
+                rows[mark] = HandRow(False, words, 0, (), False)
     return rows
 
 
@@ -9513,7 +9515,8 @@ def named_files(paths):
 
 
 def strict_hand(root, repo, exceptions=None, only=None, passed=None):
-    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings. With
+    """(miss, unknown and warning rows, the lines that show what strict did not check, hand rows) of the child's
+    readings. A `warn` row with a fault gives one warning row, and is not counted as read when unread. With
     `only`, a marker id, that row's reading is judged and no other. `passed` gets {id: finding} of each proven `pass`."""
     parent = os.path.dirname(HERE)
     marks = {}
@@ -9544,9 +9547,14 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
     rows, notes = [], []
     if heads[0][0] != "in shape":
         rows.append(("unknown", "hand: unknown - the group line scores `%s`, not `in shape`" % heads[0][0]))
+    held = {}  # {id of a `warn` row: its faults}
+
+    def place(rid):
+        return held.setdefault(rid, []) if rid in marks and marks[rid].warn else rows
+
     for rid in sorted(twice):
         if not only or rid == only:
-            rows.append(("unknown", "hand: %s: unknown - the group line names it twice" % rid))
+            place(rid).append(("unknown", "hand: %s: unknown - the group line names it twice" % rid))
     for rid in () if only else sorted((set(readings) | named) - set(marks)):
         rows.append(("unknown", "hand: %s: unknown - no marker has this id" % rid))
     changes = {}  # {child commit: the files but the scorecard that changed since it, or None}
@@ -9593,16 +9601,17 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
                          (re.fullmatch(r"(.+):([0-9]+)", part.strip()) for part in source.split(",")) if found}
                 moved = row_changes(root, child_sha, mark.reads, cited, changed)
                 if moved is None:
-                    rows.append(("unknown", one_line('hand: %s: unknown - stale: git cannot compare child %s with HEAD for '
+                    place(rid).append(("unknown", one_line('hand: %s: unknown - stale: git cannot compare child %s with HEAD for '
                                                      'its list "%s"' % (rid, child_sha[:7], " ".join(mark.reads)))))
                 elif moved:
-                    rows.append(("unknown", one_line("hand: %s: unknown - stale: files this row reads changed since child "
+                    place(rid).append(("unknown", one_line("hand: %s: unknown - stale: files this row reads changed since child "
                                                      "%s: %s" % (rid, child_sha[:7], named_files(moved)))))
                 if exceptions and (moved or moved is None):  # a stale reading proves no pass, so its row is not stale
                     exceptions.unread.add("hand: %s" % rid)
             if grade in HAND_MISS:
                 row = ("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source)))
-                rows.append(exceptions.apply("hand: %s" % rid, grade, finding, row) if exceptions else row)
+                place(rid).append(exceptions.apply("hand: %s" % rid, grade, finding, row)
+                                  if exceptions and not mark.warn else row)
             elif grade != "pass":
                 fault = "`%s` is no grade of a reading: pass, gap, partial or out" % grade
             elif finding.startswith("n/a:"):
@@ -9631,10 +9640,16 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
             if not fault and changed and mark.reads and moved == []:
                 kept.setdefault(child_sha, []).append(rid)
         if fault:
-            rows.append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
+            place(rid).append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
             if exceptions:
                 exceptions.unread.add("hand: %s" % rid)
     for child_sha, ids in unlisted.items():
+        for rid in [rid for rid in ids if marks[rid].warn]:
+            place(rid).append(("unknown", one_line("hand: %s: unknown - stale: the row lists no files it reads, and files "
+                                                   "changed since child %s" % (rid, child_sha[:7]))))
+        ids = [rid for rid in ids if not marks[rid].warn]
+        if not ids:
+            continue
         rows.append(("unknown", one_line("hand: unknown - stale: %d row(s) list no files they read, and files changed since "
                                          "child %s: %s; read again: %s"
                                          % (len(ids), child_sha[:7], named_files(sorted(changes[child_sha])),
@@ -9642,7 +9657,17 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
     for child_sha, ids in kept.items():
         notes.append("hand: %d row(s) kept, no file they read changed since child %s: %s"
                      % (len(ids), child_sha[:7], ", ".join(ids)))
-    return rows, notes, len(marks)
+    unread = 0
+    for rid, faults in held.items():
+        if not faults:
+            continue
+        # One line: the miss when there is one, since it says what the gap is.
+        line = next((line for kind, line in faults if kind == "miss"), faults[0][1])
+        rows.append(("warn", "warning: " + line))
+        unread += any(kind == "unknown" for kind, _ in faults)
+        if exceptions:  # its item is not judged, so no exception row of it is stale
+            exceptions.unread.add("hand: %s" % rid)
+    return rows, notes, len(marks) - unread
 
 
 # The named exceptions of a strict run, beside this file (decision `strict-run`). Only the parent's copy is read.
