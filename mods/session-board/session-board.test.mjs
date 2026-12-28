@@ -498,8 +498,9 @@ async function start(opts = {}) {
     if (b === undefined && h.hooks.some(x => x.event === event && Object.keys(x.matcher).length === 0)) {
       throw new Error(`hooks module did not load: on("${event}") is registered twice without a matcher`)
     }
-    h.hooks.push(b === undefined ? { event, matcher: {}, fn: a } : { event, matcher: a, fn: b })
-    return { catch() { return this } }
+    const hook = b === undefined ? { event, matcher: {}, fn: a } : { event, matcher: a, fn: b }
+    h.hooks.push(hook)
+    return { catch(fn) { hook.onFail = fn; return this } } // what the host asks when the hook throws or its worker dies
   }, h.options) // the mod's userConfig values, as the host passes them
   return h
 }
@@ -5894,8 +5895,12 @@ await test('agent-mcp-kind: an agent MCP call the matcher does not name is refus
     same(await call('mcp__x__delete_thing'), { result: 'ran' }, "control: the session's own call")
     same(h.pythonCalls.length, before, "python starts for the session's own call")
     // `python` is tried when `python3` fails, so a judgment that runs there still passes a read.
-    h.python = argv => { if (argv[0] === 'python3') throw new Error('python3 failed'); return python(argv) }
+    // The second attempt runs the interpreter this machine has: a Mac has no `python`.
+    const second = process.platform === 'win32' ? 'python' : 'python3'
+    let tries = 0
+    h.python = argv => { if (++tries === 1) throw new Error('python3 failed'); return python([second, ...argv.slice(1)]) }
     same(await call('mcp__x__get_thing', 'ag1'), { result: 'ran' }, "control: an agent's read judged by the second interpreter")
+    same(tries, 2, 'interpreters tried')
     // A judgment that cannot run refuses the agent's call, a read too, and says so.
     const broken = { 'throws': () => { throw new Error('python failed') }, 'exits nonzero': () => ({ exitCode: 1, stdout: '', stderr: 'boom' }) }
     for (const [how, run] of Object.entries(broken)) {
@@ -5908,9 +5913,34 @@ await test('agent-mcp-kind: an agent MCP call the matcher does not name is refus
       same(notes(), noted + 1, `notes after a python run that ${how}`)
       same(await call('mcp__x__delete_thing'), { result: 'ran' }, `control: the session's own call while python ${how}`)
     }
+    // A session id that cannot be read does not stop the judgment: the write is still refused and the read still passes.
+    h.python = python
+    h.$.session.id = async () => { throw new Error('session id unread') }
+    const blind = await call('mcp__x__delete_thing', 'ag1')
+    assert.ok(String(blind?.deny ?? '').includes('agent-mcp-kind'), `with no session id, an agent's write is not refused by agent-mcp-kind: ${JSON.stringify(blind)}`)
+    same(await call('mcp__x__get_thing', 'ag1'), { result: 'ran' }, "control: an agent's read with no session id")
   } finally {
     rmSync(config, { recursive: true, force: true })
   }
+})
+
+await test('agent-mcp-kind: when the tool.call hook itself fails before next, an agent MCP call is refused', async () => {
+  const h = await start()
+  // The hook the host runs for this call, and the handler its registration left for a failure.
+  const e = { tool: 'mcp__x__delete_thing', tool_use_id: 'm1', agentId: 'ag1' }
+  const hook = h.hooks.find(x => x.event === 'tool.call' && x.onFail && Object.entries(x.matcher).every(([k, v]) => e[k] === v))
+  assert.ok(hook, 'no tool.call hook with a failure handler takes an agent MCP call')
+  const failed = async (event, called) => {
+    let ran = 0
+    const next = Object.assign(async () => { ran++; return { result: 'ran' } }, { called, error: { kind: 'throw', message: 'boom' } })
+    return { out: await hook.onFail(h.$, event, next), ran }
+  }
+  same(await failed({ ...e, agentId: undefined }, false), { out: { result: 'ran' }, ran: 1 }, "control: the session's own MCP call")
+  same(await failed({ ...e, tool: 'Bash' }, false), { out: { result: 'ran' }, ran: 1 }, "control: an agent's call of another tool")
+  same(await failed(e, true), { out: { result: 'ran' }, ran: 1 }, 'control: a call that had already run keeps its result')
+  const { out, ran } = await failed(e, false)
+  assert.ok(/did not run/i.test(String(out?.deny ?? '')), `an agent's MCP call passes unjudged when the hook fails: ${JSON.stringify(out)}`)
+  same(ran, 0, 'runs of the refused call')
 })
 
 const fails =results.filter(r => r.startsWith('FAIL')).length

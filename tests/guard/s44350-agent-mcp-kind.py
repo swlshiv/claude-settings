@@ -130,6 +130,9 @@ AMK_REFUSED += (("mcp__claude-artifacts__db_delete", AMK_PAGE),
 AMK_NEON = "mcp__903cddbc-4f3d-40bd-92be-4b5cf141ff33__"
 AMK_REFUSED += tuple((server + short, {}) for server in (AMK_NEON, AMK_CONNECTOR)
                      for short in ("get_connection_string", "get_realtime_secret"))
+# A GitHub secret-scanning alert carries the secret's value.
+AMK_REFUSED += tuple((server + short, {}) for server in ("mcp__github__", AMK_CONNECTOR)
+                     for short in ("get_secret_scanning_alert", "list_secret_scanning_alerts"))
 # A simulator build starts past the compile queue and the load brake, so an agent builds through the shell.
 AMK_REFUSED += ((AMK_SIM + "build", {}),)
 AMK_REFUSED += ((AMK_SIM + "control", {"action": "set_clipboard", "device": "AMK-UDID", "text": "x"}),)
@@ -141,6 +144,9 @@ for _name, _input in AMK_REFUSED:
 # The control of the secret reads: a plain read on the same server passes.
 add("agent-mcp-kind: an agent's Neon list_projects is allowed", "allow", guard=AMK_GUARD,
     raw=mcp_call(AMK_NEON + "list_projects", {}, AGENT_ID_VALUE, "general-purpose"))
+# And of the GitHub ones: another scanning read, which returns no secret value, passes.
+add("agent-mcp-kind: an agent's GitHub list_code_scanning_alerts is allowed", "allow", guard=AMK_GUARD,
+    raw=mcp_call("mcp__github__list_code_scanning_alerts", {}, AGENT_ID_VALUE, "general-purpose"))
 # A browser batch passes only when each item it names does.
 add("agent-mcp-kind: an agent's browser_batch holding a file_upload is refused", "deny", guard=AMK_GUARD, rule=AMK_RULE,
     carries=AMK_CARRIES, raw=mcp_call("mcp__claude-in-chrome__browser_batch",
@@ -301,6 +307,12 @@ amk_agent_terminal("an agent's echo in a terminal is still refused as an unliste
 for _label, _cwd in (("no cwd", None), ("an empty cwd", ""), ("a cwd that is no string", 5)):
     amk_agent_terminal("an agent's terminal call with %s is refused" % _label, "deny", "echo hi", NOGIT, _cwd,
                        rule=AMK_RULE)
+# A relative cwd is judged against the session's folder, not the tab's, so only an absolute one, or a ~ one, names it.
+for _label, _cwd in (("a cwd of .", "."), ("a cwd of ..", ".."), ("a bare folder name as cwd", "repo"),
+                     ("a cwd of one space", " "), ("a cwd of one newline", "\n")):
+    amk_agent_terminal("an agent's terminal call with %s is refused" % _label, "deny", "echo hi", NOGIT, _cwd,
+                       rule=AMK_RULE)
+amk_agent_terminal("an agent's terminal call with a ~ cwd is allowed", "allow", "echo hi", NOGIT, "~")
 amk_agent_terminal("an agent's hard reset is judged in the input's dirty cwd, not the clean payload folder", "deny",
                    VCS + " reset --hard", SUBJCLEANWT, SUBJDIRTY, rule="shared-tree")
 amk_agent_terminal("an agent's hard reset in the input's clean cwd is allowed from a dirty payload folder", "allow",
