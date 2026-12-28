@@ -30,15 +30,25 @@
       },
       "replied": "2026-12-27T22:14:00Z",
       "reply": "Yes, step locks fall short: they were built for one holder per step and hold no files. The plan is ready after 3 refuters. Pick C (tell and go on) or D (hold the start). First measure: step notes rarely name files, so the starter would have to write the list."
+    },
+    {
+      "answer": {
+        "at": "2026-12-28T00:42:47.059Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I need more ideas on this, i imagine it can be near the leasing vein. I do know that B and D are not correct already e"
+      },
+      "replied": "2026-12-28T00:58:00Z",
+      "reply": "Two new ideas, both built on step leases: E shows the live leases at a start, and F records each file a session edits on its lease. I recommend E, and F only if clashes still get through. Both first need every session to take a step lease, which few do today."
     }
   ],
   "home": "lanes-clash-same-files",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-28T00:42:47.059Z",
+    "at": "2026-12-28T01:26:34.222Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I need more ideas on this, i imagine it can be near the leasing vein. I do know that B and D are not correct already e"
+    "note": "isnt a mix of steps e and f optimal or no?"
   },
   "n": 1414,
   "options": [
@@ -97,16 +107,25 @@
       "label": "The lease records what you edit",
       "lose": "You hear at the first edit, not at the start, and it needs your exception to the no tracking on every tool call rule.",
       "source": "(measured 2026-12-27, open pull requests sharing a file conflicted 6% to 20% of the time, three replays)"
+    },
+    {
+      "gain": "Planned work is seen at the start, and a clash it misses is caught at the first edit.",
+      "how": "A start shows the live step leases, and each file a session edits is added to its lease, so the next editor is told.",
+      "id": "leases-and-edits",
+      "key": "g",
+      "label": "Show the leases and record edits",
+      "lose": "It is the most to build, and it needs your exception to the no tracking on every tool call rule.",
+      "source": "(measured 2026-12-27, open pull requests sharing a file conflicted 6% to 20% of the time, three replays)"
     }
   ],
   "port": false,
   "rank": 43,
   "rankAt": "2026-12-27T20:01:04Z",
   "rankWhy": "A plan stops until you answer.",
-  "recommended": "e",
+  "recommended": "g",
   "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
-  "replied": "2026-12-28T00:58:00Z",
-  "reply": "Two new ideas, both built on step leases: E shows the live leases at a start, and F records each file a session edits on its lease. I recommend E, and F only if clashes still get through. Both first need every session to take a step lease, which few do today.",
+  "replied": "2026-12-28T01:27:29Z",
+  "reply": "Yes. E plus F catches the most: E tells a new session what others took on, and F catches what that misses, including unpushed edits. I added it as option G and now recommend it. It needs your exception, because F runs on every file edit. Both still need sessions to take a step lease, which few do today.",
   "repo": "swlshiv/claude-settings",
   "short": "Planned folders",
   "shown": [
@@ -139,9 +158,14 @@
       "id": "lease-records-edits",
       "key": "f",
       "label": "The lease records what you edit"
+    },
+    {
+      "id": "leases-and-edits",
+      "key": "g",
+      "label": "Show the leases and record edits"
     }
   ],
   "status": "open",
   "title": "Should a new session also see work another session has planned but not pushed?",
-  "why": "It tells a new session before it starts and tracks nothing new."
+  "why": "It catches clashes both at the start and at the first edit."
 }

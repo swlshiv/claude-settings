@@ -1,6 +1,6 @@
 {
   "added": "2026-12-11T13:50:41-06:00",
-  "context": "Goal: a lane that lived for days is told its checkout is far behind, without moving its work\nProblem (goal): the number of days before the line prints needs your word, since you have not named one.\nBased on (notes): the planning session reports that 2 refuters checked its plan and both kept the idea after fixes\nBased on (notes): on Dec 11, 3 of 33 checkouts on the Mac were over 1 day behind, the longest 46.5 hours\nBased on (ruling): you ruled out a count of 30 commits and building nothing\nDeparts from: main tells a lane only at start, resume, compact, clear and fork \u2014 it also tells a lane with its own work at a prompt, by age\nWaiting on: your number; the planning session builds after it\nThe line says how many days behind it is and tells the session to read other code from main. It never moves the checkout.\nIt tells once, until main is merged in. A cloud lane that never fetches can stay silent.",
+  "context": "Goal: a lane that lived for days is told its checkout is far behind, without moving its work\nProblem (goal): the number of days before the line prints needs your word, since you have not named one.\nBased on (notes): the planning session reports that 2 refuters checked its plan and both kept the idea after fixes\nBased on (notes): on Dec 11, 3 of 33 checkouts on the Mac were over 1 day behind, the longest 46.5 hours\nBased on (ruling): you ruled out a count of 30 commits and building nothing\nDeparts from: main tells a lane only at start, resume, compact, clear and fork \u2014 it also tells a lane with its own work at a prompt, by age\nWaiting on: your number; the planning session builds after it\nThe line says how many days behind it is and tells the session to read other code from main. It never moves the checkout.\nIt tells once, until main is merged in. A cloud lane that never fetches can stay silent.\nPull requests open since Dec 13: half saw 14 or fewer other merges while open, 3 in 4 saw 22 or fewer, 9 in 10 saw 40 or fewer.",
   "dismissed": "2026-12-28T00:48:13.505Z",
   "earlier": [
     "Two things, both asked of the session start lane. First: does the stable branch move after any green run, not only after the nightly all-checks run. I have not read that, so I will not say yes or no; I only know from the record that the stable mover reads a main run's result. Second: you do not want a commit count as the measure, and you say the answer is not B. I asked the lane to propose a measure that is not a number of commits, such as whether the checkout is behind the stable branch, and to answer the first question with facts. The item stays open.",
@@ -94,15 +94,25 @@
       },
       "replied": "2026-12-28T00:44:15Z",
       "reply": "Partly. At a session start, and at a prompt you type, a clean checkout with no commits of its own moves up to main; this session moved 160 commits that way today. A lane with its own commits or unsaved work never moves, and is told it is behind only at a start. The plan remolds that start line to also print at a prompt. How stale lanes get was last measured Dec 11: 3 of 33 over a day, longest 46 hours."
+    },
+    {
+      "answer": {
+        "at": "2026-12-28T00:50:42.869Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "explain option b's \"resume\" what defines resume?"
+      },
+      "replied": "2026-12-28T00:52:42Z",
+      "reply": "Resume means Claude Code loads an earlier conversation into a new process: claude --resume, claude --continue or /resume. A message to a session that is still running is not a resume, and neither is a usage limit reset. Whether a cloud session that gets a new machine counts, I have not checked."
     }
   ],
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-28T00:50:42.869Z",
+    "at": "2026-12-28T01:27:26.197Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "explain option b's \"resume\" what defines resume?"
+    "note": "I think it should be PR related get me some PR related nubers that might serve as a good idea"
   },
   "n": 1108,
   "options": [
@@ -143,16 +153,25 @@
       "label": "Tell it after 2 days",
       "lose": "None of the 33 lanes measured would have been told.",
       "source": "(measured 2026-12-11, longest 46.5 hours)"
+    },
+    {
+      "gain": "It follows how much main moved, and most pull requests would never see it.",
+      "how": "At a prompt, a lane with its own work is told once when main has merged 40 or more pull requests that it lacks.",
+      "id": "tell-after-40-merges",
+      "key": "e",
+      "label": "Tell it after 40 merged pull requests",
+      "lose": "On a quiet day a lane can be days behind before 40 merges pass.",
+      "source": "(measured 2026-12-27, 279 pull requests merged since Dec 13: 9 in 10 saw 40 or fewer other merges while open)"
     }
   ],
   "owner": "local_a16e2771-34be-4604-ac31-3537f137df02",
   "port": false,
   "rank": 44,
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
-  "recommended": "c",
+  "recommended": "e",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-28T00:52:42Z",
-  "reply": "Resume means Claude Code loads an earlier conversation into a new process: claude --resume, claude --continue or /resume. A message to a session that is still running is not a resume, and neither is a usage limit reset. Whether a cloud session that gets a new machine counts, I have not checked.",
+  "replied": "2026-12-28T01:28:44Z",
+  "reply": "From 279 pull requests merged since Dec 13: main merges about 63 a day. While a pull request was open, half saw 14 or fewer others merge, 3 in 4 saw 22 or fewer, 9 in 10 saw 40 or fewer. I suggest telling a lane at 40, added as option E: it speaks only for the unusual 1 in 10. This counts from when a pull request opens, not from when its branch started.",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [
@@ -175,9 +194,14 @@
       "id": "two-days",
       "key": "d",
       "label": "Tell it after 2 days"
+    },
+    {
+      "id": "tell-after-40-merges",
+      "key": "e",
+      "label": "Tell it after 40 merged pull requests"
     }
   ],
   "status": "open",
   "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
-  "why": "One day catches the stale lanes that were measured, and 2 days catches none."
+  "why": "It matches your pull request idea and stays quiet for 9 in 10."
 }

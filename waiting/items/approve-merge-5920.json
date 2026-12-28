@@ -22,14 +22,22 @@
       },
       "replied": "2026-12-27T21:53:10Z",
       "reply": "It adds one permission rule so auto mode stops refusing a session's page writes. You asked for it on Dec 26 after a session was refused closing a card, then pulled it, then said \"Allow it\". My card writes in this cloud chat pass without it. The rule would also let a session close a question you haven't answered."
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T22:11:14.942Z",
+        "note": "Is there any reason to not allow it? Isn't it just normal parity"
+      },
+      "replied": "2026-12-27T22:11:38Z",
+      "reply": "Mostly none. One line is plain parity (the second page-write tool). The other stops auto mode from blocking a session that closes a question you haven't answered; the page's own checks still run, and that is the only reason not to. To merge it I start a session and you tell it \"merge it\" in its chat."
     }
   ],
   "holds": "PR 5920 is not merged, so the page-write-no-card lane waits.",
   "home": "page-write-no-card",
   "kind": "task",
   "lastAnswer": {
-    "at": "2026-12-27T22:11:14.942Z",
-    "note": "Is there any reason to not allow it? Isn't it just normal parity"
+    "at": "2026-12-28T01:26:34.222Z",
+    "note": "I put it in the merge queue myself"
   },
   "links": [
     {
@@ -48,8 +56,8 @@
   "rankAt": "2026-12-27T20:01:04Z",
   "rankWhy": "A finished change waits only for your approval.",
   "ref": "PR 5920, the allow entry that lets page writes through in auto mode",
-  "replied": "2026-12-27T22:11:38Z",
-  "reply": "Mostly none. One line is plain parity (the second page-write tool). The other stops auto mode from blocking a session that closes a question you haven't answered; the page's own checks still run, and that is the only reason not to. To merge it I start a session and you tell it \"merge it\" in its chat.",
+  "replied": "2026-12-28T01:27:29Z",
+  "reply": "Confirmed: it went into the merge queue at 19:26 CST. It has not merged yet. I will tell you if the queue drops it; press That answers it when you are done with this card.",
   "repo": "swlshiv/claude-settings",
   "short": "Approve PR 5920",
   "status": "open",
