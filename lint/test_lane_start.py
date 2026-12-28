@@ -85,7 +85,7 @@ echo []
 # The caller's variables the helper's code reads (hooks/, merge/, hooks/git_reads.py) and the ones gh reads, removed so
 # each run reads the same environment whatever shell runs the suite.
 CALLER_ENV_READS = ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR",
-                    "CLAUDE_PROJECT_DIR", "GIT_DIR", "GH_REPO", "GH_HOST", "GH_TOKEN", "GITHUB_TOKEN")
+                    "CLAUDE_PROJECT_DIR", "GIT_DIR", "GIT_ALLOW_PROTOCOL", "GH_REPO", "GH_HOST", "GH_TOKEN", "GITHUB_TOKEN")
 
 
 def write_start_transcript(path, step, repo):
@@ -242,10 +242,11 @@ class LaneStartHelper(unittest.TestCase):
         return path
 
     def checkout(self, origin=ORIGIN_URL, name="checkout"):
-        """A git checkout of the fixture folder whose origin is `origin`. Only this run's folder holds it."""
+        """A git checkout of the fixture folder whose origin is `origin`. Only this run's folder holds it. It refuses the
+        https transport, so the helper's lease read of a GitHub origin fails at once and never reaches GitHub."""
         where = os.path.join(self.work, name)
         os.makedirs(where)
-        for args in (["init", "-q"], ["remote", "add", "origin", origin]):
+        for args in (["init", "-q"], ["remote", "add", "origin", origin], ["config", "protocol.https.allow", "never"]):
             done = subprocess.run(["git"] + args, cwd=where, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, "fixture git %s failed: %s" % (args[0], done.stderr))
         return where
@@ -277,7 +278,8 @@ class LaneStartHelper(unittest.TestCase):
     def test_the_helpers_git_reads_outlast_a_hooks_silence_window(self):
         # bin/lane-start is no hook: its own read of the repo, and the guard's read of the checkout for the step lease,
         # take the long hang stop. The second run needs a transcript, which is what makes the guard read git, and names
-        # another repo than the checkout's, so no lease is read: a lease read keeps the hook's window (hooks/lease.py).
+        # another repo than the checkout's, so no lease is read. The first run's lease `ls-remote` is left out: a lease
+        # read keeps the hook's window (docs/decisions/lease.md).
         slow = slow_git.slow(os.path.join(self.work, "slow"))
         where = self.checkout()
         free = os.path.join(self.work, "free.jsonl")
@@ -294,6 +296,7 @@ class LaneStartHelper(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
                 started, stopped = slow_git.reads(log)
                 self.assertTrue(started, "scope: %s runs no git" % who)
+                stopped = [call for call in stopped if not call.startswith("ls-remote origin refs/heads/lease/")]
                 self.assertEqual(stopped, [], "a read outside a hook was stopped on the hook's silence window")
 
     def assert_title(self, title, words):
@@ -442,7 +445,9 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn("unknown", run.stderr.lower(), "a failed lease read printed no unknown line on stderr: %r" % run.stderr)
 
     def test_the_helper_writes_no_file(self):
-        where = self.checkout()
+        bare = os.path.join(self.work, "remote.git")  # holds no step lease, so the lease read fetches no object
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True, timeout=60)
+        where = self.lease_checkout(bare, "checkout")
         brief = self.brief("Do the task.\n")
         before = (tree_listing(self.work), tree_listing(where))
         run = self.run_helper(SLUG, TOPIC, GRANT, brief, cwd=where)
