@@ -54,7 +54,7 @@ Before you merge, run `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci
 When a PR changes a rule sentence or the decision record it cites, but not both, its body carries `Rules checked: <record> — no change` for each record, once the author has read the citing sentences and they still hold (decision `child-cites-not-copies`).
 [lane] Mark the PR ready with `~/.claude/bin/merge <pr> --ready`, which runs the repo's ready checks. When it is ready, reviewed and green, run `~/.claude/bin/merge <pr> --confirm` at once. Add no check of your own.
 [lane] A ready PR takes no push: return it to draft, push, then run `~/.claude/bin/merge <pr> --ready` (a cloud lane sends `--role lane --step <step>` in that call; decision `standing-merge-grant`).
-[lane] After an amend, or a rebase before review, push with `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`, where `<sha>` is the tip you last pushed.
+[lane] After a rebase before review, push with `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`, where `<sha>` is the tip you last pushed.
 A coordinator-started lane merges its own PR (decision `session-tiers`, merge path). Where the merge tool refuses its confirm, a local session or the repo's coordinator, triage or consultant merges it. Decision `standing-merge-grant` names the repos where a cloud lane cannot merge.
 
 ## Report cap

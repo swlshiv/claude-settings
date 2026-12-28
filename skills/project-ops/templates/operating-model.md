@@ -45,7 +45,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   `waiting-page`, "Make a repo's page").
   At each publish, triage builds the roadmap block from the head of the record branch, with `--block`
   and `--live`. The `--live` file carries a `sessions` key: each `list_sessions` row (every page) with
-  `id`, `session_status` and `tags`. The roadmap build script reads it to list steps in progress with no live lane.
+  `id`, `session_status`, `tags` and `title`. The roadmap build script reads it to list steps in progress with no live lane.
   Each pull row carries `createdAt`. Only the joint line (`stale_draft_pull`) in the roadmap build script reads it.
   It also carries `held` (true when
   a hold list names the pull; no role keeps one now) and `reviewLog` (true when the pull has a posted review log),

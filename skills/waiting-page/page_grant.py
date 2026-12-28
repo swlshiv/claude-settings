@@ -70,10 +70,13 @@ still show an answer that changed since. `--fetched` then fetches the record bra
 
 `--mail` judges an answer that came as page mail (decision page-moves-off-claude-artifacts, "page_grant mail mode"):
 
-    python3 ~/.claude/skills/waiting-page/page_grant.py --mail --root CHECKOUT --page-url URL --item ID --pick KEY [--as-lane SLUG]
+    python3 ~/.claude/skills/waiting-page/page_grant.py --root CHECKOUT --item ID --pick KEY [--as-lane SLUG] --mail [--page-url URL]
 
 The store is the record branch of CHECKOUT's origin, the mail is MAILBOX_REPO's, at `repo/<owner>-<repo>`. The mailbox is
-fetched first, then the record branch. Rule 1's URL test and rules 3 to 9 apply, and all of these too:
+fetched first, then the record branch. Rule 1's URL test applies to a --page-url that is given; the checkout names the
+page without one. Rules 3 to 9 apply, and all of these too:
+  0. The page mark (waiting/meta/page.json on the record branch) holds `hosted`, true or false: the repo switched to the
+     hosted page. False is the way back, and mail he sent before it still counts.
   a. The store commit that last wrote waiting/answers/ID.json names the mail in its `Mail:` line. An undo mail there is
      `held:`: the owner confirms in words.
   b. done/<addr>/<mail id>.md exists at the tip of the mail branch. An answer the page took back has no such file.
@@ -81,8 +84,7 @@ fetched first, then the record branch. Rule 1's URL test and rules 3 to 9 apply,
   d. The mail is of kind answer, its `from` starts with `page/`, and its body is the stored answer.
   e. The author of the commit that added the mail is PAGE_BOT, the App's bot name. While PAGE_BOT is unset, the best
      verdict is `unknown`.
-A mailbox or record branch that cannot be read is `unknown`. A counted mail answer is followed by NO_GRANT_YET on a
-second line: it is no grant yet.
+A mailbox or record branch that cannot be read is `unknown`.
 
 Cost: one python process per call. `--new-fetch` makes one folder and writes one stamp file. A `--fetched` check reads the
 extras file, the stamp and two fetched files, and renames the stamp once. It starts at most one git process (the page
@@ -103,25 +105,32 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 
 COUNTED, NOT_COUNTED, UNKNOWN, HELD = 0, 1, 2, 3
 
-# The check's flags, the command and the counted line. settings.json's "Relayed Grant" auto-mode entry quotes
-# COMMAND and COUNTED_LINE; hooks/test_auto_mode_allow.py pins the entry to them. The parser and the printed line
-# are built from these, so a renamed flag or a reworded line breaks that pin.
+# The check's flags, its two commands and the counted line. settings.json's "Relayed Grant" auto-mode entry quotes
+# COMMAND, MAIL_COMMAND and COUNTED_LINE; hooks/test_auto_mode_allow.py pins the entry to them. The parser and the printed
+# line are built from these, so a renamed flag or a reworded line breaks that pin.
 CHECK_FLAGS = (("--root", "<repo>", "repo root of the page (holds the extras file)"),
                ("--page-url", "<url>", "the page URL the session was given"),
                ("--item", "<id>", "the item id"),
                ("--fetched", "<dir>", "the --new-fetch folder with answers/<id>.json and items/<id>.json"),
                ("--pick", "<key>", "the pick a peer relayed: a key, or a+c for several"),
                ("--as-lane", "<slug>", "the receiver's own lane slug (or tier): a routed close counts only when it equals the item's lane"))
-COMMAND = " ".join(["python3 ~/.claude/skills/waiting-page/page_grant.py"] +
-                   ["%s %s" % (flag, value) for flag, value, _ in CHECK_FLAGS])
+MAIL_FLAG = "--mail"
+MAIL_LEAVES_OUT = ("--page-url", "--fetched")  # the checkout names the page, and the check reads the store itself
+
+
+def command(leave_out=(), last=()):
+    return " ".join(["python3 ~/.claude/skills/waiting-page/page_grant.py"] +
+                    ["%s %s" % (flag, value) for flag, value, _ in CHECK_FLAGS if flag not in leave_out] + list(last))
+
+
+COMMAND = command()
+MAIL_COMMAND = command(MAIL_LEAVES_OUT, (MAIL_FLAG,))
 COUNTED_LINE = "counted item=<id> n=<n> choice=<key> at=<time> label=<label>"
 STAMP, USED = ".stamp", ".stamp.used"
 # The App's bot name, as the author of the commit that adds a page mail. The author is read, as the Worker does
 # (host/core.mjs); the committer is GitHub.
 PAGE_BOT = "swlshiv-waiting-page[bot]"
 SAME_ANSWER = ("item", "n", "at", "choice", "note")  # what makes git's answer the fetched one
-NO_GRANT_YET = ("This is no grant yet: a mail answer is a grant only after the owner types the reword of the "
-                "Relayed Grant entry in settings.json.")
 WROTE_MORE = "He wrote more on the new page: read it there before you act."
 
 
@@ -335,7 +344,7 @@ def check_item_id(item_id):
 
 
 def check_page(args):
-    """lint/layout.py, once --page-url is the registered waiting page of --root."""
+    """lint/layout.py, once --page-url, when given, is the registered waiting page of --root."""
     layout = load_layout()
     try:
         entries = layout.artifacts(args.root)
@@ -344,7 +353,7 @@ def check_page(args):
     pages = [e for e in entries if e["role"] == layout.WAITING_ROLE]
     if not pages:
         raise unknown("%s has no waiting-page entry in its artifacts registry" % args.root)
-    if not layout.is_waiting_page_url(args.root, args.page_url):
+    if args.page_url is not None and not layout.is_waiting_page_url(args.root, args.page_url):
         raise not_counted("page URL is not the registered waiting page")
     return layout
 
@@ -530,12 +539,15 @@ def judge_mail(args):
         tracking = store_write.fetch_branch(args.root, branch)
         tip = store_write.must(args.root, "unknown", ["rev-parse", "--verify", tracking + "^{commit}"]).strip()
         paths = ["%s/%s/%s.json" % (store_write.WAITING_DIR, name, args.item) for name in ("answers", "items")]
-        docs = store_write.read_docs(args.root, tip, paths)
+        docs = store_write.read_docs(args.root, tip, paths + [layout.PAGE_MARK])
         message = store_write.must(args.root, "unknown", ["log", "-1", "--format=%B", tip, "--", ":/" + paths[0]])
     except layout.LayoutError as err:
         raise unknown("the record branch is not known: %s" % err)
     except store_write.Refused as refused:
         raise unknown("the record branch cannot be read: %s" % refused.detail)
+    mark = docs["meta"].get("page")
+    if not isinstance(mark, dict) or not isinstance(mark.get("hosted"), bool):
+        raise not_counted("the repo has not switched to the hosted page: its page mark holds no `hosted`")
     answer, item = docs["answers"].get(args.item), docs["items"].get(args.item)
     if answer is None:
         return judge_answer(args, answer, item)
@@ -592,19 +604,19 @@ def main(argv=None):
     parser.add_argument("--new-fetch", metavar="PARENT", help="make an empty fetch folder under PARENT and print it")
     for flag, _, text in CHECK_FLAGS:
         parser.add_argument(flag, help=text)
-    parser.add_argument("--mail", action="store_true", help="judge an answer that came as page mail; no --fetched")
+    parser.add_argument(MAIL_FLAG, action="store_true", help="judge an answer that came as page mail; no --fetched")
     args = parser.parse_args(argv)
     if args.new_fetch is not None:
         print("fetch " + new_fetch(args.new_fetch))
         return COUNTED
     missing = [flag for flag, value in (("--root", args.root), ("--page-url", args.page_url), ("--item", args.item),
                                         ("--fetched", args.fetched))
-               if value is None and not (args.mail and flag == "--fetched")]
+               if value is None and not (args.mail and flag in MAIL_LEAVES_OUT)]
     if missing:
         parser.error("the check needs " + ", ".join(missing))
     if args.mail and args.fetched is not None:
         parser.error("--mail reads the store itself: give no --fetched")
-    args.after = [NO_GRANT_YET] if args.mail else []  # the lines that follow a counted line
+    args.after = []  # the lines that follow a counted line
     try:
         line, code = (judge_mail if args.mail else judge)(args), COUNTED
     except Verdict as verdict:

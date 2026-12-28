@@ -16,7 +16,8 @@ The modes, as the builder implements them. This file is their interface.
   `no mutant ran: <cause>` line, when no mutant ran because the change did not parse, the diff could not be read, the
   checkout or the install was refused, or the replay raised. It exits 0 otherwise, whatever the share. `--budget S` is a wall deadline counted from the start of the run: a mutant not started by then is
   not_run, and a suite still running then is killed, its mutant not_run too. `--log PATH` writes one JSON file with the
-  keys base, head, profile, made, killed, crashed, survived, not_run and untested, and writes nothing else into REPO.
+  keys base, head, profile, made, killed, crashed, survived, not_run, untested and not_scored (each
+  `path:line (why)` of a mutant whose suites no part scores), and writes nothing else into REPO.
   With no changed mutant the share reads `0/0` with no percentage, and the run exits 0.
 - `--known-defects FILE --repo REPO (--profile NAME | --profile-file JSON) [--base REF] [--suite-timeout S] [--log PATH]`. FILE
   is a JSON list of planted defects. The profile is required, as for `--changed`: its install runs and its folder is linked
@@ -555,6 +556,29 @@ def fixture_log():
 
 class ChangedTests(unittest.TestCase):
     """`--changed`: the share, the untested lines, the lines it mutates, the suites it runs, the log."""
+
+    def test_each_suite_run_and_clean_run_prints_a_line_of_its_own(self):
+        """A reader sees the run move: one line for each suite run on a mutant, one for each clean run, and no two alike
+        once the hang stop has replaced numbers (bin/verdict VARIES)."""
+        repo = partial_repo()
+        folder, log = fixture_log()
+        code, out, err = changed_run(repo, CHANGED, log=log)
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        made = read_log(log)["made"]
+        self.assertGreater(made, 1, "scope: more than one mutant")
+        kind = r"(?:green|red|crashed|build error|timeout|stopped)"
+        lines = [line for line in out.split("\n") if line.startswith("  suite run ")]
+        shape = re.compile(r"^  suite run [a-p]+: %s  test_calc\.py  on calc\.py:\d+, [\d.]+s, \d+ of \d+ runs left$" % kind)
+        self.assertEqual(len(lines), made, "one suite and %d mutants make %d suite runs, a line each:\n%s"
+                         % (made, made, out))
+        self.assertEqual([line for line in lines if not shape.match(line)], [], "a suite line has another shape")
+        clean = [line for line in out.split("\n") if line.startswith("  clean run ")]
+        self.assertEqual(len(clean), 1, "one suite went red, so one clean run line:\n%s" % out)
+        self.assertRegex(clean[0], r"^  clean run [a-p]+: green  test_calc\.py, [\d.]+s$")
+        import _nowindow  # the loader of bin/verdict
+        varies = _nowindow.load_verdict().VARIES
+        alike = [varies.sub(b"#", line.encode()) for line in lines + clean]
+        self.assertEqual(len(set(alike)), len(alike), "two lines read alike once numbers are replaced:\n%s" % out)
 
     def test_exit_is_0_at_a_partial_share(self):
         repo = partial_repo()
@@ -1583,6 +1607,14 @@ class ReportSummaryTests(unittest.TestCase):
         summary = self.summary_for(1, NO_MUTANT_OUTPUT)
         self.assertNotIn("UNKNOWN: the report did not run", summary,
                          "the job summary reads UNKNOWN for exit 1:\n" + summary)
+
+    def test_the_summary_shows_each_not_scored_line_at_exit_0_and_exit_1(self):
+        line = "not scored: scripts/browser-scope.py:12 (its suites are pick_only)"
+        for code, output in ((0, "catch share: 1/1 (100.0%%)\n%s\n" % line),
+                             (1, NO_MUTANT_OUTPUT + line + "\n")):
+            with self.subTest(code=code):
+                summary = self.summary_for(code, output)
+                self.assertIn(line, summary.splitlines(), "the job summary drops the line:\n" + summary)
 
     def test_an_exit_1_with_no_no_mutant_ran_line_reads_unknown_in_the_summary(self):
         self.assertIsNone(NO_MUTANT.search(TRACEBACK_OUTPUT), "the fixture: the output holds no `no mutant ran:` line")

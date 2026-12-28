@@ -64,7 +64,7 @@
 # log, and a family job is left out of the sibling pass. A family pass skips a picked suite another pass ran. A run of a job outside the list lints that job alone. A lintJobs name the workflow lacks is one FAIL line;
 # one on a runner that is not ubuntu-* is one unknown line; a value that is no list of names is one unknown line and the default. No file, no key, changes nothing.
 # Cost: per family job, one pass: one scope-script run, one unshallow check and one shell per step it runs (no new selector, no new log).
-# An install CI step is a run: whose every line is one install command (INSTALL_CMD: a lockfile install, or type
+# An install CI step is a run: whose every line is one install command (lint/workflow_steps.py INSTALL_CMD: a lockfile install, or type
 # generation such as `npx astro sync`), since a lint step that reads generated files fails on a bare checkout. --lint
 # runs it, in order, only when a later lint step will run, or a later local action passes local_ready (its uses: step and
 # the read of its action.yml before any step runs, below); its if: and env read as any step's. An install that fails
@@ -92,8 +92,8 @@
 # in CI. The action prints one line: FAIL when a step fails (under --lint a probe's exit 1 and exit 2 both read FAIL, since CI is red on both; under --step exit 2 reads unknown, and the step's output prints under the line), else
 # unknown when a step is unknown, else PASS. A step whose env needs the PR body (github.event.pull_request.body) is unknown, since this
 # runner has no PR body: an action with such a step reads unknown after its other steps ran, and a FAIL of those still wins. The real
-# actions/claude-md-cites runs its six steps here (restates, aligned, facts, supersede, slugs, hookpaths), each a probe command; its aligned step reads the PR body from
-# the PR_BODY env, which the caller sets. Cost: one bin/verdict and one shell per step, in order on the main thread, never in the worker pool; one
+# actions/claude-md-cites runs its seven steps here (restates, aligned, facts, supersede, slugs, hookpaths, each a probe command, then lint/added_files.py); its aligned and
+# added-file steps read the PR body from the PR_BODY env, which the caller sets. Cost: one bin/verdict and one shell per step, in order on the main thread, never in the worker pool; one
 # `git rev-parse` of the base per run with a base.
 # A remote `uses: <owner>/claude-settings/actions/<name>@<ref>` that is no ste-lint, code-check or zizmor (claude-md-cites and silent-undo are such) runs under --lint by the same read,
 # from the first tool_roots() entry that holds actions/<name>/action.yml. Its `${{ github.action_path }}` is that copy's folder, so its probe or script is the
@@ -209,7 +209,7 @@ from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash l
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
 import pin_files  # noqa: E402  the one home of the read of bin/ste-changed's LINT_HAND (hooks/pin_files.py)
-from workflow_steps import is_wait_step, job_block, job_ids, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import is_install, is_wait_step, job_block, job_ids, job_workflow, run_body, run_lines, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
@@ -512,8 +512,6 @@ def missing_in_log(log, start, script):
 
 LINT_CMD = re.compile(r"(?:python3 (?:lint|actions)/[\w./-]+\.py|bin/ste-changed|pipx run [\w.-]+==[\w.]+)"
                       r"(?: [^|&;`<>]*)?")
-INSTALL_CMD = re.compile(r"(?:npm ci|(?:pnpm|yarn) install --(?:frozen-lockfile|immutable)|(?:python3 -m )?pip install(?: -[-\w]+)* -r [^\s|&;`<>$()]+"
-                         r"|npx(?: --no-install)? [\w@./-]+ (?:sync|generate))(?: [^|&;`<>$()]*)?")
 RUNNER_UNSET = {"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_PATHS"}  # absent from a runner step's env unless its env: or the zizmor with: sets them
 # The pushed head, when HEAD is not it: merge.py's lane lint runs this in a merge commit of the base and the head. Kept from each step's env,
 # so a step that runs ci-job on its own fixture repo reads that repo's HEAD.
@@ -637,17 +635,6 @@ def lint_line(ln):
     """True when the run: line is one lint command and not a mutation script."""
     return bool(LINT_CMD.fullmatch(ln)) and "mutate" not in ln.split()[
         1 if ln.startswith("python3") else 2 if ln.startswith("pipx") else 0]
-
-
-def run_lines(step):
-    """The step's run: lines, with no blank line and no comment."""
-    return [ln.strip() for ln in (run_body(step) or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
-
-
-def is_install(step):
-    """True when the step's whole run: is install commands: a lockfile install or a framework's type generation."""
-    lines = run_lines(step)
-    return bool(lines) and all(INSTALL_CMD.fullmatch(ln) for ln in lines)
 
 
 def pin_notes(log, start):
@@ -1197,7 +1184,7 @@ def run_step(name, step, install, detail, shell, env, cwd, ctx, log, suite=False
     carry: the suites of a CI step that holds suite lines only (carry_suites). Such a step that misses its exact key is served from
     its pass saved at an earlier head when carry_served finds the delta holds nothing it runs: (PASS, CARRY_MARK + that line).
     shared: a step of a local or remote action. Its `::warning` lines, and a shared lint action step's, join WARNED, and a saved pass keeps them."""
-    key, facts = cache_key(name, install, detail, shell, env, cwd, ctx, suite)
+    key, facts = cache_key(name, install or is_install(step), detail, shell, env, cwd, ctx, suite)  # a --step run sets `install` False, and a new tree holds no packages
     saved = cache_read(key, name) if key else None
     if saved:
         WARNED.extend(saved.get("warnings") or [])

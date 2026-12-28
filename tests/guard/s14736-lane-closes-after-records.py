@@ -237,12 +237,28 @@ DESK_BRANCH_BEHIND = "claude/desk-behind-x1"  # a branch at main's first commit:
 DESK_BRANCH_AHEAD = "claude/desk-ahead-x1"    # a branch with one commit on top of origin/main, on no pull request
 
 
-def desk_record(session, parent=None, branch=None, pr_number=None, pr_state=None, worktree="/work/desktop-lane"):
+# The desktop lanes that have their own checkouts, built by build_desk_lanes. DESK_MAIN and DESK_ELSEWHERE each have a
+# local bare origin; DESK_DEAD names an origin that does not exist. A lane's folder is .claude/worktrees/<name>.
+DESK_MAIN = os.path.join(ROOT, "desk-main")
+DESK_ELSEWHERE = os.path.join(ROOT, "desk-elsewhere")
+DESK_DEAD = os.path.join(ROOT, "desk-dead")
+
+
+def desk_tree(name, main=DESK_MAIN):
+    """The folder of the lane `name` in the checkout `main`, as the app and the WorktreeCreate hooks place it."""
+    return os.path.join(main, ".claude", "worktrees", name)
+
+
+def desk_record(session, parent=None, branch=None, pr_number=None, pr_state=None, worktree="/work/desktop-lane",
+                cwd=None, origin_cwd=None):
     """The get_session result of a desktop session: the keys the desktop tool returns, as bare JSON. `worktree` is its
-    worktreePath, the folder the branch is read in when a case names a git tree there."""
-    return json.dumps({"sessionId": session, "title": "a desktop lane session", "branch": branch, "prNumber": pr_number,
-                       "prState": pr_state, "parentSessionId": parent, "isArchived": False, "isRunning": False,
-                       "worktreePath": worktree, "isRemote": False, "state": "idle", "group": None})
+    worktreePath, the folder the branch is read in when a case names a git tree there. `cwd` and `origin_cwd` are the
+    record's cwd and originCwd, left out when None."""
+    record = {"sessionId": session, "title": "a desktop lane session", "branch": branch, "prNumber": pr_number,
+              "prState": pr_state, "parentSessionId": parent, "isArchived": False, "isRunning": False,
+              "worktreePath": worktree, "isRemote": False, "state": "idle", "group": None}
+    record.update({key: value for key, value in (("cwd", cwd), ("originCwd", origin_cwd)) if value})
+    return json.dumps(record)
 
 
 def desk_call(tool_id, body, target=DESK_LANE):
@@ -250,7 +266,42 @@ def desk_call(tool_id, body, target=DESK_LANE):
     return [role_use(tool_id, DESK_GET_SESSION, {"session_id": target}), role_result(tool_id, body)]
 
 
+def desk_lane(label, folder=None, main=DESK_MAIN, **fields):
+    """The transcript of one lane on no pull request: its record's branch label is `label`, and its worktreePath is the
+    folder `folder` (the label when not given) of `main`, unless `fields` names a worktree."""
+    fields.setdefault("worktree", desk_tree(folder or label, main))
+    return desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=label, **fields))
+
+
 ARCH_STEER_FIXTURES = {
+    # One lane of build_desk_lanes per entry, named by its label; build_desk_lanes says what each one holds.
+    "desk-own-prefixed": desk_lane("r1-label"),
+    "desk-own-gone": desk_lane("r2-label"),
+    "desk-prefix-pruned": desk_lane("r3-label"),
+    "desk-own-copied": desk_lane("r4-label"),
+    "desk-nowhere-copied": desk_lane("r5-label"),
+    "desk-own-other": desk_lane("r6-label"),
+    "desk-label-landed-own-ahead": desk_lane("r7-label"),
+    "desk-label-landed-path-ahead": desk_lane("r8-label", "r8-dir", cwd=DESK_MAIN),
+    "desk-own-copy-past-tip": desk_lane("r9-label"),
+    "desk-remote-only": desk_lane("r10-label"),
+    "desk-detached-gone": desk_lane("r11-label"),
+    "desk-detached-gone-ahead": desk_lane("r12-label"),
+    "desk-origin-cwd": desk_lane("o1-label", worktree="/work/desktop-lane", origin_cwd=DESK_MAIN),
+    "desk-other-clone": desk_lane("o2-label", cwd=DESK_ELSEWHERE),
+    "desk-own-ahead": desk_lane("c2-label"),
+    "desk-open-landed": desk_lane("c3-label", pr_number=4681, pr_state="OPEN"),
+    "desk-gone-ahead": desk_lane("c4-label"),
+    "desk-pruned-ahead": desk_lane("c4p-label"),
+    "desk-nowhere": desk_lane("c6-label"),
+    "desk-copy-old": desk_lane("c7-label"),
+    "desk-copy-misnamed": desk_lane("c8-label"),
+    "desk-leftover-folder": desk_lane("c9-label"),
+    "desk-primary-folder": desk_lane("c10-label", worktree=DESK_MAIN),
+    "desk-dead-nowhere": desk_lane("c11-label", main=DESK_DEAD),
+    "desk-claude-ahead": desk_lane("c12-label"),
+    "desk-claude-landed": desk_lane("c12t-label", "c12t-dir"),
+    "desk-dead-ahead": desk_lane("c13-label", main=DESK_DEAD),
     "archive-batch-lines": arch_batch_transcript(3, False),
     "archive-batch-one-line": arch_batch_transcript(3, True),
     "archive-batch-absent-lines": arch_batch_transcript(2, False),
@@ -615,6 +666,117 @@ def desk_git(*args):
 
 
 lazy_fixture([DESK_REPO], build_desk_repo)
+
+
+def desk_git_at(where, *args):
+    """One git call in `where`. A call that fails stops the run: a broken build proves nothing."""
+    done = run_vcs(where, *args)
+    if done.returncode != 0:
+        sys.exit("fixture setup failed: git %s in %r: %s" % (" ".join(args), where, done.stderr.strip()))
+    return done.stdout.strip()
+
+
+def desk_commit(where, what):
+    """An empty commit in `where`, its message its own so no two commits share an id. -> its id."""
+    desk_git_at(where, *IDENT, "commit", "-q", "--allow-empty", "-m", "fixture: " + what)
+    return desk_git_at(where, "rev-parse", "HEAD")
+
+
+def desk_checkout(main, origin=None):
+    """A primary checkout on main with two commits and origin/main at the second. With `origin`, a bare repository is
+    made there and main is pushed to it. With none, origin names a folder that does not exist, so no ls-remote answers."""
+    os.makedirs(main)
+    desk_git_at(main, "init", "-q")
+    desk_git_at(main, "symbolic-ref", "HEAD", "refs/heads/main")
+    desk_commit(main, "main, first")
+    desk_commit(main, "main, second")
+    if origin:
+        os.makedirs(origin)
+        desk_git_at(origin, "init", "-q", "--bare")
+        desk_git_at(main, "remote", "add", "origin", origin)
+        desk_git_at(main, "push", "-q", "origin", "main")
+    else:
+        desk_git_at(main, "remote", "add", "origin", main + "-no-origin")
+        desk_git_at(main, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+
+def desk_worktree(name, branch, ahead=False):
+    """The linked worktree of lane `name` in DESK_MAIN, on the new branch `branch` at main; `ahead` adds one commit of
+    its own. -> its tip."""
+    where = desk_tree(name)
+    desk_git_at(DESK_MAIN, "worktree", "add", "-q", "-b", branch, where, "main")
+    return desk_commit(where, name) if ahead else desk_git_at(where, "rev-parse", "HEAD")
+
+
+def desk_copy(rev, name):
+    """An archive copy of `rev` on DESK_MAIN's origin, as archive/<name>."""
+    desk_git_at(DESK_MAIN, "push", "-q", "origin", rev + ":refs/heads/archive/" + name)
+
+
+def build_desk_lanes():
+    """The checkouts of the desktop lanes. Each lane's label is in ARCH_STEER_FIXTURES. A landed branch is at main's
+    tip, an ahead one is one commit past it. A pruned folder is deleted and pruned; an unpruned one is only deleted."""
+    desk_checkout(DESK_MAIN, DESK_MAIN + "-origin")
+    desk_checkout(DESK_ELSEWHERE, DESK_ELSEWHERE + "-origin")
+    desk_checkout(DESK_DEAD)
+    # r1: the folder is on worktree-<label>, landed. r2: on a branch of no app name, landed, then deleted unpruned.
+    desk_worktree("r1-label", "worktree-r1-label")
+    desk_worktree("r2-label", "lane/r2-used")
+    # r3: pruned, worktree-<label> landed. r4: ahead, a copy at its tip. r5: no branch and no folder, a copy by label.
+    desk_worktree("r3-label", "worktree-r3-label")
+    desk_copy(desk_worktree("r4-label", "worktree-r4-label", ahead=True), "worktree-r4-label")
+    desk_copy("main", "r5-label")
+    desk_worktree("r6-label", "lane/r6-other")
+    # r7: the label branch is landed, the folder is on another branch that is ahead.
+    desk_git_at(DESK_MAIN, "branch", "r7-label", "main")
+    desk_worktree("r7-label", "lane/r7-ahead", ahead=True)
+    # r8: the label branch is landed, the folder is pruned, worktree-<folder name> is ahead.
+    desk_git_at(DESK_MAIN, "branch", "r8-label", "main")
+    desk_worktree("r8-dir", "worktree-r8-dir", ahead=True)
+    # r9: ahead, and the numbered copy is one commit past the tip.
+    desk_worktree("r9-label", "worktree-r9-label", ahead=True)
+    desk_commit(desk_tree("r9-label"), "r9, on the copy only")
+    desk_copy("worktree-r9-label", "worktree-r9-label-2")
+    desk_git_at(desk_tree("r9-label"), "reset", "-q", "--soft", "HEAD~1")
+    # r10: the label branch is on origin only, landed. o1: worktree-<label> landed, found through originCwd.
+    desk_git_at(DESK_MAIN, "push", "-q", "origin", "main:refs/heads/r10-label")
+    desk_git_at(DESK_MAIN, "branch", "worktree-o1-label", "main")
+    # o2: the label branch is landed in the other clone, and worktree-<label> is ahead in the lane's own clone.
+    desk_git_at(DESK_ELSEWHERE, "branch", "o2-label", "main")
+    desk_worktree("o2-label", "worktree-o2-label", ahead=True)
+    # r11: detached at main, then deleted unpruned. r12: the same, one commit past main, and its label branch landed.
+    for name in ("r11-label", "r12-label"):
+        desk_git_at(DESK_MAIN, "worktree", "add", "-q", "--detach", desk_tree(name), "main")
+    desk_commit(desk_tree("r12-label"), "r12, on no branch")
+    desk_git_at(DESK_MAIN, "branch", "r12-label", "main")
+    desk_worktree("c2-label", "worktree-c2-label", ahead=True)
+    desk_git_at(DESK_MAIN, "branch", "c3-label", "main")
+    desk_worktree("c4-label", "lane/c4-used", ahead=True)
+    desk_worktree("c4p-label", "worktree-c4p-label", ahead=True)
+    desk_worktree("c7-label", "worktree-c7-label", ahead=True)
+    desk_copy("main", "worktree-c7-label")
+    tip = desk_worktree("c8-label", "worktree-c8-label", ahead=True)
+    desk_copy(tip, "worktree-c8-labelx")
+    desk_copy(tip, "worktree-c8-label-r2")
+    os.makedirs(desk_tree("c9-label"))  # a leftover folder: no .git, inside DESK_MAIN
+    # c12: claude/<label> ahead and pruned, with a copy of main under the label. c12t: claude/<folder name> landed.
+    desk_worktree("c12-label", "claude/c12-label", ahead=True)
+    desk_copy("main", "c12-label")
+    desk_worktree("c12t-dir", "claude/c12t-dir")
+    desk_git_at(DESK_DEAD, "checkout", "-q", "-b", "c13-label")
+    desk_commit(DESK_DEAD, "c13")
+    desk_git_at(DESK_DEAD, "checkout", "-q", "main")
+    for name in ("r3-label", "r8-dir", "o2-label", "c4p-label", "c12-label", "c12t-dir"):
+        shutil.rmtree(desk_tree(name))
+    desk_git_at(DESK_MAIN, "worktree", "prune")
+    for name in ("r2-label", "r11-label", "r12-label", "c4-label"):
+        shutil.rmtree(desk_tree(name))
+    listed = desk_git_at(DESK_MAIN, "worktree", "list", "--porcelain")
+    if "branch refs/heads/lane/r2-used" not in listed or "claude/c12-label" in listed:
+        sys.exit("fixture setup failed: the unpruned and pruned worktrees are not as the cases assume: %r" % listed)
+
+
+lazy_fixture([DESK_MAIN, DESK_ELSEWHERE, DESK_DEAD], build_desk_lanes)
 # The desktop lane's branch is read locally, in the lane's worktree (or the repo the guard runs in), against origin/main.
 # A branch that is not ahead of origin/main has no commits of its own to strand, so the archive is allowed. The same lane
 # with its branch ahead is refused for that missing pull request. A read that cannot run keeps the refusal.
@@ -636,6 +798,74 @@ archive_allow("a desktop-shaped record of a lane whose pull request was MERGED i
               archive_steer_path("desk-lane-merged"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
 archive_allow("a desktop-shaped record of a lane whose pull request was CLOSED is allowed",
               archive_steer_path("desk-lane-closed"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
+# The desktop arm judges the branches the lane really used: the one its folder has checked out or had, and the label
+# with and without worktree- or claude/ in front. Each refusal reason is told apart by its own fragment.
+DESK_NOPR_PIN = ("has commits that are not in the local origin/main",)
+DESK_UNREAD_PIN = ("could not read its branch",)
+DESK_NOWHERE_PIN = ("<commit>:refs/heads/archive/<branch>", "push origin/main there")
+
+
+def desk_allows(name, fixture, cwd=DESK_MAIN):
+    """An archive of the lane of `fixture` is allowed."""
+    archive_allow(name, archive_steer_path(fixture), DESK_GIT_PATH, target=DESK_LANE, tools=DESK_TOOLS, cwd=cwd)
+
+
+def desk_refuses(name, fixture, pin, cwd=DESK_MAIN, env_path=DESK_GIT_PATH, also=()):
+    """An archive of the lane of `fixture` is refused for the reason of `pin`, and for neither of the other two.
+    The refusal holds the fragments of `also` too, which another reason may share."""
+    others = [p for p in (DESK_NOPR_PIN, DESK_UNREAD_PIN, DESK_NOWHERE_PIN) if p != pin]
+    archive_refuse(name, archive_steer_path(fixture), env_path, carries=pin + also,
+                   lacks=ARCHIVE_NO_RECORD_PIN + tuple(f for p in others for f in p),
+                   target=DESK_LANE, tools=DESK_TOOLS, cwd=cwd)
+
+
+desk_allows("a desktop lane whose label is no branch, its folder on a landed worktree- branch, is allowed",
+            "desk-own-prefixed")
+desk_allows("a desktop lane whose deleted, unpruned folder had a landed branch of no app name is allowed", "desk-own-gone")
+desk_allows("a desktop lane whose folder is pruned and whose worktree- branch is landed is allowed", "desk-prefix-pruned")
+desk_allows("a desktop lane whose real branch is ahead, with an archive copy at its tip, is allowed", "desk-own-copied")
+desk_allows("a desktop lane whose branch is found nowhere, with an archive copy under its label, is allowed",
+            "desk-nowhere-copied")
+desk_allows("a desktop lane whose folder is on a landed branch of no app name is allowed", "desk-own-other")
+desk_allows("a desktop lane with an archive copy numbered -2 that contains its tip is allowed", "desk-own-copy-past-tip")
+desk_allows("a desktop lane whose label branch is on origin only, and landed, is allowed", "desk-remote-only")
+desk_allows("a desktop lane whose worktreePath names no clone is read in its originCwd", "desk-origin-cwd")
+desk_allows("a desktop lane whose landed branch is claude/ and its folder name, pruned, is allowed", "desk-claude-landed")
+desk_allows("a desktop lane whose deleted, unpruned folder was detached at a landed commit is allowed",
+            "desk-detached-gone")
+desk_refuses("a desktop lane whose deleted, unpruned folder was detached past origin/main is refused, its label landed",
+             "desk-detached-gone-ahead", DESK_NOPR_PIN)
+desk_refuses("a desktop lane whose label branch is landed while its folder is on a branch that is ahead is refused",
+             "desk-label-landed-own-ahead", DESK_NOPR_PIN)
+desk_refuses("a desktop lane whose label branch is landed while the worktree- branch of its pruned folder is ahead is refused",
+             "desk-label-landed-path-ahead", DESK_NOPR_PIN)
+desk_refuses("a desktop lane whose folder is gone is read in its own clone, not in the clone its cwd names",
+             "desk-other-clone", DESK_NOPR_PIN)
+desk_refuses("a desktop lane whose real branch is ahead with no copy is refused", "desk-own-ahead", DESK_NOPR_PIN)
+archive_refuse("a desktop lane whose pull request is OPEN is refused though its label branch is landed",
+               archive_steer_path("desk-open-landed"), DESK_GIT_PATH, carries=ARCHIVE_OPEN_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN, target=DESK_LANE, tools=DESK_TOOLS, cwd=DESK_MAIN)
+desk_refuses("a desktop lane whose deleted, unpruned folder had a branch that is ahead is refused", "desk-gone-ahead",
+             DESK_NOPR_PIN)
+desk_refuses("a desktop lane whose folder is pruned and whose worktree- branch is ahead is refused", "desk-pruned-ahead",
+             DESK_NOPR_PIN)
+desk_refuses("a desktop lane whose branches cannot be read, with no git, is refused as unread", "desk-own-prefixed",
+             DESK_UNREAD_PIN, env_path=NOGIT_PATH)
+desk_refuses("a desktop lane whose branch is found nowhere, with no copy, is refused and names the push that clears it",
+             "desk-nowhere", DESK_NOWHERE_PIN, also=("in the lane's clone",))
+desk_refuses("a desktop lane whose archive copy is older than its tip is refused", "desk-copy-old", DESK_NOPR_PIN)
+desk_refuses("a desktop lane whose archive copies carry other names, -r2 or x, is refused", "desk-copy-misnamed",
+             DESK_NOPR_PIN)
+desk_refuses("a desktop lane whose folder is a leftover with no .git is not cleared by the main checkout's HEAD",
+             "desk-leftover-folder", DESK_NOWHERE_PIN)
+desk_refuses("a desktop lane whose worktreePath is the primary checkout, its label no branch, is refused",
+             "desk-primary-folder", DESK_NOWHERE_PIN)
+desk_refuses("a desktop lane whose branch is found nowhere while origin does not answer is refused as unread",
+             "desk-dead-nowhere", DESK_UNREAD_PIN, cwd=DESK_DEAD)
+desk_refuses("a desktop lane whose branch is ahead while origin does not answer is refused for that branch",
+             "desk-dead-ahead", DESK_NOPR_PIN, cwd=DESK_DEAD)
+desk_refuses("a desktop lane whose claude/ branch is ahead is refused though a copy of main carries its label",
+             "desk-claude-ahead", DESK_NOPR_PIN)
 # No parentSessionId: the session is not a lane, so its open pull request does not decide the archive.
 archive_allow("a desktop-shaped record of a session with no parentSessionId, not a lane, is allowed though its pull request is OPEN",
               archive_steer_path("desk-not-lane"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
@@ -1119,12 +1349,12 @@ archive_refuse("a record tagged cs-build:lane alone whose named branch is on an 
                role_path("arch-tags-lane-only"), fake_gh_path(ARCHINC_OPEN), carries=ARCHIVE_OPEN_PIN,
                lacks=ARCHIVE_NO_RECORD_PIN)
 # A desktop record is judged by the desktop checks beside a tagged cloud record too. The two records sit in two transcripts,
-# an agent's and the main one, so where this rule lets the call through, the agent rule refuses it (the MERGED case).
+# an agent's and the main one, so where this rule lets the call through, rule agent-mcp-kind refuses it (the MERGED case).
 archive_refuse("a desktop lane record with an open pull request beside a tagged cloud record is refused for that pull request",
                role_path("desk-beside-cloud-open"), fake_gh_path(ARCHCLOSED), agent_id=AGENT_OWN_ID, target=DESK_LANE,
                tools=DESK_TOOLS, carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_NO_RECORD_PIN)
 add("lane-closes-after-records: a desktop lane record with a MERGED pull request beside a tagged cloud record passes this "
-    "rule, and agent-no-mcp-tools refuses the agent", "deny", rule="agent-no-mcp-tools", tool=DESKTOP_ARCHIVE_TOOL, cwd=NOGIT,
+    "rule, and agent-mcp-kind refuses the agent", "deny", rule="agent-mcp-kind", tool=DESKTOP_ARCHIVE_TOOL, cwd=NOGIT,
     lacks=ARCHIVE_NAMED + ARCHIVE_OPEN_PIN, transcript=role_path("desk-beside-cloud-merged"), env=ROLE_ENV,
     env_path=fake_gh_path(ARCHCLOSED), session_id=DESK_LANE, agent_id=AGENT_OWN_ID)
 archive_refuse("a desktop lane record beside a tagged cloud record is refused on the cloud archive tool",

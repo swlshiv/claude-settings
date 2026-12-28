@@ -21,7 +21,7 @@ from guard_checkout import drive_form_cwd
 from guard_cite import RECORD_LAYOUT_FILE
 from guard_core import (
     AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, MARK_START, MARK_STOP, POWERSHELL_CALL, REPLAY_MARKS, ROLE_MARK,
-    WRITER_ROLE, _expanded, agent_role, basename, is_worktree, layout_module, mark_role, norm, quote_advance, record,
+    WRITER_ROLE, _expanded, agent_role, basename, cut_case_patterns, is_worktree, layout_module, mark_role, norm, record,
     refuse, split_segments,
 )
 from guard_frozen import _shell_write_hit, interpreter_write_hit
@@ -405,69 +405,18 @@ def workflow_command_tests(command: str) -> set:
     return found
 
 
-# `case WORD in` at command position. A pattern may follow on the same line. No two alternatives of the word can
-# take the same text, so a failed match never backtracks exponentially.
-WORKFLOW_CASE_OPEN = re.compile(
-    r"""^\s*(?:(?:then|do|else|\{|\(|!)\s+)*case\s+"""
-    r"""(?:\$\{\{(?:[^}]|\}[^}])*\}\}|\$\([^()]*\)|\$\{[^{\s"']|\$[^\s"'$({]|"[^"]*"|'[^']*'|[^\s"'$])+"""
-    r"""\s+in(?=\s|$)""")
-WORKFLOW_CASE_CLOSE = re.compile(r"^\s*esac(?![\w-])")
-
-
-def workflow_pattern_end(segment: str) -> int:
-    """The index just past the unquoted `)` that closes a `case` pattern in `segment`, else 0. An opening
-    bracket before the pattern, and brackets inside it (`@(a)`), are no close."""
-    index = len(segment) - len(segment.lstrip())
-    index += segment[index:index + 1] == "("
-    quote, depth = "", 0
-    while index < len(segment):
-        char = segment[index]
-        if quote or char in "'\"\\":
-            width, quote = quote_advance(segment, index, quote)
-            index += width
-            continue
-        if char == ")" and not depth:
-            return index + 1
-        depth += (char == "(") - (char == ")")
-        index += 1
-    return 0
-
-
 def workflow_without_case_patterns(script):
     """The command lines of one `run:` script with each `case` header and pattern cut out, since neither runs
     a command; what follows a pattern's `)` stays. A line with nothing cut stays as written. A script this
     cannot follow to every `esac` is returned whole, so a misread never hides a test run."""
-    commands, stack = [], []   # one entry per open `case`: True while a pattern is due, False in an arm's body
+    commands, stack = [], []   # `stack`: the open `case`s across lines (`cut_case_patterns`)
     for line in script:
-        ends, kept, cut, before = [], [], False, ""
-        for segment, end in zip(split_segments(line, ends), ends):
-            text = segment
-            while True:
-                if stack and stack[-1] and not WORKFLOW_CASE_CLOSE.match(text):
-                    if text.strip() in ("", "&", "\\"):  # `&` is the rest of `;;&`
-                        break
-                    close = workflow_pattern_end(text)
-                    if not close and end != "|" and not text.rstrip().endswith("\\"):
-                        return script
-                    cut = True
-                    if not close:
-                        text = ""
-                        break
-                    text, stack[-1] = text[close:], False
-                    continue
-                opened = WORKFLOW_CASE_OPEN.match(text)
-                if not opened:
-                    break
-                text, cut = text[opened.end():], True
-                stack.append(True)
-            if stack and WORKFLOW_CASE_CLOSE.match(text):
-                stack.pop()
-            elif stack and not stack[-1] and before == ";":
-                # `;;` leaves an empty segment between two `;`; `;&` and `;;&` leave one that starts with `&`.
-                stack[-1] = (not segment.strip() and end == ";") or re.match(r"\s*&(?![&>])", segment) is not None
-            kept.append(text)
-            before = end
-        commands.extend([text for text in kept if text.strip()] if cut else [line])
+        ends = []
+        segments = split_segments(line, ends)
+        kept = cut_case_patterns(segments, ends, stack)
+        if kept is None:
+            return script
+        commands.extend([text for text in kept if text.strip()] if kept != segments else [line])
     return script if stack else commands
 
 
@@ -952,7 +901,7 @@ def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str
             if pairs and all(workflow_test_steps_only(o, n) for o, n in pairs):
                 return ""
         # `session_id` is the parent's, the same for an agent (decision
-        # an-agent-outside-its-home-tree-must-stop), and so is the id in the scratchpad path.
+        # agent-outside-home-tree-stops), and so is the id in the scratchpad path.
         # Another session's scratchpad is neither this one's nor "outside a repository".
         if in_any_session_scratchpad(full):
             return target

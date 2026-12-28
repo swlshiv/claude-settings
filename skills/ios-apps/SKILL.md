@@ -28,7 +28,7 @@ shards, simulators on a GitHub Mac, screenshots for a session with no Mac, and s
 | Test style | Swift Testing for new tests, XCTest for UI tests. Old tests stay as they are. | by hand |
 
 "Checked by" names the item of the `ios` probe: `python3 lint/compliance_probes.py ios <repo>` from
-this repo (the `compliance-check` skill runs it). A row checked by hand is read in a repo visit.
+this repo (the `compliance-check` skill runs it). The hand row `ios-by-hand` of that skill reads a row checked by hand.
 
 ## The make targets
 

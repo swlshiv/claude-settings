@@ -236,8 +236,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        is a refusal. On the desktop tool, each desktop record is judged by
                        guard_merge._desktop_archive_hit, also beside a cloud record: a parentSessionId or a live step lease
                        makes it a lane; a lane with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull
-                       request, a branch is refused unless it is in the local origin/main, read in the record's
-                       worktreePath or cwd. A leased target is also judged by the reads above, on the lease's step and repo.
+                       request, the branches judged are the record's label, the one its own worktree has or had, and the
+                       label and folder name with `worktree-` or `claude/` in front, read in the record's clone. Each tip
+                       must be in the local origin/main, or an `archive/<name>` copy on origin must equal or contain it;
+                       with no branch found, only such a copy passes. A failed read refuses. A leased target is also judged by the reads above, on the lease's step and repo.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
@@ -401,6 +403,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (guard-hooks-fail-closed)
 
 Other tools, in `judge` order:
+  An agent's desktop terminal call (`run_in_terminal`) meets the shell rules above as a background Bash call, in its
+  own `cwd` when it names one. The session's own terminal call meets no rule. `background-end` alone skips it: it has
+  no field for the `until:` note. The MCP rules below judge its sent name. (agent-no-remote-tools)
   worktree-home        deny. Text: hooks/guard_checkout.py
   protected-path       deny. A write to a path the repo that holds it lists under "protected-paths" in its layout
                        extras file, and to that file itself: a Write family call, a shell write (redirect, `tee`,
@@ -540,6 +545,7 @@ Other tools, in `judge` order:
   run-cancel           deny. Text: hooks/guard_run_cancel.py
   pr-close-needs-reason
                        deny. Text: hooks/guard_pr_close.py
+  amend-pushed         deny. Text: hooks/guard_amend.py
   gh-token-print      deny. Text: hooks/guard_gh_token_print.py
   pr-body-empty-edit-guard
                        deny. Text: hooks/guard_merge.py
@@ -628,13 +634,14 @@ if sys.path[:1] != [_HERE]:
 
 # The rule families in import order: each one imports only guard_core and the families before it.
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
-                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_pr_close", "guard_review_log", "guard_frozen", "guard_env",
+                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_pr_close", "guard_amend", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
                    "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_builder_js_merge", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
-                   "guard_relay_grant")
+                   "guard_relay_grant", "guard_agent_tools",
+                   "guard_holder")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -734,6 +741,7 @@ while True:
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             is_powershell, segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
             amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
+            command_segments,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -775,6 +783,8 @@ while True:
         import guard_run_cancel  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_pr_close"
         import guard_pr_close  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
+        _loading = "guard_amend"
+        import guard_amend  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_review_log"
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
@@ -786,7 +796,7 @@ while True:
         _loading = "guard_env"
         from guard_env import (
             ENV_ADVICE, ENV_TOOL_REASON, SUBSTITUTION_PLACE_RE, _substitutions, env_heredoc_refusal, env_refusal,
-            is_env, substitution_commands,
+            is_env, substitution_commands, written_scripts_as_lines,
         )
         _loading = "guard_kill"
         from guard_kill import (
@@ -867,6 +877,7 @@ while True:
             _mktemp_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _verb_written_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             readonly_write_hit,
+            READONLY_GIT_OPTION_REASON,
             READONLY_SHELL_WRITE_REASON,
         )
         _loading = "guard_model_cap"
@@ -1289,6 +1300,10 @@ while True:
             floor_call,
             held_model,
         )
+        _loading = "guard_agent_tools"
+        import guard_agent_tools  # noqa: F401  its rule runs from the family dispatch
+        _loading = "guard_holder"
+        import guard_holder
         _loading = "guard_load_brake"
         import guard_load_brake  # noqa: F401  its names come in by the from-import below
         from guard_load_brake import (
@@ -1468,7 +1483,7 @@ def __getattr__(name):
 
 
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
-    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+    AGENT_ONLY_MATCHED_TOOLS, CREATE_SESSION_TOOL, DRIVER_TOOLS, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, SIM_BOOT_ACTIONS, TERMINAL_RUN_TOOL, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
 
 
@@ -1793,7 +1808,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     for text in kill_texts():
         previous, piped = None, []   # a pipe never reaches across a substitution's edge
         closers = []
-        parts = split_segments(text, closers)
+        parts = command_segments(text, closers)
         for segment, closer in zip(parts, closers if len(closers) == len(parts) else [""] * len(parts)):
             if not segment.strip():
                 continue
@@ -1869,7 +1884,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched = agent_full_lint_hit(stripped, cwd)
     if matched:
         refuse(tool, "deny", "agent-full-lint", agent_full_lint_reason(matched), matched)
-    matched = background_end_hit(split_segments(stripped), background, description)
+    # A terminal call counts as background and has no description to hold the `until:` note, so it is exempt from this rule alone.
+    matched = "" if (payload or {}).get("sent_tool") == TERMINAL_RUN_TOOL else \
+        background_end_hit(split_segments(stripped), background, description)
     if matched:
         refuse(tool, "deny", "background-end", BACKGROUND_END_REASON, matched)
 
@@ -1965,7 +1982,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                 # kind == "stray" (rule push-stray-branch) is allowed: a stray branch is harmless and reversible.
 
     # 5. The environment file. This layer reads the command BEFORE normalization.
-    refusal, logged = env_refusal(strip_heredoc_bodies(raw, per_body=True))   # a data body drops, a script body stays
+    # A data body drops, a script body stays. A body written to a script file that runs is read as that script first.
+    refusal, logged = env_refusal(strip_heredoc_bodies(written_scripts_as_lines(raw), per_body=True))
     if not refusal:
         refusal, logged = env_heredoc_refusal(raw)
     if refusal:
@@ -2129,7 +2147,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         for text in [raw, *substitution_commands(raw, data, arithmetic=False)]:
             matched = readonly_write_hit(text, cwd, session_id)
             if matched:
-                refuse(tool, "deny", "readonly-shell-write", READONLY_SHELL_WRITE_REASON, matched)
+                detail = getattr(matched, "detail", None)   # a git option's refusal names the option
+                readonly_reason = READONLY_GIT_OPTION_REASON % detail if detail else READONLY_SHELL_WRITE_REASON
+                refuse(tool, "deny", "readonly-shell-write", readonly_reason, matched)
 
     # 8. The agent model cap. The PATH comes from `shell_write_hit`, the same reader the frozen path
     # uses, so a redirect, a `tee`, a `sed -i` and a heredoc header all read as writes, while the text
@@ -2221,7 +2241,8 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: boo
         raw = tool_input.get("command", "") or ""
         stripped = strip_heredoc_bodies(raw)
         return bool(git_env_command_hit(raw, stripped) or frozen_write_hit(raw, cwd, own_frozen) or pin_hit(raw, stripped, cwd)
-                    or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))
+                    or any(t and kills_group_pid(t) for text in (stripped, *nested_kill_texts([stripped]))
+                           for t in map(segment_tokens, command_segments(text)))
                     or (shell_write_hit(raw, cwd, is_settings_file) and cap_change(raw))
                     or (agent_role(payload) == BUILDER_ROLE and builder_shell_test_hit(raw, stripped, cwd, tool)))
     role = agent_role(payload)
@@ -2293,22 +2314,40 @@ def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict,
 def judge(payload) -> None:
     if payload.get("hook_event_name") == "SubagentStop":
         judge_stop(payload)
+        guard_holder.release(payload)  # rule one-driver: a stop that judge_stop refused keeps its holds
         return
     tool = payload.get("tool_name", "") or ""
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
+    # A tool the matcher names for the rules on agents alone: the session's own call meets no rule and no hold.
+    if tool in AGENT_ONLY_MATCHED_TOOLS and not payload.get("agent_id"):
+        return
+    # A tool the matcher names for rule one-driver: the session's own call meets that rule alone, in main().
+    if tool in DRIVER_TOOLS and not payload.get("agent_id"):
+        guard_core.set_override_veto(lambda: False)  # an input call holds no act that no override lifts
+        return
     sent_tool = tool
     if tool != DATA_TOOL and is_page_call(tool, tool_input):  # a db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
         tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
+    cwd = payload.get("cwd", "") or os.getcwd() or ""
+    if not isinstance(cwd, str):
+        cwd = ""
+    keep_cwd = cwd  # the folder of the session itself, which a terminal call's own `cwd` never replaces
+    # An agent's terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
+    # becomes that Bash call too, since rules that read it (the send readers) judge its tool name. `sent_tool` keeps the name
+    # sent, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
+    if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
+        own = tool_input.get("cwd")
+        if isinstance(own, str) and own:
+            cwd = os.path.join(cwd, os.path.expanduser(own))
+        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
+        payload = dict(payload, tool_name=tool, sent_tool=sent_tool, tool_input=tool_input, cwd=cwd)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
     # `.env*` at any depth, `.env.example` carved out), and a frozen path stays readable.
     if tool in READ_ONLY_TOOLS:
         return
-    cwd = payload.get("cwd", "") or os.getcwd() or ""
-    if not isinstance(cwd, str):
-        cwd = ""
     # The fill comes before every check, so each one, the veto below included, judges the input the call will run with.
     # A fill that fails leaves the input as the call sent it, and every rule still runs.
     del guard_core.CALL_REWRITE[:]
@@ -2322,7 +2361,7 @@ def judge(payload) -> None:
         guard_core.CALL_REWRITE.append(filled)
     guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd),
                                  {"frozen-path": lambda: never_lifted(payload, tool, tool_input, cwd, own_frozen=True)})
-    session_home_keep(payload, tool, cwd)  # rule session-home's record, kept before any refusal can end the call
+    session_home_keep(payload, tool, keep_cwd)  # rule session-home's record, kept before any refusal can end the call
     # 0, handoff-unread. After compaction, no call the guard judges runs from the main session until it reads its handoff.
     # Not in never_lifted: the owner may mean the call. A failed import of reread_check refuses as guard-crash at load.
     unread = reread_check.unread_handoff(payload)
@@ -2437,9 +2476,9 @@ def judge(payload) -> None:
     if payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS:
         refuse(tool, "deny", "agent-no-remote-tools", AGENT_NO_REMOTE_REASON, tool)
 
-    # 8b2. agent-browser-file-open (guard_rule9.early_hit). It runs before 8c, so an agent's file: open on a cloud-linked
-    # browser name is refused with its own remedy, and not as an unlisted MCP tool.
-    guard_core.run_family_hits(("guard_rule9",), "early_hit", payload, tool, tool_input, cwd, session_id_of(payload),
+    # 8b2. agent-browser-file-open (guard_rule9.early_hit), then agent-mcp-kind (guard_agent_tools.early_hit). Both run
+    # before 8c, so an agent's call is refused with its own remedy, and not as an unlisted MCP tool.
+    guard_core.run_family_hits(("guard_rule9", "guard_agent_tools"), "early_hit", payload, tool, tool_input, cwd, session_id_of(payload),
                                agent_role(payload), payload.get("transcript_path") if isinstance(payload.get("transcript_path"), str) else "")
 
     # 8c. agent-no-mcp-tools. An agent's call to an MCP tool that the allow list does not cover would raise a permission
@@ -2448,6 +2487,9 @@ def judge(payload) -> None:
     if (payload.get("agent_id") and tool.startswith("mcp__") and not tool.startswith(REMOTE_SERVER + "__")
             and not mcp_allow_covers(tool, mcp_allow_entries())):
         refuse(tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, tool)
+    # A terminal call now read as Bash is judged here by the name sent.
+    if payload.get("agent_id") and sent_tool == TERMINAL_RUN_TOOL and not mcp_allow_covers(sent_tool, mcp_allow_entries()):
+        refuse(sent_tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, sent_tool)
     # A page call now read as ArtifactData is judged by the name sent. A claude-artifacts call keeps its mapped name.
     if (payload.get("agent_id") and tool == DATA_TOOL and sent_tool.startswith("mcp__")
             and not sent_tool.startswith(CLAUDE_ARTIFACTS_DB) and not mcp_allow_covers(sent_tool, mcp_allow_entries())):
@@ -2681,7 +2723,7 @@ def judge(payload) -> None:
         # `udid` is an alias of `device`: judge each non-empty name, so one field hides no other.
         names = list(dict.fromkeys(v for v in map(tool_input.get, ("device", "udid"))
                                    if isinstance(v, str) and v))
-        if tool_input.get("action") == "launch" and names:
+        if tool_input.get("action") in SIM_BOOT_ACTIONS and names:
             sid = payload.get("session_id") if isinstance(payload, dict) else ""
             sim_boot_refusal(tool, names, None, sid if isinstance(sid, str) else "")
         return
@@ -2804,6 +2846,7 @@ def main() -> None:
     try:
         judge(payload)
         audit_flag_clear_after_allow(payload)
+        guard_holder.hold_check(payload)  # rule one-driver, last: a call an earlier rule refused records no hold
         reread_check.agent_rewrite(payload)
     except SystemExit:
         raise

@@ -147,7 +147,7 @@ def make_blind_git(folder):
     consults `PATHEXT`. The `.cmd` sibling stays invisible to that call. The real `git.exe`
     further down PATH answers instead.
 
-    See decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md for the measurement.
+    See decisions/windows-list-argv-skips-shim.md for the measurement.
     The `.cmd` sibling stays only for parity with a shell-form caller. It proves nothing here.
     """
     os.makedirs(folder, exist_ok=True)
@@ -318,7 +318,7 @@ def spawn_plain_listener(cwd):
         port = sock.getsockname()[1]
         os.write(write_fd, str(port).encode())
         os.close(write_fd)
-        time.sleep(120)  # the listener must outlive the case; cleanup() kills it, so 120 s is only a ceiling
+        time.sleep(120)  # time-pinned-ok: cleanup() kills it; it must outlive the case, so 120 s is only a ceiling
         os._exit(0)
     os.close(write_fd)
     port = int(os.read(read_fd, 32).decode())
@@ -363,7 +363,7 @@ def spawn_orphaned_listener(cwd):
             port = sock.getsockname()[1]
             os.write(write_fd, ("%d,%d" % (os.getpid(), port)).encode())
             os.close(write_fd)
-            time.sleep(120)  # the orphan must outlive the case; the sweep or cleanup kills it, so 120 s is a ceiling
+            time.sleep(120)  # time-pinned-ok: the sweep or cleanup() kills it; it must outlive the case, so 120 s is a ceiling
             os._exit(0)
         os.close(write_fd)
         os._exit(0)  # the immediate child exits now; pid 1 adopts the grandchild
@@ -1262,7 +1262,7 @@ class BranchDecisionTests(unittest.TestCase):
         "Windows CreateProcess resolves a list-form subprocess call by appending only .exe, so "
         "this PATH-shadowing git.cmd stand-in is never reached, and the real git answers "
         "instead of blind git. See "
-        "decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md.",
+        "decisions/windows-list-argv-skips-shim.md.",
     )
     def test_refusal_unreadable_subject_is_kept(self):
         blind = os.path.join(ROOT, "blind-branch")
@@ -1394,7 +1394,7 @@ class WorktreeDecisionTests(unittest.TestCase):
         "Windows CreateProcess resolves a list-form subprocess call by appending only .exe, so "
         "this PATH-shadowing git.cmd stand-in is never reached, and the real git answers "
         "instead of blind git. See "
-        "decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md.",
+        "decisions/windows-list-argv-skips-shim.md.",
     )
     def test_refusal_unreadable_subject_worktree(self):
         blind = os.path.join(ROOT, "blind-worktree")
@@ -3103,7 +3103,7 @@ class SessionEndScopeTests(unittest.TestCase):
 
     def test_the_daily_run_still_signals_another_repos_orphan(self):
         """The daily job's pin for a proven orphan in another repository. The daily job is
-        machine-wide; the session-end run is not (decision `the-janitor-is-one-machine-wide-sweep`)."""
+        machine-wide; the session-end run is not (decision `janitor-one-machine-wide-sweep`)."""
         seen = sweep_over_fixture(self.fx, session_end=False)
         self.assertIn(SCOPE_PIDS["other"], seen["signals"])
 
@@ -6628,7 +6628,7 @@ class AgentEndReapTests(unittest.TestCase):
         self.assertEqual(len(denied), 1, "the injected PermissionError was never reached")
         self.assertIn("payload 3", raws)
 
-    # The token log (decision agent-end-reap-stops-what-a-finished-agent-left, "The token log"). Each case runs one
+    # The token log (decision agent-end-reap-stops-leftovers, "The token log"). Each case runs one
     # SubagentStop payload through main(), as the hook does. The agent id names no worktree, so the reap stays out.
     USAGE_A = {"input_tokens": 10, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 7}
     USAGE_B = {"input_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 300, "output_tokens": 9}
@@ -18075,7 +18075,7 @@ class DirtyTreeKeptArchiveTests(_DirtyTreeFixture):
 @unittest.skipIf(
     os.name == "nt",
     "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
-    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
+    "(see decisions/windows-list-argv-skips-shim.md).",
 )
 class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases

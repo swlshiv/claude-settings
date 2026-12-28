@@ -5284,6 +5284,20 @@ class DebtCloseStartsShards(unittest.TestCase):
                     with self.subTest(retire=label, event=event, rename=rename):
                         self.assertShardsRun(self.closing(text, event, rename), "a debt close that names the whole guard suite")
 
+    def test_a_docs_only_close_that_names_the_probe_suite_runs_its_shards_on_the_queue(self):
+        probe = split.PROBE_PATH
+        got = run([], event="merge_group", existing=[probe], moves={self.DEBT: None}, base_texts={self.DEBT: self.debt(f"`{probe}` passes.")})
+        self.assertEqual(got.get("code"), "false", f"scope: the change is not docs-only: {got}")
+        with open(os.path.join(HERE, "..", ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            text = f.read()
+        steps = split.probe_suite_steps(text)
+        self.assertEqual(len(steps), 4, f"scope: {split.PROBE_JOB} has {len(steps)} probe suite steps")
+        job_if = split.job_if_of(text, split.PROBE_JOB)
+        self.assertTrue(split.eval_value(job_if, "merge_group", "false", values=got, needs=("scope",), results={"scope": "success"}, action="checks_requested"),
+                        f"{split.PROBE_JOB} is skipped on the queue run of this close: {got}")
+        self.assertEqual([split.step_runs(st, got) for st in steps], [True] * 4,
+                         f"a probe suite shard is skipped on the queue run of this close: {got}")
+
     def test_a_comment_only_push_after_a_green_head_that_closes_the_debt_keeps_the_shards(self):
         facts = {}
         got = run([PY_PATH], existing=self.SUITES, moves={self.DEBT: None}, base_texts={self.DEBT: self.debt(f"`{self.WHOLE}` passes.")},

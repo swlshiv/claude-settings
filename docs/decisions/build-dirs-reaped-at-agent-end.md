@@ -43,9 +43,9 @@ deletes a folder only when each check gives a confirmed yes. Any read that canno
 - The sweep deletes leftover trash only in registered, non-primary worktrees directly under `.claude/worktrees`.
 
 Reason: native agents built the iOS app in their own worktrees. The disk filled and `native-check` failed with ENOSPC. The daily
-janitor skips registered worktrees, so this reap is the only tier that frees their build folders. Governing records: `agent-end-reap-stops-what-a-finished-agent-left` (the process reap; its checks apply here, and the app's own limit for SubagentStop applies),
-`the-janitor-is-one-machine-wide-sweep` (its `huskNames` key covers unregistered folders only, so it is not reused),
-`unattended-sweep-stops-proven-orphans`.
+janitor skips registered worktrees, so this reap is the only tier that frees their build folders. Governing records: `agent-end-reap-stops-leftovers` (the process reap; its checks apply here, and the app's own limit for SubagentStop applies),
+`janitor-one-machine-wide-sweep` (its `huskNames` key covers unregistered folders only, so it is not reused),
+`sweep-stops-proven-orphans`.
 
 Kind: process
 Home: janitor/agent_end_reap.py

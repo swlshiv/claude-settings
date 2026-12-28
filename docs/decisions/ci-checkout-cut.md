@@ -6,20 +6,29 @@ Owner, 17:47 CST Dec 3, 2026 (id `fb-1747-1`), typed in the Mac lane's chat: "i 
 
 A job takes `fetch-depth: 0` only when one of its steps reads history or another branch, and a comment above its checkout names that reader. Every other job keeps the default depth, one commit. Skill `ci-hygiene`, step 21, holds the rule; its audit question 16 checks it.
 
+A checkout with depth 0 also takes `filter: blob:none`, or its comment says `no blob filter: <reason>`. `lint/test_push_skip.py` holds this.
+
 ## The measure
 
-From the GitHub REST jobs API: the checkout step takes 27 to 62 s per job. A PR run spends 6.6 to 11.4 min of compute on checkouts, and the full run 47205292853 spent 33.5 min. Origin holds 3550 branches, and `fetch-depth: 0` fetches every one with its full history. The saving after the cut is unmeasured until a run reports it.
+Checkout step, 30 merge queue runs, read 2026-12-26: depth 0 with no filter, median 54 s, 90th percentile 64 s, longest 772 s; depth 1, median 4 s; `scope` with the filter, 9 to 10 s.
+
+With the filter, draft run 52049370444 against the median of 12 draft and ready runs, 20:09 to 21:28 CST 2026-12-26:
+
+- Checkout step of each filtered job: 9 to 11 s, before 50 to 62 s. All checkouts of one run in sum: 237 s, before 695 s.
+- The logs show no fetch fault. No suite skipped a test that queue run 52047598850 ran, save the four `RealRecords` cases of `lint/test_hook_catalog.py`, which skip on every PR run by design.
+- One step got slower: "Hook stub check" (`lint/check_hook_stubs.py` reads old `settings.json` versions one by one with `git show`) took 25 s, before 1 s. Its job did not get longer by it, since the check runs beside longer suites. No job goes back to the full fetch.
+- Merge queue run: pull request 5980 in its queue run 52056566141 (started 22:25 CST Dec 26, 2026): checkouts in sum 515 s, against a median of 1,029 s over 24 queue runs. The run itself took 19 min 20 s, no shorter, because its longest jobs hold no long checkout: "Linux: janitor and mutation suites" (18 min 16 s) and "Windows: Stop-hook guard 1/3" (17 min).
 
 ## What keeps depth 0
 
 These read history, so they stay at `fetch-depth: 0`, each with its reader named in a comment:
 
-- `scope`: `ci-scope.sh` runs `git merge-base --is-ancestor` and `git diff` over the push base, the PR head and the last green head (lines 44-45 and 293 of the script). `green-head.sh` only calls `gh api` and reads no history. Its checkout also takes `filter: blob:none`: every commit, branch and folder listing is there, and git fetches an old file's contents only when a step reads them. `tree:0` is not used, since it fetches old folder listings one by one.
-- `checks`: the base..HEAD range, and the roadmap and stable refs.
+- `scope`: `ci-scope.sh` runs `git merge-base --is-ancestor` and `git diff` over the push base, the PR head and the last green head (lines 44-45 and 293 of the script). `green-head.sh` only calls `gh api` and reads no history.
+- `checks`: the base..HEAD range, and the roadmap and stable refs. It takes no filter (see "Reads of old files").
 - `checks-3`: `lint/test_scope_differential.py` exports the base commit and reads the commit messages since it.
 - `checks-5`: `lint/test_ci_job.py` `RealChecks` runs `bin/ci-job` with `--base origin/main` on the checkout.
 - `checks-6`: `lint/test_stale_cites.py` `known_commit` looks up evidence commits with `git cat-file -e`, and the rev rows read them with `git show`. A row whose commit is missing skips when the clone is shallow.
-- `checks-9`: the Copied lists check reads the base..HEAD range (`lint/check_copied_lists.py`), and the Hook catalog check reads deleted records.
+- `checks-9`: the Copied lists check reads the base..HEAD range (`lint/check_copied_lists.py`), and the Hook catalog check reads deleted records. It takes no filter: it keeps the same checkout as `checks`, its other half (`lint/test_windows_split.py`). The cost of that is unmeasured.
 - `checks-10`: `lint/test_ruled_store.py` `tree_sources` reads old commits of the checkout with `git archive`, and `assertReplayFlags` skips a case when a commit is missing.
 - `checks-11`: `find_time_pinned.py` reads `origin/$BASE_REF`.
 - `checks-13`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show`, and skips a case when the commit is missing.
@@ -28,7 +37,32 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.
 - `mutation-report`: the action diffs the PR base.
 - `stable.yml` move job: `actions/stable-mover/run.sh` tests ancestry between the head, stable and main.
+- `branch-sweep.yml`: `actions/branch-sweep` reads branch ancestry.
+- `pr-body-records.yml`: the check diffs the base and the head.
+- `record-free.yml`: a suite may read history. It takes no filter: `testing/record_free.py` clones the checkout, and those clones could not fetch a missing old file.
 - `lane-touched-tests.yml` keeps its own depth 50. Its `run` job fetches the history only when its file list holds `lint/test_scope_differential.py`, which refuses a shallow checkout.
+
+## Reads of old files
+
+With `filter: blob:none` every commit, branch and folder listing is there, and git fetches an old file's contents only when a step reads them. `tree:0` is not used, since it fetches old folder listings one by one.
+
+- `git archive`, `git diff` and `git worktree add` fetch all the files they miss in one request. So no step batches by hand. `git archive` of old commits made one fetch each on git 2.43.0; the count on the runner's git is unmeasured.
+- A command that walks history and reads file contents fetches many times: a loop of `git show` or `git cat-file`, `git blame`, `git log -p`. On a 6-commit fixture, git 2.43.0, `blame` and `log -p` made 5 fetches each.
+- Base readers, on a failed read: the debt retire check (`close_retire`) is unknown, and falls back to the fork point only when the base tip lacks the debt file. `base_strings` in `lint/check_copied_lists.py` returns no lists: that can only add a refusal, never a pass; its CI step runs in `checks-9`, which keeps the full fetch. `listed_long_files` in `lint/check_red_run.py` judges no file on a failed read; its CI steps run in `checks`, which keeps the full fetch.
+- The token is gone after checkout. The repo is public, so a fetch works without it. On a rate limit or an outage git exits non-zero, and the step must go red or unknown, never pass. Checkout's retry does not cover it: rerun the job, and if it repeats, the job goes back to the full fetch.
+- One single fetch took 0.5 to 0.7 s from a cloud container, not from a runner. GitHub's limit for fetches with no token is unknown.
+
+`checks` keeps the full fetch. Its Silent undo check reads old files through `git cat-file --batch`, one fetch each. Measured on 2026-12-26 from a cloud container, on the heads of merged pull requests:
+
+| Merge commits on the branch | Fetches | Time with fetches | Time with the files already there |
+|---|---|---|---|
+| 0 (3 heads) | 0 to 10 | 0.5 to 7 s | |
+| 1, 3, 5 | 4, 22, 28 | 3, 17, 23 s | |
+| 11 | 134 | 101 s | |
+| 14 | 104 | 74 s | 11 s |
+| 41 | 471 | 299 s | 80 s |
+
+The filter saves about 45 s, so a branch with many merges would lose more than it gains.
 
 ## The count
 

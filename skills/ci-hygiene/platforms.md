@@ -12,6 +12,9 @@ release. Prices, limits and labels were read on 2026-12-24. Read them again befo
 - `-large` and `-xlarge` runners bill in public repos too.
 - An image does not hold every tool. `ubuntu-24.04` had no zsh. The Mac images our repos use had no XcodeGen. Guard each
   install with `command -v`.
+- **Code that differs per system.** Give each act one function, with one part per system beside it (decision
+  `tool-names-one-table`). Take the system as an argument, so that a Linux test runs each branch. A fake proves the
+  caller, never the part. Record a part that no runner runs as not proven by CI.
 
 ## Mac runners
 
@@ -23,10 +26,10 @@ For any Apple build or test, also read `../ios-apps/ci.md`.
 - **Count the slots.** All repos of one account share the macOS slots: 5 on Free, Pro and Team, 50 on Enterprise, larger
   Macs included. Read the account's plan. Never copy the number from another repo. `max-parallel` caps one matrix in one
   run only. Two runs at once can still take every slot, so leave some free for the runs that gate a merge.
-- **A second platform may run less often.** Where the same suite also runs on Linux, its Mac run may be weekly and by
-  hand, outside the required check, with an issue on red.
+- **A second platform may run less often.** Where the same suite also runs on Linux, its Mac or Windows run may be
+  weekly and by hand, outside the required check, with an issue on red.
 
-**Never let a step-level skip start a Mac.** The runner still starts, and still bills. Three forms work:
+**Never let a step-level skip start a Mac.** The runner still starts, and still bills. Two forms work:
 
 1. The label follows the scope flag. A change that does not touch the app then passes on Linux with every step skipped.
    Pick Linux only when scope passed and the flag is exactly `'false'`. A form that tests `== 'true'` picks Linux when
@@ -50,8 +53,7 @@ For any Apple build or test, also read `../ios-apps/ci.md`.
    add `!github.event.pull_request.draft &&` too. The rollup names the job in `scope-skips`: `'{"app":["pr_full"]}'`. The app's own flag needs no entry
    there. Under a `push-skip` job, add `needs.scope.result != 'skipped' &&` before the `pr_full` clause. Any check that
    reads this job as proof must read the app flag too, because a job whose steps all skipped reads green.
-2. A job-level `if:` on the flag, with the job named in `scope-skips` (`snippets.md`, section 19).
-3. For a matrix, a cheap job prints the list of legs, and the matrix reads it with `fromJSON`. A leg that is not on the
+2. For a matrix, a cheap job prints the list of legs, and the matrix reads it with `fromJSON`. A leg that is not on the
    list never starts. An empty matrix is an error, so keep one cheap leg.
 
 **A self-hosted Mac** keeps files and logins between jobs, and may have no Homebrew and no keychain. Check out with

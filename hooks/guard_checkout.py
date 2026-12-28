@@ -19,7 +19,7 @@ Rule index, in check order:
                        A Write or Edit strictly inside the caller's own `agent-<id>-<suffix>`
                        red-run folder passes.
                        No record (a non-isolated agent, or the orchestrator) allows everything.
-                       No override lifts it. (an-agent-outside-its-home-tree-must-stop)
+                       No override lifts it. (agent-outside-home-tree-stops)
 
   other-checkout       deny. Any session's write whose target sits in a checkout of this clone
                        other than the one holding its cwd. A nested worktree owns its own files.
@@ -43,7 +43,7 @@ Rule index, in check order:
                        `git -C <another checkout of this clone>` by the same exemptions as the
                        `cd` form, while `git log`, `git show` and `git status` pass; the
                        temp folder, other repos, an unreadable origin and the home clone pass.
-                       (an-agent-outside-its-home-tree-must-stop)
+                       (agent-outside-home-tree-stops)
 
   session-home         deny. A session whose recorded worktree folder is gone, with its cwd in the primary
                        checkout, and a write (Write family or shell) that lands in the primary's own
@@ -69,6 +69,7 @@ from guard_core import (
 )
 from guard_frozen import MUTATING_COMMAND, _shell_write_hit, frozen_write_hit, interpreter_may_write, interpreter_write_hit, left_to_frozen
 from guard_merge import CREATE_SESSION_TOOL, dir_the_call_names
+from guard_rm_var import unrolled_loops
 from guard_shared_tree import (
     SESSION_ID_RE, STASH_READ_ACTIONS, clean_deletes_files, in_any_session_scratchpad, stash_action,
     under_session_scratchpad,
@@ -184,7 +185,7 @@ WORKTREE_HAND_MADE_REASON = (
 #
 # An agent resumed after the harness auto-removed its worktree loses BOTH the folder and the
 # branch, so git alone cannot tell "never had a worktree" from "worktree was removed". A RECORD
-# is needed: docs/decisions/an-agent-outside-its-home-tree-must-stop.md.
+# is needed: docs/decisions/agent-outside-home-tree-stops.md.
 #
 # The record lives under the CLONE's git common directory, not inside any one worktree, so it
 # survives that worktree's removal (`git_common_dir` above). Unmeasured: Windows, and the
@@ -445,7 +446,7 @@ def worktree_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
     unreadable state is never a hit); "no-record" for a non-isolated agent, which allows everything;
     "home" once the agent's worktree is known, from this call or an earlier one. Read/Grep are never
     checked here: the agent must still be able to read and report
-    (decision an-agent-outside-its-home-tree-must-stop)."""
+    (decision agent-outside-home-tree-stops)."""
     # Rule 0 alone reads a Git Bash `/c/Users/...` cwd in the form the home record is written in. Off
     # Windows `/c/` is a real folder. One reader of the drive spelling: `drive_form`. Every other
     # rule sees `cwd` as main does.
@@ -668,7 +669,7 @@ def _cd_home_exempt(payload, cwd: str, target: str) -> bool:
 
 
 # The shell verbs that may name the red-run folder's own root: `cp x <red>/` writes inside it. No
-# other verb may, so `rm -rf <red>` stays refused (an-agent-outside-its-home-tree-must-stop).
+# other verb may, so `rm -rf <red>` stays refused (agent-outside-home-tree-stops).
 RED_RUN_ROOT_VERBS = ("cp",)
 
 
@@ -714,7 +715,7 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
     separate clone is refused by that same `elsewhere()` test, and the red-run exemption reads the
     resolved folder, as the `cd` form reads its target;
     `git -C <primary> status` passes and spends no git. Liftable by an owner override, unlike `worktree_home_hit`
-    (decision an-agent-outside-its-home-tree-must-stop)."""
+    (decision agent-outside-home-tree-stops)."""
     where = drive_form_cwd(cwd)
     moves = []
     if tool in WRITE_TOOLS:
@@ -787,8 +788,32 @@ def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = 
     for move in moves:
         if elsewhere(move, where) and not _own_red_run(payload, roots[0], move):
             return (OTHER_CLONE_CD_DETAIL if clone_hit.get(move) else OTHER_CHECKOUT_CD_DETAIL) + move
-    def scan(judge):
+    # The write scan reads a `for` loop over literal words as its passes; the `cd`, git and script reads take `raw`.
+    looped = ""
+    if targets is None and writes:
+        passes = unrolled_loops(raw)
+        looped = command if passes == raw else strip_heredoc_bodies(passes)
+
+    def destination(hit, judge):
+        """`hit`, or the destination of the `cp` or `mv` that reads it, where that destination is judged too."""
+        from guard_frozen import _resolve_vars
+        from guard_handoff import scratchpad_copies   # imported late: guard_handoff's imports reach this file
+        try:
+            copies = scratchpad_copies(_resolve_vars(looped), where)
+            sources = {os.path.normcase(source) for _verb, source, _dest, _into in copies}
+            if os.path.normcase(shell_abs(hit, where) or "") not in sources:
+                return hit
+
+            def no_source(target, at, *verb):
+                full = shell_abs(target, at)
+                return bool(full) and os.path.normcase(full) not in sources and judge(target, at, *verb)
+            return _shell_write_hit(looped, where, no_source, follow_cd=True, predicate_command=True) or hit
+        except Exception:
+            return hit
+
+    def scan(judge, command=looped):   # the write scan's own text: the loops read as their passes
         hit = _shell_write_hit(command, where, judge, follow_cd=True, predicate_command=True) if writes else ""
+        hit = destination(hit, judge) if hit else hit
         if not hit and interpreter_may_write(raw):
             hit = interpreter_write_hit(raw, where, judge)
         return hit
