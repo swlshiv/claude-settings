@@ -3660,21 +3660,42 @@ class ShardedFileSplit(SelectorBase):
                                f"{long_suite} stays on one {runner} job beside other files: {outputs['matrix']}")
             self.assert_parts_hold_each_case_once(outputs, runner, long_suite)
 
-    def seconds_rows(self):
-        """-> (the real seconds table's `files` rows, its `windows_units` rows)."""
+    def seconds_table(self):
+        """-> the real seconds table."""
         with open(os.path.join(ROOT, ".github", "scripts", "suite-seconds.json"), encoding="utf-8") as f:
-            table = json.load(f)
-        return table["files"], table["windows_units"]
+            return json.load(f)
+
+    def linux_plan(self, table, path, seconds):
+        """-> the files of each Linux job the script plans under `table` for `path` beside fillers sized from its `seconds`: two just
+        under and two of half, so a smaller count of `path` moves it to another job. A tiny file with a switch makes the leg balance by
+        seconds."""
+        fillers = {"zz/a.py": {"s": seconds - 1}, "zz/b.py": {"s": seconds - 1}, "zz/c.py": {"s": seconds / 2},
+                   "zz/d.py": {"s": seconds / 2}, "zz/test_switched.py": {"s": 2, "shard": "THIRD_SHARD"}}
+        module = self.use_table(json.dumps(dict(table, files={**table["files"], **fillers})))
+        picked = [path, *fillers]
+        return [json.loads(e["files"]) for e in module.linux_entries(picked, {f: "python3" for f in picked})]
 
     def test_a_file_split_on_windows_has_its_linux_seconds_too(self):
-        files, units = self.seconds_rows()
+        table = self.seconds_table()
+        files, units = table["files"], table["windows_units"]
         switched = sorted(entry for entry, row in units.items() if "shard" in row)
         self.assertTrue(switched, "no windows_units row has a shard, so this case probes nothing")
-        self.assertEqual([entry for entry in switched if entry not in files], [],
-                         "no `files` row, so the Linux split counts each of these as windows_unlisted_s")
+        self.assertEqual([entry for entry in switched if entry not in files and "linux_s" not in units[entry]], [],
+                         "neither a `files` row nor `linux_s`, so the Linux split counts each of these as windows_unlisted_s")
+        for path in switched:
+            with self.subTest(file=path):
+                seconds = files[path]["s"] if path in files else units[path]["linux_s"]
+                as_row = dict(table, files={**files, path: {**files.get(path, {}), "s": seconds}})
+                unlisted = dict(table, files={**files, path: {"s": table["windows_unlisted_s"]}})
+                want = self.linux_plan(as_row, path, seconds)
+                self.assertNotEqual(self.linux_plan(unlisted, path, seconds), want,
+                                    f"the plan is the same when {path} counts as unlisted, so this case probes nothing")
+                self.assertEqual(self.linux_plan(table, path, seconds), want,
+                                 f"the Linux plan does not count {path} by the {seconds} s the table records for it")
 
     def test_each_rows_shard_word_is_the_one_its_file_reads(self):
-        named = [(entry, row["shard"]) for rows in self.seconds_rows() for entry, row in rows.items() if "shard" in row]
+        table = self.seconds_table()
+        named = [(entry, row["shard"]) for rows in (table["files"], table["windows_units"]) for entry, row in rows.items() if "shard" in row]
         self.assertTrue(named, "no row has a shard, so this case probes nothing")
         for path, var in named:
             with self.subTest(file=path, shard=var):
