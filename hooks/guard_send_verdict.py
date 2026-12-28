@@ -24,7 +24,8 @@ Rule index:
       this session's shell calls (an agent's own transcript), was refused, failed or is still running. A command matches
       by its argv and `VAR=x` assignments, less wrappers, redirects and the runner word; a bare name matches it at any
       path. A later successful call that names the script outside a read (`names_script`) clears an earlier failure,
-      refusal or running run. It refuses only on positive evidence: no run found, a failure that cannot be pinned on the
+      refusal or running run; for a `python3 -m <module>` claim, that is a run of the module with the same arguments,
+      flags aside. A path under the call's cwd and its relative form are one path. It refuses only on positive evidence: no run found, a failure that cannot be pinned on the
       command (a chain or a pipe), a call that was refused and also holds a `git commit`, a command the committing call
       itself runs first, and a transcript that cannot be read all allow. Not seen: a run by another agent, and a run before the newest compaction. (decision
       verified-trailer)
@@ -472,11 +473,21 @@ def same_script(claimed, other):
         or (os.path.isabs(second) and second.endswith("/" + first))
 
 
+def module_run(key):
+    """(assignments, module, arguments less flags) of a key, read the same with `-m` or as the module's own command."""
+    if key is None:
+        return None
+    argv = key[1][1:] if key[1][0] == "-m" else key[1]
+    return (key[0], argv[0], tuple(token for token in argv[1:] if not token.startswith("-"))) if argv else None
+
+
 def names_script(segments, key):
     """True when a segment names the claimed script outside a read (NOT_RUNS), however the call runs it: any arguments,
     and no assignment the claim lacks."""
     assignments, script = key[0], key[1][0]
-    if script.startswith("-"):  # `python3 -m x`: a flag names no script
+    if script == "-m":
+        return any(module_run(check_key(segment)) == module_run(key) for segment in segments)
+    if script.startswith("-"):  # a flag names no script
         return False
     named = re.compile(r"[^\s\"'()=;]*%s(?![\w.-])" % re.escape(basename(script)))
     for segment in segments:
@@ -654,10 +665,18 @@ def verified_line_hit(call):
         return
     calls, results, ended = transcript_runs(records, agent)
     calls.pop(call.payload.get("tool_use_id"), None)  # the commit's own call
+    # A path under the commit's folder reads as its relative form, in the claim and in each run.
+    root = (call.cwd or "").rstrip("/")
+    under = re.compile(r"(?<![\w./-])%s/" % re.escape(root)) if root else None
     for text, key in claims:
         latest = None
+        if under:
+            text, key = under.sub("", text), (key[0], (under.sub("", key[1][0]), *key[1][1:]))
+        name = key[1][1] if key[1][0] == "-m" and len(key[1]) > 1 else basename(key[1][0])
         for use, command in calls.items():
-            if basename(key[1][0]) in command:  # the cheap test ahead of the parse
+            if name in command:  # the cheap test ahead of the parse
+                if under:
+                    command = under.sub("", command)
                 latest = run_state(command, key, results.get(use), ended) or latest
         if latest in VERIFIED_STATES:
             refuse(call.tool, "deny", "verdict-claim-needs-run",
