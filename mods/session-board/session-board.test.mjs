@@ -450,6 +450,7 @@ function host(opts) {
       exists: async p => h.files.has(p),
       read: async p => { if (!h.files.has(p)) throw Object.assign(new Error('ENOENT: ' + p), { code: 'ENOENT' }); return h.files.get(p) },
       write: async (p, data) => { h.fileWrites.push(p); h.files.set(p, String(data)) },
+      remove: async p => { if (!h.files.delete(p)) throw Object.assign(new Error('ENOENT: ' + p), { code: 'ENOENT' }) },
     },
     session: {
       id: async () => { if (h.hangId) return never(); return h.sid }, cwd: async () => h.cwd, repo: async () => ({ root: h.repoRoot }),
@@ -2468,15 +2469,11 @@ async function stoppedRow() {
 }
 
 // The do-not-wake mark (decision session-messages, "The doorbell: mail wait"): the file `mail peek` reads (hooks/mail.py
-// hold_path). $.fs has no delete, so the removal is a python start, faked here as the file's delete.
+// hold_path).
 const HOLD = '/home/u/.claude/state/do-not-wake/' + ID
 async function holdHost({ env = { HOME: '/home/u', MAILBOX_REPO: 'repo' }, ...opts } = {}) {
   const h = await brakeHost({ env, ...opts })
-  h.python = argv => {
-    if (!argv.join(' ').includes('os.remove')) return pyOk()(argv)
-    h.files.delete(argv.at(-1))
-    return { exitCode: 0, stdout: '', stderr: '' }
-  }
+  h.python = pyOk()
   await settle()
   return h
 }
