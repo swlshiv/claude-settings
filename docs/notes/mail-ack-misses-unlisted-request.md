@@ -1,0 +1,1 @@
+- mail-ack-misses-unlisted-request: a `mail wait` wake lists at most 5 new messages, and the ack test reads only that list (lint/_transcript.py). A new request past the fifth is not seen, so one new question may pass on the last turn's send. Reading a cut list as "a request may be hidden" would refuse real acks whenever much mail is open. Seen: 2026-12-28 x1

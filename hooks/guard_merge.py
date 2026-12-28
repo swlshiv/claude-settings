@@ -3011,7 +3011,7 @@ REPO_REASON = (
 
 
 def _step_note(step, root):
-    """The sentence a merge-confirm-repo refusal adds about the lane step on record (`step`, "" for none) and the checkout at
+    """The sentence a merge-confirm-repo refusal adds about the lane step (`step`, "" for none) and the checkout at
     `root`, "" for nothing to say. It prints a remedy only in a repo of _lane_merge_repos, where rule merge-role-proof allows
     it. It never changes the verdict."""
     if not root or not os.path.isdir(root):
@@ -3021,8 +3021,6 @@ def _step_note(step, root):
         return ""   # the step matches the checkout, so another cause refused the call
     if not branch.startswith(LANE_BRANCH_PREFIX):
         return " This checkout is on no `lane/<slug>` branch, or its branch could not be read."
-    if not step:
-        return " For this session, no lane step is on record."
     slug = branch[len(LANE_BRANCH_PREFIX):]
     if _origin_repo(root) not in _lane_merge_repos():
         return ""
@@ -3146,11 +3144,11 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int, notes=No
             from override import remote_session_id
             own_id = remote_session_id()
             # The lane arm (ruling own-998-b-lane-branch-proof): the target checkout is on one of the lane branches of the lane's step, in a repo of the owner's. The step is
-            # the call's own --step when it names the lane role, else the step of this session's lane role file, which the merge tool reads (lane_role_record). A tag proves nothing.
+            # the call's own --step when it names the lane role, else the step the merge tool reads (lane_record: this session's lane role file, else the target's `lane/<slug>` branch). A tag proves nothing.
             step = flags.step if flags.role == ROLE_WITH_STEP else ""
             if own_id and not step:
                 module = merge_module()
-                step = ((module.lane_role_record() or {}).get("step") or "") if module is not None else ""
+                step = ((module.lane_record(target) or {}).get("step") or "") if module is not None else ""
             if own_id and _lane_branch_proves(step, target) and _lane_pr_is_checkout(flags.pr, step, target):
                 continue
             # The lease arm: a live lease of any standing hat that this session holds on the origin of the target checkout proves the

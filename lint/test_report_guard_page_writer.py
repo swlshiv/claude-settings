@@ -1154,6 +1154,38 @@ class MailSendTests(PickFixture, unittest.TestCase):
                 self.assertNotEqual(self.question_refusal(root, self.mail(to)), "",
                                     "a question mailed to %s counted as sent to the page writer" % to)
 
+    def test_ms_red_the_refusal_of_an_unsent_question_names_a_mail_address(self):
+        # Catches: a refusal that leaves a session with no mail route, or names an address no session reads (a
+        # `cloud/` address for a parent that is not a cloud session).
+        for n, (label, parent) in enumerate((("owner question", None), ("lane, cloud parent", PARENT_ID),
+                                             ("lane, computer parent", "local_parent1"))):
+            with self.subTest(session=label):
+                os.environ.pop(REMOTE_ENV, None)
+                root = self.mail_root("named%d" % n, FIXTURE_WRITER)
+                own = []
+                if parent:
+                    own = self.parent_session(parent)
+                    trg.checkout_on(root)
+                refusal = self.question_refusal(root, own)
+                self.assertIn("not sent to " + ("its parent" if parent else "the page writer"), refusal,
+                              "scope: the unsent question did not get this session's refusal")
+                with self.subTest(names="mail send"):
+                    self.assertIn("mail send", refusal, "the refusal does not name `mail send`")
+                with self.subTest(names="triage address"):
+                    self.assertIn(self.ROLE, refusal, "the refusal does not name the triage address")
+                if parent == PARENT_ID:
+                    with self.subTest(names="parent address"):
+                        self.assertIn("cloud/" + PARENT_ID, refusal, "the refusal does not name the cloud parent's address")
+                elif parent:
+                    with self.subTest(names="no parent address"):
+                        self.assertNotIn("cloud/" + parent, refusal,
+                                         "the refusal names a cloud address for a computer parent")
+        with self.subTest(session="no origin"):
+            os.environ.pop(REMOTE_ENV, None)
+            refusal = self.question_refusal(self.lease_root("noorigin", None), [])
+            self.assertIn("not sent to the page writer", refusal, "scope: the unsent question was not refused")
+            self.assertNotRegex(refusal, r"repo/\S*triage|mail send", "a checkout with no origin was given a mail address")
+
     def test_ms_green_a_mail_that_sends_nothing_is_refused(self):
         root = self.mail_root("unsent", FIXTURE_WRITER)
         sent_line = mail_fixture.sent_out(self.ROLE).split("\n")[0]
@@ -1247,13 +1279,17 @@ class MailSendTests(PickFixture, unittest.TestCase):
                          result="Command running in background with ID: bjob1.")
         return acts, 'Background command "%s" completed (exit code 0)' % description
 
+    def listing_lines(self, env):
+        """The turn start's lines for this session's open mail, listed and rendered from the cache of `env`."""
+        return hooks_mail.render(hooks_mail.open_messages(env, hooks_mail.REF, ["cloud/" + SELF_ID], grep_bound=None,
+                                                          log_bound=None), 0)
+
     def mail_wake(self, env, kind="wait", listed=False):
         """The records a mail reply leaves in an idle session: the background job of `kind`, its task notification that
         starts the turn, and the turn start hook's lines for the open mail, as hooks/mail.py lists and renders them from
         the cache of `env`. `listed` gives the lines in the form of the hook's JSON `additionalContext` output
         (hooks/local_time.py): a hook_additional_context attachment whose content is a list."""
-        line = hooks_mail.render(hooks_mail.open_messages(env, hooks_mail.REF, ["cloud/" + SELF_ID], grep_bound=None,
-                                                          log_bound=None), 0)
+        line = self.listing_lines(env)
         self.assertEqual(sum("mail: %s from " % REPLY_ID in one for one in line), 1,
                          "scope: the cache does not list the reply: %r" % line)
         acts, summary = self.job(kind)
@@ -1268,10 +1304,11 @@ class MailSendTests(PickFixture, unittest.TestCase):
                                 "hookName": "UserPromptSubmit", "hookEvent": "UserPromptSubmit",
                                 "content": [text] if listed else text}}]
 
-    def stop_after_reply(self, name, to, re_id, request=False, **wake):
+    def stop_after_reply(self, name, to, re_id, request=False, seen=False, **wake):
         """The Stop hook's output for a pick mailed to `to`, then the writer's mail reply `re <re_id>` saying "got it",
         then the reply that offers the pick. With `re_id` None, no reply arrives. With `request` true, an open mail of kind
-        request to this session is listed beside the reply. `wake` goes to mail_wake."""
+        request to this session is listed beside the reply, and with `seen` an earlier turn start listed that request too.
+        `wake` goes to mail_wake."""
         root = self.mail_root(name, FIXTURE_WRITER)
         acts = self.mail(to)
         stored = [(to, mail_fixture.MAIL_ID, "Two ways\n", "mail")]
@@ -1285,7 +1322,14 @@ class MailSendTests(PickFixture, unittest.TestCase):
         if re_id is not None:
             acts += self.mail_wake(env, **wake)
         env[REMOTE_ENV] = SELF_ENV
-        records = [trg.human("decide"), *acts, trg.assistant_text(self.reply(self.PICK))]
+        earlier = []
+        if seen:
+            old = [one for one in self.listing_lines(env) if "77aa77aa77aa" in one]
+            self.assertEqual(len(old), 1, "scope: the cache does not list the request: %r" % old)
+            earlier = [{"type": "attachment", "isSidechain": False,
+                        "attachment": {"type": "hook_success", "hookName": "UserPromptSubmit",
+                                       "hookEvent": "UserPromptSubmit", "content": old[0]}}]
+        records = [trg.human("decide"), *earlier, *acts, trg.assistant_text(self.reply(self.PICK))]
         hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
                 "stop_hook_active": False, "cwd": root}
         run = trg.run_guard(trg.REPORT_GUARD, hook, env=env)
@@ -1316,6 +1360,8 @@ class MailSendTests(PickFixture, unittest.TestCase):
         # Catches: a wake read as an ack alone when it also brings a request, which is new work.
         out = self.stop_after_reply("with_request", self.ROLE, mail_fixture.MAIL_ID, request=True)
         self.assertIn("consult-before-ask", out, "a wake that listed a new request started no turn")
+        out = self.stop_after_reply("old_request", self.ROLE, mail_fixture.MAIL_ID, request=True, seen=True)
+        self.assertNotIn("consult-before-ask", out, "a request listed at an earlier turn start hid the reply's ack")
 
     def test_ms_red_a_reply_listed_by_the_json_hook_output_is_its_ack(self):
         # Catches: a list content read as its repr, where no listing line starts a line.
