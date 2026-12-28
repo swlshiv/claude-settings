@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-27T20:59:00-06:00",
+ "id": "pace-brake-count-reads-text",
+ "title": "The load-brake pace line counts readings, not command text",
+ "why": "The pace number the owner reads may be wrong.",
+ "source": "Mail from lane helper-guardrails, 20:54 CST Dec 27",
+ "note": "lint/pace_numbers.py. On the merge of #6031 the line \"load-brake refusals: 28\" listed command text as readings. Whether the count is wrong is unchecked."
+}
