@@ -426,7 +426,8 @@ CAPTURE = re.compile(r"^\s*(?:\w+=\$)?\(+")  # the `out=$(` or `(` ahead of a se
 # An error result that opens so means the call never ran.
 NOT_RUN = re.compile(r"\s*(?:<tool_use_error>|PreToolUse:\w+ hook error|Permission to use |Permission for this action was denied|"
                      r"The user doesn't want to proceed|This session is isolated in the worktree)")
-BACKGROUND_STARTED = re.compile(r"Command (?:running|was \w+ backgrounded) .*?ID: ([\w-]+)")
+# The opening of a result that names a background job, on its first line. It counts only with a background marker in it.
+BACKGROUND_STARTED = re.compile(r"Command .*?ID: ([\w-]+)")
 _NOTICE = re.compile(r"<task-notification>.*?</task-notification>", re.S)
 
 
@@ -535,6 +536,15 @@ def _tag(name, text):
     return found.group(1) if found else ""
 
 
+def started_job(text):
+    """The background job id of a result that opens with the harness's background text, or None. A check's own output
+    that quotes the text further down names no job."""
+    import guard_merge  # loaded before any shell_hit runs: the one home of the harness's background markers
+    opening = BACKGROUND_STARTED.match(text)
+    markers = guard_merge.READY_BACKGROUND_MARKERS + ("backgrounded",)  # the harness's text for a call the user backgrounded
+    return opening.group(1) if opening and any(marker in opening.group(0) for marker in markers) else None
+
+
 def transcript_runs(records, agent):
     """(calls, results, ended) of the transcript records: {call id: command} in order, {call id: (text, is_error,
     background task id)}, and {task id: its end status}. The main session's read skips sidechain records."""
@@ -577,8 +587,7 @@ def transcript_runs(records, agent):
                 elif use in calls:
                     extra = record.get("toolUseResult")
                     task = extra.get("backgroundTaskId") if isinstance(extra, dict) else None
-                    started = None if task else BACKGROUND_STARTED.match(text)
-                    results[use] = (text, bool(block.get("is_error")), task or (started.group(1) if started else None))
+                    results[use] = (text, bool(block.get("is_error")), task or started_job(text))
     return calls, results, ended
 
 
