@@ -51,7 +51,6 @@ AMK_ACTS = (
         "computer", "navigate", "form_input", "javascript_tool", "browser_batch", "tabs_create", "preview_start",
         "preview_stop", "preview_click"))
     + ("mcp__remote-devices__Claude_Browser__navigate",)
-    + (AMK_SIM + "build",)
     + tuple("mcp__terminal__" + short for short in (
         "run_in_terminal", "open_terminal_tab", "read_terminal", "list_terminal_tabs"))
     # copy-of: hooks/shared_names.py: written out, so a tool dropped from AGENT_ACTS fails its allow case here
@@ -81,7 +80,7 @@ AMK_INPUTS = {
     "mcp__Claude_Browser__preview_start": {"name": "web"},
     "mcp__remote-devices__Claude_Browser__navigate": {"url": "about:blank"},
     "mcp__claude-in-chrome__navigate": {"url": "about:blank"},
-    "mcp__terminal__run_in_terminal": {"command": "echo hi"},
+    "mcp__terminal__run_in_terminal": {"command": "echo hi", "cwd": NOGIT},
 }
 for _name in AMK_READS + AMK_ACTS:
     add("agent-mcp-kind: an agent's %s is allowed" % _name, "allow", guard=AMK_GUARD,
@@ -106,7 +105,7 @@ AMK_REFUSED = tuple((name, {}) for name in (
     # GitHub, Home Assistant, Cloudflare
     "mcp__ha-mcp__ha_call_service",
     "mcp__ha-mcp__ha_config_set_automation", "mcp__Cloudflare__execute",
-    "mcp__f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute",
+    "mcp__f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "mcp__57f4a2ec-9bbf-45cf-a0da-f5b6e6ef52d2__execute",
     # deletes, and the calls that raise a card
     "mcp__claude-artifacts__delete_artifact", "mcp__claude-artifacts__delete_asset",
     AMK_DOCS + "delete", AMK_DOCS_APP + "delete",
@@ -127,12 +126,21 @@ AMK_REFUSED += tuple((AMK_CONNECTOR + short, {}) for short in AMK_REA_READS)
 AMK_REFUSED += (("mcp__claude-artifacts__db_delete", AMK_PAGE),
                 ("mcp__ccd_pr__set_auto_merge", {"enabled": False}),
                 ("mcp__github__create_pull_request", {"draft": True}))
+# Each returns a usable credential, though its name has the shape of a read, so it is refused on any server.
+AMK_NEON = "mcp__903cddbc-4f3d-40bd-92be-4b5cf141ff33__"
+AMK_REFUSED += tuple((server + short, {}) for server in (AMK_NEON, AMK_CONNECTOR)
+                     for short in ("get_connection_string", "get_realtime_secret"))
+# A simulator build starts past the compile queue and the load brake, so an agent builds through the shell.
+AMK_REFUSED += ((AMK_SIM + "build", {}),)
 AMK_REFUSED += ((AMK_SIM + "control", {"action": "set_clipboard", "device": "AMK-UDID", "text": "x"}),)
 for _name, _input in AMK_REFUSED:
     add("agent-mcp-kind: an agent's %s %s is refused" % (_name, _input.get("action", "call")), "deny", guard=AMK_GUARD,
         rule=AMK_RULE, carries=AMK_CARRIES, raw=mcp_call(_name, _input, AGENT_ID_VALUE, "general-purpose"))
     add("agent-mcp-kind: the session's own %s %s is allowed" % (_name, _input.get("action", "call")), "allow",
         guard=AMK_GUARD, raw=mcp_call(_name, _input))
+# The control of the secret reads: a plain read on the same server passes.
+add("agent-mcp-kind: an agent's Neon list_projects is allowed", "allow", guard=AMK_GUARD,
+    raw=mcp_call(AMK_NEON + "list_projects", {}, AGENT_ID_VALUE, "general-purpose"))
 # A browser batch passes only when each item it names does.
 add("agent-mcp-kind: an agent's browser_batch holding a file_upload is refused", "deny", guard=AMK_GUARD, rule=AMK_RULE,
     carries=AMK_CARRIES, raw=mcp_call("mcp__claude-in-chrome__browser_batch",
@@ -159,7 +167,8 @@ AMK_NEWLY_MATCHED = (
     "mcp__ccd_session_mgmt__clear_session", "mcp__scheduled-tasks__create_scheduled_task",
     "mcp__scheduled-tasks__update_scheduled_task", "mcp__scheduled-tasks__delete_scheduled_task",
     "mcp__claude-artifacts__delete_artifact", "mcp__Cloudflare__execute",
-    "mcp__f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "mcp__ccd_settings__set_setting",
+    "mcp__f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "mcp__57f4a2ec-9bbf-45cf-a0da-f5b6e6ef52d2__execute",
+    "mcp__ccd_settings__set_setting",
     "mcp__ccd_sidebar__delete_group", "mcp__ccd_sidebar__delete_section", "mcp__ccd_host__clean_up_worktrees",
     "mcp__ccd_host__sync_with_base_branch", "mcp__terminal__stop_terminal_tab",
     "mcp__github__add_reply_to_pull_request_comment", "mcp__github__resolve_review_thread",
@@ -245,8 +254,9 @@ LOG_FAMILY[AMK_COST_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((AMK_COST_LABEL, amk_cost_case),)
 
 
-# An agent's terminal command gets the shell rules, as a Bash command does. Its own `cwd` is the folder judged, and it
-# counts as a background call. The session's own terminal call meets the same rules (owner, 15:46 CST Dec 27 2026). Uses from earlier sections: VCS, SUBJCLEANWT, SUBJDIRTY (00442).
+# An agent's terminal command gets the shell rules, as a Bash command does. It names its own `cwd`, the folder judged,
+# since the guard cannot see the tab's folder; a call that names none is refused by agent-mcp-kind. It counts as a
+# background call. The session's own terminal call meets the same rules (owner, 15:46 CST Dec 27 2026). Uses from earlier sections: VCS, SUBJCLEANWT, SUBJDIRTY (00442).
 AMK_TERMINAL = "mcp__terminal__run_in_terminal"
 AMK_STASH = VCS + " stash"
 
@@ -254,7 +264,7 @@ AMK_STASH = VCS + " stash"
 def amk_terminal(command, cwd, tool_cwd=None, agent_id=None):
     """mcp_call with the payload's own folder and, beside the command, the terminal tool's `cwd`."""
     tool_input = {"command": command}
-    if tool_cwd:
+    if tool_cwd is not None:
         tool_input["cwd"] = tool_cwd
     return json.dumps(dict(json.loads(mcp_call(AMK_TERMINAL, tool_input, agent_id)), cwd=cwd))
 
@@ -268,6 +278,8 @@ amk_session_terminal("stash in a terminal is refused", "deny", AMK_STASH, NOGIT,
 amk_session_terminal("echo in a terminal is allowed", "allow", "echo hi", NOGIT, silent=True)
 amk_session_terminal("hard reset is judged in the input's dirty cwd, not the clean payload folder", "deny",
                      VCS + " reset --hard", SUBJCLEANWT, SUBJDIRTY, rule="shared-tree")
+amk_session_terminal("hard reset is judged in the payload folder when the input names none", "deny",
+                     VCS + " reset --hard", SUBJDIRTY, rule="shared-tree")
 amk_session_terminal("server start in a terminal passes, since it has no field for the until note", "allow",
                      "npm run dev", NOGIT)
 add("terminal shell rules: the session's terminal call is refused while its handoff is unread", "deny",
@@ -280,19 +292,21 @@ def amk_agent_terminal(name, expected, command, cwd, tool_cwd=None, rule=None, g
         raw=amk_terminal(command, cwd, tool_cwd, AGENT_ID_VALUE))
 
 
-amk_agent_terminal("an agent's stash in a terminal is refused", "deny", AMK_STASH, NOGIT, rule="shared-tree")
-amk_agent_terminal("an agent's echo in a terminal is allowed", "allow", "echo hi", NOGIT)
+amk_agent_terminal("an agent's stash in a terminal is refused", "deny", AMK_STASH, NOGIT, NOGIT, rule="shared-tree")
+amk_agent_terminal("an agent's echo in a terminal is allowed", "allow", "echo hi", NOGIT, NOGIT)
 # The control of the MCP rules: with the real settings.json, a command no shell rule hits is judged on the sent name.
 amk_agent_terminal("an agent's echo in a terminal is still refused as an unlisted MCP tool", "deny", "echo hi", NOGIT,
-                   rule=AGENT_NO_MCP, guard=None)
-amk_agent_terminal("an agent's hard reset is judged in the payload folder when the input names none", "deny",
-                   VCS + " reset --hard", SUBJDIRTY, rule="shared-tree")
+                   rule=AGENT_NO_MCP, guard=None, tool_cwd=NOGIT)
+# No cwd, an empty one and a non-string one each leave the folder unknown.
+for _label, _cwd in (("no cwd", None), ("an empty cwd", ""), ("a cwd that is no string", 5)):
+    amk_agent_terminal("an agent's terminal call with %s is refused" % _label, "deny", "echo hi", NOGIT, _cwd,
+                       rule=AMK_RULE)
 amk_agent_terminal("an agent's hard reset is judged in the input's dirty cwd, not the clean payload folder", "deny",
                    VCS + " reset --hard", SUBJCLEANWT, SUBJDIRTY, rule="shared-tree")
 amk_agent_terminal("an agent's hard reset in the input's clean cwd is allowed from a dirty payload folder", "allow",
                    VCS + " reset --hard", SUBJDIRTY, SUBJCLEANWT)
 amk_agent_terminal("an agent's checks watch passes, since a terminal call counts as background", "allow",
-                   "gh pr checks 1 --watch", NOGIT)
+                   "gh pr checks 1 --watch", NOGIT, NOGIT)
 
 
 # A send from an agent's terminal is a shell send: rule relay-grant-words reads its body as it reads a Bash one.
@@ -300,7 +314,7 @@ amk_agent_terminal("an agent's checks watch passes, since a terminal call counts
 def amk_agent_send(name, expected, command, carries=()):
     add("terminal shell rules: " + name, expected, guard=AMK_GUARD, config=RELAY_CFG,
         rule=RELAY_RULE if expected == "deny" else None, carries=carries,
-        raw=json.dumps(dict(json.loads(amk_terminal(command, NOGIT, agent_id=AGENT_ID_VALUE)),
+        raw=json.dumps(dict(json.loads(amk_terminal(command, NOGIT, NOGIT, AGENT_ID_VALUE)),
                             session_id=RELAY_SENDER)))
 
 

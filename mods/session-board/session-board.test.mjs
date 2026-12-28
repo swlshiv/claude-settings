@@ -5893,8 +5893,21 @@ await test('agent-mcp-kind: an agent MCP call the matcher does not name is refus
     const before = h.pythonCalls.length
     same(await call('mcp__x__delete_thing'), { result: 'ran' }, "control: the session's own call")
     same(h.pythonCalls.length, before, "python starts for the session's own call")
-    h.python = () => { throw new Error('python failed') }
-    same(await call('mcp__x__delete_thing', 'ag1'), { result: 'ran' }, 'control: a failed python run allows')
+    // `python` is tried when `python3` fails, so a judgment that runs there still passes a read.
+    h.python = argv => { if (argv[0] === 'python3') throw new Error('python3 failed'); return python(argv) }
+    same(await call('mcp__x__get_thing', 'ag1'), { result: 'ran' }, "control: an agent's read judged by the second interpreter")
+    // A judgment that cannot run refuses the agent's call, a read too, and says so.
+    const broken = { 'throws': () => { throw new Error('python failed') }, 'exits nonzero': () => ({ exitCode: 1, stdout: '', stderr: 'boom' }) }
+    for (const [how, run] of Object.entries(broken)) {
+      h.python = run
+      const notes = () => h.logs.filter(l => l.text.includes('agent MCP call not judged')).length
+      const noted = notes()
+      const out = await call('mcp__x__get_thing', 'ag1')
+      const deny = String(out?.deny ?? '')
+      assert.ok(/did not run/i.test(deny) && /again/i.test(deny), `a python run that ${how} does not refuse the agent's call with "did not run" and "again": ${JSON.stringify(out)}`)
+      same(notes(), noted + 1, `notes after a python run that ${how}`)
+      same(await call('mcp__x__delete_thing'), { result: 'ran' }, `control: the session's own call while python ${how}`)
+    }
   } finally {
     rmSync(config, { recursive: true, force: true })
   }

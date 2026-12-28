@@ -1302,7 +1302,8 @@ ACTING_MCP_TOOLS = tuple("mcp__" + name for name in (
     "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
     "scheduled-tasks__delete_scheduled_task", "claude-artifacts__delete_artifact",
     "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
-    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
+    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "57f4a2ec-9bbf-45cf-a0da-f5b6e6ef52d2__execute",
+    "ccd_settings__set_setting", "ccd_sidebar__delete_group",
     "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
     "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab"))
 # The acting tools a rule of the session's own judges too.
