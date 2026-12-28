@@ -167,7 +167,7 @@ changes its decision. The dedupe file <config dir>/state/route-flags/<session_id
 shown. Cost: one small file per session, written only when a flag shows, read at Stop; its one reader and writer is
 _shown_flags, and a turn with no flag and no successful call reads no rows file. Cleanup: none. Nothing prunes
 state/ per session (janitor/session_end_sweep.py runs the branch and worktree sweep only), and a file holds a few
-short keys, so it stays as the refusals and reply-judge counter files do.
+short keys, so it stays as the refusals do.
 
 Hand-off cite (rule output-never-hand-off-doable-step): a "Why yours:" line, in prose above the report or in the Input
 Needed or Next item (plain, behind a list marker, or in bold), that gives a capability reason (can't, cannot, refuse,
@@ -250,7 +250,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
     SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
-    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses,
+    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses, is_mail_wait_notice, mail_sends, mail_wait_ids, mail_taken_ids, mail_targets,
     is_page_call, page_call_is_read, written_docs)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -2429,7 +2429,7 @@ OWNER_REFUSAL = owner_line(
 LANE_REFUSAL = owner_line(
     "Lane pick guard",
     "a question was asked in a lane session, whose own chat does not reach the owner, and it was not sent to "
-    "its parent")
+    "its parent%s")
 NO_PAGE_NOTE = "pick not sent: this repo has no waiting page"
 NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 # Once the question is on the page, the reply cites the item by its id and names no item number,
@@ -2822,7 +2822,8 @@ def based_source_problem(records, text):
 def consult_problem(records, turn, text, hook):
     """The refusal text when Input Needed asks a pick and the session holds no consult for it (rule `consult-before-ask`),
     else ''. The reply is an ask, with a question box in the turn or none, in a repo with a waiting page or with none. A
-    consult is a refuter run that the pick cites by agent id or whose brief holds its options, or a delivered send to the
+    consult is a refuter run that the pick cites by agent id or whose brief holds its options, or a delivered send or a
+    taken mail to the
     consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). A turn that relays the pick
     is not judged: a send to the page writer or the parent, or a write of the waiting page's items (a repo with no page has none), hands the question to
     another session; a send to any other session does not. A peer's ack of this turn's send starts no turn (_turn_acks),
@@ -2833,8 +2834,8 @@ def consult_problem(records, turn, text, hook):
     section = reply_input_needed(text)
     if not section.strip() or not reply_offers_a_pick(section):
         return ""
-    uses, sends = _turn_acts(records, turn, _turn_acks(records, hook))
     root = repo_root(hook.get("cwd"))
+    uses, sends = _turn_acts(records, turn, _turn_acks(records, hook), _mailed(records, root))
     writes = [u for u in uses if is_page_call(u.get("name"), u.get("input")) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]
     if writes:
@@ -2842,7 +2843,7 @@ def consult_problem(records, turn, text, hook):
             return ""
     if _stored_item(records, uses):
         return ""
-    if any(t & ({page_writer_id(records)} - {None, ""} | PARENT_TARGETS) for t in sends):
+    if any(t & ({page_writer_id(records), MAILED_TO_TRIAGE} - {None} | PARENT_TARGETS) for t in sends):
         return ""
     _hooks_on_path()
     import guard_search_claim
@@ -2934,10 +2935,6 @@ def mistake_problem(text):
 # mail-receipt: `mail send` pushes a file, so its `sent` line proves no receipt; only a shown take does (decision
 # session-messages, "Receipt"). The ids are those of this turn's sends; the take may be shown anywhere in the records.
 # Cost: inside the Stop process, one pass over the turn and, only when it holds a send, one over the records.
-_MAIL_SEND_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+send\b")
-_MAIL_STATUS_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+status\b")
-_MAIL_SENT_LINE_RE = re.compile(r"^sent ([0-9a-f]{12}) to \S+", re.M)
-_MAIL_TAKEN_LINE_RE = re.compile(r"^([0-9a-f]{12}) taken\b", re.M)
 _MAIL_ROLE_NAME = r"(?:triage|coordinator|orchestrator|parent|page writer|consultant|lane)\b(?!\s+(?:CI|run|checks?|PR|branch)\b)"
 _MAIL_ROLE = r"(?:(?:the|that|my|our|its|a)\s+)?(?:[a-z-]+\s+)?" + _MAIL_ROLE_NAME
 _MAIL_CLAIM_RE = re.compile(
@@ -2967,32 +2964,15 @@ def _claims_receipt(text):
     return False
 
 
-def _shell_outputs(records, command_re):
-    """The result text of each shell call in `records` whose command matches `command_re` and that did not fail."""
-    failed = failed_tool_use_ids(records)
-    ids = {u.get("id") for r in records if not r.get("isSidechain") for u in tool_uses(r)
-           if u.get("name") in SHELL_TOOLS and isinstance(u.get("input"), dict)
-           and command_re.search(str(u["input"].get("command", "")))} - failed
-    out = []
-    for r in records:
-        for b in tool_results(r) if r.get("type") == "user" else ():
-            if b.get("tool_use_id") in ids:
-                body = b.get("content")
-                if isinstance(body, list):
-                    body = "".join(x.get("text", "") for x in body if isinstance(x, dict))
-                out.append(str(body or ""))
-    return out
-
-
 def mail_claim_problem(records, turn, text):
     """The refusal when the reply claims a mail send of `turn` reached its session and no `mail status` result shows its
     take, else ''. A reply that says it is not yet received passes."""
     if not _claims_receipt(text):
         return ""
-    sent = [i for out in _shell_outputs(turn, _MAIL_SEND_CMD_RE) for i in _MAIL_SENT_LINE_RE.findall(out)]
+    sent = [mid for sends in mail_sends(turn).values() for mid, _ in sends]
     if not sent:
         return ""
-    taken = {i for out in _shell_outputs(records, _MAIL_STATUS_CMD_RE) for i in _MAIL_TAKEN_LINE_RE.findall(out)}
+    taken = mail_taken_ids(records)
     waiting = [i for i in sent if i not in taken]
     if not waiting:
         return ""
@@ -3031,15 +3011,57 @@ def _is_page_writer(root):
         return False
 
 
-def _turn_acts(records, turn, acks):
+# A target only a mail can name: the mail went to this repo's triage role address, the page writer's by role. A
+# send_message cannot hold it, so a failed one to that address never counts.
+MAILED_TO_TRIAGE = object()
+
+
+def _triage_addr(root):
+    """The triage role address of the checkout `root`, or None with no checkout, no origin or no readable address.
+    Cost: one read of the git config; no process."""
+    if not root:
+        return None
+    # A raise here would drop the whole refusal at the caller, so an address that cannot be read is no address.
+    try:
+        _hooks_on_path()
+        from mail import page_addr
+        page = page_addr(root)
+    except Exception:
+        return None
+    return "%s/%s" % (page, PAGE_WRITER_ROLE) if page else None
+
+
+def _mail_fact(root, parent=None):
+    """The words of a refusal that name the addresses where a `mail send` counts, or "" with no triage address. A parent
+    that is not a cloud session has no `cloud/` address."""
+    role = _triage_addr(root)
+    if not role:
+        return ""
+    cloud = ["cloud/" + parent] if parent and parent.startswith("session_") else []
+    return "; a `mail send` to %s counts as that send" % " or ".join(cloud + [role])
+
+
+def _mailed(records, root):
+    """{tool_use id: the targets its mail named} for each `mail send` shown `sent` (_transcript.mail_sends), with
+    MAILED_TO_TRIAGE for a mail to the triage role address of the checkout `root`. Cost: with mail, one read of the git
+    config; no process."""
+    sends = mail_sends(records)
+    role = _triage_addr(root) if sends else None
+    return {use_id: set().union(*(mail_targets(addr) | ({MAILED_TO_TRIAGE} if addr == role else set())
+                                  for _, addr in lines)) for use_id, lines in sends.items()}
+
+
+def _turn_acts(records, turn, acks, mailed):
     """(main-session tool uses, the send targets of each) in the turn. `turn` ends at the last incoming
-    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it."""
+    message; when that message is the ack of a send from a session in `acks`, or a `mail wait` notice that brings a mail
+    reply to a mail this turn sent, the turn reaches back past it (last_incoming_index).
+    A call in `mailed` (_mailed) targets what its mail named."""
     cut = len(records) - len(turn)
-    if cut and peer_sender(records[cut - 1]) in acks:
+    if cut and (peer_sender(records[cut - 1]) in acks or is_mail_wait_notice(records[cut - 1], mail_wait_ids(records))):
         idx = last_incoming_index(records, acks)
         turn = records if idx is None else records[idx + 1:]
     uses = [u for r in turn if not r.get("isSidechain") for u in tool_uses(r)]
-    return uses, [send_targets(u) for u in uses]
+    return uses, [send_targets(u) | mailed.get(u.get("id"), set()) for u in uses]
 
 
 def _queued_to(records, uses, sends, targets, aliases=None):
@@ -3131,6 +3153,8 @@ def question_problem(records, turn, text, hook, relayed=False):
     A key path writer, lease or key, counts only for a send whose own result shows delivery (`delivered_tool_use_ids`) or a
     failure of `session_inactive` (`inactive_tool_use_ids`: the writer is gone, the attempt meets the duty); a
     send with no result, any other failed result or a non-delivered one does not. A transcript writer counts on the send alone.
+    A `mail send` shown `sent` (_transcript.mail_sends) counts as a delivered send: to the writer's or the parent's own
+    address, or to this repo's triage role address, which counts where the writer does.
     A repo whose extras key `page-writer` is none or N/A (`layout.page_writer_is_none`) has no writer: with no
     writer named in the transcript and no lease send id, its question passes with no send and no page item, and one note
     says it was not sent. A missing or null key keeps the refusal.
@@ -3179,14 +3203,16 @@ def _question_route(records, turn, hook, text=None):
         return "" if text is None else on_page_form_problem(text)
     writer = page_writer_id(records)
     acks = {writer: {writer}} if writer else {}
-    uses, sends = _turn_acts(records, turn, acks)
+    mailed = _mailed(records, repo_root(hook.get("cwd")))
+    uses, sends = _turn_acts(records, turn, acks, mailed)
     undelivered = undelivered_tool_use_ids(records)
     queued, confirmed = _queued_to(records, uses, sends, {writer}) if writer else (set(), set())
     # A failed send with no delivery text is no send, except one that failed because the writer is inactive
     # (inactive_tool_use_ids), as on the key path. A failed result that still reports delivery keeps main's verdict.
     failed = (failed_tool_use_ids(records) - inactive_tool_use_ids(records)
               - delivered_tool_use_ids(records, include_failed=True))
-    sent_to_writer = bool(writer) and any(writer in t and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
+    to_writer = {writer, MAILED_TO_TRIAGE} - {None}
+    sent_to_writer = bool(writer) and any(t & to_writer and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
                                           for u, t in zip(uses, sends))
     form = chat_form() if sent_to_writer else ""
     if sent_to_writer and not form:
@@ -3199,7 +3225,7 @@ def _question_route(records, turn, hook, text=None):
     if parent:
         to_parent = {parent} | PARENT_TARGETS
         acks[parent] = to_parent
-        uses, sends = _turn_acts(records, turn, acks)
+        uses, sends = _turn_acts(records, turn, acks, mailed)
         # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
         # The alias @parent, the form the remedy names, is the parent's id there.
         parent_queued, parent_confirmed = _queued_to(records, uses, sends, to_parent,
@@ -3213,11 +3239,11 @@ def _question_route(records, turn, hook, text=None):
             lane = False
         # A lane that holds lease/triage is the page writer, so the owner-facing path below judges it.
         if lane and not _is_page_writer(repo_root(hook.get("cwd"))):
-            if writer and any(writer in t and u.get("id") not in held for u, t in zip(uses, sends)):
+            if any(t & to_writer and u.get("id") not in held for u, t in zip(uses, sends)):
                 return "", ""
             # A held send to the parent was made, only queued: the lane text must not say it was not sent.
             sent_held = any(t & to_parent and u.get("id") in held for u, t in zip(uses, sends))
-            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
+            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL % _mail_fact(repo_root(hook.get("cwd")), parent)), ""
     if sent_to_writer:
         return form, ""
     root = repo_root(hook.get("cwd"))
@@ -3230,13 +3256,13 @@ def _question_route(records, turn, hook, text=None):
         writer = leased or layout.page_writer_key(root)
         if writer:
             acks[writer] = {writer}
-            uses, sends = _turn_acts(records, turn, acks)
+            uses, sends = _turn_acts(records, turn, acks, mailed)
             # A send counts when its result shows delivery (the cloud body or the desktop text), when it was queued
             # and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
             # it. Any other failure, and no send at all, still refuse.
             queued, confirmed = _queued_to(records, uses, sends, {writer})
-            delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
-            if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
+            delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed | set(mailed)
+            if any(t & {writer, MAILED_TO_TRIAGE} and u.get("id") in delivered for u, t in zip(uses, sends)):
                 return chat_form(), ""
     page = layout.waiting_page(root) if root else "unknown"
     here = None if page == "unknown" else page
@@ -3246,6 +3272,8 @@ def _question_route(records, turn, hook, text=None):
                 and (here is None or layout.is_waiting_page_url(root, str(inp.get("url", ""))))):
             return ("" if here is None else chat_form()), ""
     if _stored_item(records, uses):
+        return ("" if here is None else chat_form()), ""
+    if any(MAILED_TO_TRIAGE in t for t in sends):  # mailed to triage by role, with no writer id known
         return ("" if here is None else chat_form()), ""
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.
@@ -3258,7 +3286,7 @@ def _question_route(records, turn, hook, text=None):
                "the waiting page is %s" % (layout.PAGE_WRITER_KEY, layout.layout().get("extras"), remedy, page))
     else:
         who = "the page writer is not known to this session; the waiting page is " + page
-    return OWNER_REFUSAL % (who + "; " + QUEUED_FACT if queued else who), ""
+    return OWNER_REFUSAL % ((who + "; " + QUEUED_FACT if queued else who) + _mail_fact(root)), ""
 
 
 # rewrite-cite-predates-ruling: a sentence that says a decision was rewritten for a ruling. See the module docstring.

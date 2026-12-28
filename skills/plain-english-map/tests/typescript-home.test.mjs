@@ -2,7 +2,8 @@
 //
 // `scripts/lib/lazy-typescript.mjs` resolves `typescript` from its own real path. `~/.claude/skills/plain-english-map` is a link
 // to this folder, so the real path is inside claude-settings, and the package comes from the `node_modules` of claude-settings.
-// It never comes from the host repository, from the cwd, or from `NODE_PATH`.
+// It never comes from the host repository or from the cwd. Node reads `NODE_PATH` only when no `node_modules` above the
+// helper holds the package.
 //
 // Each case runs a child node process. The child has no `NODE_PATH` and no `GIT_*` variable, and its cwd is os.tmpdir(), a folder
 // with no node_modules above it. The child loads the helper, reads `typescript`'s version, and prints each `typescript.js` file in

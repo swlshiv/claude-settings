@@ -1087,6 +1087,22 @@ class LaneOwnMerge(tm.CloudSession):
         self.assertNotIn("--confirm", err)
         self.assertNotIn("Traceback", err)
 
+    def test_a_lane_that_recorded_no_step_merges_from_its_lane_branch(self):
+        """Owner, 00:26 CST Dec 28: a lane whose brief omits the record command still merges. The step is the slug of its `lane/<slug>` branch."""
+        os.remove(self.role_file)
+        tm.sh(self.co, "git", "checkout", "-q", "-B", "lane/feat", "origin/feat")
+        self.assert_lane_confirm_merges("feat", "a lane with no step on record, on lane/feat")
+
+    def test_a_session_with_no_record_on_no_lane_branch_may_not_merge(self):
+        os.remove(self.role_file)
+        for branch in ("feat", "lane-feat"):
+            with self.subTest(branch=branch):
+                tm.sh(self.co, "git", "checkout", "-q", "-B", branch, "origin/feat")
+                rc, out, err = self.run_main("7", "--confirm", "--head", self.head())
+                self.assertEqual(rc, 1, out + err)
+                self.assertIn("may not merge", err)
+                self.assertFalse(getattr(self.host, "merged", False), out + err)
+
     def test_a_lane_merges_its_own_ready_pull_request_at_the_head_it_ran_on(self):
         self.assert_role_file()
         self.code_pr()

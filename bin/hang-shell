@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# hang-shell -- CMD ARGS...: CMD under the same stop, for bin/sim-test's hold. Its stdout and stderr stay apart, its exit code comes
+# through, and a hang prints the HANG line on stderr. With no $VERDICT_HANG_SECONDS, CMD is given the default, so a `verdict` inside
+# it, whose beat reads as output here, stops its own hung child (bin/ci-job does the same for a step).
 # hang-shell [bash|pwsh|powershell] <script>: the shell of a CI run: step (decision hang-stop). It runs the step's script as the
 # runner's own shell handling would, copies its output through live, and stops it on a hang: the check is bin/verdict's.
 # No name: the runner's default, `bash -e`, or pwsh on Windows. $VERDICT_HANG_SECONDS: N; unset is the 600 s default; 0 is off.
@@ -33,8 +36,8 @@ def command(shell, script):
     return [shell or "pwsh", "-command", ". '%s.ps1'" % script]
 
 
-def pump(src, log):
-    """Copy the child's pipe to our stdout as bytes arrive; the log's size is what the hang check reads as output."""
+def pump(src, log, out=1):
+    """Copy the child's pipe to our stream `out` as bytes arrive; the log's size is what the hang check reads as output."""
     while True:
         b = os.read(src, 65536)
         if not b:
@@ -42,11 +45,66 @@ def pump(src, log):
         log.write(b)
         view = memoryview(b)
         while view:
-            view = view[os.write(1, view):]
+            view = view[os.write(out, view):]
+
+
+def pipe_on(pipe, log, out):
+    """pump() for CMD: when our reader has gone, close CMD's pipe, so CMD gets the broken pipe it would get without us."""
+    try:
+        pump(pipe.fileno(), log, out)
+    except OSError:
+        pipe.close()
+
+
+# Seconds from a TERM to the KILL of CMD's tree: under the 10 s after which bin/sim-test kills this process, which would leave CMD running.
+STOP_GRACE = 9  # time-pinned-ok: only after a stop, to end a CMD that is already told to stop
+
+
+def run_command(argv):
+    """`hang-shell -- CMD ARGS...`."""
+    verdict = _nowindow.load_verdict()
+    hang = _nowindow.hang_seconds_default()
+    env = dict(os.environ)
+    env.setdefault("VERDICT_HANG_SECONDS", str(hang))
+    if hang:
+        _nowindow.warm_job_api()
+    started, stopped, rc = time.time(), None, 1
+    fd, path = tempfile.mkstemp(prefix="hang-shell-", suffix=".log")
+    os.close(fd)
+    with open(path, "ab", buffering=0) as log:
+        try:
+            proc = _nowindow.Popen([_nowindow.resolve_program(argv[0])] + argv[1:], stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, env=env)
+        except OSError as error:
+            os.remove(path)
+            print("hang-shell: cannot run %s: %s" % (argv[0], error.strerror), file=sys.stderr)
+            return 127 if isinstance(error, FileNotFoundError) else 126
+        # A stop reaches CMD alone, as it did with no hang-shell between: a CMD that cleans up starts its own children for that.
+        with _nowindow.forward_signals(proc, grace=STOP_GRACE, tree=False):
+            if hang:
+                _nowindow.put_in_job(proc)
+            copiers = [threading.Thread(target=pipe_on, args=(pipe, log, out), daemon=True)
+                       for pipe, out in ((proc.stdout, 1), (proc.stderr, 2))]
+            for copier in copiers:
+                copier.start()
+            rc, stopped = verdict.hang_wait(proc, log, hang)
+        for copier in copiers:
+            copier.join(5)  # a background process may hold the pipe open: do not wait for its end
+    if stopped:
+        print(_nowindow.hang_line(os.path.basename(argv[0]), rc, hang, "%.1fs" % (time.time() - started), path, *stopped[2:]),
+              file=sys.stderr, flush=True)
+    else:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    return 128 - rc if rc < 0 else rc
 
 
 def main(args):
     utf8_streams.force_utf8_streams()
+    if args[0] == "--":
+        return run_command(args[1:])
     verdict = _nowindow.load_verdict()
     script = args[-1]
     argv = command(args[0] if len(args) == 2 else None, script)

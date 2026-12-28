@@ -554,6 +554,16 @@
       "note": "The owner can set cleanupPeriodDays; 30 is the value when none is set."
     },
     {
+      "id": "ui-wait-hang-seconds",
+      "value": 540,
+      "unit": "s",
+      "imposer": "the hang stop's window, measured on CI runs",
+      "source": "Nine tenths of the number the hang stop holds (HANG_SECONDS_DEFAULT, hooks/_nowindow.py), which is 2 x the longest silent gap, 291.1 s, over n = 150 jobs in 10 green push runs (decision hang-stop, read 2026-11-23).",
+      "date": "2026-11-23",
+      "source_kind": "outside-measured",
+      "note": "Seconds one wait of an app's UI tests may last before it reads as a hang (UIWait.hang in skills/ios-apps/templates/native/__APP__UITests/UIWait.swift.tmpl). Each app commits an equal copy, which the ios probe compares. Below the hang stop, so a failed wait names what was missing before the stop ends the run. Derived from the CI window: no UI test run was measured for it."
+    },
+    {
       "id": "windows-cmdline-chars",
       "value": 32767,
       "unit": "chars",

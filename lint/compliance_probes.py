@@ -19,6 +19,14 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
+    python3 lint/compliance_probes.py fixed-wait <child root>
+    python3 lint/compliance_probes.py stale-cites <child root>
+    python3 lint/compliance_probes.py artifacts <child root>
+    python3 lint/compliance_probes.py lists <child root>
+    python3 lint/compliance_probes.py secrets <child root>
+    python3 lint/compliance_probes.py scripts <child root>
+    python3 lint/compliance_probes.py markers <child root>
+    python3 lint/compliance_probes.py map <child root>
     python3 lint/compliance_probes.py tool-versions <child root>
     python3 lint/compliance_probes.py suites <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
@@ -50,6 +58,9 @@ design: screen readiness against docs/design/. The shoot config names the screen
   shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. One token
   file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. ui copy:
   ste_lint reads the text of every app screen file (lint/ui_suffixes.py screen_files). Each item has its own grade.
+  It reads the strings a text sink takes in plain .js and .ts, and grades a gap for each app screen file that an
+  exclude, a .ste setting or a ste-disable mark hides. An own command that takes the picture itself beside the shoot
+  config is partial. An own copy of a tool in bin/, by its base name, is a gap; a renamed copy passes.
 lanecap: a guessed lane cap in a brief or a plan (rule parallelism-no-guessed-lane-cap). A line that
   cites its owner or ruling source, "(owner, ...)" or "owner ... <date>", passes. A cap inside a pair
   of quotes is cited, and passes. With no hit, a brief or plan file that cannot be read makes the group unknown.
@@ -63,8 +74,9 @@ playwright: a Playwright install that also runs apt (`--with-deps`, `install-dep
 ios: drift from the iOS standard of skills/ios-apps, one item per line: the make targets, the ship
   path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests (one gap line
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
-  label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
-  shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
+  label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile, an action
+  file or a shell script sets `-collect-test-diagnostics never`), account IDs in the repo, and `ui wait` (each tracked
+  UIWait.swift of an app with UI tests equals the skill's template but for line ends; it warns and never grades a miss). A repo with no
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
@@ -84,6 +96,8 @@ words: each retired word in a checked repo, one item per line: `  <word>: <file>
   the child's own GLOSSARY.md, at its root, spans a retired word, as a claude-settings term does. A child
   term that repeats a claude-settings term, or is the retired word itself, does not. It is an item at its
   GLOSSARY.md line, unless the word is tagged (this sense). An unreadable child GLOSSARY.md makes the group unknown. After WORDS_DEADLINE
+  The retired names (the glossary's `## Retired names` table) are read over the whole tree too, in code and rule
+  files, with no base and under strict, which counts each one. After WORDS_DEADLINE
   seconds the group is `unknown - stopped at <file>, N of M read`. That limit is a bandaid for file shapes
   the read is not yet fast on.
 supersede: text in the child that departs from a shared rule and names no known exemption. It reads the files that
@@ -227,6 +241,10 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   What cannot be read is unknown. A child whose CI waits for compliance (ci_off) is judged on `needs:`, inputs and
   `continue-on-error` alone. One whole call passes; else the faults of the call with the fewest gaps are printed.
   claude-settings is n/a.
+  action-pins, checkout-creds, pipe-exit, fetch-depth: audit items 8, 9, 14 and 16 of skill ci-hygiene, over every
+  tracked workflow and action.yml. pipe-exit also reads each shell script that a `run:` step calls by a path, one level
+  down, and a sourced one with the step's pipefail. fetch-depth asks only that a comment in reach speaks of the history; a person judges whether it is right. Not
+  seen: scripts called by scripts, make recipes, npm scripts, paths in other variables, the text of `bash -c '...'`.
   rollup, on the raw text: each all_jobs_passed_rules.child_problems line is a gap, or unknown when child_unread holds it
   or `on:` cannot be read. The shared action's step with no `workflow:` is a gap: the child's own CI would not check its
   needs:. claude-settings is n/a. Not seen: a left-out job that runs only on merge_group, and a job written as
@@ -256,11 +274,28 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   each composite `run:` step needs the line in its own `shell:`, a `timeout-minutes` on its step is a gap, and its
   `run:` step needs the job's CI_DOWNLOADS `uses:`. A job with an `actions/checkout` step, a `run:` step or not, is a
   gap unless git's silence stop is set for that step (ci_silence_stop). A checkout inside a local action is not read.
-  A missing action file or a `uses:` expression is unknown. Unknown: a shell that is an expression or a block scalar, and a workflow
-  or job that is not read. Exit
+  A missing action file or a `uses:` expression is unknown. A time cap in a command is a gap too: a `timeout` or `gtimeout`
+  with a duration other than 0 before a command, in a `run:` step (a local action's too) or in a tracked shell script that
+  the step names, one level down; `--global-timeout` of a Playwright command; and `globalTimeout` in a tracked Playwright
+  config. A server probe (curl that keeps nothing, `wget --spider`, nc, /dev/tcp, pg_isready, a ping) that a loop which
+  sleeps tries again, or that waits in an inline loop, is no cap. In a file that
+  TEST_PATH matches, only a cap on a command that tests or builds counts. Not read: caps in make recipes, npm scripts and
+  Python or Node `timeout=`, scripts that scripts call, scripts named through a variable (`$GITHUB_WORKSPACE/x.sh`,
+  `$GITHUB_ACTION_PATH/x.sh`), a cap held in a variable (`$TMO cmd`) and a PowerShell step. Unknown: a shell that is an
+  expression or a block scalar, and a workflow or job that is not read. Exit
   1 on any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
   reads itself, rulesets, branch protection, a remote reusable workflow, a remote action's steps, and a local action
   that no job uses.
+  scope-flag (skill ci-hygiene, steps 3, 16 and 19), in the needed jobs of a workflow that holds the rollup: a job or a
+  step that runs a check, whose `if:` reads a step or job output, on a push, a `schedule` run and a `workflow_dispatch`
+  run of a workflow that has that trigger. A gap when the value the scope script leaves there by default turns it off.
+  ci_written_flag reads that value: only an `if` on the event's name picks its arm, and any other block is skipped, which
+  leaves the value unread where the block may change one that is off. A push
+  branch that sets 'false' passes and is named. A test that stays off for every value but 'false' is off by the event and
+  is not judged. An output that nothing shows how to read is unknown, unless the test runs when it is empty: then the
+  pass line says so. A step or job that a failed scope job turns off is a gap where the rollup does not need that job; a
+  whole job that skips is none where the shared all-jobs-passed action fails on it (no `scope-skips` name).
+  Not read: a script that the scope step calls, a value set through GITHUB_ENV, and `paths:` and `branches:` filters.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Under `strict` alone,
   the files of the child's `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row
@@ -283,6 +318,48 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
   because, until or since, in at least four words), is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
+fixed-wait: a warning group: `strict` and `parent` print its findings and count none. Each file of the child's whole
+  tree with a fixed wait, one item per file with the count per category and the first line. lint/find_time_pinned.py
+  chooses the files and judges them, and the group grades what its `--check` fails on (CHECK_FAILS): a `sleep`, an
+  `elapsed-assert` or a `retry`; and a `ui-wait`, a UI wait whose bound is not `UIWait.hang` (the finder's docstring
+  says which waits are UI waits), which `--check` allows. A hang guard (`wait-cap`, `test-cap`) and a finding that `time-pinned-ok` keeps are
+  no gap. A file it cannot read makes the group unknown unless a gap stands. A child where it reads no file is n/a.
+stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
+  one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
+  new place is known (STALE003 <cite> moved to <path>): git renamed it there, or the one tracked file of its name holds
+  like content. Not counted: a path with `...`, a new place named notes.md or README.md, a dead path with no new place, one
+  whose only match is a file of its name (shown as `no such file`), a line that also names the new path or its folder, a
+  dead path on a line marked `ste-disable-line STALE001` or STALE003, a cite in a code fence or a CHANGELOG, and a cite on
+  a page under a dated folder, save a line anchor past a file of that page's own folder, and a cite of a file moved in
+  that folder (a file there of the cite's name is its new place with no move in git only where the cite names that
+  folder or holds its date, or the page is `<stem>-notes.md` for a cite of `<stem>` with any ending). n/a: no tracked .md. A git or file read that fails is unknown.
+artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cite in a decision or a debt, by
+  lint/check_artifact_cites.py `check`, one item per find. A find in a roadmap step is shown and not counted. With no
+  record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
+lists: a list or a value that two product files of the child spell, by lint/check_copied_lists.py `scan_all`, one
+  `  <path> line <n>: gap - held by <home>:<line>` item each. A test, fixture, snapshot or records/ file is neither copy
+  nor home, and neither is a generated file (.gitattributes, or its own first lines say so). A name of GitHub's workflow
+  syntax is none, nor is the argument vector of a program. A copy-of marker or a JSON_KEPT row that no longer holds is
+  not read. n/a: no tracked .py, .json or workflow file. A file that
+  does not read is unknown.
+secrets: a secret in a tracked file (decision public-paths-no-scrub), one item line per file: a base name that
+  guard_env.names_secret_file takes, or a private-key header whose first line after it, armor fields and blank lines
+  aside, opens with 60 or more base64 characters. It prints the path and the line number, never the text. An empty
+  file with such a name under a test path passes. A binary file, a link and a submodule are judged by name only. A
+  file that cannot be read makes the group unknown, unless a gap stands.
+scripts: tracked scripts against three rules, one item line per file. Each JavaScript, TypeScript and Python file:
+  guard_browser.file_hits, with the text of its relative imports added (for Python, the modules beside it too), shell
+  files left out. Each shell script, Makefile recipe line, package.json script and `run:` block: the machine-wide
+  kill reads of hooks/guard_kill.py. The same, `run:` blocks aside: guard_rm_var.rm_after_cd_hits, and a `set -e`
+  before the `cd` passes. A delete after a `cd` in a `run:` block is left out, since GitHub's default `bash -e` stops
+  at a failed `cd`. Known limit: a `run:` block with its own `shell:` that has no `-e` is not read for it either.
+  Not read: a `run:` value that goes on over plain lines, a recipe after `;` on the rule line, and output thrown away.
+  n/a with no script. A file that cannot be read makes the group unknown, unless a gap stands.
+markers: a full triplet of conflict markers in one committed file (decision commit-refuses-conflict-markers), by the
+  reads of hooks/guard_merge.py over `git diff --check` from the empty tree to HEAD. A git call that did not run is
+  unknown. Not read: a file that git takes as binary.
+map: skills/plain-english-map/scripts/map-check.mjs of this checkout, run in the child (rule tokens-read-map-first).
+  No tracked map.config.json is n/a. Exit 1 is a gap. No node, no typescript, a hang or another exit is unknown.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source.
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision
@@ -310,7 +387,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   One line per miss or unknown, then one per `n/a` and `ran` reading, then `strict: fail - ...` (exit 1, any miss),
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
-tool-versions: the versions a child states, against what its CI sets (debt child-tool-versions, decision tool-pins). Homes
+tool-versions: the versions a child states, against what its CI sets (decision tool-pins). Homes
   are the root `.tool-versions`, `.python-version`, `.nvmrc` and `.node-version`; a root package.json `engines.node` is a
   floor that must allow the node home. It reads `<tool>-version` and `<tool>-version-file` on each step's `with:` and each
   job's workflow call, in workflows and action files: a literal, a list, `matrix.K`, `env.K`, an input's `default:`; an
@@ -353,9 +430,11 @@ import io
 import itertools
 import json
 import os
+import pathlib
 import posixpath
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -377,21 +456,30 @@ import layout  # noqa: E402  the one home of every kind's path
 import git_reads  # noqa: E402  the one home of the shallow probe (hooks/git_reads.py)
 import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
+import swift_scan  # noqa: E402  the one home of the Swift reader (lint/swift_scan.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
-from ui_suffixes import SCREEN_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
-from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
+from ui_suffixes import SCREEN_SUFFIXES, SCRIPT_UI_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
+from shared_names import LOCK_FILES, SETTINGS_REPO, config_dir  # noqa: E402  the one home of the lock files, the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
+from guard_core import WRAPPER_VALUE_FLAGS, _walk_wrappers, _wrapper_flags  # noqa: E402  the one home of a command wrapper's flags
+from guard_paths import WORKFLOW_WRAPPERS  # noqa: E402  the one home of `xvfb-run`'s value flags
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
 from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy command (the CPU brake's read)
-from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
+from guard_env import SUBSTITUTION_PLACE_RE, _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the rollup job's name (hooks/required_check.py)
 from workflow_steps import ci_block, ci_list, ci_triggers, ready_job_groups, uncommented  # noqa: E402  the one home of the reader of a workflow's lines, `on:` and readyChecks names
 from workflow_steps import job_block, job_ids  # noqa: E402  the same home: a workflow's jobs
+from workflow_steps import block_scalar, drop_comment  # noqa: E402  the same home: a `run:` value's text
+from guard_env import names_secret_file, substitution_commands  # noqa: E402  the one secret-name list and `$(...)` read
+import guard_browser  # noqa: E402  the one home of a browser launch with no mock keychain
+import guard_kill  # noqa: E402  the one home of a machine-wide kill
+import guard_merge  # noqa: E402  the one home of the conflict-marker reads
+import guard_rm_var  # noqa: E402  the one home of a delete after a cd
 from workflow_steps import BLOCK_HEADER  # noqa: E402  the same home: a line that opens a block scalar
 from workflow_steps import FOLD_MARK as CI_FOLD_MARK, scalar_value as ci_scalar, step_inputs  # noqa: E402  the same home: a step's values
 
@@ -414,8 +502,6 @@ SCREENSHOT_SCRIPT = re.compile(r"(^|/)[^/]*(screenshot|shoot)[^/]*\.(sh|mjs|js|t
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|spec)/|(^|/)test_[^/]*$|\.(test|spec)\.[^/]+$", re.I)
 # The files the `waiter-loops` reading covers, tests aside: CI files and tool scripts, where a session or a job waits.
 WAITER_FILES = re.compile(r"^(\.github/workflows/|scripts/|tools/|bin/|Makefile$)|\.sh$|(^|/)action\.ya?ml$")
-# A source may say what "is generated from this file"; that is no claim about itself.
-GENERATED = re.compile(r"(?<!not )\bgenerated\b(?!\s+from\s+this\s+file)|\bdo not edit\b", re.I)
 MAKE_TARGET = re.compile(r"^(screenshot|shoot)[\w-]*\s*:", re.M)
 NUM = r"(\d+|one|two|three|four|five|six)"
 RANGE = NUM + r"( ?(-|to|or) ?" + NUM + r")?"
@@ -459,6 +545,13 @@ def read(root, rel, encoding="utf-8"):
             return handle.read()
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def text_of(raw):
+    """The text of a file's bytes, its bad bytes replaced, or None for a binary file."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", "replace")
+    return None if b"\0" in raw else raw.decode("utf-8", "replace")
 
 
 def finish(group, lines, verdict, code):
@@ -725,20 +818,119 @@ def shoot_steps_ok(steps):
     return isinstance(steps, list) and bool(steps) and all(step_ok(s) for s in steps)
 
 
+# A dot folder holds a tool's copy (a vendored skill), and these folders hold another's code or a build's output: none
+# is the repo's own.
+NOT_OWN = re.compile(r"(^|/)(\.|node_modules/|vendor/|third_party/|dist/)")
+# The same for a read of what someone writes, where a repo's own dot folder counts (.github/, .githooks/, .claude/hooks/):
+# only a dot folder that holds a copy of a tool, or a build's output, is left out.
+TOOL_COPY = re.compile(r"(^|/)(\.(claude|agents|codex|cursor|gemini)/(skills|plugins|worktrees)/|\.github/skills/"
+                       r"|\.(yarn|venv|build)/|node_modules/|vendor/|third_party/|dist/)")
+# A file's own claim that a tool wrote it, as a comment or as a JSON key. A bare "generated" or "do not edit" is none:
+# a generator, a file that only names what it reads, and a list that asks for care are written by hand.
+SAYS_GENERATED = re.compile(
+    r"^\W*(?:(?:this|the) (?:file|module|page) (?:is|was) )?(?:auto[- ]?|@)?generated\b(?: (?:by|from)\b|[ \t.*/>-]*$)"
+    r"|@generated\b|\bthis file (?:is|was) (?:auto[- ]?)?generated\b"
+    r"|\bgenerated\b.*\bdo not (?:hand[- ])?edit\b|\bdo not (?:hand[- ])?edit\b.*\bgenerated\b"
+    r"""|"_?generated(?:_?by)?"\s*:|"(?:_?comment|//|\$comment)"\s*:\s*"generated\b""", re.I | re.M)
+
+
+def says_generated(text):
+    """True when the first lines of `text` say that the file is generated."""
+    return bool(SAYS_GENERATED.search(re.match(r"(?:.*\n?){0,5}", text).group(0)[:2000]))
+
+
+def hand_written(root, rel):
+    """False for a file that nobody writes by hand: a tool's copy (TOOL_COPY), a lock file, a minified file, or one
+    that says it is generated."""
+    at = rel.rfind("/") + 1
+    name = rel[at:]
+    # the folders only: a dot file at hand, such as .zshrc, is the repo's own
+    if TOOL_COPY.search(rel[:at]) or name in LOCK_FILES or ".min." in name.lower():
+        return False
+    return not says_generated(read(root, rel) or "")
+
+
+TAKES_PICTURE_COMMAND = r"\bplaywright\s+screenshot\b|\bsimctl\s+io\s+\S+\s+screenshot\b"
+OWN_COMMAND = re.compile(TAKES_PICTURE_COMMAND)
+TAKES_PICTURE = re.compile(r"\.screenshot\(|--screenshot\b|\bscreencapture\b|" + TAKES_PICTURE_COMMAND)
+COMMENT_LINE = re.compile(r"^\s*(?:#|//|/?\*).*$", re.M)
+
+
+def takes_picture(text):
+    """True when `text`, whole-line comments aside, takes a picture itself and leaves it to no shared tool."""
+    return bool(TAKES_PICTURE.search(COMMENT_LINE.sub("", text)))
+
+
 def own_screenshot_command(root, files):
-    # A dot folder holds a tool's copy (a vendored skill), not the repo's own command.
-    found = [f for f in files if SCREENSHOT_SCRIPT.search(f) and not TEST_PATH.search(f)
-             and not re.search(r"(^|/)(\.|node_modules/|vendor/)", f)]
+    """([(name, its text)] of the repo's own screenshot commands, the files that cannot be read)."""
+    found, unread = [], []
+    for rel in files:
+        if SCREENSHOT_SCRIPT.search(rel) and not TEST_PATH.search(rel) and not NOT_OWN.search(rel):
+            text = read(root, rel)
+            if text is None:
+                unread.append(rel)
+            found.append((rel, text or ""))
     for make in ("Makefile", "makefile", "GNUmakefile"):
         text = read(root, make) if make in files else None
         if text:
-            found += ["%s target %s" % (make, m.group(0).rstrip(": ")) for m in MAKE_TARGET.finditer(text)]
-    for pkg in (f for f in files if f == "package.json" or f.endswith("/package.json")):
-        try:
-            scripts = json.loads(read(root, pkg) or "{}").get("scripts") or {}
-        except (ValueError, AttributeError):
+            for m in MAKE_TARGET.finditer(text):
+                recipe = itertools.takewhile(lambda line: line.startswith("\t") or not line, text[m.end():].split("\n")[1:])
+                found.append(("%s target %s" % (make, m.group(0).rstrip(": ")), "\n".join(line.lstrip("\t@-+") for line in recipe)))
+    for flow in (f for f in files if WORKFLOW.search(f)):
+        text = read(root, flow)
+        if text is None:
+            unread.append(flow)
             continue
-        found += ["%s script %s" % (pkg, k) for k in scripts if re.search("screenshot|shoot", k, re.I)]
+        ran = "\n".join(line for line in uncommented(text) if not STEP_NAME.match(line) and OWN_COMMAND.search(line))
+        if ran:
+            found.append(("%s run line" % flow, ran))
+    for pkg in (f for f in files if (f == "package.json" or f.endswith("/package.json"))
+                and not TEST_PATH.search(f) and not NOT_OWN.search(f)):
+        text = read(root, pkg)
+        try:
+            scripts = json.loads("?" if text is None else text or "{}").get("scripts") or {}
+            for key in scripts:
+                command = str(scripts[key])
+                started = [posixpath.normpath(posixpath.join(posixpath.dirname(pkg), word.strip("\"'"))) for word in command.split()]
+                pictures = [body for rel in started if rel in files and not TEST_PATH.search(rel) and not NOT_OWN.search(rel)
+                            for body in [read(root, rel) or ""] if takes_picture(body)]
+                if pictures or OWN_COMMAND.search(command) or re.search("screenshot|shoot", key, re.I):
+                    found.append(("%s script %s" % (pkg, key), "\n".join([command] + pictures)))
+        except (ValueError, AttributeError, TypeError):
+            unread.append(pkg)
+    return found, unread
+
+
+SHARED_TOOLS = os.path.join(os.path.dirname(HERE), "bin")
+# The tools of bin/ that a child would write its own copy of (decisions shoot-is-one-shared-command, shared-screen-check,
+# duo-fold-tool, ios-ship-is-one-shared-tool). Every other name there, such as merge or mail, is an everyday word.
+COPIED_TOOLS = ("duo-fold", "ios-ship", "screen-check", "shoot")
+TOOL_FOLDERS = re.compile(r"(^|/)(scripts|tools|bin)/")
+SCRIPT_TOOL_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".swift")
+
+
+def own_shared_tools(root, files):
+    """The tracked scripts, tests aside, that take the base name of a tool in COPIED_TOOLS: an own copy of it. Known
+    limit: a renamed copy passes. A module that shares a name, such as src/merge.ts, is no script: it has no shebang and sits in
+    no tool folder."""
+    import check_glossary  # the one home of the script suffixes and their comment styles
+    shells = tuple(s for s, lang in check_glossary.SCRIPT.items()
+                   if lang in (check_glossary.SH, check_glossary.PS, check_glossary.BAT)) + (".zsh",)
+    try:
+        names = {os.path.splitext(n)[0] for n in os.listdir(SHARED_TOOLS) if os.path.isfile(os.path.join(SHARED_TOOLS, n))}
+    except OSError as err:
+        raise CannotRun("the shared tools cannot be listed: %s" % err)
+    if set(COPIED_TOOLS) - names:
+        raise CannotRun("bin/ holds no %s, which COPIED_TOOLS names" % ", ".join(sorted(set(COPIED_TOOLS) - names)))
+    found = []
+    for rel in files:
+        stem, suffix = os.path.splitext(rel.rsplit("/", 1)[-1])
+        if stem not in COPIED_TOOLS or TEST_PATH.search(rel) or NOT_OWN.search(rel) or rel.startswith("docs/"):
+            continue
+        suffix = suffix.lower()
+        if (suffix in shells or (suffix in SCRIPT_TOOL_SUFFIXES and TOOL_FOLDERS.search(rel))
+                or (suffix in ("",) + SCRIPT_TOOL_SUFFIXES and (read(root, rel) or "").startswith("#!"))):
+            found.append(rel)
     return found
 
 
@@ -769,18 +961,22 @@ def ui_copy_grade(root, files):
     crashed, or a screen kind with no reader. n/a: no app screen file."""
     try:
         shown = screen_files(root, files)
+        scripts = own_scripts(root, files)
         kinds = unread_kinds(root, files)
-        if not shown:
+        if not shown and not scripts:
             return "n/a", "no app screen file" + ("; no reader covers %s" % ", ".join(kinds) if kinds else "")
         import ste_lint  # lazy: only a child with screen files loads the lint
-        linter = ste_lint.Linter(ste_lint.load_config(root))
+        config = ste_lint.load_config(root)
+        if config.get("_error"):  # the defaults would stand in for settings that no one read
+            return "unknown", "%s cannot be read: %s" % (os.path.basename(config["_path"]), one_line(config["_error"]))
+        linter = ste_lint.Linter(config)
     except Exception as err:
         return "unknown", "the screen text lint did not run: %s" % one_line(str(err))
     unnamed = ". No reader covers %s" % ", ".join(
         ["text that .js or .ts code builds", "text in braces", ".astro front matter"] + kinds)
     errors, unread = [], []
-    for rel in shown:
-        if not has_reader(rel):
+    for rel in shown + scripts:
+        if rel not in scripts and not has_reader(rel):
             unread.append("%s: no reader for %s" % (rel, os.path.splitext(rel)[1].lower()))
             continue
         try:
@@ -796,7 +992,70 @@ def ui_copy_grade(root, files):
         return "gap", why + ("; not read: %s" % "; ".join(unread) if unread else "") + unnamed
     if unread:
         return "unknown", "%d file(s) not read: %s" % (len(unread), "; ".join(unread)) + unnamed
+    if not shown:
+        return "n/a", "no app screen file, and no script sets screen text with an error" + unnamed
     return "pass", "%d screen file(s) read, 0 errors%s" % (len(shown), unnamed)
+
+
+def own_scripts(root, files, excluded=True):
+    """The app's plain .js and .ts files that someone writes: a text sink in one sets screen text. `excluded` False keeps
+    the paths .ste-lint-exclude names."""
+    return [f for f in app_files(root, files, excluded) if f.lower().endswith(SCRIPT_UI_SUFFIXES)
+            and not NOT_OWN.search(f) and not f.lower().endswith(".d.ts") and hand_written(root, f)]
+
+
+def hidden_screen_copy(root, files):
+    """([(entry, screen file)] of each thing that hides screen text from the lint, [hidden scripts that cannot be read]).
+    Such a thing is an .ste-lint-exclude entry, a .ste setting that excludes a file or turns a rule off, or a ste-disable
+    mark. One that hides no error in a screen file by a rule or a mark, or no screen file by a path, is none. A plain
+    script counts only where it hides an error."""
+    import ste_lint  # lazy, as in ui_copy_grade
+    import stale_cites
+    shown = screen_files(root, files)
+    every = screen_files(root, files, excluded=False)
+    hidden = []
+    entries = stale_cites.exclude_entries(root)
+    for rel in every:
+        if rel not in shown:
+            hidden += [(entry, rel) for entry, rx in entries if rx.match(rel)][:1]
+    config = ste_lint.load_config(root)
+    name = os.path.basename(config.get("_path") or ".ste.json")
+    linter = ste_lint.Linter(config)
+    whole = ste_lint.Linter(dict(config, disable=[], enable=[]))
+    def set_excludes(rel):
+        return [("%s (%s)" % (pattern, name), rel) for pattern in config.get("exclude") or []
+                if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(os.path.basename(rel), pattern)][:1]
+
+    for rel in shown:
+        hidden += set_excludes(rel)
+    scripts = own_scripts(root, files)
+    unread = []
+    for rel in own_scripts(root, files, excluded=False):
+        by_path = set_excludes(rel) if rel in scripts else [(entry, rel) for entry, rx in entries if rx.match(rel)][:1]
+        if not by_path:
+            continue
+        try:
+            found = whole.check_ui(rel, ste_lint.read_ui_text(os.path.join(root, *rel.split("/"))), marks=False)
+        except Exception:  # ui_copy_grade reads no hidden file, so it is named here
+            unread.append(rel)
+            continue
+        if any(f.severity == "error" for f in found):
+            hidden += by_path
+    for rel in shown + scripts:
+        if not (has_reader(rel) or rel.lower().endswith(SCRIPT_UI_SUFFIXES)):
+            continue
+        try:
+            text = ste_lint.read_ui_text(os.path.join(root, *rel.split("/")))
+            if linter.enabled >= whole.enabled and "ste-disable" not in text:
+                continue  # nothing can hide in it, so it is not linted again
+            unmarked = [f for f in whole.check_ui(rel, text, marks=False) if f.severity == "error"]
+            marked = {(f.line, f.code) for f in whole.check_ui(rel, text) if f.severity == "error"}
+        except Exception:  # ui_copy_grade names the file it cannot read
+            continue
+        hidden += [("%s (%s)" % (code, name), rel) for code in sorted({f.code for f in unmarked} - linter.enabled)]
+        hidden += [("ste-disable mark for %s on line %d" % (f.code, f.line), rel)
+                   for f in unmarked if (f.line, f.code) not in marked]
+    return hidden, unread
 
 
 def probe_design(root):
@@ -818,15 +1077,20 @@ def probe_design(root):
         item("screens named", "pass", "%d route(s) in %s" % (len(config["routes"]), SHOOT_CONFIG))
         for key in ("sizes", "themes"):
             item(key + " named", "pass", ("%s in %s" % (config[key], SHOOT_CONFIG)) if key in config else "shoot's default")
-    own = own_screenshot_command(root, files)
-    if config is not None:
+    own, lost = own_screenshot_command(root, files)
+    beside = [name for name, text in own if takes_picture(text)] if config is not None else []
+    if beside:
+        item("screenshot command", "partial", "own command beside %s: %s" % (SHOOT_CONFIG, "; ".join(beside)))
+    elif lost and (config is not None or not own):
+        item("screenshot command", "unknown", "%s cannot be read" % ", ".join(lost))
+    elif config is not None:
         item("screenshot command", "pass", "the shared shoot reads %s" % SHOOT_CONFIG)
     elif own and why.startswith("no "):
-        item("screenshot command", "partial", "own command, not the shared shoot: %s" % "; ".join(own))
+        item("screenshot command", "partial", "own command, not the shared shoot: %s" % "; ".join(n for n, _ in own))
     else:
         item("screenshot command", "gap", why if not why.startswith("no ") else "none found")
     tokens = [f for f in files if TOKEN_FILE.match(f.rsplit("/", 1)[-1]) and not TEST_PATH.search(f)]
-    sources = [f for f in tokens if not GENERATED.search((read(root, f) or "")[:400])]
+    sources = [f for f in tokens if not says_generated(read(root, f) or "")]
     if len(sources) == 1:
         item("token file", "pass", "%s%s" % (sources[0], "" if len(tokens) == 1 else ", plus %d generated" % (len(tokens) - 1)))
     elif not sources:
@@ -834,6 +1098,22 @@ def probe_design(root):
     else:
         item("token file", "partial", "%d token sources: %s" % (len(sources), ", ".join(sources)))
     item("ui copy", *ui_copy_grade(root, files))
+    try:
+        hidden, unread = hidden_screen_copy(root, files)
+    except Exception as err:
+        item("ui copy", "unknown", "what hides screen text cannot be read: %s" % one_line(str(err)))
+        hidden, unread = [], []
+    if unread:
+        item("ui copy", "unknown", "what hides screen text cannot be read: %s" % ", ".join(unread))
+    for entry, rel in hidden:
+        item("ui copy", "gap", "%s hides screen file %s" % (entry, rel))
+    if not is_settings(root, live_anchors()):  # claude-settings is the tools' home
+        copies = own_shared_tools(root, files)
+        for rel in copies:  # the path ends the line, so a reader can take it whole
+            grades.append("gap")
+            lines.append("  own shared tool: gap - %s" % rel)
+        if not copies:
+            item("own shared tool", "pass", "no script takes the name of a tool in bin/")
     worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
     return finish("design", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
@@ -1324,6 +1604,9 @@ def probe_playwright(root):
 
 IOS_TARGETS = ("phone", "testflight", "native-check")
 WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
+# The one home of the UI tests' wait bound: each app commits an equal copy of it.
+IOS_UI_WAIT = os.path.join(os.path.dirname(HERE), "skills", "ios-apps", "templates", "native", "__APP__UITests",
+                           "UIWait.swift.tmpl")
 PBXPROJ = re.compile(r"(^|/)[^/]+\.xcodeproj/project\.pbxproj$")
 XCODEGEN = re.compile(r"(^|/)project\.yml$")
 SWIFT_VERSION = re.compile(r"\bSWIFT_VERSION\s*[:=]\s*\"?([0-9][0-9.]*)")
@@ -1827,6 +2110,48 @@ def ios_sources(root, files):
             [f for f, text in specs.items() if text is None])
 
 
+def file_bytes(path):
+    """The bytes of the file at `path` with CRLF read as LF, so a checkout's line ends are no difference; None when
+    it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read().replace(b"\r\n", b"\n")
+    except OSError:
+        return None
+
+
+def swift_code(source):
+    """`source`, a Swift file's text, without its comments and the text of its strings."""
+    source = source.replace("\r\n", "\n")
+    comments, strings = swift_scan.scan(source)
+    kept, done = [], 0
+    for start, end in sorted(comments + [span for literal in strings for span in literal.spans]):
+        kept.append(source[done:start])
+        done = end
+    return "".join(kept + [source[done:]])
+
+
+def ui_wait(root, files):
+    """(grade, why) of the `ui wait` item, or None for an app with no UI tests: a tracked Swift file whose code names
+    XCUIApplication. The grade is `pass` or `warning`, never a miss."""
+    swift = [f for f in files if f.endswith(".swift")]
+    sources = {f: read(root, f) for f in swift}
+    lost = [f for f, source in sources.items() if source is None]
+    if not any(source is not None and "XCUIApplication" in swift_code(source) for source in sources.values()):
+        return ("warning", "%s cannot be read, so whether the app has UI tests is unknown" % ", ".join(lost)) if lost else None
+    home = file_bytes(IOS_UI_WAIT)
+    if home is None:
+        return "warning", "the template UIWait.swift.tmpl of skill ios-apps cannot be read, so no copy is compared"
+    copies = {f: file_bytes(os.path.join(root, *f.split("/"))) for f in swift if f.split("/")[-1] == "UIWait.swift"}
+    if not copies:
+        return "warning", "the UI tests hold no UIWait.swift; copy the UIWait.swift.tmpl of skill ios-apps"
+    off = ["%s %s" % (f, "cannot be read" if data is None else "differs from the template of skill ios-apps")
+           for f, data in copies.items() if data != home]
+    if off:
+        return "warning", "; ".join(off)
+    return "pass", "%s equals the template of skill ios-apps" % ", ".join(copies)
+
+
 def newer_xcode(label):
     """True for a preview image `xcode-<N>` whose Xcode major is greater than the pinned image's."""
     major = label[len("xcode-"):]
@@ -1872,6 +2197,15 @@ def sdk_statement(root, files, flows, label):
     return None, lost
 
 
+ACTION_FILE = re.compile(r"(^|/)action\.ya?ml$")
+
+
+def shell_script(path):
+    """True when the file's first line is a shell's shebang. A Python or node script is none: its text may only show a run."""
+    import check_comment_narration  # lazy: the one home of the interpreter a shebang names
+    return check_comment_narration.shebang_word(path) in INLINE_SCRIPT_SHELLS
+
+
 def probe_ios(root):
     files = tracked(root)
     pbx, specs, lost_specs = ios_sources(root, files)
@@ -1883,8 +2217,12 @@ def probe_ios(root):
     flows = [f for f in files if WORKFLOW.search(f)]
     packages = [f for f in files if f == "Package.swift" or f.endswith("/Package.swift")]
     scripts = [f for f in files if f == "Makefile" or f.endswith(".sh")]
+    # The other files that run a test: a composite action, and a shell script with no .sh name.
+    shells = [f for f in files if f not in scripts and f not in flows
+              and (ACTION_FILE.search(f) or shell_script(os.path.join(root, *f.split("/"))))]
+    makes = [f for f in files if f.endswith(".mk") and not NOT_OWN.search(f)]  # a Makefile includes them
     raw = {f: read(root, f) for f in files if f in pbx or f in flows or f in packages or f in scripts
-           or f == "tools/ios-ship.json" or XCSCHEME.search(f)}
+           or f in shells or f in makes or f == "tools/ios-ship.json" or XCSCHEME.search(f)}
     # A scheme that cannot be read is not named here: a run that needs it stays a `slow tests` gap.
     unread = lost_specs + [f for f, t in raw.items() if t is None and not XCSCHEME.search(f)]
 
@@ -2017,9 +2355,19 @@ def probe_ios(root):
     if not slow:
         item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label", flows + lost_specs)
     # Each run of xcodebuild test, split at `&&`, `;` and `|`, needs the flag itself. sim-test adds its own.
-    runners = [f for f in files if f in scripts or f in flows]
-    diag = [f for f in runners if lacks_diagnostics("\n".join(uncommented(
-        expand_make_vars(raw[f] or "") if f == "Makefile" else raw[f] or "")), f == "Makefile")]
+    runners = [f for f in files if f in scripts or f in flows or f in shells or f in makes]
+    # A .mk file may take the flag from a variable of the Makefile that includes it.
+    shared = [line for line in MAKE_CONTINUATION.sub(" ", makefile or "").splitlines() if MAKE_VAR.match(line)]
+
+    def as_run(f):
+        body = raw[f] or ""
+        if f == "Makefile":
+            body = expand_make_vars(body)
+        elif f in makes:
+            body = "\n".join(expand_make_vars("\n".join(shared + [body])).splitlines()[len(shared):])
+        return "\n".join(uncommented(body))
+
+    diag = [f for f in runners if lacks_diagnostics(as_run(f), f == "Makefile" or f in makes)]
     item("test diagnostics", "gap" if diag else "pass",
          "%s runs xcodebuild test without -collect-test-diagnostics never" % ", ".join(diag) if diag
          else "every xcodebuild test run sets -collect-test-diagnostics never", runners)
@@ -2040,6 +2388,13 @@ def probe_ios(root):
              "; ".join(ids + overrides) + "; the default home is ~/.config/ios-ship/account.json", named)
     else:
         item("account ids", "pass", "none in the repo", named)
+    waits = ui_wait(root, files)
+    if waits:
+        grade, why = waits
+        if grade == "warning":  # beside the grades, so it changes neither the verdict nor the exit code
+            lines.append("  ui wait: warning - %s" % why)
+        else:
+            item("ui wait", grade, why)
     worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
     return finish("ios", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
@@ -2351,6 +2706,18 @@ INLINE_FLAGS_BUT_SHELLS = INLINE_FLAGS | {"-e", "-p"}  # to a shell these two ar
 ANCHORED = ("/", "~", "$", "`")  # a path that starts so does not hang on the current folder, or cannot be read
 
 
+def ci_unwrap(words):
+    """`words` without each leading `xvfb-run` or `stdbuf` and its flags: wrappers that `resolve_command` does not see
+    through."""
+    while words and basename(words[0]) in ("xvfb-run", "stdbuf"):
+        name, at = basename(words[0]), 1
+        takes = WORKFLOW_WRAPPERS.get(name) or WRAPPER_VALUE_FLAGS[name]
+        while at < len(words) and words[at].startswith("-"):
+            at += 2 if words[at] in takes else 1
+        words = words[at:]
+    return words
+
+
 def script_runs(command, moves=()):
     """(the `cd` targets before it, the script word, the words after it, True for the command word itself, or None for
     the file of a `-m` module) of each script that shell text `command` runs. A `cd` with no target is the target ""."""
@@ -2359,6 +2726,7 @@ def script_runs(command, moves=()):
         tokens = segment_tokens(strip_redirections(segment))
         if tokens is None:
             raise CannotRun("a hook command does not parse as shell (%s)" % HOOK_SETTINGS)
+        tokens = ci_unwrap(tokens)
         inner = nested_script(tokens)  # before the command word: `env -S STRING` names none
         if inner:
             yield from script_runs(inner, moves)
@@ -2388,16 +2756,17 @@ def script_runs(command, moves=()):
                 yield tuple(moves), operand.rstrip(")"), after, None if module else False
 
 
-def relative_scripts(command, files):
-    """The files of `files` that shell text `command` runs by a relative path. A `cd` that leaves the hook's own
-    folder for a place a relative path may be right in ends the read of what follows it."""
+def relative_scripts(command, files, folder=""):
+    """The files of `files` that shell text `command` runs by a relative path. `folder` is the folder it starts in, None
+    when that is not one of the tree. A `cd` that leaves the tree for a place a relative path may be right in ends the
+    read of what follows it."""
     found = []
     for moves, script, _, _ in script_runs(command):
-        if any(not target or target.startswith(ANCHORED) for target in moves):
+        if folder is None or any(not target or target.startswith(ANCHORED) for target in moves):
             continue
         if not script or script.startswith(ANCHORED):
             continue
-        rel = posixpath.normpath(posixpath.join(*moves, script))
+        rel = posixpath.normpath(posixpath.join(folder, *moves, script))
         if rel in files:
             found.append(rel)
     return found
@@ -2442,6 +2811,53 @@ def probe_hookpaths(root):
     if items:
         return finish("hookpaths", items, "out - %d relative script path(s) in hook commands" % len(items), 1)
     return finish("hookpaths", [], "in shape", 0)
+
+
+# strict sets it: a `words` run with a base reads added lines only, so strict reads the retired names over the whole tree.
+RETIRED_WHOLE_TREE = False
+RETIRED_DETAIL = "retired name; use "  # ends the item line of a retired name, which strict counts one each
+CHILD_CODE = (".py", ".zsh", ".psm1", ".swift", ".kt", ".java", ".c", ".h", ".m", ".mm", ".cpp", ".cs", ".go", ".rs",
+              ".rb", ".php", ".lua", ".sql", ".html", ".css", ".scss", ".vue", ".svelte", ".astro", ".bas", ".cls", ".frm")
+CHILD_RULES = re.compile(r"(^|/)CLAUDE\.md$|(^|/)\.claude/rules/")
+CHILD_LEFT = re.compile(r"(^|/)(docs|records)/")  # prose of the past, beside what nobody writes by hand
+OWNER_TIMED = re.compile(r"\bowner\b[^.]*\b\d{1,2}:\d{2}\b", re.I)  # a cite by time of day, beside OWNER_NAMED's date
+DOUBLE_QUOTED = re.compile('"[^"]*"|\u201c[^\u201d]*\u201d')  # never a single quote: an apostrophe opens none
+
+
+def retired_cut(line):
+    """`line` without what may keep a retired name: a marked line, and the owner's quoted words. The cite of the owner
+    stands outside the quotes, so a string that only holds his name keeps nothing."""
+    if "glossary-ok" in line:
+        return ""
+    outside = DOUBLE_QUOTED.sub(" ", line)
+    return outside if OWNER_NAMED.search(outside) or OWNER_TIMED.search(outside) else line
+
+
+def retired_in_child(home, parent):
+    """[(old name, path, line or "-", detail)] of the retired names of the glossary in `parent`, over the code files and
+    the rule files of `home`."""
+    import check_comment_narration  # the one home of the interpreter a shebang names
+    import check_glossary  # the one home of the script suffixes
+    import check_retired_names  # the one home of the retired-names table and its scan
+
+    def keep(rel):
+        if CHILD_RULES.search(rel):
+            return True
+        if CHILD_LEFT.search(rel) or not hand_written(home, rel):
+            return False
+        name = rel.rsplit("/", 1)[-1]
+        suffix = os.path.splitext(name)[1].lower()
+        if suffix in CHILD_CODE or suffix in check_glossary.SCRIPT or name in ("Makefile", "GNUmakefile", "makefile"):
+            return True
+        return not suffix and check_comment_narration.shebang_word(os.path.join(home, *rel.split("/"))) is not None
+
+    try:
+        rows, table_hits, _ = check_retired_names.scan(home, parent, keep, retired_cut)
+    except check_retired_names.Unknown as why:
+        raise CannotRun(str(why))
+    new = {old: name for old, name, _ in rows}
+    return [(old, rel, "-" if line is None else str(line), RETIRED_DETAIL + new[old].strip('"'))
+            for old, rel, line in table_hits]
 
 
 def probe_words(root):
@@ -2545,6 +2961,10 @@ def probe_words(root):
         check_glossary.tick = None
         check_glossary.ROOT, check_glossary.unknown_exit = real_root, real_exit
         check_glossary._RUN.clear()
+    if not diff or RETIRED_WHOLE_TREE:
+        retired = retired_in_child(home, real_root)
+        named = {(word.casefold(), rel, str(line)) for word, rel, line, _ in retired}
+        found = [item for item in found if (item[0].casefold(), item[1], str(item[2])) not in named] + retired
     note = "unread: %d files, %s" % (len(unread), cut_list.joined(unread, 3))
     if not files:
         raise CannotRun("no tracked files")
@@ -4045,18 +4465,23 @@ class CiWorkflow:
             return "unknown", "may run on a draft and %s" % hidden
         return "pass", "only detect steps, lint commands and bookkeeping, lint or setup actions run on a draft"
 
+    def rollup_step(self):
+        """The rollup's step that uses the shared all-jobs-passed action, which fails on a skipped needed job, else None."""
+        from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB, ALL_JOBS_PASSED_USES, REMOTE_ACTION, step_key, yaml_scalar
+        return next((step for step in self.steps(ALL_JOBS_PASSED_JOB)
+                     if yaml_scalar(step_key(step, "uses") or "").startswith((REMOTE_ACTION + "@", ALL_JOBS_PASSED_USES))), None)
+
     def skips_named(self):
         """The jobs the rollup step's `scope-skips` input names: a skip of one of them may pass."""
-        from all_jobs_passed_rules import (ALL_JOBS_PASSED_JOB, ALL_JOBS_PASSED_USES, REMOTE_ACTION, step_key,
-                                           step_with, yaml_scalar)
-        for step in self.steps(ALL_JOBS_PASSED_JOB):
-            if yaml_scalar(step_key(step, "uses") or "").startswith((REMOTE_ACTION + "@", ALL_JOBS_PASSED_USES)):
-                try:
-                    got = json.loads(step_with(step, "scope-skips") or "{}")
-                except ValueError:
-                    return set()
-                return {name for name, flags in got.items() if flags} if isinstance(got, dict) else set()
-        return set()
+        from all_jobs_passed_rules import step_with
+        step = self.rollup_step()
+        if step is None:
+            return set()
+        try:
+            got = json.loads(step_with(step, "scope-skips") or "{}")
+        except ValueError:
+            return set()
+        return {name for name, flags in got.items() if flags} if isinstance(got, dict) else set()
 
     def queue_bases(self, job, room=200):
         """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run, and for a
@@ -4364,6 +4789,420 @@ def ci_hand_quotes(root):
     return frozenset(re.sub(r"^(?:- )?run:[ \t]+", "", quote.strip()) for quote in passed[row][1:-1].split('" and "'))
 
 
+# The `scope-flag` item (skill ci-hygiene, steps 3, 16 and 19): the events other than a pull request that start a scope test.
+CI_OTHER_EVENTS = (("push", "a push"), ("schedule", "the daily run"), ("workflow_dispatch", "a hand-started run"))
+CI_ENV_REF = re.compile(r"(?<![\w.])env\.(\w+)(?:\s*(==|!=)\s*'(true|false)')?")
+CI_MATRIX_TEST = re.compile(r"matrix\.[\w.-]+(\s*(==|!=)\s*('[^']*'|[\w.]+))?")
+CI_EVENT_EXPR = re.compile(r"\$\{\{\s*github\.event_name\s*\}\}")
+CI_OUTPUT_NAME = r"(?:^|\n|\\n)%s=(.*?)(?=\n|\\n|$)"  # `name=value` in the text an `echo` or a `printf` writes
+CI_NOT_THE_OUTPUT = re.compile(r">&2|/dev/null|GITHUB_(?:STEP_SUMMARY|ENV)")
+
+
+def ci_scope_expr(flow, job, expr, step=""):
+    """An `if:` without `${{ }}`, each `env.NAME` that the file sets put in as its test or its text, and each `matrix.`
+    comparison read as true."""
+    from all_jobs_passed_rules import unwrap
+    env = {**env_values(flow.text, 0), **env_values(flow.block(job), 4), **env_values(step, 8)}
+
+    def value(found):
+        text = env.get(found.group(1))
+        compared = found.group(2)
+        if text is None:
+            return found.group(0)
+        whole = CI_EXPR.fullmatch(text)
+        if not whole:
+            return found.group(0) if "${{" in text or "'" in text else "'%s'%s" % (text, found.group(0)[len("env.") + len(found.group(1)):])
+        inner = whole.group(1).strip()
+        # An env value is a string, so a test compared with 'true' or 'false' is the test itself, or its negation.
+        if compared and ci_is_test(inner):
+            return "%s(%s)" % ("" if (compared == "==") == (found.group(3) == "true") else "!", inner)
+        return "(%s)%s" % (inner, found.group(0)[len("env.") + len(found.group(1)):])
+
+    return CI_MATRIX_TEST.sub("True", CI_ENV_REF.sub(value, unwrap(expr) or ""))
+
+
+def ci_event_test(words, names, event):
+    """(holds, names the event) for one `[ "$EVENT" = x ]` test on a run of `event`, else None. `names`: the variables that
+    hold the event."""
+    if words[:1] in (["["], ["[["]):
+        words = words[1:-1]
+    elif words[:1] == ["test"]:
+        words = words[1:]
+    else:
+        return None
+    if len(words) != 3 or words[1] not in ("=", "==", "!="):
+        return None
+    for variable, literal in ((words[0], words[2]), (words[2], words[0])):
+        if variable.strip("${}") in names and variable.startswith("$"):
+            same = literal == event
+            return same != (words[1] == "!="), same and words[1] != "!="
+    return None
+
+
+def ci_written_flag(script, env, output, event):
+    """(value, set by a branch that names the event) of the output `output` after `script` runs on `event`. The value: the
+    text written, "" when nothing writes it, None when that cannot be read. Only an `if` on the event's name picks its arm:
+    any other block is skipped. The assignment above it stands, unless the block may change an off value: then the value
+    cannot be read. `env`: {name: value or None} at the start."""
+    if "GITHUB_OUTPUT" not in script or ("<<" in script and re.search(r"<<-?\s*[\"']?\w+[^\n]*GITHUB_OUTPUT|GITHUB_OUTPUT[^\n]*<<", script)):
+        return None, False
+    ends = []
+    text = "\n".join(uncommented(strip_heredoc_bodies(CI_EVENT_EXPR.sub("$GITHUB_EVENT_NAME", script))))
+    segments = [segment.strip() for segment in split_segments(text, ends)]
+    names = {"GITHUB_EVENT_NAME"} | {name for name, value in env.items() if value == event}
+    values = dict(env)
+    frames = []  # [kind "event", "case" or "other", this arm runs, an arm ran, this arm names the event]
+    value, explicit, written, maybe = "", False, False, False
+    explicits = set()
+    condition = None  # [the keyword, its tests so far, only `||` joins them]
+    chain = None  # (the status of an `&&` and `||` list so far: True, False or "unread"; the operator before the next command)
+
+    def reading(word):
+        return re.sub(r"\$\{(\w+)\}|\$(\w+)", lambda m: values.get(m.group(1) or m.group(2)) or "\0", word)
+
+    for segment, end in zip(segments, ends):
+        while True:
+            case = re.match(r"case\s+.*?\sin(?=\s|$)\s*", segment)  # in this loop: it may follow `do` or `then`
+            if case:
+                frames.append(["case", True, True, False])
+                segment = segment[case.end():]
+                continue
+            if any(frame[0] == "case" for frame in frames):
+                segment = re.sub(r"^\(?[^\s()\"'$=]*\)(?:\s+|$)", "", segment)  # an arm's pattern
+            head = re.match(r"(then|do|else|fi|done|esac|\{|\})(?:\s+|$)", segment)
+            if not head:
+                break
+            word, segment = head.group(1), segment[head.end():]
+            if word in ("fi", "done", "esac") and frames:
+                frames.pop()
+            elif word == "else" and frames:
+                frames[-1][1], frames[-1][3] = not frames[-1][2], False
+        opens = re.match(r"(if|elif|while|until|for)\s+", segment)
+        if opens or condition:
+            if opens:
+                condition = [opens.group(1), [], True]
+                segment = segment[opens.end():]
+            words = segment_tokens(strip_redirections(segment)) or []
+            condition[1].append(ci_event_test(words, names, event))
+            if end in ("&&", "||", "|"):
+                condition[2] = condition[2] and end == "||"
+                continue
+            keyword, tests, joined = condition
+            condition = None
+            events = [test for test in tests if test]
+            holds = any(test[0] for test in events)
+            # In an `||` list, one event test that holds is enough, whatever the other tests say.
+            known = keyword in ("if", "elif") and joined and (holds or len(events) == len(tests))
+            holds, named = known and holds, known and any(test[1] for test in events)
+            if keyword != "elif":
+                frames.append(["event" if known else "other", holds, holds, named])
+            elif frames:
+                if not known:
+                    frames[-1][0] = "other"
+                else:
+                    frames[-1][1], frames[-1][3] = holds and not frames[-1][2], named
+                    frames[-1][2] = frames[-1][2] or holds
+            continue
+        if not segment:
+            continue
+        hung, chain = chain, None
+        status, operator = hung or (None, None)
+        runs = True if not hung else "unread" if status == "unread" else status == (operator == "&&")
+        blind = any(frame[0] in ("other", "case") for frame in frames)
+        unread = blind or runs == "unread"
+        if any(frame[0] == "event" and not frame[1] for frame in frames) or runs is False:
+            chain = (status, end) if hung and end in ("&&", "||") else None
+            continue
+        words = segment_tokens(strip_redirections(segment))
+        if words is None:
+            maybe = maybe or "GITHUB_OUTPUT" in segment or output in segment
+            continue
+        test = ci_event_test(words, names, event)
+        if end in ("&&", "||"):
+            answer = "unread" if test is None or blind else test[0]
+            # A command that may not run leaves the status known only when both ways give it.
+            if runs == "unread" and answer is not (operator == "||"):
+                answer = "unread"
+            chain = (answer, end)
+        if test is not None:
+            continue
+        if words[:1] in (["export"], ["local"], ["readonly"]):
+            words = words[1:]
+        if words and all(ASSIGNMENT.match(word) for word in words):
+            for word in words:
+                name, _, raw = word.partition("=")
+                read_value = None if "$(" in raw or "`" in raw else reading(raw)
+                read_value = None if read_value is None or "\0" in read_value else read_value
+                if unread:
+                    if values.get(name) not in ("true", read_value):
+                        values[name] = None
+                else:
+                    values[name] = read_value
+                    if any(frame[0] == "event" and frame[3] for frame in frames):
+                        explicits.add(name)
+                    else:
+                        explicits.discard(name)
+                    if raw in ("$GITHUB_EVENT_NAME", "${GITHUB_EVENT_NAME}"):
+                        names.add(name)
+            continue
+        if words[:1] == ["exit"] and not unread:
+            break
+        found, opaque = None, False
+        if words[:1] in (["echo"], ["printf"]) and not CI_NOT_THE_OUTPUT.search(segment):
+            args = [word for word in words[1:] if word not in ("-e", "-n", "--")]
+            said = " ".join(args)
+            if words[0] == "printf" and args:
+                rest = iter(args[1:])
+                said = re.sub(r"%s", lambda m: next(rest, ""), args[0])
+            found = re.findall(CI_OUTPUT_NAME % re.escape(output), said)
+            opaque = not found and "GITHUB_OUTPUT" in segment and not re.match(r"[\w-]+=", said)
+        elif "GITHUB_OUTPUT" in segment and words:
+            opaque = True
+        if not found and not opaque:
+            continue
+        if unread:
+            maybe = True
+            if written and value != "true" and (opaque or found[-1] != value):
+                value = None
+            continue
+        if opaque:
+            value, explicit, written = None, False, True
+            continue
+        raw = found[-1]
+        read_value = None if "$(" in raw or "`" in raw else reading(raw)
+        value = None if read_value is None or "\0" in read_value else read_value
+        written = True
+        source = re.fullmatch(r"\$\{?(\w+)\}?", raw)
+        explicit = any(frame[0] == "event" and frame[3] for frame in frames) or bool(source and source.group(1) in explicits)
+    if not written and maybe:
+        return None, False
+    return value, explicit
+
+
+def ci_env_value(flow, job, inner, event, seen):
+    """("true" or "false", or None when it cannot be told, a source of it is not read) of the `env:` test `inner` of `job`
+    on a run of `event`. A source that is not read stands as empty, and then only "true" is an answer."""
+    refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
+    read_as = {ref: ci_flag_default(flow, ref, job, event, seen) for ref in refs}
+    values = {ref: value for ref, (value, _, _) in read_as.items()}
+    unread = any(program for _, _, program in read_as.values())
+    answer = ci_scope_eval(flow, job, inner, event, values)
+    if answer is None:
+        answer = ci_scope_eval(flow, job, inner, event, {ref: value or "" for ref, value in values.items()}) or None
+    return (None if answer is None else str(answer).lower()), unread
+
+
+def ci_flag_default(flow, ref, job, event, seen=()):
+    """(value, set by a branch that names the event, the program that sets it is not read) of the output `ref` that job `job`
+    reads, on a run of `event`."""
+    from all_jobs_passed_rules import step_key, yaml_scalar
+    from workflow_steps import step_map
+    if (ref, job) in seen:
+        return None, False, True
+    seen = (*seen, (ref, job))
+    kind, name, _, output = ref.split(".")
+    fallback = None
+    if kind == "needs":
+        if name not in flow.needs(job) or flow.block(name) is None:
+            return None, False, True
+        runs = flow.runs(name, event, False)
+        if not runs:
+            return (None if runs is None else ""), False, runs is None
+        mapped = re.search(r"^    outputs:[ \t]*\n(?:(?:      .*)?\n)*?      %s:[ \t]*\$\{\{ *steps\.([\w-]+)\.outputs\."
+                           r"([\w-]+) *(?:\|\| *'([^']*)' *)?\}\}[ \t]*$" % re.escape(output), flow.block(name) + "\n", re.M)
+        if not mapped:
+            return None, False, True
+        job, name, output, fallback = name, mapped.group(1), mapped.group(2), mapped.group(3)
+    step = next((step for step in flow.steps(job) if step_key(step, "id") == name), None)
+    if step is None:
+        return None, False, True
+    runs = flow.step_runs(job, step, event, False)
+    if step_key(step, "run") is None:  # an action's output, such as a cache hit, is no scope script's
+        value, explicit, unread = ("" if runs is False else None), False, False
+    elif not runs:
+        value, explicit, unread = (None if runs is None else ""), False, runs is None
+    elif step_key(step, "shell") not in (None, "bash", "sh") \
+            and "hang-shell" not in (step_key(step, "shell") or ""):
+        value, explicit, unread = None, False, True
+    else:
+        env, guessed = {}, False
+        for key, raw in {**env_values(flow.text, 0), **env_values(flow.block(job), 4), **step_map(step, "env")}.items():
+            text = yaml_scalar(raw)
+            whole = CI_EXPR.fullmatch(text)
+            if not whole:
+                env[key] = None if "${{" in text else text
+                continue
+            inner = whole.group(1).strip()
+            if inner == "github.event_name":
+                env[key] = event
+            elif ci_is_test(inner):
+                env[key], unread = ci_env_value(flow, job, inner, event, seen)
+                guessed = guessed or unread
+            else:
+                env[key] = None
+        script = ci_script(step)
+        value, explicit = ci_written_flag(script, env, output, event)
+        unread = value is None or guessed
+    if value == "" and fallback is not None:
+        value = fallback
+    return value, explicit, unread
+
+
+def ci_scope_eval(flow, job, inner, event, values, results=None):
+    """ci_eval of the prepared `if:` `inner` of `job`, each output ref read from `values` ({ref: value, None to try all})."""
+    return ci_eval(inner, event, False, results or dict.fromkeys(flow.ancestors(job), "success"),
+                   lambda ref, queued: values.get(ref))
+
+
+def ci_gated(flow, job, inner, event, refs):
+    """False when the `if:` stays off on `event` for every value its outputs can take but an exact 'false': the event, not
+    the scope, turns it off. A test that reads 'false' beside another output is a partner step."""
+    values = [value for value in dict.fromkeys(["true", ""] + re.findall(r"'([^']*)'", inner)) if value != "false"]
+    if len(refs) > CI_MAX_OUTPUTS:
+        return True
+    return any(ci_scope_eval(flow, job, inner, event, dict(zip(refs, picked))) is not False
+               for picked in itertools.product(values, repeat=len(refs)))
+
+
+def ci_conjuncts(inner):
+    """The tests that `&&` joins in the expression `inner`, through enclosing parentheses, each as written."""
+    text = inner.strip()
+    parts, depth, start, enclosed = [], 0, 0, text.startswith("(") and text.endswith(")")
+    for found in re.finditer(r"'[^']*'|\(|\)|&&|\|\|", text):
+        token = found.group(0)
+        if token in ("(", ")"):
+            depth += 1 if token == "(" else -1
+            enclosed = enclosed and (depth > 0 or found.end() == len(text))
+        elif depth == 0 and token == "||":
+            return [text]
+        elif depth == 0 and token == "&&":
+            parts.append(text[start:found.start()])
+            start = found.end()
+    if parts:
+        return [test for part in (*parts, text[start:]) for test in ci_conjuncts(part)]
+    return ci_conjuncts(text[1:-1]) if enclosed else [text]
+
+
+def ci_failing_test(flow, job, inner, event, values):
+    """The test of the `if:` `inner` that reads an output and is not shown to hold on `values`, an unread one as empty. A
+    widening of this test alone keeps each comparison as written. `inner` when no one test is it."""
+    empty = {ref: value or "" for ref, value in values.items()}
+    return next((test for test in ci_conjuncts(inner) if CI_OUTPUT_REF.search(test)
+                 and (ci_unread(test, event) or ci_scope_eval(flow, job, test, event, empty) is not True)), inner)
+
+
+def ci_scope_judge(flow, job, inner, event):
+    """(grade, ref, what the ref holds, pushed off, unread refs, failing test) of one `if:` of `job` on a run of `event`, or
+    None when it reads no output. `pushed off`: the outputs that a push branch of the scope script sets to 'false'."""
+    refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
+    if not refs:
+        return None
+    if ci_unread(inner, event):
+        test = ci_failing_test(flow, job, inner, event, {})
+        return "unknown", CI_OUTPUT_REF.findall(test)[0], None, [], [], test
+    if not ci_gated(flow, job, inner, event, refs):
+        return None
+    read_as = {ref: ci_flag_default(flow, ref, job, event) for ref in refs}
+    values = {ref: value for ref, (value, _, _) in read_as.items()}
+    unread = [ref for ref, (_, _, program) in read_as.items() if program]
+    pushed = []
+    if event == "push":
+        pushed = [ref for ref, (value, explicit, _) in read_as.items() if value == "false" and explicit]
+        values.update(dict.fromkeys(pushed, "true"))
+    answer = ci_scope_eval(flow, job, inner, event, values)
+    test = ci_failing_test(flow, job, inner, event, values)
+    named = CI_OUTPUT_REF.findall(test)
+    if answer is None:  # an unread output stands as empty: what the test reads when nothing sets it
+        answer = ci_scope_eval(flow, job, inner, event, {ref: "" if value is None else value for ref, value in values.items()})
+        if answer is not True:
+            ref = next((ref for ref in named if values[ref] is None), named[0])
+            return "unknown", ref, None, pushed, unread, test
+    if answer:
+        return "pass", None, None, pushed, unread, None
+    ref = next((ref for ref in named if values[ref] not in (None, "true")), named[0])
+    return "gap", ref, values[ref], pushed, unread, test
+
+
+def ci_scope_flags(flow, needed, events, rollup):
+    """[(grade, why)] of the `scope-flag` item of one workflow that holds the rollup: the needed jobs and steps that a scope
+    output turns off on an event of CI_OTHER_EVENTS or on a failed scope job."""
+    from all_jobs_passed_rules import step_key
+    from test_windows_split import condition_of
+    said = dict(CI_OTHER_EVENTS)
+    lines, pushed_off, unread_scripts, failed = {}, [], [], []
+    for job in needed:
+        if flow.block(job) is None:
+            continue
+        steps = [step for step in flow.steps(job) if not ci_light_step(step, False, skipped=True)]
+        if not steps and flow.steps(job):
+            continue
+        head = flow.condition(job)
+        job_if = ci_scope_expr(flow, job, condition_of(head)) if head else ""
+        for event, _ in CI_OTHER_EVENTS:
+            if event not in events:
+                continue
+            tests = [(None, job_if)] if CI_OUTPUT_REF.search(job_if) else []
+            if not tests and flow.runs(job, event, False) is False:
+                continue
+            tests += [(step, ci_scope_expr(flow, job, step_key(step, "if"), step)) for step in steps if step_key(step, "if")]
+            for step, inner in tests:
+                found = ci_scope_judge(flow, job, inner, event)
+                if found is None:
+                    if step is None:
+                        break
+                    continue
+                grade, ref, value, pushed, unread, test = found
+                pushed_off += [name.split(".")[3] for name in pushed]
+                unread_scripts += [name.split(".")[3] for name in unread]
+                if grade != "pass":
+                    jobs, when = lines.setdefault((grade, ref, value, test), ({}, []))
+                    jobs.setdefault(job, None if step is None else ci_label(step)[:40])
+                    when.append(said[event])
+                    if step is None:
+                        break
+        # A failed scope job: only where the rollup does not need it does the run stay green.
+        for scope in flow.needs(job):
+            if scope in flow.needs(rollup) or flow.block(scope) is None or "needs.%s.outputs." % scope not in job_if + " ".join(
+                    ci_scope_expr(flow, job, step_key(step, "if"), step) for step in steps):
+                continue
+            results = dict.fromkeys(flow.ancestors(job), "success")
+            results[scope] = "failure"
+            event = next((name for name in ("pull_request", *said) if name in events), "push")
+            empty = lambda ref, queued: "" if ref.startswith("needs.%s.outputs." % scope) else None
+            job_skips = ci_eval(condition_of(head or "${{ success() }}"), event, False, results, empty) is False
+            if job_skips and flow.rollup_step() is not None and job not in flow.skips_named():
+                continue  # the rollup fails on the skipped job, so the run is red
+            for step in steps:
+                expr = step_key(step, "if")
+                off = expr and ci_eval(ci_scope_expr(flow, job, expr, step), event, False, results, empty) is False
+                if job_skips or off:
+                    failed.append(("gap", "job %s: step %s skips when job %s fails, and %s does not need %s, so that check stays "
+                                   "green; add %s to its `needs:`" % (job, ci_label(step)[:40], scope, rollup, scope, scope)))
+                    break
+    found = []
+    for (grade, ref, value, test), (jobs, when) in lines.items():
+        job, label = next(iter(jobs.items()))
+        start = "job %s" % job if label is None else "job %s: step %s" % (job, label)
+        if len(jobs) > 1:
+            start = "%d jobs, the first %s," % (len(jobs), start)
+        edit = "write that test as `(%s || github.event_name != 'pull_request')`" % test
+        when = " and ".join(dict.fromkeys(when))
+        if grade == "gap":
+            held = "is empty there" if value == "" else "is '%s' there by default" % value
+            found.append(("gap", "%s skips on %s: `%s` %s; %s" % (start, when, ref, held, edit)))
+        else:
+            found.append(("unknown", "%s may skip on %s: what sets `%s` cannot be read; %s" % (start, when, ref, edit)))
+    found += dict.fromkeys(failed)
+    if found:
+        return found
+    fine = "no scope flag turns a check off on a push, a daily run or a hand-started run"
+    if pushed_off:
+        fine += "; the scope script itself turns off on a push: %s" % ", ".join(dict.fromkeys(pushed_off))
+    if unread_scripts:
+        fine += "; a scope script is not read for: %s" % ", ".join(dict.fromkeys(unread_scripts))
+    return [("pass", fine)]
+
+
 def ci_items(root, files, rel, flow):
     """(item lines, grades) for one workflow that holds the rollup."""
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup  # lazy, as in ci_eval
@@ -4428,6 +5267,7 @@ def ci_items(root, files, rel, flow):
                 items.append(("queue-ready", "gap", "job %s skips on merge_group, so the rollup fails there" % job))
             room = 300 - len("  queue-ready: unknown - job %s:  (%s)" % (job, rel))
             items += [("queue-ready", grade, "job %s: %s" % (job, why)) for grade, why in flow.queue_bases(job, room)]
+    items += [("scope-flag", grade, why) for grade, why in ci_scope_flags(flow, needed, events or {}, rollup)]
     for name, fine in (("pull-request", "runs on ready_for_review"), ("draft-skip", "a draft runs no heavy needed job"),
                        ("queue-ready", "merge_group trigger, rollup and diff bases read well"
                         + "".join("; narrowed by %s; its script is not read" % n for n in sorted(flow.narrowings)))):
@@ -4574,6 +5414,7 @@ def ci_local_actions(root, files, steps, parent, seen):
                 fault = ("gap", "a `run:` step has no `shell:`") if shell is None else ci_shell_fault(shell, wrapper)
                 if fault:
                     found.append((fault[0], "%s: %s" % (label, fault[1]), rel))
+                found += ci_run_findings(root, files, step, label, ci_step_folder(step, ""), rel)
             nested, nested_ran = ci_local_actions(root, files, inner, parent, seen)
         except ValueError as err:
             found.append(("unknown", "cannot be read: %s" % err, rel))
@@ -4657,6 +5498,266 @@ def ci_silence_stop(levels):
     return None
 
 
+# A time cap in a command (decision hang-stop). `0` is no cap: `timeout 0` never ends the command.
+CI_TIMEOUTS = ("timeout", "gtimeout")
+CI_CAP_WORD = re.compile(r"\bg?timeout\b")
+CI_NO_CAP = re.compile(r"0*\.?0+[smhd]?")
+CI_LOOP_STARTS = ("for", "while", "until")
+CI_GLOBAL_FLAG = "--global-timeout"
+CI_PLAYWRIGHT_CONFIG = re.compile(r"(^|/)playwright(\.[\w-]+)*\.config\.[cm]?[jt]s$")
+CI_GLOBAL_KEY = re.compile(r"\bglobalTimeout[ \t]*:[ \t]*")
+CI_SYNTAX_ONLY = re.compile(r"\b(?:ba|da|z)?sh[ \t]+-[a-z]*n[a-z]*[ \t]+[^;&|\n]*")  # `bash -n x.sh` runs nothing of x.sh
+CI_NUMBERS = re.compile(r"[\d_.]+(\s*\*\s*[\d_.]+)*")
+CI_PROBES = ("nc", "ncat", "netcat", "pg_isready")  # commands that only ask a server whether it answers
+CI_PINGS = ("mysqladmin", "redis-cli")  # clients that only ask a server with their `ping` command
+CI_FILTERS = ("grep", "egrep", "fgrep", "jq", "head", "tail", "cut", "tr", "wc", "[", "[[", "test")  # only judge an answer
+# A quoted text or an escape, else a write of stdout (group 1 is its target); `2>` writes stderr.
+CI_STDOUT_TO = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<![\d<>])1?>>?\|?[ \t]*("[^"]*"|'[^']*'|[^\s;&|<>()]+)""")
+CI_NOT_KEPT = re.compile(r"""["']?(/dev/(null|stdout|stderr)|\d+|-)["']?""")  # a target that keeps nothing
+CI_EXEC_VALUE_FLAGS = WRAPPER_VALUE_FLAGS["docker"] | {"--index"}  # `--index` is compose's own
+CI_IDLE = ("sleep", "echo", "printf", "true", ":", "break", "exit", "done")  # what a wait loop does besides asking
+
+
+def ci_words(part):
+    """The words of one simple command, its shell keywords, assignments, case-arm and function heads taken off. None when it
+    does not parse."""
+    words = segment_tokens(strip_redirections(part))
+    if words is None:
+        return None
+    while words:
+        word = words[0]
+        if word == "case" and "in" in words:
+            words = words[words.index("in") + 1:]
+        elif (word in CI_SHELL_WORDS and word not in (*CI_LOOP_STARTS, "done")) or word == "function" or ASSIGNMENT.match(word) or word.endswith("()") \
+                or (word.endswith(")") and "(" not in word):
+            words = words[1:]
+        else:
+            break
+    return ci_unwrap([GLUED_OPEN.sub("", words[0]), *words[1:]]) if words else words
+
+
+def ci_is_probe(words, depth=0, kept=False):
+    """True when `words` only asks whether a server answers, itself, in a container or in the script it hands to another
+    shell. `kept`: its stdout goes to a file or to a command that is no filter."""
+    words = ci_unwrap(words)
+    at = resolve_command(words)
+    if at is None:
+        return False
+    inner = "" if depth else nested_script(words)
+    if inner:
+        asked = "/dev/tcp/" in inner
+        for _, more, keeps in ci_commands(inner):
+            while more and more[0] in (*CI_LOOP_STARTS[1:], "!"):
+                more = more[1:]
+            if more is None:
+                return False
+            if not more or more[0] in CI_IDLE or basename(more[0]) in CI_FILTERS:
+                continue
+            if not ci_is_probe(more, 1, keeps):
+                return False
+            asked = True
+        return asked
+    name, rest = basename(words[at]), words[at + 1:]
+    if any("/dev/tcp/" in word for word in words):
+        return True
+    if name in ("docker", "docker-compose", "podman") and "exec" in rest:
+        more = rest[rest.index("exec") + 1:]
+        while more and more[0].startswith("-"):
+            more = more[2 if more[0] in CI_EXEC_VALUE_FLAGS else 1:]
+        return bool(more[1:]) and ci_is_probe(more[1:], depth, kept)  # the first word names the container
+    if name == "curl":  # a curl that keeps what it reads is a download
+        saved = [rest[n + 1:n + 2] for n, word in enumerate(rest) if word == "--output" or re.fullmatch(r"-[A-Za-z]*o", word)]
+        glued = [m.group(1) for m in (re.match(r"(?:--output=|-[fsSLkIv]*o)(.+)", word) for word in rest) if m]
+        return not kept and all(path == ["/dev/null"] for path in saved + [[path] for path in glued]) \
+            and not any(word == "--remote-name" or re.fullmatch(r"-[A-Za-z]*O[A-Za-z]*", word) for word in rest)
+    if name == "wget":
+        return "--spider" in rest
+    return name in CI_PROBES or (name in CI_PINGS and "ping" in rest)
+
+
+def ci_cap_in(words):
+    """The words from `timeout` on when `words` caps the command after it, else None."""
+    for at, word in enumerate(words):
+        if basename(word) in CI_TIMEOUTS and _walk_wrappers((*words[:at], "x"))[0] == at:
+            after, flags = _wrapper_flags("timeout", words, at + 1)
+            if any(flag in ("--help", "--version") for flag, _ in flags) or len(words) < after + 2:
+                return None
+            return None if CI_NO_CAP.fullmatch(words[after]) else words[at:]
+    return None
+
+
+def ci_capped_command(capped):
+    """The command after `timeout`, its flags and its number in the words `capped`."""
+    after, _ = _wrapper_flags("timeout", capped, 1)
+    return capped[after + 1:]
+
+
+def ci_keeps_stdout(part, piped_to):
+    """True when the command `part` writes its stdout to a file, or pipes it into `piped_to`, a command that is no filter."""
+    if any(found.group(1) and not CI_NOT_KEPT.fullmatch(found.group(1)) for found in CI_STDOUT_TO.finditer(part)):
+        return True
+    words = None if piped_to is None else ci_words(piped_to)
+    return piped_to is not None and not (words and basename(words[0]) in CI_FILTERS)
+
+
+def ci_commands(script, unread=None):
+    """[(text number, words or None, its stdout is kept)] of each simple command of `script` and of its substitutions, comments and heredoc bodies
+    aside. `unread`, a list, gets the text of each command that does not parse."""
+    texts, too_deep = _substitutions("\n".join(uncommented(strip_heredoc_bodies(script))), arithmetic=False)
+    found = [(0, None)] if too_deep else []
+    for number, (text, _) in enumerate(texts):
+        ends = []
+        segments = split_segments(text, ends)
+        for segment, end, after in zip(segments, ends, [*segments[1:], ""]):
+            parts = _ampersand_split(CI_FD_AMP.sub("", segment))
+            for at, part in enumerate(parts, 1):
+                words = ci_words(part)
+                if words is None and unread is not None:
+                    unread.append(part)
+                found.append((number, words, ci_keeps_stdout(part, after if end == "|" and at == len(parts) else None)))
+    return found
+
+
+def ci_tests_or_builds(words, depth=0):
+    """True when `words`, or the script they hand to another shell, tests or builds."""
+    if ci_hit_heavy(shlex.join(words)):
+        return True
+    inner = "" if depth else nested_script(words)
+    return bool(inner) and any(more and ci_tests_or_builds(more, 1) for _, more, _ in ci_commands(inner))
+
+
+def ci_command_caps(script, depth=0, unread=None):
+    """[(capped words, its stdout is kept)] of the shell `script`, None in place of the words of a command that does not parse.
+    A server probe that a loop which sleeps tries again, and an inline loop of probes that sleeps, wait for a server: no cap
+    on work."""
+    found, loops = [], []  # a loop: [its caps, it sleeps]
+    number = 0
+    for text, words, kept in ci_commands(script, unread):
+        if text != number:
+            found += [cap for loop in loops for cap in loop[0]]
+            number, loops = text, []
+        if words is None:
+            found.append((None, False))
+            continue
+        if words[:1] and words[0] in CI_LOOP_STARTS:
+            loops.append([[], False])
+        if words[:1] == ["done"]:
+            if loops:
+                caps, sleeps = loops.pop()
+                target = loops[-1][0] if loops else found
+                target += [cap for cap in caps if not (sleeps and ci_is_probe(ci_capped_command(cap[0]), kept=cap[1]))]
+            continue
+        while words and words[0] in CI_LOOP_STARTS[1:]:
+            words = words[1:]
+        if not words or words[0] == "for":
+            continue
+        if loops:
+            loops[-1][1] = loops[-1][1] or basename(words[0]) == "sleep"
+        inner = "" if depth else nested_script(words)
+        capped = ci_cap_in(words)
+        if capped:
+            waits = bool(inner) and re.search(r"\b(until|while)\b", inner) and re.search(r"\bsleep\b", inner)
+            if not (waits and ci_is_probe(ci_capped_command(capped))):
+                (loops[-1][0] if loops else found).append((capped, kept))
+        elif inner:
+            (loops[-1][0] if loops else found).extend(ci_command_caps(inner, 1))
+    return found + [cap for loop in loops for cap in loop[0]]
+
+
+def ci_global_flag(script):
+    """True when a Playwright command of `script` caps its whole run with CI_GLOBAL_FLAG."""
+    for _, words, _ in ci_commands(script):
+        if words and any(basename(word) == "playwright" for word in words):
+            for at, word in enumerate(words):
+                flag, glued, value = word.partition("=")
+                if flag == CI_GLOBAL_FLAG and not CI_NO_CAP.fullmatch(value if glued else "".join(words[at + 1:at + 2])):
+                    return True
+    return False
+
+
+def ci_shown(words):
+    """A capped command as a line shows it: one line, 60 characters at most."""
+    return " ".join(" ".join(words).split())[:60]
+
+
+def ci_run_findings(root, files, step, label, folder, rel):
+    """[(grade, why, where)] of the time caps in one `run:` step and in the tracked shell scripts it names, one level down.
+    `folder`: the step's working directory, None when it is not one of the tree. `rel`: the file that holds the step."""
+    from all_jobs_passed_rules import step_key
+    script = ci_script(step)
+    if re.search(r"pwsh|powershell|\bcmd\b", step_key(step, "shell") or ""):
+        return []
+    found = []
+    flag = ("gap", "%s: `%s` caps the whole test run; delete the flag and keep `--timeout`, the limit of each test"
+            % (label, CI_GLOBAL_FLAG), rel)
+    for words, _ in ci_command_caps(script):
+        if words is None:
+            found.append(("unknown", "%s: a command does not parse as shell" % label, rel))
+        else:
+            found.append(("gap", "%s: `%s` caps its total time; delete `timeout` and its number: the hang stop ends a hung step"
+                          % (label, ci_shown(words)), rel))
+    if ci_global_flag(script):
+        found.append(flag)
+    try:
+        runs = CI_SYNTAX_ONLY.sub("true", "\n".join(uncommented(strip_heredoc_bodies(script))))
+        called = relative_scripts(runs, files, folder)
+    except CannotRun:
+        return found + [("unknown", "%s: which scripts it calls cannot be read" % label, rel)]
+    for path in dict.fromkeys(called):
+        text = read(root, path)
+        shell = path.endswith((".sh", ".bash")) or bool(re.match(r"#!.*\b(ba|da|z)?sh\b", text or ""))
+        if not shell:
+            continue
+        if text is None:
+            found.append(("unknown", "%s runs %s, which cannot be read as UTF-8" % (label, path), path))
+            continue
+        unread = []
+        caps = ci_command_caps(text, unread=unread)
+        # A script holds forms that this line reader does not take apart. One may hide a cap where its text holds the word.
+        if any(CI_CAP_WORD.search(part) for part in unread):
+            found.append(("unknown", "%s runs %s, where a command does not parse as shell" % (label, path), path))
+        for words, _ in caps:
+            if words is None:
+                continue
+            # In a test file, a cap on one case is a hang guard (skill test-practices, P5).
+            if TEST_PATH.search(path) and not ci_tests_or_builds(ci_capped_command(words)):
+                continue
+            found.append(("gap", "%s runs %s, where `%s` caps its total time; delete `timeout` and its number: the hang stop "
+                          "ends a hung step" % (label, path, ci_shown(words)), path))
+        if ci_global_flag(text):
+            found.append(("gap", "%s runs %s, where `%s` caps the whole test run; delete the flag and keep `--timeout`, the "
+                          "limit of each test" % (label, path, CI_GLOBAL_FLAG), path))
+    return found
+
+
+def ci_step_folder(step, default):
+    """The folder a `run:` step starts in, "" for the root, None when it is not one of the tree."""
+    from workflow_steps import step_value
+    value = step_value(step, "working-directory")
+    return default if value is None else ci_folder(".", ci_scalar(value))
+
+
+def ci_run_caps(root, files):
+    """[(grade, why, where)] of each `globalTimeout` in a tracked Playwright config: a cap on the whole test run."""
+    from find_time_pinned import mask_js  # the one-pass JS masker
+    found = []
+    for rel in sorted(filter(CI_PLAYWRIGHT_CONFIG.search, files)):
+        text = read(root, rel)
+        if text is None:
+            found.append(("unknown", "cannot be read as UTF-8", rel))
+            continue
+        code = mask_js(text)
+        for key in CI_GLOBAL_KEY.finditer(code):
+            value = re.match(r"[^,}\n]*", code[key.end():]).group(0).strip()
+            if not CI_NUMBERS.fullmatch(value):
+                shown = re.match(r"[^,}\n]*", text[key.end():]).group(0).strip()
+                found.append(("unknown", "`globalTimeout: %s` is not a number that can be read; delete it" % shown[:40], rel))
+            elif all(number.strip("0_. \t") for number in value.split("*")):
+                found.append(("gap", "`globalTimeout` caps the whole test run; delete it and keep `timeout`, the limit of each "
+                              "test", rel))
+    return list(dict.fromkeys(found))
+
+
 def ci_hang_stop(root, files, rel, text, parent):
     """[(grade, why, where)] of one workflow for the `hang-stop` item, empty when it is in shape. `parent`: it is claude-settings."""
     from workflow_steps import job_block, step_value, workflow_parts
@@ -4694,6 +5795,10 @@ def ci_hang_stop(root, files, rel, text, parent):
                 fault = ci_shell_fault(workflow_shell if shell is None else shell, wrapper)
                 if fault:
                     faults.append((*fault, None))
+                moved = re.search(r"^ +working-directory:[ \t]*(\S.*?)[ \t]*$", block.split("    steps:")[0], re.M) \
+                    or re.search(r"^ +working-directory:[ \t]*(\S.*?)[ \t]*$", top, re.M)
+                faults += ci_run_findings(root, files, step, "step %s" % ci_label(step),
+                                          ci_step_folder(step, ci_folder(".", ci_scalar(moved.group(1))) if moved else ""), rel)
             for step in steps:
                 if not ci_scalar(step_value(step, "uses")).lower().startswith("actions/checkout@"):
                     continue
@@ -5289,6 +6394,418 @@ def ci_rollup(rel, text, parent):
     return [(grade, "%s (%s)" % (why, rel)) for grade, why in found]
 
 
+# The `ci` items `action-pins`, `checkout-creds`, `pipe-exit` and `fetch-depth`: audit items 8, 9, 14 and 16 of skill
+# ci-hygiene, read from every tracked workflow and action file.
+CI_AUDIT_PASSES = (
+    ("action-pins", "each uses: is a full commit SHA, this repo's own action, or a claude-settings action at @stable"),
+    ("checkout-creds", "each actions/checkout sets persist-credentials: false"),
+    ("pipe-exit", "no check loses its exit code to tail or head"),
+    ("fetch-depth", "each full-history checkout has a comment about its reader; a person judges whether it is the true one"),
+)
+CI_ACTION_FILE = re.compile(r"(?:^|/)action\.ya?ml$")
+CI_USES_LINE = re.compile(r"""^[ -]*["']?uses["']?[ \t]*:""")
+CI_LINE_MARK = re.compile(r" #@(\d+)$")  # the file's line number, put on each `uses:` line before the line readers
+CI_PINNED = re.compile(r"\$/.*|[\w.-]+/[\w.-]+(/[^@\s]+)?@[0-9a-fA-F]{40}|docker://[^@\s]+@sha256:[0-9a-f]{64}")
+CI_ZIZMOR_SELF = re.compile(r"#\s*zizmor:\s*ignore\[[^]]*\bself-repository\b")
+CI_CUT_PIPE = re.compile(r"\|&?(?:\s|\\\n)*(?:[\w/.-]*/)?(?:tail|head)\b")
+CI_SHELL_SCRIPT = re.compile(r"#!.*\b(?:ba|da|z)?sh\b")
+CI_SOURCE = re.compile(r"(?:^|[\s({;])(?:source|\.)[ \t]")  # a text that may read a script into this shell
+CI_BLOCK_VALUE = re.compile(r"\s*[|>][0-9+-]*(?:\s+#.*)?")
+CI_WRAPPER_VALUES = frozenset(("--spec", "--from", "--package", "-p", "-u"))  # options of a wrapper that take a value
+CI_SYNTAX_RUN = re.compile(r"\b(?:ba)?sh +-n\b[^;&|\n]*")  # `bash -n x.sh` reads the script and runs none of it
+CI_JOB_LINE = re.compile(r"""^  ["']?[\w-]+["']?:""")
+# The words that a comment on a full-history checkout may hold. Near the step it may also name a commit or a base.
+CI_HISTORY_FAR = re.compile(r"depth|histor|diff|merge[ -]base|git log", re.I)
+CI_HISTORY_NEAR = re.compile(CI_HISTORY_FAR.pattern + "|base|commit|ancestr", re.I)
+
+
+def ci_marked(text):
+    return "\n".join("%s #@%d" % (line, number) if CI_USES_LINE.match(line) else line
+                     for number, line in enumerate(text.lstrip("\ufeff").split("\n"), 1))
+
+
+def ci_pipe_shell(value):
+    """(False when the `shell:` value is no POSIX shell, True when it starts with pipefail on). None: no `shell:`."""
+    from workflow_steps import hang_shell_line
+    shell = "" if value is None else ci_scalar(value)
+    wrapped = hang_shell_line(shell)
+    word = (wrapped.group(2) or "") if wrapped else shell
+    if word and not re.match(r"(?:\S*/)?(?:ba)?sh\b", word):
+        return False, False
+    return True, word == "bash" or bool(re.search(r"-\w*o +pipefail\b", word))
+
+
+def ci_default_folder(*blocks):
+    """The `working-directory` of the first of `blocks` (a job, then the workflow) that sets a default one, "" for none."""
+    for block in blocks:
+        found = re.search(r"^ +working-directory:[ \t]*(\S.*?)[ \t]*$", block.split("    steps:")[0], re.M)
+        if found:
+            return ci_folder(".", ci_scalar(found.group(1)))
+    return ""
+
+
+def ci_every_step(root, files, workflows):
+    """(steps, unread). A step is (file, line of its `uses:` or 0, job or None, raw step or None, `shell:` value, default
+    folder, `uses:` of a job-level call or None) of each tracked workflow and action file. `unread` is (why, file)."""
+    from workflow_steps import job_block, step_value, workflow_parts
+    steps, unread = [], []
+
+    def mark(value):
+        found = CI_LINE_MARK.search(value or "")
+        return int(found.group(1)) if found else 0
+
+    for rel in sorted(set(workflows) | {rel for rel in files if CI_ACTION_FILE.search(rel)}):
+        text = read(root, rel)
+        if text is None:
+            unread.append(("it is not UTF-8 text", rel))
+            continue
+        try:
+            if rel not in workflows:
+                for step in ci_action_steps(ci_marked(text)):
+                    steps.append((rel, mark(step_value(step, "uses")), None, step, step_value(step, "shell"), "", None))
+                continue
+            cleaned = ci_jobs_text(ci_marked(text))
+            top, jobs = workflow_parts(cleaned)
+            shell = ci_default_shell(top.split("\n"), "")
+        except ValueError as err:
+            unread.append((str(err), rel))
+            continue
+        for job, _, _ in jobs:
+            block = job_block(cleaned, job) or ""
+            try:
+                found = ci_job_steps(block)
+                own = ci_default_shell(block.split("\n"), "    ")
+                folder = ci_default_folder(block, top)
+                call = re.search(r"^    uses:[ \t]*(.*?)[ \t]*$", block, re.M)
+                if call:
+                    steps.append((rel, mark(call.group(1)), job, None, None, "", call.group(1)))
+                for step in found:
+                    value = step_value(step, "shell")
+                    value = value if value is not None else own if own is not None else shell
+                    steps.append((rel, mark(step_value(step, "uses")), job, step, value, folder, None))
+            except ValueError as err:
+                unread.append(("job %s: %s" % (job, err), rel))
+    return steps, unread
+
+
+def ci_where(job, step):
+    if step is None:
+        return "job %s" % job
+    label = "step %s" % ci_label(step)
+    return label if job is None else "job %s, %s" % (job, label)
+
+
+def ci_action_pins(where, value, raw_line):
+    """(grade, why) of one `uses:` value, or None when it is pinned as item 8 asks."""
+    try:
+        ref = ci_scalar(value)
+    except ValueError:
+        return "unknown", "cannot be read: %s: its `uses:` value" % where
+    if CI_PINNED.fullmatch(ref) and not ref.lower().startswith(SETTINGS_REPO.lower()) or CI_DOWNLOADS.fullmatch(ref):
+        return None
+    if ref.startswith("./"):
+        if CI_ZIZMOR_SELF.search(raw_line):
+            return None
+        return "gap", ("%s uses %s; call this repo's own action as $/<path>, or mark the line "
+                       "# zizmor: ignore[self-repository]" % (where, ref))
+    if ref.lower().startswith(SETTINGS_REPO.lower()):
+        return "gap", "%s uses %s; call a claude-settings action at the literal @stable" % (where, ref)
+    if ref.startswith("docker://"):
+        return "gap", "%s uses %s; pin the image by its digest: docker://<image>@sha256:<digest>" % (where, ref)
+    return "gap", ("%s uses %s, which is no full commit SHA; pin it as %s@<40-character SHA> # <version>"
+                   % (where, ref, ref.split("@")[0]))
+
+
+def ci_checkout_creds(where, inputs):
+    """(grade, why) of one actions/checkout step with the inputs `inputs` (step_inputs), or None when it keeps no token."""
+    value = None if inputs is None else inputs.get("persist-credentials", "")
+    if value is None or "${{" in value:
+        return "unknown", "%s: persist-credentials cannot be read; write persist-credentials: false" % where
+    if value.lower() == "false":
+        return None
+    return "gap", ("%s: actions/checkout leaves the token in the checkout; add persist-credentials: false under its with:"
+                   % where)
+
+
+def ci_comments(lines):
+    """The comment of each line of a YAML file, "" for none. A line of a block scalar is content, so it has none."""
+    from workflow_steps import BLOCK_HEADER
+    found, column = [], None
+    for line in lines:
+        if column is not None and (not line.strip() or len(line) - len(line.lstrip(" ")) > column):
+            found.append("")
+            continue
+        column = None
+        if line.lstrip().startswith("#"):
+            found.append(line.strip())
+            continue
+        found.append(line[len((uncommented(line) or [""])[0]):])
+        if BLOCK_HEADER.search(line):
+            column = len(re.match(r"[ -]*", line).group(0))
+    return found
+
+
+def ci_history_comment(text, number, in_job, alone):
+    """True when a comment in reach of the checkout whose `uses:` is line `number` speaks of its reader. `alone`: the file
+    has one full-history checkout, so a comment at its head counts."""
+    lines = text.lstrip("\ufeff").split("\n")
+    comments = ci_comments(lines)
+
+    def bare(at):  # a line that holds only a comment
+        return lines[at].lstrip().startswith("#") and bool(comments[at])
+
+    def above(at):
+        found = []
+        while at > 0 and bare(at - 1):
+            at -= 1
+            found.append(comments[at])
+        return found
+
+    start = number - 1
+    if not lines[start].lstrip().startswith("- "):
+        dash = len(lines[start]) - len(lines[start].lstrip(" ")) - 2
+        while start > 0 and not lines[start].startswith(" " * dash + "- "):
+            start -= 1
+    dash = len(lines[start]) - len(lines[start].lstrip(" "))
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or bare(end) or len(lines[end]) - len(lines[end].lstrip(" ")) > dash):
+        end += 1
+    while bare(end - 1) and len(lines[end - 1]) - len(lines[end - 1].lstrip(" ")) <= dash or not lines[end - 1].strip():
+        end -= 1
+    if any(CI_HISTORY_NEAR.search(comment) for comment in comments[start:end] + above(start)):
+        return True
+    far = []
+    if in_job:
+        job = next((at for at in range(start, -1, -1) if CI_JOB_LINE.match(lines[at])), None)
+        if job is not None:
+            far += above(job) + comments[job:start]
+    if alone:
+        far += itertools.takewhile(bool, (comments[at] if bare(at) else "#" if not lines[at].strip() else ""
+                                          for at in range(len(lines))))
+    return any(CI_HISTORY_FAR.search(comment) for comment in far)
+
+
+def ci_called_scripts(runs, files, folder, action):
+    """The tracked files that the shell text `runs` calls by a path, from `folder`. `action`: the folder of the action
+    file that holds the text, None in a workflow. CannotRun when the calls cannot be read."""
+    text = CI_SYNTAX_RUN.sub("true", "\n".join(uncommented(strip_heredoc_bodies(runs))))
+    places = [(r"\$\{GITHUB_WORKSPACE\}|\$GITHUB_WORKSPACE\b|\$\{\{\s*github\.workspace\s*\}\}", "")]
+    if action is not None:
+        places.append((r"\$\{GITHUB_ACTION_PATH\}|\$GITHUB_ACTION_PATH\b|\$\{\{\s*github\.action_path\s*\}\}", action))
+    if folder is None:
+        if any(script and not script.startswith(ANCHORED) for _, script, _, _ in script_runs(text)):
+            raise CannotRun("the working directory is no folder of the tree")
+        return []
+    for pattern, place in places:
+        to = posixpath.relpath(place or ".", folder or ".")
+        text = re.sub(pattern, lambda _: to, text)
+    return list(dict.fromkeys(relative_scripts("cd %s\n%s" % (shlex.quote(folder or "."), text), files)))
+
+
+def ci_cut_pipes(script, pipefail, called, sourced=None):
+    """(command, `tail` or `head`) of each check in the shell `script` whose exit code that pipe loses, and (None, None)
+    for a text that does not parse. `pipefail`: it is on when the script starts. `called(part)`: the command runs a
+    script of the repo. `sourced(part, on)` hears each `source` or `.` command and the pipefail state it runs under.
+    The commands of a `{ }` group or a loop that feeds a pipe are judged as its first stage."""
+    texts, too_deep = _substitutions(strip_heredoc_bodies(script), arithmetic=False, numbered=0)
+    found = [(None, None)] if too_deep else []
+
+    def words_of(part):  # read only where it can matter: a long script holds thousands of commands
+        words = segment_tokens(strip_redirections(part))
+        while words and (words[0] in CI_SHELL_WORDS or ASSIGNMENT.match(words[0])):
+            words = words[1:]
+        return words and [GLUED_OPEN.sub("", words[0]), *words[1:]]
+
+    def walk(number, on, captured):
+        ends = []
+        segments = split_segments(texts[number][0], ends)
+        stages = []  # the commands of the pipeline so far
+        groups = {}  # stage number -> the commands of the group or loop that the stage closes
+        history, opens = [], []
+        for at, (segment, end) in enumerate(zip(segments, ends)):
+            part = segment.lstrip("& \t") if stages else segment
+            if not on and CI_CUT_PIPE.search(part) and words_of(part) is None:
+                found.append((None, None))
+            if "pipefail" in part:
+                words = words_of(part)
+                if words and words[0] == "set":
+                    for flag, value in zip(words[1:], words[2:]):
+                        if value == "pipefail" and flag[:1] in "-+" and "o" in flag[1:]:
+                            on = flag[0] == "-"
+            if "\x02" in segment:
+                for child in SUBSTITUTION_PLACE_RE.findall(segment):
+                    walk(int(child), on, True)
+            if sourced and CI_SOURCE.search(part):
+                words = words_of(part)
+                if words and words[0] in ("source", "."):
+                    sourced(part, on)
+            if part.strip():
+                tokens = part.split()
+                lead = list(itertools.takewhile((CI_SHELL_WORDS - {"}", "done"} | {"for"}).__contains__, tokens))
+                head = tokens[len(lead)] if len(lead) < len(tokens) else ""
+                if head.rstrip(");") in ("}", "done") and opens:
+                    groups[len(stages)] = history[opens.pop():]
+                opens += [len(history)] * sum(token in ("{", "for", "while", "until") for token in lead)
+                if tokens[-1] == "{" and len(lead) < len(tokens):  # `name() {`
+                    opens.append(len(history))
+                history.append(part)
+                stages.append(part)
+            if end == "|" or end == "\n" and not part.strip():
+                continue
+            if not on and any("tail" in stage or "head" in stage for stage in stages[1:]):
+                commands = [words_of(stage) for stage in stages]
+                cut = next((n for n, words in enumerate(commands)
+                            if n and words and basename(words[0]) in ("tail", "head")), None)
+                after = itertools.islice((segments[n] for n in range(at + 1, len(segments)) if segments[n].strip()), 2)
+                if cut is not None and not any("PIPESTATUS" in later for later in after):
+                    kept = captured or any(CI_PASSES_ON.search(stage) for stage in stages)
+                    for member in (member for n in range(cut) for member in groups.get(n, [stages[n]])):
+                        words = words_of(member)
+                        if words and ci_pipe_check(member, words, called, kept):
+                            shown = SUBSTITUTION_PLACE_RE.sub("$(...)", member).strip().split("\n")[0][:60]
+                            found.append((shown, basename(commands[cut][0])))
+                            break
+            stages, groups = [], {}
+
+    if texts:
+        walk(len(texts) - 1, pipefail, False)
+    return found
+
+
+def ci_pipe_check(part, words, called, kept):
+    """True when the command `words` is a check: its exit code says that something is wrong. `kept`: its output is
+    captured or sent to a file, so a script of the repo is then a read."""
+    if {"--version", "-V", "--help"} & set(words):
+        return False
+    if called(part):
+        return not kept
+    wrapped = False
+    while words and (words[:2] == ["pipx", "run"] or basename(words[0]) in ("npx", "uvx", "sudo")):
+        words = words[2 if basename(words[0]) == "pipx" else 1:]
+        while words and words[0].startswith("-"):
+            words = words[2 if words[0] in CI_WRAPPER_VALUES else 1:]
+        wrapped = True
+    if not words or ci_install(words):
+        return False
+    if wrapped:  # `zizmor==1.2.3` and `eslint@9` name the command before the version
+        words = [re.sub(r"(?<=.)(?:==|@)[^/]*$", "", words[0]), *words[1:]]
+        part = shlex.join(words)
+    command = basename(words[0])
+    if "-showdestinations" in words or command == "make" and {"-v", "-n"} & set(words):
+        return False
+    return (command in CI_LIGHT_LINTERS | {"zizmor", "make"} or words[:2] in (["npm", "run"], ["pnpm", "run"])
+            or ci_hit_heavy(part))
+
+
+def ci_pipe_exit(where, step, shell, folder, action, files, reader):
+    """[(grade, why)] of one `run:` step and of the shell scripts it calls, one level down."""
+    from workflow_steps import step_value
+    script = ci_script(step)
+    if shell is not None and CI_BLOCK_VALUE.fullmatch(shell) and CI_CUT_PIPE.search(script):
+        return [("unknown", "%s: its shell: is a block scalar, which is not read; write it on one line" % where)]
+    posix, pipefail = ci_pipe_shell(shell)
+    if not posix:
+        return []
+    if step_value(step, "working-directory") is not None:
+        folder = ci_folder(".", ci_scalar(step_value(step, "working-directory")))
+    found = []
+    inherited = collections.defaultdict(list)  # script -> the pipefail state of each `source` of it in the step
+
+    def judge_text(text, on, start, lead, note=None):
+        cuts = CI_CUT_PIPE.search(text)
+        if not cuts and not (note is not None and CI_SOURCE.search(text)):
+            return
+
+        def paths_of(part):
+            try:
+                return ci_called_scripts(part, files, start, action)
+            except CannotRun:
+                return []
+
+        def sourced(part, state):
+            for path in paths_of(part):
+                note[path].append(state)
+
+        hear = None if note is None else sourced
+        for command, into in ci_cut_pipes(text, on, lambda part: bool(paths_of(part)), hear):
+            if not cuts:
+                break
+            if command is None:
+                found.append(("unknown", "%s: a command piped into tail or head does not parse as shell; put "
+                              "set -o pipefail above it" % lead))
+            else:
+                found.append(("gap", "%s%s is piped into %s, so its failure is lost; put set -o pipefail above it"
+                              % (lead + (", where " if " runs " in lead else ": "), command, into)))
+
+    judge_text(script, pipefail, folder, where, inherited)
+    try:
+        paths = ci_called_scripts(script, files, folder, action)
+    except CannotRun:
+        if not any(posixpath.basename(rel) in script for rel in files):  # no call by a path can name a file of the tree
+            return found
+        return found + [("unknown", "%s: which scripts it calls cannot be read; write each call as a plain path" % where)]
+    for path in paths:
+        text = reader(path)
+        if not (path.endswith((".sh", ".bash")) or CI_SHELL_SCRIPT.match(text or "")):
+            continue
+        if text is None:
+            found.append(("unknown", "%s cannot be read as UTF-8" % path))
+        else:
+            # A sourced script keeps the step's pipefail. Any other mention of its name may be a call that does not.
+            states = inherited.get(path, [])
+            named = "\n".join(uncommented(script)).count(posixpath.basename(path))
+            judge_text(text, bool(states) and all(states) and len(states) == named, folder, "%s runs %s" % (where, path))
+    return found
+
+
+def ci_audit_items(root, files, workflows):
+    """[(item, grade, why, where)] of the four items; an item with no finding passes."""
+    from workflow_steps import step_value
+    steps, unread = ci_every_step(root, files, workflows)
+    reader = functools.lru_cache(maxsize=None)(lambda rel: read(root, rel))  # each file is read once
+    found = [(item, "unknown", "cannot be read: %s" % why, rel) for why, rel in unread for item, _ in CI_AUDIT_PASSES]
+    full = []  # (file, line, job) of each full-history checkout
+    for rel, line, job, step, shell, folder, call in steps:
+        where = ci_where(job, step)
+        value = call if step is None else step_value(step, "uses")
+        at = "%s:%d" % (rel, line)
+        if value is not None:
+            pin = ci_action_pins(where, value, reader(rel).lstrip("\ufeff").split("\n")[line - 1])
+            if pin:
+                found.append(("action-pins", *pin, at))
+        if step is None:
+            continue
+        try:
+            checkout = ci_scalar(value).lower().startswith("actions/checkout@")
+        except ValueError:
+            checkout = False
+        if checkout:
+            inputs = step_inputs(step)
+            creds = ci_checkout_creds(where, inputs)
+            if creds:
+                found.append(("checkout-creds", *creds, at))
+            depth = None if inputs is None else inputs.get("fetch-depth", "1")
+            if depth is None:
+                found.append(("fetch-depth", "unknown", "cannot be read: %s: its fetch-depth" % where, at))
+            elif not re.fullmatch(r"0*[1-9]\d*", depth):
+                full.append((rel, line, job, where))
+        if step_value(step, "run") is not None:
+            action = None if rel in workflows else posixpath.dirname(rel)
+            found += [("pipe-exit", grade, why, rel)
+                      for grade, why in ci_pipe_exit(where, step, shell, folder, action, files, reader)]
+    count = collections.Counter(rel for rel, _, _, _ in full)
+    for rel, line, job, where in full:
+        if not ci_history_comment(reader(rel), line, job is not None, count[rel] == 1):
+            why = ("%s fetches the full history and no comment names its reader; add above the checkout: # Full history: "
+                   "<the CI step> reads <what>. With no such reader, delete fetch-depth" % where)
+            found.append(("fetch-depth", "gap", why, "%s:%d" % (rel, line)))
+    for item, fine in CI_AUDIT_PASSES:
+        if not any(one[0] == item for one in found):
+            found.append((item, "pass", fine, ""))
+    order = [item for item, _ in CI_AUDIT_PASSES]
+    return sorted(dict.fromkeys(found), key=lambda one: order.index(one[0]))
+
+
 def probe_ci(root):
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup
     files = set(tracked(root))
@@ -5325,20 +6842,66 @@ def probe_ci(root):
         lines.append("  shared-checks: %s - %s (%s)" % (grade, why, where))
         if grade != "n/a":
             grades.add(grade)
+    for item, grade, why, where in ci_audit_items(root, files, workflows):
+        lines.append("  %s: %s - %s%s" % (item, grade, why, " (%s)" % where if where else ""))
+        grades.add(grade)
     lines += ["  group-clash: %s - %s (%s)" % item for item in clash]
     grades |= {grade for grade, _, _ in clash}
     if not clash:
         lines.append("  group-clash: pass - no job's concurrency group is its workflow's group")
+    hang += ci_run_caps(root, files)
     lines += ["  hang-stop: %s - %s (%s)" % item for item in hang]
     grades |= {grade for grade, _, _ in hang}
     if not hang:
         lines.append("  hang-stop: pass - each `run:` step runs under hang-shell, each checkout has a silence stop for git, "
-                     "and no job or step caps its time")
+                     "and no job, step or command caps its time")
     if "gap" in grades:
         return finish("ci", lines, "out", 1)
     if "unknown" in grades:
         return finish("ci", lines, "unknown", 2)
     return finish("ci", lines, "in shape", 0)
+
+
+def probe_fixed_wait(root):
+    import find_time_pinned as finder  # the one home of which files are read and what is a fixed wait
+    seen, scan = [], finder.scan_file
+
+    def counted(top, rel, kind):
+        seen.append(rel)
+        return scan(top, rel, kind)
+
+    # The finder's report does not say whether it read any file, which is what tells n/a from in shape.
+    finder.scan_file = counted
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            finder.main([root, "--check", "--json"])
+    finally:
+        finder.scan_file = scan
+    try:
+        found = json.loads(out.getvalue())
+    except ValueError:
+        raise CannotRun("find_time_pinned.py: %s" % one_line(out.getvalue()))
+    waits = {}  # path -> the findings that the group grades
+    graded = finder.CHECK_FAILS + (finder.UI_WAIT,)
+    for finding in found["findings"]:
+        if finding["category"] in graded:
+            waits.setdefault(finding["path"], []).append(finding)
+    lines = []
+    for rel, hits in sorted(waits.items()):
+        kinds = [hit["category"] for hit in hits]
+        counts = ", ".join("%s %d" % (name, kinds.count(name)) for name in graded if name in kinds)
+        lines.append("  %s: gap - %s, first at line %d (find_time_pinned.py)"
+                     % (rel, counts, min(hit["line"] for hit in hits)))
+    unread = [entry["path"] for entry in found["unread"]]
+    lines += unread_lines(unread)
+    if waits:
+        return finish("fixed-wait", lines, "out - %d file(s) with a fixed wait" % len(waits), 1)
+    if unread:
+        return finish("fixed-wait", lines, "unknown - %d file(s) cannot be read" % len(unread), 2)
+    if not seen:
+        return finish("fixed-wait", lines, "n/a - no file the finder reads", 0)
+    return finish("fixed-wait", lines, "in shape - %d file(s) read" % len(seen), 0)
 
 
 def pick_line_kinds():
@@ -5471,9 +7034,7 @@ def lag_script_text(root, rel):
     except UnicodeDecodeError:
         if WORKFLOW.match(rel):
             raise CannotRun("%s cannot be read as UTF-8" % rel)
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16", "replace")
-    return None if b"\0" in raw else raw.decode("utf-8", "replace")
+    return text_of(raw)
 
 
 def lag_step_start(codes, at):
@@ -5782,6 +7343,637 @@ def probe_lag(root):
     if items:
         return finish("lag", items + purposed, "out - %d item(s)" % len(items), 1)
     return finish("lag", purposed, "in shape", 0)
+
+
+# Path parts that hold no product file, beside check_copied_lists.is_test.
+NOT_PRODUCT = re.compile(r"(^|/)(fixtures?|__snapshots__|snapshots?|records)/", re.I)
+# The event and activity names of GitHub's workflow syntax: a file that spells one holds no list of the repo's own.
+GITHUB_WORKFLOW_NAMES = frozenset((
+    "branch_protection_rule", "check_run", "check_suite", "create", "delete", "deployment", "deployment_status",
+    "discussion", "discussion_comment", "fork", "gollum", "issue_comment", "issues", "label", "merge_group", "milestone",
+    "page_build", "public", "pull_request", "pull_request_review", "pull_request_review_comment",
+    "pull_request_target", "push", "registry_package", "release", "repository_dispatch", "schedule", "status", "watch",
+    "workflow_call", "workflow_dispatch", "workflow_run", "opened", "synchronize", "reopened", "ready_for_review",
+    "converted_to_draft", "auto_merge_enabled", "auto_merge_disabled", "review_requested", "labeled", "unlabeled"))
+
+
+def graded(group, items, notes):
+    """The group line and exit code of a row whose every item is a gap."""
+    if items:
+        return finish(group, items + notes, "out - %d item(s)" % len(items), 1)
+    return finish(group, notes, "in shape", 0)
+
+
+def renames(root):
+    """{old path: {each path git's rename detection says it became}} over the history of HEAD."""
+    done = git_ok(root, "-c", "core.quotepath=off", "log", "-M", "--diff-filter=R", "--name-status", "--format=", "-z", "HEAD")
+    if done is None or done.returncode != 0:
+        raise CannotRun("git log: the renames cannot be read")
+    fields = (f.lstrip("\n") for f in done.stdout.decode("utf-8", "replace").split("\0"))
+    fields = [f for f in fields if f]
+    found = {}
+    for old, new in zip(fields[1::3], fields[2::3]):
+        found.setdefault(old, set()).add(new)
+    return found
+
+
+def head_text(root, rel):
+    done = git_ok(root, "cat-file", "blob", "HEAD:" + rel)
+    if done is None or done.returncode != 0:
+        raise CannotRun("git cat-file: %s cannot be read" % rel)
+    return done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def like_content(root, old, new):
+    """True when the text `old` held before it was deleted is at least half of what `new` holds, git's own bar for a
+    rename: the two halves of a move may sit in two commits."""
+    done = git_ok(root, "--literal-pathspecs", "log", "-1", "--no-renames", "--diff-filter=D", "--format=%H", "HEAD", "--", old)
+    if done is None or done.returncode != 0:
+        raise CannotRun("git log: the delete of %s cannot be read" % old)
+    commit = done.stdout.decode().strip()
+    if not commit:
+        return False
+    was = git_ok(root, "cat-file", "blob", "%s^:%s" % (commit, old))
+    if was is None or was.returncode != 0:
+        raise CannotRun("git cat-file: %s before its delete cannot be read" % old)
+    lines = was.stdout.decode("utf-8", "replace").replace("\r\n", "\n").splitlines()
+    return bool(lines) and difflib.SequenceMatcher(None, lines, head_text(root, new).splitlines(), autojunk=False).ratio() >= 0.5
+
+
+def new_home(root, cite, named, renamed, files):
+    """The tracked path the gone path `cite` became, or None: the end of git's own renames of it, in one step or more, else
+    `named`, the one tracked file of its name, when that holds like content."""
+    seen, left, ends = {cite}, [cite], []
+    while left:
+        for after in sorted(renamed().get(left.pop(0), ())):
+            if after not in seen:
+                seen.add(after)
+                left.append(after)
+                if after in files:
+                    ends.append(after)
+    if ends:
+        return named if named in ends else ends[0]
+    return named if named and like_content(root, cite, named) else None
+
+
+DAY = r"20\d\d-\d\d-\d\d"
+
+
+def of_its_day(rel):
+    """True for a page under a folder named for a date, which records that day."""
+    return bool(re.search(DAY, posixpath.dirname(rel)))
+
+
+def tells_of_the_move(line, new, runs):
+    """True when `line` also names `new` or the folder of `new`, so it speaks of the move itself. `runs` is the pattern of a
+    path in prose."""
+    folder = posixpath.dirname(new)
+    for run in runs.finditer(line):
+        found = run.group(0)
+        if found.rstrip(".-") == new or (folder and "/" in found and found.rstrip("./-") == folder):
+            return True
+    return False
+
+
+def probe_stale_cites(root):
+    files = set(tracked(root))
+    if not any(rel.endswith(".md") for rel in files):
+        return finish("stale-cites", [], "n/a - no tracked .md file", 0)
+    import stale_cites  # the one home of what a dead cite is
+    try:
+        found = stale_cites.scan_tree("HEAD", root=root)[0]
+    except (stale_cites.Unknown, OSError) as err:
+        raise CannotRun(one_line(err))
+    items, notes = [], []
+    renamed = functools.lru_cache(maxsize=1)(lambda: renames(root))  # one git log, and none without a dead path to judge
+
+    @functools.lru_cache(maxsize=None)
+    def page(rel):
+        rows = head_text(root, rel).split("\n")
+        return rows, stale_cites.fenced_lines(rows)
+
+    for (rel, number, code), messages in sorted(found.items()):
+        if posixpath.basename(rel).lower().startswith("changelog"):
+            continue
+        rows, fenced = page(rel)
+        if number in fenced:
+            continue
+        # A dated page records its day, so its cites stand, save a cite of a file that sits in the page's own folder.
+        own = posixpath.dirname(rel) if of_its_day(rel) else None
+        for message in messages:
+            if code == "STALE003":
+                # Only a move counts. A record may speak of a file that is gone, and `...` elides a path.
+                # STALE001 is the mark the range check asks for on a gone path, so it holds here too.
+                if "..." in message.cite or "STALE001" in stale_cites.disabled(rows[number - 1]):
+                    continue
+                # A dated page's own file, cited by a wrong path, needs no move in git to be the place meant.
+                # Its name alone may be another file's, so the cite names the page's folder or holds that folder's date, or
+                # the page is named for that file, as `x-notes.md` is for `x.html`.
+                beside, stem = None, posixpath.splitext(posixpath.basename(message.cite))[0]
+                if own is not None and (posixpath.basename(posixpath.dirname(message.cite)) == posixpath.basename(own)
+                                        or re.findall(DAY, own)[-1] in message.cite
+                                        or posixpath.basename(rel) == stem + "-notes.md"):
+                    beside = posixpath.join(own, posixpath.basename(message.cite))
+                new = beside if beside in files else new_home(root, message.cite, message.moved_to, renamed, files)
+                # A file name as common as these two says nothing about where this one went.
+                if posixpath.basename(new or message.moved_to or "") in ("", "notes.md", "README.md"):
+                    continue
+                if own is not None and (new is None or posixpath.dirname(new) != own):
+                    continue
+                if new is None:
+                    # Not indented: strict adds a group's indented lines to its first miss.
+                    notes.append("not counted: %s line %d: no such file - %s" % (rel, number, message.cite))
+                    continue
+                if tells_of_the_move(rows[number - 1], new, stale_cites.RUN_RE):
+                    continue
+                message = "%s moved to %s" % (message.cite, new)
+            elif own is not None and posixpath.dirname(message.split(":", 1)[0]) != own:
+                continue
+            items.append("  %s line %d: gap - %s %s" % (rel, number, code, message))
+    return graded("stale-cites", items, notes)
+
+
+def probe_artifacts(root):
+    import check_artifact_cites as cites  # the one home of what an artifact cite must be
+    seen = {}
+    try:
+        fails, listed = cites.check(root, "list", seen)
+    except (cites.Unknown, layout.LayoutError, OSError) as err:
+        raise CannotRun(one_line(err))
+    if not seen.get("records") and not seen.get("steps"):
+        return finish("artifacts", [], "n/a - no decision, debt or roadmap step", 0)
+    items = []
+    for line in fails:
+        where, _, what = line.removeprefix(cites.FAIL).partition(": ")
+        items.append("  %s: gap - %s" % ("unregistered cite" if what.startswith("artifact:") else "bare link", where))
+    notes = ["  in a roadmap step, not counted: " + line.removeprefix(cites.LIST) for line in listed]
+    if seen.get("steps") is None:
+        # Not indented: strict adds a group's indented lines to its first miss, and this says nothing against the child.
+        notes.append("the roadmap steps are unknown: origin holds no record branch")
+    return graded("artifacts", items, notes)
+
+
+def marked_generated(root, paths):
+    """The `paths` that .gitattributes marks as generated, from one git start."""
+    try:
+        done = _nowindow.run(["git", "-C", root, "check-attr", "-z", "--stdin", "linguist-generated", "generated"],
+                             input="".join(p + "\0" for p in paths).encode("utf-8"), capture_output=True)
+    except OSError as err:
+        raise CannotRun("git: %s" % err)
+    if done.returncode != 0:
+        raise CannotRun("git check-attr: %s" % done.stderr.decode(errors="replace").strip())
+    fields = done.stdout.decode("utf-8", "replace").split("\0")
+    return {path for path, value in zip(fields[0::3], fields[2::3]) if value in ("set", "true")}
+
+
+def probe_lists(root):
+    import check_copied_lists as copies  # the one home of what a copy is
+    try:
+        paths = copies.tracked(root)
+        if not paths:
+            return finish("lists", [], "n/a - no tracked .py, .json or workflow file", 0)
+        marked = marked_generated(root, paths)
+
+        def product(rel):
+            """A file a person mends: no test, no fixture, and nothing a generator writes."""
+            if copies.is_test(rel) or NOT_PRODUCT.search(rel) or rel in marked:
+                return False
+            text = read(root, rel)  # None: scan_all names the file it cannot read
+            return text is None or not says_generated(text)
+
+        rows, unread, _ = copies.scan_all(root, product, calls=False)
+    except (copies.Unread, OSError) as err:
+        raise CannotRun(one_line(err))
+    items = []
+    for row in rows:
+        # A line with no home is a copy-of marker's or a kept row's. A marker may name a test, which is not read here.
+        if isinstance(row, copies.Row) and not row.names <= GITHUB_WORKFLOW_NAMES:
+            items.append("  %s line %d: gap - held by %s:%d" % (row.path, row.line, row.home, row.home_line))
+    unread = [one_line(line).removeprefix("unknown: ") for line in unread]
+    if unread and not items:
+        raise CannotRun("; ".join(unread))
+    return graded("lists", items, ["  unread file: unknown - " + line for line in unread])
+
+
+# The groups that read a child's whole tracked tree: `secrets`, `scripts`, `markers` and `map`.
+KEY_HEADER = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+KEY_BODY_LINE = re.compile(r"[A-Za-z0-9+/]{60}")
+ARMOR_FIELD = re.compile(r"[A-Za-z-]+: .*")  # a header line of an armored key, as `Proc-Type:`
+ESCAPED_NEWLINE = re.compile(r"(?:\\r)?\\n")  # a key on one line of a JSON or code string
+MAKEFILE = re.compile(r"(^|/)((GNU)?[Mm]akefile|[^/]+\.mk)$")
+RUN_KEY = re.compile(r"^([ \t]*)(- +)?run:[ \t]+(\S.*?)[ \t]*$")
+JS_IMPORT = re.compile(r"""\b(?:from|import|require)\b\s*\(?\s*(['"])(\.{1,2}/[^'"\n]+)\1""")
+JS_ENDS = sorted(guard_browser._JS_EXT)  # what a relative import may leave off
+MAP_SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "plain-english-map", "scripts")
+# The `pattern)` that opens a `case` arm, with the `case ... in` before it on a one-line case. Something must follow
+# it, so the end of a subshell or a substitution is left alone. An alternative arm is split at its bar before this.
+CASE_ARM = re.compile(r"""^\s*(?:(?:do|then|else|\{)\s+)*"""  # the word that opens a body may stand before it
+                      r"""(?:case\s+(?:"[^"\n]*"|(?:\$\(\([^()\n]*\)\)|\$\([^()\n]*\)|`[^`\n]*`|\$(?!\()|[^\s$`])+)\s+in\s+)?"""
+                      r"""\(?(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s()"'`$\\;&|<>])+\s*\)(?=\s*[^\s)])""")
+# The head of a function, `name()` or `function name`. The body behind it is read as the same line outside one is.
+FUNCTION_HEAD = re.compile(r"^\s*(?:function\s+[\w.:-]+(?:\s*\(\s*\))?|[\w.:-]+\s*\(\s*\))\s*")
+SHELL_SET = re.compile(r"([A-Za-z_]\w*)(\+?)=(.*)", re.S)
+JOB_LIST = re.compile(r"\$\(\s*jobs\s+-[rs]*p[rs]*\s*\)|`\s*jobs\s+-[rs]*p[rs]*\s*`")  # the script's own jobs, as `$!`
+# Only the `.launch...(` half of a launch: a comment may stand between it and the browser's name.
+LAUNCH_CALL = re.compile(r"\.\s*(?:launch|launchPersistentContext|launch_persistent_context)\s*\(")
+
+
+def tracked_bytes(root, rel):
+    """The bytes of a tracked file, b"" for a link or a submodule (it holds no text of its own), None when unreadable."""
+    path = os.path.join(root, *rel.split("/"))
+    if os.path.islink(path) or os.path.isdir(path):
+        return b""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def file_item(rel, detail):
+    """One gap item line. A `:` in the path would end the line's label."""
+    return "  %s: gap - %s" % (rel.replace(":", "%3A"), detail)
+
+
+def finish_files(group, items, unread, clean):
+    """The verdict of a group that prints one item line per file: a gap stands beside an unread file."""
+    if items:
+        return finish(group, items + unread_lines(unread), "out - %d file(s)" % len(items), 1)
+    if unread:
+        return finish(group, unread_lines(unread), "unknown - %d file(s) cannot be read" % len(unread), 2)
+    return finish(group, [], clean, 0)
+
+
+def key_line(text):
+    """The line number of the first private key with a body in `text`, or None."""
+    parts = [(number, part.strip(" \t\r\"'`+,")) for number, line in enumerate(text.split("\n"), 1)
+             for part in ESCAPED_NEWLINE.split(line.replace("\\/", "/"))]  # JSON may escape a slash
+    for at, (number, part) in enumerate(parts):
+        if not KEY_HEADER.search(part):
+            continue
+        after = next((p for _, p in itertools.islice(parts, at + 1, None) if p and not ARMOR_FIELD.fullmatch(p)), "")
+        if KEY_BODY_LINE.match(after):
+            return number
+    return None
+
+
+def probe_secrets(root):
+    items, unread = [], []
+    for rel in tracked(root):
+        found = []
+        named = names_secret_file(rel.rsplit("/", 1)[-1].lower())
+        raw = tracked_bytes(root, rel)
+        if named and not (raw == b"" and TEST_PATH.search(rel)):
+            found.append("a secret file name")
+        if raw is None:
+            unread.append(rel)
+        else:
+            number = key_line(text_of(raw) or "")
+            if number:
+                found.append("a private key at %s:%d" % (rel, number))
+        if found:
+            items.append(file_item(rel, "; ".join(found)))
+    return finish_files("secrets", items, unread, "in shape - no secret name or private key")
+
+
+def import_paths(rel, text, lang, files):
+    """The tracked files that script `rel` imports by a relative path."""
+    folder = posixpath.dirname(rel)
+    wanted = []
+    if lang == "js":
+        masked, plain = guard_browser._mask(text, "js")
+        for found in JS_IMPORT.finditer(plain):
+            if masked[found.start()] != plain[found.start()]:
+                continue  # the word sits inside a string
+            base = posixpath.normpath(posixpath.join(folder, found.group(2)))
+            stem = base[:-3] if base.endswith(".js") else None  # TypeScript imports `./x.js` for x.ts
+            wanted.append([base, *(base + end for end in JS_ENDS), *(base + "/index" + end for end in JS_ENDS),
+                           *([stem + ".ts", stem + ".tsx"] if stem else [])])
+    else:
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            return []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names, level = [alias.name for alias in node.names], 0
+            elif isinstance(node, ast.ImportFrom):
+                level = node.level
+                names = [node.module] if node.module else [alias.name for alias in node.names]
+            else:
+                continue
+            up = posixpath.join(folder, *[".."] * max(level - 1, 0))
+            for name in names:
+                base = posixpath.normpath(posixpath.join(up, *name.split(".")))
+                wanted.append([base + ".py", base + "/__init__.py"])
+    found = (next((path for path in paths if path in files), None) for paths in wanted)
+    return sorted({path for path in found if path and path != rel})
+
+
+def browser_hits(root, rel, text, lang, files, unread):
+    """guard_browser's hits of the script `rel`. Its imports may hold the switches; a launch of an imported file is
+    that file's own hit, so it is taken off here."""
+    # The scan is slow, and it can hit only a launch call, or a spawn call in a file that names a Chrome.
+    spawn = guard_browser._JS_SPAWN if lang == "js" else guard_browser._PY_SPAWN
+    if not (LAUNCH_CALL.search(text)
+            or guard_browser._CHROME_NAME.search(text) and spawn.search(text)):
+        return []
+    if not guard_browser.file_hits(rel, text):
+        return []
+    whole, theirs = [text], collections.Counter()
+    for path in import_paths(rel, text, lang, files):
+        raw = tracked_bytes(root, path)
+        if raw is None:
+            unread.append(path)
+            continue
+        other = text_of(raw) or ""
+        whole.append(other)
+        theirs.update(guard_browser.file_hits(path, other))
+    return list(collections.Counter(guard_browser.file_hits(rel, "\n".join(whole))) - theirs)
+
+
+def job_pid_refs(calls):
+    """The words that expand to pids of jobs the script started: each variable that only `=` sets, to words that are
+    each `$!` or such a variable (itself included, as in a list that grows), and that no `for`, `read`, `+=` or
+    `printf -v` sets."""
+    parts, other = collections.defaultdict(set), set()
+    for tokens in calls:
+        for word in tokens:
+            found = SHELL_SET.fullmatch(word)
+            if found:
+                name, added, value = found.groups()
+                parts[name].update(value.split())
+                if added:
+                    other.add(name)
+        other.update(tokens[at + 1] for at, word in enumerate(tokens[:-1]) if word == "for")
+        index = resolve_command(tokens)
+        if index is not None and tokens[index] == "read":
+            other.update(tokens[index + 1:])
+        if index is not None and tokens[index] == "printf":
+            flag, name = (tokens[index + 1:index + 3] + ["", ""])[:2]
+            if flag.startswith("-v"):
+                other.add(flag[2:] or name)
+    mine, refs = set(), {"$!"}
+    while True:  # one more round for each variable that takes another's pids
+        new = [name for name, words in parts.items() if name not in mine | other and words & refs
+               and words <= refs | {"$%s" % name, "${%s}" % name}]
+        if not new:
+            return refs - {"$!"}
+        mine.update(new)
+        refs.update(form % name for name in new for form in ("$%s", "${%s}"))
+
+
+def bare_word(word):
+    """`word` less the `&` and the closing brackets of a subshell that are glued to its end."""
+    word = word.rstrip("&")
+    while word.endswith(")") and word.count(")") > word.count("("):
+        word = word[:-1].rstrip("&")
+    return word
+
+
+def kills_own_jobs_only(tokens):
+    """True when a `kill` or `pkill -P` segment can reach no process but the script's own: each target is `$!`, or
+    for `kill` the script's own group (`0`) or the group of its job (`-$!`), or the signal is 0, which sends none."""
+    index = resolve_command(tokens)
+    if index is None or any(os.path.basename(word) == "xargs" for word in tokens[:index]):
+        return False
+    tool, rest = os.path.basename(tokens[index].lstrip("(")), tokens[index + 1:]
+    own = {"$!"}
+    if tool == "pkill":
+        targets = guard_kill.parent_filter_pids(rest) or []
+    elif tool == "kill":
+        if rest[:1] == ["-0"] or rest[:2] in (["-s", "0"], ["-n", "0"]):
+            return True
+        own = {"$!", "-$!", "0"}
+        targets, skip = [], False
+        for word in rest:
+            if skip:
+                skip = False
+            elif word in guard_kill.KILL_SIGNAL_ARG_FLAGS or word.endswith((">", "<")):
+                skip = True
+            else:
+                word = bare_word(word)
+                if word and not (word.startswith("-") and word != "-$!" or ">" in word or "<" in word):
+                    targets.append(word)
+    else:
+        return False
+    return bool(targets) and all(bare_word(word) in own for word in targets)
+
+
+def kill_reads(script):
+    """The machine-wide kills of one shell script, read as hooks/guard.py reads a command, and past it: the arm of a
+    `case` and the script of a `trap` are commands too, and a kill of the script's own jobs is none.
+
+    Known limit: a variable is judged by all its assignments in the script, not by the one in force at the kill."""
+    stripped = JOB_LIST.sub("$!", strip_heredoc_bodies(script))
+    texts = [stripped, *substitution_commands(script, stripped)]
+    texts += guard_kill.nested_kill_texts(texts)
+    read = []  # one list of (tokens, the separator that ends them) for each text
+    for text in texts:  # grows with the script of each trap
+        ends, calls = [], []
+        for segment, end in zip(split_segments(text, ends), ends):
+            if not segment.strip():
+                calls.append((None, end))
+                continue
+            tokens = segment_tokens(CASE_ARM.sub("", FUNCTION_HEAD.sub("", segment)))
+            index = resolve_command(tokens) if tokens else None
+            if index is not None:
+                if any(word == "command" and re.fullmatch("-p?[vV]p?", flag)
+                       for word, flag in zip(tokens[:index], tokens[1:index])):
+                    tokens = None  # `command -v pkill` asks where it is and runs nothing
+                elif os.path.basename(tokens[index]) == "trap":
+                    body = next((word for word in tokens[index + 1:] if not word.startswith("-")), "")
+                    if body and body not in texts:
+                        inner = [body, *substitution_commands(body, body)]
+                        texts += inner + guard_kill.nested_kill_texts(inner)
+            calls.append((tokens, end))
+        read.append(calls)
+    jobs = job_pid_refs([tokens for calls in read for tokens, _ in calls if tokens])
+    hits, every = [], []
+    for calls in read:
+        previous, piped = None, []
+        for tokens, end in calls:
+            if tokens is None:
+                if not (piped and end != "|"):  # a line may end at a pipe, and the next line goes on with it
+                    previous, piped = None, []
+                continue
+            own = jobs | {"$!"}
+            tokens = ["$!" if bare_word(word) in own else
+                      "-$!" if word[:1] == "-" and bare_word(word[1:]) in own else word for word in tokens]
+            if not kills_own_jobs_only(tokens):
+                every.append(tokens)
+            hit = (guard_kill.kill_hit(tokens) or guard_kill.kill_fed_by_name(tokens)
+                   or guard_kill.kill_fed_by_pipe(tokens, previous, piped))
+            index = resolve_command(tokens)
+            if not hit and index is not None and os.path.basename(tokens[index]) == "pkill" \
+                    and guard_kill.kills_group_pid(tokens):
+                hit = "pkill -P 1"  # the children of init are every orphan on the machine
+            hits += [hit] if hit else []
+            previous = tokens
+            piped = piped + [tokens] if end == "|" else []
+    hit = guard_kill.lsof_pids_reach_kill(every)
+    return hits + ([hit] if hit else [])
+
+
+def delete_after_cd(script):
+    """guard_rm_var's hits of one shell script, none when `set -e` stands at each `cd`."""
+    text = strip_heredoc_bodies(script)
+    first = text.split("\n", 1)[0]
+    stops = first.startswith("#!") and any(word.startswith("-") and "e" in word for word in first.split()[1:])
+    for segment in split_segments(text):
+        tokens = segment_tokens(segment) or []
+        if tokens[:1] == ["set"]:
+            for at, word in enumerate(tokens[1:], 1):
+                if word[:1] in ("-", "+") and ("e" in word[1:] or word[1:] == "o" and tokens[at + 1:at + 2] == ["errexit"]):
+                    stops = word[0] == "-"
+        elif not stops and guard_rm_var._cd_word(segment) is not None:
+            return guard_rm_var.rm_after_cd_hits(text)
+    return []
+
+
+def run_blocks(text):
+    """The script of each `run:` key of a workflow or action file, at any indent."""
+    from all_jobs_passed_rules import yaml_scalar
+    lines, at = text.split("\n"), 0
+    while at < len(lines):
+        found = RUN_KEY.match(lines[at])
+        at += 1
+        if not found:
+            continue
+        column = len(found.group(1)) + len(found.group(2) or "")
+        value = drop_comment(found.group(3))
+        body = block_scalar(value, lines[at:], column + 1)
+        if body is None:
+            yield yaml_scalar(value)
+            continue
+        yield body
+        while at < len(lines) and (not lines[at].strip() or len(lines[at]) - len(lines[at].lstrip(" ")) > column):
+            at += 1  # a `run:` line inside this script is its text, not a key
+
+
+def shell_scripts(rel, text):
+    """(script, True when a delete after a cd counts) for each shell script that the file `rel` holds, or None when
+    the file holds no place for one. ValueError when a package.json does not parse."""
+    if MAKEFILE.search(rel):  # each recipe line is its own shell
+        lines = MAKE_CONTINUATION.sub(" ", text).split("\n")
+        return [(line.lstrip("\t " + MAKE_RECIPE_PREFIXES).replace("$$", "$"), True)
+                for line in lines if line.startswith("\t")]
+    if rel == "package.json" or rel.endswith("/package.json"):
+        held = json.loads(text or "{}")
+        scripts = held.get("scripts") if isinstance(held, dict) else None
+        if not isinstance(scripts, dict):
+            return None
+        return [(value, True) for value in scripts.values() if isinstance(value, str)]
+    if WORKFLOW.match(rel) or ACTION_FILE.search(rel):
+        return [(script, False) for script in run_blocks(text)]
+    return None
+
+
+def probe_scripts(root):
+    files = tracked(root)
+    known = set(files)
+    items, unread, seen = [], [], False
+    for rel in files:
+        name = rel.rsplit("/", 1)[-1]
+        ext = os.path.splitext(name)[1].lower()
+        holder = MAKEFILE.search(rel) or name == "package.json" or WORKFLOW.match(rel) or ACTION_FILE.search(rel)
+        if not (holder or not ext or guard_browser._lang_of(rel, "")):
+            continue
+        raw = tracked_bytes(root, rel)
+        if raw is None:
+            unread.append(rel)
+            continue
+        text = text_of(raw)
+        if text is None:
+            continue
+        text = text.lstrip("\ufeff").replace("\r\n", "\n")  # a CRLF file or a marked one is the same script
+        lang = guard_browser._lang_of(rel, text)
+        found, scripts = [], None
+        if lang in ("js", "py"):
+            seen = True
+            found += ["a browser launch with no mock keychain: %s" % one_line(hit)
+                      for hit in browser_hits(root, rel, text, lang, known, unread)]
+        elif lang == "sh":
+            scripts = [(text, True)]
+        else:
+            try:
+                scripts = shell_scripts(rel, text)
+            except ValueError:
+                if not TEST_PATH.search(rel):  # a broken package.json there is a test's input
+                    unread.append(rel)
+        if scripts is not None:
+            seen = True
+            for script, deletes in scripts:
+                found += ["a machine-wide kill: %s" % one_line(hit) for hit in kill_reads(script)]
+                if deletes:
+                    found += ["a delete after a cd: %s" % one_line(hit) for hit in delete_after_cd(script)]
+        if found:
+            items.append(file_item(rel, "; ".join(dict.fromkeys(found))))
+    return finish_files("scripts", items, sorted(set(unread)), "in shape - no breach" if seen else "n/a - no script")
+
+
+def probe_markers(root):
+    try:
+        tree = _nowindow.run(["git", "-C", root, "hash-object", "-t", "tree", "--stdin"], input=b"", capture_output=True)
+    except OSError as err:
+        raise CannotRun("git: %s" % err)
+    if tree.returncode != 0:
+        raise CannotRun("git cannot name the empty tree")
+    done = guard_merge._diff_check(root, [tree.stdout.decode().strip(), "HEAD"])
+    if done is None or done.returncode not in (0, 2):  # 2: `--check` found something
+        raise CannotRun("git diff --check did not run over HEAD")
+    # _kinds_of reads a failed git read as a file with no marker, so each read it makes is watched here.
+    git, failed = guard_merge._git, []
+
+    def watched(*args):
+        got = git(*args)
+        if got is None or got.returncode != 0:
+            failed.append(args[-1].partition(":")[2])
+        return got
+
+    guard_merge._git = watched
+    try:
+        found = guard_merge._kinds_of(done, root, "HEAD")
+    finally:
+        guard_merge._git = git
+    items = [file_item(name, "a full triplet of conflict markers") for name, kinds in found.items()
+             if guard_merge._triplet_file({name: kinds})]
+    return finish_files("markers", items, sorted(set(failed)), "in shape - no conflict markers")
+
+
+def node_run(node, args, root):
+    """(exit code, output) of one node run in `root`, stopped only on a hang."""
+    try:
+        code, out, hung = _nowindow.run_until_hang([node, *args], cwd=root, stdin=subprocess.DEVNULL,
+                                                   stderr=subprocess.STDOUT)
+    except OSError as err:
+        raise CannotRun("node: %s" % one_line(err))
+    if hung:
+        raise CannotRun("node hung")
+    return code, out
+
+
+def probe_map(root):
+    if "map.config.json" not in tracked(root):
+        return finish("map", [], "n/a - no map.config.json", 0)
+    node = shutil.which("node")
+    if not node:
+        raise CannotRun("node is not installed")
+    loader = pathlib.Path(MAP_SCRIPTS, "lib", "lazy-typescript.mjs").as_uri()  # the skill's one typescript import
+    code, _ = node_run(node, ["--input-type=module", "-e",
+                              "const {default: ts} = await import(process.argv[1]); ts.version;", loader], root)
+    if code != 0:
+        raise CannotRun("node cannot load typescript for map-check")
+    code, out = node_run(node, [os.path.join(MAP_SCRIPTS, "map-check.mjs")], root)
+    if code == 0:
+        return finish("map", [], "in shape - map-check passes", 0)
+    if code != 1:
+        raise CannotRun("map-check exit %s" % code)
+    failed = [line.split()[1] for line in out.splitlines() if line.startswith("[FAIL] ")]
+    if not failed:
+        raise CannotRun("map-check exit 1 with no [FAIL] line")
+    detail = "map-check fails: %s" % ", ".join(failed)
+    return finish("map", [file_item("map.config.json", detail)], "out - the map check fails", 1)
 
 
 TV_ALIASES = {"nodejs": "node", "golang": "go"}
@@ -6252,7 +8444,7 @@ def tv_file_versions(root, files, tool, path, reads):
 
 
 def probe_tool_versions(root):
-    """The versions a child states against what its CI sets and the python claude-settings pins (debt child-tool-versions)."""
+    """The versions a child states against what its CI sets and the python claude-settings pins (decision tool-pins)."""
     files = tracked(root)
     listed = set(files)
     homes, faults = version_homes(root, listed)
@@ -6493,10 +8685,16 @@ def probe_suites(root):
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
+          "secrets": probe_secrets, "scripts": probe_scripts, "markers": probe_markers, "map": probe_map,
           "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard,
-          "suites": probe_suites, "tool-versions": probe_tool_versions}
+          "stale-cites": probe_stale_cites, "artifacts": probe_artifacts, "lists": probe_lists,
+          "suites": probe_suites, "tool-versions": probe_tool_versions,
+          "fixed-wait": probe_fixed_wait}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
+# A new group warns until the owner has its trial numbers: `strict` and `parent` print its findings and count none
+# (decision `strict-run`).
+WARNING_GROUPS = ("fixed-wait",)
 
 
 # The events whose hook can answer allow for a tool call.
@@ -6769,6 +8967,9 @@ PARENT_SKIPS = {
     "scorecard": "it is no judge: it reads stdin and writes the child's scorecard file.",
     "test-pick": "the job `scope` of checks.yml picks our suites in its step `Detect which jobs and suites this change needs`, "
                  "which the step `Scope detector fixture suite` holds.",
+    "lists": "our old copies are a known gap (debt `parent-copied-lists`), and the checks.yml step `Copied lists check` "
+             "fails a pull request that adds a copy or changes the strings of a copied list.",
+    "map": "the checks.yml step `Map check` runs the same check on this tree, and installs the typescript that it needs.",
 }
 
 _NO_SHOTS = "our own pages have no screenshot config and no token file (debt `own-pages-have-no-shots`), and no suite holds this."
@@ -6781,6 +8982,9 @@ PARENT_ITEM_SKIPS = {
                       "in the concurrency group.",
         "queue-ready": "the probe cannot read our step conditions and diff bases on a merge group, which the checks.yml steps "
                        "`Checks step scope suite` and `all-jobs-passed job list fixture suite` hold.",
+        "scope-flag": "the probe does not follow the script that our scope step calls, .github/scripts/ci-scope.sh. It turns "
+                      "every flag on for a schedule and a hand start, which the checks.yml step `Scope detector fixture suite` "
+                      "holds.",
     },
 }
 PARENT_ITEM = re.compile(r"  ([^:]+): (gap|partial|unknown|known gap|pass|n/a) - ")
@@ -6821,6 +9025,10 @@ def main_parent(argv):
     for group, probe in list(GROUPS.items()):
         if group in PARENT_SKIPS:
             print("%s: n/a on parent - %s" % (group, PARENT_SKIPS[group]))
+            continue
+        if group in WARNING_GROUPS:
+            report_only(group, root)
+            sys.stdout.flush()
             continue
         try:
             codes.add(parent_group(group, probe, root))
@@ -6928,6 +9136,8 @@ def judge(group, text, exceptions=None, left_out=None):
                 rows.append(row)
         elif group == "words" and line.startswith("unread: "):  # a file no read judged
             rows.append(("unknown", "%s: %s" % (group, one_line(line))))
+        elif group == "words" and RETIRED_DETAIL in line:  # each retired name is a miss of its own
+            rows.append(("miss", "%s: %s" % (group, one_line(line))))
         elif line[:1].isspace() and line.strip():
             ungraded.append("\n  " + one_line(line))
     if exceptions and (verdict is None or verdict[0] == "unknown"):
@@ -7576,6 +9786,7 @@ def shared_within(finding, paths):
 
 def main_strict(argv):
     """The strict mode: `strict <root>`. Exit 0: every row passes. 1: a miss. 2: no miss, and a row unread."""
+    global RETIRED_WHOLE_TREE
     if len(argv) != 1 or argv[0].startswith("-") or not os.path.isdir(argv[0]):
         print("usage: compliance_probes.py strict <child root>", file=sys.stderr)
         return 2
@@ -7613,19 +9824,25 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         PICK_ALSO.clear()
         PICK_ALSO.update(exceptions.picked)
+        warnings = []
+        RETIRED_WHOLE_TREE = True
         for group in GROUPS:
-            if group not in NOT_STRICT:
+            if group in WARNING_GROUPS:
+                exceptions.unread_groups.add(group)  # its rows are not judged, so no exception row of it is stale
+                warnings += ["warning: " + line for _, line in strict_group(group, root)]
+            elif group not in NOT_STRICT:
                 rows += strict_group(group, root, exceptions, lag_left_out(root, rows) if group == "lag" else None)
         rows += strict_copies(root)
         rows += strict_agents(root)
     finally:
+        RETIRED_WHOLE_TREE = False
         exceptions.picked.update(PICK_ALSO)
         PICK_ALSO.clear()
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
     rows += exceptions.own_rows()
-    notes += exceptions.use_lines()
+    notes += warnings + exceptions.use_lines()
     for line in [line for _, line in rows] + notes:
         print(line)
     rows = [row for row in rows if row[0] not in UNCOUNTED]  # shown above, and neither a miss nor an unknown

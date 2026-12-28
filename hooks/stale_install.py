@@ -50,6 +50,8 @@ a pin with no origin ref adds one rev-parse of local main). A local session with
 whose hook lives in no pin reads no git. A trigger adds one installer
 run (the installer fetches; this hook does not) and, for a pin, one stat of the install lock (a read of it when fresh). Files written by this hook: the seen file, only when a reinstall, a
 pin refresh or a clone flag acts on a new head. No timer, no long-lived process.
+
+A local prompt also calls the main follower (hooks/follow_main.py), whose cost is in decision follow-main-checkouts.
 """
 import functools
 import json
@@ -599,9 +601,26 @@ def check():
     return lines + shared_lines(record, seen)
 
 
+def follower_lines(raw):
+    """The main follower's lines for this prompt (hooks/follow_main.py), in a local session. It starts its runner here,
+    before any refresh below, and its own failure hides nothing else."""
+    if is_cloud():
+        return []
+    try:
+        import follow_main
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            payload = {}
+        return follow_main.prompt(payload if isinstance(payload, dict) else {})
+    except Exception as err:
+        return [PREFIX + "follower not run (%s)" % " ".join(str(err).split())[:100]]
+
+
 def main():
     try:
-        sys.stdin.buffer.read()  # the payload is not needed; drain it so the caller's write never blocks
+        for text in follower_lines(sys.stdin.buffer.read()):
+            print(text)
         for text in check():
             print(text)
     except Exception as err:  # advisory hook: fail open, and say the freshness is unknown

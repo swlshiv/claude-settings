@@ -21,6 +21,11 @@
       "description": "plain-diff mod: /plain-diff opens a pane with a plain-English note for each changed file (our own code)"
     },
     {
+      "name": "git-mail",
+      "source": "./mods/git-mail",
+      "description": "git-mail mod: sends an idle session its new git mail as a prompt (our own code)"
+    },
+    {
       "name": "session-board",
       "source": "./mods/session-board",
       "description": "session-board mod: /board pane of every session, /safe-stop"

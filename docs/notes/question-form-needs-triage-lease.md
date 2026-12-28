@@ -1,0 +1,1 @@
+- question-form-needs-triage-lease: In a cloud session with no triage lease, 37 cases of `hooks/test_question_form.py` fail with `page-writer-only`, on main too (main a40f877 era copy, 19:30 CST Dec 27, 2026, lane reply-judge-two-limits). The suite reads the session's real lease instead of a fixture. Cause not traced further. Seen: 2026-12-27 x1

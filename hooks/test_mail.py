@@ -111,6 +111,7 @@ sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(REPO, "testing"))
+from _transcript import MAIL_TAKEN_LINE_RE  # noqa: E402  the receipt's reader (lint/_transcript.py)
 import tracked_tree  # noqa: E402  rm_tree clears the read-only bit of git objects (testing/tracked_tree.py)
 sys.path.insert(0, HERE)
 import limits  # noqa: E402  the one reader of hooks/limits.json (hooks/limits.py)
@@ -119,7 +120,8 @@ ROOT = _test_temp.run_folder()
 MAIL_CLI = os.path.join(REPO, "bin", "mail")
 MAIL_HOOK = os.path.join(REPO, "hooks", "mail.py")
 REFUSED = "refs/heads/mail"
-SCRUBBED = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "MAILBOX_REPO", "MAILBOX_CACHE",
+SCRUBBED = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID",
+            "MAILBOX_REPO", "MAILBOX_CACHE",
             "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_SSH", "GIT_SSH_COMMAND", "CLAUDE_CODE_EXECPATH", "AI_AGENT",
             "MAILBOX_HOLD_OFF")
@@ -311,11 +313,11 @@ class Store:
             return git(self.path, ["cat-file", "blob", "%s:%s" % (self.tip(), path)], self.env, binary=True)
         return git(self.path, ["show", "%s:%s" % (self.tip(), path)], self.env)
 
-    def seed(self, addr, mid, kind, sender, body, re_id="-", eol="\n", body_eol=None, when=None):
+    def seed(self, addr, mid, kind, sender, body, re_id="-", eol="\n", body_eol=None, when=None, folder="mail"):
         """Land one message on the mail ref with fixture plumbing, so a send bug cannot mask a read or take case.
         eol ends the header lines and the blank line after them; body_eol ends the body (default: eol). The text is
         written as bytes, so text-mode stdin on Windows does not turn each LF into CRLF. `when`, in
-        epoch seconds, is the commit time that the message's age is counted from."""
+        epoch seconds, is the commit time that the message's age is counted from. folder="done" lands it as a taken one."""
         body_eol = eol if body_eol is None else body_eol
         text = ("Msg %s from %s to %s kind %s re %s try 1%sReply-to: %s%s%s%s%s"
                 % (mid, sender, addr, kind, re_id, eol, sender, eol, eol, body, body_eol))
@@ -331,7 +333,7 @@ class Store:
         data = text.encode("utf-8")
         blob = git(self.path, ["hash-object", "-w", "--stdin"], self.env, input_text=data).strip()
         git(self.path, ["update-index", "--add", "--cacheinfo",
-                        "100644,%s,mail/%s/%s.md" % (blob, addr, mid)], env)
+                        "100644,%s,%s/%s/%s.md" % (blob, folder, addr, mid)], env)
         tree = git(self.path, ["write-tree"], env).strip()
         commit_args = ["commit-tree", tree, "-m", "seed %s" % mid]
         if tip is not None:
@@ -1009,6 +1011,64 @@ class NotSent(MailCase):
         self.assertEqual(ahead.tip(), ahead_tip, "a refused push landed on the store it was sent to")
 
 
+class SendMovesCacheRef(MailCase):
+    """`send` leaves its own commit at the cache's mail ref once the push lands, so a Stop check reads the sent mail with
+    no fetch (page item 1426). The listings and `mail status` keep their verdicts."""
+
+    def cache_ref(self, machine):
+        found = subprocess.run(["git", "--git-dir", machine.cache, "rev-parse", "-q", "--verify", REFUSED],
+                               env=machine.env, capture_output=True, text=True, timeout=60)
+        return found.stdout.strip() or None
+
+    def sent_id(self, sent):
+        self.assertEqual(sent.returncode, 0, "scope: mail send exited %d: %s" % (sent.returncode, combined(sent)))
+        return sent.stdout.split()[1]
+
+    def test_a_send_moves_the_cache_ref_to_its_own_commit(self):
+        for label, seeded in (("empty store", False), ("store with mail", True)):
+            with self.subTest(state=label):
+                store = self.store(name="seeded" if seeded else "empty")
+                if seeded:
+                    store.seed("cloud/sess-b", "0a1b2c3d4e31", "request", "cloud/sess-x", "Body marker: base\n")
+                sender = self.machine("s%d" % seeded, store, session="sess-a")
+                mid = self.sent_id(self.send(sender, "cloud/sess-b", "request", "moved-ref"))
+                self.assertEqual(self.cache_ref(sender), store.tip(),
+                                 "the send left the cache's mail ref short of the commit it pushed, so mail %s is not "
+                                 "read with no fetch" % mid)
+
+    def test_a_refused_push_leaves_the_cache_ref(self):
+        store = self.store()
+        store.seed("cloud/sess-b", "0a1b2c3d4e32", "request", "cloud/sess-x", "Body marker: base\n")
+        base = store.tip()
+        write_hook(os.path.join(store.path, "hooks", "pre-receive"), "exit 1\n")
+        sender = self.machine("a", store, session="sess-a")
+        sent = self.send(sender, "cloud/sess-b", "request", "refused-ref")
+        self.assertEqual(sent.returncode, 1, "scope: the push was not refused: %s" % combined(sent))
+        self.assertEqual(self.cache_ref(sender), base, "a refused push moved the cache's mail ref off the store's tip")
+
+    def test_control_status_keeps_its_verdicts_after_a_send(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        receiver = self.machine("b", store, session="sess-b")
+        mid = self.sent_id(self.send(sender, "cloud/sess-b", "request", "status-after-send"))
+        self.assertEqual(run_cli(sender, "status", mid).stdout.split()[:2], [mid, "open"], "an untaken mail is not open")
+        taken = run_cli(receiver, "take", mid)
+        self.assertEqual(taken.returncode, 0, "scope: the take failed: %s" % combined(taken))
+        self.assertEqual(run_cli(sender, "status", mid).stdout.split()[:2], [mid, "taken"], "a taken mail is not taken")
+
+    def test_control_turn_start_lists_mail_that_landed_before_an_own_send(self):
+        store = self.store()
+        store.seed("cloud/sess-b", "0a1b2c3d4e33", "request", "cloud/sess-x", "Body marker: first\n")
+        mine = self.machine("a", store, session="sess-b")
+        other = self.machine("c", store, session="sess-c")
+        self.assertEqual(len(listed_with(turn(mine), "0a1b2c3d4e33")), 1, "scope: the first turn lists no mail")
+        later = self.sent_id(self.send(other, "cloud/sess-b", "request", "lands-before-own-send"))
+        self.sent_id(self.send(mine, "cloud/sess-c", "request", "own-send"))
+        lines = turn(mine)
+        self.assertEqual(len(listed_with(lines, later)), 1,
+                         "a send by this machine hid mail %s from its turn start: %r" % (later, lines))
+
+
 class ReplyThenTake(MailCase):
     def test_request_stays_listed_after_its_reply_until_take(self):
         store = self.store()
@@ -1237,48 +1297,169 @@ class RoleMail(MailCase):
     def listed(self, machine, mid):
         return listed_with(turn(machine), mid)
 
+    def record_steps(self, steps):
+        """Commit the step files {slug: status, or the file's text} to origin's record branch, over what it holds. The
+        readme file keeps the branch there when `steps` is empty."""
+        self.origin()
+        path = os.path.join(self.case, "o", "swlshiv", "widgets.git")
+        env = fixture_env(os.path.join(self.case, "fixture-home"))
+        index = dict(env, GIT_INDEX_FILE=os.path.join(self.case, "record.index"))
+        held = git(path, ["for-each-ref", "--format=%(objectname)", "refs/heads/roadmap"], env).strip()
+        git(path, ["read-tree", held or "--empty"], index)
+        files = {"readme": "record\n"}
+        files.update({"roadmap/data/steps/%s.json" % slug: value if value.startswith("not ")
+                      else json.dumps({"status": value}) for slug, value in steps.items()})
+        for name, content in files.items():
+            blob = git(path, ["hash-object", "-w", "--stdin"], env, input_text=content).strip()
+            git(path, ["update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, name)], index)
+        tree = git(path, ["write-tree"], index).strip()
+        commit = git(path, ["commit-tree", tree, "-m", "record"] + (["-p", held] if held else []), env).strip()
+        git(path, ["update-ref", "refs/heads/roadmap", commit], env)
+
+    def assert_sent_to(self, store, sent, addr):
+        self.assertEqual(sent.returncode, 0, "mail send to %s exited %d: %s" % (addr, sent.returncode, combined(sent)))
+        landed = [path for path in store.files("mail/%s/" % addr) if path.rpartition("/")[0] == "mail/" + addr]
+        self.assertEqual(len(landed), 1, "the message did not land at %s: %r" % (addr, store.files()))
+        self.assertIn("sent %s to %s" % (message_id(landed[0]), addr), sent.stdout.splitlines(),
+                      "send did not print the full address it sent to")
+
     def test_holder_lists_it_and_a_later_holder_gets_mail_sent_before_its_take(self):
         store = self.store()
-        old, new, other = (self.session(name, store) for name in ("old", "new", "other"))
-        self.lease(old, "take", "triage")
-        store.seed(self.ROLE, "0a1b2c3d4e71", "request", "cloud/session_x", "Body marker: role\n")
-        self.assertEqual(len(self.listed(old, "0a1b2c3d4e71")), 1, "the holder does not list role mail")
-        self.assertEqual(self.listed(other, "0a1b2c3d4e71"), [], "a session with no lease lists role mail")
-        self.lease(old, "give", "triage")
-        self.assertEqual(self.listed(old, "0a1b2c3d4e71"), [], "a session that gave the lease back still lists it")
-        self.lease(new, "take", "triage")
-        self.assertEqual(len(self.listed(new, "0a1b2c3d4e71")), 1, "the new holder does not list mail sent before")
+        other = self.session("other", store)
+        for name, mid in (("triage", "0a1b2c3d4e71"), ("step-alpha", "0a1b2c3d4ea1")):
+            with self.subTest(name=name):
+                old, new = self.session("old-" + name, store), self.session("new-" + name, store)
+                self.lease(old, "take", name)
+                store.seed("repo/swlshiv-widgets/" + name, mid, "request", "cloud/session_x", "Body marker: role\n")
+                self.assertEqual(len(self.listed(old, mid)), 1, "the holder of %s does not list its mail" % name)
+                self.assertEqual(self.listed(other, mid), [], "a session with no lease lists %s mail" % name)
+                self.lease(old, "give", name)
+                self.assertEqual(self.listed(old, mid), [], "a session that gave %s back still lists it" % name)
+                self.lease(new, "take", name)
+                self.assertEqual(len(self.listed(new, mid)), 1,
+                                 "the new holder of %s does not list mail sent before its take" % name)
 
     def test_a_lifted_holder_with_a_stale_tracking_ref_lists_nothing(self):
         store = self.store()
-        old, new = self.session("old", store), self.session("new", store)
-        self.lease(old, "take", "triage")
-        self.lease(new, "lift", "triage")
-        self.lease(new, "take", "triage")
-        store.seed(self.ROLE, "0a1b2c3d4e72", "inform", "cloud/session_x", "Body marker: stale\n")
-        self.assertEqual(self.listed(old, "0a1b2c3d4e72"), [], "a lifted holder still lists role mail")
-        self.assertEqual(len(self.listed(new, "0a1b2c3d4e72")), 1, "the holder does not list role mail")
+        for name, mid in (("triage", "0a1b2c3d4e72"), ("step-alpha", "0a1b2c3d4ea2")):
+            with self.subTest(name=name):
+                old, new = self.session("old-" + name, store), self.session("new-" + name, store)
+                self.lease(old, "take", name)
+                self.lease(new, "lift", name)
+                self.lease(new, "take", name)
+                store.seed("repo/swlshiv-widgets/" + name, mid, "inform", "cloud/session_x", "Body marker: stale\n")
+                self.assertEqual(self.listed(old, mid), [], "a lifted holder of %s still lists its mail" % name)
+                self.assertEqual(len(self.listed(new, mid)), 1, "the holder of %s does not list its mail" % name)
+
+    def test_a_non_holder_reads_the_tracking_ref_only_for_three_steps_with_mail(self):
+        store = self.store()
+        holder, other = self.session("holder", store), self.session("other", store)
+        mids = ("0a1b2c3d4eb1", "0a1b2c3d4eb2", "0a1b2c3d4eb3")
+        for name, mid in zip(("step-a", "step-b", "step-c"), mids):
+            self.lease(holder, "take", name)
+            store.seed("repo/swlshiv-widgets/" + name, mid, "inform", "cloud/session_x", "Body marker: count\n")
+        env = fixture_env(other.home)
+        git(other.checkout, ["fetch", "-q", "origin"], env)
+        refs = git(other.checkout, ["for-each-ref", "--format=%(refname)", "refs/remotes/origin/lease/"], env).split()
+        self.assertEqual(len(refs), 3, "scope: the clone does not hold the three tracking refs: %r" % refs)
+        turn(other)
+        with Starts() as unchanged:
+            lines = turn(other)
+        self.assertEqual([line for mid in mids for line in listed_with(lines, mid)], [],
+                         "a session that holds no step lists step mail: %r" % lines)
+        names = [git_subcommand(args) for args in unchanged.git_starts()]
+        self.assertEqual((names.count("ls-remote"), names.count("fetch")), (1, 0),
+                         "a non-holder asked a remote more than the one mailbox read: %r" % names)
+        self.assertLessEqual(len(names), 4, "a non-holder started more than one local read per step: %r" % names)
 
     def test_holder_reads_and_takes_with_no_addr_and_taken_by_names_the_session(self):
         store = self.store()
-        holder = self.session("h", store)
-        self.lease(holder, "take", "triage")
-        store.seed(self.ROLE, "0a1b2c3d4e73", "request", "cloud/session_x", "Body marker: take-role\n")
-        read = run_cli(holder, "read")
-        self.assertIn("0a1b2c3d4e73", read.stdout, "mail read does not list role mail: %r" % combined(read))
-        taken = run_cli(holder, "take", "0a1b2c3d4e73")
-        self.assertEqual(taken.returncode, 0, "mail take of role mail failed: %s" % combined(taken))
-        self.assertIn("Taken-by: cloud/session_h ", store.read("done/%s/0a1b2c3d4e73.md" % self.ROLE))
-        again = run_cli(holder, "read", "0a1b2c3d4e73")
-        self.assertIn("take-role", again.stdout, "a taken role message is not shown by its id: %r" % combined(again))
+        for name, mid, named_mid in (("triage", "0a1b2c3d4e73", "0a1b2c3d4e74"),
+                                     ("step-alpha", "0a1b2c3d4ea3", "0a1b2c3d4ea4")):
+            role = "repo/swlshiv-widgets/" + name
+            holder = self.session("h-" + name, store)
+            self.lease(holder, "take", name)
+            for flag, this in (((), mid), (("--addr", role), named_mid)):
+                with self.subTest(name=name, flag=flag[:1]):
+                    store.seed(role, this, "request", "cloud/session_x", "Body marker: take-role\n")
+                    read = run_cli(holder, "read", *flag)
+                    self.assertIn(this, read.stdout, "mail read does not list %s mail: %r" % (name, combined(read)))
+                    taken = run_cli(holder, "take", *flag, this)
+                    self.assertEqual(taken.returncode, 0, "mail take of %s mail failed: %s" % (name, combined(taken)))
+                    self.assertIn("Taken-by: cloud/session_h-%s " % name, store.read("done/%s/%s.md" % (role, this)),
+                                  "Taken-by does not name the taker's own session")
+                    again = run_cli(holder, "read", *flag, this)
+                    self.assertIn("take-role", again.stdout,
+                                  "a taken %s message is not shown by its id: %r" % (name, combined(again)))
 
     def test_send_takes_a_role_address_and_refuses_an_unknown_role(self):
         store = self.store()
+        self.record_steps({"alpha": "doing"})
         sender = self.session("s", store)
+        bare = self.machine("no-origin", store, session="cse_bare")
         self.assertEqual(self.send(sender, self.ROLE, "request", "to-role").returncode, 0)
         refused = self.send(sender, "repo/swlshiv-widgets/triag", "request", "typo")
         self.assertEqual(refused.returncode, 1, "a role that does not exist was accepted")
         self.assertIn("not sent: no role", combined(refused))
+        # An address no session reads (page item 1415, option b, owner 15:50 CST Dec 27, 2026).
+        for machine, to in ((sender, "triag"), (sender, "step-nope"), (sender, "cloud"), (sender, "cloud/cse_x"),
+                            (sender, "cloud/session_x/more"), (sender, "pc/box-one"),
+                            (sender, "pc/Box-One/swlshiv-widgets"), (sender, "clod/session_x"),
+                            (sender, "repos/swlshiv-widgets/triage"), (sender, "page/phone"), (bare, "triage")):
+            with self.subTest(to=to):
+                before = store.tip()
+                refused = self.send(machine, to, "request", "unread")
+                self.assertEqual(refused.returncode, 1, "mail to %s, which no session reads, was accepted: %s"
+                                 % (to, combined(refused)))
+                self.assertIn("not sent: ", combined(refused), "the refusal of %s gives no reason" % to)
+                self.assertEqual(store.tip(), before, "a refused send to %s moved the mail ref" % to)
+
+    def test_send_accepts_each_address_a_session_reads(self):
+        store = self.store()
+        sender = self.session("s", store)
+        for to in ("chat/label-1", "cloud/sess-b", "cloud/session_x", "pc/box-one/swlshiv-widgets",
+                   "pc/box-one/swlshiv-widgets/S1", "repo/swlshiv-widgets", "repo/swlshiv-widgets/coordinator"):
+            with self.subTest(to=to):
+                sent = self.send(sender, to, "inform", "accepted")
+                self.assert_sent_to(store, sent, to)
+                self.assertNotIn("reader not checked", combined(sent), "%s needs no reader check line" % to)
+
+    def test_a_short_name_sends_to_the_role_or_step_of_this_repo(self):
+        store = self.store()
+        self.record_steps({"alpha": "doing", "shut": "done"})
+        sender = self.session("s", store)
+        for name in ("triage", "coordinator", "consultant", "step-alpha", "step-shut"):
+            with self.subTest(name=name):
+                sent = self.send(sender, name, "request", "short")
+                self.assert_sent_to(store, sent, "repo/swlshiv-widgets/" + name)
+                self.assertNotIn("reader not checked", combined(sent), "%s was read, yet send says it was not" % name)
+        with self.subTest(name="a step added on origin after the last fetch"):
+            git(sender.checkout, ["fetch", "-q", "origin"], fixture_env(sender.home))
+            self.record_steps({"late": "doing"})
+            sent = self.send(sender, "step-late", "request", "late")
+            self.assert_sent_to(store, sent, "repo/swlshiv-widgets/step-late")
+            self.assertNotIn("reader not checked", combined(sent), "the late step was not read from origin")
+
+    def test_send_says_reader_not_checked_when_it_cannot_judge(self):
+        store = self.store()
+        sender = self.session("s", store)
+        gone = Path(self.case, "gone", "swlshiv", "widgets.git").as_uri()
+
+        def check(cause, to, addr):
+            with self.subTest(cause=cause):
+                sent = self.send(sender, to, "inform", "unjudged")
+                self.assert_sent_to(store, sent, addr)
+                self.assertIn("reader not checked: ", combined(sent), "%s: send does not say so" % cause)
+
+        self.record_steps({})
+        check("a repo with no step files", "step-alpha", "repo/swlshiv-widgets/step-alpha")
+        self.record_steps({"bad": "not json"})
+        check("an unreadable step file", "step-bad", "repo/swlshiv-widgets/step-bad")
+        for cause, addr in (("another repo's hat", "repo/acme-other/triage"), ("another repo", "repo/acme-other"),
+                            ("another repo's step", "repo/acme-other/step-x")):
+            check(cause, addr, addr)
+        git(sender.checkout, ["remote", "set-url", "origin", gone], fixture_env(sender.home))
+        check("a failed fetch of the record branch", "step-gamma", "repo/swlshiv-widgets/step-gamma")
 
 
 class PageMailNotOwn(MailCase):
@@ -2516,12 +2697,12 @@ class SettingsDefault(unittest.TestCase):
 class ReceiptStatus(MailCase):
     """`mail status <id>` is the receipt: only a take moves a message out of mail/, and a read writes nothing."""
 
-    def one_send(self):
-        store = self.store()
-        sender = self.machine("a", store, session="sess-a")
-        sent = self.send(sender, "cloud/sess-b", "request", "receipt")
+    def one_send(self, to="cloud/sess-b", origin=None, name=""):
+        store = self.store("store" + name)
+        sender = self.machine("a" + name, store, session="sess-a", origin=origin)
+        sent = self.send(sender, to, "request", "receipt")
         self.assertEqual(sent.returncode, 0, combined(sent))
-        mid = message_id(store.files("mail/cloud/sess-b/")[0])
+        mid = message_id(store.files("mail/%s/" % to)[0])
         return store, sender, sent, mid
 
     def test_send_says_the_message_is_not_received(self):
@@ -2538,6 +2719,28 @@ class ReceiptStatus(MailCase):
         status = run_cli(sender, "status", mid)
         self.assertRegex(status.stdout.strip(), r"^%s taken \S+ by cloud/sess-b$" % mid)
         self.assertEqual(status.returncode, 0, combined(status))
+
+    def test_a_take_by_the_sender_is_no_receipt(self):
+        # The receipt's reader is the pick check (lint/_transcript.py MAIL_TAKEN_LINE_RE). The page's skill reads the
+        # state from message_status (skills/waiting-page/stale_pages.py), which stays `taken` either way.
+        role = "repo/acme-widgets/consultant"
+        for taker, receipt in (("sess-c", True), ("sess-a", False)):
+            with self.subTest(taken_by=taker):
+                origin = "https://github.com/acme/widgets.git"
+                store, sender, _, mid = self.one_send(to=role, origin=origin, name=taker)
+                took = run_cli(self.machine("b" + taker, store, session=taker, origin=origin) if receipt else sender,
+                               "take", "--addr", role, mid)
+                self.assertEqual(took.returncode, 0, "scope: the take failed: %s" % combined(took))
+                self.assertIn("Taken-by: cloud/%s " % taker, store.read("done/%s/%s.md" % (role, mid)),
+                              "scope: the take does not name its taker")
+                status = run_cli(sender, "status", mid)
+                self.assertIn(mid, status.stdout, "scope: mail status does not name the mail: %r" % combined(status))
+                if receipt:
+                    self.assertRegex(status.stdout, MAIL_TAKEN_LINE_RE, "another session's take is no receipt")
+                else:
+                    self.assertNotRegex(status.stdout, MAIL_TAKEN_LINE_RE, "the sender's own take reads as a receipt")
+                self.assertEqual(MAIL_MODULE.message_status(sender.env, mid)[0], "taken",
+                                 "message_status no longer says the mail is taken")
 
     def test_an_unknown_id_is_never_open(self):
         _, sender, _, mid = self.one_send()
