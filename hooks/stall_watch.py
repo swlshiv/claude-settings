@@ -1722,15 +1722,14 @@ def track_events(command, call_id, cwd, powershell=False):
     (the PR number, branch or '' of a `gh pr view --json headRefOid`, repo), 'revparse' (the branch of `origin/<branch>`),
     'push' (true for a dry run), 'switch' (None) and 'create_api' (one event for all the `gh api` creates of the command:
     the repo of each, in call order: None for the folder's own, `?` for one that is not plain text or is the own repo of
-    a folder the command moved to). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
+    another folder, which the command moved to). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
     read (keep_quoted)."""
-    events, api_repos, moved = [], [], False
-    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
+    events, api_repos = [], []
+    for index, shell_words in enumerate(shell_calls(command, keep_quoted=True, powershell=powershell)):
         start = resolve_command(shell_words)
         if start is None:
             continue
         words = shell_words[start:]
-        moved = moved or words[0] in ("cd", "pushd")
         repo = repo_flag(words)
         pr_call = gh_sub(words, "pr", ("create", "checks", "view"))
         git = git_sub(words)
@@ -1745,7 +1744,8 @@ def track_events(command, call_id, cwd, powershell=False):
         elif gh_sub(words, "api") is not None:
             made = api_create_repo(gh_sub(words, "api")[1])
             if made is not None:
-                api_repos.append(made or ("?" if moved else None))
+                folder = None if made else moved_to(command, cwd, index, powershell)
+                api_repos.append(made or (None if folder in (None, cwd or None) else "?"))
             for w in gh_sub(words, "api")[1]:
                 m = CHECK_RUNS_REF.search(w)
                 if m:
