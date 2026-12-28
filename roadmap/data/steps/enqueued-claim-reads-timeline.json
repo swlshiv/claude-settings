@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-28T05:22:00-06:00",
+ "id": "enqueued-claim-reads-timeline",
+ "title": "The merge tool says enqueued only when the queue holds the new entry",
+ "why": "A session reports a re-queue that did not happen, and the pull request sits unmerged.",
+ "source": "triage session_017No8sevQdBeDWAJ3Ggdver, 05:16 CST Dec 28",
+ "note": "merge 5999 --confirm printed enqueued at 05:16 while the failed entry was still listed; GitHub removed it at 05:18 and no add followed. Queued again at 05:20."
+}
