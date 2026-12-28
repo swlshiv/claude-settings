@@ -43,7 +43,7 @@ Wake routes under study. All unmeasured.
 
 Home of the measurement: roadmap step `mailbox-wake-routes` (the wake-route measurement, filed by triage).
 
-State: the code still sends cloud to cloud by `send_message` until a build lands. No build is started.
+State: a question goes by `mail send` first (`hooks/session_start.sh` `mail_line`, the pick guard's refusal). Lane briefs stay on `send_message`.
 Timed check-ins: Q4, see its bullet.
 
 ## Receipt
@@ -51,13 +51,13 @@ Timed check-ins: Q4, see its bullet.
 Ruling: owner, 13:26 CST Dec 26, 2026: "ensures that git messaging has the same blockers our send message native to claude has in that it needs to be verified that message was received before you just claim the message was sent".
 
 - Receipt is a take: the file sits under `done/`. A read writes nothing, so it proves nothing.
-- `mail send` prints `sent <id> to <addr>`, which proves a push only. `mail status <id>` prints `<id> open`, `<id> taken <time> by <addr>` or `<id> unknown` (exit 1).
+- `mail send` prints `sent <id> to <addr>`, which proves a push only. `mail status <id>` prints `<id> open`, `<id> taken <time> by <addr>` or `<id> unknown` (exit 1). A mail that its own sender took prints `<id> self-taken <time> by <addr>`.
 - Before the take, a session claims only "sent, not yet received". It never says the other session has it or that work waits on it.
 - The report guard (`mail_claim_problem`) refuses such a claim about a mail the turn sent, until a `mail status` result shows `taken` or the claim's own sentence says it is not yet received. A claim in a later turn is not judged.
 - `stale_pages.py --delivered-to` records a mail id only once it is taken.
 - A question a session mails counts as asked (owner, page item 1426, option a, closed 15:48 CST Dec 27, 2026).
 - A feedback duty counts a mail at `sent`: the lane's reading, not the ruling. A take needs the other session to wake, so the sender could not clear its own duty.
-- A consult counts a mail to the consultant, at its lease id or at this repo's role address `repo/<owner>-<repo>/consultant`, only once a `mail status` result shows it taken: the lane's reading, not the ruling. An answer needs a reader. A refuter run still clears that duty.
+- A consult counts a mail to the consultant, at its lease id or at this repo's role address `repo/<owner>-<repo>/consultant`, only once a `mail status` result shows it taken: the lane's reading, not the ruling. An answer needs a reader, so a take by the sender's own address does not count. A refuter run still clears that duty.
 - A send counts when its shell call did not fail, is from no sidechain, and its result holds the `sent <id> to <addr>` line (`lint/_transcript.py` `mail_sends`, the one reader). The line alone gives the address.
 - Feedback duties take a mail where they take a delivered `send_message`, with the same content test on the body. The body is the stored mail's (`hooks/mail.py` `stored_body`), never the command or its file. `mail send` moves the local cache's mail ref to its own commit, so no fetch is needed. A mail that is not in the cache proves no content.
 - A question duty takes a mail to the page writer's or the parent's own address, or to this repo's triage role address `repo/<owner>-<repo>/triage`. A reply from the parent or the page writer to a mail at its own address is the ack of that send, as for a native send. A mail reply whose `re` is a mail this turn sent, to any address, is its ack too. Such a reply starts no new turn only at a `mail wait` notice whose turn-start listing shows the reply and no new request.
