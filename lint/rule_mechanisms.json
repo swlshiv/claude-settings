@@ -1141,6 +1141,9 @@
     },
     "find_time_pinned": {
       "child": {
+        "rows": [
+          "fixed-wait"
+        ],
         "open": [
           "child-fixed-waits",
           "child-fixed-numbers",

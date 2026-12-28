@@ -17,7 +17,9 @@ They are borrowed by name here, so this file adds only its cases. Run with:
     python3 lint/test_report_guard_route.py -v
 """
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -251,6 +253,20 @@ class MailConsultTests(RouteFixture, unittest.TestCase):
                          "scope: a delivered send to the consultant left the consult reader unbacked")
         triage = self.mailed(taken, to="repo/acme-widgets/triage")
         self.assertNotEqual(self.consulted(root, *triage), [], "a taken mail to the triage role counted as a consult")
+
+    def test_rt_red_a_consult_mail_its_sender_took_does_not_back_a_pick(self):
+        # Catches: the asking session takes its own mail to the consultant role, and its receipt reads as the consult.
+        root = self.scoped_repo()
+        run = tempfile.mkdtemp(dir=trg._ISOLATION["dir"])
+        self.addCleanup(shutil.rmtree, run, ignore_errors=True)
+        for taker, backs in (("consultant", True), ("asker", False)):
+            with self.subTest(taken_by=taker):
+                status = mail_fixture.status_after_take(os.path.join(run, taker), self.ROLE, "asker", taker)
+                out = self.asked(root, *self.mailed(status, to=self.ROLE))
+                if backs:
+                    self.assert_backed(out, "the consultant's take, as mail status prints it, did not back the pick")
+                else:
+                    self.assert_blocked(out, "consult-before-ask")
 
     def consulted(self, root, *acts):
         """The questions the consult reader still leaves unbacked after `acts` (guard_search_claim.consult_gap)."""
