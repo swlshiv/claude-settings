@@ -558,7 +558,7 @@ def transcript_runs(records, agent):
                 said = _block_text(record["attachment"].get("prompt"))
         elif kind == "user":
             said = _block_text(content)
-        if said.lstrip().startswith("<task-notification>"):
+        if said.lstrip().startswith(shared_names.TASK_NOTIFICATION_TAG):
             for notice in _NOTICE.findall(said):
                 code = re.search(r"exit code (\d+)", _tag("summary", notice))
                 end(_tag("task-id", notice), _tag("status", notice), code.group(1) if code else "")
