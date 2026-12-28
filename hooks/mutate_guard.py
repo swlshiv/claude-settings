@@ -4550,7 +4550,7 @@ REPLAY_PROFILES = {
         "argv": ["node", "--test", "--test-reporter=tap", "{suite}"], "classify": "node_tap",
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         "lockfile": "package-lock.json", "sparse_skip": [],
-        "select": ["node", "harness/tests-for.mjs", "{paths}"],
+        "select": ["node", "harness/tests-for.mjs", "--each", "{paths}"],
     },
     "banchi": {"parts": {
         "ts": {
