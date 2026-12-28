@@ -42,10 +42,11 @@ after round 1 gets a second design read (decision `design-agents`).
    the server, what the screen shows between the press and the answer, or what it does with the answer or a refusal,
    run the repo's test that holds that save (`~/.claude/docs/design/saves.md`). It judges
    `ux-act-shows-at-once`, `ux-saves-keep-order`, `ux-refused-save-returns`, `ux-saved-means-saved` and, where the act
-   offers Undo, `ux-undo-reaches-unsent`. An act that `ux-wait-has-reason` lets wait needs no such test: mark that rule pass, with the act's reason.
+   offers Undo, `ux-undo-reaches-unsent`. An act that `ux-wait-has-reason` lets wait passes `ux-act-shows-at-once`, with the act's reason.
+   Judge `ux-wait-has-reason` itself by its whole check in the checklist, from the repo's test of that act, else `unknown`.
    A press that waits for any other reason fails it.
-   Write one saves line per rule named here: pass or fail with the test's name, `no test`, or `unknown` with the reason
-   when the test did not run. Any other change skips this part, a text-only one too.
+   For each changed save, write one saves line per rule named here: pass or fail with the test's name, `no test`, `n/a` with
+   the reason when the rule does not apply, or `unknown` with the reason when nothing could judge it. Any other change skips this part, a text-only one too.
 2. **Spawn two blind reviewers.** Each brief names only the changed pages, routes and
    built screenshots, plus the reviewer's own instructions below. Reviewer A's brief also holds the saves lines of step 1. Never give a reviewer the repo's
    design spec, tokens or design decisions.
