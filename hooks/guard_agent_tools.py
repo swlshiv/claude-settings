@@ -88,7 +88,7 @@ def early_hit(call):
         return
     tool = call.payload.get("tool_name") or ""
     tool = call.payload.get("sent_tool") or tool   # a terminal call is read as Bash by now
-    reason = judgment(tool, call.payload.get("sent_input", call.payload.get("tool_input")))
+    reason = judgment(tool, call.payload.get("tool_input"))
     if reason:
         guard_core.refuse(tool, "deny", "agent-mcp-kind", reason, tool)
 
