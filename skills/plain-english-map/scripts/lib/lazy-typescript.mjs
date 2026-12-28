@@ -1,6 +1,8 @@
 // The one home of the `typescript` import for the skill. It loads at the first use, not at import.
 // `createRequire` resolves from this file's real path. Through the install link, that path is inside claude-settings,
 // so the package comes from the `node_modules` of claude-settings (`npm ci` there), not from the host repository.
+// Node looks in `NODE_PATH` only when no `node_modules` above this file holds the package. The mutation report
+// sets it for a copy of this tool that has none (decision `mutation-ci-report-and-replay`).
 // A copy of the skill outside the clone has no `node_modules` beside it. The load fails, and the error says what to do.
 // A module that imports `typescript` at the top would fail in a run that never parses code.
 import { createRequire } from 'node:module';
