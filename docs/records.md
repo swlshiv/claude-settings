@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit b641edd448be8c19bacea36dc2fb4c56c0e29929
+Built from commit d7a66317414641707c9cd881be3696974c864ba8
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -589,6 +589,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-own-tool-copies` | The rule: A repo keeps no own copy of a shared tool such as screen-check, duo-fold, ios-ship or shoot. | [`docs/debts/child-own-tool-copies.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-own-tool-copies.md) |
 | `child-plan-refuter` | The rule: A record in the plans folder carries a Refuter line. | [`docs/debts/child-plan-refuter.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-plan-refuter.md) |
 | `child-playwright-apt` | The rule: No Playwright install runs apt. | [`docs/debts/child-playwright-apt.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-playwright-apt.md) |
+| `child-press-waits` | The rule: An act shows its result at once and saves behind the person (house rule ux-act-shows-at-once). | [`docs/debts/child-press-waits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-press-waits.md) |
 | `child-prose-ste` | The rule: A child's Markdown has no STE error. | [`docs/debts/child-prose-ste.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-prose-ste.md) |
 | `child-repos-unrolled` | Some child repos do not yet follow the shared processes. | [`docs/debts/child-repos-unrolled.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-repos-unrolled.md) |
 | `child-rm-after-cd` | The rule: A delete in a script names an absolute or quoted-variable path and never follows a cd, and a git write keeps its output. | [`docs/debts/child-rm-after-cd.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-rm-after-cd.md) |
