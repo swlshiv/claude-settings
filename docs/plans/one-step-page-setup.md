@@ -1,6 +1,6 @@
 # Plan: one-step page setup for every repo
 
-Status: steps 1 to 5 built. Deployed: only the test page, at commit cfa6f660 (11:23 CST Dec 25, 2026), which holds step 2's Worker code. The page itself is served from `stable`, not from that deploy. Step 8 is PR 5852. Step 6 is part done (its first paste). Steps 7 and 9 to 11 not done. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
+Status: steps 1 to 5 built. Deployed: the live program is the deploy of 16:12 CST Dec 27, 2026, commit 5c46078c, which holds step 2's Worker code. The page itself is served from `stable`, not from that deploy. Step 8 is PR 5852. Step 6 is part done (its first paste). Steps 7 and 9 to 11 not done. Base: origin/main 7b0ede22ac, origin/roadmap 827b0df4f0. Build under step `repo-page-made-by-command` (one command makes a repo's page). Open no second step.
 
 Refuter: refuter (model not recorded), 2026-12-24, revise (run a70401c7ad8ea5a08). It read the first draft, not this text; its changes are in this text.
 

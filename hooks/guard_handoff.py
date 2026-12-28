@@ -1287,21 +1287,21 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
 # precompact-handoff, item 21). `%s` is the agent's id, or "the agent" with none. It ends with the cite as a literal, as
 # COMPACTION_AUDIT_REASON does.
 COMPACTION_AUDIT_HELD_REASON = (
-    "Rule (compaction audit): the handoff audit agent you sent is still running. "
-    "Remedy: end your turn now. Writes, sends and merges wait until the audit reports, and the agent's end wakes you. Then "
-    "rewrite the handoff whole from its report (step 3 and 4 of the handoff prompt). A call that only reads, the audit-brief "
-    "command, a disk cleanup, a second Audit: spawn, a TaskStop of the agent and one one-time check-in (CronCreate with recurring false, "
-    "or ScheduleWakeup) whose text names %s, set about 11 minutes after the spawn, still pass. A call not known to only "
-    "read is refused. The audit-brief command "
-    "should run alone, in its own call: not chained, and not beside another call. If the agent writes nothing for 10 "
-    "minutes, or you stop it, this session pauses until the owner acts. (decision precompact-handoff, item 21)"
+    "Rule (compaction audit): your handoff audit agent is still running. "
+    "Remedy: end your turn now. Writes, sends and merges wait; the agent's end wakes you. Then "
+    "rewrite the handoff whole from its report (step 3 and 4 of the handoff prompt). Calls known to only read, the "
+    "audit-brief command, a disk cleanup, a second Audit: spawn, a TaskStop of the agent and one one-time check-in "
+    "(CronCreate with recurring false, or ScheduleWakeup) whose text names %s, set about 11 minutes after the spawn, "
+    "still pass. Run the audit-brief command in its own call: not chained or in parallel. A silent (10 minutes) or "
+    "stopped agent pauses the session. A plain message lifts nothing: tell the owner any message was read and waits "
+    "for the audit report. Only an override named below lifts a call. (decision precompact-handoff, item 21)"
 )
 # The refusal for a call while the hold is paused. The owner's override line follows it, added by the refusal.
 COMPACTION_AUDIT_PAUSED_REASON = (
-    "Rule (compaction audit): the handoff audit is paused. Its agent was silent for 10 minutes, was stopped or ended "
-    "with no report, or its transcript cannot be read or its flag cannot be written, so this session stops until the "
-    "owner acts: no call runs, and no time releases it. Remedy: end your "
-    "turn and tell the owner the audit is paused. (decision precompact-handoff, item 21)"
+    "Rule (compaction audit): the handoff audit is paused. Its agent was silent for 10 minutes, stopped or ended "
+    "with no report, or its transcript or flag failed. No time or report releases it. Remedy: end your turn; tell "
+    "the owner any message was read; work waits. A plain message lifts nothing; only an override named below "
+    "lifts a call. (decision precompact-handoff, item 21)"
 )
 def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
     """Judge a call while the session's audit flag reads `sent` or `paused` (reread_check.audit_held). A report or the

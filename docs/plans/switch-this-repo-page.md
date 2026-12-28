@@ -21,7 +21,7 @@ This plan's own aim, not a ruling: no answer he saved on the old page is lost, a
 
 ## Premises
 
-- The deployed program (commit cfa6f660, deployed 11:23 CST Dec 25, 2026) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS` and `/repos`. Its three `READ_` names are set. Its host code equals origin/main's. The switch still needs one more deploy (His acts, step 3). Read.
+- The deployed program (commit 5c46078c, deployed 16:12 CST Dec 27, 2026) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS` and `/repos`. Its three `READ_` names are set. Its host code equals origin/main's. The switch needs no other deploy (His acts, step 3). Read.
 - With `SEND_ONLY_ADDRS = "*"`, a repo sends only when its record-branch mark is `hosted: true` (`takesSends`, `skills/waiting-page/host/core.mjs`, line 281). A deploy with `*` opens no Send. Read.
 - The old page's `noSends()` reads only `feed.takesSends` (`skills/waiting-page/page.html`, line 1932). It does not read the page's own mark. Build step A1 changes that. Read.
 - Setting `hosted: true` in the old page's `meta/page` freezes the old Send. The export then carries the answers, the mark and the view in one commit. Its push opens the new Send. Read.

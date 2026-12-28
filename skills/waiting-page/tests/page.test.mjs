@@ -5240,6 +5240,63 @@ test("reopen: That answers it on a kept pick writes act close on its answer", as
   });
 });
 
+// Owner, 19:26 CST Dec 27, 2026: every open card with a reply from a session shows That answers it, and pressing it closes the card.
+const EARLY_REPLY = "2026-10-01T00:00:00Z";
+for (const [kind, over, answer, lineOpen] of [
+  ["a decision he has not picked on", {}, null, false],
+  ["a task", { ...TASK }, null, false],
+  ["a plain saved pick", {}, {}, false],
+  ["a line that waits on triage", { replied: EARLY_REPLY }, { choice: "none", note: "Which shade?" }, true],
+]) {
+  test(`closes: That answers it on ${kind} with a reply writes act close and takes the card off the page`, async (t) => {
+    const it = mk("replied-close", 1, { added: EARLY_REPLY, reply: "Red, not grey.", replied: REPLIED_AT, ...over, id: "replied-close", n: 1 });
+    const bare = mk("replied-close-bare", 2, { added: NEW_ADDED });
+    const page = await open(t, { items: [bare, it], answers: answer ? answerOf(it, "a", answer) : {}, clock: LOAD_AT }); if (!page) return;
+    await need(card(page, bare), `No. ${bare.n} is not on the page`);
+    assert.equal(await page.locator(`#keptclose-${bare.id}`).count(), 0, `No. ${bare.n}, with no reply, shows That answers it`);
+    if (lineOpen) await page.click(`#wl-${it.id}`);
+    else if (!(await page.locator(`#keptclose-${it.id}`).isVisible())) await page.click("#b-answered");
+    const press = page.locator(`#keptclose-${it.id}`);
+    await need(press, `No. ${it.n}, ${kind} with a reply, has no That answers it button`);
+    assert.equal(await press.textContent(), "That answers it");
+    // A card with its own Send draws the press outlined, so Send stays the way to finish an answer.
+    if (!answer) assert.equal(await press.getAttribute("class"), "btn alt", `No. ${it.n}, ${kind}, draws That answers it as solid as Send`);
+    await press.click();
+    assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `That answers it on No. ${it.n} did not write act close`);
+    assert.ok(await holds(page, (id) => !document.getElementById("item-" + id), it.id), `No. ${it.n} is still on the page after That answers it`);
+  });
+}
+
+test("closes: That answers it marks a pick no session has acted on, and leaves an acted one unmarked", async (t) => {
+  for (const [label, over, receipts, want] of [["a new pick", {}, {}, "pick"], ["a filed pick", {}, { "replied-mark": { filed: FILED_AT_KEPT } }, undefined],
+    ["a pick the writer copied", { lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, {}, undefined]]) {
+    await t.test(label, async (st) => {
+      const it = mk("replied-mark", 1, { added: EARLY_REPLY, reply: "Red, not grey.", replied: REPLIED_AT, ...over });
+      const page = await open(st, { items: [mk("replied-mark-o", 2, { added: NEW_ADDED }), it], answers: answerOf(it, "a"), receipts, clock: LOAD_AT }); if (!page) return;
+      const shown = () => page.locator(`#keptclose-${it.id}, #lrow-${it.id}`).first().isVisible();
+      if (!(await shown())) await page.click("#b-answered");
+      if (!(await page.locator(`#keptclose-${it.id}`).isVisible())) await page.click(`#lrow-${it.id}`);
+      await page.click(`#keptclose-${it.id}`);
+      assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `${label}: no act close written`);
+      const body = (await answers(page))[it.id];
+      assert.deepEqual([body.choice, body.unacted], ["a", want], `${label}: ${JSON.stringify(body)}`);
+    });
+  }
+});
+
+test("closes: Undo after That answers it brings back the note he had typed on the card", async (t) => {
+  const it = mk("replied-undo", 1, { added: EARLY_REPLY, reply: "Red, not grey.", replied: REPLIED_AT });
+  const page = await open(t, { items: [it, mk("replied-undo-o", 2, { added: NEW_ADDED })] }); if (!page) return;
+  await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
+  await page.fill(`#n-${it.id}`, "Half a thought");
+  await page.click(`#keptclose-${it.id}`);
+  assert.ok(await holds(page, () => !!document.querySelector("button.undo")), "no Undo after That answers it");
+  assert.match(flat(await page.locator(".sent-line").first().textContent()), /^No\. 1 is closed\. It leaves the page\./, "the receipt of a close with no pick does not say the card closed");
+  await page.locator("button.undo").first().click();
+  assert.ok(await holds(page, (id) => (document.getElementById("n-" + id) || {}).value === "Half a thought", it.id), `Undo did not bring back the typed note of No. ${it.n}`);
+  assert.equal((await answers(page))[it.id], undefined, "Undo left an answer record");
+});
+
 // Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
 // triage again, since the later message is newer than the writer's reply. Item search (skills/waiting-page/tests) found no case for the kept card's Reply.
 test("reopen: Reply on a kept pick saves its message with its own time, keeps the pick, and puts the question back in Waiting on triage", async (t) => {
@@ -20578,7 +20635,7 @@ async function openList(page) {
   assert.ok(await holds(page, () => document.querySelector("header.hdr button").getAttribute("aria-expanded") === "true"), "after a tap on the name the button does not say expanded");
   await repoDialog(page).waitFor();
 }
-const rowNames = (page) => repoDialog(page).getByRole("link").allTextContents().then((all) => all.map((x) => x.trim().replace(/^.(?=(Alpha|beta|claude-settings)$)/, "")));
+const rowNames = (page) => repoDialog(page).getByRole("link").allTextContents().then((all) => all.map((x) => x.trim().replace(/^.(?=(Alpha|beta|claude-settings|Settings|zeta)(, look only)?$)/, "")));
 const listShows = async (page, n) => (await repoDialog(page).getByRole("link").nth(n - 1).waitFor({ timeout: 3000 }).then(() => true, () => false)) && (await repoDialog(page).getByRole("link").count()) === n;
 const focusAt = (page) => page.evaluate(() => { const a = document.activeElement; return a.closest('dialog, [role="dialog"]') ? "list:" + (a.getAttribute("aria-current") || "other") : a.closest("header.hdr") ? "name" : a.id || a.tagName; });
 const openSheetAny = async (page) => { await page.locator((await page.locator("#askFab").isVisible()) ? "#askFab" : "#askNew").click(); await page.locator("#askText").waitFor(); };
@@ -20645,6 +20702,7 @@ for (const viewport of SIZES_REPO) {
     assert.ok(await dialogSays(page, "Loading your repos…"), "while GET /repos is out the list does not say it is loading");
     store.reposFail = "502"; release(); store.reposHold = null;
     assert.ok(await dialogSays(page, /Your repos did not load\.\s*You can still use claude-settings\./), "a failed read does not say so and that this repo still works");
+    assert.equal(await repoDialog(page).getByRole("link").count(), 0, "a failed read adds a row");
     const again = repoDialog(page).getByRole("button", { name: "Try again" });
     assert.equal(await again.count(), 1, "a failed read offers no Try again");
     store.reposFail = "";
@@ -20668,6 +20726,7 @@ for (const viewport of SIZES_REPO) {
     store.reposFail = "refused";
     await openList(page);
     assert.ok(await dialogSays(page, "Your repos did not load: the key was refused."), "a 401 on GET /repos does not say the key was refused");
+    assert.equal(await repoDialog(page).getByRole("link").count(), 0, "a refused key adds a row");
     assert.equal(await repoDialog(page).getByRole("button", { name: "Try again" }).count(), 0, "a refused key offers Try again, which cannot help");
     assert.ok(await sendReads(page, "Paste new key"), "after a 401 the bar offers no Paste new key");
     await page.locator("#send").click();
@@ -20680,6 +20739,49 @@ for (const viewport of SIZES_REPO) {
     await openList(page);
     assert.ok(await listShows(page, 1), "the one repo does not show");
     assert.ok(await dialogSays(page, "No other repo has a page yet."), "with one repo the list does not say there is no other");
+  });
+
+  // The bare link's repo (HERE) is not in GET /repos until it switches, so the list itself must keep a way back to it.
+  test("repo list: a default repo that has not switched is listed as look only, in its sorted place, and a tap opens it" + at, async (t) => {
+    const zeta = { name: "zeta", identity: { name: "zeta" } };
+    const store = repoStore({ repos: [zeta, ...listedRepos(BETA_ADDR, ALPHA_ADDR)] });
+    const page = await openRepo(t, store, { viewport }); if (!page) return;
+    const all = ["Alpha", "beta", "claude-settings, look only", "zeta"];
+    await openList(page);
+    assert.ok(await listShows(page, 4), "on the bare link the list does not hold the unswitched default repo");
+    assert.deepEqual(await rowNames(page), all, "on the bare link the default repo's row is not look only in its sorted place");
+    await gotoRepo(page, ALPHA_ADDR);
+    await openList(page);
+    assert.ok(await listShows(page, 4), "on a switched repo's page the list does not hold the unswitched default repo");
+    assert.deepEqual(await rowNames(page), all, "on a switched repo's page the default repo's row is not look only in its sorted place");
+    await repoDialog(page).getByRole("link", { name: /look only/ }).click();
+    assert.ok(await holds(page, () => typeof state !== "undefined" && state.loaded && document.body.textContent.includes("Question of claude-settings")), "the tap did not open the default repo's questions");
+    assert.equal(new URL(page.url()).searchParams.get("addr"), HERE_ADDR, "the tap did not open the default repo's address");
+    // The row counts as a repo: beside it, the one switched repo's page is not alone.
+    store.repos = listedRepos(ALPHA_ADDR);
+    await gotoRepo(page, ALPHA_ADDR);
+    await openList(page);
+    assert.ok(await listShows(page, 2), "beside one switched repo the list does not hold the default repo");
+    assert.equal(await repoDialog(page).filter({ hasText: "No other repo has a page yet." }).count(), 0, "with the default repo's row the list still says there is no other");
+    // The Home Screen icon's bare link reopens the repo chosen last: the address to keep is still the link's default, not that one.
+    const icon = await openRepo(t, repoStore({ addrs: [BETA_ADDR, ALPHA_ADDR] }), { viewport, storage: { "waiting.repo": ALPHA_ADDR } }); if (!icon) return;
+    await openList(icon);
+    assert.ok(await listShows(icon, 3), "with another repo remembered, the bare link's list does not hold the unswitched default repo");
+    assert.deepEqual(await rowNames(icon), ["Alpha", "beta", "claude-settings, look only"], "with another repo remembered, the bare link keeps the wrong default");
+  });
+
+  test("repo list: no look only row once the default repo is listed, or in a browser that never opened the bare link" + at, async (t) => {
+    const switched = repoStore({ repos: [...listedRepos(ALPHA_ADDR), { name: "claude-settings", identity: { name: "Settings" } }] });
+    const page = await openRepo(t, switched, { viewport }); if (!page) return;
+    await gotoRepo(page, ALPHA_ADDR);
+    await openList(page);
+    assert.ok(await listShows(page, 2), "a switched default repo does not have exactly one row");
+    assert.deepEqual(await rowNames(page), ["Alpha", "Settings"], "a switched default repo's row does not carry its own name alone");
+    // A link that names the default repo's address is not a bare visit, so the browser keeps no default.
+    const fresh = await openRepo(t, repoStore({ addrs: [BETA_ADDR, ALPHA_ADDR] }), { viewport, query: "?addr=" + encodeURIComponent(HERE_ADDR) }); if (!fresh) return;
+    await openList(fresh);
+    assert.ok(await listShows(fresh, 2), "a browser that never opened the bare link gets a row beyond the two listed");
+    assert.deepEqual(await rowNames(fresh), ["Alpha", "beta"], "a browser that never opened the bare link gets another row");
   });
 
   test("repo list: each opening makes one read, and nothing polls it" + at, async (t) => {
