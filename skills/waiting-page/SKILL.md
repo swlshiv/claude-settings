@@ -254,7 +254,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   also gets `re`, the id of the answered ask it follows, written once at Send. An ask about an item also gets `about`, the item
   number (the sheet's About row), written once at Send, and the page draws one line for it on that item's card until it is read. No session writes `re` or `about`. The page writes one more
   field later, `dismissed` (ISO time), on a thread's root ask only, with `update`: when the owner opens an answered ask, in the sheet or in its row in "New replies", or presses "That answers it" on any ask (owner, 14:34 CST Dec 26, 2026: "I need a "that answers it" type setup here ... all I can do here is just fold"). Mark unread writes
-  `dismissed: null` (the runtime has no field delete). It never deletes or replaces the owner's `text` or a `reply`. No session writes
+  `dismissed: null` (the runtime has no field delete). A card in the Ask area's Read group never folds: it shows the whole question and its answer with no press (owner, 18:52 CST Dec 27, 2026: "These shouldn't be folded/collapsed"). Drawing it writes nothing, so it stays until "That answers it". It never deletes or replaces the owner's `text` or a `reply`. No session writes
   `dismissed`. A session answering a dismissed record uses `update`, which keeps it (see "Route an ask"). A reply goes through the same
   Send, Undo and wake comment as an ask. Its comment reads "Replied on the waiting page. Writer: <writer>. Ask <id> re <re id>,
   answered by <owner of the ask `re` names>: <text>." The asks
