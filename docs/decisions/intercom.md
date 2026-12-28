@@ -104,7 +104,7 @@ The cost, in short: the beat adds no process and no timer. The beat lists the st
 ## Why
 
 - Route A adds no process and no timer. The due time is a value in the store. The session's own 30 s beat checks it, inside a process already running (rule `outcomes-mechanize-rules`).
-- Route B, the mailbox, reaches cloud sessions and other machines. An idle session wakes for it only through `mail wait`, a background process (decision `session-messages`, section "The doorbell: mail wait"). Route A needs no such process.
+- Route B, the mailbox, reaches cloud sessions and other machines. An idle session wakes for it only through its doorbell: the background process `mail wait`, or for a local session with the session-board mod the mod's beat (decision `session-messages`, section "The doorbell: mail wait"). Route A needs no such process.
 - The usage brake already prompts each session from its own beat (decision `usage-brake`, "The mod sends no message to another session"). Route A uses the same shape.
 
 ## Open points

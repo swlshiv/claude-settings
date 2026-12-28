@@ -9,6 +9,7 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 - record: merge-reinstalls-from-main
 - record: stale-install-cost
 - record: fast-forward-clean-start
+- record: follow-main-checkouts
 - record: install-hooks-whole
 - record: install-manifest-prunes
 - record: install-refuses-linked-tree

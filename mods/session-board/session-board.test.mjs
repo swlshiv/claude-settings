@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { cpSync, mkdirSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -414,7 +414,7 @@ function host(opts) {
     git: '# branch.head main\n# branch.ab +0 -0\n', gitFail: null, agents: [], agentsExit: 0, liveAgents: [],
     agentListThrow: false, usageThrow: false, hang: false, submitFails: false,
     python: null, context: { window: 1000, percent: 42 }, rateLimits: [], env: {}, placed: true,
-    hooks: [], beats: [], registered: [], opened: [], logs: [], submitted: [], submits: [], redraws: 0, pythonCalls: [], pythonOpts: [], agentCalls: [], writes: [], gitCalls: [], gitHang: false,
+    hooks: [], options: {}, deletes: [], beats: [], registered: [], opened: [], logs: [], submitted: [], submits: [], redraws: 0, pythonCalls: [], pythonOpts: [], agentCalls: [], writes: [], gitCalls: [], gitHang: false,
     gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, setFails: false, held: [], gitDelayMs: 0, timers: [], fake: false,
     files: new Map(), fileWrites: [], hookEnv: {}, hookEnvThrows: false, hookEnvHangs: false, // the mode file (a $.fs write) and the hook env
     ...opts,
@@ -433,7 +433,7 @@ function host(opts) {
         if (h.holdStore) await new Promise(go => h.held.push({ go })) // held until the test releases it, then lands
         h.store.set(k, clone(v))
       },
-      delete: async k => { h.store.delete(k) },
+      delete: async k => { h.deletes.push(k); h.store.delete(k) },
       keys: async () => [...h.store.keys()],
     },
     clock: {
@@ -499,7 +499,7 @@ async function start(opts = {}) {
     }
     h.hooks.push(b === undefined ? { event, matcher: {}, fn: a } : { event, matcher: a, fn: b })
     return { catch() { return this } }
-  })
+  }, h.options) // the mod's userConfig values, as the host passes them
   return h
 }
 
@@ -1972,6 +1972,13 @@ for (const [name, lines, seed] of [['default', [82, 85, 88, 92, 96], []], ['save
 // ---- the brake's read-out and /brake: the four lines are saved in the store and read at each reading.
 const brakeCmd = (h, args, origin) => fire(h, 'command.run', { command: 'brake', args, ...(origin ? { origin } : {}) })
 const WORKFLOW = { script: 'x' }
+const SHARED_LINES = [60, 70, 80, 90, 95] // the userConfig brake_lines value, one for every machine
+const sharedOpts = (text = SHARED_LINES.join(' ')) => ({ options: { brake_lines: text } })
+
+await test('usage brake shared lines: plugin.json declares the userConfig option brake_lines as a string', async () => {
+  const manifest = JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', pathToFileURL(REGISTER)), 'utf8'))
+  same(manifest.userConfig?.brake_lines?.type ?? null, 'string', 'userConfig.brake_lines.type in plugin.json')
+})
 
 // ---- the read-out's layout. Each check returns the problems it finds, so a failing case names one cause. The control case
 // runs every check over the layout's own sample text, so a check that rejects the layout fails there, not in a case.
@@ -2169,6 +2176,15 @@ await test('usage brake read-out: /brake and /board text show the last reading, 
   assert.match(usage, /82[^\n]*workflows/, 'scope: /brake usage lists the usage lines')
   assert.doesNotMatch(usage, /nothing saved/i, '/brake usage with no numbers is a read-out, not a refused save')
   assert.equal(h.store.has(LEVELS_KEY), false, '/brake usage with no numbers wrote the store')
+  const s = await brakeHost(sharedOpts())
+  const shared = (await brakeCmd(s, 'usage')).text
+  assert.match(shared, /^Lines \(.*shared.*\):$/m, 'with only the shared option, /brake does not say the lines are the shared ones')
+  same(roRowsMissing(shared, SHARED_LINES), [], 'with only the shared option, the rows are not the shared lines')
+  for (const local of [[81, 84, 88, 92, 96], lib.BRAKE_DEFAULT_LINES, SHARED_LINES]) {
+    const own = (await brakeCmd(s, `usage ${local.join(' ')}`)).text
+    assert.match(own, /^Lines \(saved with \/brake\):$/m, `with ${local.join(' ')} saved here over the shared option, /brake does not say the lines are the saved ones`)
+    same(roRowsMissing(own, local), [], `with ${local.join(' ')} saved here over the shared option, the rows are not the saved lines`)
+  }
 })
 
 await test('read-out layout control: the layout sample in the brief passes every layout check', () => {
@@ -2342,7 +2358,7 @@ await test('usage brake /brake: input that is not four ascending numbers saves n
   }
 })
 
-await test('usage brake saved lines: a bad, missing or out-of-order store value falls back to 82/85/88/92/96, never to no brake; a store read that throws does too', async () => {
+await test('usage brake saved lines: a saved line beats the shared option; a bad, missing, out-of-order or unreadable store value falls back to the shared option, else to 82/85/88/92/96, never to no brake', async () => {
   const bads = [null, 'junk', 5, {}, { levels: 'x' }, { levels: [90, 85, 88, 92, 96] }, { levels: [82, 85, 88] }, { levels: [82, 85, 88, 92, 'a'] }, { levels: [82, 85, 88, 92, 200] }, THROWS]
   for (const bad of bads) {
     const h = await brakeHost({ seed: [[LEVELS_KEY, bad]] })
@@ -2352,6 +2368,23 @@ await test('usage brake saved lines: a bad, missing or out-of-order store value 
     expectRefused(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 82% with store value ${JSON.stringify(bad)}`)
     await measure(h, [win('seven_day', 92)])
     expectRefused(await attempt(h, 'Bash', { command: 'make test' }), `Bash at 92% with store value ${JSON.stringify(bad)}`)
+    const s = await brakeHost({ seed: [[LEVELS_KEY, bad]], ...sharedOpts() })
+    await measure(s, [win('seven_day', 59)])
+    expectRuns(await attempt(s, 'Workflow', WORKFLOW), `Workflow at 59% on the shared line 60, store value ${JSON.stringify(bad)}`)
+    await measure(s, [win('seven_day', 60)])
+    expectRefused(await attempt(s, 'Workflow', WORKFLOW), `Workflow at 60% on the shared line 60, store value ${JSON.stringify(bad)}`)
+  }
+  const local = await brakeHost({ seed: [[LEVELS_KEY, { levels: [75, 85, 88, 92, 96], at: 1 }]], ...sharedOpts() })
+  await measure(local, [win('seven_day', 74)])
+  expectRuns(await attempt(local, 'Workflow', WORKFLOW), 'Workflow at 74% with a saved line 75 over the shared line 60')
+  await measure(local, [win('seven_day', 75)])
+  expectRefused(await attempt(local, 'Workflow', WORKFLOW), 'Workflow at 75% with a saved line 75')
+  for (const bad of ['', 'junk', '60 70 80 90', '90 70 80 92 95', '0 70 80 90 95', '60 70 80 90 101']) {
+    const h = await brakeHost(sharedOpts(bad))
+    await measure(h, [win('seven_day', 81)])
+    expectRuns(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 81% with the shared option ${JSON.stringify(bad)}`)
+    await measure(h, [win('seven_day', 82)])
+    expectRefused(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 82% with the shared option ${JSON.stringify(bad)}`)
   }
 })
 
@@ -2709,6 +2742,9 @@ await test('usage brake /brake usage <word> <n>: each word sets its one line, th
   const saved = await brakeHost({ seed: [[LEVELS_KEY, { levels: [60, 70, 80, 90, 95], at: 1 }]] })
   await brakeCmd(saved, 'usage save 91')
   same(saved.store.get(LEVELS_KEY)?.levels, [60, 70, 80, 91, 95], 'the one-line edit starts from the saved lines: save 91 on 60/70/80/90/95')
+  const shared = await brakeHost(sharedOpts())
+  await brakeCmd(shared, 'usage save 91')
+  same(shared.store.get(LEVELS_KEY)?.levels, [60, 70, 80, 91, 95], 'with nothing saved here, the one-line edit starts from the shared lines: save 91 on 60/70/80/90/95')
   const plugin = await brakeHost()
   await brakeCmd(plugin, 'usage sessions 84', { kind: 'plugin' })
   assert.equal(plugin.store.has(LEVELS_KEY), false, 'a plugin-origin one-line save wrote the store')
@@ -2930,13 +2966,14 @@ await test('brake pane reset: with the lines key unreadable, Reset to defaults r
   const control = await brakeHost({ seed })
   await measure(control, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
   await pressKey(control, 'reset-lines', 'control: Reset to defaults')
-  same(control.writes.filter(k => k === LEVELS_KEY).length, 1, 'control: Reset to defaults did not write the lines key once')
+  same(control.deletes.filter(k => k === LEVELS_KEY).length, 1, 'control: Reset to defaults did not delete the lines key once')
   const h = await brakeHost({ seed })
   await measure(h, [win('seven_day', 40)])
   h.store.set(LEVELS_KEY, THROWS)
   const before = h.writes.length
   await pressKey(h, 'reset-lines', 'Reset to defaults with the lines key unreadable')
   same(h.writes.slice(before), [], 'Reset to defaults wrote the store with the lines key unreadable')
+  same(h.deletes.filter(k => k === LEVELS_KEY), [], 'Reset to defaults deleted the lines key while it was unreadable')
   assert.match(await brakeTexts(h, 'the pane after Reset'), /nothing saved/i, 'the pane does not say nothing saved')
 })
 
@@ -2956,17 +2993,20 @@ await test('brake pane lines: a Save press repeated from the tree drawn before t
   assert.ok(await brakeTree(h), 'a repeated Save press left the pane undrawn')
 })
 
-await test('brake pane reset: with saved lines that differ from the defaults, Reset to defaults writes the default lines once', async () => {
+await test('brake pane reset: Reset deletes the saved lines key and writes nothing, so the shared lines, else the defaults, apply again', async () => {
   const plain = await brakeHost()
   const pt = await brakeTree(plain)
   assert.ok(pt, 'scope: the brake pane is not drawn with the default lines')
   assert.ok(!buttons(pt).some(b => b.props.key === 'reset-lines'), 'the default lines draw Reset to defaults outside the editor')
-  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
-  await measure(h, [win('seven_day', 40)]) // a reading reads the saved lines
-  const before = h.writes.length
-  await pressKey(h, 'reset-lines', 'Reset to defaults with saved lines')
-  same(h.writes.slice(before), [LEVELS_KEY], 'Reset to defaults wrote other than the one lines key')
-  same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'Reset to defaults did not write the default lines')
+  for (const [name, opts, after] of [['no shared option', {}, lib.BRAKE_DEFAULT_LINES], ['a shared option', sharedOpts(), SHARED_LINES]]) {
+    const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]], ...opts })
+    await measure(h, [win('seven_day', 40)]) // a reading reads the saved lines
+    const before = h.writes.length
+    await pressKey(h, 'reset-lines', `${name}: Reset with saved lines`)
+    same([h.deletes.filter(k => k === LEVELS_KEY).length, h.store.has(LEVELS_KEY)], [1, false], `${name}: Reset did not delete the saved lines key: [deletes, still saved]`)
+    same(h.writes.slice(before), [], `${name}: Reset wrote the store`)
+    same(roRowsMissing((await brakeCmd(h, 'usage')).text, after), [], `${name}: after Reset the lines in force are wrong`)
+  }
 })
 
 await test('brake pane reset: a Reset press repeated from the tree drawn before the reset writes nothing more, throws nothing, and the pane stays drawn', async () => {
@@ -2975,13 +3015,34 @@ await test('brake pane reset: a Reset press repeated from the tree drawn before 
   const stale = buttons(await brakeTree(h)).find(n => n.props.key === 'reset-lines')
   assert.ok(stale, 'scope: the saved lines draw no Reset to defaults button')
   await pressKey(h, 'reset-lines', 'Reset to defaults')
-  same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'scope: the first Reset did not write the default lines')
+  same(h.store.has(LEVELS_KEY), false, 'scope: the first Reset did not delete the saved lines')
   const before = h.writes.length
+  const deleted = h.deletes.length
   let threw = null
   try { await stale.props.onPress(); await settle() } catch (e) { threw = e }
   assert.equal(threw, null, `a repeated Reset press threw: ${threw && threw.message}`)
   same(h.writes.slice(before), [], 'a repeated Reset press wrote the store')
+  same(h.deletes.slice(deleted), [], 'a repeated Reset press deleted from the store')
   assert.ok(await brakeTree(h), 'a repeated Reset press left the pane undrawn')
+})
+
+await test('brake pane reset: with a shared option, saved lines are headed saved and draw Reset even when equal to the shared ones, and Reset deletes them', async () => {
+  const resetDrawn = async (saved, why) => {
+    const h = await brakeHost({ seed: saved ? [[LEVELS_KEY, { levels: saved, at: 1 }]] : [], ...sharedOpts() })
+    await measure(h, [win('seven_day', 40)]) // a reading reads the lines in force
+    const tree = await brakeTree(h)
+    assert.ok(tree, `${why}: the brake pane is not drawn`)
+    return { h, drawn: buttons(tree).some(n => n.props.key === 'reset-lines'), text: paneTexts(tree).map(String).join('\n') }
+  }
+  const equal = await resetDrawn(SHARED_LINES, 'saved equal to shared')
+  same(equal.drawn, true, 'saved lines equal to the shared ones draw no Reset')
+  assert.match(equal.text, /^Lines \(saved with \/brake\)$/m, 'saved lines equal to the shared ones are not headed saved with /brake')
+  await pressKey(equal.h, 'reset-lines', 'Reset with saved lines equal to the shared ones')
+  same(equal.h.store.has(LEVELS_KEY), false, 'Reset left the saved lines that equal the shared ones')
+  same((await resetDrawn(lib.BRAKE_DEFAULT_LINES, 'saved equal to the defaults')).drawn, true, 'Reset is drawn for saved lines equal to the code defaults, not the shared ones')
+  const none = await resetDrawn(null, 'nothing saved')
+  same(none.drawn, false, 'with nothing saved here, Reset is drawn')
+  assert.match(none.text, /^Lines \(.*shared.*\)$/m, 'with nothing saved here, the pane heading does not say the lines are the shared ones')
 })
 
 await test('brake pane bar: one row of six zones per window at the lines in force, and no marker, at each reading', async () => {

@@ -2187,6 +2187,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_stall_watch.py ')) }}
         run: python3 hooks/test_stall_watch.py
 
+      - name: Stall watch mask suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_stall_watch_mask.py ')) }}
+        run: python3 hooks/test_stall_watch_mask.py
+
       - name: Guard wrappers fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_wrappers.py ')) }}
         run: python3 hooks/test_wrappers.py
@@ -2386,6 +2390,10 @@ jobs:
       - name: Stale install suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_reinstall_stale.py ')) }}
         run: python3 hooks/test_reinstall_stale.py
+
+      - name: Main follower suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_follow_main.py ')) }}
+        run: python3 hooks/test_follow_main.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)

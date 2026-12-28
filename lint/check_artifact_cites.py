@@ -103,6 +103,9 @@ def step_files(root, seen=None):
         raise Unknown("%s is no git repository, or git cannot be read" % root)
     texts, state = ruled_store.step_texts(root)
     if state == "absent":
+        why = ruled_store.why_unread(root)
+        if why:
+            raise Unknown("the steps cannot be read (%s)" % why)
         if seen is not None:
             seen["steps"] = None
         return []
