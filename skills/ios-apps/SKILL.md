@@ -161,6 +161,16 @@ clean. It checks only that a part is there: the system font first, a safe-area i
 folded first. It does not judge the look. The design reviewer gives each screen a verdict, `native` or
 `web-like` (skill `design-review`).
 
+## Saves and speed
+
+A screen of an app never waits for the server: a press shows its result at once, and the save goes out behind it. The rules are
+`~/.claude/docs/design/principles.md`, section "Saves and speed". They name the five kinds of act that may wait. Before you write or
+change a press that saves, read them and `~/.claude/docs/design/saves.md`. That page names the Swift code to read first.
+
+Test it in the Kit, with no simulator. Hold the answer in the test's own `URLProtocol` stub, and make the three checks of
+`saves.md`: the next press does not wait, a refused save comes back with its reason, and Undo works while the save is out.
+An app with no Kit makes them in its app test target. The hand row `save-tests` of skill `compliance-check` grades it.
+
 ## Test shapes
 
 Pick the shape by what the test proves. Extends decision `test-practices` (P1: assert the outcome the person meets; P5: no fixed sleep, no clock). Where each kind runs follows the "Fast checks" and "Slow tests" rows above and decision `swift-tests-at-milestones`.

@@ -43,7 +43,8 @@ after round 1 gets a second design read (decision `design-agents`).
    run the repo's test that holds that save (`~/.claude/docs/design/saves.md`). It judges
    `ux-act-shows-at-once`, `ux-saves-keep-order`, `ux-refused-save-returns`, `ux-saved-means-saved` and, where the act
    offers Undo, `ux-undo-reaches-unsent`. An act that `ux-wait-has-reason` lets wait passes `ux-act-shows-at-once`, with the act's reason.
-   Judge `ux-wait-has-reason` itself by its whole check in the checklist, from the repo's test of that act, else `unknown`.
+   Judge `ux-wait-has-reason` itself by its whole check in the checklist, from the repo's test of that act. With no test that
+   covers the whole check, hold that act's answer as `saves.md` does, picture the screen while it waits, and press another act on it.
    A press that waits for any other reason fails it.
    For each changed save, write one saves line per rule named here: pass or fail with the test's name, `no test`, `n/a` with
    the reason when the rule does not apply, or `unknown` with the reason when nothing could judge it. Any other change skips this part, a text-only one too.
@@ -56,7 +57,8 @@ after round 1 gets a second design read (decision `design-agents`).
      opened state pass or fail per rule id in `~/.claude/docs/design/checklist.md`. It also names, by
      the act or the figure, each gap or edge that is off, each text that wraps badly, each fact or
      number shown twice, and where each icon-only press is, with the act that it reads there. It marks `unknown` each rule that
-     a picture cannot show, but copies each saves line, and marks `no test` as a fail. The checklist holds house rules, not the repo's design, so the blind rule
+     a picture cannot show, but copies each saves line, and marks `no test` as a fail. A picture that shows a saves rule broken, such as a
+     whole screen locked while one act waits, makes that rule a fail, whatever its line says. The checklist holds house rules, not the repo's design, so the blind rule
      still holds.
    - Reviewer B is spawned with agentType `reviewer`. It runs `/impeccable audit` and
      `/impeccable critique` only. It never runs impeccable's build commands. Guard rule `impeccable-review-only` refuses them on the Skill
@@ -123,7 +125,7 @@ It is not a review of a built screen.
 - A skill update does not change a look by itself. Each source stays at its pin.
 - A design review is the saves part of step 1 and steps 2 to 5, with a new pair of blind reviewers. It runs at round 1. A second design read
   follows decision `design-agents`. First run the saves part of step 1 again when the new head makes a change that step 1 names, or when
-  a saves line was not a pass. That read's brief holds every saves line, the new ones in place of the old. Round cap and open findings:
+  a saves line was a fail, `no test` or `unknown`. That read's brief holds every saves line, the new ones in place of the old. Round cap and open findings:
   `roles-review-cap-three`, `roles-findings-are-debts-or-notes`.
 - House rules (decision ux-house-rules, the UX rules for builders and reviewers): a builder reads `~/.claude/docs/design/principles.md` before it writes UI. Reviewer A's brief asks for the house checklist (step 2). House design values: `~/.claude/docs/design/tokens.md`.
 - Layout and spacing: Reviewer A's house checklist covers the rules in `~/.claude/docs/design/layout.md` (gap on the parent, layout primitives, a control beside its area, container queries, fluid tokens).
