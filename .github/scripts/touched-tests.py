@@ -22,8 +22,9 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
                                 (`ubuntu-latest, shard 1 of 3`, which the run job shows as its name), and a Linux one "commands" ({path: cmd}
                                 over its own files, as JSON text). The Windows and macOS shards are balanced by the seconds of SECONDS_TABLE, and a
                                 class unit that the table gives `parts` runs as `unit::i/parts` items (class-shard.py), each with its key in
-                                commands_windows; a file that the table gives `shard` (its own shard variable) runs on Windows and Linux as
-                                `path::VAR=i/n` items (switch_split), and the Linux shards of a pick that holds one are balanced by seconds too;
+                                commands_windows; a file that the table gives `shard` (its own shard variable) runs as
+                                `path::VAR=i/n` items (switch_split) on Windows, and on Linux when that row is in `files`; the Linux
+                                shards of a pick that holds such a file are balanced by seconds too;
                                 a table that cannot be read, or a picked entry's bad row, exits 1. Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
                                 with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
