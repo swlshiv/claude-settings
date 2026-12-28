@@ -169,7 +169,16 @@ pl_case("a failed run, then a rerun by another spelling that is moved, stays ref
         pl_failed() + pl_moved('bash -c "%s"' % PL_CHECK))
 pl_allow("a failed run, then a moved rerun by another spelling that ends with exit 0",
          pl_failed() + pl_moved('bash -c "%s"' % PL_CHECK) + pl_notice("said"))
-pl_allow("a passing run whose output quotes the moved text", pl_call(PL_CHECK, "PASS\n" + PL_MOVED[0][1] % "bquoted1"))
+_QUOTE = PL_MOVED[0][1] % "bquoted1"
+pl_allow("a passing run whose output quotes the moved text", pl_call(PL_CHECK, "PASS\n%s\n12 cases" % _QUOTE))
+pl_allow("a finished run by its toolUseResult, whose output ends with the moved text",
+         pl_call(PL_CHECK, "PASS\n" + _QUOTE, extra={"stdout": "PASS\n" + _QUOTE, "stderr": "", "interrupted": False}))
+# A moved call that printed first: the harness puts its text after the output, with no `toolUseResult`.
+for _form, _text in PL_MOVED + (("running", "Command running in background with ID: %s."),):
+    _printed = "collected 12 cases\n" + _text % "bplrun1"
+    pl_case("a run that printed, then the %r moved text, has not passed" % _form, pl_call(PL_CHECK, _printed))
+    pl_case("an agent's run that printed, then the %r moved text, has not passed" % _form, [], agent=PL_AGENT,
+            agent_records=pl_call(PL_CHECK, _printed))
 pl_allow("a moved run of another check leaves the passed one", pl_passed() + pl_moved("python3 lint/y.py"))
 
 # The pass words, each in any case, each behind a refused run.
