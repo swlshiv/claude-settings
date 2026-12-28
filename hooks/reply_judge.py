@@ -560,13 +560,13 @@ def input_needed_item(reply):
 def has_input_needed(reply):
     """True when the reply has an Input Needed label line with an item that is not empty or none.
     A reply with no such words returns False before report_guard loads. If LABEL_ORDER cannot be
-    read, return True (judge this Stop) and print one stderr line."""
+    read, return True and print one stderr line."""
     if "input needed" not in reply.casefold():
         return False
     try:
         item = input_needed_item(reply)
     except Exception as exc:
-        print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
+        print("reply judge: cannot read LABEL_ORDER (%s: %s); reading the reply as one with an item" % (type(exc).__name__, exc),
               file=sys.stderr)
         return True
     return not EMPTY_ITEM.match(" ".join(item or []))

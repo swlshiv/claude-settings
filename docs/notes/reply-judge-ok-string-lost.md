@@ -1,0 +1,1 @@
+- reply-judge-ok-string-lost: hooks/reply_judge.py (`OK_SHAPE`) fails an answer with `"ok": "true"` (a string) at the shape check, on every Stop. The Stop fails open, so the answer's log line and its note, with any newer-rule finding in it, are lost (found in PR 3967 round 3; read, not run, PR 6029 round 1). Seen: 2026-11-28 x1
