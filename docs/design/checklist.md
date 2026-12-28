@@ -19,7 +19,7 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-label-once: Does each label and status word show once, with shape or colour in each other place? Does `label_once.py` print nothing, or only hits that are data?
 - [ ] ux-a11y-floor (guidance): Is each `a11y.md` CI check that the repo runs green (for native iOS, the XCUITest audit runs only where the repo turns it on), and do its hand checks pass?
 - [ ] ux-a11y-floor (touch size) (guidance): Are touch targets 44 by 44 CSS px on touch screens and 24 by 24 CSS px for a mouse? The axe check covers only 24 px, so 44 px on touch is a hand check.
-- [ ] ux-answer-at-press: Does the answer to each press show at the control that was pressed, or beside it?
+- [ ] ux-answer-at-press: Does the answer to each press show at the control that was pressed, or beside it? (The reason of a refused save may show in a notice that names the act.)
 - [ ] ux-long-run-stops: For each run that takes more than a few seconds, is there a Stop control that ends it?
 - [ ] ux-all-is-well: Does a status summary name only what is not normal, or say "All is well." when nothing is?
 - [ ] ux-thumb-zone: On each phone layout, can a thumb reach the main input and the main action? (Phone layouts only.)

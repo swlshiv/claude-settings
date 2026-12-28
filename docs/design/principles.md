@@ -125,7 +125,8 @@ ios-adblock `ios/App/AdBlockApp.swift` (Dynamic Type).
 
 The answer to a press shows where the press was.
 Check: press each control that gives an answer, such as a count, a message or a state change.
-Pass when each answer appears at the control that was pressed, or beside it.
+Pass when each answer appears at the control that was pressed, or beside it. The reason of a refused save passes in a
+notice that names the act (`ux-refused-save-returns`), since the person has moved on by then.
 Source: banchi D118 and UX-058, q_max D-640.
 
 ## ux-long-run-stops
@@ -193,14 +194,14 @@ goes back, with a toast).
 No word or mark says that the server has an act before the server has answered, so the person can trust it.
 Check: hold the save and read the screen. Pass when no "saved", "sent" or "deleted" shows until the answer. A toggle whose
 own name is such a word, such as a bookmark that reads "Saved", may change at the press.
-Source: degen `ChatSaveModel.swift` (the toast says "Chat saved" only when nothing waits to be sent).
+Source: degen `ChatSaveModel.swift` (the toast says "Chat saved" only when that save no longer waits to be sent).
 
 ## ux-undo-reaches-unsent
 
 Where an act offers Undo, the Undo works while the save is still out or not yet sent, so a wrong press costs nothing. An act
 that `ux-wait-has-reason` makes wait is not covered.
 Check: hold the save, act, then undo. Pass when the screen shows the undo at once, and after the answers the server
-holds no trace of the act.
+counts the act as not done. A history may keep both.
 Source: banchi `docs/specs/undo.md` section 10 (a sale still in the line is cancelled, one in flight is reversed).
 
 ## ux-wait-has-reason
@@ -209,7 +210,8 @@ An act waits for the server only when the person would be misled if it did not. 
 money, a paid run, a send to an outside service such as a shop, a delete with no way back, and an act whose result only
 the server can make, such as a sign-in, an import or a preview. The screen says at the press that the act runs, and every other act
 on the screen still works.
-Check: list each act that waits. Pass when each is one of the five and shows that it runs. An act of the first four kinds
+Check: list each act that waits. Pass when each is one of the five, shows that it runs, and leaves every other act on the
+screen working. An act of the first four kinds
 that shows as done before the answer fails, with one exception: a delete may hide its row at once, and says "deleted" only
 after the answer.
 Source: degen records stored-copy-first (adding a source and the Telegram login wait) and stored-write-queue (a delete
@@ -218,12 +220,13 @@ hides at once and goes out from the queue).
 ## ux-route-trips-budgeted
 
 A route makes the same number of database trips however much data it reads, so a screen stays fast as the data grows.
-Check: a test runs each route that a screen reads at two data sizes. Pass when the count of trips does not grow. A repo with no database passes.
+Check: a test runs each route that a screen reads at two data sizes. Pass when the count of trips does not grow. A repo with no database is n/a.
 Source: q_max D-716 (speed has two budgets) and `harness/query-budget.mjs`; banchi `harness/tests/t7/read_budget.py`.
 
 ## ux-screen-requests-budgeted
 
-A screen asks for each thing once when it opens and starts no request that waits on another without need, so it opens in one step.
+A screen asks for each thing once when it opens, and a request waits for another only when it uses its answer, so the
+screen opens as fast as its data allows.
 Check: a test opens each screen and lists its requests. Pass when no address, query included, shows twice, and a request that
 starts after another one uses its answer. The next page of a list and a read after a save pass.
 Source: q_max D-716 (speed has two budgets) and its `BUDGET-<screen>` checks in `harness/browser/verify.test.mjs`.
