@@ -204,6 +204,27 @@ pl_case("a bare name matches a refused verdict run of it by path", pl_hook_refus
 pl_allow("a later pass by path clears a bare name's failure", pl_failed("cheap-lints") + pl_passed(_BARE_PATH),
          line=_BARE_LINE)
 
+# A module run is the same check with a flag added or by the module's own command; another module's pass is not.
+for _first, _second in (("python3 -m pytest tests/a.py", "python3 -m pytest -q tests/a.py"),
+                        ("python3 -m pytest tests/a.py", "pytest tests/a.py"),
+                        ("python3 -m unittest tests.test_a", "python3 -m unittest -v tests.test_a")):
+    pl_allow("a failed %r, then a passing %r, clears the failure" % (_first, _second),
+             pl_failed(_first) + pl_passed(_second), line="Verified: %s -> passed" % _first)
+for _first, _second in (("python3 -m pytest tests/a.py", "python3 -m pytest tests/b.py"),
+                        ("python3 -m unittest tests.test_a", "python3 -m unittest tests.test_b")):
+    pl_case("a later pass of %r does not clear a failed %r" % (_second, _first),
+            pl_failed(_first) + pl_passed(_second), line="Verified: %s -> passed" % _first)
+
+# A script by its path under the commit's folder and by its relative path is one script; under another folder it is not.
+_REL = "python3 hooks/x.py"
+_ABS = "python3 %s/hooks/x.py" % PL_REPO
+pl_case("a failed run by the absolute path denies the relative claim", pl_failed(_ABS),
+        line="Verified: %s -> passed" % _REL)
+pl_case("a failed run by the relative path denies the absolute claim", pl_failed(_REL),
+        line="Verified: %s -> passed" % _ABS)
+pl_allow("a failed run under another folder does not deny the relative claim",
+         pl_failed("python3 /elsewhere/hooks/x.py"), line="Verified: %s -> passed" % _REL)
+
 pl_allow("a failure of the same script with other arguments", pl_failed(PL_CHECK + " SomeCase"))
 pl_allow("a failure of a script of the same name elsewhere", pl_failed("python3 merge/x.py"))
 pl_allow("a failed cat of the script", pl_failed("cat lint/x.py"))
