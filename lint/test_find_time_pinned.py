@@ -3471,10 +3471,61 @@ class UIWaitTest(FinderCase):
             "let app = XCUIApplication()",
             "func f() { wait(for: [exp], timeout: 5) }",
         )
+        path = "AppTests/FlowTests.swift"
+        self.put(path, text)
+        code, out = self.report()
+        self.assertEqual(listed(out, path), ui_rows(text, "wait(for: [exp]"),
+                         "XCUI in code after a comment opener in a string is missed")
+
+    def test_an_element_wait_is_a_ui_wait_in_a_file_that_names_no_xcui(self):
+        path = "AppTests/ScreenTests.swift"
+        text = ui_src(
+            '        app.buttons["a"].waitForExistence(timeout: 10)',
+            '        app.buttons["b"].waitForNonExistence(timeout: 10)',
+            '        app.buttons["c"].waitForExistence(timeout: UIWait.hang)',
+            '        app.buttons["d"].waitForNonExistence(timeout: UIWait.hang)',
+            head=("import XCTest", "final class ScreenTests: AppCase {", "    func testScreen() {"),
+        )
+        self.put(path, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        self.assertEqual([row for row in listed(out, path) if row[1] == "ui-wait"],
+                         ui_rows(text, 'buttons["a"]', 'buttons["b"]'),
+                         "an element wait with its own number, in a file with no XCUI, is not the one ui-wait")
+
+    def test_an_expectation_wait_under_a_uitests_folder_is_a_ui_wait_with_no_xcui(self):
+        text = src(
+            "import XCTest",
+            "func f() async {",
+            "    wait(for: [a], timeout: 5)",
+            "    XCTWaiter().wait(for: [b], timeout: 5)",
+            "    await fulfillment(of: [c], timeout: 5)",
+            "}",
+        )
+        ui, unit = "AppUITests/Screens/Flow.swift", ("AppTests/LoadTests.swift", "AppTests/FlowUITests.swift")
+        for path in (ui,) + unit:
+            self.put(path, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "a fixture is not read")
+        rows = {path: [cat for _, cat in listed(out, path)] for path in (ui,) + unit}
+        self.assertEqual(rows, {ui: ["ui-wait"] * 3, unit[0]: ["wait-cap"] * 3, unit[1]: ["wait-cap"] * 3},
+                         "the folder does not decide the reading of an expectation wait")
+
+    def test_a_helper_that_forwards_a_bound_is_judged_by_its_default(self):
+        helpers = []
+        for name, default in (("appears", "UIWait.hang"), ("soon", "5"), ("later", "UIWait.hang * 2")):
+            helpers += [
+                "    func %s(_ e: XCUIElement, timeout: TimeInterval = %s) -> Bool {" % (name, default),
+                "        e.waitForExistence(timeout: timeout) // in %s" % name,
+                "    }",
+            ]
+        text = src("import XCTest", "extension XCTestCase {", *helpers, "}")
         self.put(self.PATH, text)
         code, out = self.report()
-        self.assertEqual(listed(out, self.PATH), ui_rows(text, "wait(for: [exp]"),
-                         "XCUI in code after a comment opener in a string is missed")
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        self.assertEqual([row for row in listed(out, self.PATH) if row[1] == "ui-wait"],
+                         ui_rows(text, "// in soon", "// in later"),
+                         "a forwarded UIWait.hang default is a ui-wait, or another default is not")
 
     def test_the_file_uiwait_swift_has_no_ui_wait(self):
         text = ui_src('        app.buttons["a"].waitForExistence(timeout: 5)')
@@ -3503,6 +3554,7 @@ class UIWaitBaseTest(BaseModeCase):
         self.assertEqual([cat for _, _, cat in FinderCase.rows(self, plain)], ["ui-wait"], "scope: no ui-wait is listed")
         code, out = self.new_mode()
         self.assertEqual(code, 0, "--check --base fails on a new ui-wait (exit %d)" % code)
+        self.assertIn("ui-wait 1", out.splitlines()[-1], "the --check --base summary does not name the ui-wait")
 
 
 # ---- a test retry is the category `retry` (decision test-practices, P6) ----------------------------
