@@ -197,7 +197,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
 - **Pages.** `page` (the owner's ruling answers waiting-page item n): the home is `page:<n>`. The guard
   checks each open one, in every block that holds one, burst or not. A `[closed]` one is never checked.
   It blocks until the transcript shows a send after the owner's message. The send is a send_message or
-  SendMessage naming n, or an ArtifactData write (set, update or batch) whose input has `n` equal to the
+  SendMessage naming n, a `mail send` shown `sent` whose stored mail names n (decision `session-messages`,
+  "Receipt"), or an ArtifactData write (set, update or batch) whose input has `n` equal to the
   item number in collection `items` (rule `questions-go-to-owner`). The k-th block with text T anchors to
   the k-th owner record with text T. An owner record is a user record, or a queued message (an owner
   message typed while the session runs, a `queued_command` attachment). A peer's words and machine
@@ -221,7 +222,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
 - **Repos.** `repo` items (feedback about another repo): the home is `repo:<owner>/<name>`. The guard
   checks each open one, in every block that holds one, burst or not. A `[closed]` one is never checked.
   It blocks until the transcript shows, after the owner's message, a send_message or SendMessage whose
-  text names `<owner>/<name>` as a whole token. Letter case is ignored; a trailing period or URL path
+  text, or a `mail send` shown `sent` whose stored mail, names `<owner>/<name>` as a whole token. Letter case is ignored; a trailing period or URL path
   still counts. The home is read as a ruling home is (`home_path`). Backticks or quotes come off only when
   both ends match. A `#anchor` drops. A trailing `:,;.` strips. Then the `<owner>/<name>` check runs. A home
   part that is not letters, digits, `.`, `_` or `-` is malformed and blocks. Same anchoring and owner-record

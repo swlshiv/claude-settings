@@ -4161,12 +4161,19 @@ function unsentWords(r) {
 }
 // The item number a thread is about: a later ask in the thread may carry no `about`.
 const threadAbout = (t) => (askMembers(t).find((a) => Number.isFinite(a.about)) || {}).about;
+// The cards a session posted to answer a thread: each names one of its ask ids in `ref`.
+const cardsOf = (t) => {
+  const ids = new Set(askMembers(t).map((a) => a.id));
+  return feed.all.filter((i) => (String(i.ref || "").match(/ask-[\w-]+/g) || []).some((id) => ids.has(id)));
+};
 // The last time he replied or answered on a row's question. An item's question holds its saved or filed answer with the messages, and each thread
-// about it. An ask's holds its thread, and the question of the item it is about, open or closed.
+// about it. An ask's holds its thread, and the question of each item it is about or became a card for, open or closed.
 function actedAt(r) {
-  const n = r.it ? r.it.n : threadAbout(r.t), it = r.it || (n == null ? null : feed.all.find((i) => i.n === n));
-  const said = it ? [state.answers[it.id], lastOf(it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]) : [];
-  const asked = n != null && askKnown() ? askThreads().filter((t) => threadAbout(t) === n).flatMap(askMembers) : [];
+  const about = r.it ? r.it.n : threadAbout(r.t);
+  const its = r.it ? [r.it] : [feed.all.find((i) => i.n === about), ...cardsOf(r.t)].filter(Boolean);
+  const ns = new Set([about, ...its.map((i) => i.n)].filter((n) => n != null));
+  const said = its.flatMap((it) => [state.answers[it.id], lastOf(it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]));
+  const asked = ns.size && askKnown() ? askThreads().filter((t) => ns.has(threadAbout(t))).flatMap(askMembers) : [];
   return Math.max(0, ...[...(r.it ? [] : askMembers(r.t)), ...said, ...asked].map((a) => Date.parse(a.at)).filter(Number.isFinite));
 }
 // True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.

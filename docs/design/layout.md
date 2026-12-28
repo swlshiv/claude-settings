@@ -7,12 +7,14 @@ Ruling: record ux-house-rules (house UX rules). Step d7 (space with containers, 
 ## ux-gap-on-parent
 
 The parent spaces its children. A flex or grid container sets `gap`. A child sets no margin to
-move away from a sibling.
+move away from a sibling. The rows of one group have one gap, and a larger gap sits only between
+groups.
 Outcome: the space between two items has one home. A child that moves to another parent brings
 no stray margin, so the gaps stay the same from screen to screen.
 Check: pass when no child in a flex or grid list has a margin that spaces it from a sibling.
-A margin that offsets one item on purpose, such as `margin-inline-start: auto` to push an item
-to the end, is not spacing and passes. Margins in prose and normal flow, outside a flex or grid
+Measure the gap between each pair of rows in one group: they are equal, and each larger gap separates
+two groups. A margin that offsets one item on purpose, such as `margin-inline-start: auto` to push an
+item to the end, is not spacing and passes. Margins in prose and normal flow, outside a flex or grid
 container, pass.
 
 ```css
@@ -28,7 +30,29 @@ stack with the larger gap. Do not give that item a margin.
 Source: mailaudit record spacing-on-4px-grid (claim 14 reads margin, padding and gap). q_max
 `src/index.css` `.aq-stack` spaces its children with `margin-top` and a larger margin before
 `.aq-section-divided`. That is the pattern this rule replaces. Do not migrate it on sight: move it
-when a lane changes that screen.
+when a lane changes that screen. Owner, 2026-12-27 15:37 CST: "persistently
+incorrect/weird whitespacings", in his words. That the gaps come in several sizes is the design record's reading of
+pictures 2 and 4.
+
+## ux-row-edges-line-up
+
+The end marks (a count, an arrow, a cross) of the rows in one list share one edge, and no end mark
+wraps.
+Check: measure each end mark's edge against the rows above it in the browser's layout boxes. Pass
+when the edges share one x position and no end mark wraps.
+Source: owner, 2026-12-27 15:37 CST: poor filtering centerings, in his words. That the counts of picture
+4 stand at different places is the design record's reading.
+
+## ux-row-controls-share-height
+
+Guidance, not a house rule: a miss is advice, not a finding (record ux-house-rules). The controls in
+one row share one height and one text line. A text area beside a button passes, and so does a phone
+label that wraps.
+Check: measure each row's controls in the browser's layout boxes. Pass when their heights match and
+each control's text sits on one line, or the row is a text area beside a button or a phone label
+that wraps.
+Source: the design record's reading of the owner's pictures 2 and 4 (2026-12-27 15:37 CST), not his
+words.
 
 ## ux-layout-primitives
 

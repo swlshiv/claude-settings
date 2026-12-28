@@ -1,1 +1,0 @@
-- touched-tests-unsharded: On a draft, lane-touched-tests runs the compliance probe suite without `COMPLIANCE_SHARD`. The queue runs that suite in four shards, set in checks.yml, so the unsharded run takes 15 min and more. Seen: 2026-12-26 x1

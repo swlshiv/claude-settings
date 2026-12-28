@@ -65,7 +65,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 import mutate_guard  # noqa: E402  REPLAY_PROFILES, the banchi per-module runner among them
 import mutate_shared  # noqa: E402
 import select_words  # noqa: E402  what a profile's `select` words mean
-from test_mutate_js import git, unique_line  # noqa: E402  the one home of these two helpers
+from test_mutate_js import engine_copy, git, unique_line  # noqa: E402  the one home of these helpers
 
 RUN = ""  # this run's folder, made in setUpModule and removed in tearDownModule
 CACHE = {}  # built fixtures and replayed rows, per run: a replay runs once, not once per case
@@ -2018,6 +2018,125 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(handle.read(), "x", "the install must run once for this replay, not once per checkout")
 
 
+# A stand-in for `npm ci` of the typescript package: it writes node_modules/typescript in the folder it runs in,
+# from the package installed at the repository root.
+TS_PACKAGE_COPY = ("import os, shutil\n"
+                   "os.makedirs(os.path.join('node_modules', 'typescript', 'lib'), exist_ok=True)\n"
+                   "for name in ('package.json', os.path.join('lib', 'typescript.js')):\n"
+                   "    shutil.copy(os.path.join(%r, name), os.path.join('node_modules', 'typescript', name))\n"
+                   % os.path.join(REPO, "node_modules", "typescript"))
+
+
+def npm_stub(log):
+    """A folder holding an `npm` for PATH. Each call appends its arguments, and the package.json and lockfile of its
+    folder, to `log` as one JSON line, then writes the typescript package there."""
+    folder = fresh()
+    source = ("#!%s\nimport json, sys\n"
+              "read = lambda name: open(name, encoding='utf-8').read() if os.path.exists(name) else None\n"
+              % sys.executable + TS_PACKAGE_COPY
+              + "with open(%r, 'a', encoding='utf-8') as handle:\n"
+              "    handle.write(json.dumps([sys.argv[1:], read('package.json'), read('package-lock.json')]) + '\\n')\n"
+              % log)
+    path = os.path.join(folder, "npm")
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(source)
+    os.chmod(path, 0o755)
+    return folder
+
+
+def npm_calls(log):
+    if not os.path.exists(log):
+        return []
+    with open(log, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle.read().splitlines()]
+
+
+def ts_band():
+    """The band pull request of a child that holds a lockfile. Returns (repo, sha)."""
+    return band_pr("ts-home", 60, {"test/band.test.mjs": JS_BAND_TEST, "package.json": "{}\n",
+                                   "package-lock.json": "{}\n"})
+
+
+class TypescriptHomeTests(unittest.TestCase):
+    """Where the JavaScript mutant maker finds the typescript package when the tool has no node_modules of its own."""
+
+    def setUp(self):
+        self.log = os.path.join(fresh(), "npm.jsonl")
+        patch = mock.patch.dict(os.environ, {"PATH": npm_stub(self.log) + os.pathsep + os.environ["PATH"]})
+        patch.start()
+        self.addCleanup(patch.stop)
+        # A machine that sets NODE_PATH to a global typescript would load the package by that route.
+        os.environ.pop("NODE_PATH", None)
+
+    def bare_tool(self):
+        """From here on the tool is a copy with no node_modules."""
+        patch = mock.patch.object(mutate_shared, "JS_ENGINE", engine_copy(fresh()))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_childs_install_gives_the_package_ahead_of_node_path(self):
+        repo, sha = ts_band()
+        broken = fresh()
+        put(broken, {"typescript/index.js": "throw new Error('the wrong typescript');\n"})
+        os.environ["NODE_PATH"] = broken
+        counter = os.path.join(fresh(), "installs.txt")
+        source = TS_PACKAGE_COPY + "open(%r, 'a').write('x')\n" % counter
+        self.bare_tool()
+        row = replay(repo, sha, dict(JS_PROFILE, install=[sys.executable, "-c", source]))
+        self.assertEqual((row["status"], row["skipped"]), ("OK", {}),
+                         "the package of the child's install was not the one loaded: " + row["reason"])
+        self.assertGreater(min(row["made"], row["killed"]), 0, row)
+        self.assertEqual(runs_in(counter), 1, "the child's install must run once")
+        self.assertEqual(npm_calls(self.log), [], "npm ran although the child's install holds the package")
+
+    def test_a_child_without_the_package_gets_one_install_of_the_tools_own_lockfile(self):
+        repo, sha = ts_band()
+        own = replay(repo, sha, JS_PROFILE)
+        self.assertEqual((own["status"], npm_calls(self.log)), ("OK", []),
+                         "a tool with its own node_modules must use it and install nothing: " + own["reason"])
+        self.bare_tool()
+        python = py_fixture()
+        replay(python["repo"], python["sha"][1], PY_PROFILE)
+        self.assertEqual(npm_calls(self.log), [], "a Python-only change started npm")
+        deps = fresh()
+        counter = os.path.join(fresh(), "installs.txt")
+        # The first child has an install that brings no typescript, the second has no install at all.
+        for profile in (dict(JS_PROFILE, install=install_argv(counter)), JS_PROFILE):
+            row = api("replay_pr")(repo, sha, profile, limit=3, suite_timeout=60, jobs=2, deps=deps)
+            self.assertEqual((row["status"], row["skipped"]), ("OK", {}), "the file was not read: " + row["reason"])
+            self.assertGreater(row["made"], 0, row)
+        calls = npm_calls(self.log)
+        self.assertEqual([call[0] for call in calls], [["ci", "--ignore-scripts", "--no-audit", "--no-fund"]],
+                         "want one npm ci for both replays that share `deps`")
+        with open(os.path.join(REPO, "package.json"), encoding="utf-8") as handle:
+            package = handle.read()
+        with open(os.path.join(REPO, "package-lock.json"), encoding="utf-8") as handle:
+            lock = handle.read()
+        self.assertEqual(calls[0][1:], [package, lock], "npm ci did not run on the tool's own package.json and lockfile")
+
+    def test_a_file_with_no_package_and_no_npm_is_named_as_not_read(self):
+        repo, sha = ts_band()
+        tools = fresh()
+        for name in ("git", "node"):
+            os.symlink(shutil.which(name), os.path.join(tools, name))
+        os.environ["PATH"] = tools
+        self.bare_tool()
+        row = replay(repo, sha, JS_PROFILE)
+        why = "no typescript package: npm is not on PATH"
+        self.assertEqual(row["skipped"], {"src/band.mjs": why}, row["reason"])
+        self.assertEqual(mutate_shared.changed_summary([row]).get("not_read"), ["src/band.mjs (%s)" % why])
+        self.assertIn("not read: src/band.mjs (%s)" % why, mutate_shared.format_changed([row]).split("\n"))
+
+    def test_a_refused_child_install_is_the_cause_and_no_other_install_runs(self):
+        repo, sha = ts_band()
+        self.bare_tool()
+        row = replay(repo, sha, dict(JS_PROFILE, install=[sys.executable, "-c",
+                                                          "print('boom-registry'); raise SystemExit(1)"]))
+        self.assertEqual(row["skipped"], {"src/band.mjs": "no typescript package: install exited 1: boom-registry"},
+                         row["reason"])
+        self.assertEqual(npm_calls(self.log), [], "npm ran after the child's own install was refused")
+
+
 class PythonReplayTests(unittest.TestCase):
 
     def test_strong_python_pr_kills_every_mutant(self):
@@ -2271,6 +2390,27 @@ if (mutant) {
         self.assertEqual((row["status"], row["killed"], row["survived"], list(row["unusable"])),
                          ("OK", 0, row["made"], ["test/band.test.mjs"]),
                          "a file the timed-out clean run left turned a later run red: %r" % row)
+
+    def test_a_crash_stops_no_other_suite(self):
+        """Mutant 1 crashes one suite and fails the next. Every other mutant crashes that suite and passes the others."""
+        log = os.path.join(fresh(), "starts.txt")
+        first = "const first = src.includes('!(score >= 90)');\n"
+        crashes = "if (mutant) throw new Error('boom');\n"
+        kills = "test('first', () => {\n  assert.equal(first, false);\n});\n"
+        repo, sha = band_pr("crash-no-stop", 61, {"test/band.test.mjs": logged_suite(log, "crash", body=crashes),
+                                                  "test/kill.test.mjs": logged_suite(log, "kill", kills, first),
+                                                  "test/slow.test.mjs": logged_suite(log, "slow")})
+        mutants = expected_mutants(repo, sha, "src/band.mjs", lines=changed(repo, sha, "src/band.mjs"))
+        self.assertEqual([n for n, (_label, text) in enumerate(mutants) if "!(score >= 90)" in text], [0],
+                         "scope: the killable mutant must be the first one")
+        others = len(mutants) - 1
+        self.assertGreater(others, 0, "scope: a mutant that only crashes")
+        row = changed_mode(repo, sha)
+        self.assertEqual((row["status"], row["killed"], row["crashed"], row["unusable"]), ("OK", 1, others, {}),
+                         "a crash counted as the mutant's kill or stopped its other suites: %r" % row)
+        ran = [name for name, source in starts_in(log) if source == "mutant"]
+        self.assertEqual(sorted(ran), sorted(["crash", "kill"] + ["crash", "kill", "slow"] * others),
+                         "want crash then kill on mutant 1, and all three suites on each other mutant")
 
 # Selectors with an `all: <reason>` line: alone, and beside a list of suites.
 ALL_REASON = "cannot read x.toml"

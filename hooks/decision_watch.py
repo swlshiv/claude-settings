@@ -931,7 +931,7 @@ def emit_judge_alert(out=None):
         print(json.dumps(out))
 
 
-def log_judge_call(log_as, verdict, error, timeout, model):
+def log_judge_call(log_as, verdict, error, timeout, model, whole=False):
     """Append one guard.log line for one judge call: tool and session from `log_as` (label, session id), decision `noted`, rule
     `judge-call`, and a matched field of the verdict's durations (with_durations) then `limit=<s> outcome=<verdict|timeout|error>
     model=<m>`. A call that timed out or failed has no envelope, so its line has no durations. Read by step
@@ -943,7 +943,8 @@ def log_judge_call(log_as, verdict, error, timeout, model):
         outcome = judge_outcome(verdict, error)
         import guard_core
         line = guard_core.log_line(label, "noted", JUDGE_CALL_RULE,
-                                   with_durations(verdict, "limit=%g outcome=%s model=%s" % (timeout, outcome, model)), session)
+                                   with_durations(verdict, "limit=%g outcome=%s model=%s" % (timeout, outcome, model)), session,
+                                   limit=None if whole else guard_core.LOG_MAX_MATCHED)
         guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), line)
     except Exception:
         pass
@@ -960,7 +961,7 @@ def judge_row(key):
     return guard_agent_spawn.judge_model_effort(key)
 
 
-def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort=_FROM_ROW, log_as=None, row=None):
+def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort=_FROM_ROW, log_as=None, row=None, whole=False):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
     `verdict_dict` is `{"verdict": "ALLOW"}` or `{"verdict": "FLAG", "why": "..."}` on
@@ -979,15 +980,16 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
     where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
     The label also names the hook event of a failed call (_label_event), which the failure alert needs: Stop, UserPromptSubmit,
     or a tool name for PreToolUse.
+    `whole` True cuts neither the line's matched field nor a failed call's error text (card 1405: the reply judge).
     """
     row = row or DECISION_WATCH_ROW
     row_model, row_effort = judge_row(row)
     model = row_model if model is None else model
     effort = row_effort if effort is _FROM_ROW else effort
-    verdict, error = _run_model(prompt, model, timeout, shape, effort)
+    verdict, error = _run_model(prompt, model, timeout, shape, effort, **({"whole": True} if whole else {}))
     note_judge_failure(row, judge_outcome(verdict, error), error, log_as)
     if log_as is not None:
-        log_judge_call(log_as, verdict, error, timeout, model)
+        log_judge_call(log_as, verdict, error, timeout, model, whole)
     return verdict, error
 
 
@@ -1010,7 +1012,7 @@ def _envelope_cause(stdout, scrub, only_errors):
     return scrub(head + " ".join(result.split()))
 
 
-def _run_model(prompt, model, timeout, shape, effort):
+def _run_model(prompt, model, timeout, shape, effort, whole=False):
     """The model call itself: (verdict, error), no log line. One child start per stored key, in order, each at most once:
     the next key is tried only after a login, billing or limit failure, inside the call's one timeout. After the last key fails, one more start uses the
     route a no-key call takes (the stored token, else the copied login) when either is stored."""
@@ -1020,7 +1022,7 @@ def _run_model(prompt, model, timeout, shape, effort):
         return None, "%s could not be read" % exc.label
     deadline = time.monotonic() + timeout  # one budget for the whole call: a later start gets what is left
     # The first key goes in, so the stored keys are read once. With none, None keeps the zero-argument `_judge_isolation()` form.
-    verdict, error, failover = _run_attempt(prompt, model, timeout, shape, effort, keys, keys[0] if keys else None)
+    verdict, error, failover = _run_attempt(prompt, model, timeout, shape, effort, keys, keys[0] if keys else None, whole)
     later = list(keys[1:])
     if keys:
         later.append("")  # after the last key: the route a no-key call takes, when one is stored
@@ -1036,11 +1038,11 @@ def _run_model(prompt, model, timeout, shape, effort):
         left = deadline - time.monotonic()
         if left <= 0:
             return None, MODEL_TIMEOUT_ERROR
-        verdict, error, failover = _run_attempt(prompt, model, left, shape, effort, keys, key)
+        verdict, error, failover = _run_attempt(prompt, model, left, shape, effort, keys, key, whole)
     return verdict, error
 
 
-def _run_attempt(prompt, model, timeout, shape, effort, keys, key):
+def _run_attempt(prompt, model, timeout, shape, effort, keys, key, whole=False):
     """One child start. `key` is as for `_judge_isolation` (None calls it with no argument); `keys` is every stored key, for the scrub. Return
     (verdict, error, failover): `failover` is True when the child failed in the way that moves a call to the next key."""
     try:
@@ -1080,7 +1082,7 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key):
         # The stdout `result` joins the error text: a run can exit 1 with an empty stderr and give its reason only there.
         # `_envelope_cause` names the API status before the result text, so the alert says "API 400: ..." and not only the CLI's words.
         reason = " ".join(part for part in (stderr, _envelope_cause(stdout, scrub, only_errors=True)) if part)
-        return None, "model exited %s: %s" % (run.returncode, scrub(reason)[:200]), _is_failover_error(run.returncode, stdout, stderr)
+        return None, "model exited %s: %s" % (run.returncode, scrub(reason)[:None if whole else 200]), _is_failover_error(run.returncode, stdout, stderr)
     cause = _envelope_cause(stdout, scrub, only_errors=True)
     if cause:  # an error envelope at exit 0 is a failed call: its result text is no verdict
         return None, "model reported an error: %s" % cause, False
