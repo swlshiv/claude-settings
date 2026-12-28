@@ -7500,6 +7500,9 @@ PARENT_ITEM_SKIPS = {
                       "in the concurrency group.",
         "queue-ready": "the probe cannot read our step conditions and diff bases on a merge group, which the checks.yml steps "
                        "`Checks step scope suite` and `all-jobs-passed job list fixture suite` hold.",
+        "scope-flag": "the probe does not follow the script that our scope step calls, .github/scripts/ci-scope.sh. It turns "
+                      "every flag on for a schedule and a hand start, which the checks.yml step `Scope detector fixture suite` "
+                      "holds.",
     },
 }
 PARENT_ITEM = re.compile(r"  ([^:]+): (gap|partial|unknown|known gap|pass|n/a) - ")
