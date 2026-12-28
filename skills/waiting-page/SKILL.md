@@ -227,7 +227,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   A follow-up is any text sent beside a pick, or beside Mark done: the record holds the pick (`choice`, or `done: true`),
   the text as `note`, and `followup: true` (owner, Dec 13 CST). The pick is made. Only the question stays open.
   Act on it as "Route and close" says for a kept pick.
-  That answers it writes `act: "close"` with a new `at` on that record: the owner closes the item. Its pick stands.
+  That answers it writes `act: "close"` with a new `at` on that record: the owner closes the item. Its pick stands. It sends no comment.
   The owner may add to a question that waits on triage: the record then holds `messages`, a list of `{text, at}` whose first
   entry is `note` and `at`, and `at` does not change. With no note, the first entry is the first reply he added. A reply to an answer in
   Sent adds `followup: true` and his words to the record, and keeps its pick and `at`. Reply to every message, not to `note` alone. The wake for an add carries
@@ -255,7 +255,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   number (the sheet's About row), written once at Send, and the page draws one line for it on that item's card until it is read. No session writes `re` or `about`. The page writes one more
   field later, `dismissed` (ISO time), on a thread's root ask only, with `update`: when the owner opens an answered ask, in the sheet or in its row in "New replies", or presses "That answers it" on any ask (owner, 14:34 CST Dec 26, 2026: "I need a "that answers it" type setup here ... all I can do here is just fold"). Mark unread writes
   `dismissed: null` (the runtime has no field delete). It never deletes or replaces the owner's `text` or a `reply`. No session writes
-  `dismissed`. A session answering a dismissed record uses `update`, which keeps it (see "Route an ask"). A reply goes through the same
+  `dismissed`. A session answering a dismissed record uses `update`, which keeps it (see "Route an ask"). A card in the Ask area's Read group never folds: it shows the whole question and its answer with no press (owner, 18:52 CST Dec 27, 2026: "These shouldn't be folded/collapsed"). Drawing it writes nothing, so it stays until "That answers it". A reply goes through the same
   Send, Undo and wake comment as an ask. Its comment reads "Replied on the waiting page. Writer: <writer>. Ask <id> re <re id>,
   answered by <owner of the ask `re` names>: <text>." The asks
   of one Send share one `at`, and their ids rise in the order the owner typed them, so the id breaks the tie: the highest
@@ -416,7 +416,7 @@ timeout of 600000 ms: a shorter one stops the command before the review answers.
 
 ## Read the answers
 
-A save on the page sends a comment to Claude when the page allows it. The comment wakes the
+A save on the page, except a "That answers it" press, sends a comment to Claude when the page allows it. The comment wakes the
 sessions that watch the page. Only the page writer reads, routes and closes items. On a `lane` item, the park branch has it tell first. It reads
 the answers at each wake, and at the start of each turn while it has an item open (the writer also
 while `meta/page.parked` is not empty): `ArtifactData list answers`. The writer also runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start, since its doorbell (`mail wait --also repo/<owner>-<repo>`, or the git-mail mod) only announces mail and only that read lists the page address's mail. That read is the fallback when no wake comes. A turn start also prints one `mail:` line for page mail to this repo that was already open at the session's previous turn start and is still open. It names no message: tell the triage holder, or take `lease/triage` if it is free. A peer session never
@@ -541,7 +541,7 @@ report (see the park branch below). A `none` answer on this path gets no new opt
   (`--reply-batch`), and the item stays open. Only the owner's "That answers it" (or a park) closes a follow-up, and a reply never does. After a Change (a new `at` and
   a new pick), undo the old act, act on the new pick and rewrite `lastAnswer`.
 - That answers it. An answer with `act: "close"` closes the item and routes nothing: the pick was acted on already. Run step 1 and 2's
-  `--close-batch` on it. The page hides the item from the press on.
+  `--close-batch` on it. The page hides the item from the press on. The press sends no comment, so find closes at your next wake or turn start.
 - Changed. A kept answer with no `act: "park"` or `"close"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
   and rewrite `lastAnswer`, appending the old exchange to `earlier` in the same update (the `earlier` bullet).
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
