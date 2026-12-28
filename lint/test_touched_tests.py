@@ -3128,12 +3128,14 @@ class ReachedSuiteList(SelectorBase):
     SUITE = "hooks/test_checks_never_raise.py"
 
     def linux_commands(self, outputs, suite):
-        """The command that each ubuntu-latest matrix entry listing `suite` holds for it. Fails by name when no entry lists it."""
+        """The command that each ubuntu-latest matrix entry holds for each item of `suite` (the path, or a part `path::...`).
+        Fails by name when no entry lists it."""
         self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
         commands = []
         for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
-            if entry.get("os") == "ubuntu-latest" and suite in self.json_list(entry.get("files", "[]"), "files"):
-                commands.append(self.json_value(entry.get("commands", "{}"), "commands").get(suite))
+            if entry.get("os") == "ubuntu-latest":
+                held = self.json_value(entry.get("commands", "{}"), "commands")
+                commands += [held.get(item) for item in self.json_list(entry.get("files", "[]"), "files") if item.split("::")[0] == suite]
         self.assertTrue(commands, f"no Linux matrix entry lists {suite}: {outputs.get('matrix')}")
         return commands
 
@@ -3145,9 +3147,30 @@ class ReachedSuiteList(SelectorBase):
             self.assertEqual(sorted(named), sorted(changed),
                              f"the --modules argument of {suite} is not the changed modules {sorted(changed)}: {command!r}")
 
+    def assert_run_lines_name_modules(self, outputs, suite, changed):
+        """Run the Linux run step on each entry that holds an item of `suite`: each line that runs the suite names the `changed`
+        modules after `--modules`, since a command in the map narrows nothing when the step drops its words."""
+        step = lane.named_run_step(lane.read_lane(), LEG_STEPS["ubuntu-latest"][0])
+        self.assertIsNotNone(step, "the run job has no Linux run step")
+        lines, items = [], 0
+        for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
+            held = [i for i in self.json_list(entry.get("files", "[]"), "files") if i.split("::")[0] == suite]
+            if entry.get("os") != "ubuntu-latest" or not held:
+                continue
+            items += len(held)
+            values = {k: lane.resolve(v, {}, entry, outputs) for k, v in lane.step_env(step).items()}
+            values["VERDICT_LOG"] = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "verdict.log")
+            proc, ran, _ = lane.run_step(step, values, "Linux")
+            self.assertEqual(proc.returncode, 0, f"the Linux run step is red on {entry['files']}:\n{proc.stdout}{proc.stderr}")
+            lines += [line for line in ran if suite in line.split()]
+        self.assertEqual(len(lines), items, f"the Linux run step does not run each item of {suite} once: {lines}")
+        for line in lines:
+            self.assertEqual(sorted(modules_named(line) or []), sorted(changed),
+                             f"the Linux run step runs {suite} without the changed modules after --modules: {line!r}")
+
     def test_a_changed_guard_module_names_each_changed_module_in_the_suite_command(self):
         """A touched or deleted guard module gives the never-raise suite a Linux entry whose command carries `--modules` with exactly the
-        changed modules. The suite is reached, not edited, so it runs on Linux only."""
+        changed modules, and the Linux run step passes them on to each part. The suite is reached, not edited, so it runs on Linux only."""
         changed = ["hooks/guard_core.py", "hooks/guard_stream.py"]
         base = with_checks({**{module: "old\n" for module in changed}, self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
         with self.subTest(arm="touched"):
@@ -3155,6 +3178,7 @@ class ReachedSuiteList(SelectorBase):
             for module in changed:
                 self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
             self.assert_modules(outputs, self.SUITE, changed)
+            self.assert_run_lines_name_modules(outputs, self.SUITE, changed)
         with self.subTest(arm="deleted"):
             outputs, stdout = self.run_outputs(base, delete=["hooks/guard_stream.py"])
             self.assertIn("deleted hooks/guard_stream.py", stdout, "the selector did not read the delete of hooks/guard_stream.py")
@@ -3190,7 +3214,7 @@ class ReachedSuiteList(SelectorBase):
         base = with_checks({self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
         outputs, stdout = self.run_outputs(base, {self.SUITE: "new\n"})
         self.assertIn(f"touched {self.SUITE}", stdout, f"the selector did not read the change to {self.SUITE}, so this case probes nothing")
-        self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
+        self.assertEqual(set(self.linux_commands(outputs, self.SUITE)), {"python3"},
                          f"an edited {self.SUITE} does not keep the interpreter of its checks.yml job: {outputs.get('matrix')}")
 
     def suite_fuzzed_modules(self):
@@ -3226,7 +3250,7 @@ class ReachedSuiteList(SelectorBase):
         outputs, stdout = self.run_outputs(base, {guard: "new\n", self.SUITE: "new\n"})
         for path in (guard, self.SUITE):
             self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
-        self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
+        self.assertEqual(set(self.linux_commands(outputs, self.SUITE)), {"python3"},
                          f"an edit to {self.SUITE} with a guard module changed does not run the suite whole on Linux: {outputs.get('matrix')}")
 
 
@@ -3382,8 +3406,9 @@ class MacShardSplit(SelectorBase):
 
     def mac_leg(self, picks, seconds):
         """-> (macOS matrix entries, each entry's files, commands_macos) that write_outputs gives the macOS pick `picks`, read with a
-        fixture table whose `files` rows are `seconds` ({path: s}); a path with no row is unlisted."""
-        table = {"windows_unlisted_s": 60, "files": {p: {"s": s} for p, s in seconds.items()}, "windows_units": {}}
+        fixture table whose `files` rows are `seconds` ({path: s, or the whole row}); a path with no row is unlisted."""
+        rows = {p: s if isinstance(s, dict) else {"s": s} for p, s in seconds.items()}
+        table = {"windows_unlisted_s": 60, "files": rows, "windows_units": {}}
         module = self.use_table(json.dumps(table))
         printed = io.StringIO()
         with mock.patch.dict(os.environ), contextlib.redirect_stdout(printed):
@@ -3406,6 +3431,15 @@ class MacShardSplit(SelectorBase):
         self.assertEqual(sorted(shards), [[files[0], files[3]], [files[1], files[2], files[4]]],
                          f"the macOS shards are not the balance by seconds: {shards}")
         self.assertEqual(commands, {p: "python3" for p in files}, "commands_macos does not name each file's command")
+
+    def test_a_rows_macos_seconds_balance_the_macos_shards(self):
+        """A row's `macos_s` is its macOS time; a row with none counts its `s`. By `s` alone the first file takes a shard by itself,
+        by the macOS times the third one does."""
+        files = ["lint/test_w%02d.py" % i for i in range(4)]
+        rows = dict(zip(files, ({"s": 100}, {"s": 90}, {"s": 10, "macos_s": 700}, {"s": 5, "macos_s": 500})))
+        _, shards, _ = self.mac_leg(files, rows)
+        self.assertEqual(sorted(shards), [[files[0], files[1], files[3]], [files[2]]],
+                         f"the macOS shards are not the balance by the rows' macos_s: {shards}")
 
     def test_every_macos_pick_of_two_or_more_files_splits_and_one_file_stays_one_job(self):
         """As the Windows leg does: no cut-off on the seconds a split saves. One file cannot be divided."""
