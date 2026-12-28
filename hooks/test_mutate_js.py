@@ -221,6 +221,15 @@ test('throws an assertion it never imported', () => { throw new AssertionError({
 """
 
 
+def engine_copy(root):
+    """A copy of the tool in `root`, outside the clone, with no node_modules: the engine, the one loader, and the
+    package.json and lockfile the tool installs typescript from. Returns the copied engine's path."""
+    for name in (os.path.join("hooks", "mutate_js.mjs"), LOADER, "package.json", "package-lock.json"):
+        os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
+        shutil.copy(os.path.join(REPO, name), os.path.join(root, name))
+    return os.path.join(root, "hooks", "mutate_js.mjs")
+
+
 class EngineTests(unittest.TestCase):
 
     def test_typescript_is_installed_in_the_repository(self):
@@ -231,16 +240,12 @@ class EngineTests(unittest.TestCase):
     def test_the_engine_loads_typescript_only_through_the_one_loader(self):
         # A copy of the engine and of the one loader, outside the clone: no node_modules is above it, so
         # the loader's own message must appear. An engine that imports typescript some other way parses.
-        root = os.path.join(RUN, uuid.uuid4().hex)
-        os.makedirs(os.path.join(root, "hooks"))
-        os.makedirs(os.path.dirname(os.path.join(root, LOADER)))
-        shutil.copy(ENGINE, os.path.join(root, "hooks", "mutate_js.mjs"))
-        shutil.copy(os.path.join(REPO, LOADER), os.path.join(root, LOADER))
+        copy = engine_copy(os.path.join(RUN, uuid.uuid4().hex))
         # NODE_PATH removed: a machine that sets it to a global typescript would load the package by that
         # route, and the case would then prove nothing about the one loader.
         env = dict(os.environ)
         env.pop("NODE_PATH", None)
-        done = subprocess.run([NODE, os.path.join(root, "hooks", "mutate_js.mjs"), write("gate.ts", TS_SOURCE)],
+        done = subprocess.run([NODE, copy, write("gate.ts", TS_SOURCE)],
                               capture_output=True, text=True, timeout=120, env=env)
         self.assertNotEqual(done.returncode, 0, "the engine parsed without the loader's package")
         self.assertIn("cannot load the typescript package", done.stderr)

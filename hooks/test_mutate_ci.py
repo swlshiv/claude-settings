@@ -825,6 +825,8 @@ class ChangedTests(unittest.TestCase):
         self.assertEqual(sorted(untested_of(out)), sorted(data["untested"]),
                          "the untested lines and the log's untested list must be the same lines")
         self.assertEqual(len(data["untested"]), len(set(data["untested"])), "an untested line is listed once")
+        self.assertEqual((data.get("not_read"), "not read:" in out), ([], False),
+                         "every changed file was read, so the log lists none and no line names one:\n" + out)
 
     def test_head_defaults_to_HEAD(self):
         repo = partial_repo()
@@ -845,6 +847,32 @@ class ChangedTests(unittest.TestCase):
         self.assertEqual(code, 2, "a non-number --limit is a bad argument")
         code, out, err = run_cli(["--changed", repo, "--profile", "no-such-profile", "--base", "main"])
         self.assertEqual(code, 2, "a profile name the repository does not hold is a bad argument")
+
+
+    def test_a_file_or_a_part_that_was_not_read_is_named(self):
+        """One part scores calc.py. One changes only a file that does not parse. One has its install refused after one of
+        its files did not parse, so the line for that file does not stand for the other."""
+        repo = partial_repo({"tool.lock": "x\n"})
+        git(repo, "checkout", "-q", "feat")
+        put(repo, {"lib/bad name.py": "def (:\n", "tool/x.py": "def one():\n    return 1\n",
+                   "tool/y.py": "def (:\n"})
+        commit(repo, "Add a broken file and a tool")
+        git(repo, "checkout", "-q", "main")
+        profile = {"parts": {
+            "calc": CHANGED,
+            "lib": dict(CHANGED, code=r"^lib/.*\.py$"),
+            "ts": dict(CHANGED, code=r"^tool/.*\.py$", lockfile="tool.lock",
+                       install=[PY, "-c", "print('boom'); raise SystemExit(1)"])}}
+        folder, log = fixture_log()
+        code, out, err = changed_run(repo, profile, log=log)
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertGreater(share_of(out)[1], 0, "scope: one part is scored:\n" + out)
+        lines = sorted(line for line in out.split("\n") if line.startswith("not read: "))
+        self.assertEqual(len(lines), 3, "want one `not read:` line for each broken file and one for the part:\n" + out)
+        self.assertRegex(lines[0], r"^not read: lib/bad name\.py \(parse error: .+\)$")
+        self.assertEqual(lines[1], "not read: the ts part (install exited 1: boom)")
+        self.assertRegex(lines[2], r"^not read: tool/y\.py \(parse error: .+\)$")
+        self.assertEqual(sorted(read_log(log).get("not_read", [])), [line[len("not read: "):] for line in lines])
 
 
 class KnownDefectsTests(unittest.TestCase):
@@ -1585,6 +1613,7 @@ class ReportSummaryTests(unittest.TestCase):
         git(repo, "commit", "--allow-empty", "-q", "-m", "Base")
         git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         proc, text = run_step(CATCH_STEP, "pull_request", repo, tool=fake_tool(code, output)[0])
+        self.proc = proc
         self.assertIn("### Mutation catch share", text,
                       "the step wrote no job summary; its output:\n" + proc.stdout + proc.stderr)
         self.assertEqual(proc.returncode, 0,
@@ -1615,6 +1644,19 @@ class ReportSummaryTests(unittest.TestCase):
             with self.subTest(code=code):
                 summary = self.summary_for(code, output)
                 self.assertIn(line, summary.splitlines(), "the job summary drops the line:\n" + summary)
+
+    def test_a_not_read_line_reaches_the_summary_and_the_step_warns(self):
+        line = "not read: app/src/Pricing.tsx (no typescript package: npm is not on PATH)"
+        warning = ("::warning title=Mutation report::some changed files were not read, so the catch share leaves "
+                   "them out")
+        for code, output in ((0, "catch share: 1/1 (100.0%%)\n%s\n" % line),
+                             (1, NO_MUTANT_OUTPUT + line + "\n")):
+            with self.subTest(code=code):
+                summary = self.summary_for(code, output)
+                self.assertIn(line, summary.splitlines(), "the job summary drops the line:\n" + summary)
+                self.assertIn(warning, self.proc.stdout.splitlines(), "the step printed no warning")
+        self.summary_for(0, "catch share: 1/1 (100.0%)\n")
+        self.assertNotIn(warning, self.proc.stdout, "the step warns with every file read")
 
     def test_an_exit_1_with_no_no_mutant_ran_line_reads_unknown_in_the_summary(self):
         self.assertIsNone(NO_MUTANT.search(TRACEBACK_OUTPUT), "the fixture: the output holds no `no mutant ran:` line")

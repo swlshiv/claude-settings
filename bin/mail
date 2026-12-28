@@ -11,8 +11,8 @@
 # checkout see it while this session holds that lease (decision session-messages, "Mail to a role").
 # `--to` also takes the last part alone, for this checkout's repo. An address no session reads is refused; one whose
 # reader cannot be checked is sent, with a "reader not checked" line.
-# mail peek --session <id> [--tip <sha>]   one check for a local session, as JSON; mail mark --session <id> <addr/id>...   record
-# what the host took as a prompt. The session-board mod runs both.
+# mail peek --session <id> [--tip <sha>]   one check for an idle session, as JSON; mail mark --session <id> <addr/id>...   record
+# what the host took as a prompt. The git-mail mod runs both.
 # --addr names the folder the message sits in, as the turn-start line prints it. Without it, the session's own address.
 # The git mailbox (decision session-messages). The plumbing and the addresses live in hooks/mail.py.
 # send, read, take and wait put no total time bound on a git call, since no prompt waits on them: only the hang stop ends one (decision hang-stop). The turn-start check keeps the short bounds.
@@ -53,6 +53,7 @@ def send(env, args, addrs, unchecked=None):
         text = mail.build_message(mid, addrs[0], args.to, args.kind, args.re, attempt, body)
         commit = mail.commit_tree(env, tip, {"mail/%s/%s.md" % (args.to, mid): text}, [], "mail %s" % mid)
         if mail.push(env, commit):
+            mail.keep_pushed(env, commit, tip)
             print("sent %s to %s" % (mid, args.to))
             # A push is no receipt: only a take moves the message (decision session-messages, "Receipt").
             print("not received until taken: `mail status %s`" % mid)
@@ -253,7 +254,7 @@ def main(argv):
             print("mail unknown: %s" % error, file=sys.stderr)
             return 2
         if found is None:
-            return 3  # this session's own `mail wait` is running
+            return 3  # this session's own `mail wait` is running, or its do-not-wake mark stands
         print(json.dumps(found))
         return 0
     if args.command == "wait":

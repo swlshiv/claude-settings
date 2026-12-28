@@ -2365,18 +2365,22 @@ def _readable_commit_message(args, bodies, read_file=None):
     return message
 
 
-def commit_messages(stripped, raw):
+def commit_messages(stripped, raw, cwd=None):
     """The readable message of each `git commit` segment of a call (`_readable_commit_message`). `stripped` is the command
-    less its heredoc bodies and `raw` the command as typed, from which a segment's own bodies are read. It reads no git."""
-    found, heads_before = [], 0
-    for segment in split_segments(stripped):
+    less its heredoc bodies and `raw` the command as typed, from which a segment's own bodies are read. With `cwd`, the
+    shell's folder, an `-F <file>` message is read too (`_file_reader`). It reads no git."""
+    found, heads_before, ends = [], 0, []
+    segments = split_segments(stripped, ends)
+    for number, segment in enumerate(segments):
         if not segment.strip():
             continue
         before, heads_before = heads_before, heads_before + len(heredoc_heads(segment)[0])
         call = git_call_of(segment)
         if call is None or call[0] != "commit":
             continue
-        message = _readable_commit_message(call[1], own_heredoc_bodies(segment, raw, before) if raw and "<<" in segment else ())
+        reader = None if cwd is None else _file_reader(segments, number, _git_segment_dir(segments, number, cwd, ends))
+        message = _readable_commit_message(
+            call[1], own_heredoc_bodies(segment, raw, before) if raw and "<<" in segment else (), reader)
         if message is not None:
             found.append(message)
     return found

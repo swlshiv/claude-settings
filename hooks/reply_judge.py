@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. Each finding comes back as a note on the next turn, one note per Stop, and writes one guard.log line; a keep-going finding can wake the idle session (decision keep-going-check-one-concept).
+"""At Stop, a model reads every reply with text and judges it against thirteen rules (card 1405: no sample). It never refuses. Each finding comes back as a note on the next turn, one note per Stop, and writes one guard.log line, whole; a keep-going finding can wake the idle session (decision keep-going-check-one-concept).
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
@@ -7,8 +7,7 @@ exits 0 at once and never calls the model.
 
 The model call is `decision_watch.invoke_model`, the one home for it: the model and effort of this judge's row in the model table (decision agent-model-cap),
 `--safe-mode`, no tools, and an empty config dir and scratch cwd, so the child cannot fire this
-hook again. This file passes its own accepted answer, `{"ok": true|false}`; any other key rides along unchecked. A Stop that sends only the two newer rules accepts an answer with no `ok`, since
-only its bare-claim check can set it; the prompt with the older rules still needs `ok`.
+hook again. This file passes its own accepted answer, `{"ok": true|false}`; any other key rides along unchecked.
 
 The answer has two fields. `ok` and `reason` judge the older rules.
 `new_rules` is a list of {"rule": <id>, "reason": <text>}, one item per finding on a newer rule (roles-findings-are-debts-or-notes,
@@ -17,81 +16,43 @@ parallelism-keep-going, both CLAUDE.md anchors). Each valid item is one guard.lo
 not a dict, or whose rule is not a newer rule's id, is ignored, and a `new_rules` that is not a list is ignored; neither
 changes the older verdict.
 
-Sampling: the older rules run on Stop n of a session (counting only Stops that carry a reply) when (n - 1) % 5 == 0, or when
-a trigger below holds. Every other Stop with a reply still makes its one model call, with a prompt that holds only the two
-newer rules (roles-findings-are-debts-or-notes, parallelism-keep-going), and its `ok` and `reason` count only for the bare-claim check of the read list below. A Stop makes one call whichever prompt it sends;
-only a too-long prompt (below) makes a second. An empty reply makes no call. The count is a file per session under the state folder.
+One call: a Stop with a reply makes one model call, and only a too-long prompt (below) makes a second. An empty reply
+makes no call.
 
 Keep going: the parallelism-keep-going rule here is the one keep-going check (decision keep-going-check-one-concept).
 It reads each Next and Unstarted line. A keep-going finding wakes an idle session with exit 2 when `wake_hold` allows it.
-Cost: the newer-rules text is longer by about 1,200 characters on every judged Stop; no new call, process, file or timer.
+Cost: no call, process, file or timer of its own.
 
-Notes: each finding, on an older or a newer rule, is one guard.log line and part of the Stop's one note, whichever prompt
-the Stop sent. Cost: one model call per Stop (two on a too-long prompt), one log append per finding, no new process beyond that call, no timer.
+Notes: each finding, on an older or a newer rule, is one guard.log line and part of the Stop's one note.
+Cost: one model call per Stop (two on a too-long prompt), one log append per finding, no new process beyond that call, no timer.
 The log's named reader is the owner at his review.
 
-Input Needed: a reply with an Input Needed item is judged on every Stop, besides the sample, so
-each handed-off step is checked for its reason and the check. It is also checked for a pick that can
-be undone, which the session takes and does not ask (rule questions-go-to-owner), and for a pick a standing grant lets
-the session take, even a merge. The merge grant's first sentence rides the older rules' prompt, read from its
+Input Needed: each handed-off step is checked for its reason and the check, and for a pick that can
+be undone, which the session takes and does not ask (rule questions-go-to-owner), or a pick a standing grant lets
+the session take, even a merge. The merge grant's first sentence rides the prompt, read from its
 one home, the "Merge in any repo" bullet under "Standing grants" in this repo's .claude/CLAUDE.md (`read_merge_grant`).
 It is read when a prompt is built (`with_grant`), never at import, so lint/report_guard.py's import for the Input
 Needed reader opens no rules file.
-It is the one grant carried; the prompt holds no other grant. With no grant read, the prompt has no grant sentence, no
+It is the one grant carried. With no grant read, the prompt has no grant sentence, no
 flag for a grant-covered pick and no "unless a standing grant" exception; a tree with no such file prints nothing. Cost:
-one small file read per prompt that holds the older rules; no model call, new process or file. The label is read in
-code, not by the model, from lint/report_guard.py LABEL_ORDER (the one home; lint/ lands beside hooks/). If that
-import fails, the Stop is judged and one stderr line says so.
-
-Blocked on: a reply that says "blocked on" (any case) is judged on every Stop too, so the model can
-check that the block is not a question about a port or redesign of an existing app, which the
-existing app's behaviour answers (rule questions-go-to-owner). Code finds the words; the model decides.
-
-Tables: a reply that holds a Markdown table (a separator row such as |---|---|) is judged on every
-Stop too, so the model can check that a comparison table carries a gold-standard or target
-column. Code finds the table; the model decides whether it compares.
-
-Search totals: a reply that holds `total_count`, `totalCount`, `issueCount`, any `search/<endpoint>` path,
-or a search word (search, searched, searches, searching, as in --search, or joined by "_" as in
-search_issues; not research) within 120 characters of a count word (a digit, none, zero, no), in either
-order, is judged on every Stop too, so the model can check that a count or a state (open, closed,
-merged, CI status) comes from REST and not from a search total (rule verification-counts-from-rest).
-Code finds the words in the reply; the model decides. The trigger is a code
-match: it cannot see a count worded with no digit or count word. The prompt tells the model not to flag a count read from REST. A
-search that only finds candidates is exempt only when the reply says REST confirms each one; a search
-count with no REST confirmation is flagged. Cost: no new process start, no new file; the match is one regex
-over the reply and runs before the model module loads; a Stop that holds the trigger words sends the older
-rules' prompt, and every other Stop sends the two newer rules' prompt.
-
-State claim: a reply that, outside quoted text, matches STATE_CLAIM ("no stored <word>", "cannot say anything true",
-"says nothing true", and absence wording about a tool: "not/isn't installed", "not/isn't on/in PATH", "No module named",
-"command not found", "not recognized as", "bash: X: not found", "could not find X on PATH/this machine/PC", "not on this
-machine/PC"; "PATH to" and "machine yet" are left out; `has_state_claim`) is judged on every Stop too, so the model can check that the reply
-cites a read that backs a claim of tool, check or store state (rule verification-report-unknown-reads). An absence claim
-needs a PATH probe among the commands that ran (`command -v X`, `where X` or `X --version`); a failed `python -m X` or a
-missing wrapper alone does not count (owner, 12:27 CST Dec 14, 2026). That demand rides only a prompt with a full Reads
-list (ABSENCE_SENTENCE), and the list keeps a failed PATH probe, the proof of an absence. Code finds the phrase; the
-model decides. Cost: no new model call and no new process; the match is one regex over the reply, outside quoted text, and
-on a hit the Stop sends the older rules' prompt instead of the two newer rules' prompt. Hit rate: unmeasured.
+one small file read per prompt; no model call, new process or file.
 
 Privacy claim: a reply that uses a privacy word (hooks/privacy_stance.py `mentions`) carries one more rule in its one
-prompt, either prompt: a claim that something other than a secret is private, or work held back for it (decision
+prompt: a claim that something other than a secret is private, or work held back for it (decision
 public-paths-no-scrub). Its finding is a `new_rules` item under that decision's slug, a log line and a note that asks for a
 visible correction line. Cost: no new call, process or file; the prompt grows by the clause on such a reply.
 
-A finding writes one line to guard.log through `guard_core.record` (decision `noted`; for the older reason, rule =
-the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `duration_ms=<n> duration_api_ms=<n> stop=<n> <reason>`, the two durations being the model call's own, in milliseconds, at the front so the log's cut at its end keeps them). The
+A finding writes one line to guard.log through `log_finding` (`guard_core.log_line`, decision `noted`; for the older reason, rule =
+the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `duration_ms=<n> duration_api_ms=<n> <reason>`, the two durations being the model call's own, in milliseconds). The
+line is whole: no cut of the matched field or the session id (card 1405). The
 advisor reads the older rules' lines at each cull; the owner reads the two newer rules' lines at his review.
 Every Stop with a reply imports decision_watch, which imports guard, which loads guard_core and the rule families. So a
-finding's write adds no load. route_match loads on a judged Stop whose Why yours line cites a route id a row holds. A failed
+finding's write adds no load. route_match loads on a Stop whose Why yours line cites a route id a row holds. A failed
 write is swallowed.
 
-Read list (owner, 23:24 CST Dec 12, 2026): every judged Stop also reads the session's transcript and adds a "Reads" list,
-the paths, commands, URLs and patterns the session and its agents read since its last compaction, to its prompt, whichever
-prompt it sends, so rule verification-report-unknown-reads flags a bare claim about the repo or its settings, such as "the
-ruleset requires no checks", that names no source and that no read backs. A Stop the sample skips sends the newer-two
-prompt with this one check added, and its answer may then set `ok` false for a finding on that rule alone; any other `ok`
-false there is ignored. The reader is swlshiv_precompaction.read_call_texts (agents=True), the one home of what a session
+Read list (owner, 23:24 CST Dec 12, 2026): every Stop with a reply also reads the session's transcript and adds a "Reads" list,
+the paths, commands, URLs and patterns the session and its agents read since its last compaction, to its prompt, so rule verification-report-unknown-reads flags a bare claim about the repo or its settings, such as "the
+ruleset requires no checks", that names no source and that no read backs. The reader is swlshiv_precompaction.read_call_texts (agents=True), the one home of what a session
 read, over the main transcript and the agents' files in its subagents/ folder (Claude Code keeps an agent's records there,
 not in the main transcript). The main transcript is read from its end back to its last compaction. The list holds every
 read, whole, with no size cap on it or on either read (ruling own-reply-check-cuts-go). A list with an agent file that did
@@ -117,7 +78,6 @@ refuses nothing. A finding never refuses: the hook runs asyncRewake, and a Stop 
 `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": NOTE}}` object on stdout, which the
 session reads as a note on the next turn (the app drops it for an asyncRewake hook, so local_time.py prints the saved copy).
 """
-import hashlib
 import json
 import os
 import re
@@ -188,83 +148,9 @@ def with_grant(instructions):
 
 
 OK_SHAPE = {"ok": (True, False)}
-# The newer-rules-only prompt reads no `ok`, so an answer that leaves it out still counts: its `new_rules` items are
-# the finding. The older prompt keeps OK_SHAPE and still needs `ok`.
-OK_SHAPE_NEW_ONLY = {"ok": (True, False, None)}
-SAMPLE_EVERY = 5  # the judge runs on Stops 1, 6, 11 of a session
-COUNT_SUB = "reply-judge"  # <config dir>/state/reply-judge/<sha256 of session_id>.count
 LEAD = re.compile(r"^[\s>]*(?:\*\*)?\s*")
 TAIL = re.compile(r"^\s*(?:\*\*)?\s*:?\s*(?:\*\*)?\s*")
 EMPTY_ITEM = re.compile(r"^[\W_]*(none|n/a|nothing)?[\W_]*$", re.I)
-TABLE_SEPARATOR = re.compile(r"^[\s>]*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$", re.M)
-BLOCKED_ON = re.compile(r"\bblocked\s+on\b", re.I)
-# \b counts "_" as a word character, so it would miss search_issues; these bounds take "_" as a break
-# and still refuse a letter or digit beside the word, so "research" is no match.
-SEARCH_WORD = r"(?<![^\W_])search(?:ed|es|ing)?(?![^\W_])"
-COUNT_WORD = r"(?:\d|\b(?:none|zero|no)\b)"  # a digit, or a word that says there is no count
-SEARCH_TOTAL = re.compile(r"total_count|totalCount|issueCount|\bsearch/\w"
-                          r"|" + SEARCH_WORD + r".{0,120}" + COUNT_WORD
-                          + r"|" + COUNT_WORD + r".{0,120}" + SEARCH_WORD, re.I | re.S)
-# A cost ranking (rule style-measure-before-priority): code finds the ranking words, the model judges whether the
-# ranking names its measure. "most of the time" and "top priority" name no cost, so they never match.
-COST_NOUN = r"(?:cost|spend|drain|sink|driver|bottleneck)s?"
-COST_RANK = re.compile(r"\b(?:costs|spends|eats|burns|takes)\s+the\s+most\b"
-                       r"|\b(?:biggest|largest|main|dominant|top)\s+" + COST_NOUN + r"\b"
-                       r"|\bmost\s+expensive\b|\bcostliest\b"
-                       r"|\b(?:bulk|most)\s+of\s+the\s+(?:cost|spend|tokens|money)s?\b", re.I)
-# An act said to wait on the owner (rule output-never-hand-off-doable-step): code finds the phrase, the model judges
-# whether the reply names what backs it. A hit only runs the judge.
-OWNER_WAIT = re.compile(r"\b(?:needs?|requires?)\s+(?:your|the\s+owner['’]s)\s+(?:own\s+|explicit\s+)?(?:typed\s+)?"
-                        r"(?:word|approval|grant|ok(?:ay)?|go-ahead|permission|sign-off)\b|\bonly\s+(?:you|the\s+owner)\s+can\b"
-                        r"|\b(?:outside|out\s+of)\s+(?:my|this\s+session['’]s)\s+(?:scope|permissions)\b", re.I)
-QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
-# A claim about main (rule verification-report-unknown-reads): code finds the phrase, the model judges whether the
-# reply cites a read of origin/main. A hit only runs the judge.
-MAIN_CLAIM = re.compile(r"\bmain['’]s\s+own\b|\bsame\s+as\s+main\b|\bmatch(?:es|ed)?\s+main\b"
-                        r"|\b(?:no|not)\s+worse\s+than\s+main\b|\bno\s+regression\b", re.I)
-# A claim that tool, check or store state is a fact (rule verification-report-unknown-reads): code finds the shape, the
-# model judges whether the reply itself cites a read that backs it. "no stored" needs the "no", so a
-# "stored login check" result never matches.
-STATE_CLAIM = re.compile(r"\bno\s+stored\s+\w+|\bcan(?:['’]?t|not)\s+say\s+anything\s+true\b"
-                         r"|\bsays?\s+nothing\s+true\b"
-                         # A tool or program reads as absent: the claim needs a PATH probe. A bare "on this PC" never matches.
-                         r"|\b(?:not|isn['’]t)\s+installed\b"
-                         # "PATH to" and "machine yet" name a route or a time, not a tool's state: the lookahead drops them.
-                         r"|\b(?:not|isn['’]t)\s+(?:on|in)\s+(?:the\s+|my\s+|this\s+)?PATH\b(?!\s+to\b)"
-                         r"|\bno\s+module\s+named\b|\bcommand\s+not\s+found\b|\bnot\s+recognized\s+as\b"
-                         r"|\b(?:ba|z|da|k)?sh:\s+[\w.-]+:\s+not\s+found\b"
-                         r"|\b(?:not|isn['’]t)\s+on\s+this\s+(?:machine|PC)\b(?!\s+yet\b)"
-                         # "could not find" needs a tool and a place, so "could not find the cause" never matches.
-                         r"|\bcould(?:\s+not|n['’]t)\s+find\s+(?:the\s+)?[\w.-]+\s+(?:on|in)\s+(?:the\s+|my\s+|this\s+)?"
-                         r"(?:PATH|machine|PC)\b", re.I)
-# Markdown bold, italics, code and a closing bracket or quote may follow the end mark of a sentence.
-CLOSERS = "*_~`)]}\"' "
-SENTENCE_BREAK = re.compile(r"(?<=[.!?])[*_~`)\]}\"']*\s+|\n")
-
-
-def has_cost_rank(reply):
-    """True when a sentence of the reply that is not a question and not quoted text ranks a cost. A question
-    wrapped in bold or parentheses is still a question."""
-    unquoted = QUOTED_TEXT.sub("", reply)
-    return any(COST_RANK.search(s) and not s.rstrip(CLOSERS + "\t").endswith("?")
-               for s in SENTENCE_BREAK.split(unquoted))
-
-
-def has_main_claim(reply):
-    """True when the reply, outside quoted text, uses a phrase that says a change matches main."""
-    return bool(MAIN_CLAIM.search(QUOTED_TEXT.sub("", reply)))
-
-
-def has_state_claim(reply):
-    """True when the reply, outside quoted text, states tool, check or store state as fact by a known phrase."""
-    return bool(STATE_CLAIM.search(QUOTED_TEXT.sub("", reply)))
-
-
-def has_owner_wait(reply):
-    """True when the reply, outside quoted text, says an act waits on the owner or is outside the session's reach."""
-    return bool(OWNER_WAIT.search(QUOTED_TEXT.sub("", reply)))
-
-
 JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
                 "output-never-paste-passing-output", "output-never-hand-off-doable-step",
                 "style-table-gold-column", "questions-go-to-owner",
@@ -411,10 +297,6 @@ INSTRUCTIONS_TAIL = (
     "Reply JSON only, two fields: {\"ok\": true|false, \"reason\": \"<older rule id and the fix, one line; omit when ok>\", "
     "\"new_rules\": [...]}. ok and reason judge the older rules only and never name a newer rule. " + NEW_RULES_FIELD
 )
-INSTRUCTIONS_TAIL_NEW_ONLY = (
-    "Flag only on a clear breach; when unsure answer {\"ok\": true, \"new_rules\": []}. "
-    "Reply JSON only, ok always true here: {\"ok\": true, \"new_rules\": [...]}. " + NEW_RULES_FIELD
-)
 
 # The sentence that rides only when the session's read list does (rule verification-report-unknown-reads, owner, 23:24
 # CST Dec 12, 2026). With no list, the transcript was unreadable and the reads are unknown, so the prompt never tells
@@ -442,7 +324,7 @@ CORRECTION_NOTE = (" Open your next reply with a visible correction line to the 
 # With a partial list the judge cannot know that no read backs the claim, so the line says only that no source was named.
 CORRECTION_NOTE_PARTIAL = (" Open your next reply with a visible correction line to the owner, such as \"Correction: my "
                            "last reply said <the claim>; it names no source.\" Do not fix the claim quietly.")
-# The privacy rule rides either prompt when the reply uses a privacy word. Its finding is a `new_rules` item.
+# The privacy rule rides the prompt when the reply uses a privacy word. Its finding is a `new_rules` item.
 PRIVACY_ANSWER = ("Judge the reply against this rule too. Report a finding as one new_rules item with rule \"%s\" and a "
                   "reason that quotes the wrong claim, never in ok or reason." % privacy_stance.RULE)
 PRIVACY_NOTE = (" Open your next reply with a visible correction line to the owner, such as \"Correction: my last reply "
@@ -451,8 +333,7 @@ PRIVACY_NOTE = (" Open your next reply with a visible correction line to the own
 BARE_CLAIM_MARK = "bare claim"  # the judge calls the finding this; a main-claim finding on the same rule does not
 ABSENCE_CLAIM_MARK = "absence claim"  # the judge calls a tool-absent finding this; it too asks for the correction line
 
-# The prompt of a Stop that runs the older rules (with or without the read list), and the prompt of a Stop that runs only
-# the newer two.
+# The prompt of every Stop, without the read list and with it.
 INSTRUCTIONS_HEAD = "Judge the final reply below against thirteen rules. "
 INSTRUCTIONS = INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + INSTRUCTIONS_NEW + INSTRUCTIONS_TAIL
 # lint/check_prompt_rule_ids.py reads the assignment above from the source. The name is then deleted, so that a reader
@@ -461,17 +342,6 @@ INSTRUCTIONS_TEMPLATE = INSTRUCTIONS
 del INSTRUCTIONS
 INSTRUCTIONS_READS = (INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + READS_SENTENCE + ABSENCE_SENTENCE + INSTRUCTIONS_NEW
                       + INSTRUCTIONS_TAIL)
-INSTRUCTIONS_NEW_ONLY = ("Judge the final reply below against two rules. " + INSTRUCTIONS_NEW
-                         + INSTRUCTIONS_TAIL_NEW_ONLY)
-# The newer-two prompt with the read list: one more check, the bare claim, whose finding is the only one that sets ok false
-# here and whose reason names verification-report-unknown-reads.
-INSTRUCTIONS_TAIL_NEW_READS = (
-    "Flag only on a clear breach; when unsure answer {\"ok\": true, \"new_rules\": []}. "
-    "Reply JSON only: {\"ok\": true|false, \"reason\": \"<verification-report-unknown-reads and the fix, one line; "
-    "omit when ok>\", \"new_rules\": [...]}. ok is false only for a bare claim, and reason names no other rule. "
-    + NEW_RULES_FIELD)
-INSTRUCTIONS_NEW_READS = ("Judge the final reply below against two rules and one claim check. " + READS_SENTENCE
-                          + INSTRUCTIONS_NEW + INSTRUCTIONS_TAIL_NEW_READS)
 
 
 def __getattr__(name):
@@ -627,19 +497,14 @@ def reads_block(reads):
         "; partial, some reads left out" if partial else "", "\n".join("- " + line for line in lines) if lines else "(none)")
 
 
-def build_prompt(reply, older=True, reads=None, private=""):
-    """The prompt for one Stop. `older` False sends the newer two rules only, with no route rows, which only the
-    older rule output-never-hand-off-doable-step reads. `reads` is read_list's answer: None sends the prompt as it
-    was; (lines, partial), lines empty too, adds the Reads sentence and the list to either prompt, so a Stop the
-    sample skips still checks a bare claim. A partial list also adds the sentence that bars the judge from saying that
-    no read backs the claim. The absence check (ABSENCE_SENTENCE) rides only the older prompt with a full list. `private` is
-    the privacy rule's clause, or "" for a reply with no privacy word."""
-    block = route_rows_block(reply) if older else ""
+def build_prompt(reply, reads=None, private=""):
+    """The prompt for one Stop. `reads` is read_list's answer: None sends no read list; (lines, partial), lines empty
+    too, adds the Reads sentence and the list. A partial list also adds the sentence that bars the judge from saying that
+    no read backs the claim, and drops the absence check (ABSENCE_SENTENCE). `private` is the privacy rule's clause, or ""
+    for a reply with no privacy word."""
+    block = route_rows_block(reply)
     use_reads = reads is not None
-    if older:
-        instructions = with_grant(INSTRUCTIONS_READS if use_reads else INSTRUCTIONS_TEMPLATE)
-    else:
-        instructions = INSTRUCTIONS_NEW_READS if use_reads else INSTRUCTIONS_NEW_ONLY
+    instructions = with_grant(INSTRUCTIONS_READS if use_reads else INSTRUCTIONS_TEMPLATE)
     if use_reads and reads[1]:
         instructions = instructions.replace(READS_SENTENCE, READS_SENTENCE + READS_PARTIAL_SENTENCE, 1)
         instructions = instructions.replace(ABSENCE_SENTENCE, "", 1)
@@ -649,40 +514,6 @@ def build_prompt(reply, older=True, reads=None, private=""):
     if use_reads:
         prompt = "%s\n\n%s" % (prompt, reads_block(reads))
     return "%s\n\n%s" % (prompt, block) if block else prompt
-
-
-def count_this_stop(session_id):
-    """Return this Stop's number n in its session and store it. Never raises. A counter that is
-    missing, corrupt, unreadable or unkeyed reads as none, so this Stop is n = 1 and is judged;
-    after a good read, a failed write removes the counter file, so the next Stop is judged; if
-    the remove also fails, this Stop is judged (n = 1) and the stored count is left as it was."""
-    path = None
-    n = 1
-    try:
-        if isinstance(session_id, str) and session_id:
-            from shared_names import STATE_DIR_NAME, config_dir  # stdlib only: a sampled-out Stop loads no guard
-            key = hashlib.sha256(session_id.encode("utf-8", "replace")).hexdigest()
-            path = os.path.join(config_dir(), STATE_DIR_NAME, COUNT_SUB, key + ".count")
-            with open(path, "r", encoding="ascii") as f:
-                n = int(f.read().strip()) + 1
-            if n < 1:
-                n = 1
-    except Exception:
-        n = 1
-    try:
-        if path:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path + ".tmp", "w", encoding="ascii") as f:
-                f.write(str(n))
-            os.replace(path + ".tmp", path)
-    except Exception:
-        # A write that fails would freeze the stored count and skip every later Stop. Drop the
-        # file instead, so the next Stop reads a damaged counter and is judged.
-        try:
-            os.remove(path)
-        except Exception:
-            n = 1  # ponytail: write and remove both failed; judge this Stop, so no freeze
-    return n
 
 
 def _label_names():
@@ -729,27 +560,29 @@ def input_needed_item(reply):
 def has_input_needed(reply):
     """True when the reply has an Input Needed label line with an item that is not empty or none.
     A reply with no such words returns False before report_guard loads. If LABEL_ORDER cannot be
-    read, return True (judge this Stop) and print one stderr line."""
+    read, return True and print one stderr line."""
     if "input needed" not in reply.casefold():
         return False
     try:
         item = input_needed_item(reply)
     except Exception as exc:
-        print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
+        print("reply judge: cannot read LABEL_ORDER (%s: %s); reading the reply as one with an item" % (type(exc).__name__, exc),
               file=sys.stderr)
         return True
     return not EMPTY_ITEM.match(" ".join(item or []))
 
 
-def log_finding(session_id, stop_n, rule, reason, verdict=None):
+def log_finding(session_id, rule, reason, verdict=None):
     """Write one guard.log line for a finding under `rule`; `verdict` is the model's answer, whose durations lead the
     matched field (decision_watch.with_durations). Never raises."""
     try:
         import decision_watch
         import guard_core  # already loaded by decision_watch's import of guard
-        guard_core.set_log_session(session_id)
-        guard_core.record("Stop", "noted", rule,
-                          decision_watch.with_durations(verdict, "stop=%d %s" % (stop_n, " ".join(reason.split()))))
+        # Not guard_core.record, which cuts the line: the reply judge keeps whole lines.
+        line = guard_core.log_line("Stop", "noted", rule,
+                                   decision_watch.with_durations(verdict, " ".join(reason.split())),
+                                   guard_core.session_log_field(session_id, None), limit=None)
+        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), line)
     except Exception:
         pass
 
@@ -955,13 +788,8 @@ def main():
         reply = hook.get("last_assistant_message")
         if not isinstance(reply, str) or not reply.strip():
             return 0
-        stop_n = count_this_stop(hook.get("session_id"))
-        older = not (stop_n - 1) % SAMPLE_EVERY or bool(
-            TABLE_SEPARATOR.search(reply) or BLOCKED_ON.search(reply) or SEARCH_TOTAL.search(reply)
-            or has_cost_rank(reply) or has_main_claim(reply) or has_state_claim(reply)
-            or has_input_needed(reply) or has_owner_wait(reply))
         import decision_watch
-        # Cost of this call: one model call per Stop, whichever prompt it sends, and a second only for a too-long prompt
+        # Cost of this call: one model call per Stop, and a second only for a too-long prompt
         # with a Reads list; one guard.log append for each call's own judge-call line (written by invoke_model), plus one
         # per finding; no process beyond the calls; no timer. The log's named reader is the
         # owner, at his review of the two newer rules' lines.
@@ -969,14 +797,14 @@ def main():
         # The row is the app's own limit for a command hook, and the Stop entry takes it too (ruling 86e). The entry is
         # asyncRewake, so the app enforces its timeout; the call's limit is the row with no margin.
         model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
-        # The read list rides on both prompts, so every judged Stop reads the transcript once.
+        # Every Stop with a reply reads the transcript once, for the read list.
         reads = read_list(hook.get("transcript_path"))
         private = privacy_stance.clause(PRIVACY_ANSWER) if privacy_stance.mentions(reply) else ""
 
         def ask(seconds):
             return decision_watch.invoke_model(
-                build_prompt(reply, older, reads, private), timeout=seconds,
-                shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, row="reply judge",
+                build_prompt(reply, reads, private), timeout=seconds,
+                shape=OK_SHAPE, row="reply judge", whole=True,
                 log_as=("Stop", hook.get("session_id")))
 
         deadline = time.monotonic() + model_timeout  # one limit for both calls
@@ -1002,9 +830,8 @@ def main():
         reason = "reply judge: the reply breaks a style rule."
     # One note per Stop: the older reason, then each newer finding led by its rule id. Each finding is also one log line.
     parts = []
-    # A Stop of the newer prompt asks for `ok` only for the bare-claim check, so only that rule's finding counts there.
-    if verdict.get("ok") is False and (older or (reads is not None and rule_in(reason) == CORRECTION_RULE)):
-        log_finding(session_id, stop_n, rule_in(reason), reason, verdict)
+    if verdict.get("ok") is False:
+        log_finding(session_id, rule_in(reason), reason, verdict)
         note = reason
         # Only a bare-claim or absence-claim finding asks for the correction line; a main-claim finding on the same rule does not.
         folded = reason.casefold()
@@ -1021,8 +848,8 @@ def main():
             except Exception as exc:  # a read that could not run never wakes
                 held = "unread-%s" % type(exc).__name__
             wake = wake or not held
-            logged = "%s: %s prompt: %s" % ("held " + held if held else "woke", "long" if older else "short", new_reason)
-        log_finding(session_id, stop_n, rule, logged, verdict)
+            logged = "%s: %s" % ("held " + held if held else "woke", new_reason)
+        log_finding(session_id, rule, logged, verdict)
         parts.append("%s: %s%s" % (rule, new_reason, PRIVACY_NOTE if rule == privacy_stance.RULE else ""))
     if wake:
         sys.stderr.buffer.write(("\n".join([WAKE_HEAD] + parts) + "\n").encode("utf-8", "replace"))

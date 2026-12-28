@@ -156,7 +156,7 @@ Open premise: whether every agent type, local and cloud, loads root `CLAUDE.md`.
 
 ## Cost
 
-Nothing runs on a tool call. No long-lived process starts. The planned checks run in the CI step that runs the checks today, with no new git call. The planned judge reader adds a read of the root rule file inside the judge process, on each Stop the judge samples.
+Nothing runs on a tool call. No long-lived process starts. The planned checks run in the CI step that runs the checks today, with no new git call. The planned judge reader adds a read of the root rule file inside the judge process, on each Stop it judges.
 
 ## Picks
 
