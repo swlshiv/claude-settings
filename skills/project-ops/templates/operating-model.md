@@ -155,7 +155,7 @@ parent, or miss a message while busy.
      ask, then updates `owner` to itself, pinned with `if_version`. Only the incoming writer writes
      `writer`, since the outgoing one is archived at step 4.
 
-On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), there is no page to watch. Steps 1 and 5 skip the watch and the comment read. The successor reads the store since the time in the hand-off file: `waiting/answers` and `waiting/asks` on `origin/roadmap`, read as the table in skill waiting-page, "On a moved repo: git in place of ArtifactData" says. Answers arrive as mail, so it reads its mail with `mail read --addr repo/<owner>-<repo>` and keeps `mail wait --also repo/<owner>-<repo>` running. A plain `mail wait` does not hear the page's address. It rewrites `owner` on each inherited open item, and on each ask with no `reply` whose `owner` is the old writer, in one `store_write.py` batch at the `--tip` it read. The writer is the holder of `lease/triage`: the successor takes that lease at its start, and sets no `writer` in `meta/page`. Where the repo has a `page-writer` key, it updates that key in a PR, as above.
+On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), there is no page to watch. Steps 1 and 5 skip the watch and the comment read. The successor reads the store since the time in the hand-off file: `waiting/answers` and `waiting/asks` on `origin/roadmap`, read as the table in skill waiting-page, "On a moved repo: git in place of ArtifactData" says. Answers arrive as mail, so it reads its mail with `mail read --addr repo/<owner>-<repo>` and, with no session-board mod, keeps `mail wait --also repo/<owner>-<repo>` running (with the mod it starts none). A plain `mail wait` does not hear the page's address. It rewrites `owner` on each inherited open item, and on each ask with no `reply` whose `owner` is the old writer, in one `store_write.py` batch at the `--tip` it read. The writer is the holder of `lease/triage`: the successor takes that lease at its start, and sets no `writer` in `meta/page`. Where the repo has a `page-writer` key, it updates that key in a PR, as above.
 
 ## Autopilot
 
@@ -199,7 +199,7 @@ On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: tr
   asked for something to be passed on.
 - Mail meant for a role goes to `repo/<owner>-<repo>/<role>`, so the next holder of its lease reads it too. Before you give a
   hat back, send there what the next holder needs from your own mail.
-- The git mailbox carries a message: `mail send`, with `mail wait` as the doorbell (skill `waiting-page`,
+- The git mailbox carries a message: `mail send`, with `mail wait` or the session-board mod as the doorbell (skill `waiting-page`,
   `reference/routing-and-sessions.md`; decision `session-messages`).
 - Send non-urgent notes, findings and filing requests to the outbox: `roadmap/outbox/<session-slug>.md`
   on the record branch. Each session keeps one file and rewrites it to hold only what is unfiled. A session's own handoff (`~/.claude/handoffs/<session_id>.md`) stays outside git. A lane's pushed handoff is a second file, `roadmap/outbox/<slug>-handoff.md`.

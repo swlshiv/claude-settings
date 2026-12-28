@@ -140,9 +140,10 @@ AGENT_CARD_TOOLS = ("mcp__ccd_session_mgmt__read_cloud_session",)
 AGENT_BATCH_TOOL = "browser_batch"
 # A listed tool's `action` values that stay refused. set_clipboard raises a card.
 AGENT_REFUSED_ACTIONS = {"mcp__Claude_Code_iOS_Simulator__control": ("set_clipboard",)}
-# The acting tools settings.json's guard matcher names for rules on agents alone (lint/test_settings_matcher.py): this
-# one, and the shell rules on a terminal command. No rule judges the main session's call to one, so guard.py returns at
-# once for it. A session-start or start-lane name never joins: a matcher entry makes the app show a card.
+# The acting tools settings.json's guard matcher names for rules on agents alone (lint/test_settings_matcher.py). No rule
+# judges the main session's call to one, so guard.py returns at once for it. A session-start or start-lane name never
+# joins: a matcher entry makes the app show a card. TERMINAL_RUN_TOOL is not one: its command meets the shell rules in
+# every session.
 AGENT_ONLY_MATCHED_TOOLS = tuple("mcp__" + name for name in (
     "ccd_session_mgmt__stop_session", "ccd_session_mgmt__delete_session", "ccd_session_mgmt__clear_session",
     "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
@@ -151,7 +152,7 @@ AGENT_ONLY_MATCHED_TOOLS = tuple("mcp__" + name for name in (
     "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
     "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
     "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
-    "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab")) + (TERMINAL_RUN_TOOL,)
+    "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab"))
 
 # A simulator's UDID. hooks/sim_boot_record.py finds it in a command, and rule one-driver asks for it whole.
 UDID_RE = re.compile(r"\b[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\b")
@@ -516,9 +517,11 @@ def mailbox_attach(slug: str = MAILBOX_SLUG) -> str:
 
 
 def lane_mail_line() -> str:
-    """The prompt line that follows the lease line: create_session gives a session its source_url's repository only."""
-    return ("Then attach the mailbox, since this session starts with its own repository only: " + mailbox_attach() + ". No clone is needed. "
-            "Then keep `~/.claude/bin/mail wait` running in the background.")
+    """The prompt line that follows the lease line. It binds only a session the session-board mod does not watch (decision
+    session-messages, "The doorbell: mail wait"): create_session gives a session its source_url's repository only."""
+    return ("Then, in a cloud session, or a local one without the session-board mod: "
+            "attach the mailbox, since such a session may start with its own repository only: " + mailbox_attach() + ". "
+            "No clone is needed. Then keep `~/.claude/bin/mail wait` running in the background.")
 
 
 def lane_head_refs(slug: str) -> tuple[str, str]:

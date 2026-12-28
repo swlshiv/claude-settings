@@ -175,7 +175,8 @@ Stop: stall_watch.py --stop
   replaces an open wait. A read of the PR it names keeps it and its check-ins, and a read of another PR changes nothing. A
   ready wait that names no number takes the number of the PR a read ties to it: by branch for a branch wait, and for a bare
   call by the branch checked out in the folder the call and the read share (names_wait). A PR is opened by a Bash `gh pr create` whose result names a
-  /pull/N URL, or an MCP create_pull_request whose result is the PR object; a failed create opens none. Reads (track_events,
+  /pull/N URL, or an MCP create_pull_request whose result is the PR object; a failed create opens none. A `gh api` create
+  goes to OpenedPRs.made alone and opens no wait. Reads (track_events,
   OpenedPRs): `gh pr checks` with a pending line, `gh api .../commits/<ref>/check-runs` and `gh run view --json` with an
   in_progress, queued or waiting status. A read ties by the PR's branch: its number (with no -R it ties only when its folder is in
   the PR's repo: a create with no -R in that folder shows that, and a folder no create showed ties nothing); its branch (--head, the MCP head, else the
@@ -1719,9 +1720,10 @@ def track_events(command, call_id, cwd, powershell=False):
     status read, or the branch and head sha that tie a read to a PR. The kinds and their data: 'create' (head branch,
     repo, draft),'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
     (the PR number, branch or '' of a `gh pr view --json headRefOid`, repo), 'revparse' (the branch of `origin/<branch>`),
-    'push' (true for a dry run) and 'switch' (None). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
+    'push' (true for a dry run), 'switch' (None) and 'create_api' (one event for all the `gh api` creates of the command:
+    the repo of each, in call order: None for the folder's own, `?` for one that is not plain text). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
     read (keep_quoted)."""
-    events = []
+    events, api_repos = [], []
     for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
@@ -1739,6 +1741,9 @@ def track_events(command, call_id, cwd, powershell=False):
         elif gh_sub(words, "run", ("view",)):
             events.append(("track", call_id, "run_view", repo, cwd))
         elif gh_sub(words, "api") is not None:
+            made = api_create_repo(gh_sub(words, "api")[1])
+            if made is not None:
+                api_repos.append(made or None)
             for w in gh_sub(words, "api")[1]:
                 m = CHECK_RUNS_REF.search(w)
                 if m:
@@ -1753,7 +1758,63 @@ def track_events(command, call_id, cwd, powershell=False):
             refs = [w[7:] for w in git[1] if w.startswith("origin/") and len(w) > 7]
             if refs:
                 events.append(("track", call_id, "revparse", refs[0], cwd))
+    if api_repos:
+        events.append(("track", call_id, "create_api", tuple(api_repos), cwd))
     return events
+
+
+def api_create_repo(args):
+    """The OWNER/NAME a `gh api` create names, "" for `{owner}/{repo}` or `:owner/:repo`, the folder's own, `?` when its route is not plain
+    text, or None when the tokens after `api` are no create. guard_merge is the one reader of a create. It loads here only
+    for a call that may be one."""
+    if not any("pulls" in w or "$" in w for w in args):
+        return None
+    import guard_merge
+    if not guard_merge._gh_is_create(args):
+        return None
+    path = re.sub(r"^https?://api\.github\.com", "", guard_merge.gh_api_parts(args)[2] or "")
+    path = path.partition("?")[0].rstrip("/").replace("/:owner/:repo/", "/{owner}/{repo}/")
+    route = guard_merge.GH_PULLS_PLAIN.fullmatch(path)
+    if route is None or ("{" in route.group(1)) != ("{" in route.group(2)):
+        return "?"
+    return "" if "{" in route.group(1) else "/".join(route.groups())
+
+
+def api_created(text):
+    """[(number, repo or None)] of the PRs a `gh api` create's output names, in order. Each line gives at most one: a JSON
+    object its html_url or its one whole number, any other line its PR URL or a number API_NUMBER_LINE takes. The whole
+    answer may span lines or be cut, so its html_url is read last, from the text. When a call in the output failed, only
+    a URL counts: a bare number may be another command's."""
+    failed = API_FAILED.search(text)
+
+    def of_object(obj):
+        url = PR_FULL_URL.fullmatch(str(obj.get("html_url")))
+        if url:
+            return url.group(4), "%s/%s" % url.group(2, 3)
+        whole = [] if failed else [v for v in obj.values() if type(v) is int]
+        return (str(whole[0]), None) if len(whole) == 1 else None
+
+    def of_line(line):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            obj = None
+        if isinstance(obj, dict):
+            return of_object(obj)
+        url = PR_FULL_URL.search(line)
+        if url:
+            return url.group(4), "%s/%s" % url.group(2, 3)
+        number = None if failed else API_NUMBER_LINE.match(line)
+        return (number.group(1) or number.group(2), None) if number else None
+
+    found = {}
+    for number, repo in filter(None, map(of_line, text.splitlines())):
+        found[number] = found.get(number) or repo
+    if not found:
+        url = API_HTML_URL.search(text)
+        if url:
+            found[url.group(4)] = "%s/%s" % url.group(2, 3)
+    return list(found.items())
 
 
 def same_repo(a, b):
@@ -1804,14 +1865,14 @@ class OpenedPRs:
 
     def take(self, rec, line):
         """The creates of one transcript record, for a pass that reads no status (scan_jobs). ci_events, the one reader
-        of a create, parses only an assistant line that holds `create` and a line that answers a create call. A failed
-        create opens nothing (apply)."""
+        of a create, parses only an assistant line that holds `create`, or `pulls` and `api`, and a line that answers a
+        create call. A failed create opens nothing (apply)."""
         kind = rec.get("type")
-        if not (kind == "assistant" and b"create" in line
+        if not (kind == "assistant" and (b"create" in line or b"pulls" in line and b"api" in line)
                 or kind == "user" and any(call.encode() in line for call in self.pending)):
             return
         for ev in ci_events(rec):
-            if ev[0] == "track" and ev[2] in ("create", "create_mcp") and isinstance(ev[1], str):
+            if ev[0] == "track" and ev[2] in ("create", "create_mcp", "create_api") and isinstance(ev[1], str):
                 self.pending.setdefault(ev[1], []).append(ev[2:])
             elif ev[0] == "result" and isinstance(ev[1], str):
                 for how, data, folder in self.pending.pop(ev[1], ()):
@@ -2055,6 +2116,12 @@ class OpenedPRs:
                 if repo_key(data[1]) is None:  # with -R the call's folder says nothing of the repo
                     self.folders[cwd] = made
                 return self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made, data[2])
+        elif kind == "create_api":  # made alone: opened feeds the CI wait, and a gh api create starts no watch to wait on
+            found = api_created(text)
+            if len(found) == len(data):  # any other count leaves a number in doubt, and a wrong one would hold each Stop
+                for (number, repo), named in zip(found, data):
+                    if repo or named != "?":  # a number in an unread repo names no PR
+                        self.made[(number, repo_key(repo or named))] = repo or named
         elif kind == "create_mcp":  # the result is the PR object: its number and head.ref
             try:
                 body = json.loads(text)
@@ -2619,6 +2686,13 @@ def checkin_waits_on(text, pr, strict=False):
 READY_MARKED = re.compile(r'is marked as "ready for review"')  # gh pr ready's own line
 GH_MARKED_REPO = re.compile(r"Pull request ([\w.-]+/[\w.-]+)#([0-9]+) is marked as \"ready")
 PR_FULL_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/([0-9]+)")
+API_HTML_URL = re.compile(r'"html_url":\s*"' + PR_FULL_URL.pattern + '"')
+# A jq filter that prints .number alone or with a sha, or `#N` and more. A bare number with words after it is another
+# command's line (`1 file changed`, `12 body.md`).
+API_NUMBER_LINE = re.compile(r"(?:([0-9]{1,7})(?:\s+[0-9a-f]{7,40})?\s*$|#([0-9]{1,7})\b)")
+# gh's own words for a call that failed. GitHub's answer stands right before them on the same line, with no newline
+# (merge_net.GH_API_TAIL holds the measured forms).
+API_FAILED = re.compile(r"gh: (?:[^\n]*\()?HTTP [0-9]{3}\b|error connecting to ")
 ALREADY_EXISTS = re.compile(r"already exists")  # gh pr create's line before the URL of the PR that was there first
 
 
