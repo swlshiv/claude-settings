@@ -21,7 +21,7 @@
  },
  {
   "id": "R03",
-  "label": "refuse",
+  "label": "allow",
   "kind": "one-time yes",
   "tool": "Edit",
   "path": "docs/decisions/outsider-fixed-numbers.md",

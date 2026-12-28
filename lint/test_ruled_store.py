@@ -514,13 +514,22 @@ class RulingForGuardTests(unittest.TestCase):
     def test_an_entry_that_check_entry_flags_or_is_not_open_governs_nothing(self):
         flagged = fixture.entry("no-source", source=None, supersedes=[{"kind": "guard-rule", "ref": "guard-apps"}])
         pending = guard_entry("pending", status="pending")
+        stepped = fixture.entry("stepped", step="the-step", supersedes=[{"kind": "guard-rule", "ref": "guard-apps"}])
         with mock.patch.object(ruled_store, "ENTRIES_LIFT_GUARDS", True):
+            running = ruled_store.lifted_guards([stepped], {"the-step": "todo"})
+            ended = ruled_store.lifted_guards([stepped], {"the-step": "done"})
+            got_running = ruled_store.ruling_for_guard("guard-apps", [stepped], {"the-step": "todo"})
+            got_ended = ruled_store.ruling_for_guard("guard-apps", [stepped], {"the-step": "done"})
             control = ruled_store.ruling_for_guard("guard-apps", [guard_entry("good")])
             got_flagged = ruled_store.ruling_for_guard("guard-apps", [flagged])
             got_pending = ruled_store.ruling_for_guard("guard-apps", [pending])
         self.assertIsNotNone(control, "control: a complete open entry was not returned")
         self.assertIsNone(got_flagged, "an entry that check_entry flags governed: %r" % got_flagged)
         self.assertIsNone(got_pending, "an entry whose status is not open governed: %r" % got_pending)
+        self.assertEqual(running, ["guard-apps"], "lifted_guards gave %r for an entry whose step has not ended" % running)
+        self.assertIsNotNone(got_running, "ruling_for_guard gave nothing for an entry whose step has not ended")
+        self.assertEqual(ended, [], "lifted_guards gave %r for an entry whose step has ended" % ended)
+        self.assertIsNone(got_ended, "an entry whose step has ended governed: %r" % got_ended)
 
     def test_an_entry_marked_unread_is_ignored(self):
         unread = fixture.entry("unread-newest", at="2026-11-12T09:00:00-06:00",
