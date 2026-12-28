@@ -821,11 +821,52 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
 JS_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mutate_js.mjs")
 
 
-def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
+TYPESCRIPT_INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+
+
+def _holds_typescript(folder: str) -> bool:
+    return os.path.isfile(os.path.join(folder, "node_modules", "typescript", "lib", "typescript.js"))
+
+
+def _typescript_dir(repo: str, sha: str, profile: dict, deps_root: str):
+    """Where the engine finds typescript: (a node_modules folder or None, why there is none). (None, "") is a tool
+    with its own. Else the child's install of `sha`, then one install of the tool's own lockfile under `deps_root`.
+    A child install that is refused ends the search with its cause."""
+    tool = os.path.dirname(os.path.dirname(JS_ENGINE))
+    if _holds_typescript(tool):
+        return None, ""
+    if profile.get("link", "node_modules") == "node_modules":
+        folder, why = _ensure_deps(repo, sha, profile, deps_root)
+        if why:
+            return None, why
+        if folder and _holds_typescript(folder):
+            return os.path.join(folder, "node_modules"), ""
+    files = {}
+    try:
+        for name in ("package.json", "package-lock.json"):
+            with open(os.path.join(tool, name), "rb") as handle:
+                files[name] = handle.read()
+    except OSError as error:
+        return None, "the tool's own lockfile cannot be read: %s" % error
+    key = hashlib.sha1(b"\0".join(files.values()))
+    folder = os.path.join(deps_root, "typescript-" + key.hexdigest()[:16])
+    npm = shutil.which(TYPESCRIPT_INSTALL[0])
+    if not os.path.exists(os.path.join(folder, "DONE")) and not npm:
+        return None, "npm is not on PATH"
+    os.makedirs(folder, exist_ok=True)
+    for name, data in files.items():
+        with open(os.path.join(folder, name), "wb") as handle:
+            handle.write(data)
+    why = _install_once(folder, [[npm] + TYPESCRIPT_INSTALL[1:]])
+    return (None, why) if why else (os.path.join(folder, "node_modules"), "")
+
+
+def js_mutants(path: str, limit=None, seed: int = 0, lines=None, typescript=None):
     """Return up to `limit` [(label, mutated source)] for one .js/.mjs/.cjs/.jsx/.ts/.mts/.cts/.tsx
     file, sampled as `ast_mutants` samples. `lines` keeps only the sites that start on those lines.
     Raises ValueError when the engine cannot run or the file does not parse: the caller reads that
-    as UNKNOWN, as it reads a SyntaxError from `ast_mutants`.
+    as UNKNOWN, as it reads a SyntaxError from `ast_mutants`. `typescript` is a node_modules folder put first in
+    the engine's NODE_PATH, which node reads only when no node_modules above the loader holds the package.
     """
     import _nowindow  # lazy: this module defines names only at import (see the docstring)
     if lines is not None and not set(lines):
@@ -836,9 +877,13 @@ def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
     command = [node, JS_ENGINE, path]
     if lines is not None:
         command += ["--lines", ",".join(str(number) for number in sorted(set(lines)))]
+    env = None
+    if typescript:  # the engine's own env only: no suite inherits it
+        rest = os.environ.get("NODE_PATH")
+        env = dict(os.environ, NODE_PATH=typescript + (os.pathsep + rest if rest else ""))
     try:
         done = _nowindow.run(command, capture_output=True, text=True, encoding="utf-8",
-                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
+                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default(), env=env)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("the JS engine did not run: %s" % error)
     if done.returncode != 0:
@@ -1368,12 +1413,8 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
         return None, "no lockfile %s at this commit" % lock
     key = hashlib.sha1(data + json.dumps([install, profile.get("link", "node_modules")]).encode("utf-8"))
     folder = os.path.join(deps_root, key.hexdigest()[:16])
-    failed, done_mark = os.path.join(folder, "FAILED"), os.path.join(folder, "DONE")
-    if os.path.exists(done_mark):
+    if os.path.exists(os.path.join(folder, "DONE")):
         return folder, ""
-    if os.path.exists(failed):
-        with open(failed, encoding="utf-8") as handle:
-            return None, handle.read()
     os.makedirs(folder, exist_ok=True)
     _write(os.path.join(folder, os.path.basename(lock)), data.decode("utf-8", "replace"))
     sibling = os.path.join(os.path.dirname(lock), "package.json")
@@ -1381,7 +1422,18 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
         _write(os.path.join(folder, "package.json"), _file_at(repo, sha, sibling).decode("utf-8", "replace"))
     except ValueError:
         pass
-    steps = install if isinstance(install[0], (list, tuple)) else [install]
+    why = _install_once(folder, install if isinstance(install[0], (list, tuple)) else [install])
+    return (None, why) if why else (folder, "")
+
+
+def _install_once(folder: str, steps) -> str:
+    """Run the install `steps` in `folder`, once: "" or why it is unusable, kept in its DONE or FAILED mark."""
+    failed, done_mark = os.path.join(folder, "FAILED"), os.path.join(folder, "DONE")
+    if os.path.exists(done_mark):
+        return ""
+    if os.path.exists(failed):
+        with open(failed, encoding="utf-8") as handle:
+            return handle.read()
     for step in steps:
         argv = [part.replace("{deps}", folder) for part in step]
         try:
@@ -1394,9 +1446,9 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
             why = "install did not run: %s" % error
         if why:
             _write(failed, why)
-            return None, why
+            return why
     _write(done_mark, "ok")
-    return folder, ""
+    return ""
 
 
 def _make_checkout(repo: str, sha: str, dest: str, skip, overrides: dict, deps, profile: dict) -> None:
@@ -1677,6 +1729,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
     """The body of `replay_pr`, inside the temp folder `own`."""
     clean = {}  # path -> the text a clean run holds: the source, or its normalized form for Python
     found, parse_errors = [], {}
+    typescript = None  # asked once, at the first non-Python file with a changed line
     for path in code:
         try:
             text = _file_at(repo, sha, path).decode("utf-8")
@@ -1690,7 +1743,13 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 with open(scratch, "w", encoding="utf-8", newline="") as handle:
                     handle.write(text)
                 clean[path] = text
-                made = js_mutants(scratch, lines=lines)
+                if lines and typescript is None:
+                    typescript = _typescript_dir(repo, sha, profile, deps)
+                folder, why = typescript if lines else (None, "")
+                if why:
+                    parse_errors[path] = "no typescript package: %s" % why
+                    continue
+                made = js_mutants(scratch, lines=lines, typescript=folder)
         except UnicodeDecodeError as error:
             parse_errors[path] = "not UTF-8: %s" % error
             continue
@@ -1705,6 +1764,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                          else "no mutant on the lines the pull request added")
         if reasons:  # the files did not parse: no mutant ran because none could be made
             row["no_run_cause"] = row["reason"]
+            row["cause_in_skipped"] = True  # the skipped files are the whole cause
         return row
     mutants = _sample(found, limit, seed)
 
@@ -2165,20 +2225,28 @@ def changed_summary(rows) -> dict:
     sorted unique `path:line` of each line with a mutant that survived or was not run. A line with one killed and one
     surviving mutant is untested: the share counts mutants, and the list names the lines where a wrong edit got through.
     A mutant that is not scored is counted in not_run, and its line is in `not_scored` (`path:line (why)`), not in
-    `untested`."""
+    `untested`. `not_read` names each skipped file, and each part with a `no_run_cause` its skipped files do not explain."""
     total = {key: sum(row.get(key, 0) for row in rows)
              for key in ("made", "killed", "crashed", "timeout", "survived", "not_run")}
     lines = {(path, line) for row in rows for path, line, _label in row.get("survivors", []) + row.get("not_run_at", [])}
     total["untested"] = ["%s:%d" % pair for pair in sorted(lines)]
     unscored = {(path, line, why) for row in rows for path, line, _label, why in row.get("not_scored_at", [])}
     total["not_scored"] = ["%s:%d (%s)" % where for where in sorted(unscored)]
+    not_read = []
+    for row in rows:
+        not_read += ["%s (%s)" % item for item in sorted(row.get("skipped", {}).items())]
+        if row.get("no_run_cause") and not row.get("cause_in_skipped"):
+            what = "the %s part" % row["part"] if row.get("part") else "the change"
+            not_read.append("%s (%s)" % (what, row["no_run_cause"]))
+    total["not_read"] = not_read
     return total
 
 
 def format_changed(rows) -> str:
     """The `--changed` report: each row as `format_replay_row` writes it, then one `catch share: K/R` line (K killed over R
     mutants that ran, a crash is no kill; a percentage only when R is above 0, so UNKNOWN never reads as a rate), then one
-    `untested: path:line` line for each untested line, then one `not scored: path:line (why)` line for each not scored."""
+    `untested: path:line` line for each untested line, then one `not scored: path:line (why)` line for each not scored,
+    then one `not read: what (why)` line for each changed file or part that was not read."""
     total = changed_summary(rows)
     ran = total["made"] - total["not_run"]
     lines = [format_replay_row(row) for row in rows]
@@ -2186,6 +2254,7 @@ def format_changed(rows) -> str:
     lines.append("catch share: %d/%d%s" % (total["killed"], ran, " (%s)" % share if share else ""))
     lines.extend("untested: %s" % where for where in total["untested"])
     lines.extend("not scored: %s" % where for where in total["not_scored"])
+    lines.extend("not read: %s" % what for what in total["not_read"])
     return "\n".join(lines)
 
 
