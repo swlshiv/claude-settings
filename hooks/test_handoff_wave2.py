@@ -4992,6 +4992,10 @@ def case_api_create_forms():
         ("a word count before it", "wc -l body.md && " + API_CREATE + " --jq .number", "12 body.md\n48\n", [("48", here)]),
         ("other output with no number of its own", "git push origin x && " + API_CREATE + " --jq .number",
          "branch 'x' set up to track 'origin/x'.\n540\n", [("540", here)]),
+        ("an object with the answer's id beside the number", API_CREATE + " --jq '{id:.id,n:.number}'",
+         '{"id":2938472934,"n":4011}', [("4011", here)]),
+        ("another folder's own repo, with the URL", "cd ../w && " + API_CREATE.replace(here, "{owner}/{repo}") + " --jq .html_url",
+         API_URL % (widgets, 53), [("53", widgets)]),
     )
     for name, command, out, want in good:
         got = api_made(ApiCreate(command, out))
@@ -5012,6 +5016,9 @@ def case_api_create_forms():
         ("a create whose answer is an error", API_CREATE, '{"message":"Validation Failed","status":"422"}', False),
         ("a quoted create", "echo \"%s\"" % API_CREATE.replace("'", ""), "4011", False),
         ("two numbers for one create", "echo 12; " + API_CREATE + " --jq .number", "12\n4011\n", False),
+        ("an object with only the answer's id", API_CREATE + " --jq '{id:.id}'", '{"id":2938472934}', False),
+        ("the number alone, for another folder's own repo", "cd ../w && " + API_CREATE.replace(here, "{owner}/{repo}") + " --jq .number",
+         "54", False),
         ("an object with two numbers", API_CREATE + " --jq '{number:.id,n:.number}'", '{"id":9,"n":4011}', False),
     )
     for name, command, out, error in none:
