@@ -1789,7 +1789,8 @@ class ChildProfileTests(unittest.TestCase):
 
     def test_the_q_max_and_degen_selects_take_many_paths(self):
         degen = ["python3", "scripts/tests-for.py"]
-        rows = [("q_max", mutate_guard.REPLAY_PROFILES["q_max"], ["node", "harness/tests-for.mjs"])]
+        # q_max's picker answers each path apart only under --each
+        rows = [("q_max", mutate_guard.REPLAY_PROFILES["q_max"], ["node", "harness/tests-for.mjs", "--each"])]
         rows += [("degen " + name, part, degen) for name, part in mutate_guard.REPLAY_PROFILES["degen"]["parts"].items()]
         for label, row, command in rows:
             with self.subTest(profile=label):

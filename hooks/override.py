@@ -288,6 +288,8 @@ _step_read = None  # the step id the last take() read for its step decision, for
 # typed word and never the refused target. A model or an agent only offers the line; text from an
 # agent grants nothing, because the grant file lives in frozen state.
 NO_OVERRIDE = "No override lifts this refusal."
+# For a refusal that a grant of its own rule does not cover (take's blanket_only).
+BLANKET_OFFER = "To allow this act, type `override 15m`: a grant of this rule alone does not cover it."
 
 
 def offer(rule, spawn_role=None, agent_id=None, spawn_model=None):
@@ -383,6 +385,33 @@ def _refusal_rows(session_id, at, decisions=REFUSALS, window=ONCE_WINDOW):
     the line's seventh field names an agent (guard_core.log_line). Each line is read by guard_log_report.parse_line, the one
     reader. It reads the log's tail. A log that cannot be read, or a line that is no
     refusal of this session, adds nothing."""
+    found = []
+    for row in _log_rows(session_id):
+        if row.decision not in decisions:
+            continue
+        pair = (row.rule, bool(row.agent))
+        if pair in found:
+            continue
+        if row.at is not None and -FUTURE_SLACK <= at - row.at and (window is None or at - row.at <= window):
+            found.append(pair)
+    return found
+
+
+def agent_lifted(session_id, agent_id, rule, matched):
+    """True when this session's guard.log holds, in its tail, an override lift of `rule` on exactly `matched` by the agent
+    `agent_id`. No age limit: an agent id names one run. A text the log would cut is never matched, since two such texts
+    can read the same."""
+    from guard_core import LOG_MAX_MATCHED, log_cut, session_log_field  # lazy: guard_core imports this module lazily too
+    if not agent_id or log_cut(matched, LOG_MAX_MATCHED) != matched:
+        return False
+    agent = session_log_field(agent_id)
+    return any(row.decision == LIFTED and row.rule == rule and row.agent == agent and row.matched == matched
+               for row in _log_rows(session_id))
+
+
+def _log_rows(session_id):
+    """The readable rows of this session in the guard.log tail (LOG_TAIL_MAX), newest first. A log or a reader that
+    cannot be read gives none."""
     path = os.path.join(config_dir(), "guard.log")
     try:
         with open(path, "rb") as handle:
@@ -401,17 +430,8 @@ def _refusal_rows(session_id, at, decisions=REFUSALS, window=ONCE_WINDOW):
         except (OSError, ValueError):
             pass
         return []
-    found = []
-    for line in reversed(text.split("\n")):
-        row = reader.parse_line(line)
-        if row is None or row.session != session_id or row.decision not in decisions:
-            continue
-        pair = (row.rule, bool(row.agent))
-        if pair in found:
-            continue
-        if row.at is not None and -FUTURE_SLACK <= at - row.at and (window is None or at - row.at <= window):
-            found.append(pair)
-    return found
+    rows = map(reader.parse_line, reversed(text.split("\n")))
+    return [row for row in rows if row is not None and row.session == session_id]
 
 
 def _recent_refusals(session_id, at):
@@ -2161,7 +2181,8 @@ def service_read():
     return _service_read
 
 
-def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcript=None, model=None, lifted=(), hook=None):
+def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcript=None, model=None, lifted=(), hook=None,
+         typed_only=False, blanket_only=False):
     """LIFTED when the override lifts this refusal (a one-act override is spent), UNREAD when its file
     exists but cannot be read, else None. Of calls racing for one one-act override, only the one that
     creates its claim marker wins. For the Opus ceiling refusal (rule OPUS_RULE with a spawn_role: a spawn on Opus or
@@ -2174,7 +2195,9 @@ def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcr
     call: a scoped one-act grant that this call spent lifts a repeat of its rule, and no other rule. A scoped grant
     lifts only a refusal of its own rule (`rule`). `hook` is the file name of the hook that refuses (guard_core's
     set_override_context): with it, an in service grant (in_service) for the rule or the hook lifts first, so the lift
-    spends no one-act override. A caller that passes none (rm_prompt_answer.py) is covered by no grant."""
+    spends no one-act override. A caller that passes none (rm_prompt_answer.py) is covered by no grant. With `typed_only`,
+    only an override the owner typed lifts: no relayed or `system` grant and no in service grant. With `blanket_only`, a
+    grant scoped to a rule lifts nothing."""
     opus = _take_opus(session_id, spawn_role, at, transcript, model) if rule == OPUS_RULE and spawn_role is not None else None
     if rule in HOLD_ONLY_RULES:
         opus = _take_opus(session_id, spawn_role, at, transcript, model or "")
@@ -2189,6 +2212,8 @@ def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcr
             step = None
         if step == STEP_LIFTED:
             return step
+    if typed_only:  # no in service grant covers it
+        return _take_override(session_id, agent_id, at, rule, lifted, typed_only=True, blanket_only=blanket_only) or opus or step
     covered = in_service(session_id, rule, hook) if hook else None
     if covered and covered[0] == SERVICE:
         return SERVICE
@@ -2233,12 +2258,14 @@ def timed_live(session_id, at, rule=None):
     return read[0] == TIMED_RULE and rule is not None and read[3].lower() == rule.lower()
 
 
-def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=False, parent=None):
+def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=False, parent=None, typed_only=False,
+                   blanket_only=False):
     """LIFTED when the session's override lifts a refusal of `rule` (a one-act override is spent), UNREAD when its file cannot
     be read, else None. With `scoped_only` a blanket override lifts nothing and is left unspent: the CPU wait's lift
     (guard_load_brake._owner_lift) takes only a grant the owner scoped to the rule. With `parent`, a scoped one-act grant
     that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant.
-    A frozen path (FROZEN_RULE) is lifted only by a scoped grant that the owner typed in this session (`untyped` marks any other)."""
+    A frozen path (FROZEN_RULE) is lifted only by a scoped grant that the owner typed in this session (`untyped` marks any other).
+    `typed_only` and `blanket_only` are take()'s."""
     path = _path(session_id)
     if path is None:
         return None
@@ -2252,13 +2279,15 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=F
         return None  # a scoped grant lifts its own rule only, and a refusal of another rule leaves it unspent
     if (scoped_only or rule == FROZEN_RULE) and scope is None:
         return None
-    if rule == FROZEN_RULE and json.loads(raw.decode("utf-8")).get("untyped"):
+    if blanket_only and scope is not None:
+        return None
+    if (typed_only or rule == FROZEN_RULE) and json.loads(raw.decode("utf-8")).get("untyped"):
         return None
     if kind in ("timed", TIMED_RULE):
         return LIFTED
     if kind == "once" and agent_id:
         return None  # the blanket one-act override never reaches an agent's call
-    if scope is not None and rule in lifted and _claimed_by_this_call(path, raw):
+    if (scope is not None or typed_only) and rule in lifted and _claimed_by_this_call(path, raw):
         return LIFTED
     if not _claim(path, raw):
         return LIFTED if parent is not None and _spent_by_parent(path, raw, parent) else None

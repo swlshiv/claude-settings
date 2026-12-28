@@ -1061,6 +1061,150 @@ SAME_CALL_DRIVER = (
 )
 
 
+def behind_git(folder, *args):
+    subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@t"] + list(args), check=True,
+                   capture_output=True, text=True, timeout=60)
+
+
+def behind_repo(landed, branch="lane/x", own=True):
+    """A checkout on `branch` whose origin/main holds `landed` commits it lacks. `own` gives the branch a commit of
+    its own. Returns (folder, a call that lands more on origin/main)."""
+    folder = tempfile.mkdtemp(prefix="behind_", dir=ROOT)
+    subprocess.run(["git", "init", "-q", "-b", "main", folder], check=True, capture_output=True, timeout=60)
+    behind_git(folder, "commit", "-q", "--allow-empty", "-m", "base")
+
+    def land(count):
+        behind_git(folder, "switch", "-q", "main")
+        for number in range(count):
+            behind_git(folder, "commit", "-q", "--allow-empty", "-m", "landed %d" % number)
+        behind_git(folder, "update-ref", "refs/remotes/origin/main", "main")
+        behind_git(folder, "switch", "-q", branch)
+
+    behind_git(folder, "switch", "-q", "-c", branch)
+    if own:
+        behind_git(folder, "commit", "-q", "--allow-empty", "-m", "own work")
+    land(landed)
+    return folder, land
+
+
+BEHIND_WORDS = "merged pull requests"
+
+
+def behind_said(cfg, folder, prompt="hello"):
+    run, why = cwd_run(cfg, folder, prompt)
+    if run is None or run.returncode != 0:
+        return "run failed: %s" % (why or run.stderr[-300:])
+    return "\n".join(line for line in run.stdout.splitlines() if BEHIND_WORDS in line)
+
+
+def case_behind_line_after_twenty_merges_once():
+    """Page card 1108 option F: told at 20 landed pull requests, and once until the lane takes main in."""
+    cfg = ov_cfg()
+    folder, land = behind_repo(19)
+    check("behind: 19 landed says nothing", behind_said(cfg, folder) == "", behind_said(cfg, folder))
+    land(1)
+    said = behind_said(cfg, folder)
+    check("behind: 20 landed says it", " 20 " + BEHIND_WORDS in said and "git show origin/main:" in said, repr(said))
+    land(25)
+    check("behind: told once", behind_said(cfg, folder) == "", behind_said(cfg, folder))
+    behind_git(folder, "merge", "-q", "--no-edit", "origin/main")
+    check("behind: main taken in says nothing", behind_said(cfg, folder) == "")
+    land(20)
+    check("behind: a new lag says it again", " 20 " + BEHIND_WORDS in behind_said(cfg, folder))
+
+
+def case_behind_line_on_an_agent_notice():
+    folder, _land = behind_repo(20)
+    said = behind_said(ov_cfg(), folder, TASK_NOTIFICATION_TAG + " done")
+    check("behind: a notice prompt says it", " 20 " + BEHIND_WORDS in said, repr(said))
+
+
+def case_behind_line_needs_own_work_off_main():
+    folder, _land = behind_repo(20, own=False)
+    cfg = ov_cfg()
+    check("behind: no own work says nothing", behind_said(cfg, folder, TASK_NOTIFICATION_TAG + " done") == "")
+    with open(os.path.join(folder, "draft.txt"), "w", encoding="utf-8") as handle:
+        handle.write("x")
+    check("behind: unsaved work says it", BEHIND_WORDS in behind_said(cfg, folder, TASK_NOTIFICATION_TAG + " done"))
+
+
+def behind_reads(base, *folders):
+    """The git reads that one behind_line call (hooks/clean_forward.py) on each folder starts, and the lines, run in
+    this process."""
+    sys.path.insert(0, os.path.dirname(MODULE_PATH))
+    import clean_forward
+    import git_reads
+    reads, real = [], git_reads._git
+
+    def counted(where, *args, **kwargs):
+        reads.append(args[0])
+        return real(where, *args, **kwargs)
+
+    with mock.patch.object(git_reads, "_git", counted):
+        lines = [clean_forward.behind_line({"cwd": folder}, base) for folder in folders]
+    return len(reads), "".join(lines)
+
+
+def case_behind_line_starts_no_git_while_tips_stand():
+    """outcomes-mechanize-rules: the stated cost. A judged pair of tips starts no git again, per checkout."""
+    base = os.path.join(ov_cfg(), "s")
+    one, _land = behind_repo(20)
+    two, _land = behind_repo(3)
+    on_main, land_main = behind_repo(0)
+    behind_git(on_main, "switch", "-q", "main")
+    behind_git(on_main, "reset", "-q", "--hard", "HEAD~0")
+    behind_git(on_main, "commit", "-q", "--allow-empty", "-m", "more")
+    behind_git(on_main, "update-ref", "refs/remotes/origin/main", "HEAD")
+    behind_git(on_main, "reset", "-q", "--hard", "HEAD~1")
+    first, _said = behind_reads(base, one, two, on_main)
+    again, said = behind_reads(base, one, two, on_main)
+    check("behind: cost, first judge reads git", 0 < first <= 10, str(first))
+    check("behind: cost, unchanged tips start no git", again == 0 and said == "", "%d %r" % (again, said))
+    ahead, _land = behind_repo(0)
+    count, said = behind_reads(base, ahead)
+    check("behind: cost, a lane on top of main starts no git", count == 0 and said == "", "%d %r" % (count, said))
+
+
+def case_behind_line_counts_one_per_merge():
+    folder, _land = behind_repo(0)
+    behind_git(folder, "switch", "-q", "-c", "side", "main")
+    for number in range(25):
+        behind_git(folder, "commit", "-q", "--allow-empty", "-m", "side %d" % number)
+    behind_git(folder, "switch", "-q", "main")
+    behind_git(folder, "merge", "-q", "--no-ff", "--no-edit", "side")
+    behind_git(folder, "update-ref", "refs/remotes/origin/main", "main")
+    behind_git(folder, "switch", "-q", "lane/x")
+    said = behind_said(ov_cfg(), folder)
+    check("behind: one merge of 25 commits is one landing", said == "", repr(said))
+
+
+def case_behind_line_silent_on_main_and_with_no_shared_commit():
+    folder, _land = behind_repo(20)
+    behind_git(folder, "switch", "-q", "main")
+    behind_git(folder, "reset", "-q", "--hard", "HEAD~20")
+    with open(os.path.join(folder, "draft.txt"), "w", encoding="utf-8") as handle:
+        handle.write("x")
+    said = behind_said(ov_cfg(), folder, TASK_NOTIFICATION_TAG + " done")
+    check("behind: the main branch says nothing", said == "", repr(said))
+    folder, _land = behind_repo(0)
+    behind_git(folder, "switch", "-q", "--orphan", "other")
+    for number in range(25):
+        behind_git(folder, "commit", "-q", "--allow-empty", "-m", "other %d" % number)
+    behind_git(folder, "update-ref", "refs/remotes/origin/main", "other")
+    behind_git(folder, "switch", "-q", "lane/x")
+    said = behind_said(ov_cfg(), folder)
+    check("behind: no shared commit says nothing", said == "", repr(said))
+
+
+def case_behind_line_is_told_per_branch():
+    folder, _land = behind_repo(20)
+    cfg = ov_cfg()
+    check("behind: first branch told", BEHIND_WORDS in behind_said(cfg, folder))
+    behind_git(folder, "switch", "-q", "-c", "lane/y", "main~20")
+    behind_git(folder, "commit", "-q", "--allow-empty", "-m", "own y")
+    check("behind: second branch told", BEHIND_WORDS in behind_said(cfg, folder))
+
+
 def guard_core_module():
     """guard_core, imported from this folder."""
     if HERE not in sys.path:
@@ -4556,6 +4700,49 @@ def case_relay_quote_grants_a_timed_override():
           relay_granted_timed(cfg), "got %r; files %r" % (got, ov_pass_files(cfg)))
 
 
+def relay_guard_call(cfg, payload):
+    """The (decision, reason) of the real guard on one call of the session that receives, at OV_NOW. A lifted act
+    prints no decision, so it reads as "allow"."""
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, LOCAL_TIME_NOW=OV_NOW.isoformat())
+    env.pop("CLAUDE_CODE_REMOTE", None)
+    env.pop("CLAUDE_CODE_SESSION_ID", None)
+    run = subprocess.run([sys.executable, os.path.join(HERE, "guard.py")], capture_output=True, text=True, timeout=120,
+                         input=json.dumps(dict(payload, session_id=OV_SESSION, cwd=cfg)), env=env)
+    if run.returncode != 0:
+        return "exit %d" % run.returncode, run.stderr[-200:]
+    if not run.stdout.strip():
+        return "allow", ""
+    out = json.loads(run.stdout.strip().splitlines()[-1])["hookSpecificOutput"]
+    return out.get("permissionDecision", "allow"), out.get("permissionDecisionReason", "")
+
+
+def case_relay_lifts_neither_git_env_nor_a_role_guard():
+    """a relayed override lifts neither the git location variable limit nor a model or role guard, while one the owner
+    typed lifts each (ruling own-override-lifts-two-never-stay, 14:34 CST Dec 26, 2026; the relayed-yes grant)"""
+    acts = (
+        ("a command that sets GIT_DIR", {"tool_name": "Bash", "tool_input": {"command": "export GIT_DIR=/x"}}),
+        ("a spawn on Haiku", {"tool_name": "Agent", "tool_input": {"prompt": "do it", "model": "haiku"}}),
+        ("a reviewer's second round on Opus", {"tool_name": "Agent", "tool_input": {
+            "prompt": "Round 2 of 3. Re-check the diff.", "model": "opus", "subagent_type": "reviewer"}}),
+        ("a builder's edit of a test file", {"tool_name": "Edit", "agent_id": "bld1", "agent_type": "builder",
+                                             "tool_input": {"file_path": "src/test_app.py", "new_string": "x = 1"}}),
+    )
+    typed = ov_cfg()
+    ov_type(typed, "override 15m")
+    for name, payload in acts:
+        got, reason = relay_guard_call(typed, payload)
+        check("relay: control: a typed override lifts %s" % name, got == "allow", "%s (%s)" % (got, reason[-200:]))
+    relayed = ov_cfg()
+    relay_sender(relayed, [owner_turn("override 15m")])
+    relay_run(relayed, relay_text("override 15m"))
+    got, reason = relay_guard_call(relayed, {"tool_name": "Bash", "tool_input": {"command": "kill $(pgrep -f x)"}})
+    check("relay: control: the relayed override is live and lifts a plain refusal", got == "allow",
+          "%s (%s)" % (got, reason[-200:]))
+    for name, payload in acts:
+        got, reason = relay_guard_call(relayed, payload)
+        check("relay: a relayed override does not lift %s" % name, got == "deny", "%s (%s)" % (got, reason[-200:]))
+
+
 def case_relay_old_time_still_grants():
     """a relay whose time is months old still grants: ruling own-relayed-override-checked-quote sets no clock or age limit"""
     cfg = ov_cfg()
@@ -6667,6 +6854,7 @@ def suite_cases():
         case_opus_scope_seed_record_names_reviewer_outside_a_cloud_session,
         case_override_ask_that_names_a_rule_grants_that_rule_alone,
         case_override_ask_judge_yes_grants,
+        case_relay_lifts_neither_git_env_nor_a_role_guard,
         case_relay_quote_grants_a_timed_override,
         case_relay_old_time_still_grants,
         case_relay_quote_in_a_prior_chat_file_grants,
@@ -6792,6 +6980,13 @@ def suite_cases():
         case_system_exit_in_a_case_is_a_failed_case,
         case_mail_list_is_cut_to_the_stdout_cap,
         case_mail_list_of_three_and_none_print_whole,
+        case_behind_line_after_twenty_merges_once,
+        case_behind_line_on_an_agent_notice,
+        case_behind_line_needs_own_work_off_main,
+        case_behind_line_starts_no_git_while_tips_stand,
+        case_behind_line_counts_one_per_merge,
+        case_behind_line_silent_on_main_and_with_no_shared_commit,
+        case_behind_line_is_told_per_branch,
         case_cost_tests,
         case_zero_cases_exit_nonzero,
     ]

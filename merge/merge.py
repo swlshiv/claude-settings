@@ -2721,7 +2721,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if not a.reviewed:
             if a.confirm and info["state"] == "MERGED" and info.get("merge_commit") and is_integration_pr(info):  # a rerun after a merge reply was lost: no merge call, only the lanes the first run never reached (a lane closed since reads closed, and gets nothing)
                 say(f"merge: #{a.pr} is already merged as {info['merge_commit'][:9]}. Closing each lane it carries that is still open.")
-                give_back_pr_lease(root, a.pr, info)
+                give_back_pr_lease(root, a.pr, info, info["merge_commit"], info["head"])
                 return close_members_landed(h, a.pr, info, info["merge_commit"])
             if not merged_by_queue:  # a pull request the queue merged is left to confirm, which runs the after-merge steps only
                 refuse_bad_pr(info)

@@ -37,7 +37,7 @@ Owner, 18:21 CST Dec 3, 2026, relayed by the Mac lane's mail:
 
 Owner, 23:50 CST Dec 3, 2026 (Mac mail id fb-2350-1), on closing items: "closed items need proof before closing btw else it'll just close everything it's forgotten or that disagrees with potentially stlae rulings on main". The outcome: an item leaves the open sheet only on proof that it is done, never on the push's own say-so or on a ruling that may be stale.
 
-The owner's earlier words that set the outcome, 09:33 CST Dec 2, 2026: "the size is A problem but just if u cut space doesn't mean u stay current, i thought i have very strong enfroced ruligns that all prose needs to always be rewritten/kept current, now, it's fair that if the entire file is like stale and shd just not be referenced that maybe thats a gap in my planning? a one time cleanup for now is for sure approved tho btw, i'd send a planner to determine a route though"
+The owner's earlier words that set the outcome, 09:33 CST Dec 2, 2026: "the size is A problem but just if u cut space doesn't mean u stay current, i thought i have very strong enfroced ruligns that all prose needs to always be rewritten/kept current, now, it's fair that if the entire file is like stale and shd just not be referenced that maybe thats a gap in my planning? i'd send a planner to determine a route though"
 
 The outcome: text that a session keeps for itself stays current. A stale file is not something a session can lean on. For the open and done sheets, decision `open-work-to-roadmap` replaces this outcome once the port is done. Until then this outcome holds for those sheets too (not built).
 

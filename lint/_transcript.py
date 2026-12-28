@@ -39,6 +39,7 @@ _page_db_method = getattr(_SHARED_NAMES, "page_db_method", lambda name: None)
 # With no readable shared_names, only the desktop tool is still a page call.
 is_page_call = getattr(_SHARED_NAMES, "is_page_call", lambda name, inp: name in (DATA_TOOL, "mcp__" + DATA_TOOL))
 _checkin_tool = getattr(_SHARED_NAMES, "checkin_tool", lambda name: None)
+_sets_wake = getattr(_SHARED_NAMES, "sets_wake", lambda short, inp: short != "update_trigger")
 
 # The keys of shared_names.SESSION_SENDS. The literal is a copy for a missing or old shared_names.py, without which no
 # send would be judged; hooks/test_shared_names.py holds it equal to the table.
@@ -58,6 +59,7 @@ DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its sessio
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "write_files", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
+SHAPED_READ_VERBS = getattr(_SHARED_NAMES, "READ_VERBS", ())  # the reads that as_artifact_data gives a url: no write reader counts one
 
 
 def read_transcript_counted(path):
@@ -570,7 +572,7 @@ def one_time_checkin(use, failed, checkin_tools):
     check-in tool is one-shot unless `recurring` is true."""
     name = _checkin_tool(str(use.get("name", "")))
     inp = use.get("input")
-    if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict):
+    if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict) or not _sets_wake(name, inp):
         return False
     return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
 
@@ -590,7 +592,7 @@ def _local_tzinfo():
 
 def checkin_wait_minutes(inp, when, default_tz=None):
     """How many minutes ahead a check-in set at epoch seconds `when` asks to wake: the larger of its delay_minutes (a number
-    or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601) minus `when`. `inp` is the check-in's input
+    or a string of digits), its delaySeconds / 60 and its `at` or `run_once_at` time (ISO-8601) minus `when`. `inp` is the check-in's input
     dict. An `at` with no offset reads in `default_tz`, and is skipped when that is None. None when no field reads. The home of
     this reader for transcript scans: hooks/stall_watch.py checkin_minutes_ahead calls it. hooks/guard_ci_wait.py
     ci_wait_minutes keeps its own reader, because its clock reads "now"."""
@@ -605,8 +607,9 @@ def checkin_wait_minutes(inp, when, default_tz=None):
     seconds = inp.get("delaySeconds")  # a ScheduleWakeup check-in
     if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
         waits.append(seconds / 60)
-    at = inp.get("at")
-    if isinstance(at, str) and when is not None:
+    for at in (inp.get("at"), inp.get("run_once_at")):
+        if not (isinstance(at, str) and when is not None):
+            continue
         from datetime import datetime
         raw = at.strip()
         try:
@@ -628,7 +631,7 @@ def checkin_delay(use, when):
     inp = use.get("input")
     if not isinstance(inp, dict):
         return None
-    minutes = checkin_wait_minutes(inp, when, _local_tzinfo() if isinstance(inp.get("at"), str) else None)
+    minutes = checkin_wait_minutes(inp, when, _local_tzinfo() if isinstance(inp.get("at") or inp.get("run_once_at"), str) else None)
     return None if minutes is None else max(minutes, 0) * 60
 
 
@@ -693,6 +696,9 @@ def queued_send_cleared(records, use_id, failed, checkin_tools, aliases=None):
             continue
         for use in uses:
             delay = checkin_delay(use, at)
+            # A check-in moved to a time that is not after its own call set no timer.
+            if delay == 0 and _checkin_tool(str(use.get("name", ""))) == "update_trigger":
+                continue
             if delay is not None and one_time_checkin(use, failed, checkin_tools):
                 fire_times.append(at + delay)
     return False
@@ -794,18 +800,23 @@ def as_artifact_data(name, inp):
     write it does to an item's fields. A db_write_files (`slug` and `files`, each `{op, path, file_path, ifVersion}`) is the
     same batch with no data: the data sits in the files. A db_str_replace (`slug`, `path`,
     `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
-    slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
-    call, a db_get included, and a call that already carries a url or an action, comes back as it is, save that
+    slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use.
+    A db_get, db_list or db_query (`slug`, and a db_get's `path` or the others' `collection`) keeps its name and keys and
+    gains the url, and a db_get the collection and doc_id of its `path`: it gets no action. Any other
+    call, and a call that already carries a url or an action, comes back as it is, save that
     mcp__ArtifactData is named ArtifactData. It never raises."""
     if name == "mcp__" + DATA_TOOL:
         return DATA_TOOL, inp
     verb = tool_verb(name)
-    if (verb not in SHAPED_TOOL_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
+    if (verb not in SHAPED_TOOL_VERBS + SHAPED_READ_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
             or "url" in inp or "action" in inp):
         return name, inp
     import layout  # lazy: only a db call needs it
     slug = inp["slug"]  # a db_write_files slug may be the page's link
     shaped = {"url": slug if slug.startswith("https://") else layout.ARTIFACT_LINK[1] + slug, "slug": slug}
+    if verb in SHAPED_READ_VERBS:
+        named = _split_path(inp["path"]) if verb == "get" and isinstance(inp.get("path"), str) else {}
+        return name, {**inp, **shaped, **named}
     if verb in ("write", "write_files"):
         ops = inp.get("ops" if verb == "write" else "files")
         ops = ops if isinstance(ops, list) else []
@@ -1212,7 +1223,7 @@ def _finds_writer(node):
 
 
 def _page_reads(records):
-    """(ran, writer): whether the main session ran an ArtifactData get of meta/page, and the `writer` string
+    """(ran, writer): whether the main session ran an ArtifactData get or a db_get of meta/page, and the `writer` string
     in the newest such result, else None."""
     pending, writer, ran = set(), None, False
     for rec in records:
@@ -1221,7 +1232,7 @@ def _page_reads(records):
         for use in tool_uses(rec):
             inp = use.get("input")
             if (is_page_call(use.get("name"), inp) and isinstance(inp, dict)
-                    and tool_verb(use.get("name")) is None and inp.get("action") == "get"
+                    and (tool_verb(use.get("name")) or inp.get("action")) == "get"
                     and (inp.get("path") == "meta/page"
                          or (inp.get("collection") == "meta" and inp.get("doc_id") == "page"))):
                 pending.add(use.get("id"))
@@ -1241,10 +1252,11 @@ def _page_reads(records):
 
 
 def page_writer_id(records):
-    """The `writer` string in the newest ArtifactData get of meta/page result in the main session, else None."""
+    """The `writer` string in the newest result of an ArtifactData get or a db_get of meta/page in the main session,
+    else None."""
     return _page_reads(records)[1]
 
 
 def page_read_ran(records):
-    """True when the main session ran an ArtifactData get of meta/page, whatever its result named."""
+    """True when the main session ran an ArtifactData get or a db_get of meta/page, whatever its result named."""
     return _page_reads(records)[0]
