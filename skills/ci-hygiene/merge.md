@@ -29,7 +29,7 @@ the head: it reads its pull request's CI run (decision `cloud-lint-goes-to-ci`).
 A lane-lint PASS counts for nothing here. Only CI proves the head.
 
 1. Get a green ready run. It holds no heavy job, so it does not prove the suites.
-2. Run `merge <pr> --confirm`. It only enqueues. It refuses a head that clashes with an entry ahead.
+2. Run `merge <pr> --confirm`. It only enqueues. It refuses a head that clashes with an entry ahead, or whose one merge base with that line is the head of an unmerged entry. Queue a stacked pull request after the one below it has merged.
 3. GitHub starts the `merge_group` run, on the PR merged with main and with the entries ahead. That run proves what
    lands. A watch wakes you when the PR merges, goes red or drops.
 4. Once the PR reads MERGED, run `merge <pr> --confirm` again. That call does the after-merge steps.
@@ -108,7 +108,7 @@ Each PR merges alone, on its own proof and the review its risk needs, or joins a
 - Each lane PR goes ready after its last review, and again after any return to draft.
 - Never push to a ready PR while its CI run can still go green. Once a job is red, push the fix at once. The push
   cancels the old run, and the new run is the re-run.
-- A ready PR that is red with no push for 2 hours may be returned to draft (decision `idle-red-pr-returns-to-draft`).
+- A ready PR that one of the owner's logins opened, red with no push for 2 hours, may be returned to draft (decision `idle-red-pr-returns-to-draft`).
   Fix it, push, and run `merge <pr> --ready`.
 - Lanes bring main in only on a conflict (owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`, pick d;
   rule d, decision `merge-needs-current-base`). The lint step pushes no merge of main into a lane's branch. It lints the
