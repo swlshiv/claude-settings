@@ -226,6 +226,23 @@ sh("frozen: from the pin, a cd given two folders may fail, so the write stays re
    "cd " + slash(NOGIT) + " extra; echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
 sh("frozen: from the pin, a sourced file may move back, so the write stays refused",
    "cd " + slash(NOGIT) + " && . ./back.sh && echo x > coll.py", "deny", "frozen-path", cwd=LIVE_PIN)
+# A WRAPPER DOES NOT CHANGE WHO READS A SCRIPT. `a>b[3]` in a python, node, perl or ruby file is no redirect, with
+# `timeout` in front or not. A shell's file stays shell lines, and a script's own shell calls are still read.
+_SCRIPT = "cat > " + slash(os.path.join(NOGIT, "f.x")) + " <<'EOF'\n%s\nEOF\n%s " + slash(os.path.join(NOGIT, "f.x"))
+for _run in ("timeout 110 python3 -I", "timeout -k 5 110 python3", "nice -n 5 python3", "nohup python3", "env A=1 python3",
+             "time python3", "sudo -u x python3", "xargs python3", "command python3", "exec python3", "timeout 5 nice python3",
+             "timeout 5 node", "timeout 5 perl", "timeout 5 ruby", "timeout 5 deno run", "timeout 5 bun"):
+    sh("frozen: from the pin, a script file that " + _run + " runs is no shell text",
+       _SCRIPT % ("if a>b[3]: pass", _run), "allow", cwd=LIVE_PIN)
+for _run in ("timeout 5 sh", "nohup bash", "timeout 5 env sh", "timeout 5 make -f", "eval python3", "ssh h timeout 5 python3"):
+    sh("frozen: a file that " + _run + " runs is still shell text",
+       _SCRIPT % ("echo x > " + CFG_SETTINGS, _run), "deny", "frozen-path", cwd=NOGIT)
+sh("frozen: a file that timeout python3 and then sh run is still shell text",
+   _SCRIPT % ("echo x > " + CFG_SETTINGS, "timeout 5 python3") + "; sh " + slash(os.path.join(NOGIT, "f.x")),
+   "deny", "frozen-path", cwd=NOGIT)
+sh("frozen: a shell call in a script that timeout python3 runs is still read",
+   _SCRIPT % ("import os; os.system('echo x > " + CFG_SETTINGS + "')", "timeout 5 python3"),
+   "deny", "frozen-path", cwd=NOGIT)
 # QUOTED TEXT THAT THE COMMAND CANNOT RUN LATER IS NOT A REDIRECT. The `->` sits in the last segment.
 sh("frozen: from the pin, a last printf whose text holds an arrow is allowed",
    "git status; printf -- '- q -> answered\\n' >> " + slash(os.path.join(NOGIT, "inbox.md")),
