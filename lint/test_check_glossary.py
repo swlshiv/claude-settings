@@ -1403,6 +1403,21 @@ class UncommittedTests(Fixture):
         self.assertEqual(found, (True, False, False), "a picture and a text of the child, and a path this repo lacks")
 
 
+class ScriptSpans(unittest.TestCase):
+    """scan_script's `spans`: the offsets of each comment and string, which ste_lint reads a script's text sinks by."""
+
+    def test_spans_mark_each_comment_and_string(self):
+        check = load_check()
+        text = ("const u = 'http://x/*'; // don't \"stop\"\n"
+                "const t = `a\n // b /* c\n`;\n"
+                "/* d \"e\n f */ g(\"h // i\");\n")
+        spans = []
+        check.scan_script(text, check.JS, spans=spans)
+        self.assertEqual([(kind, text[start:end]) for kind, start, end in spans],
+                         [("string", "'http://x/*'"), ("comment", "// don't \"stop\""),
+                          ("string", "`a\n // b /* c\n`"), ("comment", "/* d \"e\n f */"), ("string", "\"h // i\"")])
+
+
 def load_check():
     """The check module, loaded from MODULE, so a case reads the real table through the check's own rows()."""
     spec = importlib.util.spec_from_file_location("check_glossary_under_test", MODULE)
