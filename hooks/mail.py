@@ -61,6 +61,7 @@ REF = "refs/heads/mail"
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
     limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
 PAGE_SENDER = "page/"  # the `from` mark of the page's Worker
+PAGE_CLOSE = '"act":"close"'  # in the body of the page's "That answers it" mail, as its JSON.stringify writes it
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
 SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
@@ -521,9 +522,10 @@ def own_addrs(session_id, cwd, env):
 
 
 def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
-    """[{id, addr, from, kind, re, sent}] for each file directly under mail/<addr>/ at `tip`. Two git processes. A repo
+    """[{id, addr, from, kind, re, sent, close}] for each file directly under mail/<addr>/ at `tip`. Two git processes. A repo
     address is a path prefix of its session addresses, so grep's hits are filtered to the folders named. An address that
-    ends in `*` names each folder that fills it with one part."""
+    ends in `*` names each folder that fills it with one part.
+    `close` marks the hosted page's "That answers it" press, which wakes no session (decision answered-returns-waiting)."""
     cache = cache_path(env)
     # A pattern that ends in a slash matches nothing, so a `*` address also names the files under it.
     paths = ["mail/%s/%s" % (addr, "*" if addr.endswith("*") else "") for addr in addrs]
@@ -531,15 +533,22 @@ def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
 
     def named(folder):
         return folder in addrs or any(folder.startswith(head) and "/" not in folder[len(head):] for head in patterns)
-    code, out, err = (run or git)(["grep", "-I", "--no-color", "-e", "^Msg ", tip, "--"] + paths, env, cache, grep_bound)
+    code, out, err = (run or git)(["grep", "-I", "--no-color", "-e", "^Msg ", "-e", PAGE_CLOSE, tip, "--"] + paths, env,
+                                  cache, grep_bound)
     if code not in (0, 1):  # 1 is no match
         raise MailError(reason(err))
-    found = {}
-    for row in out.splitlines():
-        _, path, content = row.split(":", 2)
+    found, closes = {}, set()
+    # A row ends at a newline only: a body may hold U+2028, U+2029, U+0085 or a lone CR, where splitlines() also splits.
+    for row in out.split("\n"):
+        parts = row.split(":", 2)
+        if len(parts) != 3 or not parts[1].startswith("mail/"):
+            continue  # no grep row: skipped, so it never hides the other mail
+        _, path, content = parts
         match = HEADER.match(content)
         if match and path not in found and named(path[len("mail/"):path.rindex("/")]):
             found[path] = match
+        elif PAGE_CLOSE in content:
+            closes.add(path)
     times, stamp = {}, None
     if found:
         # The age is a courtesy: a slow or failed lookup leaves "age unknown" and never hides the mail.
@@ -554,7 +563,8 @@ def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
             elif row:
                 times.setdefault(row, stamp)
     return [{"id": m.group(1), "addr": path[len("mail/"):path.rindex("/")],
-             "from": m.group(2), "kind": m.group(4), "re": m.group(5), "sent": times.get(path)}
+             "from": m.group(2), "kind": m.group(4), "re": m.group(5), "sent": times.get(path),
+             "close": path in closes and m.group(2).startswith(PAGE_SENDER) and m.group(4) == "answer"}
             for path, m in sorted(found.items())]
 
 
@@ -578,10 +588,11 @@ def render(messages, now):
 
 def page_still_open(messages, before, addr, now):
     """The one line for page mail at `addr` that is open in `messages` and was in `before`, the listing of the previous turn
-    start, else none. It names no message, since only the holder of lease/triage takes one."""
+    start, else none. It names no message, since only the holder of lease/triage takes one. A close press is not counted:
+    its line would tell another session to wake that holder."""
     seen = {(m["addr"], m["id"]) for m in before}
     sent = [m["sent"] for m in messages
-            if m["addr"] == addr and m["from"].startswith(PAGE_SENDER) and (addr, m["id"]) in seen]
+            if m["addr"] == addr and m["from"].startswith(PAGE_SENDER) and (addr, m["id"]) in seen and not m.get("close")]
     if not sent:
         return []
     oldest = "unknown" if None in sent else age(min(sent), now)
@@ -872,7 +883,7 @@ def peek(env, session_id, cwd, now, known_tip=None):
         stem = _session_stem(env, shared, session_id)
         write_json(stem + ".seen", dict({a: sorted(i) for a, i in _read_seen(stem + ".seen").items()}, **{shared: sorted(here)}))
         known[shared] = here
-    fresh = [m for m in found if m["id"] not in known.get(m["addr"], ())]
+    fresh = [m for m in found if not m["close"] and m["id"] not in known.get(m["addr"], ())]
     named, lines = _wake_lines(env, tip, fresh, None)
     if problem:
         tip = None  # an unjudged hat: no tip to skip by, so the next check reads again
@@ -909,7 +920,8 @@ def lacks_waiter(env, session_id, cwd, now):
 def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None, ppid=None,
          interval=None, max_seconds=None, cwd=None):
     """Block until `addrs` has an open message that no waiter has named, print one line for each new message
-    (the first WAKE_MAX_NAMED, then one count line), and return the exit code:
+    (the first WAKE_MAX_NAMED, then one count line), and return the exit code. A close press (open_messages `close`) is
+    never named and never ends the wait. Exit codes:
     0 new mail. 2 not started: MAILBOX_REPO unset, no address, a live waiter holds the lock, the lock cannot be taken, or the
     baseline read that began after BASELINE_RETRY_SECONDS of tries still failed (bin/mail also exits 2 for a bad --interval or --max-seconds).
     3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
@@ -1011,7 +1023,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         watched = watched_after(opened, known)
         if problem:
             print("mail unknown: %s" % problem)
-        unnamed = [m for m in opened if m["addr"] in known and m["id"] not in known[m["addr"]]]
+        unnamed = [m for m in opened if not m["close"] and m["addr"] in known and m["id"] not in known[m["addr"]]]
         known = _keep_open(known, watched, opened)
         named, lines = _wake_lines(env, tip, unnamed, run_git)
         # Wake only when the ids are recorded: a file that cannot be written would wake every start.
@@ -1032,7 +1044,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 was, (opened, problem) = problem, read_open(now_tip)
                 if problem and problem != was:
                     print("mail unknown: %s" % problem)
-                fresh = [m for m in opened if m["id"] not in seen]
+                fresh = [m for m in opened if not m["close"] and m["id"] not in seen]
                 tip = None if problem else now_tip
                 if fresh:
                     named, lines = _wake_lines(env, now_tip, fresh, run_git)

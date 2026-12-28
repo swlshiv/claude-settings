@@ -422,7 +422,7 @@ timeout of 600000 ms: a shorter one stops the command before the review answers.
 A save on the page, except a "That answers it" press, sends a comment to Claude when the page allows it. The comment wakes the
 sessions that watch the page. Only the page writer reads, routes and closes items. On a `lane` item, the park branch has it tell first. It reads
 the answers at each wake, and at the start of each turn while it has an item open (the writer also
-while `meta/page.parked` is not empty): `ArtifactData list answers`. The writer also runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start, since its doorbell (`mail wait --also repo/<owner>-<repo>`, or the git-mail mod) only announces mail and only that read lists the page address's mail. That read is the fallback when no wake comes. A turn start also prints one `mail:` line for page mail to this repo that was already open at the session's previous turn start and is still open. It names no message: tell the triage holder, or take `lease/triage` if it is free. A peer session never
+while `meta/page.parked` is not empty): `ArtifactData list answers`. The writer also runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start, since its doorbell (`mail wait --also repo/<owner>-<repo>`, or the git-mail mod) only announces mail and only that read lists the page address's mail. The doorbell never announces the mail of a "That answers it" press; `mail read` lists it. That read is the fallback when no wake comes. A turn start also prints one `mail:` line for page mail to this repo that was already open at the session's previous turn start and is still open, the mail of a "That answers it" press left out. It names no message: tell the triage holder, or take `lease/triage` if it is free. A peer session never
 relays an answer's text. It sends only the page URL, the item id and the act, and the receiver checks the answer itself (decision relayed-grant-read-from-page). An answer typed in the chat counts the same. A chat answer to an open item: the
 writer adds the answer and its time to the item's `context`, and the writer closes it. Nothing is
 written to `answers/`, so steps 2 to 4 of "Route and close" skip their delete.
@@ -544,7 +544,7 @@ report (see the park branch below). A `none` answer on this path gets no new opt
   (`--reply-batch`), and the item stays open. Only the owner's "That answers it" (or a park) closes a follow-up, and a reply never does. After a Change (a new `at` and
   a new pick), undo the old act, act on the new pick and rewrite `lastAnswer`.
 - That answers it. An answer with `act: "close"` closes the item, with or without a pick. With no `unacted` it routes nothing: run step 1 and 2's
-  `--close-batch` on it. The page hides the item from the press on. The press sends no comment, so find closes at your next wake or turn start.
+  `--close-batch` on it. The page hides the item from the press on. The press sends no comment, and no doorbell announces its mail, so find closes at your next wake or turn start: on a hosted page, `mail read` lists them.
   That close needs no `--done`, on an item with `waits` or a routed lane too. With `unacted: "pick"`, act on the pick first, as you would without the
   press, then close with `--done`. With `unacted: "park"`, take the park path instead, which closes the item itself.
 - Changed. A kept answer with no `act: "park"` or `"close"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
