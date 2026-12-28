@@ -10893,7 +10893,7 @@ SHIPPED_SAMPLES = {
     "ci-checkout-creds": (ACTION_SAMPLE,),
     "ci-hang-unread": (ACTION_SAMPLE,),
     **dict.fromkeys(("own-ports-data", "waiter-loops", "module-tests", "ci-heavy-on-draft", "ci-shard-guard",
-                     "ci-coverage"), (CODE_SAMPLE,)),
+                     "ci-coverage", "presses-never-wait", "save-tests", "speed-budgets"), (CODE_SAMPLE,)),
     "ci-pipe-exit": ("docs/advisory.md", CODE_SAMPLE),
     "record-files": (".claude/added.json", "docs/added.txt"),
     "records-page": (".gitignore", WORKFLOW_SAMPLE),
