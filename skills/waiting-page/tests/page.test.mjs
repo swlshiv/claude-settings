@@ -156,7 +156,7 @@ after(async () => { if (browser) await browser.close(); });
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
 async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [], init = null, query = "" } = {}) {
-  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
   // timezone: a Playwright timezoneId for the page, so a case that reads a time with no offset sees the local zone it would mean.
@@ -14936,7 +14936,7 @@ function builtRoadmapHtml(live) {
   return r.stdout;
 }
 async function openRoadmap(t, html, viewport = { width: 1280, height: 900 }) {
-  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(Number(process.env.WP_TIMEOUT) || 5000);
@@ -18726,7 +18726,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   };
   const readStatus = async () => {
     if (store.statusFail === "502") throw new Error("down");
-    return typeof store.status === "string" ? store.status : JSON.stringify(store.status);
+    return new Response(typeof store.status === "string" ? store.status : JSON.stringify(store.status));
   };
   const answerStatus = async (r) => {
     const req = r.request(), headers = await req.allHeaders();

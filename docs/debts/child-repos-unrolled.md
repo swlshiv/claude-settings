@@ -7,3 +7,5 @@
 **Decision.** `all-repos-switch-together` (the per-lane merge switch was made in every child repo together, so roll-out follows the same pattern).
 
 **Retire.** Closed when the owner answers the roll-out question and every listed repo is rolled out. No test file yet.
+
+- **Outside the table.** It tracks which repos are rolled out, and names no single shared source that the table lists.
