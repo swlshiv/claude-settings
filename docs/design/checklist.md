@@ -19,11 +19,19 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-label-once: Does each label and status word show once, with shape or colour in each other place? Does `label_once.py` print nothing, or only hits that are data?
 - [ ] ux-a11y-floor (guidance): Is each `a11y.md` CI check that the repo runs green (for native iOS, the XCUITest audit runs only where the repo turns it on), and do its hand checks pass?
 - [ ] ux-a11y-floor (touch size) (guidance): Are touch targets 44 by 44 CSS px on touch screens and 24 by 24 CSS px for a mouse? The axe check covers only 24 px, so 44 px on touch is a hand check.
-- [ ] ux-answer-at-press: Does the answer to each press show at the control that was pressed, or beside it?
+- [ ] ux-answer-at-press: Does the answer to each press show at the control that was pressed, or beside it? (The reason of a refused save may show in a notice that names the act.)
 - [ ] ux-long-run-stops: For each run that takes more than a few seconds, is there a Stop control that ends it?
 - [ ] ux-all-is-well: Does a status summary name only what is not normal, or say "All is well." when nothing is?
 - [ ] ux-thumb-zone: On each phone layout, can a thumb reach the main input and the main action? (Phone layouts only.)
 - [ ] ux-haptics-feel-substantial: On a device with haptics, does each control that changes a value, such as a slider, stepper or toggle, give a haptic on a change? If not, does the design record say why? (Devices with haptics only.)
+- [ ] ux-act-shows-at-once: While a save is held, does each act show its result, and does the next act work?
+- [ ] ux-saves-keep-order: Does the second save of one thing go out only after the first is answered?
+- [ ] ux-refused-save-returns: Does a refused save undo its own act on screen, with the reason at the act or in a notice that names it, while the other saves go on?
+- [ ] ux-saved-means-saved: While a save is held, does no word or mark say that the server has it? (A toggle whose own name is "Saved" may change.)
+- [ ] ux-undo-reaches-unsent: Where an act offers Undo, does it work while the save is still out?
+- [ ] ux-wait-has-reason: Is each act that waits one of the five kinds, does it show that it runs, and do the other acts still work? Does no paid or sent act show as done before the answer, and does nothing say "deleted" before it?
+- [ ] ux-route-trips-budgeted: Does a test hold the count of database trips of each route that this screen reads?
+- [ ] ux-screen-requests-budgeted: Does a test hold the requests that this screen makes when it opens?
 - [ ] ux-works-when-script-fails: With JavaScript off, and with WebGL off, are the content and the main action reachable, or does the page say what is missing and lead on?
 - [ ] ux-lost-scene-recovers: After a forced context loss, does the canvas show words, and does a WebGL scene return on restore? A WebGPU scene needs the words only. (3D pages only.)
 - [ ] ux-still-scene-draws-nothing: After the first frame, while the scene rests, does the count stay 0? It counts `draw*` and `multiDraw*` calls on WebGL, including those on the object `getExtension` returns for `WEBGL_multi_draw`, and `GPUQueue.submit` calls on WebGPU. (3D pages only.)

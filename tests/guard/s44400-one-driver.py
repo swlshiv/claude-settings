@@ -277,34 +277,73 @@ OD_DONE = {"type": "assistant", "isSidechain": True,
            "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}}
 
 
-@od_case("interrupt", "a hold of an agent whose transcript ends on the interrupt note is dropped at a conflict")
+def od_api_error(error=None, mark=True):
+    """The harness's own record of an API error. Only a rate limit or a failed sign-in ends the agent: after a
+    `server_error` (connection lost, computer slept) the agent goes on."""
+    record = {"type": "assistant", "isSidechain": True,
+              "message": {"role": "assistant", "model": "<synthetic>",
+                          "content": [{"type": "text", "text": "API Error"}]}}
+    if mark:
+        record["isApiErrorMessage"] = True
+    if error:
+        record["error"] = error
+    return record
+
+
+OD_TERMINAL_ERRORS = ("rate_limit", "authentication_failed")
+
+
+@od_case("interrupt", "a hold of an agent whose transcript ends on the interrupt note or a terminal API error is dropped "
+         "at a conflict")
 def od_interrupt(story):
-    for run, who, as_list in ((None, "main", True), ("wf_0000-1", "a2", False)):
+    endings = [("interrupt note", od_said(OD_INTERRUPT), None, "main"),
+               ("interrupt note", od_said(OD_INTERRUPT, False), "wf_0000-1", "a2")]
+    for error in OD_TERMINAL_ERRORS:
+        endings += [(error, od_api_error(error), None, "main"), (error, od_api_error(error), "wf_0000-1", "a2")]
+    for ending, last, run, who in endings:
         story.sim("allow", "a1")
-        story.agent_transcript("a1", od_said(OD_INTERRUPT, as_list), earlier=(OD_DONE,), run=run)
+        story.agent_transcript("a1", last, earlier=(OD_DONE,), run=run)
         story.sim("allow", who)
         story.sim("deny", "other")
         story.stop("a2")
         story.main_stop(OD_S1)
         shutil.rmtree(os.path.join(story.config, "projects"))
         if story.fault:
-            return "workflow run %s: %s" % (run, story.fault)
+            return "%s, workflow run %s: %s" % (ending, run, story.fault)
     story.sim("allow", "a1", device=OD_V)
     story.agent_transcript("a1", od_said(OD_INTERRUPT))
     story.sim("allow", "other", device=OD_V)
 
 
-@od_case("interrupt-not-last", "a hold stays when the agent's transcript does not end on the interrupt note")
+@od_case("interrupt-not-last", "a hold stays when the agent's transcript does not end on the interrupt note or a "
+         "terminal API error")
 def od_interrupt_not_last(story):
     story.sim("allow", "a1")
     story.sim("deny", "a2")  # no transcript on disk
-    # The last shape is an agent's own reply that quotes the note: only the harness's user record ends a hold.
+    # An agent's own reply that quotes the note, and records that only quote an API error record, end no hold.
     quoted = {"type": "assistant", "isSidechain": True,
               "message": {"role": "assistant", "content": [{"type": "text", "text": OD_INTERRUPT}]}}
-    for last, earlier in ((OD_DONE, ()), (OD_DONE, (od_said(OD_INTERRUPT),)), (od_said("go on"), ()), (quoted, ())):
+    error_text = json.dumps(od_api_error("rate_limit"))
+    error_reply = {"type": "assistant", "isSidechain": True,
+                   "message": {"role": "assistant", "content": [{"type": "text", "text": error_text}]}}
+    error_read = od_said([{"type": "tool_result", "tool_use_id": "t1", "content": error_text}], as_list=False)
+    keeps = [("a reply last", OD_DONE, ()), ("a reply after the note", OD_DONE, (od_said(OD_INTERRUPT),)),
+             ("a user message last", od_said("go on"), ()), ("a reply that quotes the note", quoted, ()),
+             ("a server_error last", od_api_error("server_error"), ()),
+             ("another error value", od_api_error("invalid_request"), ()),
+             ("an API error with no `error`", od_api_error(), ()),
+             ("`error` with no API error mark", od_api_error("rate_limit", mark=False), ())]
+    for error in OD_TERMINAL_ERRORS:
+        keeps.append(("a reply after a %s" % error, OD_DONE, (od_api_error(error),)))
+    keeps += [("a user message that quotes a rate_limit record", od_said(error_text), ()),
+              ("a reply that quotes a rate_limit record", error_reply, ()),
+              ("a tool result that quotes a rate_limit record", error_read, ())]
+    for what, last, earlier in keeps:
         path = story.agent_transcript("a1", last, earlier=earlier)
         story.sim("deny", "a2")
         story.sim("deny", "main")
+        if story.fault:
+            return "%s: %s" % (what, story.fault)
     os.remove(path)
     os.makedirs(path)
     story.sim("deny", "a2")

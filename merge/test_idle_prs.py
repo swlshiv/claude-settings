@@ -254,10 +254,11 @@ class IdleSweep(tm.Env):
         super().setUp()
         self.host = IdleHost(self.co, self.other)
 
-    def pr(self, n, runs=(), draft=False):
+    def pr(self, n, runs=(), draft=False, author="shivinate7"):
         """Pull request n, non-draft unless `draft`, whose head (sha_of(n)) reads as `runs`. -> its head sha."""
         sha = sha_of(n)
         self.host.pulls[n] = tm.REST.list_item(n, sha, "pr-%d" % n, "main", body="", draft=draft)
+        self.host.pulls[n]["user"] = None if author is None else {"login": author}
         self.host.runs_by_sha[sha] = list(runs)
         return sha
 
@@ -391,6 +392,28 @@ class IdleSweep(tm.Env):
         self.assertEqual(rc, 0, "an empty sweep exited %s: %s" % (rc, text))
         self.assert_nothing_drafted(text, "no open pull requests")
         self.assertRegex(text, r"\bdrafted 0\b", "the summary does not count 0 drafted: " + text)
+
+    def test_a_pr_someone_else_opened_is_left_alone(self):
+        self.pr(7, [red(age=3 * HOUR)], author="coworker")
+        self.pr(8, [red(age=3 * HOUR)], author="dependabot[bot]")
+        rc, text = self.sweep()
+        self.assert_sweep_ran(rc, text)
+        self.assert_nothing_drafted(text, "an idle red PR that another account opened")
+        self.assertRegex(text, r"\bkept 2\b", "the summary does not count the 2 PRs as kept: " + text)
+        self.assertEqual(self.host.runs_reads, [], "another account's PR was read: " + text)
+
+    def test_the_owners_second_account_is_the_owner_in_any_letter_case(self):
+        self.pr(7, [red(age=3 * HOUR)], author="SSEMWAL-CDC")
+        rc, text = self.sweep()
+        self.assert_sweep_ran(rc, text)
+        self.assertEqual(self.host.drafts, [7], "the owner's own idle red PR was not drafted: " + text)
+
+    def test_a_pr_with_no_readable_author_is_unknown_and_left_alone(self):
+        self.pr(7, [red(age=3 * HOUR)], author=None)
+        rc, text = self.sweep()
+        self.assert_sweep_ran(rc, text)
+        self.assert_nothing_drafted(text, "a PR whose row names no author")
+        self.assertRegex(text, r"#7 unknown", "PR #7 is not reported unknown: " + text)
 
     def test_mixed_sweep_drafts_each_idle_red_pr_and_no_other(self):
         for n in (7, 8, 9, 10):

@@ -1424,6 +1424,13 @@
         ]
       }
     },
+    "hand:presses-never-wait": {
+      "child": {
+        "open": [
+          "child-press-waits"
+        ]
+      }
+    },
     "hand:readme-serves-person": {
       "child": {
         "open": [
@@ -1431,10 +1438,31 @@
         ]
       }
     },
+    "hand:route-trips": {
+      "child": {
+        "open": [
+          "child-press-waits"
+        ]
+      }
+    },
+    "hand:save-tests": {
+      "child": {
+        "open": [
+          "child-press-waits"
+        ]
+      }
+    },
     "hand:screen-checks": {
       "child": {
         "open": [
           "child-screens-by-hand"
+        ]
+      }
+    },
+    "hand:screen-requests": {
+      "child": {
+        "open": [
+          "child-press-waits"
         ]
       }
     },
