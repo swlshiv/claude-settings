@@ -1111,7 +1111,8 @@ def case_behind_line_needs_own_work_off_main():
 
 
 def behind_reads(base, *folders):
-    """The git reads that one behind_line call on each folder starts, and the lines, run in this process."""
+    """The git reads that one behind_line call (hooks/clean_forward.py) on each folder starts, and the lines, run in
+    this process."""
     sys.path.insert(0, os.path.dirname(MODULE_PATH))
     import clean_forward
     import git_reads

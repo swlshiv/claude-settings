@@ -15,7 +15,7 @@ Owner, 2026-12-27 21:06 CST (waiting-page card 1108, option F, "Tell it after 20
 - Count: the first-parent commits of origin/main that HEAD lacks, as last fetched. Each is one merged pull request where main takes merge or squash commits only; a rebase merge or a direct push counts per commit.
 - Once: said again only after the branch takes main in and falls 20 behind anew.
 - Silent: a detached HEAD, and a clone too shallow to share a commit with origin/main.
-- Cost and code: `behind_line` in `hooks/clean_forward.py`. Proof: the `case_behind_line_*` cases in `hooks/test_local_time.py`.
+- Cost and code: `behind_line` in `hooks/clean_forward.py`, with the `case_behind_line_*` cases in `hooks/test_local_time.py` as proof.
 
 ## What it does
 
