@@ -2389,7 +2389,7 @@ class GentleMacTest(GentleCase):
 
 
 class Win32RowsTest(CpuWaitHarness):
-    """The shipped win32 CPU rows of hooks/limits.json, read through the brake's own readers (owner, 2026-12-28 11:08 CST, picks A
+    """The shipped win32 CPU rows of hooks/limits.json, read through the brake's own readers (owner picks A
     and B: load per CPU, Busy 4.0, Full 8.0, light 2/3, turbo 1.25). The mode is passed, so no case reads a mode file."""
 
     def limit(self, reader, mode):
@@ -2432,7 +2432,7 @@ class Win32RowsTest(CpuWaitHarness):
 
 class Win32CriticalMemoryTest(CpuWaitHarness):
     """Critical memory on Windows: the memory share strictly over the memory-full row (`load_full`'s comparator), through the
-    existing reader. No commit charge (the coordinator's change, 2026-12-28, after the commit read 82% on a healthy PC). The
+    existing reader. No commit charge: commit use sits high on a healthy PC, so it would flap. The
     row's point is patched to 70.0, so a copied 90 would show."""
 
     POINT = 70.0
