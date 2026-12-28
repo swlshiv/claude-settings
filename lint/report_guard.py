@@ -167,7 +167,7 @@ changes its decision. The dedupe file <config dir>/state/route-flags/<session_id
 shown. Cost: one small file per session, written only when a flag shows, read at Stop; its one reader and writer is
 _shown_flags, and a turn with no flag and no successful call reads no rows file. Cleanup: none. Nothing prunes
 state/ per session (janitor/session_end_sweep.py runs the branch and worktree sweep only), and a file holds a few
-short keys, so it stays as the refusals and reply-judge counter files do.
+short keys, so it stays as the refusals do.
 
 Hand-off cite (rule output-never-hand-off-doable-step): a "Why yours:" line, in prose above the report or in the Input
 Needed or Next item (plain, behind a list marker, or in bold), that gives a capability reason (can't, cannot, refuse,

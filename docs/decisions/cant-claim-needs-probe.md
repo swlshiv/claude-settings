@@ -37,7 +37,7 @@ It reads that one shape, since a wait on the owner is often true. A planner coun
 
 Owner, 2026-12-23 01:02 CST, typed, on a gap the check keeps: "because no part of this change needs your approval" is refused ("can ignroe this one"). It is not to be fixed.
 
-Broader wording ("only you can", "outside my permissions") is not refused. It sends the Stop reply judge (`hooks/reply_judge.py`, decision `reply-judge-never-refuses`), which only notes.
+Broader wording ("only you can", "outside my permissions") is not refused. The Stop reply judge (`hooks/reply_judge.py`, decision `reply-judge-never-refuses`) only notes it.
 
 ## Incident
 
