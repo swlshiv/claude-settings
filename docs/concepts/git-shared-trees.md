@@ -1,6 +1,6 @@
 # Concept: git-shared-trees
 
-Built from commit fa787e905d28cf51231af21b48c8a1d8e39a85ad
+Built from commit b05a9e368be07d3cb13ee7bbeca7dc8d90bbf312
 
 Git shared trees covers branches, worktrees, pushes, deletes and archive branches. A member implements a shared-trees rule (no destructive git, archive then delete, kill only yours, own ports and data, delete names an absolute path), or governs a branch, worktree, push or branch delete. Each ruling or record that does so is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -18,6 +18,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - record: worktree-setup-is-per-repo
 - record: plain-push-asks
 - record: when-a-worktree-may-be-removed
+- record: worktree-reuse
 - record: session-record-gone-folder
 - record: agent-outside-home-tree-stops
 - record: brief-destructive-git
@@ -48,7 +49,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 <!-- concept-rulings:begin -->
 Built from store commit b108bd43812c8f9708cd5a11e2c9817bfa407165
 
-Built from records commit fa787e905d28cf51231af21b48c8a1d8e39a85ad
+Built from records commit b05a9e368be07d3cb13ee7bbeca7dc8d90bbf312
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -76,6 +77,7 @@ Built from records commit fa787e905d28cf51231af21b48c8a1d8e39a85ad
 - record, 2026-12-22: Session setup is one shared command, and each repo builds on it, ruling text: `Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this".` — worktree-setup-is-per-repo, no step
 - record, 2026-11-23: A plain push is refused for main, an agent branch or an every-branch push that would update main or send an agent branch, and allowed for a stray branch, ruling text: `No plain push asks.` — plain-push-asks, no step
 - record, 2026-12-23: When a worktree may be removed, ruling text: `` An agent's worktree is a folder directly under `<repo>/.claude/worktrees/` named `agent-*`, or `wf_<run>-<n>` for a workflow agent (`sweep._is_agent_worktree`).… `` — when-a-worktree-may-be-removed, no step
+- record, 2026-12-28: Worktree reuse: a new agent claims a finished agent's tree, ruling text: `owner, 2026-12-28 11:20 CST: keep Windows Defender as light on this PC as we can, as part of the brake work.` — worktree-reuse, no step
 - record, 2026-11-24: A session record whose folder is gone stands in no tree, ruling text: `A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026).` — session-record-gone-folder, no step
 - record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — agent-outside-home-tree-stops, no step
 - record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard_brief.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rul… `` — brief-destructive-git, no step

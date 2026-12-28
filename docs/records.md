@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit fa787e905d28cf51231af21b48c8a1d8e39a85ad
+Built from commit b05a9e368be07d3cb13ee7bbeca7dc8d90bbf312
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -496,6 +496,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `usage-brake` | Owner, 2026-12-27 19:06 CST, typed in the mods-work lane: "go", to "set your brake numbers once for Mac and cloud" by the session-board mod reading them from the shared settings file, each shared change by pull request. | [`docs/decisions/usage-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/usage-brake.md) |
 | `verdict-claim-on-send` | Coordinator pick, 2026-12-17 05:27 CST, process-only, reversible: the send rule for a verdict forecast has its own record, this one, and cites `claims-carry-backing`. | [`docs/decisions/verdict-claim-on-send.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/verdict-claim-on-send.md) |
 | `windows-shell-job-keeper` | Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026. | [`docs/decisions/windows-shell-job-keeper.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-shell-job-keeper.md) |
+| `worktree-reuse` | owner, 2026-12-28 11:20 CST: keep Windows Defender as light on this PC as we can, as part of the brake work. | [`docs/decisions/worktree-reuse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/worktree-reuse.md) |
 | `worktree-setup-is-per-repo` | Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this". | [`docs/decisions/worktree-setup-is-per-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/worktree-setup-is-per-repo.md) |
 
 ## Debts
