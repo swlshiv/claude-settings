@@ -1294,7 +1294,7 @@ COMPACTION_AUDIT_HELD_REASON = (
     "(CronCreate with recurring false, or ScheduleWakeup) whose text names %s, set about 11 minutes after the spawn, "
     "still pass. Run the audit-brief command in its own call: not chained or in parallel. A silent (10 minutes) or "
     "stopped agent pauses the session. A plain message lifts nothing: tell the owner any message was read and waits "
-    "for the audit report. Only an override named below lifts one. (decision precompact-handoff, item 21)"
+    "for the audit report. Only an override named below lifts a call. (decision precompact-handoff, item 21)"
 )
 # The refusal for a call while the hold is paused. The owner's override line follows it, added by the refusal.
 COMPACTION_AUDIT_PAUSED_REASON = (
