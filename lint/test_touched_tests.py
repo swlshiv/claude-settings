@@ -43,6 +43,8 @@ import _test_blobless  # noqa: E402  the one home of the blobless clone and of t
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; rm_tree removes the run folder
+sys.path.append(os.path.join(HERE, "..", "hooks"))
+import _nowindow  # noqa: E402  run_until_hang: stops a child on a hang, not on total time
 import test_lane_touched_fetch as lane  # noqa: E402  the one home of the harness that runs a workflow step
 from workflow_steps import _IfParser, job_block, job_re, run_body, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
 SCRIPT = os.environ.get("TOUCHED_TESTS") or os.path.join(HERE, "..", ".github", "scripts", "touched-tests.py")
@@ -3575,9 +3577,9 @@ class ShardedFileSplit(SelectorBase):
         """The listing of the file `root/path` run with no switch and no name."""
         env, record = self.lister_env()
         clean = {k: v for k, v in os.environ.items() if not k.endswith("_SHARD") and k != "MERGE_TESTS"}
-        r = subprocess.run([sys.executable, os.path.join(root, path)], cwd=root, env=dict(clean, **env), capture_output=True, text=True,
-                           timeout=600)
-        self.assertEqual(r.returncode, 0, f"{path} does not list its own tests:\n{r.stderr}")
+        code, out, stopped = _nowindow.run_until_hang([sys.executable, os.path.join(root, path)], cwd=root, env=dict(clean, **env),
+                                                      stderr=subprocess.STDOUT)
+        self.assertEqual((code, stopped), (0, False), f"{path} does not list its own tests:\n{out}")
         names = self.listing(env, record)
         self.assertGreater(len(names), 1, f"{path} lists {len(names)} test(s), so a split of it probes nothing")
         return names
@@ -3657,6 +3659,30 @@ class ShardedFileSplit(SelectorBase):
             self.assertGreater(len(self.entries(outputs, runner, long_suite)), 1,
                                f"{long_suite} stays on one {runner} job beside other files: {outputs['matrix']}")
             self.assert_parts_hold_each_case_once(outputs, runner, long_suite)
+
+    def seconds_rows(self):
+        """-> (the real seconds table's `files` rows, its `windows_units` rows)."""
+        with open(os.path.join(ROOT, ".github", "scripts", "suite-seconds.json"), encoding="utf-8") as f:
+            table = json.load(f)
+        return table["files"], table["windows_units"]
+
+    def test_a_file_split_on_windows_has_its_linux_seconds_too(self):
+        files, units = self.seconds_rows()
+        switched = sorted(entry for entry, row in units.items() if "shard" in row)
+        self.assertTrue(switched, "no windows_units row has a shard, so this case probes nothing")
+        self.assertEqual([entry for entry in switched if entry not in files], [],
+                         "no `files` row, so the Linux split counts each of these as windows_unlisted_s")
+
+    def test_each_rows_shard_word_is_the_one_its_file_reads(self):
+        named = [(entry, row["shard"]) for rows in self.seconds_rows() for entry, row in rows.items() if "shard" in row]
+        self.assertTrue(named, "no row has a shard, so this case probes nothing")
+        for path, var in named:
+            with self.subTest(file=path, shard=var):
+                with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+                    calls = [n for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.Call)]
+                read = [c.args[0].value for c in calls if getattr(c.func, "attr", getattr(c.func, "id", None)) == "shard_loader"
+                        and c.args and isinstance(c.args[0], ast.Constant)]
+                self.assertIn(var, read, f"{path} passes shard_loader {read}, not {var}: each part would run the whole file")
 
     def fixture_plan(self, path, row):
         """-> (write_outputs's outputs for the Windows and Linux pick `path` with the seconds table's `files` row `row`, {path: text})."""
